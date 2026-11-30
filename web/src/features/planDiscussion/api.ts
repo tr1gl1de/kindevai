@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
-import type { DiscussionLimitCode, DiscussionLimits, DiscussionMessage, DiscussionThread } from "../../api/types";
+import type {
+  AttachmentErrorCode,
+  DiscussionAttachment,
+  DiscussionLimitCode,
+  DiscussionLimits,
+  DiscussionMessage,
+  DiscussionThread,
+} from "../../api/types";
 
 const keys = {
   thread: (taskId: string) => ["plan-discussion", taskId] as const,
@@ -41,9 +48,77 @@ function useThreadAction<V>(taskId: string, fn: (v: V) => Promise<DiscussionMess
   });
 }
 
+/** A message: its text and the ids of the sender's drafts it carries. */
+export interface NewMessage {
+  text: string;
+  attachments: string[];
+}
+
 /** Sends a message (202: the AI answers asynchronously). */
 export const usePostMessage = (taskId: string) =>
-  useThreadAction(taskId, (text: string) => api<DiscussionMessage>("POST", `${path(taskId)}/messages`, { text }));
+  useThreadAction(taskId, (m: NewMessage) =>
+    api<DiscussionMessage>("POST", `${path(taskId)}/messages`, m.attachments.length ? m : { text: m.text }),
+  );
+
+/** Where an attachment downloads (images also preview from here). */
+export const attachmentUrl = (taskId: string, id: string) => `${path(taskId)}/attachments/${encodeURIComponent(id)}`;
+
+const attachmentCodes: AttachmentErrorCode[] = ["file_too_large", "message_too_large", "too_many_files", "unsupported_type",
+  "empty_file", "quota_exceeded", "upload_busy", "drafts_too_large"];
+
+/** The attachment code an error carries, if any. */
+export function attachmentError(e: unknown): { code: AttachmentErrorCode; limit: number } | undefined {
+  if (!(e instanceof ApiError) || !attachmentCodes.includes(e.code as AttachmentErrorCode)) return undefined;
+  const limit = typeof e.body?.limit === "number" ? e.body.limit : 0;
+  return { code: e.code as AttachmentErrorCode, limit };
+}
+
+/** An upload in progress: abort() cancels it. */
+export interface Upload {
+  done: Promise<DiscussionAttachment>;
+  abort: () => void;
+}
+
+/**
+ * Uploads one file as a draft (multipart, field "file"). XMLHttpRequest rather than fetch: it reports upload
+ * progress (0..1). Errors are ApiErrors like api()'s (status 0: network or aborted).
+ */
+export function uploadAttachment(taskId: string, file: File, onProgress?: (p: number) => void): Upload {
+  const xhr = new XMLHttpRequest();
+  const done = new Promise<DiscussionAttachment>((resolve, reject) => {
+    xhr.open("POST", `${path(taskId)}/attachments`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.responseType = "text";
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let data: Record<string, unknown> | undefined;
+      try {
+        data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : undefined;
+      } catch {
+        data = undefined;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data) {
+        resolve(data as unknown as DiscussionAttachment);
+        return;
+      }
+      const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+      reject(new ApiError(xhr.status, str(data?.error) ?? "unknown", str(data?.field), str(data?.message), data));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network"));
+    xhr.onabort = () => reject(new ApiError(0, "aborted"));
+    const form = new FormData();
+    form.append("file", file, file.name);
+    xhr.send(form);
+  });
+  return { done, abort: () => xhr.abort() };
+}
+
+/** Removes a draft before it is sent. */
+export const removeAttachment = (taskId: string, id: string) =>
+  api<void>("DELETE", `${path(taskId)}/attachments/${encodeURIComponent(id)}`);
 
 /** Sends the last FAILED message again (a new turn). */
 export const useRetryMessage = (taskId: string) =>

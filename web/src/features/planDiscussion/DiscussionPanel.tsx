@@ -12,6 +12,7 @@ import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
 
@@ -164,7 +165,8 @@ function MessageItem({ level, m, mine, taskId, retryable, currentRevision, appro
           </span>
         )}
       </div>
-      {m.role === "assistant" ? <RichText text={m.text} /> : <p className="discussion-text">{m.text}</p>}
+      {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
+      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
@@ -267,27 +269,34 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
+  const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
 
   const fieldError = (v: string) => {
     const n = chars(v.trim());
-    if (n === 0) return t("planDiscussion.required");
+    if (n === 0 && att.ids.length === 0) return t("planDiscussion.required");
     if (n > max) return t("planDiscussion.limits.message_too_long", { limit: max });
     return undefined;
   };
-  const invalid = submitted ? fieldError(text) : undefined;
+  const invalid = submitted && !att.busy && !att.failed ? fieldError(text) : undefined;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (post.isPending) return;
     setSubmitted(true);
     setError(undefined);
-    if (fieldError(text)) {
+    if (!att.busy && !att.failed && fieldError(text)) {
       ref.current?.focus();
       return;
     }
-    post.mutate(text.trim(), {
+    if (att.busy || att.failed) {
+      setError(t(att.busy ? "planDiscussion.attachments.stillUploading" : "planDiscussion.attachments.removeFailedFirst"));
+      return;
+    }
+    const ids = att.ids;
+    post.mutate({ text: text.trim(), attachments: ids }, {
       onSuccess: () => {
         setText("");
+        att.sent(ids);
         setSubmitted(false);
         notify(t("planDiscussion.sent"));
       },
@@ -312,6 +321,10 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
         onKeyDown={onKeyDown}
         onChange={(e) => setText(e.target.value)}
       />
+      {th.attachmentLimits && (
+        <AttachmentPicker items={att.items} onAdd={att.add} onRemove={att.remove} limits={th.attachmentLimits}
+          disabled={post.isPending} />
+      )}
       <div className="discussion-actions">
         <span className={`discussion-counter${count > max ? " over" : ""}`}>
           {t("planDiscussion.counter", { n: count, max })}

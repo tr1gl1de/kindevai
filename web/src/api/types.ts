@@ -1201,7 +1201,40 @@ export interface DiscussionMessage {
   deliveredAt?: string;
   createdAt: string;
   updatedAt: string;
+  /** Files a user message carries (KIN-123). */
+  attachments?: DiscussionAttachment[];
 }
+
+/** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
+export type AttachmentKind = "image" | "video" | "text" | "document" | "archive";
+
+/** A plan chat attachment (KIN-123): a draft of its uploader until sent with a message. */
+export interface DiscussionAttachment {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  kind: AttachmentKind;
+  createdAt: string;
+}
+
+/** The limits a message's attachments must keep. */
+export interface AttachmentLimits {
+  maxFileBytes: number;
+  maxMessageBytes: number;
+  maxFiles: number;
+}
+
+/** Codes of a refused attachment (the error field of the response). */
+export type AttachmentErrorCode =
+  | "file_too_large"
+  | "message_too_large"
+  | "too_many_files"
+  | "unsupported_type"
+  | "empty_file"
+  | "quota_exceeded"
+  | "upload_busy"
+  | "drafts_too_large";
 
 export interface DiscussionLimits {
   maxMessageChars: number;
@@ -1217,6 +1250,10 @@ export interface DiscussionThread {
   inFlight: boolean;
   used: number;
   hasSession: boolean;
+  /** The reader's uploaded attachments not sent yet (KIN-123). */
+  drafts?: DiscussionAttachment[];
+  /** Absent when attachments are off. */
+  attachmentLimits?: AttachmentLimits;
 }
 
 /** A 429 from the discussion: which limit refused the message and when the next one is allowed. */

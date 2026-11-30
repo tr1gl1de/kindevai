@@ -583,8 +583,8 @@ Settings for each repository (**Settings → Rules → Rulesets → New branch r
    merging**.
 3. Bypass list: only you (or the repository admin role). **Never add the GitHub App.** With "Restrict updates"
    every change of the branch, a pull request merge included, is yours alone.
-4. If you release from the repository, add a tag ruleset for `v*` that only you may create, update or delete, and a
-   `production` environment with you as the required reviewer.
+4. If you release from your fork of this repository, set up the `production` environment as in
+   [CI and releases](#ci-and-releases).
 
 On a plan without rulesets, classic branch protection on `main`/`master` (require a pull request, restrict who can
 push to you, do not allow bypassing) does the same job. After **Refresh** on the Integrations page, the repository
@@ -754,17 +754,41 @@ Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev
 |---|---|
 | PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
 | Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
-| Tag `v*` on a commit of `main` (owner only) | **Production release**: verifies the tag is on `main`, runs tests, publishes the GitHub Release (changelog, checksums, provenance) and image `:X.Y.Z`, `:X.Y`, `:latest` through the protected `production` environment |
+| Push to `main` (the owner merges `dev` into `main`) | **Production release**, automatic: computes the next version, runs the checks, passes the `production` environment, creates the tag `vX.Y.Z`, publishes the GitHub Release (archives for linux/darwin × amd64/arm64 with the web UI embedded, `SHA256SUMS`, changelog, provenance) and image `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
+| Manual run of **Release** (Actions → Release → Run workflow), or a PR that changes the release files | **Release dry run**: the same GoReleaser snapshot and multi-arch image build, assets checked against `SHA256SUMS`, archives as the run's artifact `release-dry-run-<sha>`. Publishes nothing. On `main`, ticking **release** (optionally with a bump) publishes a release instead |
 
 Automation never pushes to `main` or opens PRs against it. Dependabot proposes weekly updates to `dev`.
 All third-party actions and images are pinned by commit SHA / digest.
 
 **Required repository settings (owner, one-time)** — workflows cannot enforce these themselves:
-1. Rulesets: protect `main` (owner-only push/merge) and tags `v*` (only the owner may create, update or delete).
-2. Environment `production`: required reviewer = owner, prevent self-review bypass by admins off, deployment tags `v*`.
+1. Ruleset on `main`: only you may push or merge (every push to `main` is a release).
+2. Environment `production` (Settings → Environments): deployment branches **`main` only**. Add yourself as a
+   required reviewer if every release should wait for your click; leave reviewers empty for fully automatic releases.
 3. Package `ghcr.io/tr1gl1de/kindevai`: grant Actions write access only to this repository (dev images go to
-   `kindevai-dev`).
+   `kindevai-dev`). After the first release, set its visibility to **Public** so `docker pull` works without a login.
+4. Tags `v*` are created by the release workflow with the Actions token. If you add a tag ruleset for `v*`, the
+   Actions token can no longer create them: add a repository secret `RELEASE_TOKEN` (a fine-grained token for this
+   repository with *Contents: read and write*, owned by an account on the ruleset's bypass list). The workflow uses it
+   only to push the tag.
+
 Locally: `make lint vuln build`, `make release-snapshot` (needs GoReleaser).
+
+### How a release happens
+
+You only merge `dev` into `main` (a pull request `dev` → `main`). The **Release** workflow then:
+
+1. computes the version from the highest `vX.Y.Z` tag on `main` (`scripts/next-version.sh`): the first release is
+   `v0.1.0`; afterwards a patch bump, a minor bump if a commit since the last release has `[minor]` in its title,
+   a major bump for `[major]` or a `BREAKING CHANGE:` footer line. A title is a commit's first line or the title
+   of the merged pull request, so the easiest place for a marker is the title of the `dev` → `main` pull request;
+2. runs lint, `make vuln` and the tests on that commit, then waits for the `production` environment;
+3. creates the tag and publishes the GitHub Release and the image, all in the same run.
+
+A commit of `main` that already has a tag is not released again. Releases run one at a time, so two quick merges
+never get the same version; if several pushes queue up, the newest one is released. If a run fails after creating
+the tag, use **Re-run failed jobs**: a tag without a GitHub Release is published again under the same version. To choose the bump yourself, run
+**Actions → Release → Run workflow** on `main` with **release** ticked and a bump. Without **release** the run is a
+dry run that publishes nothing; use it on `dev` to rehearse a release.
 
 ## Brand
 

@@ -38,8 +38,9 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune) against throwaway git repos
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh) against throwaway git repos
 	scripts/task-worktree.test.sh
+	scripts/next-version.test.sh
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 	go test -race -shuffle=on -count=1 $(P)

@@ -1,11 +1,10 @@
 //go:build unix
 
-// Package attachments delivers a chat turn's attachments to the attempt (KIN-124, KB KIN-A-15): each file is
-// downloaded from the Control Plane into <state dir>/attachments/NN-<name> (outside the worktree), its size and
-// SHA-256 verified, and an archive (zip, tar, tar.gz) unpacked next to it into NN-<name>.d by a pure-Go extractor
-// that creates only regular files (0600) and directories (0700): no symlinks, hard links or devices, no absolute or
-// escaping paths, and bounded entry count, depth, uncompressed size and compression ratio. Nothing is executed. An
-// archive that breaks a rule is not unpacked at all (the original stays, the prompt says why).
+// Package attachments delivers a chat turn's attachments to the attempt (KIN-124, KB KIN-A-15). The runner daemon
+// only downloads (Deliver): each file into <state dir>/attachments/NN-<name>, outside the worktree, its size and
+// SHA-256 verified. Archives (zip, tar, tar.gz) are unpacked by UnpackAll, which runs only inside the attempt's
+// sandbox: a pure-Go extractor that creates only regular files (0600) and directories (0700), no links or devices, no
+// absolute or escaping paths, with bounded entries, depth, uncompressed size and compression ratio.
 package attachments
 
 import (
@@ -52,20 +51,13 @@ func DefaultLimits() Limits {
 type Fetch func(ctx context.Context, id, token string, w io.Writer, max int64) error
 
 // Deliverer is app.AttachmentDeliverer.
-type Deliverer struct {
-	Fetch  Fetch
-	Limits Limits // DefaultLimits when zero
-}
+type Deliverer struct{ Fetch Fetch }
 
 var _ app.AttachmentDeliverer = (*Deliverer)(nil)
 
-// Deliver downloads list into dir/attachments and unpacks the archives. A download that fails or does not match
+// Deliver downloads list into dir/attachments; archives stay packed (UnpackAll runs in the sandbox). A download that fails or does not match
 // its size and digest fails the delivery (the attempt fails; the user sends the message again).
 func (d *Deliverer) Deliver(ctx context.Context, dir string, list []domain.AttachmentRef) (domain.Delivered, error) {
-	lim := d.Limits
-	if lim == (Limits{}) {
-		lim = DefaultLimits()
-	}
 	out := domain.Delivered{Dir: filepath.Join(dir, domain.AttachmentsDir)}
 	if err := os.RemoveAll(out.Dir); err != nil { // a delivery interrupted by a restart starts over
 		return out, fmt.Errorf("clearing the attachments: %w", err)
@@ -73,30 +65,50 @@ func (d *Deliverer) Deliver(ctx context.Context, dir string, list []domain.Attac
 	if err := os.Mkdir(out.Dir, 0o700); err != nil {
 		return out, fmt.Errorf("creating the attachments directory: %w", err)
 	}
-	budget := lim.MaxTotal
 	for i, ref := range list {
 		name := domain.AttachmentFileName(i+1, ref.Name)
 		f := domain.DeliveredFile{Name: name, Path: filepath.Join(out.Dir, name), Kind: ref.Kind, Size: ref.Size}
 		if err := d.download(ctx, ref, f.Path); err != nil {
 			return out, fmt.Errorf("attachment %d (%s): %w", i+1, name, err)
 		}
-		if ref.Kind == domain.AttachmentArchive {
-			target := f.Path + ".d"
-			n, used, err := unpack(ctx, f.Path, target, lim, budget)
-			if err != nil {
-				_ = os.RemoveAll(target)
-				if ctx.Err() != nil {
-					return out, ctx.Err()
-				}
-				f.Note = err.Error()
-			} else {
-				f.Unpacked, f.Entries = target, n
-				budget -= used
-			}
-		}
 		out.Files = append(out.Files, f)
 	}
 	return out, nil
+}
+
+// UnpackAll extracts archives next to themselves (<path>.d) within lim and writes per archive what became of it to
+// domain.UnpackReport in their directory. `ai-runner agent-exec` calls it inside the attempt's sandbox, right before
+// the CLI; the runner daemon never parses an archive. A refused archive leaves nothing extracted. Every archive's
+// bytes count against MaxTotal, refused ones too.
+func UnpackAll(ctx context.Context, archives []string, lim Limits) error {
+	if len(archives) == 0 {
+		return nil
+	}
+	var rep strings.Builder
+	budget := lim.MaxTotal
+	for _, a := range archives {
+		target := a + ".d"
+		n, used, err := unpack(ctx, a, target, lim, budget)
+		budget = max(0, budget-used)
+		if err != nil {
+			if rerr := os.RemoveAll(target); rerr != nil {
+				return fmt.Errorf("removing a refused archive's files: %w", rerr)
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			fmt.Fprintf(&rep, "%s: not unpacked: %v\n", filepath.Base(a), err)
+			continue
+		}
+		fmt.Fprintf(&rep, "%s: unpacked into %s (%d files)\n", filepath.Base(a), filepath.Base(target), n)
+	}
+	p := filepath.Join(filepath.Dir(archives[0]), domain.UnpackReport)
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: our own name
+	if err != nil {
+		return fmt.Errorf("writing the unpack report: %w", err)
+	}
+	_, err = f.WriteString(rep.String())
+	return errors.Join(err, f.Close())
 }
 
 func (d *Deliverer) download(ctx context.Context, ref domain.AttachmentRef, p string) error {
@@ -130,6 +142,19 @@ func (c *counter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
 	return n, err
+}
+
+// ctxReader stops a copy once ctx ends (a cancel in the middle of a large entry).
+type ctxReader struct {
+	ctx context.Context //nolint:containedctx // bounds one extraction
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // Reasons an archive is not unpacked (no entry names: they are untrusted).
@@ -239,7 +264,7 @@ func (x *extractor) file(rel string, r io.Reader, compressed int64) error {
 	if err != nil {
 		return errClash
 	}
-	n, err := io.Copy(f, io.LimitReader(r, x.left+1))
+	n, err := io.Copy(f, io.LimitReader(ctxReader{x.ctx, r}, x.left+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

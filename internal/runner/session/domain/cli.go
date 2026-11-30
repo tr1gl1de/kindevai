@@ -54,6 +54,8 @@ type AgentRequest struct {
 	// files among them handed to a CLI that takes images on its command line (Codex, new sessions only).
 	AddDirs []string
 	Images  []string
+	// Unpack are archives among them that agent-exec unpacks inside the sandbox before the CLI: only a Confined run.
+	Unpack []string
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
@@ -89,6 +91,14 @@ func (r AgentRequest) Check() error {
 	for _, d := range r.AddDirs {
 		if !argPath(d, false) || Within(d, r.Workdir) || Within(r.Workdir, d) {
 			return badRequest("added directory")
+		}
+	}
+	if len(r.Unpack) > MaxAttachments || len(r.Unpack) > 0 && !r.Confined {
+		return badRequest("unpack")
+	}
+	for _, p := range r.Unpack {
+		if !argPath(p, false) || !withinAny(p, r.AddDirs) {
+			return badRequest("unpack")
 		}
 	}
 	if len(r.Images) > MaxAttachments {

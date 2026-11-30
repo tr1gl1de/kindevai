@@ -216,20 +216,32 @@ func TestDeliver(t *testing.T) {
 	if out.Dir != filepath.Join(dir, "attachments") || len(out.Files) != 3 || strings.Join(tokens, ",") != "tok-i,tok-g,tok-b" {
 		t.Fatalf("delivered %+v %v", out, tokens)
 	}
-	if out.Files[0].Name != "01-shot.png" || out.Files[1].Unpacked == "" || out.Files[1].Entries != 1 ||
-		out.Files[2].Unpacked != "" || out.Files[2].Note == "" || out.Files[2].Name != "03-evil_zip.zip" {
+	if out.Files[0].Name != "01-shot.png" || out.Files[2].Name != "03-evil_zip.zip" {
 		t.Fatalf("files %+v", out.Files)
 	}
 	if imgs := out.Images(); len(imgs) != 1 || imgs[0] != filepath.Join(dir, "attachments", "01-shot.png") {
 		t.Fatalf("images %v", imgs)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "attachments", "03-evil_zip.zip.d")); !os.IsNotExist(err) {
-		t.Fatal("the refused archive's directory was kept")
+	if ds, _ := filepath.Glob(filepath.Join(dir, "attachments", "*.d")); len(ds) != 0 {
+		t.Fatalf("the download unpacked %v", ds) // the daemon never parses an archive
 	}
-	sec := out.PromptSection()
-	if !strings.Contains(sec, "<untrusted source=\"attachments\"") || !strings.Contains(sec, "not unpacked") ||
+	sec := out.PromptSection(false)
+	if !strings.Contains(sec, "<untrusted source=\"attachments\"") || !strings.Contains(sec, "left packed") ||
 		strings.Contains(sec, "../") {
 		t.Fatalf("prompt section %q", sec)
+	}
+
+	// In the sandbox: the safe archive is unpacked, the unsafe one leaves nothing, the report says both.
+	if err := UnpackAll(t.Context(), out.Archives(), DefaultLimits()); err != nil {
+		t.Fatal(err)
+	}
+	rep, _ := os.ReadFile(filepath.Join(out.Dir, domain.UnpackReport))
+	if !strings.Contains(string(rep), "02-src.zip: unpacked into 02-src.zip.d (1 files)") ||
+		!strings.Contains(string(rep), "03-evil_zip.zip: not unpacked") || !strings.Contains(out.PromptSection(true), domain.UnpackReport) {
+		t.Fatalf("report %q", rep)
+	}
+	if _, err := os.Stat(filepath.Join(out.Dir, "03-evil_zip.zip.d")); !os.IsNotExist(err) {
+		t.Fatal("the refused archive's directory was kept")
 	}
 
 	// A digest or size mismatch fails the delivery.
@@ -274,5 +286,33 @@ func TestDeclaredEntries(t *testing.T) {
 	}
 	if _, err := declaredEntries(p); err == nil {
 		t.Fatal("no end of central directory accepted")
+	}
+}
+
+// AC (review): every archive counts against the attempt's total, a refused one too, and a cancel stops the extraction.
+func TestUnpackAllBoundsTheAttempt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var paths []string
+	for _, n := range []string{"a", "b", "c"} {
+		p := filepath.Join(dir, n)
+		if err := os.WriteFile(p, zipOf(t, zentry{name: "f", data: bytes.Repeat([]byte("ab"), 300)}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	lim := DefaultLimits()
+	lim.MaxTotal = 1000
+	if err := UnpackAll(t.Context(), paths, lim); err != nil {
+		t.Fatal(err)
+	}
+	rep, _ := os.ReadFile(filepath.Join(dir, domain.UnpackReport))
+	if strings.Count(string(rep), "unpacked into") != 1 || strings.Count(string(rep), "too large") != 2 {
+		t.Fatalf("report %q", rep)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := UnpackAll(ctx, paths[1:], DefaultLimits()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
 	}
 }

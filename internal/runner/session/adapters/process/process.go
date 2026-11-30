@@ -58,6 +58,12 @@ func (l *Launcher) Launch(ctx context.Context, s app.LaunchSpec) (app.Process, e
 			wrap = []string{"agent-exec"}
 		}
 		args = append(append([]string{}, wrap...), "--state", s.Dir, "--prompt", ag.PromptFile, "--timeout", ag.Timeout.String())
+		if len(ag.Unpack) > 0 && s.Sandbox == nil {
+			return nil, errors.New("archives are unpacked only inside a sandbox")
+		}
+		for _, p := range ag.Unpack {
+			args = append(args, "--unpack", p)
+		}
 		if ag.TestsFile != "" { // the review loop's test run after the CLI (KIN-35)
 			args = append(args, "--tests", ag.TestsFile)
 			if ag.TestsTimeout > 0 {

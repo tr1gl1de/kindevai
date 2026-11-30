@@ -501,6 +501,9 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil}
 	if len(a.Delivered.Files) > 0 { // the attachments (KIN-124): readable outside the worktree, listed in the prompt
 		req.AddDirs = []string{a.Delivered.Dir}
+		if sandbox != nil { // an archive is parsed and unpacked only inside the sandbox
+			req.Unpack = a.Delivered.Archives()
+		}
 		for _, p := range a.Delivered.Images() {
 			if !strings.Contains(p, ",") { // Codex takes one comma-separated list; such a path stays in the prompt only
 				req.Images = append(req.Images, p)
@@ -511,7 +514,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
-	return x.Agents.Prepare(dir, req, x.reviewPrompt(a, workdir)+a.Delivered.PromptSection(), perms)
+	return x.Agents.Prepare(dir, req, x.reviewPrompt(a, workdir)+a.Delivered.PromptSection(sandbox != nil), perms)
 }
 
 // untrustedTagRe finds anything that could open or close an <untrusted> fence (any case, spaces), as the Control

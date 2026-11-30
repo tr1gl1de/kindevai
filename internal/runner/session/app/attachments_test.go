@@ -103,3 +103,37 @@ func TestAttachmentDeliveryFailureFailsTheAttempt(t *testing.T) {
 		t.Fatalf("mock with attachments: %+v", f)
 	}
 }
+
+// AC (owner scope): an archive is unpacked only inside the sandbox: a confined attempt hands it to the sandboxed
+// agent-exec, an unconfined one leaves it packed and the prompt says so.
+func TestArchivesAreUnpackedOnlyInASandbox(t *testing.T) {
+	t.Parallel()
+	for name, confined := range map[string]bool{"confined": true, "unconfined": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x, l, _, ev, ag := newCLIExecutor()
+			x.Attachments = &fakeDeliverer{}
+			if confined {
+				x.Egress = &fakeConfiner{box: &fakeSandbox{}}
+			}
+			a := withAttachments(cliAssignment(domain.AgentClaude))
+			a.Attachments[1].Name, a.Attachments[1].Kind = "src.zip", domain.AttachmentArchive
+			if err := x.Assign(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "launched", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return len(l.launched) == 1 })
+			ag.mu.Lock()
+			req, prompt := ag.prepared[0], ag.prompts[0]
+			ag.mu.Unlock()
+			want := ""
+			if confined {
+				want = "/work/S1-1/attachments/02-src.zip"
+			}
+			if strings.Join(req.Unpack, ",") != want || strings.Contains(prompt, "left packed") == confined {
+				t.Fatalf("unpack %v prompt %q", req.Unpack, prompt)
+			}
+			l.proc(0).end(domain.Exit{})
+			waitFor(t, "ended", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+		})
+	}
+}

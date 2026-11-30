@@ -23,6 +23,9 @@ const (
 // AttachmentsDir is the attachments' directory in the attempt's state directory.
 const AttachmentsDir = "attachments"
 
+// UnpackReport is the file in AttachmentsDir saying what became of each archive (written in the sandbox).
+const UnpackReport = "UNPACKED.txt"
+
 // Attachment kinds.
 const (
 	AttachmentImage   = "image"
@@ -96,13 +99,10 @@ func AttachmentFileName(n int, name string) string {
 
 // DeliveredFile is one downloaded attachment.
 type DeliveredFile struct {
-	Name     string // AttachmentFileName
-	Path     string // absolute
-	Kind     string
-	Size     int64
-	Unpacked string // an archive's extracted directory ("" when not unpacked)
-	Entries  int    // files extracted
-	Note     string // why an archive was not unpacked
+	Name string // AttachmentFileName
+	Path string // absolute
+	Kind string
+	Size int64
 }
 
 // Delivered is an attempt's attachments on disk.
@@ -122,9 +122,21 @@ func (d Delivered) Images() []string {
 	return out
 }
 
-// PromptSection lists the attachments for the CLI as untrusted data ("" when there are none). Every name in it is
+// Archives are the archive files' paths.
+func (d Delivered) Archives() []string {
+	var out []string
+	for _, f := range d.Files {
+		if f.Kind == AttachmentArchive {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+// PromptSection lists the attachments for the CLI as untrusted data ("" when there are none). Archives are unpacked
+// only in a sandbox (confined): the prompt says where the result is, or that they stay packed. Every name in it is
 // an AttachmentFileName (no markup, no fence can be closed by it).
-func (d Delivered) PromptSection() string {
+func (d Delivered) PromptSection(confined bool) string {
 	if len(d.Files) == 0 {
 		return ""
 	}
@@ -136,10 +148,10 @@ func (d Delivered) PromptSection() string {
 	for _, f := range d.Files {
 		fmt.Fprintf(&b, "- %s: %s, %d bytes", f.Path, f.Kind, f.Size)
 		switch {
-		case f.Unpacked != "":
-			fmt.Fprintf(&b, "; unpacked into %s (%d files)", f.Unpacked, f.Entries)
-		case f.Note != "":
-			fmt.Fprintf(&b, "; not unpacked: %s", f.Note)
+		case f.Kind == AttachmentArchive && confined:
+			fmt.Fprintf(&b, "; unpacked next to it in %s.d, or why not: see %s/%s", f.Name, d.Dir, UnpackReport)
+		case f.Kind == AttachmentArchive:
+			b.WriteString("; left packed (this attempt runs without a sandbox): do not unpack it")
 		}
 		b.WriteString("\n")
 	}

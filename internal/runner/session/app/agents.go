@@ -23,6 +23,8 @@ type AgentCommand struct {
 	Dir        string // the worktree
 	PromptFile string // in the attempt's state directory, outside Dir
 	Timeout    time.Duration
+	// Unpack are the archives agent-exec unpacks before the CLI, only inside a sandbox (KIN-124).
+	Unpack []string
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration

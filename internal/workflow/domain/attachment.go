@@ -48,6 +48,7 @@ const (
 	AttachmentEmpty           = "empty_file"
 	AttachmentQuotaExceeded   = "quota_exceeded"
 	AttachmentUploadBusy      = "upload_busy"
+	AttachmentDraftsTooLarge  = "drafts_too_large"
 )
 
 // AttachmentError refuses an attachment; Limit is the limit reached (bytes or files) when there is one.
@@ -70,6 +71,8 @@ func (e *AttachmentError) Error() string {
 		return "the file is empty"
 	case AttachmentQuotaExceeded:
 		return "the attachment storage is full"
+	case AttachmentDraftsTooLarge:
+		return fmt.Sprintf("your unsent attachments over all tasks are larger than %d bytes; send or remove some", e.Limit)
 	case AttachmentUploadBusy:
 		return "too many uploads at once; try again shortly"
 	}
@@ -171,6 +174,13 @@ func AttachmentName(raw string) string {
 // SniffBytes is how much of a file's start SniffAttachment needs (a tar header ends at 512).
 const SniffBytes = 8 << 10
 
+// videoBrands are the ISO media major brands accepted as video.
+var videoBrands = map[string]string{
+	"isom": "video/mp4", "iso2": "video/mp4", "iso4": "video/mp4", "iso5": "video/mp4", "iso6": "video/mp4",
+	"mp41": "video/mp4", "mp42": "video/mp4", "avc1": "video/mp4", "dash": "video/mp4", "M4V ": "video/mp4",
+	"qt  ": "video/quicktime",
+}
+
 // officeExt are the zip-based office documents (kept whole, never unpacked).
 var officeExt = map[string]string{
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -204,10 +214,10 @@ func SniffAttachment(name string, head []byte, complete bool) (string, Attachmen
 	case len(head) >= 12 && has("RIFF") && string(head[8:12]) == "WEBP":
 		return "image/webp", AttachmentImage, nil
 	case len(head) >= 12 && string(head[4:8]) == "ftyp":
-		if string(head[8:10]) == "qt" {
-			return "video/quicktime", AttachmentVideo, nil
+		if ct, ok := videoBrands[string(head[8:12])]; ok {
+			return ct, AttachmentVideo, nil
 		}
-		return "video/mp4", AttachmentVideo, nil
+		return "", "", &AttachmentError{Code: AttachmentUnsupported} // HEIC, AVIF, audio, …
 	case has("\x1a\x45\xdf\xa3"):
 		return "video/webm", AttachmentVideo, nil
 	case has("%PDF-"):

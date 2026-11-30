@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"time"
@@ -45,7 +46,9 @@ type AttachmentErrorBody struct {
 const (
 	uploadTimeout   = 15 * time.Minute
 	downloadTimeout = 15 * time.Minute
-	multipartSlack  = 64 << 10 // multipart headers and boundaries around the file
+	// uploadIdle is the longest an upload may send nothing: a stalled client frees its upload slot.
+	uploadIdle     = time.Minute
+	multipartSlack = 64 << 10 // multipart headers and boundaries around the file
 )
 
 func attachmentView(a domain.Attachment) AttachmentView {
@@ -75,6 +78,7 @@ var attachmentStatus = map[string]int{
 	domain.AttachmentEmpty:           http.StatusUnprocessableEntity,
 	domain.AttachmentQuotaExceeded:   http.StatusInsufficientStorage,
 	domain.AttachmentUploadBusy:      http.StatusTooManyRequests,
+	domain.AttachmentDraftsTooLarge:  http.StatusRequestEntityTooLarge,
 }
 
 // attachmentFail maps attachment errors, then the discussion's.
@@ -105,9 +109,10 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(uploadTimeout)) // not every writer supports it (tests); the defaults stay then
-	_ = rc.SetWriteDeadline(time.Now().Add(uploadTimeout))
-	r.Body = http.MaxBytesReader(w, r.Body, h.Service.AttachmentLimitsInUse().MaxFileBytes+multipartSlack)
+	end := time.Now().Add(uploadTimeout)
+	_ = rc.SetWriteDeadline(end) // not every writer supports deadlines (tests); the server's defaults stay then
+	r.Body = http.MaxBytesReader(w, &idleReader{r: r.Body, rc: rc, end: end},
+		h.Service.AttachmentLimitsInUse().MaxFileBytes+multipartSlack)
 	mr, err := r.MultipartReader()
 	if err != nil {
 		httpx.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be multipart/form-data")
@@ -130,6 +135,25 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, attachmentView(a))
 }
+
+// idleReader moves the connection's read deadline before every read: at most uploadIdle without data, never past
+// end (the whole upload's bound).
+type idleReader struct {
+	r   io.ReadCloser
+	rc  *http.ResponseController
+	end time.Time
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	at := time.Now().Add(uploadIdle)
+	if at.After(i.end) {
+		at = i.end
+	}
+	_ = i.rc.SetReadDeadline(at)
+	return i.r.Read(p)
+}
+
+func (i *idleReader) Close() error { return i.r.Close() }
 
 // maxBytes keeps a body-size error, otherwise err.
 func maxBytes(got, otherwise error) error {

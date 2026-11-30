@@ -125,6 +125,26 @@ func (r *Repository) DeleteAttachment(ctx context.Context, id string) error {
 	return nil
 }
 
+// DeleteDraft deletes the attachment only while it is a draft and reports whether it did.
+func (r *Repository) DeleteDraft(ctx context.Context, id string) (bool, error) {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM plan_discussion_attachments WHERE id = ? AND message_id IS NULL`, id)
+	if err != nil {
+		return false, fmt.Errorf("deleting draft attachment: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// UserDraftBytes is the size of the user's drafts over all tasks.
+func (r *Repository) UserDraftBytes(ctx context.Context, userID string) (int64, error) {
+	var n int64
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments
+		WHERE uploaded_by = ? AND message_id IS NULL`, userID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("summing drafts: %w", err)
+	}
+	return n, nil
+}
+
 // StaleDrafts returns at most limit drafts uploaded before `before`.
 func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error) {
 	return r.attachments(ctx, `WHERE message_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)

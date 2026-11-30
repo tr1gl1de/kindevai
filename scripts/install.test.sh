@@ -71,7 +71,12 @@ mk systemctl <<'FAKE'
 echo "systemctl $*" >>"$FAKE_LOG"
 [ -z "${FAKE_NO_SYSTEMD:-}" ]
 FAKE
-for c in launchctl useradd chown; do
+mk launchctl <<'FAKE'
+#!/bin/sh
+echo "launchctl $*" >>"$FAKE_LOG"
+[ "$1" != bootstrap ] || [ "$(grep -c "launchctl bootstrap" "$FAKE_LOG")" -gt "${FAKE_BOOTSTRAP_FAILS:-0}" ]
+FAKE
+for c in useradd chown; do
   mk "$c" <<'FAKE'
 #!/bin/sh
 echo "${0##*/} $*" >>"$FAKE_LOG"
@@ -82,7 +87,8 @@ mk runuser <<'FAKE'
 echo "runuser $*" >>"$FAKE_LOG"
 while [ "$1" != -- ]; do shift; done
 shift
-exec "$@"
+[ "$1 $2" != "env -i" ] || shift 2 # keep FAKE_LOG
+exec env "$@"
 FAKE
 for c in git nft claude codex sleep; do echo '#!/bin/sh' | mk "$c"; done
 gh_fake() { # gh_fake <auth exit> <attestation exit>
@@ -105,7 +111,8 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL
+  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS
+  umask 077
   gh_fake 1 1 # not logged in, whatever the machine running the tests has
 }
 ok() { [ "$rc" -eq 0 ] || bad "$1: exit $rc"; }
@@ -157,8 +164,13 @@ fresh; gh_fake 0 0; run control-plane --no-service; ok attested
 called attested "gh attestation verify .* --repo tr1gl1de/kindevai"
 called "signed by the release workflow" "--signer-workflow tr1gl1de/kindevai/.github/workflows/release.yml"
 fresh; gh_fake 0 1; run control-plane --no-service; fails "attestation failure"; ! cp_ready || bad "unattested binary installed"
-fresh; gh_fake 1 1; run control-plane --no-service; ok "gh logged out"
+fresh; gh_fake 1 1; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
 fresh; gh_fake 1 1; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+
+mkdir -p "$tmp/evil" "$tmp/www/v5.5.5"; ln -s /etc/passwd "$tmp/evil/ai-platform"
+tar -C "$tmp/evil" -czf "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz" ai-platform
+echo "$(sha "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz")  kindevai_5.5.5_linux_amd64.tar.gz" >"$tmp/www/v5.5.5/SHA256SUMS"
+fresh; run control-plane --version v5.5.5; fails "a symlink instead of the binary"; ! cp_ready || bad "a symlink was installed"
 
 # ---- binary location ----
 fresh; run control-plane --no-service; ok "user install"; [ -x "$HOME/.local/bin/ai-platform" ] || bad "user bin dir"
@@ -190,6 +202,25 @@ fresh; : >"$HOME/tok"; export FAKE_UID=0; run runner --server https://cp.example
 called "service user" "useradd --system"; called "enrolled as the service user" "runuser -u kindevai-runner -- .*enroll"
 has "system unit" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" "ExecStart=$HOME/b/ai-runner run"
 notcalled "a root-owned token file is piped, not passed" "token-file"
+# The CLI logins live in the service user's home, which must not be inside the data directory (ai-runner refuses that).
+has "system CLI home" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" "^Environment=KINDEV_RUNNER_CLI_HOME=$KINDEV_INSTALL_STATE_DIR/kindevai-runner-home\$"
+called "service user's home" "useradd .*--home-dir $KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+says "system login hint" "sudo -u kindevai-runner .*ai-runner cli-login claude --cli-home $KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+says "system fingerprint hint" "sudo -u kindevai-runner .*ai-runner fingerprint"
+called "clean environment for the service user" "runuser -u kindevai-runner -- env -i HOME=$KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+fresh; : >"$HOME/tok"; chmod 0644 "$HOME/tok"; export FAKE_UID=0; run runner --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+fails "a world-readable token file as root"; notcalled "world-readable token" enroll
+# Root never takes over a directory that is in use.
+fresh; export FAKE_UID=0; mkdir -p "$HOME/work"; echo x >"$HOME/work/file"; run runner --data-dir "$HOME/work" --bin-dir "$HOME/b"
+fails "a data directory in use"; notcalled "a data directory in use" chown
+fresh; export FAKE_UID=0; mkdir -p "$HOME/real"; ln -s "$HOME/real" "$HOME/link"; run control-plane --data-dir "$HOME/link" --bin-dir "$HOME/b"
+fails "a symlinked data directory"; notcalled "a symlinked data directory" chown
+fresh; export FAKE_UID=0 FAKE_NO_SYSTEMD=1; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+ok "root without systemd"; says "root without systemd" "ai-runner run --data-dir"; notcalled "root without systemd" useradd
+# launchd: bootout is asynchronous, so the first bootstrap attempts may fail
+fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=2; run runner --server https://cp.example --token-file "$HOME/tok"; ok "launchd retries"
+fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=99; run runner --server https://cp.example --token-file "$HOME/tok"; fails "launchd never starts"
+fresh; export FAKE_OS=Darwin; HOME="$tmp/ho#me"; mkdir -p "$HOME"; run runner --bin-dir "$tmp/b" --data-dir "$tmp/d"; fails "a home the plist cannot take"
 fresh; export FAKE_OS=Darwin FAKE_UID=0; run runner; fails "macOS runner as root"
 
 # ---- runner prerequisites (warnings only) ----

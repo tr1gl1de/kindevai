@@ -42,7 +42,7 @@ Go (version in `go.mod`), Node.js 24+ and npm (only to build the web UI), `make`
 ## Quick start
 
 One command, on Linux, WSL2 or macOS (amd64, arm64). It installs the latest release after checking its SHA256 (and
-its build provenance when `gh` is logged in) and sets up a systemd service. No root needed; as root it installs
+its build provenance when `gh` is logged in) and sets up a systemd service (on macOS a launchd agent for the runner; the Control Plane there is started by hand). No root needed; as root it installs
 system-wide. Run the same command to upgrade; an existing service file is never overwritten.
 
 ```bash

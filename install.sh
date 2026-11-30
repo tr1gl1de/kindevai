@@ -96,7 +96,7 @@ parse_args() {
       --server | --token-file) [ "$COMPONENT" = runner ] || die "$1 is a runner option" ;;
       *) die "unknown option (see --help); options take their value as a separate word" ;;
     esac
-    [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"
+    if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value"; fi
     case $1 in
       --version) VERSION=$2 ;;
       --bin-dir) BIN_DIR=$2 ;;
@@ -139,7 +139,8 @@ parse_args() {
 }
 
 check_version() {
-  printf '%s\n' "$VERSION" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' && [ "$(printf '%s\n' "$VERSION" | wc -l)" -eq 1 ] ||
+  [ "$(printf '%s\n' "$VERSION" | wc -l)" -eq 1 ] || die "not a release version (expected vX.Y.Z)"
+  printf '%s\n' "$VERSION" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' ||
     die "not a release version (expected vX.Y.Z)"
 }
 
@@ -259,7 +260,8 @@ verify_attestation() {
 }
 
 install_binary() {
-  mkdir -p "$BIN_DIR" 2>/dev/null && [ -w "$BIN_DIR" ] || die "cannot write to $BIN_DIR; choose another --bin-dir"
+  mkdir -p "$BIN_DIR" 2>/dev/null || true
+  [ -w "$BIN_DIR" ] || die "cannot write to $BIN_DIR; choose another --bin-dir"
   cp "$TMP/x/$BIN" "$EXE.new"
   chmod 0755 "$EXE.new"
   mv -f "$EXE.new" "$EXE" # a rename, so a running binary can be replaced

@@ -195,7 +195,7 @@ func (h *AuthHandler) login(w http.ResponseWriter, r *http.Request) {
 	//nolint:gosec // G124: Secure is set whenever the request is HTTPS; plain HTTP is the trusted-local profile.
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: isHTTPS(r), MaxAge: int(domain.SessionMaxAge.Seconds()),
+		Secure: httpx.ExternalHTTPS(r), MaxAge: int(domain.SessionMaxAge.Seconds()),
 	})
 	httpx.WriteJSON(w, http.StatusOK, LoginResult{User: view(u)})
 }
@@ -216,7 +216,7 @@ func (h *AuthHandler) logout(w http.ResponseWriter, r *http.Request) {
 	//nolint:gosec // G124: Secure is set whenever the request is HTTPS; plain HTTP is the trusted-local profile.
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: isHTTPS(r), MaxAge: -1,
+		Secure: httpx.ExternalHTTPS(r), MaxAge: -1,
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -232,10 +232,4 @@ func (h *AuthHandler) me(w http.ResponseWriter, r *http.Request) {
 		role = domain.RoleOwner
 	}
 	httpx.WriteJSON(w, http.StatusOK, UserView{ID: p.UserID, Login: p.Login, Role: string(role), MustChangePassword: p.MustChangePassword})
-}
-
-// isHTTPS decides the cookie Secure flag. Trusting X-Forwarded-Proto here is safe: a spoofed value can only
-// make the cookie stricter (Secure over plain HTTP just means the browser will not send it).
-func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }

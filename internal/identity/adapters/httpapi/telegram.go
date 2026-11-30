@@ -190,7 +190,7 @@ func (h *TelegramHandler) login(w http.ResponseWriter, r *http.Request) {
 func setTelegramCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	c := &http.Cookie{Name: TelegramSessionCookie, Value: value, Path: "/", HttpOnly: true, MaxAge: maxAge,
 		SameSite: http.SameSiteStrictMode}
-	if isHTTPS(r) {
+	if httpx.ExternalHTTPS(r) {
 		c.Secure, c.SameSite, c.Partitioned = true, http.SameSiteNoneMode, true
 	}
 	http.SetCookie(w, c)

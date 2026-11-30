@@ -140,11 +140,26 @@ func TestLoginMeLogout(t *testing.T) {
 
 func TestSecureCookieBehindHTTPS(t *testing.T) {
 	t.Parallel()
-	h := authStack(t, 100)
-	rec := doCall(t, h, call{method: "POST", target: "/api/auth/login", body: goodLogin, headers: map[string]string{"X-Forwarded-Proto": "https"}})
+	h := viaTrustedProxy(t, authStack(t, 100))
+	https := map[string]string{"X-Forwarded-Proto": "https"}
+	rec := doCall(t, h, call{method: "POST", target: "/api/auth/login", body: goodLogin, headers: https, remote: "127.0.0.1:1"})
 	if c := sessionCookie(t, rec); c == nil || !c.Secure {
 		t.Fatalf("cookie over HTTPS proxy not Secure: %+v", c)
 	}
+	// KIN-129: anyone else's header changes nothing.
+	rec = doCall(t, h, call{method: "POST", target: "/api/auth/login", body: goodLogin, headers: https, remote: "203.0.113.9:1"})
+	if c := sessionCookie(t, rec); c == nil || c.Secure {
+		t.Fatalf("an untrusted X-Forwarded-Proto was believed: %+v", c)
+	}
+}
+
+func viaTrustedProxy(t *testing.T, h http.Handler) http.Handler {
+	t.Helper()
+	tp, err := httpx.ParseTrustedProxies("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tp.Middleware(h)
 }
 
 func TestLoginFailuresAreUniform(t *testing.T) {

@@ -277,25 +277,26 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
     if (n > max) return t("planDiscussion.limits.message_too_long", { limit: max });
     return undefined;
   };
-  const invalid = submitted ? fieldError(text) : undefined;
+  const invalid = submitted && !att.busy && !att.failed ? fieldError(text) : undefined;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (post.isPending) return;
     setSubmitted(true);
     setError(undefined);
-    if (fieldError(text)) {
+    if (!att.busy && !att.failed && fieldError(text)) {
       ref.current?.focus();
       return;
     }
-    if (att.uploading) {
-      setError(t("planDiscussion.attachments.stillUploading"));
+    if (att.busy || att.failed) {
+      setError(t(att.busy ? "planDiscussion.attachments.stillUploading" : "planDiscussion.attachments.removeFailedFirst"));
       return;
     }
-    post.mutate({ text: text.trim(), attachments: att.ids }, {
+    const ids = att.ids;
+    post.mutate({ text: text.trim(), attachments: ids }, {
       onSuccess: () => {
         setText("");
-        att.clear();
+        att.sent(ids);
         setSubmitted(false);
         notify(t("planDiscussion.sent"));
       },

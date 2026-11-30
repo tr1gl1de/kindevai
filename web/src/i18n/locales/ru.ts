@@ -1594,6 +1594,9 @@ export const ru: Messages = {
       mib: "{{n}} МиБ",
       removeShort: "Убрать",
       unknownType: "файл",
+      removeFailed: "Не удалось убрать файл. Попробуйте ещё раз.",
+      removeFailedFirst: "Часть файлов не принята. Уберите их и отправьте снова.",
+      progress: "Загружено файлов: {{done}} из {{total}}",
       stillUploading: "Дождитесь окончания загрузки файлов и отправьте снова.",
       kinds: { image: "картинка", video: "видео", text: "текст", document: "документ", archive: "архив" },
       errors: {

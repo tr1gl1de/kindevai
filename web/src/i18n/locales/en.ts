@@ -1594,6 +1594,9 @@ export const en = {
       mib: "{{n}} MiB",
       removeShort: "Remove",
       unknownType: "file",
+      removeFailed: "Could not remove the file. Try again.",
+      removeFailedFirst: "Some files were not accepted. Remove them, then send.",
+      progress: "{{done}} of {{total}} files uploaded",
       stillUploading: "Wait until the files are uploaded, then send.",
       kinds: { image: "image", video: "video", text: "text", document: "document", archive: "archive" },
       errors: {

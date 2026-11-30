@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -114,5 +114,64 @@ describe("plan chat attachments", () => {
     expect(within(drafts).getByRole("button", { name: "Убрать draft.zip" })).toBeInTheDocument();
     expect(screen.getByLabelText("Прикрепить файлы")).toHaveAccessibleDescription(/до 20 МиБ каждый, до 50 МиБ на сообщение/);
     await expectAccessible(container);
+  });
+
+  it("uploads at most two files at once, counts quick picks together and holds the message until every file is in", async () => {
+    page(() => base({ attachmentLimits: { maxFileBytes: 1000, maxMessageBytes: 100_000, maxFiles: 4 } }));
+    let active = 0;
+    let most = 0;
+    let n = 0;
+    const gate: (() => void)[] = [];
+    server.use(http.post("/api/tasks/t1/discussion/attachments", async () => {
+      most = Math.max(most, ++active);
+      await new Promise<void>((r) => gate.push(r));
+      active--;
+      return json(att({ id: `q${++n}`, name: `f${n}`, kind: "text" }), 201);
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText("Attach files");
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file("1", 5), file("2", 5), file("3", 5)] } });
+      fireEvent.change(input, { target: { files: [file("4", 5), file("5", 5)] } }); // before any render
+    });
+    expect(screen.getByText("A message carries at most 4 files.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByText("Wait until the files are uploaded, then send.")).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) {
+      await waitFor(() => expect(gate.length).toBeGreaterThan(i));
+      gate[i]?.();
+    }
+    expect(await screen.findByText("4 of 5 files uploaded")).toBeInTheDocument();
+    expect(most).toBe(2);
+    // The refused fifth file is never dropped silently.
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByText("Some files were not accepted. Remove them, then send.")).toBeInTheDocument();
+  });
+
+  it("keeps a draft whose removal failed, treats a missing one as removed and shows drafts of another tab", async () => {
+    const state = { th: base({ drafts: [att({ id: "d1", name: "one.png" }), att({ id: "d2", name: "two.png" })] }) };
+    page(() => state.th);
+    server.use(http.delete("/api/tasks/t1/discussion/attachments/:id", ({ params }) =>
+      params.id === "d1" ? json({ error: "internal", message: "" }, 500) : json({ error: "not_found", message: "" }, 404)));
+    const { client } = await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove one.png" }));
+    expect(await screen.findByText("Could not remove the file. Try again.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove two.png" }));
+    await waitFor(() => expect(screen.queryByText("two.png")).not.toBeInTheDocument());
+    state.th = base({ drafts: [...(state.th.drafts ?? []), att({ id: "d3", name: "other-tab.png" })] });
+    await act(() => client.invalidateQueries({ queryKey: ["plan-discussion", "t1"] }));
+    expect(await screen.findByText("other-tab.png")).toBeInTheDocument();
+    expect(screen.queryByText("two.png")).not.toBeInTheDocument(); // an older poll does not bring it back
+  });
+
+  it("takes dropped files", async () => {
+    page(() => base());
+    server.use(http.post("/api/tasks/t1/discussion/attachments", () => json(att({ id: "x", name: "dropped.txt", kind: "text" }), 201)));
+    await renderApp("/tasks/t1");
+    const zone = (await screen.findByLabelText("Attach files")).parentElement as HTMLElement;
+    fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.txt", 5)] } });
+    expect(await screen.findByText("1 of 1 files uploaded")).toBeInTheDocument();
   });
 });

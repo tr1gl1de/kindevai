@@ -1,0 +1,174 @@
+package sqlite
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// Plan chat attachments (KIN-123): rows of the files under <data>/artifacts/attachments.
+
+var _ app.AttachmentRepository = (*Repository)(nil)
+
+const attachmentCols = `id, task_id, COALESCE(message_id, ''), uploaded_by, name, size, content_type, kind, sha256, created_at`
+
+func scanAttachment(row scanner) (domain.Attachment, error) {
+	var a domain.Attachment
+	var created string
+	if err := row.Scan(&a.ID, &a.TaskID, &a.MessageID, &a.UploadedBy, &a.Name, &a.Size, &a.ContentType, &a.Kind, &a.SHA256,
+		&created); err != nil {
+		return a, err
+	}
+	var err error
+	if a.CreatedAt, err = parseTS(created); err != nil {
+		return a, fmt.Errorf("attachment %s: %w", a.ID, err)
+	}
+	return a, nil
+}
+
+func (r *Repository) attachments(ctx context.Context, q string, args ...any) ([]domain.Attachment, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+attachmentCols+` FROM plan_discussion_attachments `+q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("reading attachments: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Attachment
+	for rows.Next() {
+		a, err := scanAttachment(rows)
+		if err != nil {
+			return nil, fmt.Errorf("reading attachments: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// CreateAttachment inserts a draft (or bound) attachment; domain.ErrNotFound when its task is gone.
+func (r *Repository) CreateAttachment(ctx context.Context, a *domain.Attachment) error {
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_attachments(id, task_id, message_id,
+		uploaded_by, name, size, content_type, kind, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.TaskID, nullStr(a.MessageID), a.UploadedBy, a.Name, a.Size, a.ContentType, string(a.Kind), a.SHA256, ts(a.CreatedAt))
+	switch {
+	case db.IsForeignKeyViolation(err):
+		return fmt.Errorf("task %s: %w", a.TaskID, domain.ErrNotFound)
+	case err != nil:
+		return fmt.Errorf("creating attachment: %w", err)
+	}
+	return nil
+}
+
+// Attachment returns one attachment (domain.ErrNotFound).
+func (r *Repository) Attachment(ctx context.Context, id string) (domain.Attachment, error) {
+	out, err := r.attachments(ctx, `WHERE id = ?`, id)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	if len(out) == 0 {
+		return domain.Attachment{}, domain.ErrNotFound
+	}
+	return out[0], nil
+}
+
+// DraftAttachments returns the user's drafts of the task, oldest first.
+func (r *Repository) DraftAttachments(ctx context.Context, taskID, userID string) ([]domain.Attachment, error) {
+	return r.attachments(ctx, `WHERE task_id = ? AND uploaded_by = ? AND message_id IS NULL ORDER BY created_at, id`, taskID, userID)
+}
+
+// MessageAttachments returns the task's sent attachments by message, oldest first.
+func (r *Repository) MessageAttachments(ctx context.Context, taskID string) (map[string][]domain.Attachment, error) {
+	list, err := r.attachments(ctx, `WHERE task_id = ? AND message_id IS NOT NULL ORDER BY created_at, id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]domain.Attachment{}
+	for _, a := range list {
+		out[a.MessageID] = append(out[a.MessageID], a)
+	}
+	return out, nil
+}
+
+// AttachmentsOf returns one message's attachments, oldest first.
+func (r *Repository) AttachmentsOf(ctx context.Context, messageID string) ([]domain.Attachment, error) {
+	return r.attachments(ctx, `WHERE message_id = ? ORDER BY created_at, id`, messageID)
+}
+
+// BindAttachments binds drafts to messageID; domain.ErrConflict when one of them is no longer a draft.
+func (r *Repository) BindAttachments(ctx context.Context, ids []string, messageID string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	args := []any{messageID}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE plan_discussion_attachments SET message_id = ?
+		WHERE message_id IS NULL AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+	if err != nil {
+		return fmt.Errorf("binding attachments: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != int64(len(ids)) {
+		return fmt.Errorf("binding attachments: %w", domain.ErrConflict)
+	}
+	return nil
+}
+
+// DeleteAttachment removes an attachment's row (none: nothing happens).
+func (r *Repository) DeleteAttachment(ctx context.Context, id string) error {
+	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM plan_discussion_attachments WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("deleting attachment: %w", err)
+	}
+	return nil
+}
+
+// StaleDrafts returns at most limit drafts uploaded before `before`.
+func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error) {
+	return r.attachments(ctx, `WHERE message_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)
+}
+
+// AttachmentBytes is the size of every stored attachment.
+func (r *Repository) AttachmentBytes(ctx context.Context) (int64, error) {
+	var n int64
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("summing attachments: %w", err)
+	}
+	return n, nil
+}
+
+// AttachmentIDs reports which of ids still have a row.
+func (r *Repository) AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for len(ids) > 0 {
+		n := min(len(ids), 500)
+		if err := r.knownIDs(ctx, ids[:n], out); err != nil {
+			return nil, err
+		}
+		ids = ids[n:]
+	}
+	return out, nil
+}
+
+func (r *Repository) knownIDs(ctx context.Context, ids []string, out map[string]bool) error {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT id FROM plan_discussion_attachments WHERE id IN (?`+
+		strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+	if err != nil {
+		return fmt.Errorf("reading attachment ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("reading attachment ids: %w", err)
+		}
+		out[id] = true
+	}
+	return rows.Err()
+}

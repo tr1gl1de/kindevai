@@ -82,7 +82,7 @@ func (s *Service) record(ctx context.Context, e auditapp.Entry) error {
 // PostMessage stores the user's message about the task's current plan revision and queues the AI's answer. Only
 // the Owner and the project's admins write (ErrForbidden; domain.ErrNotFound for a project p does not see). A
 // limit refuses the message with a *domain.LimitError, recorded in the audit log.
-func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, text string) (domain.DiscussionMessage, error) {
+func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, text string, attachments ...string) (domain.DiscussionMessage, error) {
 	if err := s.discussionOn(); err != nil {
 		return domain.DiscussionMessage{}, err
 	}
@@ -94,7 +94,11 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 			return err
 		}
 		now := s.now()
-		m, err := domain.NewUserMessage(s.NewID(), t.ID, p.UserID, t.PlanRevision, text, lim, now)
+		files, err := s.draftsToSend(ctx, p, t, attachments)
+		if err != nil {
+			return err
+		}
+		m, err := domain.NewUserMessageWithAttachments(s.NewID(), t.ID, p.UserID, t.PlanRevision, text, len(files), lim, now)
 		var le *domain.LimitError
 		if errors.As(err, &le) {
 			refused = le
@@ -124,6 +128,15 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err := s.Discussion.CreateMessage(ctx, &m); err != nil {
 			return err
 		}
+		if len(files) > 0 {
+			ids := make([]string, len(files))
+			for i, f := range files {
+				ids[i] = f.ID
+			}
+			if err := s.Attachments.BindAttachments(ctx, ids, m.ID); err != nil {
+				return err
+			}
+		}
 		if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
 				return &domain.LimitError{Code: domain.LimitAnswerInFlight}
@@ -133,7 +146,8 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		out = m
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionMessageSent,
 			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID,
-				"revision": strconv.Itoa(m.PlanRevision), "chars": strconv.Itoa(len([]rune(m.Text)))}})
+				"revision": strconv.Itoa(m.PlanRevision), "chars": strconv.Itoa(len([]rune(m.Text))),
+				"attachments": strconv.Itoa(len(files))}})
 	})
 	if err != nil {
 		return domain.DiscussionMessage{}, err
@@ -252,6 +266,11 @@ type DiscussionThread struct {
 	InFlight bool // an answer (or a planner run) is in progress: no new message until it ends
 	Used     int  // the task's user messages (against Limits.MaxMessagesPerPlan)
 	Session  bool // the planner's native session exists (a turn resumes it where it lives)
+	// Attachments are the sent attachments by message id (KIN-123); Drafts the reader's own drafts for the task.
+	Attachments map[string][]domain.Attachment
+	Drafts      []domain.Attachment
+	// AttachmentLimits are the limits a new message's attachments must keep (zero when attachments are off).
+	AttachmentLimits domain.AttachmentLimits
 }
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
@@ -287,6 +306,15 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 	}
 	out.InFlight, out.Session = inFlight, prev.Session != ""
 	out.CanWrite = (p.Owner || role == RoleOwner || role == RoleProjectAdmin) && discussable(t) == nil
+	if s.attachmentsOn() == nil {
+		if out.Attachments, err = s.Attachments.MessageAttachments(ctx, t.ID); err != nil {
+			return out, err
+		}
+		if out.Drafts, err = s.Attachments.DraftAttachments(ctx, t.ID, p.UserID); err != nil {
+			return out, err
+		}
+		out.AttachmentLimits = s.attachmentLimits()
+	}
 	return out, nil
 }
 

@@ -95,11 +95,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 			"connections for any other host are refused")
 	githubAPI := fset.String("github-api-url", envOr("KINDEV_GITHUB_API_URL", github.DefaultBaseURL),
 		"GitHub REST API base URL (GitHub Enterprise Server: https://<host>/api/v3)")
-	retFlags := addRetentionFlags(fset, os.Getenv) // KIN-52
+	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
+	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
 	retention, err := retFlags.policy()
+	if err != nil {
+		return err
+	}
+	attLimits, err := attFlags.limits()
 	if err != nil {
 		return err
 	}
@@ -163,6 +168,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachCheckoutSource(channel, integ.GitHub)                        // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)             // KIN-51 changed files vs the approved scope
 	wirePlanner(apv.Workflow, inst, msg, integ)                        // KIN-34 planner runs and their context package
+	wireAttachments(apv.Workflow, inst, attLimits)                     // KIN-123 plan chat attachments
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)              // KIN-36 push, change set, pull request into dev
 	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)             // KIN-37 CI fix loop, policy-gated merge into dev
 	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)          // KIN-38 YouTrack write-back and KB sections
@@ -184,7 +190,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, logger)()                 // KIN-60
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
-	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
+	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
+	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
 
 	assets, built := web.Assets()
 	if !built {

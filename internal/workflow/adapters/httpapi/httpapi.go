@@ -530,6 +530,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	h.registerDiscussion(mux)
+	h.registerAttachments(mux)
 }
 
 func (h *Handler) now() time.Time { return h.Service.Now().UTC() }

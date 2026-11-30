@@ -1667,6 +1667,8 @@ export const ru: Messages = {
       plan_discussion_revision_created: "Ревизия плана создана из обсуждения",
       plan_discussion_limit_hit: "Достигнут лимит обсуждения плана",
       plan_discussion_limits_changed: "Изменены лимиты обсуждения плана",
+      plan_discussion_attachment_uploaded: "Загружено вложение в обсуждение плана",
+      plan_discussion_attachment_removed: "Удалено вложение из обсуждения плана",
       workflow_push_refused: "Отклонён push в защищённую ветку",
       workflow_pull_request_refused: "Отклонён пул-реквест в защищённую ветку",
       workflow_pull_request_opened: "Открыт пул-реквест",

@@ -143,6 +143,13 @@ type Service struct {
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository
 	Audit      AuditLog
+	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
+	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
+	// domain.DefaultAttachmentLimits when zero.
+	Attachments      AttachmentRepository
+	AttachmentFiles  AttachmentFiles
+	Uploads          *UploadGate
+	AttachmentLimits domain.AttachmentLimits
 	// ChangeSets stores published branches and their pull requests, PullRequests opens them (KIN-36; with Outbox).
 	// Both are required once a review-loop step publishes: without them its publish cannot be recorded.
 	ChangeSets   ChangeSets

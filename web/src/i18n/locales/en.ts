@@ -1667,6 +1667,8 @@ export const en = {
       plan_discussion_revision_created: "Plan revision created from the discussion",
       plan_discussion_limit_hit: "Plan discussion limit reached",
       plan_discussion_limits_changed: "Plan discussion limits changed",
+      plan_discussion_attachment_uploaded: "Plan discussion attachment uploaded",
+      plan_discussion_attachment_removed: "Plan discussion attachment removed",
       workflow_push_refused: "Push to a protected branch refused",
       workflow_pull_request_refused: "Pull request into a protected branch refused",
       workflow_pull_request_opened: "Pull request opened",

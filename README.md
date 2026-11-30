@@ -158,6 +158,11 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_RUNNER_OUTPUT_LIMIT_MB`): over the limit the oldest output of finished executions is evicted first, and if
   only running executions hold output, new output is stored without its body (`output_storage_limit`) and a
   warning is logged. The cleanup runs at start and hourly in small batches.
+- Plan chat attachments (KIN-123): images, video, text/code, PDF/office documents and zip/tar archives, typed by
+  their bytes (the client's MIME is ignored); 20 MiB per file, 50 MiB and 10 files per message, 2 GiB stored in total
+  (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 turns uploads off). Files live under
+  `<data>/artifacts/attachments` (included in `ai-platform export`); drafts never sent are removed after 24 hours and
+  files go with their task.
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

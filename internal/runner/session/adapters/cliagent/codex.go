@@ -38,6 +38,10 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	}
 	if r.Resume != "" {
 		args = append(args, "resume", r.Resume)
+	} else if len(r.Images) > 0 {
+		// The attachments' images (KIN-124), one comma-separated value (no path has a comma: AgentRequest.Check), so
+		// the option cannot swallow the "-" that follows. A resumed session gets their paths in the prompt only.
+		args = append(args, "--image="+strings.Join(r.Images, ","))
 	}
 	return append(args, "-")
 }

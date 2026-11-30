@@ -43,6 +43,9 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	default:
 		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings)
 	}
+	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree
+		args = append(args, "--add-dir", d)
+	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}

@@ -418,3 +418,37 @@ func (s *Service) MessageAttachments(ctx context.Context, messageID string) ([]d
 	}
 	return s.Attachments.AttachmentsOf(ctx, messageID)
 }
+
+// CurrentPlanningAttempt reports whether runner still holds the planning attempt (step, fence), reading only: the
+// attachment download endpoint asks it per request and must not queue on the database's single writer.
+func (s *Service) CurrentPlanningAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
+	id, ok := domain.PlanningRunID(stepID)
+	if !ok || s.Planning == nil {
+		return domain.ErrNotFound
+	}
+	run, err := s.Planning.PlanningRun(ctx, id)
+	if err != nil {
+		return err
+	}
+	return run.Check(runnerID, fence)
+}
+
+// RunnerAttachment opens a sent attachment for delivery to a runner (KIN-124; the caller checked the runner's token
+// and attempt).
+func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attachment, io.ReadSeekCloser, error) {
+	if err := s.attachmentsOn(); err != nil {
+		return domain.Attachment{}, nil, err
+	}
+	a, err := s.Attachments.Attachment(ctx, id)
+	if err != nil {
+		return domain.Attachment{}, nil, err
+	}
+	if a.MessageID == "" {
+		return domain.Attachment{}, nil, domain.ErrNotFound
+	}
+	f, err := s.AttachmentFiles.Open(a.TaskID, a.ID)
+	if err != nil {
+		return domain.Attachment{}, nil, err
+	}
+	return a, f, nil
+}

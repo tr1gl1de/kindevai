@@ -59,7 +59,7 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout}
+		Timeout: req.Timeout, Unpack: req.Unpack}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).
 		cmd.TestsFile, cmd.TestsTimeout = filepath.Join(dir, TestsCommandFile), req.TestsTimeout

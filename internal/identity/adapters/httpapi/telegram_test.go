@@ -508,8 +508,8 @@ func TestMiniAppCookieOverHTTPS(t *testing.T) {
 	e := telegramStack(t)
 	e.configure(t)
 	e.link(t, "alice", 42, "Ann")
-	rec := doCall(t, e.h, call{method: "POST", target: "/api/telegram/login", body: initBody(e.initData(t, 42, "Ann", "")),
-		headers: map[string]string{"X-Forwarded-Proto": "https"}})
+	rec := doCall(t, viaTrustedProxy(t, e.h), call{method: "POST", target: "/api/telegram/login", remote: "127.0.0.1:1",
+		body: initBody(e.initData(t, 42, "Ann", "")), headers: map[string]string{"X-Forwarded-Proto": "https"}})
 	c := tgCookie(t, rec)
 	if c == nil || !c.Secure || c.SameSite != http.SameSiteNoneMode || !c.Partitioned || !c.HttpOnly {
 		t.Fatalf("cookie = %+v", c)

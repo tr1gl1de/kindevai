@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,5 +134,60 @@ func TestPeerAndForwardedProto(t *testing.T) {
 	r.RemoteAddr = "[::1]:9"
 	if Peer(r).String() != "::1" || ForwardedProto(r) != "" {
 		t.Fatal("without the middleware Peer is RemoteAddr and no proto is trusted")
+	}
+}
+
+// KIN-129: some proxies (HAProxy, others) append their own X-Forwarded-For line instead of extending the client's.
+func TestForwardedForSpansHeaderLines(t *testing.T) {
+	t.Parallel()
+	tp, _ := ParseTrustedProxies("127.0.0.1")
+	var got string
+	h := tp.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = ClientIP(r) }))
+	r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:5"
+	r.Header.Add("X-Forwarded-For", "6.6.6.6") // sent by the client
+	r.Header.Add("X-Forwarded-For", "203.0.113.7")
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if got != "203.0.113.7" {
+		t.Fatalf("client IP = %q: a client must not choose its own address", got)
+	}
+}
+
+func TestExternalHTTPS(t *testing.T) {
+	t.Parallel()
+	trusted, _ := ParseTrustedProxies("127.0.0.1")
+	origins := PublicOrigins{"https://ai.example.com", "http://127.0.0.1:8080"}
+	tests := []struct {
+		name, peer, host, proto string
+		tls, want               bool
+	}{
+		{"direct TLS", "203.0.113.9:1", "x", "", true, true},
+		{"plain HTTP", "203.0.113.9:1", "x", "", false, false},
+		{"trusted proxy says https", "127.0.0.1:1", "x", "https", false, true},
+		{"trusted proxy says http", "127.0.0.1:1", "x", "http", false, false},
+		{"untrusted peer says https", "203.0.113.9:1", "x", "https", false, false},
+		{"https public origin", "203.0.113.9:1", "AI.example.com", "", false, true},
+		{"https public origin with its default port", "203.0.113.9:1", "ai.example.com:443", "", false, true},
+		{"another port is another origin", "203.0.113.9:1", "ai.example.com:8443", "", false, false},
+		{"http public origin", "127.0.0.1:1", "127.0.0.1:8080", "", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got bool
+			h := trusted.Middleware(origins.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = ExternalHTTPS(r)
+			})))
+			r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+			r.RemoteAddr, r.Host = tt.peer, tt.host
+			r.Header.Set("X-Forwarded-Proto", tt.proto)
+			if tt.tls {
+				r.TLS = &tls.ConnectionState{}
+			}
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if got != tt.want {
+				t.Fatalf("ExternalHTTPS = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -139,7 +139,8 @@ func (tp TrustedProxies) Middleware(next http.Handler) http.Handler {
 			r = r.WithContext(context.WithValue(r.Context(), viaProxyKey{}, viaProxy{
 				peer: peer.Addr().Unmap(), proto: strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))),
 			}))
-			hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+			// All header lines: a proxy may append its own line instead of extending the one the client sent.
+			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 			for i := len(hops) - 1; i >= 0; i-- {
 				a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 				if err != nil {
@@ -183,4 +184,30 @@ func ForwardedProto(r *http.Request) string {
 		return v.proto
 	}
 	return ""
+}
+
+// PublicOrigins are the normalized origins of --public-url, e.g. https://kindevai.example.com.
+type PublicOrigins []string
+
+type publicHTTPSKey struct{}
+
+// Middleware marks requests addressed to an https public origin: the operator said that name is served over TLS.
+func (po PublicOrigins) Middleware(next http.Handler) http.Handler {
+	if len(po) == 0 {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slices.Contains(po, "https://"+strings.TrimSuffix(strings.ToLower(r.Host), ":443")) {
+			r = r.WithContext(context.WithValue(r.Context(), publicHTTPSKey{}, true))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ExternalHTTPS reports whether the browser reached the Control Plane over HTTPS, to choose cookie attributes: TLS
+// here, a trusted proxy's X-Forwarded-Proto, or an https public origin. The last one rests on the Host header, which
+// a client controls, so never use this to decide that a transport is protected (see ForwardedProto for that).
+func ExternalHTTPS(r *http.Request) bool {
+	marked, _ := r.Context().Value(publicHTTPSKey{}).(bool)
+	return r.TLS != nil || ForwardedProto(r) == "https" || marked
 }

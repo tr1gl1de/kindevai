@@ -33,7 +33,7 @@ archives:
     ids: [ai-platform]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, README.md, README.ru.md, compose.yml, deploy/Caddyfile]
+    files: [LICENSE, README.md, README.ru.md, compose.yml, deploy/Caddyfile, deploy/caddy/*, deploy/nginx/*]
   - id: ai-runner
     ids: [ai-runner]
     formats: [tar.gz]

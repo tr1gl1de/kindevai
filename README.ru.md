@@ -41,6 +41,31 @@ Go (версия в `go.mod`), Node.js 24+ и npm (только для сбор�
 
 ## Быстрый старт
 
+Одна команда для Linux, WSL2 или macOS (amd64, arm64). Она ставит последний релиз, проверив его SHA256 (и provenance
+сборки, если выполнен вход в `gh`), и настраивает сервис systemd. Root не нужен; от root установка общесистемная.
+Для обновления запустите ту же команду; существующий файл сервиса никогда не перезаписывается.
+
+```bash
+# Control Plane на http://127.0.0.1:8080
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
+
+# Раннер: спросит одноразовый токен из «Раннеры → Добавить раннер» (ввод скрыт, токен не передаётся аргументом)
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
+```
+
+Или Control Plane в Docker:
+
+```bash
+docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:latest
+docker exec kindevai ai-platform setup-token
+```
+
+Параметры (`--version`, `--no-service`, `--token-file`, …): `… | sh -s -- --help`. Установка раннера также проверяет
+хост (git, nft, user namespaces, ядро) и печатает, что исправить. Если релизов ещё нет, скрипт сообщит об этом и
+ничего не изменит.
+
+Из исходников:
+
 ```bash
 make build            # собирает web/dist/app, затем bin/ai-platform со встроенным UI
 ./bin/ai-platform serve   # http://127.0.0.1:8080

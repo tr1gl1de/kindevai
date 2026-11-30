@@ -41,6 +41,31 @@ Go (version in `go.mod`), Node.js 24+ and npm (only to build the web UI), `make`
 
 ## Quick start
 
+One command, on Linux, WSL2 or macOS (amd64, arm64). It installs the latest release after checking its SHA256 (and
+its build provenance when `gh` is logged in) and sets up a systemd service. No root needed; as root it installs
+system-wide. Run the same command to upgrade; an existing service file is never overwritten.
+
+```bash
+# Control Plane on http://127.0.0.1:8080
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
+
+# Runner: asks for the one-time token from Runners -> Add runner (input hidden, never an argument)
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
+```
+
+Or the Control Plane in Docker:
+
+```bash
+docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:latest
+docker exec kindevai ai-platform setup-token
+```
+
+Options (`--version`, `--no-service`, `--token-file`, …): `… | sh -s -- --help`. The runner install also checks the
+host (git, nft, user namespaces, kernel) and prints the fixes. Without a published release the script says so and
+changes nothing.
+
+From source:
+
 ```bash
 make build            # builds web/dist/app, then bin/ai-platform with the UI embedded
 ./bin/ai-platform serve   # http://127.0.0.1:8080

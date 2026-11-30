@@ -261,3 +261,53 @@ func TestAttachmentsSweep(t *testing.T) {
 		t.Fatal("the task's attachment directory kept")
 	}
 }
+
+// AC: SVG/HTML are stored as text and downloaded as an attachment (never rendered by this origin); a body far over
+// the limit is cut by the server (413) and leaves no file; a form without a file part is refused.
+func TestAttachmentsActiveContentAndOversizedBodies(t *testing.T) {
+	t.Parallel()
+	lim := domain.AttachmentLimits{MaxFileBytes: 300, MaxMessageBytes: 500, MaxFiles: 5, Quota: 1 << 20}
+	do, upload, base, root, srv := attachServer(t, lim)
+	var svg AttachmentView
+	if c := upload("owner", "x.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), &svg); c != http.StatusCreated ||
+		svg.Kind != "text" {
+		t.Fatalf("svg %d %+v", c, svg)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+base+"/attachments/"+svg.ID, nil)
+	req.Header.Set("X-User", "owner")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if ct, cd := resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"); !strings.HasPrefix(ct, "text/plain") ||
+		!strings.HasPrefix(cd, "attachment;") {
+		t.Fatalf("svg served as %q %q", ct, cd)
+	}
+	var e AttachmentErrorBody
+	if c := upload("owner", "big.txt", bytes.Repeat([]byte("a"), 200<<10), &e); c != http.StatusRequestEntityTooLarge ||
+		e.Error != domain.AttachmentFileTooLarge {
+		t.Fatalf("oversized body %d %+v", c, e)
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, strings.Split(base, "/")[3]))
+	if len(entries) != 1 {
+		t.Fatalf("files left: %v", entries)
+	}
+	var b bytes.Buffer
+	mw := multipart.NewWriter(&b)
+	_ = mw.WriteField("note", "no file")
+	_ = mw.Close()
+	req, _ = http.NewRequestWithContext(t.Context(), "POST", srv.URL+base+"/attachments", &b)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-User", "owner")
+	if resp, err = srv.Client().Do(req); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("no file part %d", resp.StatusCode)
+	}
+	if c := do("owner", "POST", base+"/attachments", `{"file":"x"}`, nil); c != http.StatusUnsupportedMediaType {
+		t.Fatalf("json upload %d", c)
+	}
+}

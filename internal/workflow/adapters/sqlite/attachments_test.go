@@ -66,6 +66,13 @@ func TestAttachmentsRoundTripBindAndCascade(t *testing.T) {
 	if drafts, _ := r.DraftAttachments(ctx, "t1", "u1"); len(drafts) != 0 {
 		t.Fatalf("still drafts %v", drafts)
 	}
+	// The sweep deletes drafts only: one sent meanwhile stays.
+	if ok, err := r.DeleteDraft(ctx, a1.ID); err != nil || ok {
+		t.Fatalf("a sent attachment deleted as a draft: %v %v", ok, err)
+	}
+	if n, err := r.UserDraftBytes(ctx, "u1"); err != nil || n != 5 {
+		t.Fatalf("user drafts %d %v", n, err)
+	}
 	if _, err := d.ExecContext(ctx, "DELETE FROM plan_discussion_messages WHERE id = 'm1'"); err != nil {
 		t.Fatal(err)
 	}

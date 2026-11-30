@@ -64,6 +64,7 @@ func TestSniffAttachment(t *testing.T) {
 	}{
 		{"elf", "tool", head("\x7fELF\x02\x01", 64)},
 		{"plain gzip", "log.gz", head("\x1f\x8b\x08", 64)},
+		{"heic", "photo.heic", head("\x00\x00\x00\x18ftypheic", 64)},
 		{"nul byte", "a.txt", []byte("ab\x00cd")},
 		{"invalid utf-8", "a.txt", []byte("ab\xff\xfecd")},
 		{"empty", "a.txt", nil},

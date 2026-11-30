@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +32,10 @@ type AttachmentRepository interface {
 	// BindAttachments binds drafts to a message; domain.ErrConflict when one is no longer a draft.
 	BindAttachments(ctx context.Context, ids []string, messageID string) error
 	DeleteAttachment(ctx context.Context, id string) error
+	// DeleteDraft deletes the attachment only while it is a draft and reports whether it did.
+	DeleteDraft(ctx context.Context, id string) (bool, error)
+	// UserDraftBytes is the size of the user's drafts over all tasks.
+	UserDraftBytes(ctx context.Context, userID string) (int64, error)
 	StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
 	AttachmentBytes(ctx context.Context) (int64, error)
 	AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error)
@@ -69,8 +72,13 @@ const (
 
 // Attachment housekeeping.
 const (
-	// MaxConcurrentUploads bounds the uploads the Control Plane receives at once (disk and CPU of a small box).
+	// MaxConcurrentUploads bounds the uploads the Control Plane receives at once (disk and CPU of a small box), and
+	// MaxUserUploads those of one user, so one user cannot hold every slot.
 	MaxConcurrentUploads = 4
+	MaxUserUploads       = 2
+	// UserDraftMessages bounds a user's drafts over all tasks to this many messages' worth of bytes, so one user
+	// cannot fill the installation's quota with drafts.
+	UserDraftMessages = 2
 	// DraftTTL is how long an attachment that was never sent is kept.
 	DraftTTL = 24 * time.Hour
 	// orphanGrace keeps a file without a row (an upload being committed, a part file being written) this long.
@@ -104,17 +112,18 @@ type UploadGate struct {
 	mu       sync.Mutex
 	uploads  int
 	reserved int64
+	byUser   map[string]int
 }
 
 // NewUploadGate returns an idle gate.
-func NewUploadGate() *UploadGate { return &UploadGate{} }
+func NewUploadGate() *UploadGate { return &UploadGate{byUser: map[string]int{}} }
 
 // reserveUpload takes one of the concurrent upload slots and room for a whole file in the quota; release frees both.
-func (s *Service) reserveUpload(ctx context.Context, lim domain.AttachmentLimits) (release func(), err error) {
+func (s *Service) reserveUpload(ctx context.Context, userID string, lim domain.AttachmentLimits) (release func(), err error) {
 	g := s.Uploads
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.uploads >= MaxConcurrentUploads {
+	if g.uploads >= MaxConcurrentUploads || g.byUser[userID] >= MaxUserUploads {
 		return nil, &domain.AttachmentError{Code: domain.AttachmentUploadBusy}
 	}
 	used, err := s.Attachments.AttachmentBytes(ctx)
@@ -125,13 +134,30 @@ func (s *Service) reserveUpload(ctx context.Context, lim domain.AttachmentLimits
 		return nil, &domain.AttachmentError{Code: domain.AttachmentQuotaExceeded, Limit: lim.Quota}
 	}
 	g.uploads++
+	g.byUser[userID]++
 	g.reserved += lim.MaxFileBytes
 	return func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.uploads--
+		if g.byUser[userID]--; g.byUser[userID] <= 0 {
+			delete(g.byUser, userID)
+		}
 		g.reserved -= lim.MaxFileBytes
 	}, nil
+}
+
+// checkUserDrafts refuses a further draft of size when the user's drafts over all tasks would pass
+// UserDraftMessages messages' worth.
+func (s *Service) checkUserDrafts(ctx context.Context, userID string, size int64, lim domain.AttachmentLimits) error {
+	used, err := s.Attachments.UserDraftBytes(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if limit := UserDraftMessages * lim.MaxMessageBytes; used+size > limit {
+		return &domain.AttachmentError{Code: domain.AttachmentDraftsTooLarge, Limit: limit}
+	}
+	return nil
 }
 
 // UploadAttachment stores body as a draft attachment of p for the task's next message. Only writers of the
@@ -153,7 +179,10 @@ func (s *Service) UploadAttachment(ctx context.Context, p auth.Principal, taskID
 	if err := lim.CheckDraft(drafts, 1); err != nil {
 		return domain.Attachment{}, err
 	}
-	release, err := s.reserveUpload(ctx, lim)
+	if err := s.checkUserDrafts(ctx, p.UserID, 1, lim); err != nil {
+		return domain.Attachment{}, err
+	}
+	release, err := s.reserveUpload(ctx, p.UserID, lim)
 	if err != nil {
 		return domain.Attachment{}, err
 	}
@@ -191,6 +220,9 @@ func (s *Service) UploadAttachment(ctx context.Context, p auth.Principal, taskID
 			return err
 		}
 		if err := lim.CheckDraft(drafts, a.Size); err != nil {
+			return err
+		}
+		if err := s.checkUserDrafts(ctx, p.UserID, a.Size, lim); err != nil {
 			return err
 		}
 		if err := s.Attachments.CreateAttachment(ctx, &a); err != nil {
@@ -239,7 +271,8 @@ func (s *Service) RemoveAttachment(ctx context.Context, p auth.Principal, taskID
 	if err != nil {
 		return err
 	}
-	return s.AttachmentFiles.Remove(a.TaskID, a.ID)
+	_ = s.AttachmentFiles.Remove(a.TaskID, a.ID) // best effort: the orphan sweep removes a file left behind
+	return nil
 }
 
 // OpenAttachment opens an attachment for a reader of the task's discussion: sent attachments to anyone who sees
@@ -311,17 +344,24 @@ func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
 	}
 	now := s.now()
 	removed := 0
+	var failed []error
 	for {
 		stale, err := s.Attachments.StaleDrafts(ctx, now.Add(-DraftTTL), sweepBatch)
 		if err != nil {
 			return removed, err
 		}
 		for _, a := range stale {
-			if err := s.Attachments.DeleteAttachment(ctx, a.ID); err != nil {
+			// Only while still a draft: one sent meanwhile stays with its message.
+			deleted, err := s.Attachments.DeleteDraft(ctx, a.ID)
+			if err != nil {
 				return removed, err
 			}
+			if !deleted {
+				continue
+			}
 			if err := s.AttachmentFiles.Remove(a.TaskID, a.ID); err != nil {
-				return removed, err
+				failed = append(failed, err) // the file is an orphan now: the walk retries it
+				continue
 			}
 			removed++
 		}
@@ -330,36 +370,45 @@ func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
 		}
 	}
 	type file struct{ task, name string }
-	var old []file
-	err := s.AttachmentFiles.Walk(func(task, name string, mod time.Time) error {
-		if now.Sub(mod) >= orphanGrace {
-			old = append(old, file{task, name})
-		}
-		return nil
-	})
-	if err != nil {
-		return removed, err
-	}
-	for chunk := range slices.Chunk(old, sweepBatch) {
-		ids := make([]string, 0, len(chunk))
-		for _, f := range chunk {
+	var batch []file
+	flush := func() error {
+		ids := make([]string, 0, len(batch))
+		for _, f := range batch {
 			ids = append(ids, f.name)
 		}
 		known, err := s.Attachments.AttachmentIDs(ctx, ids)
 		if err != nil {
-			return removed, err
+			return err
 		}
-		for _, f := range chunk {
+		for _, f := range batch {
 			if known[f.name] && !strings.HasSuffix(f.name, ".part") {
 				continue
 			}
 			if err := s.AttachmentFiles.Remove(f.task, f.name); err != nil {
-				return removed, err
+				failed = append(failed, err)
+				continue
 			}
 			removed++
 		}
+		batch = batch[:0]
+		return nil
 	}
-	return removed, nil
+	err := s.AttachmentFiles.Walk(func(task, name string, mod time.Time) error {
+		if now.Sub(mod) < orphanGrace {
+			return nil
+		}
+		if batch = append(batch, file{task, name}); len(batch) >= sweepBatch {
+			return flush()
+		}
+		return nil
+	})
+	if err == nil && len(batch) > 0 {
+		err = flush()
+	}
+	if err != nil {
+		return removed, err
+	}
+	return removed, errors.Join(failed...)
 }
 
 // MessageAttachments returns the attachments a message carries (none when attachments are off).

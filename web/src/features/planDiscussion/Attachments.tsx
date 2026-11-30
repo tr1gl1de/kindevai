@@ -51,7 +51,7 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
       let total = live.reduce((n, i) => n + i.size, 0);
       const added: DraftItem[] = files.map((file) => {
         const item: DraftItem = { key: nextKey(), name: file.name, size: file.size, type: file.type || t("planDiscussion.attachments.unknownType"), progress: 0 };
-        const fmt = (b: number) => formatBytes(b, i18n.language);
+        const fmt = (b: number) => limitBytes(t, b, i18n.language);
         if (file.size === 0) return { ...item, error: t("planDiscussion.attachments.errors.empty_file") };
         if (file.size > limits.maxFileBytes) return { ...item, error: t("planDiscussion.attachments.errors.file_too_large", { limit: fmt(limits.maxFileBytes) }) };
         if (count + 1 > limits.maxFiles) return { ...item, error: t("planDiscussion.attachments.errors.too_many_files", { limit: limits.maxFiles }) };
@@ -92,10 +92,15 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
 function uploadError(t: TFunction, e: unknown, lng: string): string {
   const ae = attachmentError(e);
   if (ae) {
-    const limit = ae.code === "too_many_files" ? ae.limit : formatBytes(ae.limit, lng);
+    const limit = ae.code === "too_many_files" ? ae.limit : limitBytes(t, ae.limit, lng);
     return t(`planDiscussion.attachments.errors.${ae.code}`, { limit });
   }
   return errorMessage(t, e);
+}
+
+/** A limit in bytes: whole MiB as "20 MiB" (the server's limits are binary), anything else as formatBytes. */
+function limitBytes(t: TFunction, b: number, lng: string): string {
+  return b > 0 && b % (1 << 20) === 0 ? t("planDiscussion.attachments.mib", { n: b / (1 << 20) }) : formatBytes(b, lng);
 }
 
 export function kindLabel(t: TFunction, kind: string): string {
@@ -134,8 +139,8 @@ export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
       <span id={hintId} className="muted">
         {t("planDiscussion.attachments.hint", {
           files: limits.maxFiles,
-          file: formatBytes(limits.maxFileBytes, i18n.language),
-          message: formatBytes(limits.maxMessageBytes, i18n.language),
+          file: limitBytes(t, limits.maxFileBytes, i18n.language),
+          message: limitBytes(t, limits.maxMessageBytes, i18n.language),
         })}
       </span>
       {items.length > 0 && (

@@ -1591,6 +1591,7 @@ export const ru: Messages = {
       selected: "Файлы к отправке",
       uploading: "Загрузка {{name}}",
       remove: "Убрать {{name}}",
+      mib: "{{n}} МиБ",
       removeShort: "Убрать",
       unknownType: "файл",
       stillUploading: "Дождитесь окончания загрузки файлов и отправьте снова.",

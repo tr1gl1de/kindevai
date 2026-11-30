@@ -1591,6 +1591,7 @@ export const en = {
       selected: "Files to send",
       uploading: "Uploading {{name}}",
       remove: "Remove {{name}}",
+      mib: "{{n}} MiB",
       removeShort: "Remove",
       unknownType: "file",
       stillUploading: "Wait until the files are uploaded, then send.",

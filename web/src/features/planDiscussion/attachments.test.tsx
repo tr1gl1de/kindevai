@@ -81,7 +81,7 @@ describe("plan chat attachments", () => {
     await user.upload(input, [file("notes.md", 300), file("big.log", 2000), file("tool.exe", 10), file("b.txt", 200)]);
     const list = await screen.findByRole("list", { name: "Files to send" });
     expect(within(list).getByText("big.log")).toBeInTheDocument();
-    expect(within(list).getByText(/The file is larger than/)).toBeInTheDocument();
+    expect(within(list).getByText("The file is larger than 1 kB.")).toBeInTheDocument();
     expect(await within(list).findByText("This file type is not accepted.")).toBeInTheDocument();
     await waitFor(() => expect(uploads).toBe(3)); // the oversized file never left the browser
     await expectAccessible(container);
@@ -103,7 +103,8 @@ describe("plan chat attachments", () => {
   it("shows sent images with a preview, keeps drafts after a reload and is translated to Russian", async () => {
     const m: DiscussionMessage = { id: "m1", role: "user", author: "u1", planRevision: 1, text: "Look", status: "ANSWERED",
       createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z", attachments: [att({})] };
-    page(() => base({ messages: [m], used: 1, drafts: [att({ id: "d1", name: "draft.zip", kind: "archive", size: 100 })] }));
+    page(() => base({ messages: [m], used: 1, drafts: [att({ id: "d1", name: "draft.zip", kind: "archive", size: 100 })],
+      attachmentLimits: { maxFileBytes: 20 << 20, maxMessageBytes: 50 << 20, maxFiles: 10 } }));
     const { container } = await renderApp("/tasks/t1", "ru");
     const log = await screen.findByRole("log", { name: "Сообщения" });
     expect(await within(log).findByRole("img", { name: "shot.png" })).toHaveAttribute("src", "/api/tasks/t1/discussion/attachments/a1");
@@ -111,7 +112,7 @@ describe("plan chat attachments", () => {
     const drafts = screen.getByRole("list", { name: "Файлы к отправке" });
     expect(within(drafts).getByText("draft.zip")).toBeInTheDocument();
     expect(within(drafts).getByRole("button", { name: "Убрать draft.zip" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Прикрепить файлы")).toBeInTheDocument();
+    expect(screen.getByLabelText("Прикрепить файлы")).toHaveAccessibleDescription(/до 20 МиБ каждый, до 50 МиБ на сообщение/);
     await expectAccessible(container);
   });
 });

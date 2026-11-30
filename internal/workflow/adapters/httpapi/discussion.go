@@ -34,6 +34,8 @@ type MessageView struct {
 	DeliveredAt  *time.Time `json:"deliveredAt,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+	// Attachments are the files a user message carries (KIN-123).
+	Attachments []AttachmentView `json:"attachments,omitempty"`
 }
 
 // LimitsView is the discussion limits.
@@ -52,11 +54,15 @@ type ThreadView struct {
 	InFlight   bool          `json:"inFlight"`
 	Used       int           `json:"used"`
 	HasSession bool          `json:"hasSession"`
+	// Drafts are the reader's uploaded attachments not sent yet; AttachmentLimits is absent when attachments are off.
+	Drafts           []AttachmentView      `json:"drafts"`
+	AttachmentLimits *AttachmentLimitsView `json:"attachmentLimits,omitempty"`
 }
 
 // PostMessageRequest is POST /api/tasks/{id}/discussion/messages.
 type PostMessageRequest struct {
-	Text string `json:"text"`
+	Text        string   `json:"text"`
+	Attachments []string `json:"attachments,omitempty"` // ids of the sender's drafts (KIN-123)
 }
 
 // LimitErrorBody is a 429: code is the limit (message_too_long | answer_in_flight | plan_message_limit |
@@ -119,9 +125,16 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
-		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session}
+		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts)}
 	for _, m := range th.Messages {
-		out.Messages = append(out.Messages, messageView(m))
+		v := messageView(m)
+		if list := th.Attachments[m.ID]; len(list) > 0 {
+			v.Attachments = attachmentViews(list)
+		}
+		out.Messages = append(out.Messages, v)
+	}
+	if l := th.AttachmentLimits; l != (domain.AttachmentLimits{}) {
+		out.AttachmentLimits = &AttachmentLimitsView{MaxFileBytes: l.MaxFileBytes, MaxMessageBytes: l.MaxMessageBytes, MaxFiles: l.MaxFiles}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -135,12 +148,21 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, err := h.Service.PostMessage(r.Context(), p, r.PathValue("id"), req.Text)
+	m, err := h.Service.PostMessage(r.Context(), p, r.PathValue("id"), req.Text, req.Attachments...)
 	if err != nil {
-		h.discussionFail(w, err)
+		h.attachmentFail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, messageView(m))
+	v := messageView(m)
+	if len(req.Attachments) > 0 {
+		list, err := h.Service.MessageAttachments(r.Context(), m.ID)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		v.Attachments = attachmentViews(list)
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, v)
 }
 
 func (h *Handler) retryMessage(w http.ResponseWriter, r *http.Request) {

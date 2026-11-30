@@ -32,11 +32,11 @@ if [ "$bump" = auto ]; then
     git log --merges --format='MERGE-TITLE %b' "$base..HEAD" | sed -n 's/^MERGE-TITLE //p'
   })
   if printf '%s\n' "$titles" | grep -Fq '[major]' || git log --format=%B "$base..HEAD" | grep -q '^BREAKING CHANGE:'; then
-    bump=major
+    bump='major'
   elif printf '%s\n' "$titles" | grep -Fq '[minor]'; then
-    bump=minor
+    bump='minor'
   else
-    bump=patch
+    bump='patch'
   fi
 fi
 

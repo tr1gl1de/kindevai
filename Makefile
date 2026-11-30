@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln cover dev clean web-deps docker release-snapshot
+.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev clean web-deps docker release-snapshot
 
 # Installs web dependencies once per worktree (fresh worktrees have no node_modules).
 web-deps:
@@ -38,9 +38,10 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh) against throwaway git repos
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, install.sh), all against fakes
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
+	scripts/install.test.sh
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 	go test -race -shuffle=on -count=1 $(P)
@@ -61,7 +62,14 @@ endif
 GOLANGCI_LINT ?= golangci-lint
 GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-lint: web-deps ## go vet + golangci-lint + oxlint + stylelint + TypeScript typecheck
+SHELLCHECK ?= shellcheck
+
+# CI must have shellcheck; locally it is optional.
+lint-sh: ## shellcheck the installer and the release script
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh; \
+	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
+
+lint: web-deps lint-sh ## go vet + golangci-lint + shellcheck + oxlint + stylelint + TypeScript typecheck
 ifneq ($(HAS_GO),)
 	go vet $(GO_PKGS)
 	@command -v $(GOLANGCI_LINT) >/dev/null || { echo "golangci-lint not installed (https://golangci-lint.run)"; exit 1; }

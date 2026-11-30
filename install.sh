@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 # Everything is in functions and main is the last line, so a truncated download runs nothing.
-# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,TTY} exist for the tests (scripts/install.test.sh).
+# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY} exist for the tests (scripts/install.test.sh).
 set -eu
 
 REPO=tr1gl1de/kindevai
@@ -11,11 +11,12 @@ GITHUB=https://github.com
 PROC=${KINDEV_INSTALL_PROC:-/proc}
 UNIT_DIR=${KINDEV_INSTALL_UNIT_DIR:-/etc/systemd/system}
 STATE_DIR=${KINDEV_INSTALL_STATE_DIR:-/var/lib}
+CADDY_DIR=${KINDEV_INSTALL_CADDY_DIR:-/etc/caddy}
 TTY=${KINDEV_INSTALL_TTY:-/dev/tty}
 
 COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0
 SERVER='' TOKEN_FILE=''
-LISTEN='' PUBLIC_URL='' TRUSTED_PROXIES=''
+LISTEN='' PUBLIC_URL='' TRUSTED_PROXIES='' CADDY=''
 TMP=''
 
 say() { printf '%s\n' "$*"; }
@@ -42,6 +43,8 @@ control-plane:
   --listen ADDR:PORT       default 127.0.0.1:8080; keep it on loopback and put a reverse proxy in front
   --public-url URL         the https:// origin users and runners open
   --trusted-proxies CIDRS  proxies whose X-Forwarded-* headers are believed (default: none)
+  --with-caddy DOMAIN      behind a Caddy on this host: loopback, https://DOMAIN, Caddy trusted. Adds a site file if
+                           your Caddyfile imports conf.d, else prints it; never changes an existing file
 
 runner:
   --server URL             enroll with this Control Plane; asks for the one-time token (input hidden)
@@ -89,7 +92,7 @@ parse_args() {
         exit 0
         ;;
       --version | --bin-dir | --data-dir) ;;
-      --listen | --public-url | --trusted-proxies) [ "$COMPONENT" = control-plane ] || die "$1 is a control-plane option" ;;
+      --listen | --public-url | --trusted-proxies | --with-caddy) [ "$COMPONENT" = control-plane ] || die "$1 is a control-plane option" ;;
       --server | --token-file) [ "$COMPONENT" = runner ] || die "$1 is a runner option" ;;
       *) die "unknown option (see --help); options take their value as a separate word" ;;
     esac
@@ -101,6 +104,7 @@ parse_args() {
       --listen) LISTEN=$2 ;;
       --public-url) PUBLIC_URL=$2 ;;
       --trusted-proxies) TRUSTED_PROXIES=$2 ;;
+      --with-caddy) CADDY=$2 ;;
       --server) SERVER=$2 ;;
       --token-file) TOKEN_FILE=$2 ;;
     esac
@@ -109,6 +113,14 @@ parse_args() {
 
   if [ -n "$VERSION" ]; then
     case $VERSION in v*) ;; *) VERSION=v$VERSION ;; esac
+  fi
+  if [ -n "$CADDY" ]; then
+    case $CADDY in *[!A-Za-z0-9.-]* | [.-]*) die "--with-caddy needs a plain domain name, e.g. kindevai.example.com" ;; esac
+    [ -z "$PUBLIC_URL" ] || die "--with-caddy sets the public URL itself; drop --public-url"
+    LISTEN=${LISTEN:-127.0.0.1:8080}
+    case $LISTEN in 127.* | localhost:* | '[::1]:'*) ;; *) die "--with-caddy needs --listen on loopback, e.g. 127.0.0.1:8080" ;; esac
+    PUBLIC_URL=https://$CADDY
+    TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
   fi
   if [ -n "$LISTEN" ]; then
     safe --listen "$LISTEN"
@@ -497,12 +509,33 @@ setup_control_plane() {
     say "Behind a reverse proxy, name it with --trusted-proxies (same host: 127.0.0.1/32,::1/128). Forwarded headers"
     say "are ignored otherwise, and remote runners are refused."
   fi
+  [ -z "$CADDY" ] || setup_caddy
   if [ "$MODE" = system ]; then
     say "First run: print the one-time setup token with: sudo -u $NAME $EXE setup-token --data-dir $DATA_DIR"
   else
     say "First run: print the one-time setup token with: $EXE setup-token --data-dir $DATA_DIR"
   fi
   say "Then open ${PUBLIC_URL:-http://$ADDR} and create the Owner account."
+}
+
+# Adds the site to a Caddy configuration that imports conf.d, if that changes no existing file; prints it otherwise.
+setup_caddy() {
+  site=$CADDY_DIR/conf.d/kindevai.caddy
+  grep -v '^#' "$TMP/x/deploy/caddy/kindevai.caddy" |
+    sed -e "s#kindevai\.example\.com#$CADDY#g" -e "s#127\.0\.0\.1:8080#$LISTEN#g" >"$TMP/site"
+  if have caddy && [ -w "$CADDY_DIR/conf.d" ] && [ ! -e "$site" ] && [ ! -L "$site" ] &&
+    grep -Eq '^[[:space:]]*import[[:space:]]+("?/etc/caddy/|"?\./)?"?conf\.d/(\*|\*\.caddy)"?[[:space:]]*$' "$CADDY_DIR/Caddyfile" 2>/dev/null; then
+    (set -C && cat "$TMP/site" >"$site") # set -C: never over a file that appeared meanwhile
+    if caddy validate --adapter caddyfile --config "$CADDY_DIR/Caddyfile" >/dev/null 2>&1; then
+      chmod 0644 "$site"
+      say "Wrote $site. Activate it with: sudo systemctl reload caddy"
+      return
+    fi
+    rm -f "$site"
+    warn "Caddy rejects its configuration with this site added, so nothing was changed there"
+  fi
+  say "Add this site to your Caddy configuration (nothing was written there), then: sudo systemctl reload caddy"
+  cat "$TMP/site"
 }
 
 wait_healthy() {

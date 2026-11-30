@@ -156,7 +156,34 @@ type Assign struct {
 	// Credential is added by the Control Plane right before sending (Channel.Prepare), never stored in its command
 	// log: a short-lived installation token for Repository only (KIN-28).
 	Credential *GitCredential `json:"credential,omitempty"`
+	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads each from
+	// AttachmentPath with its Token (added by Channel.Prepare like Credential, never stored) into the attempt's
+	// state directory, outside the worktree, before the CLI starts. Untrusted data: they change nothing else.
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
+
+// AttachmentRef is one file an attempt's CLI gets (KIN-124).
+type AttachmentRef struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"` // the display name (untrusted; the runner makes its own file name of it)
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"` // hex: the runner verifies the download
+	Kind   string `json:"kind"`   // image | video | text | document | archive
+	Token  string `json:"token,omitempty"`
+}
+
+// Attachment delivery (KIN-124). AttachmentPath + id is the download endpoint: outside /api/ (runners are machines),
+// authorized only by the token in "Authorization: Bearer", which binds the runner, the attempt (step, fence) and the
+// attachment and expires; the Control Plane also requires the attempt to be current.
+const (
+	AttachmentPath = "/runner/attachments/"
+	MaxAttachments = 10
+	// MaxAttachmentBytes and MaxAttachmentsBytes bound what a runner downloads for one attempt (the Control Plane's
+	// own limits are lower).
+	MaxAttachmentBytes  = 64 << 20
+	MaxAttachmentsBytes = 128 << 20
+	MaxAttachmentToken  = 1024
+)
 
 // Agent adapters a runner may be assigned: the mock agent and the AI CLIs (KIN-32/KIN-79).
 const (

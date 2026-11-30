@@ -167,6 +167,9 @@ type Executor struct {
 	// often one in progress is reported (DefaultPrepareKeepalive when zero).
 	PrepareTimeout   time.Duration
 	PrepareKeepalive time.Duration
+	// Attachments delivers a chat turn's attachments into the attempt's state directory (KIN-124); without it an
+	// assignment with attachments fails.
+	Attachments AttachmentDeliverer
 	// QuotaEvery is how often the session store of a running attempt whose sandbox bounds it (Quota) is measured
 	// (DefaultQuotaEvery when zero, KIN-115).
 	QuotaEvery time.Duration
@@ -268,6 +271,10 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
 			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
 			TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead}
+		for _, f := range a.Attachments {
+			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
+				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
+		}
 		if a.TimeoutSec != 0 {
 			as.Timeout = time.Duration(min(max(a.TimeoutSec, -1), int64(domain.MaxAgentTimeout/time.Second)+1)) * time.Second
 		}
@@ -359,11 +366,14 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 		return fmt.Errorf("preparing the attempt directory: %w", err)
 	}
 	r := &run{rec: domain.Record{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Project: a.Project, Task: a.Task,
-		Scenario: a.ScenarioOrDefault(), Preparing: a.Base != ""}, done: make(chan struct{})}
+		Scenario: a.ScenarioOrDefault(), Preparing: a.Base != "" || len(a.Attachments) > 0}, done: make(chan struct{})}
 	if err := x.Journal.Save(r.rec); err != nil {
 		return fmt.Errorf("recording the attempt: %w", err)
 	}
 	r.known = []string{a.Token.Reveal()}
+	for _, f := range a.Attachments { // download tokens (KIN-124) are masked like the git token
+		r.known = append(r.known, f.Token.Reveal())
+	}
 	if x.KnownSecrets != nil {
 		r.known = append(r.known, x.KnownSecrets()...)
 	}
@@ -378,7 +388,7 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 		x.wg.Go(func() { x.publish(pctx, r, a) })
 		return nil
 	}
-	if a.Base != "" {
+	if a.Base != "" || len(a.Attachments) > 0 {
 		// KIN-71: the worktree (possibly a first clone) is prepared in the background, so the command is
 		// acknowledged now and the channel keeps applying commands (a cancel stops the preparation).
 		pctx, stop := context.WithTimeoutCause(x.lifetime(), x.prepareTimeout(), errPrepareTimeout)
@@ -489,11 +499,22 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil}
+	if len(a.Delivered.Files) > 0 { // the attachments (KIN-124): readable outside the worktree, listed in the prompt
+		req.AddDirs = []string{a.Delivered.Dir}
+		if sandbox != nil { // an archive is parsed and unpacked only inside the sandbox
+			req.Unpack = a.Delivered.Archives()
+		}
+		for _, p := range a.Delivered.Images() {
+			if !strings.Contains(p, ",") { // Codex takes one comma-separated list; such a path stays in the prompt only
+				req.Images = append(req.Images, p)
+			}
+		}
+	}
 	if !a.ReadOnly() {
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
-	return x.Agents.Prepare(dir, req, x.reviewPrompt(a, workdir), perms)
+	return x.Agents.Prepare(dir, req, x.reviewPrompt(a, workdir)+a.Delivered.PromptSection(sandbox != nil), perms)
 }
 
 // untrustedTagRe finds anything that could open or close an <untrusted> fence (any case, spaces), as the Control
@@ -669,7 +690,14 @@ func (x *Executor) prepareKeepalive() time.Duration {
 // reported: the next runner process fails the attempt from its journal record (Recover).
 func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assignment, dir string) {
 	defer r.stopPrep()
-	workdir, failure, err := x.prepareWorkspace(ctx, a, r)
+	var workdir, failure string
+	var err error
+	if a.Base != "" {
+		workdir, failure, err = x.prepareWorkspace(ctx, a, r)
+	}
+	if failure == "" && err == nil && len(a.Attachments) > 0 {
+		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
+	}
 	x.mu.Lock()
 	r.stopPrep = nil
 	switch {
@@ -870,6 +898,27 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 		return "", "", fmt.Errorf("emitting workspace.prepared: %w", err)
 	}
 	return dir, "", nil
+}
+
+// deliverAttachments downloads the assignment's attachments into the state directory dir (KIN-124), reported like a
+// workspace preparation (the claim's lease is renewed meanwhile). A failure is the attempt's failure reason.
+func (x *Executor) deliverAttachments(ctx context.Context, a domain.Assignment, r *run, dir string) (domain.Delivered, string) {
+	if x.Attachments == nil {
+		return domain.Delivered{}, "attachments: this runner cannot receive attachments"
+	}
+	progress := x.startProgress(r)
+	d, err := x.Attachments.Deliver(ctx, dir, a.Attachments)
+	progress.end()
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errPrepareTimeout) {
+			return d, fmt.Sprintf("attachments: %v after %s", errPrepareTimeout, x.prepareTimeout())
+		}
+		if ctx.Err() == nil {
+			x.logger().Warn("delivering attachments", "step", a.Step, "fence", a.Fence, "err", err)
+		}
+		return d, r.mask("attachments: " + err.Error())
+	}
+	return d, ""
 }
 
 // finishWorkspace saves the attempt's work to its branch, reports the changes and removes the worktree. A failure

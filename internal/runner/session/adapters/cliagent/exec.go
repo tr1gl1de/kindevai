@@ -3,6 +3,7 @@
 package cliagent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
 )
 
 // Files of an attempt's CLI run in its state directory (KIN-79). The CLI writes its output to files, not to the
@@ -77,6 +80,11 @@ func ExecMain(args []string, stderr io.Writer) int {
 	grace := fs.Duration("grace", DefaultGrace, "time between SIGTERM and SIGKILL")
 	tests := fs.String("tests", "", "a file with the test command to run in the working directory after the CLI succeeded")
 	testsTimeout := fs.Duration("tests-timeout", DefaultTestsTimeout, "the test run's timeout")
+	var archives []string
+	fs.Func("unpack", "an attached archive to unpack before the CLI starts (repeatable; KIN-124)", func(p string) error {
+		archives = append(archives, p)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -90,7 +98,9 @@ func ExecMain(args []string, stderr io.Writer) int {
 	// is then unknown). A handler, not SIG_IGN: the CLI must not inherit an ignored SIGTERM.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	end, err := execCLI(*state, *prompt, *timeout, *grace, argv)
+	end, err := unpackThenExec(archives, sigs, *timeout, func(left time.Duration) (ExecEnd, error) {
+		return execCLI(*state, *prompt, left, *grace, argv)
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, "agent-exec:", err)
 		end = ExecEnd{Code: 127}
@@ -107,6 +117,45 @@ func ExecMain(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return end.Code
+}
+
+// unpackThenExec unpacks the attached archives (KIN-124) and then runs the CLI in what is left of the timeout. A
+// cancel's signal during the extraction stops it and the CLI never starts; a failed extraction (a refused archive is
+// not one) fails the run.
+func unpackThenExec(archives []string, sigs <-chan os.Signal, timeout time.Duration,
+	run func(left time.Duration) (ExecEnd, error)) (ExecEnd, error) {
+	if len(archives) == 0 {
+		return run(timeout)
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- attachments.UnpackAll(ctx, archives, attachments.DefaultLimits()) }()
+	var err error
+	cancelled := false
+	select {
+	case <-sigs:
+		cancelled = true
+		cancel()
+		err = <-done
+	case err = <-done:
+		select {
+		case <-sigs:
+			cancelled = true
+		default:
+		}
+	}
+	left := timeout - time.Since(start)
+	switch {
+	case cancelled:
+		return ExecEnd{Code: -1, Signaled: true}, nil
+	case left <= 0 || errors.Is(err, context.DeadlineExceeded):
+		return ExecEnd{Code: -1, TimedOut: true}, nil
+	case err != nil:
+		return ExecEnd{}, fmt.Errorf("unpacking the attachments: %w", err)
+	}
+	return run(left)
 }
 
 func execCLI(state, prompt string, timeout, grace time.Duration, argv []string) (ExecEnd, error) {

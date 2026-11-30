@@ -1,9 +1,9 @@
 # kindevai Runner as a system service (Linux, WSL2 with systemd enabled).
 # Install:
 #   sudo install -m 0755 ai-runner /usr/local/bin/ai-runner
-#   sudo useradd --system --home-dir /var/lib/kindevai-runner --shell /usr/sbin/nologin kindevai-runner
+#   sudo useradd --system --home-dir /var/lib/kindevai-runner-home --shell /usr/sbin/nologin kindevai-runner
 #   sudo install -m 0644 kindevai-runner.service /etc/systemd/system/
-#   sudo install -d -m 0700 -o kindevai-runner -g kindevai-runner /var/lib/kindevai-runner
+#   sudo install -d -m 0700 -o kindevai-runner -g kindevai-runner /var/lib/kindevai-runner /var/lib/kindevai-runner-home
 #   sudo -u kindevai-runner ai-runner enroll --server https://kindevai.example.com --data-dir /var/lib/kindevai-runner
 #   sudo systemctl daemon-reload && sudo systemctl enable --now kindevai-runner
 [Unit]
@@ -16,6 +16,9 @@ After=network-online.target
 Type=simple
 User=kindevai-runner
 Group=kindevai-runner
+# The AI CLIs' logins; never inside the data directory. Log in with:
+#   sudo -u kindevai-runner ai-runner cli-login claude --cli-home /var/lib/kindevai-runner-home
+Environment=KINDEV_RUNNER_CLI_HOME=/var/lib/kindevai-runner-home
 ExecStart=/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner
 StateDirectory=kindevai-runner
 StateDirectoryMode=0700

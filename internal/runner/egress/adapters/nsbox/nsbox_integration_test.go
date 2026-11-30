@@ -29,6 +29,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 )
 
 // The test binary is also the helper (KINDEV_NSBOX_HELPER) and the agent (KINDEV_NSBOX_AGENT).
@@ -41,6 +42,8 @@ func TestMain(m *testing.M) {
 		select {}
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "1":
 		os.Exit(agentMain())
+	case os.Getenv("KINDEV_NSBOX_AGENT") == "exec": // ai-runner agent-exec (KIN-124)
+		os.Exit(cliagent.ExecMain(os.Args[1:], os.Stderr))
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "sessions":
 		os.Exit(sessionsAgent())
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "poll":

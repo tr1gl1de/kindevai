@@ -781,7 +781,7 @@ You only merge `dev` into `main` (a pull request `dev` → `main`). The **Releas
 
 A commit of `main` that already has a tag is not released again. Releases run one at a time, so two quick merges
 never get the same version; if several pushes queue up, the newest one is released. If a run fails after creating
-the tag, re-run it: a tag without a GitHub Release is published again under the same version. To choose the bump yourself, run
+the tag, use **Re-run failed jobs**: a tag without a GitHub Release is published again under the same version. To choose the bump yourself, run
 **Actions → Release → Run workflow** on `main` with **release** ticked and a bump. Without **release** the run is a
 dry run that publishes nothing; use it on `dev` to rehearse a release.
 

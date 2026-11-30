@@ -79,7 +79,12 @@ jobs:
             # HEAD already has a stable tag. A tag without a GitHub Release is an earlier run that failed after
             # tagging: publish that tag again instead of skipping it (or giving the next push a new number).
             version=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-            if gh release view "$version" >/dev/null 2>&1; then
+            out=$(gh release view "$version" 2>&1) && found=true || found=false
+            if [ "$found" = false ] && ! printf '%s' "$out" | grep -q 'release not found'; then
+              echo "::error::Cannot tell whether $version is released: $out" # never republish on a network error
+              exit 1
+            fi
+            if [ "$found" = true ]; then
               echo "::notice::$GITHUB_SHA is already released as $version; nothing to do."
               mode=skip
             else

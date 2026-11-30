@@ -185,6 +185,9 @@ set_paths() {
     launchd) UNIT=$HOME/Library/LaunchAgents/io.kindevai.runner.plist ;;
     none) UNIT='' ;;
   esac
+  CLI_HOME=''
+  if [ "$MODE" = system ] && [ "$COMPONENT" = runner ]; then CLI_HOME=$STATE_DIR/$NAME-home; fi
+  [ "$MODE" != launchd ] || safe "your home directory ($HOME)" "$HOME"
   if [ -n "$UNIT" ] && [ -e "$UNIT" ] && [ -n "$LISTEN$PUBLIC_URL$TRUSTED_PROXIES" ]; then
     die "$UNIT already exists and is not overwritten: change the flags on its ExecStart line yourself, or remove it and run this again"
   fi
@@ -239,7 +242,7 @@ verify_attestation() {
   elif [ "$REQUIRE_ATTESTATION" = 1 ]; then
     die "--verify-attestation needs the GitHub CLI, logged in (gh auth login)"
   else
-    say "Checksum verified"
+    say "Checksum verified (build provenance was not checked: that needs the GitHub CLI, logged in)"
   fi
 }
 
@@ -299,21 +302,40 @@ check_runner_prerequisites() {
   [ "$found" = 1 ] || say "Runner prerequisites: ok"
 }
 
-ensure_user() { # ensure_user <name>: the system user a root-installed service runs as, owning the data directory
-  if ! id "$1" >/dev/null 2>&1; then
-    useradd --system --user-group --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$1"
+# The system user a root-installed service runs as, owning the data directory (and the runner's separate CLI home).
+ensure_user() {
+  for d in "$DATA_DIR" ${CLI_HOME:+"$CLI_HOME"}; do
+    [ ! -L "$d" ] || die "$d is a symbolic link; use a real directory"
+    if [ -d "$d" ] && [ -n "$(ls -A "$d")" ] && [ "$(dir_owner "$d")" != "$(id -u "$NAME" 2>/dev/null || echo none)" ]; then
+      die "$d is in use and does not belong to the user $NAME; choose another --data-dir"
+    fi
+  done
+  if ! id "$NAME" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "${CLI_HOME:-$DATA_DIR}" --shell /usr/sbin/nologin "$NAME"
   fi
-  mkdir -p "$DATA_DIR"
-  chmod 0700 "$DATA_DIR"
-  chown "$1:$1" "$DATA_DIR"
+  for d in "$DATA_DIR" ${CLI_HOME:+"$CLI_HOME"}; do
+    if [ ! -d "$d" ] || [ -z "$(ls -A "$d")" ]; then
+      mkdir -p "$d"
+      chmod 0700 "$d"
+      chown -h "$NAME:$NAME" "$d"
+    fi
+  done
 }
+
+# shellcheck disable=SC2012 # stat differs between GNU and BSD; only the numeric owner column is used
+dir_owner() { ls -nd "$1" | awk '{ print $3 }'; }
 
 ctl() { if [ "$MODE" = user ]; then systemctl --user "$@"; else systemctl "$@"; fi; }
 
 start_service() {
   if [ "$MODE" = launchd ]; then
     launchctl bootout "gui/$(id -u)/io.kindevai.runner" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$UNIT"
+    tries=0 # bootout finishes in the background, and bootstrap fails until it has
+    until launchctl bootstrap "gui/$(id -u)" "$UNIT" 2>/dev/null; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 10 ] || die "launchd did not start the runner; try: launchctl bootstrap gui/$(id -u) $UNIT"
+      sleep 1
+    done
     return
   fi
   ctl daemon-reload
@@ -338,7 +360,8 @@ write_unit() { # stdin -> $UNIT; an existing file is kept as it is
 runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
-    system) sed -e "s#/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner.service" ;;
+    system) sed -e "s#/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner.service" |
+      sed -e "s#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=$CLI_HOME#" ;;
     user) sed -e "s#%h/.local/bin/ai-runner run --data-dir %h/.local/share/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner-user.service" ;;
     launchd)
       mkdir -p "$HOME/Library/Logs"
@@ -349,11 +372,23 @@ runner_unit() {
   esac
 }
 
-as_service_user() { if [ "$MODE" = system ]; then runuser -u "$NAME" -- "$@"; else "$@"; fi; }
+# As the service user: its own HOME, no environment of root's except the proxy, and a directory it can read.
+as_service_user() {
+  if [ "$MODE" = system ]; then
+    (cd / && runuser -u "$NAME" -- env -i HOME="$CLI_HOME" PATH="$PATH" TERM="${TERM:-dumb}" \
+      HTTPS_PROXY="${HTTPS_PROXY:-${https_proxy:-}}" NO_PROXY="${NO_PROXY:-${no_proxy:-}}" "$@")
+  else
+    "$@"
+  fi
+}
 
 # The token goes from the terminal or the file straight to ai-runner; this script never reads it.
 enroll() {
   if [ -n "$TOKEN_FILE" ] && [ "$MODE" = system ]; then
+    case $(ls -Lld "$TOKEN_FILE") in
+      -r[w-]-------*) ;;
+      *) die "the token file must be readable by its owner only: chmod 600 it" ;;
+    esac
     as_service_user "$EXE" enroll --server "$SERVER" --data-dir "$DATA_DIR" <"$TOKEN_FILE"
   elif [ -n "$TOKEN_FILE" ]; then
     "$EXE" enroll --server "$SERVER" --data-dir "$DATA_DIR" --token-file "$TOKEN_FILE"
@@ -366,7 +401,7 @@ enroll() {
 
 setup_runner() {
   check_runner_prerequisites
-  [ "$MODE" != system ] || ensure_user "$NAME"
+  [ "$MODE" != system ] || ensure_user
   if [ -e "$DATA_DIR/config.json" ]; then
     [ -z "$SERVER" ] || say "This runner is already enrolled; keeping its registration"
   elif [ -n "$SERVER" ]; then
@@ -388,8 +423,13 @@ setup_runner() {
     start_service
   fi
   say "Next: compare the fingerprint with the runner's card in the Dashboard, approve it, then log the AI CLIs in:"
-  say "  $EXE fingerprint --data-dir $DATA_DIR"
-  say "  $EXE cli-login claude"
+  if [ "$MODE" = system ]; then
+    say "  sudo -u $NAME $EXE fingerprint --data-dir $DATA_DIR"
+    say "  sudo -u $NAME $EXE cli-login claude --cli-home $CLI_HOME"
+  else
+    say "  $EXE fingerprint --data-dir $DATA_DIR"
+    say "  $EXE cli-login claude"
+  fi
 }
 
 control_plane_unit() {
@@ -441,7 +481,7 @@ setup_control_plane() {
     [ -z "$TRUSTED_PROXIES" ] || flags="$flags --trusted-proxies $TRUSTED_PROXIES"
     say "No service was set up. Start the Control Plane with: $EXE serve $flags"
   else
-    [ "$MODE" != system ] || ensure_user "$NAME"
+    [ "$MODE" != system ] || ensure_user
     control_plane_unit >"$TMP/cp-unit"
     write_unit <"$TMP/cp-unit"
     kept=$(sed -n 's/^ExecStart=.* --addr[ =]\([^ ]*\).*/\1/p' "$UNIT" | head -n 1)

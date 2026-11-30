@@ -145,7 +145,7 @@ describe("plan discussion on the task page", () => {
     expect(screen.getByText("No messages yet. Ask the AI to change or explain the plan.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(box).toHaveAccessibleDescription(/Write a message first/);
+    expect(box).toHaveAccessibleDescription(/Write a message or attach a file first/);
     expect(box).toHaveFocus();
 
     await fill(user, box, "This message is far too long");

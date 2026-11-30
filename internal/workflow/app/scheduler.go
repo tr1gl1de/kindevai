@@ -72,6 +72,8 @@ type Assignment struct {
 	// BranchHead is the published head of the step's work branch for a CI fix round's implementer (KIN-106): the
 	// runner continues from it even when it does not hold the branch (the runner that did was lost).
 	BranchHead string
+	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads them.
+	Attachments []domain.Attachment
 }
 
 // TestCommands gives the test command configured for a project's repository (KIN-35; "" when none is).

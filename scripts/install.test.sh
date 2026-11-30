@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# Tests for install.sh (KIN-128): fake curl/uname/id/systemctl/launchctl/gh on PATH, a fake release on disk and a
+# throwaway HOME. No network, no root, no real service manager. Run: make test-scripts
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/../install.sh"
+tmp=$(mktemp -d) || exit 1
+[ -n "$tmp" ] && [ -d "$tmp" ] || exit 1 # never run the cases below against real paths
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+bad() { echo "FAIL: $1"; sed 's/^/    /' "$tmp/out"; fail=1; }
+: >"$tmp/out"
+
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+# ---- fake release v1.2.3 for every platform ----
+rel="$tmp/www/v1.2.3"; mkdir -p "$rel"
+for b in ai-platform ai-runner; do
+  d="$tmp/pack-$b"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
+  cat >"$d/$b" <<'FAKE'
+#!/bin/sh
+echo "${0##*/} $*" >>"$FAKE_LOG"
+case $1 in
+  enroll)
+    [ -z "${FAKE_ENROLL_FAIL:-}" ] || exit 1
+    while [ $# -gt 0 ]; do [ "$1" = --data-dir ] && mkdir -p "$2" && echo {} >"$2/config.json"; shift; done ;;
+  version) echo "1.2.3" ;;
+esac
+exit 0
+FAKE
+  chmod +x "$d/$b"
+  n=kindevai; [ "$b" = ai-runner ] && n=kindevai-runner
+  for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+    tar -C "$d" -czf "$rel/${n}_1.2.3_$p.tar.gz" "$b" deploy
+  done
+done
+(cd "$rel" && for f in *.tar.gz; do echo "$(sha "$f")  $f"; done >SHA256SUMS)
+
+# ---- fakes ----
+mkdir -p "$tmp/bin"
+mk() { cat >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
+mk curl <<'FAKE'
+#!/bin/sh
+out= url=
+while [ $# -gt 0 ]; do case $1 in
+  -o) out=$2; shift 2 ;; -w | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
+esac; done
+echo "curl $url" >>"$FAKE_LOG"
+case $url in
+  https://github.com/tr1gl1de/kindevai/releases/latest)
+    [ -z "${FAKE_OFFLINE:-}" ] || exit 6
+    printf %s "${FAKE_LATEST-https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.3}" ;;
+  https://github.com/tr1gl1de/kindevai/releases/download/*)
+    f=$FAKE_WWW/${url#*/releases/download/}
+    [ -f "$f" ] || exit 22
+    cp "$f" "$out" ;;
+  *) exit 22 ;;
+esac
+FAKE
+mk uname <<'FAKE'
+#!/bin/sh
+case ${1:-} in -s) echo "${FAKE_OS:-Linux}" ;; -m) echo "${FAKE_ARCH:-x86_64}" ;; -r) echo "${FAKE_KERNEL:-6.8.0-31}" ;; esac
+FAKE
+mk id <<'FAKE'
+#!/bin/sh
+[ "$*" = -u ] && echo "${FAKE_UID:-1000}" && exit 0
+exit 1 # id <service user>: does not exist yet
+FAKE
+mk systemctl <<'FAKE'
+#!/bin/sh
+echo "systemctl $*" >>"$FAKE_LOG"
+[ -z "${FAKE_NO_SYSTEMD:-}" ]
+FAKE
+mk launchctl <<'FAKE'
+#!/bin/sh
+echo "launchctl $*" >>"$FAKE_LOG"
+[ "$1" != bootstrap ] || [ "$(grep -c "launchctl bootstrap" "$FAKE_LOG")" -gt "${FAKE_BOOTSTRAP_FAILS:-0}" ]
+FAKE
+mk caddy <<'FAKE'
+#!/bin/sh
+echo "caddy $*" >>"$FAKE_LOG"
+[ -z "${FAKE_CADDY_INVALID:-}" ]
+FAKE
+for c in useradd chown; do
+  mk "$c" <<'FAKE'
+#!/bin/sh
+echo "${0##*/} $*" >>"$FAKE_LOG"
+FAKE
+done
+mk runuser <<'FAKE'
+#!/bin/sh
+echo "runuser $*" >>"$FAKE_LOG"
+while [ "$1" != -- ]; do shift; done
+shift
+[ "$1 $2" != "env -i" ] || shift 2 # keep FAKE_LOG
+exec env "$@"
+FAKE
+for c in git nft claude codex sleep; do echo '#!/bin/sh' | mk "$c"; done
+gh_fake() { # gh_fake <auth exit> <attestation exit>
+  mk gh <<FAKE
+#!/bin/sh
+echo "gh \$*" >>"\$FAKE_LOG"
+case \$1 in auth) exit $1 ;; attestation) exit $2 ;; esac
+FAKE
+}
+export PATH="$tmp/bin:$PATH"
+
+n=0
+run() { # run <args...>: output in $tmp/out, exit code in $rc, calls in $FAKE_LOG
+  rc=0; sh "$script" "$@" >"$tmp/out" 2>&1 </dev/null || rc=$?
+}
+fresh() {
+  n=$((n + 1)); export HOME="$tmp/home$n"; mkdir -p "$HOME"
+  export FAKE_LOG="$tmp/log$n" FAKE_WWW="$tmp/www"; : >"$FAKE_LOG"
+  export KINDEV_INSTALL_PROC="$tmp/proc$n" KINDEV_INSTALL_UNIT_DIR="$tmp/units$n" KINDEV_INSTALL_STATE_DIR="$tmp/state$n"
+  export KINDEV_INSTALL_CADDY_DIR="$tmp/caddy$n"; mkdir -p "$KINDEV_INSTALL_CADDY_DIR"
+  export KINDEV_INSTALL_TTY="$tmp/no-tty"
+  mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
+  echo Linux >"$KINDEV_INSTALL_PROC/version"
+  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
+  umask 077
+  gh_fake 1 1 # not logged in, whatever the machine running the tests has
+}
+ok() { [ "$rc" -eq 0 ] || bad "$1: exit $rc"; }
+fails() { [ "$rc" -ne 0 ] || bad "$1: expected a failure"; }
+says() { grep -q -- "$2" "$tmp/out" || bad "$1: no '$2' in the output"; }
+quiet() { ! grep -q -- "$2" "$tmp/out" || bad "$1: unexpected '$2'"; }
+called() { grep -q -- "$2" "$FAKE_LOG" || { cp "$FAKE_LOG" "$tmp/out"; bad "$1: not called: $2"; }; }
+notcalled() { ! grep -q -- "$2" "$FAKE_LOG" || { cp "$FAKE_LOG" "$tmp/out"; bad "$1: called: $2"; }; }
+has() { grep -q -- "$3" "$2" 2>/dev/null || { cp "$2" "$tmp/out" 2>/dev/null; bad "$1: no '$3' in $2"; }; }
+user_unit() { echo "$HOME/.config/systemd/user/$1.service"; }
+cp_ready() { [ -e "$HOME/.local/bin/ai-platform" ]; }
+
+# ---- arguments ----
+fresh; run; fails "no component"; says "no component" "usage"
+fresh; run --help; ok help; says help control-plane
+fresh; run runner --token s3cret; fails "--token"; says "--token" "token-file"; quiet "token not echoed" s3cret
+fresh; run runner --token=s3cret; fails "--token="; quiet "token= not echoed" s3cret
+fresh; run runner --bogus; fails "unknown option"
+fresh; run runner --version; fails "option without a value"
+fresh; run control-plane --public-url 'https://x"; rm -rf /'; fails "unsafe public url"
+fresh; run control-plane --listen "127.0.0.1:80
+User=root"; fails "unit injection by newline"
+fresh; run control-plane --public-url ftp://x; fails "public url scheme"
+fresh; run control-plane --version '../../evil'; fails "version traversal"
+fresh; run runner --server cp.example; fails "server without scheme"
+fresh; run control-plane --server https://x; fails "runner option on the control plane"
+
+# ---- release lookup, platform, integrity ----
+fresh; export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases; run control-plane
+fails "no release"; says "no release" "no Kindevai release"; [ ! -e "$HOME/.local" ] || bad "no release: touched HOME"
+fresh; export FAKE_OFFLINE=1; run control-plane; fails offline; says offline "cannot reach"
+fresh; run control-plane --version v9.9.9; fails "missing version"; says "missing version" "v9.9.9"
+fresh; export FAKE_OS=FreeBSD; run runner; fails "unsupported os"; says "unsupported os" FreeBSD
+fresh; export FAKE_ARCH=riscv64; run runner; fails "unsupported arch"; says "unsupported arch" riscv64
+for a in x86_64:amd64 amd64:amd64 aarch64:arm64 arm64:arm64; do
+  for o in Linux:linux Darwin:darwin; do
+    fresh; export FAKE_OS=${o%:*} FAKE_ARCH=${a%:*}; run runner --no-service
+    ok "$o $a"; called "$o $a" "kindevai-runner_1.2.3_${o#*:}_${a#*:}.tar.gz"
+  done
+done
+fresh; run control-plane --version 1.2.3 --no-service; ok "version without v"; notcalled "explicit version" releases/latest
+w="$tmp/www/v6.6.6"; mkdir -p "$w"; cp "$rel/kindevai_1.2.3_linux_amd64.tar.gz" "$w/kindevai_6.6.6_linux_amd64.tar.gz"
+echo "$(sha "$0")  kindevai_6.6.6_linux_amd64.tar.gz" >"$w/SHA256SUMS"
+fresh; run control-plane --version v6.6.6; fails "bad checksum"; says "bad checksum" "checksum mismatch"
+! cp_ready || bad "bad checksum: installed anyway"
+: >"$w/SHA256SUMS"
+fresh; run control-plane --version v6.6.6; fails "archive not listed in SHA256SUMS"
+fresh; gh_fake 0 0; run control-plane --no-service; ok attested
+called attested "gh attestation verify .* --repo tr1gl1de/kindevai"
+called "signed by the release workflow" "--signer-workflow tr1gl1de/kindevai/.github/workflows/release.yml"
+fresh; gh_fake 0 1; run control-plane --no-service; fails "attestation failure"; ! cp_ready || bad "unattested binary installed"
+fresh; gh_fake 1 1; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
+fresh; gh_fake 1 1; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+
+mkdir -p "$tmp/evil" "$tmp/www/v5.5.5"; ln -s /etc/passwd "$tmp/evil/ai-platform"
+tar -C "$tmp/evil" -czf "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz" ai-platform
+echo "$(sha "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz")  kindevai_5.5.5_linux_amd64.tar.gz" >"$tmp/www/v5.5.5/SHA256SUMS"
+fresh; run control-plane --version v5.5.5; fails "a symlink instead of the binary"; ! cp_ready || bad "a symlink was installed"
+
+# ---- binary location ----
+fresh; run control-plane --no-service; ok "user install"; [ -x "$HOME/.local/bin/ai-platform" ] || bad "user bin dir"
+says "PATH hint" PATH; notcalled "--no-service" systemctl
+fresh; run control-plane --no-service --bin-dir "$HOME/opt"; ok "--bin-dir"; [ -x "$HOME/opt/ai-platform" ] || bad "--bin-dir"
+
+# ---- runner ----
+fresh; run runner; ok "runner without --server"; says "enroll hint" "ai-runner enroll --server"
+notcalled "not enrolled: not started" enable
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; ok enroll
+called enroll "ai-runner enroll --server https://cp.example --data-dir $HOME/.local/share/kindevai-runner --token-file $HOME/tok"
+called "runner enabled" "systemctl --user enable kindevai-runner"; called "runner restarted" "systemctl --user restart kindevai-runner"
+has "user unit" "$(user_unit kindevai-runner)" "ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner"
+echo "# mine" >>"$(user_unit kindevai-runner)"; run runner; ok upgrade
+has "upgrade keeps the user's unit" "$(user_unit kindevai-runner)" "# mine"
+[ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "upgrade enrolled again"
+run runner --server https://cp.example; ok "already enrolled"; says "already enrolled" "already enrolled"
+fresh; run runner --server https://cp.example; fails "no terminal, no token file"; says "no terminal" token-file
+fresh; run runner --server https://cp.example --token-file "$HOME/none"; fails "unreadable token file"
+fresh; : >"$HOME/tok"; export FAKE_ENROLL_FAIL=1; run runner --server https://cp.example --token-file "$HOME/tok"
+fails "enroll failure"; notcalled "enroll failure: no service" enable
+fresh; : >"$HOME/tok"; export FAKE_NO_SYSTEMD=1; run runner --server https://cp.example --token-file "$HOME/tok"
+ok "no systemd"; says "no systemd" "ai-runner run"
+fresh; : >"$HOME/tok"; export FAKE_OS=Darwin; run runner --server https://cp.example --token-file "$HOME/tok"; ok macos
+plist="$HOME/Library/LaunchAgents/io.kindevai.runner.plist"
+has plist "$plist" "<string>$HOME/.local/bin/ai-runner</string>"; has "plist data" "$plist" "<string>$HOME/.local/share/kindevai-runner</string>"
+called launchd "launchctl bootstrap gui/1000"; ! grep -q YOUR_USER "$plist" || bad "plist placeholder"
+fresh; : >"$HOME/tok"; export FAKE_UID=0; run runner --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"; ok "system runner"
+called "service user" "useradd --system"; called "enrolled as the service user" "runuser -u kindevai-runner -- .*enroll"
+has "system unit" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" "ExecStart=$HOME/b/ai-runner run"
+notcalled "a root-owned token file is piped, not passed" "token-file"
+# The CLI logins live in the service user's home, which must not be inside the data directory (ai-runner refuses that).
+has "system CLI home" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" "^Environment=KINDEV_RUNNER_CLI_HOME=$KINDEV_INSTALL_STATE_DIR/kindevai-runner-home\$"
+called "service user's home" "useradd .*--home-dir $KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+says "system login hint" "sudo -u kindevai-runner .*ai-runner cli-login claude --cli-home $KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+says "system fingerprint hint" "sudo -u kindevai-runner .*ai-runner fingerprint"
+called "clean environment for the service user" "runuser -u kindevai-runner -- env -i HOME=$KINDEV_INSTALL_STATE_DIR/kindevai-runner-home"
+fresh; : >"$HOME/tok"; chmod 0644 "$HOME/tok"; export FAKE_UID=0; run runner --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+fails "a world-readable token file as root"; notcalled "world-readable token" enroll
+# Root never takes over a directory that is in use.
+fresh; export FAKE_UID=0; mkdir -p "$HOME/work"; echo x >"$HOME/work/file"; run runner --data-dir "$HOME/work" --bin-dir "$HOME/b"
+fails "a data directory in use"; notcalled "a data directory in use" chown
+fresh; export FAKE_UID=0; mkdir -p "$HOME/real"; ln -s "$HOME/real" "$HOME/link"; run control-plane --data-dir "$HOME/link" --bin-dir "$HOME/b"
+fails "a symlinked data directory"; notcalled "a symlinked data directory" chown
+fresh; export FAKE_UID=0 FAKE_NO_SYSTEMD=1; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+ok "root without systemd"; says "root without systemd" "ai-runner run --data-dir"; notcalled "root without systemd" useradd
+# launchd: bootout is asynchronous, so the first bootstrap attempts may fail
+fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=2; run runner --server https://cp.example --token-file "$HOME/tok"; ok "launchd retries"
+fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=99; run runner --server https://cp.example --token-file "$HOME/tok"; fails "launchd never starts"
+fresh; export FAKE_OS=Darwin; HOME="$tmp/ho#me"; mkdir -p "$HOME"; run runner --bin-dir "$tmp/b" --data-dir "$tmp/d"; fails "a home the plist cannot take"
+fresh; export FAKE_OS=Darwin FAKE_UID=0; run runner; fails "macOS runner as root"
+
+# ---- runner prerequisites (warnings only) ----
+fresh; run runner; says "prereq ok" "prerequisites: ok"
+fresh; export FAKE_KERNEL=5.10.0-8; run runner; ok kernel; says kernel "5.12"
+fresh; export FAKE_KERNEL=5.12.1; run runner; says "kernel 5.12" "prerequisites: ok"
+fresh; echo 1 >"$KINDEV_INSTALL_PROC/sys/kernel/apparmor_restrict_unprivileged_userns"; run runner
+says apparmor "kernel.apparmor_restrict_unprivileged_userns=0"
+fresh; echo 0 >"$KINDEV_INSTALL_PROC/sys/kernel/unprivileged_userns_clone"; run runner; says userns "kernel.unprivileged_userns_clone=1"
+fresh; echo 0 >"$KINDEV_INSTALL_PROC/sys/user/max_user_namespaces"; run runner; says maxns "user.max_user_namespaces"
+fresh; export FAKE_NO_SYSTEMD=1; echo "Linux microsoft-standard-WSL2" >"$KINDEV_INSTALL_PROC/version"; run runner; says wsl "systemd=true"
+fresh; export FAKE_OS=Darwin; run runner; says macos "Linux/WSL2 only"
+
+# ---- control plane ----
+fresh; run control-plane; ok cp
+has "cp unit" "$(user_unit kindevai)" "ExecStart=$HOME/.local/bin/ai-platform serve --addr 127.0.0.1:8080 --data-dir $HOME/.local/share/kindevai\$"
+called "cp started" "systemctl --user restart kindevai"; called "cp health" "ai-platform health --url http://127.0.0.1:8080/api/health"
+says "setup token command" "setup-token --data-dir"; notcalled "the setup token is never read" "ai-platform setup-token"
+fresh; run control-plane --listen 127.0.0.1:9000 --public-url https://kindev.example.com; ok "behind a proxy"
+has "proxy: url" "$(user_unit kindevai)" "--public-url https://kindev.example.com"
+! grep -q trusted-proxies "$(user_unit kindevai)" || bad "no proxy is trusted unless asked for"
+says "trust hint" "--trusted-proxies"
+run control-plane; ok "cp upgrade"; has "upgrade keeps the settings" "$(user_unit kindevai)" "--addr 127.0.0.1:9000"
+called "upgrade health uses the kept port" "health --url http://127.0.0.1:9000/api/health"
+run control-plane --listen 127.0.0.1:9001; fails "existing unit is not overwritten"; says "existing unit" "already exists"
+has "unit untouched" "$(user_unit kindevai)" "--addr 127.0.0.1:9000"
+fresh; run control-plane --listen 0.0.0.0:8080; ok public; says "public bind" "plain HTTP"
+called "wildcard health" "health --url http://127.0.0.1:8080/api/health"
+fresh; run control-plane --public-url https://x.example --trusted-proxies 127.0.0.1/32,::1/128
+has "explicit proxies" "$(user_unit kindevai)" "--trusted-proxies 127.0.0.1/32,::1/128\$"
+fresh; export FAKE_UID=0; run control-plane --bin-dir "$HOME/b"; ok "system cp"
+has "system cp user" "$KINDEV_INSTALL_UNIT_DIR/kindevai.service" "^User=kindevai\$"; called "cp user" "useradd --system"
+fresh; export FAKE_OS=Darwin; run control-plane; ok "macos cp"; says "macos cp" "ai-platform serve"
+fresh; HOME="$tmp/with space"; mkdir -p "$HOME"; run control-plane; fails "a path systemd cannot take"
+
+# ---- behind Caddy (KIN-129) ----
+snippet() { echo "$KINDEV_INSTALL_CADDY_DIR/conf.d/kindevai.caddy"; }
+caddy_imports() { mkdir -p "$KINDEV_INSTALL_CADDY_DIR/conf.d"; printf 'old.example.com {\n}\nimport conf.d/*.caddy\n' >"$KINDEV_INSTALL_CADDY_DIR/Caddyfile"; }
+fresh; run control-plane --with-caddy kindev.example.com; ok "with caddy"
+has "caddy: unit" "$(user_unit kindevai)" "serve --addr 127.0.0.1:8080 .*--public-url https://kindev.example.com --trusted-proxies 127.0.0.1/32,::1/128\$"
+says "caddy: snippet printed" "^kindev.example.com {"; says "caddy: snippet upstream" "reverse_proxy 127.0.0.1:8080"
+[ ! -e "$(snippet)" ] || bad "caddy: wrote a file no Caddyfile imports"
+fresh; run control-plane --with-caddy kindev.example.com --listen 127.0.0.1:9000; says "caddy: port" "reverse_proxy 127.0.0.1:9000"
+fresh; caddy_imports; cp "$KINDEV_INSTALL_CADDY_DIR/Caddyfile" "$tmp/before"; run control-plane --with-caddy kindev.example.com; ok "caddy import"
+has "caddy: snippet written" "$(snippet)" "^kindev.example.com {"; called "caddy: validated" "caddy validate"
+cmp -s "$KINDEV_INSTALL_CADDY_DIR/Caddyfile" "$tmp/before" || bad "caddy: the Caddyfile was changed"
+notcalled "caddy: the user reloads it" "reload caddy"; says "caddy: reload hint" "systemctl reload caddy"
+fresh; caddy_imports; echo "# mine" >"$(snippet)"; run control-plane --with-caddy kindev.example.com; ok "caddy existing snippet"
+[ "$(cat "$(snippet)")" = "# mine" ] || bad "caddy: an existing snippet was overwritten"
+says "caddy: printed instead" "^kindev.example.com {"
+fresh; caddy_imports; ln -s "$tmp/nowhere" "$(snippet)"; run control-plane --with-caddy kindev.example.com; ok "caddy dangling link"
+[ ! -e "$tmp/nowhere" ] || bad "caddy: wrote through a symlink"
+fresh; caddy_imports; export FAKE_CADDY_INVALID=1; run control-plane --with-caddy kindev.example.com; ok "caddy invalid"
+[ ! -e "$(snippet)" ] || bad "caddy: left a snippet that breaks the configuration"
+unset FAKE_CADDY_INVALID
+fresh; printf '# import conf.d/*\n' >"$KINDEV_INSTALL_CADDY_DIR/Caddyfile"; mkdir "$KINDEV_INSTALL_CADDY_DIR/conf.d"; run control-plane --with-caddy kindev.example.com
+[ ! -e "$(snippet)" ] || bad "caddy: a commented import counted"
+for d in 'a b' 'x{y' 'https://x.example' '../x' ''; do fresh; run control-plane --with-caddy "$d"; fails "caddy domain '$d'"; done
+fresh; run control-plane --with-caddy x.example --listen 0.0.0.0:8080; fails "caddy needs a loopback listener"
+fresh; run control-plane --with-caddy x.example --listen 127.evil.example.com:8080; fails "a name that looks like loopback"
+fresh; run control-plane --with-caddy x.example --public-url https://y.example; fails "caddy and another public url"
+fresh; run runner --with-caddy x.example; fails "caddy on a runner"
+
+# ---- packaging and robustness ----
+fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?
+[ ! -s "$FAKE_LOG" ] || bad "a truncated download must run nothing"
+fresh; rc=0; sh -s -- control-plane --no-service <"$script" >"$tmp/out" 2>&1 || rc=$?; ok "piped into sh"; cp_ready || bad "piped into sh"
+: >"$tmp/out"
+for t in '{{ .ProjectName }}_' '{{ .ProjectName }}-runner_'; do
+  grep -qF "name_template: \"$t{{ .Version }}_{{ .Os }}_{{ .Arch }}\"" "$here/../.goreleaser.yaml" || bad "archive names differ from .goreleaser.yaml"
+done
+
+[ "$fail" -ne 0 ] || echo "install.sh tests: ok"
+exit "$fail"

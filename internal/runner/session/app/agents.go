@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io"
 	"time"
@@ -22,6 +23,8 @@ type AgentCommand struct {
 	Dir        string // the worktree
 	PromptFile string // in the attempt's state directory, outside Dir
 	Timeout    time.Duration
+	// Unpack are the archives agent-exec unpacks before the CLI, only inside a sandbox (KIN-124).
+	Unpack []string
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration
@@ -63,3 +66,8 @@ var ErrAgentLoggedOut = errors.New("the AI CLI is not logged in on this runner")
 
 // ErrNoAgent: the runner has no CLI of the assigned agent.
 var ErrNoAgent = errors.New("this runner has no such AI CLI")
+
+// AttachmentDeliverer puts an attempt's attachments into its state directory (KIN-124).
+type AttachmentDeliverer interface {
+	Deliver(ctx context.Context, dir string, list []domain.AttachmentRef) (domain.Delivered, error)
+}

@@ -1,50 +1,185 @@
 name: Release
-# Production release, for owner-created v* tags on commits of main (KIN-A-20).
+# Production releases are automatic: every push to main (the owner merging dev into main) releases that commit
+# (KIN-A-20, KIN-127). One run computes the next version from the v* tags (scripts/next-version.sh), runs the full
+# checks, waits for the "production" environment, creates the tag, and publishes the GitHub Release and the image.
+# Tags pushed with GITHUB_TOKEN start no other workflow, so building and publishing happen in this same run.
 #
-# What this workflow enforces: the tagged commit is on main (checked again in every publishing job, which build
-# exactly that SHA), full checks pass, and publishing waits for one approval of the "production" environment.
-# What it cannot enforce, because a workflow file can be edited by whoever can push it — the owner MUST configure
-# (see README "Required repository settings"):
-#   * a tag ruleset: only the owner may create/update/delete tags matching v*;
-#   * the "production" environment: required reviewer = owner, no admin bypass, deployment tags v* only;
+# Manual runs (Actions -> Release -> Run workflow) are dry runs unless "release" is ticked on main; pull requests
+# that change the release files also run the dry run: the same builds as artifacts, nothing published.
+#
+# What this workflow cannot enforce, because a workflow file can be edited by whoever can push it — the owner MUST
+# configure (see README "Required repository settings"):
+#   * a ruleset on main: only the owner may push or merge (main is the release trigger);
+#   * the "production" environment: deployment branches = main only (a required reviewer is optional);
 #   * the ghcr.io/<repo> package: Actions write access only for this repository's release workflow
 #     (dev builds publish to the separate ghcr.io/<repo>-dev package).
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release (main only). Unticked = dry run, nothing published.
+        type: boolean
+        default: false
+      bump:
+        description: Version bump (auto = from commit markers, see scripts/next-version.sh)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - .github/workflows/release.yml
+      - .goreleaser.yaml
+      - Dockerfile
+      - install.sh
+      - scripts/next-version.sh
 
 permissions:
   contents: read
 
+# Releases run one at a time, so two pushes to main never compute the same version; a newer pending release run
+# replaces an older pending one (it releases the newer main, which contains the older commits). Dry runs never wait.
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ (github.event_name == 'push' || inputs.release) && 'release-main' || format('release-dry-run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
-  verify:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
-      latest: ${{ steps.latest.outputs.latest }}
+      mode: ${{ steps.plan.outputs.mode }}
+      version: ${{ steps.plan.outputs.version }}
+      latest: ${{ steps.plan.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Tag must point to a commit on main
+      - name: Decide the mode and the next version
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_INPUT: ${{ inputs.release }}
+          BUMP: ${{ inputs.bump || 'auto' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME is not on main; production releases are cut only from main by the owner."
-            exit 1
+          mode=dry-run
+          if [ "$EVENT" = push ] || [ "$RELEASE_INPUT" = true ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Releases are cut only from main (this run is on $GITHUB_REF)."
+              exit 1
+            fi
+            mode=release
           fi
-      - name: Tag must be semantic version
-        run: echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-      - name: Is this the highest stable version? (decides :latest)
-        id: latest
-        run: |
+          version=$(scripts/next-version.sh "$BUMP")
+          if [ "$mode" = release ] && [ -z "$version" ]; then
+            # HEAD already has a stable tag. A tag without a GitHub Release is an earlier run that failed after
+            # tagging: publish that tag again instead of skipping it (or giving the next push a new number).
+            version=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+            out=$(gh release view "$version" 2>&1) && found=true || found=false
+            if [ "$found" = false ] && ! printf '%s' "$out" | grep -q 'release not found'; then
+              echo "::error::Cannot tell whether $version is released: $out" # never republish on a network error
+              exit 1
+            fi
+            if [ "$found" = true ]; then
+              echo "::notice::$GITHUB_SHA is already released as $version; nothing to do."
+              mode=skip
+            else
+              echo "::notice::$version is tagged but has no GitHub Release; publishing it."
+            fi
+          fi
           highest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-          if [ "$highest" = "$GITHUB_REF_NAME" ]; then echo "latest=true" >>"$GITHUB_OUTPUT"; else echo "latest=false" >>"$GITHUB_OUTPUT"; fi
+          latest=false
+          if [ -n "$version" ] && [ "$(printf '%s\n%s\n' "$highest" "$version" | sort -V | tail -n1)" = "$version" ]; then
+            latest=true
+          fi
+          printf 'mode=%s\nversion=%s\nlatest=%s\n' "$mode" "$version" "$latest" >>"$GITHUB_OUTPUT"
+          echo "### Release plan: $mode ${version:-}" >>"$GITHUB_STEP_SUMMARY"
+
+  # ---- Dry run: build everything a release builds, publish nothing ----
+
+  dry-run-binaries:
+    needs: plan
+    if: needs.plan.outputs.mode == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Snapshot release build (no publishing)
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
+      - name: Check the release assets
+        run: |
+          cd dist
+          sha256sum --check --strict SHA256SUMS
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              ls kindevai_*_"${os}_${arch}".tar.gz kindevai-runner_*_"${os}_${arch}".tar.gz
+            done
+          done
+          [ "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 8 ]
+          # The version comes from ldflags and the web UI is embedded.
+          tar -xzf kindevai_*_linux_amd64.tar.gz ai-platform
+          tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner
+          ./ai-platform version | grep -q 'dev-'
+          ./ai-runner version | grep -q 'dev-'
+          ./ai-platform serve --addr 127.0.0.1:18080 --data-dir "$RUNNER_TEMP/cp" &
+          pid=$!
+          for _ in $(seq 1 30); do curl -fsS 127.0.0.1:18080/api/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS 127.0.0.1:18080/ | grep -q '<div id="root">'
+          kill "$pid"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dry-run-${{ github.sha }}
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  dry-run-image:
+    needs: plan
+    if: needs.plan.outputs.mode == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the release image for both platforms (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: VERSION=dry-run-${{ github.sha }}
+
+  # ---- Release: a push to main (or a manual run with "release" on main) ----
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -63,15 +198,55 @@ jobs:
       - run: make test
 
   approve:
-    # The single production gate: both publishing jobs wait for this one approval.
-    needs: verify
+    # The single production gate: nothing is tagged or published before it. With a required reviewer on the
+    # environment, the owner approves here; without one, the release continues on its own.
+    needs: [plan, verify]
+    if: needs.plan.outputs.mode == 'release'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - run: echo "Release ${GITHUB_REF_NAME} (${GITHUB_SHA}) approved"
+      - run: echo "Release ${VERSION} (${GITHUB_SHA}) approved"
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+
+  tag:
+    needs: [plan, approve]
+    if: needs.plan.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          # RELEASE_TOKEN (optional): a fine-grained token with contents:write, only if a tag ruleset blocks the
+          # Actions token from creating v* tags (README "Required repository settings"). Unlike GITHUB_TOKEN, a tag
+          # pushed with it does start workflows triggered by tags; no workflow here has such a trigger.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Create and push the tag
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          existing=$(git ls-remote origin "refs/tags/$VERSION^{}" | cut -f1)
+          if [ "$existing" = "$GITHUB_SHA" ]; then
+            echo "$VERSION already points to $GITHUB_SHA (resuming a failed release)."
+            exit 0
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]; then
+            echo "::error::Tag $VERSION already exists on another commit; refusing to move it."
+            exit 1
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$VERSION" -m "$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/$VERSION"
 
   binaries:
-    needs: [verify, approve]
+    needs: [plan, tag]
+    if: needs.plan.outputs.mode == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -81,10 +256,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }} # exactly the verified commit, even if the tag was moved meanwhile
+          ref: ${{ github.sha }} # exactly the verified commit
           fetch-depth: 0
-      - name: Re-check that the commit is on main
-        run: git fetch --no-tags origin main && git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -99,6 +272,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GORELEASER_CURRENT_TAG: ${{ needs.plan.outputs.version }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -106,7 +280,8 @@ jobs:
             dist/SHA256SUMS
 
   image:
-    needs: [verify, approve]
+    needs: [plan, tag]
+    if: needs.plan.outputs.mode == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -118,9 +293,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
-      - name: Re-check that the commit is on main
-        run: git fetch --no-tags origin main && git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -134,16 +306,16 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ needs.verify.outputs.latest == 'true' }}
+            type=semver,pattern={{version}},value=${{ needs.plan.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.plan.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.plan.outputs.latest == 'true' }}
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          build-args: VERSION=${{ github.ref_name }}
+          build-args: VERSION=${{ needs.plan.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

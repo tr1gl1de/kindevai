@@ -86,7 +86,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	dataDir := fset.String("data-dir", defaultDataDir(), "data directory (SQLite, keys, artifacts); created if missing")
 	keyFile := fset.String("key-file", "", "encryption key file (default <data-dir>/secrets/master.key)")
 	proxies := fset.String("trusted-proxies", os.Getenv("KINDEV_TRUSTED_PROXIES"),
-		"comma-separated CIDRs of reverse proxies whose X-Forwarded-For is trusted (e.g. the Caddy network)")
+		"comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted (e.g. 127.0.0.1/32,::1/128 for "+
+			"one on this host); default none")
 	plainPeers := fset.String("runner-plain-ws-peers", os.Getenv("KINDEV_RUNNER_PLAIN_WS_PEERS"),
 		"comma-separated CIDRs treated as this host for plain ws:// runner connections besides loopback "+
 			"(e.g. the Docker network when the port is published on 127.0.0.1 only); remote runners need wss://")
@@ -95,11 +96,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 			"connections for any other host are refused")
 	githubAPI := fset.String("github-api-url", envOr("KINDEV_GITHUB_API_URL", github.DefaultBaseURL),
 		"GitHub REST API base URL (GitHub Enterprise Server: https://<host>/api/v3)")
-	retFlags := addRetentionFlags(fset, os.Getenv) // KIN-52
+	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
+	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
 	retention, err := retFlags.policy()
+	if err != nil {
+		return err
+	}
+	attLimits, err := attFlags.limits()
 	if err != nil {
 		return err
 	}
@@ -155,18 +161,23 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachRunnerChannel(gateway, channel)
 	// KIN-59: stored runner output in the Storage Overview, "output storage full" alerts.
 	reportOutputStorage(inst, msg, tel, channel, retention)
-	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)    // KIN-23 scheduler, leases, reconciliation
-	wireAttemptLog(apv.Workflow, inst)                                 // KIN-25 attempt events in the task UI
-	wireRunnerRelease(modules, apv.Workflow)                           // KIN-63 disable/revoke end the runner's attempts
-	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, logger) // KIN-30 network profiles
-	netSvc.Outbox = msg.Outbox                                         // KIN-60 egress check alerts
-	attachCheckoutSource(channel, integ.GitHub)                        // KIN-29 worktree base + repository token
-	attachScopeCheck(channel, apv.Approvals, apv.Workflow)             // KIN-51 changed files vs the approved scope
-	wirePlanner(apv.Workflow, inst, msg, integ)                        // KIN-34 planner runs and their context package
-	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)              // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)             // KIN-37 CI fix loop, policy-gated merge into dev
-	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)          // KIN-38 YouTrack write-back and KB sections
-	intake.planWith(apv.Workflow)                                      // KIN-85 intake tasks auto-planned (per project)
+	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)               // KIN-23 scheduler, leases, reconciliation
+	wireAttemptLog(apv.Workflow, inst)                                            // KIN-25 attempt events in the task UI
+	wireRunnerRelease(modules, apv.Workflow)                                      // KIN-63 disable/revoke end the runner's attempts
+	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, logger)            // KIN-30 network profiles
+	netSvc.Outbox = msg.Outbox                                                    // KIN-60 egress check alerts
+	attachCheckoutSource(channel, integ.GitHub)                                   // KIN-29 worktree base + repository token
+	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                        // KIN-51 changed files vs the approved scope
+	wirePlanner(apv.Workflow, inst, msg, integ)                                   // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger) // KIN-123/124 plan chat attachments
+	if err != nil {
+		return err
+	}
+	modules = append(modules, files)
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)     // KIN-36 push, change set, pull request into dev
+	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)    // KIN-37 CI fix loop, policy-gated merge into dev
+	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
+	intake.planWith(apv.Workflow)                             // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
 	modules = append(modules, netHTTP)
@@ -184,7 +195,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, logger)()                 // KIN-60
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
-	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
+	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
+	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
 
 	assets, built := web.Assets()
 	if !built {
@@ -193,7 +205,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	srv := &http.Server{
 		Handler: server.New(server.Options{
 			Version: version, Assets: assets, Logger: logger, Modules: modules,
-			Middleware: func(h http.Handler) http.Handler { return trusted.Middleware(identity.Middleware(maint.ReadOnly(h))) },
+			Middleware: func(h http.Handler) http.Handler {
+				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
+			},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

@@ -41,6 +41,31 @@ Go (версия в `go.mod`), Node.js 24+ и npm (только для сбор�
 
 ## Быстрый старт
 
+Одна команда для Linux, WSL2 или macOS (amd64, arm64). Она ставит последний релиз, проверив его SHA256 (и provenance
+сборки, если выполнен вход в `gh`), и настраивает сервис systemd (на macOS — launchd для раннера, Control Plane там запускается вручную). Root не нужен; от root установка общесистемная.
+Для обновления запустите ту же команду; существующий файл сервиса никогда не перезаписывается.
+
+```bash
+# Control Plane на http://127.0.0.1:8080
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
+
+# Раннер: спросит одноразовый токен из «Раннеры → Добавить раннер» (ввод скрыт, токен не передаётся аргументом)
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
+```
+
+Или Control Plane в Docker:
+
+```bash
+docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:latest
+docker exec kindevai ai-platform setup-token
+```
+
+Параметры (`--version`, `--no-service`, `--token-file`, …): `… | sh -s -- --help`. Установка раннера также проверяет
+хост (git, nft, user namespaces, ядро) и печатает, что исправить. Если релизов ещё нет, скрипт сообщит об этом и
+ничего не изменит.
+
+Из исходников:
+
 ```bash
 make build            # собирает web/dist/app, затем bin/ai-platform со встроенным UI
 ./bin/ai-platform serve   # http://127.0.0.1:8080
@@ -159,6 +184,11 @@ ai-runner fingerprint                                    # сверьте с к�
   `KINDEV_RUNNER_OUTPUT_LIMIT_MB`): при превышении сначала вытесняется самый старый вывод завершённых execution, а если
   вывод держат только идущие execution, новый вывод сохраняется без тела (`output_storage_limit`) и в лог пишется
   предупреждение. Очистка идёт при старте и раз в час небольшими батчами.
+- Вложения в обсуждении плана (KIN-123): картинки, видео, текст/код, PDF/офисные документы и zip/tar-архивы; тип
+  определяется по содержимому (MIME клиента не учитывается); до 20 МиБ на файл, 50 МиБ и 10 файлов на сообщение,
+  2 ГиБ всего (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 — загрузка выключена). Файлы лежат в
+  `<data>/artifacts/attachments` (входят в `ai-platform export`); неотправленные черновики удаляются через 24 часа,
+  файлы удаляются вместе с задачей.
 - Mock-исполнение (пока без ИИ): `POST /api/tasks` создаёт ручную задачу, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` планирует её фиксированным планом из одного шага на первом
   репозитории проекта (L1 — запускается без согласования, если политика риска не повысит уровень), `GET
@@ -559,6 +589,31 @@ docker compose exec cp ai-platform setup-token     # одноразовый то
 переменные в профиле shell или в unit systemd: каждой следующей команде `docker compose` нужны те же значения.
 Сразу сделайте копию ключа шифрования. Он создаётся при первом запуске, и без него ничего не расшифровать (шаг 9).
 
+#### За обратным прокси (Caddy/nginx)
+
+На сервере уже есть веб-сервер? Привяжите Control Plane к loopback, а HTTPS пусть отдаёт прокси:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --with-caddy kindevai.example.com
+# другой прокси на том же хосте (nginx, Traefik, HAProxy):
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --listen 127.0.0.1:8080 --public-url https://kindevai.example.com --trusted-proxies 127.0.0.1/32,::1/128
+```
+
+`--with-caddy` добавляет `conf.d/kindevai.caddy`, если ваш Caddyfile импортирует `conf.d/*`, иначе печатает блок сайта;
+существующие файлы не меняет и Caddy не перезагружает. Готовые конфиги: `deploy/caddy/kindevai.caddy`,
+`deploy/nginx/kindevai.conf` и `compose.yml --profile https` с `deploy/Caddyfile` (Docker Compose с Caddy).
+Любой другой прокси должен пропускать WebSocket upgrade на `/runner/connect` с таймаутом чтения заметно больше 30 с,
+сохранять `Host`, принимать тела до 64 МиБ (вложения: 20 МиБ на файл, 50 МиБ на сообщение) и ставить
+`X-Forwarded-For`/`-Proto`.
+
+**Заголовки X-Forwarded-\* по умолчанию игнорируются.** Только адреса из `--trusted-proxies` (`KINDEV_TRUSTED_PROXIES`)
+могут задать адрес клиента (лимиты, аудит) и `https` (подключения раннеров, cookie); без этого удалённые раннеры
+отклоняются. Указывайте только прокси: любой адрес из этих диапазонов может выдать себя за любого клиента. Прокси на
+хосте перед Docker-контейнером виден как шлюз bridge-сети: проверьте `docker network inspect bridge` (обычно `172.17.0.1/32`).
+Cookie сессии получают `Secure` за доверенным прокси или когда `--public-url` — этот https-адрес.
+**При обновлении:** если за прокси не задано ни то, ни другое, задайте их, иначе cookie потеряют `Secure`, а вход в
+Mini App внутри Telegram Web перестанет работать.
+
 ### 3. Защитите `main`/`master` на GitHub (обязательно)
 
 > **Обязательно в любой установке.** В каждом репозитории, с которым работает платформа, ruleset или branch
@@ -584,8 +639,8 @@ docker compose exec cp ai-platform setup-token     # одноразовый то
    merging**.
 3. Bypass list: только вы (или роль администратора репозитория). **GitHub App туда не добавляйте никогда.** С
    «Restrict updates» любое изменение ветки, включая merge pull request, доступно только вам.
-4. Если вы выпускаете релизы из репозитория, добавьте ruleset тегов `v*`, где создавать, менять и удалять теги можете
-   только вы, и environment `production`, где вы — обязательный reviewer.
+4. Если вы выпускаете релизы из своего форка этого репозитория, настройте environment `production`, как описано в
+   [CI и релизы](#ci-и-релизы).
 
 На тарифе без rulesets то же делает классическая branch protection для `main`/`master` (обязательный pull request,
 push только для вас, без обхода). После **Refresh** на странице Integrations у репозитория не должно остаться
@@ -757,17 +812,41 @@ make clean            # удалить артефакты сборки и тес
 |---|---|
 | PR или push в `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), тесты с покрытием, `make vuln` (govulncheck, npm audit), `make build`, проверка конфига GoReleaser, actionlint, сборка Docker-образа и смоук-тест |
 | Зелёный push в `dev` | **Dev-сборка**: бинарники Control Plane и раннера linux/darwin × amd64/arm64 + `SHA256SUMS` как артефакт прогона CI `ai-platform-dev-<sha>` (хранится 14 дней); образ `ghcr.io/tr1gl1de/kindevai-dev:latest` (отдельный dev-пакет) |
-| Тег `v*` на коммите `main` (только владелец) | **Prod-релиз**: проверка, что тег на `main`, тесты, GitHub Release (changelog, checksums, provenance) и образ `:X.Y.Z`, `:X.Y`, `:latest` через защищённый environment `production` |
+| Push в `main` (владелец сливает `dev` в `main`) | **Prod-релиз**, автоматически: вычисляет следующую версию, прогоняет проверки, проходит environment `production`, создаёт тег `vX.Y.Z`, публикует GitHub Release (архивы linux/darwin × amd64/arm64 со встроенным веб-интерфейсом, `SHA256SUMS`, changelog, provenance) и образ `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
+| Ручной запуск **Release** (Actions → Release → Run workflow) или PR, меняющий файлы релиза | **Пробный релиз**: та же snapshot-сборка GoReleaser и мультиархитектурный образ, проверка архивов по `SHA256SUMS`, архивы — артефакт прогона `release-dry-run-<sha>`. Ничего не публикует. На `main` с отмеченным **release** (и, по желанию, выбранным bump) публикует релиз |
 
 Автоматизация никогда не пушит в `main` и не создаёт PR в `main`. Dependabot еженедельно предлагает обновления в `dev`.
 Все сторонние actions и образы закреплены по SHA/digest.
 
 **Обязательные настройки репозитория (владелец, один раз)** — workflow сами их обеспечить не могут:
-1. Rulesets: защитить `main` (push/merge только владелец) и теги `v*` (создавать, менять, удалять — только владелец).
-2. Environment `production`: обязательный ревьюер — владелец, без обхода администраторами, deployment tags `v*`.
+1. Ruleset на `main`: push и merge только вы (каждый push в `main` — это релиз).
+2. Environment `production` (Settings → Environments): deployment branches — **только `main`**. Добавьте себя
+   обязательным ревьюером, если каждый релиз должен ждать вашего подтверждения; без ревьюеров релизы полностью
+   автоматические.
 3. Пакет `ghcr.io/tr1gl1de/kindevai`: права записи из Actions только для этого репозитория (dev-образы — в
-   `kindevai-dev`).
+   `kindevai-dev`). После первого релиза сделайте его видимость **Public**, чтобы `docker pull` работал без входа.
+4. Теги `v*` создаёт workflow релиза токеном Actions. Если вы добавите ruleset для тегов `v*`, токен Actions больше
+   не сможет их создавать: добавьте секрет репозитория `RELEASE_TOKEN` (fine-grained токен на этот репозиторий с
+   *Contents: read and write* от аккаунта из списка обхода ruleset). Workflow использует его только для push тега.
+
 Локально: `make lint vuln build`, `make release-snapshot` (нужен GoReleaser).
+
+### Как появляется релиз
+
+Вы только сливаете `dev` в `main` (pull request `dev` → `main`). Дальше workflow **Release**:
+
+1. вычисляет версию от старшего тега `vX.Y.Z` на `main` (`scripts/next-version.sh`): первый релиз — `v0.1.0`,
+   дальше patch; minor, если в заголовке коммита после прошлого релиза есть `[minor]`; major — при `[major]` или
+   строке-футере `BREAKING CHANGE:`. Заголовок — первая строка коммита или заголовок слитого pull request, так что
+   проще всего ставить маркер в заголовок pull request `dev` → `main`;
+2. прогоняет lint, `make vuln` и тесты на этом коммите и ждёт environment `production`;
+3. создаёт тег и публикует GitHub Release и образ — всё в том же прогоне.
+
+Коммит `main`, у которого уже есть тег, повторно не выпускается. Релизы идут по одному, поэтому два быстрых merge
+не получат одну версию; если в очереди несколько push, выпускается самый новый. Если прогон упал после создания
+тега, нажмите **Re-run failed jobs**: тег без GitHub Release публикуется повторно под той же версией. Чтобы выбрать bump самому,
+запустите **Actions → Release → Run workflow** на `main` с отмеченным **release** и нужным bump. Без **release**
+прогон пробный и ничего не публикует; на `dev` им удобно репетировать релиз.
 
 ## Бренд
 

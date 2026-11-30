@@ -1,7 +1,7 @@
 name: CI
 # Checks on every PR and push to dev and main; a green push to dev also publishes dev builds
 # (binaries as run artifacts, image in the separate package ghcr.io/<repo>-dev).
-# Production releases live in release.yml and run only for owner-created v* tags on main (KIN-A-20).
+# Production releases live in release.yml: every push to main is released automatically (KIN-A-20, KIN-127).
 on:
   pull_request:
     branches: [dev, main] # main: the owner's promotion PR gets the same checks

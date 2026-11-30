@@ -1,0 +1,27 @@
+# Kindevai behind a Caddy that already runs on this host (automatic HTTPS). Put it next to your other sites, e.g. in a
+# directory your Caddyfile imports, then: caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Control Plane: ai-platform serve --addr 127.0.0.1:8080 --public-url https://kindevai.example.com \
+#   --trusted-proxies 127.0.0.1/32,::1/128
+# Caddy sets X-Forwarded-For/-Proto itself and drops the ones a client sends.
+kindevai.example.com {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# One upload is one file (20 MiB, a message at most 50 MiB): leave headroom.
+	request_body {
+		max_size 64MiB
+	}
+
+	# Runner WebSocket: long-lived (a ping every 30 s), kept through a Caddy reload for 5 minutes, never compressed.
+	handle /runner/connect {
+		reverse_proxy 127.0.0.1:8080 {
+			stream_close_delay 5m
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+}

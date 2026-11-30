@@ -466,3 +466,32 @@ func TestReadOnlyArgs(t *testing.T) {
 		t.Fatalf("codex argv = %q", codex)
 	}
 }
+
+// AC (KIN-124): the attachments' directory is added for Claude (it reads images itself); Codex gets the images on
+// a new session as one --image value (never swallowing the stdin "-"), and only their paths when it resumes.
+func TestAttachmentArgs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	att := filepath.Join(filepath.Dir(f.prompt), "attachments")
+	img1, img2 := filepath.Join(att, "01-a.png"), filepath.Join(att, "02-b.jpg")
+	req := func(agent string) domain.AgentRequest {
+		r := f.request(agent)
+		r.AddDirs, r.Images = []string{att}, []string{img1, img2}
+		return r
+	}
+	claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsSafe)
+	if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != att || slices.Contains(claude, img1) {
+		t.Fatalf("claude argv %q", claude)
+	}
+	codex := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsSafe)
+	if !slices.Contains(codex, "--image="+img1+","+img2) || codex[len(codex)-1] != "-" {
+		t.Fatalf("codex argv %q", codex)
+	}
+	resumed := req(domain.AgentCodex)
+	resumed.Resume = "sess-1"
+	if got := args(t, f.adapter(Codex{}), resumed, domain.PermissionsSafe); slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasPrefix(s, "--image")
+	}) {
+		t.Fatalf("resumed codex argv %q", got)
+	}
+}

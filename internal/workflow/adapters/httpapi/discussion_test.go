@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -15,11 +16,18 @@ import (
 // discussionServer is the task API with the plan discussion on and an L2 task awaiting approval in project p1.
 func discussionServer(t *testing.T) (srvCall func(user, method, path, body string, out any) int, taskID string, svc *app.Service, later func(time.Duration)) {
 	t.Helper()
+	srv, taskID, svc, later := discussionSetup(t)
+	return func(user, method, path, body string, out any) int { return call(t, srv, user, method, path, body, out) }, taskID, svc, later
+}
+
+// discussionSetup is discussionServer's server.
+func discussionSetup(t *testing.T) (*httptest.Server, string, *app.Service, func(time.Duration)) {
+	t.Helper()
 	srv, svc := newServer(t)
 	var mu sync.Mutex
 	now := time.Now().UTC()
 	svc.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	later = func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
+	later := func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
 	repo := svc.Repo.(*sqlite.Repository)
 	svc.Planning, svc.Discussion = repo, repo
 	svc.Access = access{"owner": {"p1": app.RoleOwner}, "admin": {"p1": app.RoleProjectAdmin}, "member": {"p1": "member"},
@@ -36,7 +44,7 @@ func discussionServer(t *testing.T) (srvCall func(user, method, path, body strin
 	if _, err := svc.SubmitPlan(t.Context(), task.ID, plan, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	return func(user, method, path, body string, out any) int { return call(t, srv, user, method, path, body, out) }, task.ID, svc, later
+	return srv, task.ID, svc, later
 }
 
 // AC (KIN-43): only the Owner and the project's admins write; members and viewers of the project read; another

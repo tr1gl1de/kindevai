@@ -204,9 +204,14 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		Prompt: a.Prompt, Resume: a.Resume, // the CLI run's prompt/context package (KIN-79) and session (KIN-34)
 		TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, // the review loop (KIN-35)
 		BranchHead: a.BranchHead} // a CI fix round continues the published branch (KIN-106)
+	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
+		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
+			SHA256: f.SHA256, Kind: string(f.Kind)})
+	}
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead = "", "", "", ""
+		body.Attachments = nil // only a CLI reads attachments (KIN-124)
 	}
 	return body
 }

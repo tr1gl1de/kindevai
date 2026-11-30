@@ -90,6 +90,10 @@ type Assignment struct {
 	// BranchHead is the published head of the step's work branch (a CI fix round's implementer, KIN-106): the
 	// workspace continues from it even when this runner's cache does not hold the branch.
 	BranchHead string
+	// Attachments are the plan chat message's files (KIN-124): downloaded before the CLI starts.
+	Attachments []AttachmentRef
+	// Delivered is where they were put (set by the executor before the launch).
+	Delivered Delivered
 }
 
 // RoleReviewer is the platform role of a reviewer attempt: its CLI runs read-only (KIN-35).
@@ -191,6 +195,9 @@ func CheckAssignment(a Assignment, p Policy) error {
 	}
 	if a.Role != "" && !idRe.MatchString(a.Role) {
 		return bad("role")
+	}
+	if err := checkAttachments(a); err != nil {
+		return err
 	}
 	if len(p.Projects) > 0 && !slices.Contains(p.Projects, a.Project) {
 		return fmt.Errorf("%w: %s", ErrProjectNotAllowed, a.Project)

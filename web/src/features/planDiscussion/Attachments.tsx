@@ -1,0 +1,241 @@
+import type { TFunction } from "i18next";
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { AttachmentErrorCode, AttachmentLimits, DiscussionAttachment } from "../../api/types";
+import { isApiError } from "../../api/client";
+import { errorMessage } from "../../ui/errors";
+import { formatBytes } from "../../ui/format";
+import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, type Upload } from "./api";
+
+/**
+ * Plan chat attachments in the UI (KIN-125 over the KIN-123 API): the composer's picker (file input with a label,
+ * drag & drop), one row per file with name, size, type, progress or error and "Remove" until the message is sent;
+ * and the files of sent messages. Names are untrusted and rendered as text only.
+ */
+
+/** A file in the composer: queued or uploading (no attachment yet), uploaded (a draft on the server) or refused. */
+export interface DraftItem {
+  key: string;
+  name: string;
+  size: number;
+  type: string;
+  progress: number;
+  file?: File;
+  attachment?: DiscussionAttachment;
+  /** Why it was refused; worded when shown. */
+  error?: { code: AttachmentErrorCode; limit: number } | { cause: unknown };
+  upload?: Upload;
+  removing?: boolean;
+  removeFailed?: boolean;
+}
+
+/** The server takes two uploads per user at once; further files wait here. */
+const MAX_PARALLEL = 2;
+
+let seq = 0;
+const nextKey = () => `f${++seq}`;
+const fromDraft = (a: DiscussionAttachment): DraftItem => ({ key: a.id, name: a.name, size: a.size, type: "", progress: 1, attachment: a });
+
+/** The composer's attachments: the drafts the server already holds plus the files picked now. */
+export function useDraftAttachments(taskId: string, limits: AttachmentLimits | undefined, drafts: DiscussionAttachment[] | undefined) {
+  const [items, setItems] = useState<DraftItem[]>(() => (drafts ?? []).map(fromDraft));
+  // The list as of now: two picks before a render must see each other, or they bypass the limits.
+  const now = useRef(items);
+  const gone = useRef(new Set<string>()); // drafts sent or removed here: an older poll must not bring them back
+  const commit = useCallback((next: DraftItem[]) => {
+    now.current = next;
+    setItems(next);
+  }, []);
+  const update = useCallback(
+    (key: string, f: (i: DraftItem) => DraftItem) => commit(now.current.map((i) => (i.key === key ? f(i) : i))),
+    [commit],
+  );
+  useEffect(() => () => now.current.forEach((i) => i.upload?.abort()), []);
+
+  // Drafts uploaded in another tab, or whose response was lost, show up with the next poll.
+  useEffect(() => {
+    const known = new Set(now.current.map((i) => i.attachment?.id));
+    const fresh = (drafts ?? []).filter((a) => !known.has(a.id) && !gone.current.has(a.id));
+    if (fresh.length) commit([...now.current, ...fresh.map(fromDraft)]);
+  }, [commit, drafts]);
+
+  const pump = useCallback(() => {
+    const start = () => {
+      let free = MAX_PARALLEL - now.current.filter((i) => i.upload).length;
+      for (const item of now.current) {
+        if (free <= 0) return;
+        if (!item.file || item.upload || item.attachment || item.error) continue;
+        free--;
+        const up = uploadAttachment(taskId, item.file, (p) => update(item.key, (i) => ({ ...i, progress: p })));
+        update(item.key, (i) => ({ ...i, upload: up }));
+        up.done
+          .then(
+            (a) =>
+              commit(
+                now.current
+                  .filter((i) => i.key === item.key || i.attachment?.id !== a.id) // a poll may have shown it already
+                  .map((i) => (i.key === item.key ? { ...i, upload: undefined, file: undefined, progress: 1, attachment: a } : i)),
+              ),
+            (e: unknown) => update(item.key, (i) => ({ ...i, upload: undefined, file: undefined, error: attachmentError(e) ?? { cause: e } })),
+          )
+          .finally(start);
+      }
+    };
+    start();
+  }, [commit, taskId, update]);
+
+  const add = useCallback(
+    (files: File[]) => {
+      if (!limits) return;
+      const live = now.current.filter((i) => !i.error);
+      let count = live.length;
+      let total = live.reduce((n, i) => n + i.size, 0);
+      const added = files.map((file): DraftItem => {
+        const item: DraftItem = { key: nextKey(), name: file.name, size: file.size, type: file.type, progress: 0 };
+        if (file.size === 0) return { ...item, error: { code: "empty_file", limit: 0 } };
+        if (file.size > limits.maxFileBytes) return { ...item, error: { code: "file_too_large", limit: limits.maxFileBytes } };
+        if (count + 1 > limits.maxFiles) return { ...item, error: { code: "too_many_files", limit: limits.maxFiles } };
+        if (total + file.size > limits.maxMessageBytes) return { ...item, error: { code: "message_too_large", limit: limits.maxMessageBytes } };
+        count++;
+        total += file.size;
+        return { ...item, file };
+      });
+      commit([...now.current, ...added]);
+      pump();
+    },
+    [commit, limits, pump],
+  );
+
+  const remove = useCallback(
+    (key: string) => {
+      const item = now.current.find((i) => i.key === key);
+      if (!item || item.removing) return;
+      const drop = () => {
+        if (item.attachment) gone.current.add(item.attachment.id);
+        commit(now.current.filter((i) => i.key !== key));
+      };
+      if (!item.attachment) {
+        drop();
+        item.upload?.abort();
+        return;
+      }
+      update(key, (i) => ({ ...i, removing: true, removeFailed: false }));
+      removeAttachment(taskId, item.attachment.id).then(drop, (e: unknown) =>
+        isApiError(e) && e.status === 404 ? drop() : update(key, (i) => ({ ...i, removing: false, removeFailed: true })),
+      );
+    },
+    [commit, taskId, update],
+  );
+
+  /** The message was sent with ids: exactly those rows go. */
+  const sent = useCallback(
+    (ids: string[]) => {
+      ids.forEach((id) => gone.current.add(id));
+      commit(now.current.filter((i) => !i.attachment || !ids.includes(i.attachment.id)));
+    },
+    [commit],
+  );
+  return {
+    items, add, remove, sent,
+    busy: items.some((i) => i.upload ?? i.file ?? i.removing),
+    failed: items.some((i) => i.error),
+    ids: items.flatMap((i) => (i.attachment ? [i.attachment.id] : [])),
+  };
+}
+
+function itemError(t: TFunction, i: DraftItem, lng: string): string | undefined {
+  if (i.removeFailed) return t("planDiscussion.attachments.removeFailed");
+  if (!i.error) return undefined;
+  if ("cause" in i.error) return errorMessage(t, i.error.cause);
+  const limit = i.error.code === "too_many_files" ? i.error.limit : limitBytes(t, i.error.limit, lng);
+  return t(`planDiscussion.attachments.errors.${i.error.code}`, { limit });
+}
+
+/** A limit in bytes: whole MiB as "20 MiB" (the server's limits are binary), anything else as formatBytes. */
+function limitBytes(t: TFunction, b: number, lng: string): string {
+  return b > 0 && b % (1 << 20) === 0 ? t("planDiscussion.attachments.mib", { n: b / (1 << 20) }) : formatBytes(b, lng);
+}
+
+export function kindLabel(t: TFunction, kind: string): string {
+  return t(`planDiscussion.attachments.kinds.${kind}`, { defaultValue: kind });
+}
+
+/** The composer's picker and its list of files. */
+export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
+  items: DraftItem[];
+  onAdd: (files: File[]) => void;
+  onRemove: (key: string) => void;
+  limits: AttachmentLimits;
+  disabled?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const inputId = useId();
+  const hintId = useId();
+  const [over, setOver] = useState(false);
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setOver(false);
+    if (!disabled && e.dataTransfer.files.length) onAdd([...e.dataTransfer.files]);
+  };
+  return (
+    <div className={`attachment-picker${over ? " drag-over" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={onDrop}>
+      <input id={inputId} type="file" multiple className="visually-hidden attachment-input" disabled={disabled} aria-describedby={hintId}
+        onChange={(e) => {
+          const files = e.target.files ? [...e.target.files] : [];
+          e.target.value = "";
+          if (files.length) onAdd(files);
+        }} />
+      <label htmlFor={inputId} className="button attachment-button">{t("planDiscussion.attachments.add")}</label>
+      <span id={hintId} className="muted">
+        {t("planDiscussion.attachments.hint", {
+          files: limits.maxFiles,
+          file: limitBytes(t, limits.maxFileBytes, i18n.language),
+          message: limitBytes(t, limits.maxMessageBytes, i18n.language),
+        })}
+      </span>
+      <p aria-live="polite" className="visually-hidden">
+        {items.length > 0 && t("planDiscussion.attachments.progress", { done: items.filter((i) => i.attachment).length, total: items.length })}
+      </p>
+      {items.length > 0 && (
+        <ul className="attachment-list" aria-label={t("planDiscussion.attachments.selected")}>
+          {items.map((i) => (
+            <li key={i.key} className={`attachment-item${i.error ? " error" : ""}`}>
+              <span className="attachment-name">{i.name}</span>
+              <span className="muted">{formatBytes(i.size, i18n.language)} · {i.attachment ? kindLabel(t, i.attachment.kind) : i.type || t("planDiscussion.attachments.unknownType")}</span>
+              {(i.upload ?? i.file) && (
+                <progress max={1} value={i.progress} aria-label={t("planDiscussion.attachments.uploading", { name: i.name })} />
+              )}
+              {(i.error || i.removeFailed) && <span className="field-error" role="alert">{itemError(t, i, i18n.language)}</span>}
+              <button type="button" className="button subtle" disabled={disabled || i.removing} onClick={() => onRemove(i.key)}
+                aria-label={t("planDiscussion.attachments.remove", { name: i.name })}>
+                {t("planDiscussion.attachments.removeShort")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The files of a sent message: download links, image previews. */
+export function MessageAttachments({ taskId, files }: { taskId: string; files: DiscussionAttachment[] }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <ul className="attachment-list message-attachments" aria-label={t("planDiscussion.attachments.title")}>
+      {files.map((a) => {
+        const url = attachmentUrl(taskId, a.id);
+        return (
+          <li key={a.id} className="attachment-item">
+            {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
+            <a href={url} download={a.name} className="attachment-name">{a.name}</a>
+            <span className="muted">{formatBytes(a.size, i18n.language)} · {kindLabel(t, a.kind)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

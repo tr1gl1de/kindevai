@@ -76,7 +76,7 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
                   .filter((i) => i.key === item.key || i.attachment?.id !== a.id) // a poll may have shown it already
                   .map((i) => (i.key === item.key ? { ...i, upload: undefined, file: undefined, progress: 1, attachment: a } : i)),
               ),
-            (e: unknown) => update(item.key, (i) => ({ ...i, upload: undefined, error: attachmentError(e) ?? { cause: e } })),
+            (e: unknown) => update(item.key, (i) => ({ ...i, upload: undefined, file: undefined, error: attachmentError(e) ?? { cause: e } })),
           )
           .finally(start);
       }

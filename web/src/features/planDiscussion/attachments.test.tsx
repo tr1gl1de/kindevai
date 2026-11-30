@@ -174,4 +174,16 @@ describe("plan chat attachments", () => {
     fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.txt", 5)] } });
     expect(await screen.findByText("1 of 1 files uploaded")).toBeInTheDocument();
   });
+
+  it("stops showing progress for a file the server refused and says why the message cannot go", async () => {
+    page(() => base());
+    server.use(http.post("/api/tasks/t1/discussion/attachments", () => json({ error: "unsupported_type", message: "" }, 415)));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.upload(await screen.findByLabelText("Attach files"), file("tool.exe", 5));
+    expect(await screen.findByText("This file type is not accepted.")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByText("Some files were not accepted. Remove them, then send.")).toBeInTheDocument();
+  });
 });

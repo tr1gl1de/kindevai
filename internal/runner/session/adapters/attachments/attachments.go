@@ -15,7 +15,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -97,6 +96,9 @@ func UnpackAll(ctx context.Context, archives []string, lim Limits) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if !refused(err) {
+				return err
+			}
 			fmt.Fprintf(&rep, "%s: not unpacked: %v\n", filepath.Base(a), err)
 			continue
 		}
@@ -167,6 +169,51 @@ var (
 	errEntryType = errors.New("an entry is a link, device or other special file")
 	errClash     = errors.New("two entries have the same path")
 )
+
+// errLocal: this machine could not read or write (a full disk): not the archive's fault, the run fails.
+var errLocal = errors.New("unpacking failed on this machine")
+
+// refused reports an error that is the archive's own.
+func refused(err error) bool {
+	for _, e := range []error{errFormat, errEntries, errSize, errRatio, errPath, errEntryType, errClash} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathError: two entries clash, a name this file system refuses, or a local failure.
+func pathError(err error) error {
+	switch {
+	case errors.Is(err, os.ErrExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.EISDIR):
+		return errClash
+	case errors.Is(err, syscall.ENAMETOOLONG), errors.Is(err, syscall.EILSEQ), errors.Is(err, syscall.EINVAL):
+		return errPath
+	}
+	return fmt.Errorf("%w: %w", errLocal, err)
+}
+
+// localWriter remembers a write error, to tell it from the archive's read errors.
+type localWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (l *localWriter) Write(p []byte) (int, error) {
+	n, err := l.w.Write(p)
+	if err != nil {
+		l.err = err
+	}
+	return n, err
+}
+
+func satMul(a, b int64) int64 {
+	if a > (1<<62)/max(b, 1) {
+		return 1 << 62
+	}
+	return a * b
+}
 
 // unpack extracts archive into target (new) within lim and budget bytes; it returns the files written and bytes used.
 func unpack(ctx context.Context, archive, target string, lim Limits, budget int64) (int, int64, error) {
@@ -246,7 +293,7 @@ func (x *extractor) dir(rel string) error {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Join(x.root, filepath.FromSlash(rel)), 0o700); err != nil {
-		return errClash
+		return pathError(err)
 	}
 	return nil
 }
@@ -258,21 +305,28 @@ func (x *extractor) file(rel string, r io.Reader, compressed int64) error {
 	}
 	p := filepath.Join(x.root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return errClash
+		return pathError(err)
 	}
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: checked path below root
 	if err != nil {
-		return errClash
+		return pathError(err)
 	}
-	n, err := io.Copy(f, io.LimitReader(ctxReader{x.ctx, r}, x.left+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	// The ratio bounds the copy itself: a bomb is cut while it inflates, not after it was written.
+	room := max(x.lim.RatioFloor, satMul(x.archiveSize, x.lim.MaxRatio)) - x.used
+	w := &localWriter{w: f}
+	n, err := io.Copy(w, io.LimitReader(ctxReader{x.ctx, r}, min(x.left, room)+1))
+	if cerr := f.Close(); cerr != nil && w.err == nil {
+		w.err = cerr
 	}
 	x.used += n
 	x.left -= n
 	switch {
+	case w.err != nil:
+		return fmt.Errorf("%w: %w", errLocal, w.err)
 	case x.left < 0:
 		return errSize
+	case n > room:
+		return errRatio
 	case err != nil:
 		return errFormat
 	case compressed > 0 && n > x.lim.RatioFloor && n/compressed > x.lim.MaxRatio:
@@ -283,10 +337,9 @@ func (x *extractor) file(rel string, r io.Reader, compressed int64) error {
 }
 
 func (x *extractor) zip(archive string) error {
-	// The entry count from the end of central directory first: zip.OpenReader allocates every entry it lists.
-	if n, err := declaredEntries(archive); err != nil {
-		return errFormat
-	} else if n > uint64(x.lim.MaxEntries) { //nolint:gosec // G115: MaxEntries is positive
+	if many, err := tooManyHeaders(archive, x.lim.MaxEntries); err != nil {
+		return fmt.Errorf("%w: %w", errLocal, err)
+	} else if many {
 		return errEntries
 	}
 	zr, err := zip.OpenReader(archive)
@@ -332,45 +385,33 @@ func (x *extractor) ratio() error {
 	return nil
 }
 
-// declaredEntries reads the entry count from a zip's end of central directory record (zip64 when it says so).
-func declaredEntries(archive string) (uint64, error) {
+// tooManyHeaders reports whether the file holds more than limit central directory headers. zip.OpenReader allocates
+// an entry for every header it finds, whatever count the end record (or its zip64 form) declares; each one it can
+// parse starts with this signature, so counting signatures bounds it before anything is allocated.
+func tooManyHeaders(archive string, limit int) (bool, error) {
 	f, err := os.Open(archive) //nolint:gosec // G304: our own file
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return 0, err
+	sig := []byte("PK\x01\x02")
+	buf := make([]byte, 64<<10)
+	kept, n := 0, 0
+	for {
+		r, err := f.Read(buf[kept:])
+		chunk := buf[:kept+r]
+		n += bytes.Count(chunk, sig)
+		if n > limit {
+			return true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		kept = copy(buf, chunk[max(0, len(chunk)-len(sig)+1):]) // a signature cut by the buffer's end
 	}
-	const eocdLen, maxComment = 22, 0xffff
-	size := fi.Size()
-	tail := min(size, eocdLen+maxComment+20)
-	buf := make([]byte, tail)
-	if _, err := f.ReadAt(buf, size-tail); err != nil {
-		return 0, err
-	}
-	i := bytes.LastIndex(buf, []byte("PK\x05\x06"))
-	if i < 0 || len(buf)-i < eocdLen {
-		return 0, errFormat
-	}
-	n := uint64(binary.LittleEndian.Uint16(buf[i+10:]))
-	if n != 0xffff {
-		return n, nil
-	}
-	// zip64: the locator lies right before the record and points at the zip64 end of central directory.
-	if i < 20 || string(buf[i-20:i-16]) != "PK\x06\x07" {
-		return 0, errFormat
-	}
-	off := binary.LittleEndian.Uint64(buf[i-20+8:])
-	rec := make([]byte, 56)
-	if off > uint64(size) { //nolint:gosec // G115: a file size is not negative
-		return 0, errFormat
-	}
-	if _, err := f.ReadAt(rec, int64(off)); err != nil || string(rec[:4]) != "PK\x06\x06" { //nolint:gosec // G115: checked above
-		return 0, errFormat
-	}
-	return binary.LittleEndian.Uint64(rec[32:]), nil
 }
 
 func (x *extractor) zipFile(zf *zip.File, rel string) error {

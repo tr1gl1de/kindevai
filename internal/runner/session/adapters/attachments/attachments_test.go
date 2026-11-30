@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
@@ -270,22 +271,53 @@ func TestUnpackBoundsTheWholeArchiveRatio(t *testing.T) {
 	}
 }
 
-// AC (review): a zip's declared entry count is checked before its central directory is parsed.
-func TestDeclaredEntries(t *testing.T) {
+// AC (review): the entry limit holds before the zip is parsed, whatever its end record declares.
+func TestEntryLimitIgnoresTheDeclaredCount(t *testing.T) {
+	t.Parallel()
+	data := zipOf(t, zentry{name: "1"}, zentry{name: "2"}, zentry{name: "3"}, zentry{name: "4"})
+	end := bytes.LastIndex(data, []byte("PK\x05\x06"))
+	copy(data[end+8:], []byte{1, 0, 1, 0}) // "one entry"
+	lim := DefaultLimits()
+	lim.MaxEntries = 3
+	if _, _, err := run(t, data, lim); !errors.Is(err, errEntries) {
+		t.Fatalf("got %v", err)
+	}
+	// A signature across the scan's buffer boundary counts once.
+	p := filepath.Join(t.TempDir(), "a")
+	if err := os.WriteFile(p, append(bytes.Repeat([]byte("x"), 64<<10-2), "PK\x01\x02PK\x01\x02"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for limit, want := range map[int]bool{1: true, 2: false} {
+		if got, err := tooManyHeaders(p, limit); err != nil || got != want {
+			t.Errorf("limit %d: %v %v", limit, got, err)
+		}
+	}
+}
+
+// AC (review): a bomb is cut while it inflates, whatever compressed size its header claims.
+func TestRatioCutsABombWhileItInflates(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	p := filepath.Join(dir, "a.zip")
-	if err := os.WriteFile(p, zipOf(t, zentry{name: "1"}, zentry{name: "2"}, zentry{name: "3"}), 0o600); err != nil {
+	p := filepath.Join(dir, "a")
+	data := zipOf(t, zentry{name: "zeros", data: make([]byte, 64<<20)})
+	if err := os.WriteFile(p, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := declaredEntries(p); err != nil || n != 3 {
-		t.Fatalf("declared %d %v", n, err)
+	lim := DefaultLimits()
+	_, used, err := unpack(t.Context(), p, p+".d", lim, lim.MaxTotal)
+	if most := max(lim.RatioFloor, int64(len(data))*lim.MaxRatio) + 1; !errors.Is(err, errRatio) || used > most {
+		t.Fatalf("wrote %d (at most %d): %v", used, most, err)
 	}
-	if err := os.WriteFile(p, []byte("PK\x03\x04 not really a zip"), 0o600); err != nil {
-		t.Fatal(err)
+}
+
+// AC (review): a local failure is not blamed on the archive: the run fails.
+func TestLocalFailuresFailTheRun(t *testing.T) {
+	t.Parallel()
+	if err := UnpackAll(t.Context(), []string{filepath.Join(t.TempDir(), "missing.zip")}, DefaultLimits()); err == nil {
+		t.Fatal("a missing archive was reported as refused")
 	}
-	if _, err := declaredEntries(p); err == nil {
-		t.Fatal("no end of central directory accepted")
+	if refused(pathError(syscall.ENOSPC)) || !refused(pathError(syscall.ENOTDIR)) {
+		t.Fatal("misclassified")
 	}
 }
 

@@ -286,6 +286,7 @@ fresh; printf '# import conf.d/*\n' >"$KINDEV_INSTALL_CADDY_DIR/Caddyfile"; mkdi
 [ ! -e "$(snippet)" ] || bad "caddy: a commented import counted"
 for d in 'a b' 'x{y' 'https://x.example' '../x' ''; do fresh; run control-plane --with-caddy "$d"; fails "caddy domain '$d'"; done
 fresh; run control-plane --with-caddy x.example --listen 0.0.0.0:8080; fails "caddy needs a loopback listener"
+fresh; run control-plane --with-caddy x.example --listen 127.evil.example.com:8080; fails "a name that looks like loopback"
 fresh; run control-plane --with-caddy x.example --public-url https://y.example; fails "caddy and another public url"
 fresh; run runner --with-caddy x.example; fails "caddy on a runner"
 

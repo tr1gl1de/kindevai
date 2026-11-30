@@ -118,7 +118,7 @@ parse_args() {
     case $CADDY in *[!A-Za-z0-9.-]* | [.-]*) die "--with-caddy needs a plain domain name, e.g. kindevai.example.com" ;; esac
     [ -z "$PUBLIC_URL" ] || die "--with-caddy sets the public URL itself; drop --public-url"
     LISTEN=${LISTEN:-127.0.0.1:8080}
-    case $LISTEN in 127.* | localhost:* | '[::1]:'*) ;; *) die "--with-caddy needs --listen on loopback, e.g. 127.0.0.1:8080" ;; esac
+    case $LISTEN in 127.*[!0-9.:]*) die "--listen: not a loopback address" ;; 127.*.*.*:* | localhost:* | '[::1]:'*) ;; *) die "--with-caddy needs --listen on loopback, e.g. 127.0.0.1:8080" ;; esac
     PUBLIC_URL=https://$CADDY
     TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
   fi

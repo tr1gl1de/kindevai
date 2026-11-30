@@ -86,7 +86,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	dataDir := fset.String("data-dir", defaultDataDir(), "data directory (SQLite, keys, artifacts); created if missing")
 	keyFile := fset.String("key-file", "", "encryption key file (default <data-dir>/secrets/master.key)")
 	proxies := fset.String("trusted-proxies", os.Getenv("KINDEV_TRUSTED_PROXIES"),
-		"comma-separated CIDRs of reverse proxies whose X-Forwarded-For is trusted (e.g. the Caddy network)")
+		"comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted (e.g. 127.0.0.1/32,::1/128 for "+
+			"one on this host); default none")
 	plainPeers := fset.String("runner-plain-ws-peers", os.Getenv("KINDEV_RUNNER_PLAIN_WS_PEERS"),
 		"comma-separated CIDRs treated as this host for plain ws:// runner connections besides loopback "+
 			"(e.g. the Docker network when the port is published on 127.0.0.1 only); remote runners need wss://")
@@ -200,7 +201,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	srv := &http.Server{
 		Handler: server.New(server.Options{
 			Version: version, Assets: assets, Logger: logger, Modules: modules,
-			Middleware: func(h http.Handler) http.Handler { return trusted.Middleware(identity.Middleware(maint.ReadOnly(h))) },
+			Middleware: func(h http.Handler) http.Handler {
+				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
+			},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

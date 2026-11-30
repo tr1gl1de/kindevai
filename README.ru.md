@@ -589,6 +589,31 @@ docker compose exec cp ai-platform setup-token     # одноразовый то
 переменные в профиле shell или в unit systemd: каждой следующей команде `docker compose` нужны те же значения.
 Сразу сделайте копию ключа шифрования. Он создаётся при первом запуске, и без него ничего не расшифровать (шаг 9).
 
+#### За обратным прокси (Caddy/nginx)
+
+На сервере уже есть веб-сервер? Привяжите Control Plane к loopback, а HTTPS пусть отдаёт прокси:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --with-caddy kindevai.example.com
+# другой прокси на том же хосте (nginx, Traefik, HAProxy):
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --listen 127.0.0.1:8080 --public-url https://kindevai.example.com --trusted-proxies 127.0.0.1/32,::1/128
+```
+
+`--with-caddy` добавляет `conf.d/kindevai.caddy`, если ваш Caddyfile импортирует `conf.d/*`, иначе печатает блок сайта;
+существующие файлы не меняет и Caddy не перезагружает. Готовые конфиги: `deploy/caddy/kindevai.caddy`,
+`deploy/nginx/kindevai.conf` и `compose.yml --profile https` с `deploy/Caddyfile` (Docker Compose с Caddy).
+Любой другой прокси должен пропускать WebSocket upgrade на `/runner/connect` с таймаутом чтения заметно больше 30 с,
+сохранять `Host`, принимать тела до 64 МиБ (вложения: 20 МиБ на файл, 50 МиБ на сообщение) и ставить
+`X-Forwarded-For`/`-Proto`.
+
+**Заголовки X-Forwarded-\* по умолчанию игнорируются.** Только адреса из `--trusted-proxies` (`KINDEV_TRUSTED_PROXIES`)
+могут задать адрес клиента (лимиты, аудит) и `https` (подключения раннеров, cookie); без этого удалённые раннеры
+отклоняются. Указывайте только прокси: любой адрес из этих диапазонов может выдать себя за любого клиента. Прокси на
+хосте перед Docker-контейнером виден как шлюз bridge-сети: проверьте `docker network inspect bridge` (обычно `172.17.0.1/32`).
+Cookie сессии получают `Secure` за доверенным прокси или когда `--public-url` — этот https-адрес.
+**При обновлении:** если за прокси не задано ни то, ни другое, задайте их, иначе cookie потеряют `Secure`, а вход в
+Mini App внутри Telegram Web перестанет работать.
+
 ### 3. Защитите `main`/`master` на GitHub (обязательно)
 
 > **Обязательно в любой установке.** В каждом репозитории, с которым работает платформа, ruleset или branch

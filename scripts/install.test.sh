@@ -16,7 +16,7 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 # ---- fake release v1.2.3 for every platform ----
 rel="$tmp/www/v1.2.3"; mkdir -p "$rel"
 for b in ai-platform ai-runner; do
-  d="$tmp/pack-$b"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$d/deploy/"
+  d="$tmp/pack-$b"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
   cat >"$d/$b" <<'FAKE'
 #!/bin/sh
 echo "${0##*/} $*" >>"$FAKE_LOG"
@@ -76,6 +76,11 @@ mk launchctl <<'FAKE'
 echo "launchctl $*" >>"$FAKE_LOG"
 [ "$1" != bootstrap ] || [ "$(grep -c "launchctl bootstrap" "$FAKE_LOG")" -gt "${FAKE_BOOTSTRAP_FAILS:-0}" ]
 FAKE
+mk caddy <<'FAKE'
+#!/bin/sh
+echo "caddy $*" >>"$FAKE_LOG"
+[ -z "${FAKE_CADDY_INVALID:-}" ]
+FAKE
 for c in useradd chown; do
   mk "$c" <<'FAKE'
 #!/bin/sh
@@ -108,10 +113,11 @@ fresh() {
   n=$((n + 1)); export HOME="$tmp/home$n"; mkdir -p "$HOME"
   export FAKE_LOG="$tmp/log$n" FAKE_WWW="$tmp/www"; : >"$FAKE_LOG"
   export KINDEV_INSTALL_PROC="$tmp/proc$n" KINDEV_INSTALL_UNIT_DIR="$tmp/units$n" KINDEV_INSTALL_STATE_DIR="$tmp/state$n"
+  export KINDEV_INSTALL_CADDY_DIR="$tmp/caddy$n"; mkdir -p "$KINDEV_INSTALL_CADDY_DIR"
   export KINDEV_INSTALL_TTY="$tmp/no-tty"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS
+  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
   umask 077
   gh_fake 1 1 # not logged in, whatever the machine running the tests has
 }
@@ -255,6 +261,34 @@ fresh; export FAKE_UID=0; run control-plane --bin-dir "$HOME/b"; ok "system cp"
 has "system cp user" "$KINDEV_INSTALL_UNIT_DIR/kindevai.service" "^User=kindevai\$"; called "cp user" "useradd --system"
 fresh; export FAKE_OS=Darwin; run control-plane; ok "macos cp"; says "macos cp" "ai-platform serve"
 fresh; HOME="$tmp/with space"; mkdir -p "$HOME"; run control-plane; fails "a path systemd cannot take"
+
+# ---- behind Caddy (KIN-129) ----
+snippet() { echo "$KINDEV_INSTALL_CADDY_DIR/conf.d/kindevai.caddy"; }
+caddy_imports() { mkdir -p "$KINDEV_INSTALL_CADDY_DIR/conf.d"; printf 'old.example.com {\n}\nimport conf.d/*.caddy\n' >"$KINDEV_INSTALL_CADDY_DIR/Caddyfile"; }
+fresh; run control-plane --with-caddy kindev.example.com; ok "with caddy"
+has "caddy: unit" "$(user_unit kindevai)" "serve --addr 127.0.0.1:8080 .*--public-url https://kindev.example.com --trusted-proxies 127.0.0.1/32,::1/128\$"
+says "caddy: snippet printed" "^kindev.example.com {"; says "caddy: snippet upstream" "reverse_proxy 127.0.0.1:8080"
+[ ! -e "$(snippet)" ] || bad "caddy: wrote a file no Caddyfile imports"
+fresh; run control-plane --with-caddy kindev.example.com --listen 127.0.0.1:9000; says "caddy: port" "reverse_proxy 127.0.0.1:9000"
+fresh; caddy_imports; cp "$KINDEV_INSTALL_CADDY_DIR/Caddyfile" "$tmp/before"; run control-plane --with-caddy kindev.example.com; ok "caddy import"
+has "caddy: snippet written" "$(snippet)" "^kindev.example.com {"; called "caddy: validated" "caddy validate"
+cmp -s "$KINDEV_INSTALL_CADDY_DIR/Caddyfile" "$tmp/before" || bad "caddy: the Caddyfile was changed"
+notcalled "caddy: the user reloads it" "reload caddy"; says "caddy: reload hint" "systemctl reload caddy"
+fresh; caddy_imports; echo "# mine" >"$(snippet)"; run control-plane --with-caddy kindev.example.com; ok "caddy existing snippet"
+[ "$(cat "$(snippet)")" = "# mine" ] || bad "caddy: an existing snippet was overwritten"
+says "caddy: printed instead" "^kindev.example.com {"
+fresh; caddy_imports; ln -s "$tmp/nowhere" "$(snippet)"; run control-plane --with-caddy kindev.example.com; ok "caddy dangling link"
+[ ! -e "$tmp/nowhere" ] || bad "caddy: wrote through a symlink"
+fresh; caddy_imports; export FAKE_CADDY_INVALID=1; run control-plane --with-caddy kindev.example.com; ok "caddy invalid"
+[ ! -e "$(snippet)" ] || bad "caddy: left a snippet that breaks the configuration"
+unset FAKE_CADDY_INVALID
+fresh; printf '# import conf.d/*\n' >"$KINDEV_INSTALL_CADDY_DIR/Caddyfile"; mkdir "$KINDEV_INSTALL_CADDY_DIR/conf.d"; run control-plane --with-caddy kindev.example.com
+[ ! -e "$(snippet)" ] || bad "caddy: a commented import counted"
+for d in 'a b' 'x{y' 'https://x.example' '../x' ''; do fresh; run control-plane --with-caddy "$d"; fails "caddy domain '$d'"; done
+fresh; run control-plane --with-caddy x.example --listen 0.0.0.0:8080; fails "caddy needs a loopback listener"
+fresh; run control-plane --with-caddy x.example --listen 127.evil.example.com:8080; fails "a name that looks like loopback"
+fresh; run control-plane --with-caddy x.example --public-url https://y.example; fails "caddy and another public url"
+fresh; run runner --with-caddy x.example; fails "caddy on a runner"
 
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?

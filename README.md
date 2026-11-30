@@ -583,6 +583,30 @@ pins the origin runners may dial, and it is the link the YouTrack comments use. 
 profile or in a systemd unit, because every later `docker compose` command needs the same values. Back up the
 encryption key right away. It is generated on first start, and nothing can be decrypted without it (step 9).
 
+#### Behind a reverse proxy (Caddy/nginx)
+
+Already running a web server on that host? Bind the Control Plane to loopback and let the proxy serve HTTPS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --with-caddy kindevai.example.com
+# another proxy on the same host (nginx, Traefik, HAProxy):
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --listen 127.0.0.1:8080 --public-url https://kindevai.example.com --trusted-proxies 127.0.0.1/32,::1/128
+```
+
+`--with-caddy` adds `conf.d/kindevai.caddy` when your Caddyfile imports `conf.d/*`, otherwise it prints the site; it
+never changes an existing file and never reloads Caddy. Ready configurations: `deploy/caddy/kindevai.caddy`,
+`deploy/nginx/kindevai.conf`, and `compose.yml --profile https` with `deploy/Caddyfile` (Docker Compose with Caddy).
+Any other proxy must pass the WebSocket upgrade of `/runner/connect` with a read timeout well over 30 s, keep `Host`,
+allow 64 MiB request bodies (attachments: 20 MiB per file, 50 MiB per message) and set `X-Forwarded-For`/`-Proto`.
+
+**Forwarded headers are ignored by default.** Only peers in `--trusted-proxies` (`KINDEV_TRUSTED_PROXIES`) may set the
+client address (rate limits, audit) and `https` (runner connections, cookies); without it remote runners are refused.
+List only the proxy: everything in those ranges can claim any address. A proxy on the host in front of the Docker
+container appears as the bridge gateway: check it with `docker network inspect bridge` (usually `172.17.0.1/32`).
+Session cookies are `Secure` behind a trusted proxy or when `--public-url` is that https origin.
+**Upgrading:** a proxy setup that set neither must now set them, or its cookies lose `Secure` and the Mini App login
+inside Telegram Web stops working.
+
 ### 3. Protect `main`/`master` on GitHub (required)
 
 > **Required in every deployment.** For each repository the platform works in, a GitHub ruleset or branch protection

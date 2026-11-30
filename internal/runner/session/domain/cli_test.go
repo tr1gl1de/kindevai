@@ -185,3 +185,31 @@ func TestTruncateKeepsValidUTF8(t *testing.T) {
 		t.Fatal("short strings are kept")
 	}
 }
+
+// AC (KIN-124): added directories lie outside the worktree; images lie inside an added directory; no path can
+// break an argument list.
+func TestAgentRequestAttachments(t *testing.T) {
+	t.Parallel()
+	base := AgentRequest{Agent: AgentClaude, Workdir: "/data/wt/S1", PromptFile: "/data/att/S1/prompt.md", Timeout: time.Minute}
+	ok := base
+	ok.AddDirs, ok.Images = []string{"/data/att/S1/attachments"}, []string{"/data/att/S1/attachments/01-a.png"}
+	if err := ok.Check(); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	for name, mod := range map[string]func(r *AgentRequest){
+		"dir in worktree":   func(r *AgentRequest) { r.AddDirs = []string{"/data/wt/S1/x"} },
+		"worktree in dir":   func(r *AgentRequest) { r.AddDirs = []string{"/data"} },
+		"relative dir":      func(r *AgentRequest) { r.AddDirs = []string{"attachments"} },
+		"unclean dir":       func(r *AgentRequest) { r.AddDirs = []string{"/data/att/S1/../S2"} },
+		"image outside":     func(r *AgentRequest) { r.Images = []string{"/etc/passwd"} },
+		"image with comma":  func(r *AgentRequest) { r.Images = []string{"/data/att/S1/attachments/a,b.png"} },
+		"image is the dir":  func(r *AgentRequest) { r.Images = []string{"/data/att/S1/attachments"} },
+		"newline in a path": func(r *AgentRequest) { r.AddDirs = []string{"/data/att/S1/at\ntachments"} },
+	} {
+		r := ok
+		mod(&r)
+		if r.Check() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

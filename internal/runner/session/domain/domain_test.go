@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,5 +129,62 @@ func TestOutcome(t *testing.T) {
 		if ok != c.ok || !strings.Contains(reason, c.reason) {
 			t.Errorf("Outcome(%+v, %q) = %v %q", c.exit, c.cancelled, ok, reason)
 		}
+	}
+}
+
+// AC (KIN-124): only a CLI assignment carries attachments, bounded in count, size, id, digest, kind and token.
+func TestAssignmentAttachments(t *testing.T) {
+	t.Parallel()
+	ref := AttachmentRef{ID: "att1", Name: "../x.png", Size: 10, SHA256: strings.Repeat("a", 64), Kind: "image",
+		Token: NewSecret("abc.DEF-_")}
+	cli := valid()
+	cli.Adapter, cli.Scenario, cli.Prompt = AgentClaude, "", "hi"
+	cli.Attachments = []AttachmentRef{ref}
+	if err := CheckAssignment(cli, Policy{}); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	for name, mod := range map[string]func(a *Assignment){
+		"mock agent": func(a *Assignment) { a.Adapter, a.Prompt, a.Scenario = AdapterMock, "", "" },
+		"too many":   func(a *Assignment) { a.Attachments = slices.Repeat([]AttachmentRef{ref}, MaxAttachments+1) },
+		"bad id":     func(a *Assignment) { a.Attachments[0].ID = "../x" },
+		"empty":      func(a *Assignment) { a.Attachments[0].Size = 0 },
+		"too large":  func(a *Assignment) { a.Attachments[0].Size = MaxAttachmentBytes + 1 },
+		"all too large": func(a *Assignment) {
+			big := ref
+			big.Size = MaxAttachmentBytes
+			a.Attachments = []AttachmentRef{big, big, big}
+		},
+		"bad digest":   func(a *Assignment) { a.Attachments[0].SHA256 = "xyz" },
+		"bad kind":     func(a *Assignment) { a.Attachments[0].Kind = "executable" },
+		"no token":     func(a *Assignment) { a.Attachments[0].Token = NewSecret("") },
+		"token header": func(a *Assignment) { a.Attachments[0].Token = NewSecret("a\r\nX: y") },
+	} {
+		a := cli
+		a.Attachments = append([]AttachmentRef{}, cli.Attachments...)
+		mod(&a)
+		if CheckAssignment(a, Policy{}) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestAttachmentFileName(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"shot.png":            "03-shot.png",
+		"../../etc/passwd":    "03-passwd",
+		`C:\Users\me\a b.txt`: "03-a_b.txt",
+		".bashrc":             "03-bashrc",
+		"отчёт,v2.pdf":        "03-v2.pdf",
+		"":                    "03-file",
+		"..":                  "03-file",
+		"--help":              "03---help",
+	} {
+		if got := AttachmentFileName(3, in); got != want {
+			t.Errorf("AttachmentFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if n := AttachmentFileName(1, strings.Repeat("a", 300)+".tar.gz"); len(n) > 103 || !strings.HasSuffix(n, ".gz") {
+		t.Errorf("long name %q", n)
 	}
 }

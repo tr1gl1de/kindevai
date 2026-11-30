@@ -33,6 +33,7 @@ import (
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/mockagent"
@@ -372,8 +373,9 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	agents := cliAgents(home, exec.LookPath, logger) // KIN-79 CLI agents
 	logCLILogins(agents, logger, time.Now())
-	strict := strictEgress(d, exe, logger) // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict)       // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
+	wireAgents(x, d, agents, strict)                  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	if err := x.Recover(ctx); err != nil {
 		return fmt.Errorf("recovering running attempts: %w", err)
 	}
@@ -403,6 +405,14 @@ func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents,
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
 	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota}
+}
+
+// wireAttachments lets the executor download a chat turn's attachments from the Control Plane it is enrolled with
+// (the same verified TLS, no proxy) and unpack archives safely in the attempt's state directory.
+func wireAttachments(x *sessionapp.Executor, cp *controlplane.Client, server domain.ServerURL) {
+	x.Attachments = &attachments.Deliverer{Fetch: func(ctx context.Context, id, token string, w io.Writer, max int64) error {
+		return cp.DownloadAttachment(ctx, server, id, token, w, max)
+	}}
 }
 
 // newExecutor wires the session context (KIN-23) onto the channel: commands start and cancel attempts (the mock

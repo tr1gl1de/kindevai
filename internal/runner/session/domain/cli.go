@@ -50,6 +50,10 @@ type AgentRequest struct {
 	// (0: the default).
 	TestCommand  string
 	TestsTimeout time.Duration
+	// AddDirs are directories outside Workdir the CLI may read (the attempt's attachments, KIN-124); Images are image
+	// files among them handed to a CLI that takes images on its command line (Codex, new sessions only).
+	AddDirs []string
+	Images  []string
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
@@ -82,7 +86,36 @@ func (r AgentRequest) Check() error {
 	if r.Timeout <= 0 || r.Timeout > MaxAgentTimeout {
 		return badRequest("timeout")
 	}
+	for _, d := range r.AddDirs {
+		if !argPath(d, false) || Within(d, r.Workdir) || Within(r.Workdir, d) {
+			return badRequest("added directory")
+		}
+	}
+	if len(r.Images) > MaxAttachments {
+		return badRequest("images")
+	}
+	for _, p := range r.Images {
+		if !argPath(p, true) || !withinAny(p, r.AddDirs) {
+			return badRequest("image")
+		}
+	}
 	return nil
+}
+
+// argPath: an absolute, clean path that is safe as a CLI argument (no control characters) and, for a list item, has
+// no comma.
+func argPath(p string, listItem bool) bool {
+	return path.IsAbs(p) && path.Clean(p) == p && len(p) <= 4096 &&
+		!strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f || listItem && r == ',' })
+}
+
+func withinAny(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if Within(p, d) && p != d {
+			return true
+		}
+	}
+	return false
 }
 
 // Within reports whether p is dir or inside it (both absolute; lexical).

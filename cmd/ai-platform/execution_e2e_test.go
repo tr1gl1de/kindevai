@@ -105,6 +105,7 @@ type controlPlane struct {
 	tel       *runnersapp.Telemetry
 	clock     *e2eClock
 	stop      func()
+	channel   *runnersapp.Channel // chatCP: the runner channel (KIN-124 Prepare hooks)
 }
 
 // startCP runs the Control Plane on addr ("127.0.0.1:0" for a new one) over dataDir.

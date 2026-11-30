@@ -58,7 +58,7 @@ func chatCP(t *testing.T, dataDir string) (*controlPlane, string, *onePool, *tes
 	apv.Workflow.Agents, apv.Workflow.Now = plannerRouter{agent: "claude", model: "opus"}, clk.Now
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
-	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
+	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub(), channel: channel}
 	runnerID, _ := cp.seed(t, "p1")
 	pool.ids = []string{runnerID}
 	return cp, runnerID, pool, clk

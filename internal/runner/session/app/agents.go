@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io"
 	"time"
@@ -63,3 +64,8 @@ var ErrAgentLoggedOut = errors.New("the AI CLI is not logged in on this runner")
 
 // ErrNoAgent: the runner has no CLI of the assigned agent.
 var ErrNoAgent = errors.New("this runner has no such AI CLI")
+
+// AttachmentDeliverer puts an attempt's attachments into its state directory (KIN-124).
+type AttachmentDeliverer interface {
+	Deliver(ctx context.Context, dir string, list []domain.AttachmentRef) (domain.Delivered, error)
+}

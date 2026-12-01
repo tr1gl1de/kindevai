@@ -61,7 +61,7 @@ jobs:
         run: make test-hooks
       - name: Helper script tests
         run: make test-scripts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: coverage.out
@@ -195,7 +195,7 @@ jobs:
       # Run artifacts, not a release: a moving tag would need the `workflows` permission (GITHUB_TOKEN never has
       # it) whenever dev changes a workflow file, and a tag named like the dev branch makes `dev` ambiguous.
       - name: Upload the dev binaries
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ai-platform-dev-${{ github.sha }}
           path: |

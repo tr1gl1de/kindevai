@@ -24,6 +24,7 @@ import { AgentsPage } from "../features/agents/AgentsPage";
 import { StoragePage } from "../features/runners/StoragePage";
 import { IntegrationsPage } from "../features/integrations/IntegrationsPage";
 import { MaintenancePage } from "../features/maintenance/MaintenancePage";
+import { SetupGuidePage } from "../features/setup/SetupGuidePage";
 import { PageNotFound } from "./PageNotFound";
 import { ErrorState, Loading } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
@@ -99,6 +100,7 @@ function Gate() {
           <Route path="/approvals/:id" element={<ApprovalPage />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/account/password" element={<AccountPage />} />
+          {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
           {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
           {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
           {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}

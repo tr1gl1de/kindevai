@@ -17,6 +17,12 @@ export interface SetupStatus {
   setupRequired: boolean;
 }
 
+/** GET /api/setup/guide (Owner only, KIN-146): the "Finish setup" guide was dismissed for the installation. */
+export interface SetupGuide {
+  dismissed: boolean;
+  dismissedAt: string | null;
+}
+
 export interface SetupRequest {
   token: string;
   login: string;

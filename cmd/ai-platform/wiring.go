@@ -165,6 +165,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			authn,
 			accounts,
 			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			&httpapi.SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB),
+				Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now}, Logger: logger}, // KIN-146
 		},
 		Telegram:   telegram,
 		Middleware: authn.Middleware,

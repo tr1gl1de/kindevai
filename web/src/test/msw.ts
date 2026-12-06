@@ -21,6 +21,10 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
+  http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
+  http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+  http.get("/api/telegram/settings", () => json({ configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
   http.get("/api/alerts", () => json([])),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),

@@ -1,0 +1,236 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+import type { Me, Project, ProjectIntegrations, Runner, RunnerStatus } from "../../api/types";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+
+const project: Project = { id: "p1", slug: "web", name: "Web", myRole: "owner", createdAt: "2026-12-01T10:00:00Z" };
+
+const runner = (id: string, status: RunnerStatus): Runner => ({
+  id, status, availability: "online", fingerprint: `SHA256:${id}`, publicKey: "k", hostname: id, os: "linux", arch: "amd64",
+  version: "0.1.0", enrolledAt: "2026-12-01T10:00:00Z", approvedAt: null, disabledAt: null, revokedAt: null, lastSeenAt: null,
+  projects: [], lastHeartbeatAt: null, capabilities: null,
+});
+
+const noRepos = (id: string): ProjectIntegrations => ({ projectId: id, youtrackProject: "", repositories: [] });
+const oneRepo = (id: string): ProjectIntegrations => ({
+  projectId: id, youtrackProject: "",
+  repositories: [{
+    id: "r1", owner: "acme", name: "web", fullName: "acme/web", integrationBranch: "dev", protectedBranches: ["main", "master"],
+    createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z",
+    github: { installed: true, defaultBranch: "main", protection: "unprotected", unprotected: ["main"],
+      sync: { status: "ok", requestedAt: null, checkedAt: null } },
+  }],
+});
+const githubApp = {
+  appId: 42, privateKey: { set: true, updatedAt: null }, webhookSecret: { set: true, updatedAt: null }, updatedAt: "2026-12-01T10:00:00Z",
+  check: { status: "ok", detail: "kindevai", requestedAt: null, checkedAt: null }, lastDeliveryAt: null,
+};
+
+function signedIn(me: Me = owner) {
+  server.use(http.get("/api/auth/me", () => json(me)));
+}
+
+/** A guide that was not dismissed and an installation with the given projects / runners / GitHub. */
+function installation({ projects = [] as Project[], runners = [] as Runner[], github = false, repos = false } = {}) {
+  server.use(
+    http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null })),
+    http.get("/api/projects", () => json(projects)),
+    http.get("/api/runners", () => json(runners)),
+    http.get("/api/integrations", () => json({ youtrack: null, github: github ? githubApp : null })),
+    http.get("/api/projects/:id/integrations", ({ params }) => json(repos ? oneRepo(params.id as string) : noRepos(params.id as string))),
+  );
+}
+
+const stepButton = (name: RegExp) => within(screen.getByRole("navigation", { name: "Setup steps" })).getByRole("button", { name });
+
+describe("setup guide", () => {
+  it("resumes at the first incomplete step with statuses from the real state", async () => {
+    signedIn();
+    installation({ projects: [project], runners: [runner("box", "approved")] });
+    const { container } = await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 1, name: "Let's set up Kindevai" })).toBeInTheDocument();
+    expect(screen.getByText("Collective intelligence. Individual care.")).toBeInTheDocument();
+    expect(screen.getByText("2 of 4 done")).toBeInTheDocument();
+    expect(stepButton(/Project/)).toHaveTextContent("Done");
+    expect(stepButton(/Repository/)).toHaveAttribute("aria-current", "step");
+    expect(stepButton(/Runner/)).toHaveTextContent("Done");
+    expect(stepButton(/Telegram/)).toHaveTextContent("To do");
+    expect(screen.getByRole("heading", { level: 2, name: "Step 2. Repository" })).toBeInTheDocument();
+    // No GitHub App yet: its form is part of the step, the repository form follows.
+    expect(screen.getByRole("form", { name: /GitHub App/i })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Add repository" })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("skips a step, marks it skipped and lets the owner come back to it", async () => {
+    signedIn();
+    installation();
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 1. Project" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skip for now" }));
+    const step2 = await screen.findByRole("heading", { level: 2, name: "Step 2. Repository" });
+    expect(step2).toHaveFocus();
+    expect(stepButton(/Project/)).toHaveTextContent("Skipped");
+    expect(screen.getByText(/Create one first/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to the project step" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 1. Project" })).toHaveFocus();
+    expect(stepButton(/Repository/)).toHaveTextContent("Skipped");
+  });
+
+  it("creates the project in place and marks the step done from the reloaded state", async () => {
+    signedIn();
+    const projects: Project[] = [];
+    let body: unknown;
+    installation();
+    server.use(
+      http.get("/api/projects", () => json(projects)),
+      http.post("/api/projects", async ({ request }) => {
+        body = await request.json();
+        projects.push(project);
+        return json(project, 201);
+      }),
+    );
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    await fill(user, await screen.findByLabelText("Name"), "Web");
+    await user.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(stepButton(/Project/)).toHaveTextContent("Done"));
+    expect(body).toEqual({ name: "Web", slug: "web" });
+    expect(screen.getByText("Your project is ready.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+  });
+
+  it("shows the field error from the API without leaving the step", async () => {
+    signedIn();
+    installation();
+    server.use(http.post("/api/projects", () => apiError(409, "slug_taken")));
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    await fill(user, await screen.findByLabelText("Name"), "Web");
+    await user.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true"));
+  });
+
+  it("issues a token, waits for the runner to appear and approves it", async () => {
+    signedIn();
+    let runners: Runner[] = [];
+    let approved: unknown;
+    installation({ projects: [project], github: true, repos: true });
+    server.use(
+      http.get("/api/runners", () => json(runners)),
+      http.post("/api/runners/enrollment-tokens", () => {
+        // The machine enrolls after the token was handed out; the next poll sees it.
+        setTimeout(() => (runners = [runner("build-box", "pending")]), 0);
+        return json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token" }, 201);
+      }),
+      http.post("/api/runners/:id/approve", async ({ request }) => {
+        approved = await request.json();
+        runners = [runner("build-box", "approved")];
+        return json(runners[0]);
+      }),
+    );
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 3. Runner" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create enrollment token" }));
+    expect(await screen.findByText("secret-token")).toBeInTheDocument();
+    const cmd = screen.getByText(/install\.sh \| sh -s -- runner --server http:\/\/localhost/);
+    expect(cmd.textContent).not.toContain("secret-token");
+    expect(screen.getByText(/Waiting for the runner to connect/)).toBeInTheDocument();
+    // The page polls the runner list (every 3 s) until the machine shows up.
+    expect(await screen.findByText("build-box connected and waits for your approval.", undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByText("SHA256:build-box")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Web" }));
+    await user.click(screen.getByRole("button", { name: "Approve runner" }));
+    await waitFor(() => expect(stepButton(/Runner/)).toHaveTextContent("Done"));
+    expect(approved).toEqual({ projectIds: ["p1"] });
+    expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
+  });
+
+  it("explains that Telegram needs HTTPS when the dashboard is on plain HTTP", async () => {
+    signedIn();
+    installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 4. Telegram bot" })).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(/only over HTTPS.*--public-url https/);
+    expect(screen.getByLabelText("Bot token")).toHaveAttribute("type", "password");
+  });
+
+  it("celebrates when every step is done", async () => {
+    signedIn();
+    installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });
+    server.use(
+      http.get("/api/telegram/settings", () => json({ configured: true, botUsername: "kin_bot", appShortName: "app", tokenSet: true, updatedAt: null })),
+      http.get("/api/telegram/link", () => json({ configured: true, identity: { telegramId: "1", username: "o", linkedAt: "2026-12-01T10:00:00Z" }, request: null })),
+    );
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 2, name: "All set!" })).toBeInTheDocument();
+    expect(screen.getByText("4 of 4 done")).toBeInTheDocument();
+  });
+
+  it("is in Russian too", async () => {
+    signedIn();
+    installation();
+    await renderApp("/setup", "ru");
+    expect(await screen.findByRole("heading", { level: 1, name: "Настроим Kindevai" })).toBeInTheDocument();
+    expect(screen.getByText("Коллективный интеллект. Индивидуальная забота.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Шаг 1. Проект" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Пропустить пока" })).toBeInTheDocument();
+  });
+
+  it("is not available to members", async () => {
+    signedIn({ ...owner, role: "user" });
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 1, name: /not found/i })).toBeInTheDocument();
+  });
+});
+
+describe("finish setup banner", () => {
+  it("shows progress on the overview, opens the guide and can be dismissed for good", async () => {
+    signedIn();
+    let dismissed = false;
+    installation({ projects: [project] });
+    server.use(
+      http.get("/api/setup/guide", () => json({ dismissed, dismissedAt: null })),
+      http.post("/api/setup/guide/dismiss", () => {
+        dismissed = true;
+        return json({ dismissed: true, dismissedAt: "2026-12-07T10:00:00Z" });
+      }),
+    );
+    const { container } = await renderApp("/");
+    const banner = await screen.findByRole("region", { name: "Finish setup 1/4" });
+    expect(within(banner).getByRole("link", { name: "Continue setup" })).toHaveAttribute("href", "/setup");
+    await expectAccessible(container);
+    await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide setup guide" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument());
+    await expectStatus("Setup guide hidden.");
+    expect(dismissed).toBe(true);
+  });
+
+  it("is hidden once every step is done", async () => {
+    signedIn();
+    installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });
+    server.use(
+      http.get("/api/telegram/settings", () => json({ configured: true, botUsername: "kin_bot", appShortName: "app", tokenSet: true, updatedAt: null })),
+      http.get("/api/telegram/link", () => json({ configured: true, identity: { telegramId: "1", username: "o", linkedAt: "2026-12-01T10:00:00Z" }, request: null })),
+    );
+    await renderApp("/");
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    await screen.findByText("1 project");
+    expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument();
+  });
+
+  it("is never shown to members", async () => {
+    signedIn({ ...owner, role: "user" });
+    let asked = false;
+    server.use(http.get("/api/setup/guide", () => ((asked = true), apiError(403, "forbidden"))));
+    await renderApp("/");
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument();
+    expect(asked).toBe(false);
+  });
+});

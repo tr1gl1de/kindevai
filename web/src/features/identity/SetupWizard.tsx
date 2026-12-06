@@ -87,7 +87,7 @@ export function SetupWizard() {
       return;
     }
     await qc.invalidateQueries({ queryKey: keys.setup });
-    navigate("/projects");
+    navigate("/setup"); // KIN-146: continue with the guided setup (project, repository, runner, Telegram)
   }
 
   return (

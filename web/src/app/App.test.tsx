@@ -49,7 +49,8 @@ describe("first-run setup", () => {
     await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Create owner and finish setup" }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
+    // KIN-146: the Owner continues with the guided setup.
+    expect(await screen.findByRole("heading", { level: 1, name: "Let's set up Kindevai" })).toBeInTheDocument();
     expect(within(screen.getByRole("banner")).getByRole("img", { name: "Kindevai" })).toBeInTheDocument();
     expect(setupBody).toEqual({ token: "tok", login: "owner", password: "correct horse battery", platformName: "Acme AI" });
   });

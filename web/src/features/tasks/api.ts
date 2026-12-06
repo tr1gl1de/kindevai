@@ -44,9 +44,10 @@ export function useTasks(f: TaskFilter) {
   });
 }
 
-export function useTask(id: string) {
+export function useTask(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.one(id),
+    enabled,
     queryFn: ({ signal }) => api<TaskDetail>("GET", path(id), undefined, signal),
     refetchInterval: (q) => (live(q.state.data) ? LIVE_REFRESH_MS : false),
   });

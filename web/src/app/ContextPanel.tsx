@@ -58,6 +58,7 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
   const { t } = useTranslation();
   const task = useTask(taskId);
   if (task.isPending) return <Loading />;
+  if (task.isError) return <p className="muted small">{t("workspace.taskError")}</p>;
   const run = task.data ? currentRun(task.data) : null;
   if (!run) return <p className="muted small">{t("workspace.notStarted")}</p>;
   return (

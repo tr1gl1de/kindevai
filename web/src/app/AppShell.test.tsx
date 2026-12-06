@@ -195,6 +195,14 @@ describe("business IDE layout", () => {
     await user.keyboard("{Escape}");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveFocus();
+    // While open, the page and the navigation under the drawer are inert: Tab cannot reach hidden controls.
+    await user.click(toggle);
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    expect(document.getElementById("main-nav")).toHaveAttribute("inert");
+    // A click outside the drawer closes it, and so does choosing a page from the panel.
+    await user.click(screen.getByRole("banner"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
     // The drawer is not remembered: it starts closed again.
     expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
   });
@@ -211,6 +219,28 @@ describe("business IDE layout", () => {
     expect(screen.queryByRole("button", { name: "Context panel" })).not.toBeInTheDocument();
     const panel = screen.getByRole("complementary", { name: "Context" });
     expect(within(panel).getByRole("region", { name: "Runner status" })).toBeInTheDocument();
+  });
+
+  it("says when the task's runner could not be loaded instead of claiming it never ran", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    server.use(http.get("/api/tasks/t1", () => json({ error: "boom", message: "boom" }, 500)));
+    await renderApp("/tasks/t1");
+    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    expect(await within(card).findByText("Could not load the task.")).toBeInTheDocument();
+  });
+
+  it("closes the context drawer when a link in it opens another page", async () => {
+    restore = stubViewport(1280);
+    ideServer();
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const user = userEvent.setup();
+    const toggle = screen.getByRole("button", { name: "Context panel" });
+    await user.click(toggle);
+    const panel = screen.getByRole("complementary", { name: "Context" });
+    await user.click(await within(panel).findByRole("link", { name: "wsl-box" }));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
   });
 
   it("moves through the tree with the keyboard and loads a project's tasks when it opens", async () => {

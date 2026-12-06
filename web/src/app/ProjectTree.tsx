@@ -121,7 +121,10 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
                 <span
                   id={`tree-project-${p.id}`}
                   className="tree-row"
-                  onClick={() => {
+                  onClick={(e) => {
+                    const item = e.currentTarget.parentElement;
+                    // Closing hides a focused task: focus goes to its project instead of the page body.
+                    if (open && item && item !== document.activeElement && item.contains(document.activeElement)) item.focus();
                     setActive(key);
                     setOpen(p.id, !open);
                   }}
@@ -143,7 +146,7 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
 
 function ProjectTasks({ projectId, currentTaskId, tabStop }: { projectId: string; currentTaskId: string | null; tabStop: string | null }) {
   const { t } = useTranslation();
-  const tasks = useTasks({ projectId, state: "" });
+  const tasks = useTasks({ projectId, state: "" }, false);
   return (
     // The ARIA tree pattern requires role="group" for a treeitem's children.
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
@@ -168,6 +171,7 @@ function ProjectTasks({ projectId, currentTaskId, tabStop }: { projectId: string
               role="treeitem"
               aria-level={2}
               aria-current={task.id === currentTaskId ? "page" : undefined}
+              aria-selected={task.id === currentTaskId}
               tabIndex={tabStop === `t:${projectId}/${task.id}` ? 0 : -1}
               data-key={`t:${projectId}/${task.id}`}
               data-parent={projectId}

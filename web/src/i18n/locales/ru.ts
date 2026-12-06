@@ -53,6 +53,7 @@ export const ru: Messages = {
     disk: "Диск",
     diskUnknown: "Нет данных",
     pickTask: "Откройте задачу, чтобы увидеть её раннер.",
+    taskError: "Не удалось загрузить задачу.",
     notStarted: "Задача ещё не запускалась на раннере.",
     runnersOnline: "В сети {{online}} из {{total}} раннеров",
     noRunners: "Одобренных раннеров пока нет.",

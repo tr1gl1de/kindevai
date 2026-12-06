@@ -52,6 +52,7 @@ export const en = {
     disk: "Disk",
     diskUnknown: "Not reported",
     pickTask: "Open a task to see the runner it uses.",
+    taskError: "Could not load the task.",
     notStarted: "This task has not run on a runner yet.",
     runnersOnline: "{{online}} of {{total}} runners online",
     noRunners: "No approved runners yet.",

@@ -92,7 +92,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           </button>
         </div>
       </header>
-      <nav id="main-nav" aria-label={t("nav.label")} className="sidebar">
+      {/* The context drawer covers the page's right side: what lies under it is inert while it is open (WCAG 2.4.11). */}
+      <nav id="main-nav" aria-label={t("nav.label")} className="sidebar" inert={panel.drawer || undefined}>
         <NavLink to="/" end>
           {t("nav.overview")}
         </NavLink>
@@ -117,7 +118,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         </NavLink>
         {mode === "column" && <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />}
       </nav>
-      <main id="main" className="content" tabIndex={-1}>
+      <main id="main" className="content" tabIndex={-1} inert={panel.drawer || undefined}>
         <MaintenanceBanner owner={me.role === "owner"} />
         {children}
       </main>
@@ -162,12 +163,16 @@ function readCollapsed(userId: string): boolean {
 
 /**
  * The context panel's state: in the column it is open unless the user collapsed it (remembered per user in
- * localStorage); as a drawer it starts closed, opens with focus on the panel and closes on Escape, returning focus to
- * the toggle; inline it is always shown.
+ * localStorage); as a drawer it starts closed, opens with focus on the panel and closes on Escape (focus returns to
+ * the toggle), on a press outside it and on navigation; inline it is always shown.
  */
 function useContextPanel(userId: string, mode: PanelMode) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed(userId));
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Open for the page it was opened on: choosing another page closes it.
+  const { pathname } = useLocation();
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const drawerOpen = openOn === pathname;
+  const setDrawerOpen = (open: boolean) => setOpenOn(open ? pathname : null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const drawer = mode === "drawer" && drawerOpen;
@@ -178,16 +183,27 @@ function useContextPanel(userId: string, mode: PanelMode) {
     panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-      setDrawerOpen(false);
+      setOpenOn(null);
       buttonRef.current?.focus();
     };
+    // A press outside the drawer (and its toggle, which toggles by itself) closes it.
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (panelRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      setOpenOn(null);
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
   }, [drawer]);
 
   const toggle = () => {
     if (mode === "drawer") {
-      setDrawerOpen((o) => !o);
+      setDrawerOpen(!drawerOpen);
       return;
     }
     const next = !collapsed;
@@ -199,5 +215,5 @@ function useContextPanel(userId: string, mode: PanelMode) {
       // storage blocked: the choice lasts for this page only
     }
   };
-  return { shown, toggle, buttonRef, panelRef };
+  return { shown, drawer, toggle, buttonRef, panelRef };
 }

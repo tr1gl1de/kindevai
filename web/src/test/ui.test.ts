@@ -67,7 +67,8 @@ describe("shared components", () => {
 
   it.each([
     "features/dashboard/OverviewPage.tsx",
-    "features/dashboard/RunnersCard.tsx",
+    "features/dashboard/IntegrationsCard.tsx",
+    "features/dashboard/KpiRow.tsx",
     "features/tasks/TasksPage.tsx",
     "features/runners/RunnersPage.tsx",
     "features/runners/RunnerPage.tsx",

@@ -220,20 +220,26 @@ func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next htt
 		case err == nil:
 			next.ServeHTTP(w, r)
 		case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
-			m, merr := h.Service.Methods(r.Context(), p.UserID)
-			if merr != nil {
-				h.internal(w, "listing step-up methods", merr)
-				return
-			}
-			msg := "confirm this action first"
-			if len(m) == 0 { // fail closed: e.g. a password-less account without linked Telegram
-				msg = "no step-up method is available for this account: link Telegram to confirm dangerous actions"
-			}
-			httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{
-				ErrorBody: httpx.ErrorBody{Error: "step_up_required", Message: msg},
-				Scope:     sc, Methods: m})
+			h.WriteRequired(w, r, p, sc)
 		default:
 			h.internal(w, "consuming step-up grant", err)
 		}
 	})
+}
+
+// WriteRequired answers 403 step_up_required for scope with the caller's methods, for handlers whose use case
+// consumes the grant itself (e.g. the first password of a passwordless account, KIN-170).
+func (h *StepUpHandler) WriteRequired(w http.ResponseWriter, r *http.Request, p auth.Principal, scope string) {
+	m, err := h.Service.Methods(r.Context(), p.UserID)
+	if err != nil {
+		h.internal(w, "listing step-up methods", err)
+		return
+	}
+	msg := "confirm this action first"
+	if len(m) == 0 { // fail closed: e.g. a password-less account without linked Telegram
+		msg = "no step-up method is available for this account: link Telegram to confirm dangerous actions"
+	}
+	httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{
+		ErrorBody: httpx.ErrorBody{Error: "step_up_required", Message: msg},
+		Scope:     scope, Methods: m})
 }

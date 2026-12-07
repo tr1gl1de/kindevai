@@ -18,6 +18,9 @@ type AccountsHandler struct {
 	Service *app.AccountsService
 	Limiter *ratelimit.Limiter // failed password-change attempts per account (successes are free)
 	Logger  *slog.Logger
+	// StepUp answers step_up_required when a passwordless account sets its first password (KIN-170); nil
+	// answers a bare 403 (the service fails closed without its step-up consumer anyway).
+	StepUp *StepUpHandler
 }
 
 // AccountView is an account as listed for the Owner (never the password hash).
@@ -110,11 +113,21 @@ func (h *AccountsHandler) changePassword(w http.ResponseWriter, r *http.Request)
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	var keep []byte
-	if c, err := r.Cookie(SessionCookie); err == nil {
-		keep = domain.HashSessionToken(c.Value)
-	}
-	if err := h.Service.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword, keep); err != nil {
+	// The caller's session stays signed in; a passwordless account's step-up grant is bound to it too.
+	err := h.Service.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword, sessionHash(r))
+	switch {
+	case errors.Is(err, domain.ErrStepUpRequired):
+		h.Limiter.Allow(p.UserID) // each attempt without a grant costs an Argon2id hash
+		if h.StepUp == nil {
+			httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm this action first")
+			return
+		}
+		h.StepUp.WriteRequired(w, r, p, app.ScopeAccountPassword)
+		return
+	case errors.Is(err, domain.ErrPasswordAlreadySet):
+		httpx.WriteError(w, http.StatusConflict, "password_already_set", "the account already has a password")
+		return
+	case err != nil:
 		if errors.Is(err, domain.ErrInvalidCredentials) {
 			h.Limiter.Allow(p.UserID) // only wrong current passwords count (guessing with a stolen session)
 		}

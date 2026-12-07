@@ -128,7 +128,7 @@ export function RecoverPage() {
               onChange={set("passwordRepeat")}
             />
             {passkeys.length > 0 && (
-              <fieldset className="checkbox-list">
+              <fieldset className="recover-passkeys">
                 <legend>{t("recover.passkeysTitle")}</legend>
                 <p>{t("recover.passkeysKept")}</p>
                 <ul>

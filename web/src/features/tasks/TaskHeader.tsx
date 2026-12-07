@@ -71,13 +71,23 @@ export function TaskHeader({ d, projectName, approvals }: { d: TaskDetail; proje
 
 function PrChip({ p }: { p: PullRequest }) {
   const { t } = useTranslation();
-  const ci = p.ci === "pending" && p.ciNoChecksSince ? "noChecks" : (p.ci ?? "none");
   return (
     <li className="task-chip">
       {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{t("taskPage.pr", { n: p.number ?? 0 })}</a> : t("taskPage.pr", { n: p.number ?? 0 })}
+      <PrBadges p={p} />
+    </li>
+  );
+}
+
+/** A pull request's CI and merge state, as text with a tone (never colour alone). */
+export function PrBadges({ p }: { p: PullRequest }) {
+  const { t } = useTranslation();
+  const ci = p.ci === "pending" && p.ciNoChecksSince ? "noChecks" : (p.ci ?? "none");
+  return (
+    <>
       <Badge tone={CI_TONE[ci] ?? "warning"}>{t(`tasks.ci_${ci}`)}</Badge>
       {p.merge && <Badge tone={MERGE_TONE[p.merge] ?? "neutral"}>{t(`tasks.merge_${p.merge}`)}</Badge>}
-    </li>
+    </>
   );
 }
 
@@ -88,12 +98,13 @@ function ReviewChip({ d }: { d: TaskDetail }) {
   if (loops.length === 0) return null;
   const changes = loops.some((r) => r.verdict?.verdict === "changes_requested" && r.phase !== "publish");
   const inReview = loops.find((r) => r.phase === "review");
-  const approved = loops.every((r) => r.verdict?.verdict === "approve");
+  const approved = loops.some((r) => r.verdict?.verdict === "approve");
   let label: string;
   let tone: Tone;
-  if (inReview) [label, tone] = [t("taskPage.reviewRound", { n: inReview.round }), "info"];
-  else if (approved) [label, tone] = [t("taskPage.reviewApproved"), "success"];
+  // Rounds count from 0 (the first review); people count from 1.
+  if (inReview) [label, tone] = [t("taskPage.reviewRound", { n: inReview.round + 1 }), "info"];
   else if (changes) [label, tone] = [t("taskPage.reviewChanges"), "warning"];
+  else if (approved) [label, tone] = [t("taskPage.reviewApproved"), "success"];
   else [label, tone] = [t("taskPage.reviewPending"), "neutral"];
   return (
     <li className="task-chip">

@@ -18,6 +18,7 @@ import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { AttemptStateBadge, TaskStateBadge } from "./badges";
 import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
+import { PrBadges } from "./TaskHeader";
 
 /**
  * The task's activity (KIN-159): one chronological timeline grouped by day — chat messages, plan revisions with their
@@ -193,13 +194,11 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
       break;
     case "pr": {
       const p = ev.pr;
-      const ci = p.ci === "pending" && p.ciNoChecksSince ? "noChecks" : (p.ci ?? "none");
       body = (
         <p>
           {t("taskPage.ev_pr", { repo: p.repository })}{" "}
           {p.url && p.number ? <a href={p.url} target="_blank" rel="noreferrer">#{p.number}</a> : p.number ? `#${p.number}` : null}{" "}
-          {p.state === "failed" ? <Badge tone="danger">{t("taskPage.prNotOpened")}</Badge> : <Badge>{t(`tasks.ci_${ci}`)}</Badge>}{" "}
-          {p.merge && <Badge tone={p.merge === "merged" ? "success" : p.merge === "failed" ? "danger" : "neutral"}>{t(`tasks.merge_${p.merge}`)}</Badge>}
+          {p.state === "failed" ? <Badge tone="danger">{t("taskPage.prNotOpened")}</Badge> : <PrBadges p={p} />}
         </p>
       );
       break;
@@ -221,7 +220,7 @@ function AttemptEvent({ taskId, ev }: { taskId: string; ev: Extract<TimelineEven
   const live = a.state === "RUNNING" || a.state === "UNKNOWN";
   const verdict = s.review?.verdict?.attempt === a.number ? s.review.verdict : null;
   const role = a.role === "reviewer"
-    ? t("taskPage.reviewRound", { n: a.round ?? 1 })
+    ? t("taskPage.reviewRound", { n: (a.round ?? 0) + 1 })
     : a.role === "publisher" ? t("tasks.rolePublisher") : null;
   return (
     <>

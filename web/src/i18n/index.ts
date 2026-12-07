@@ -76,14 +76,22 @@ export function loadFullCatalogue(i18n: I18n): Tracked {
   if (!state) return settled;
   if (!state.loaded) {
     state.full = true;
-    const languages = i18n.languages?.filter((l) => i18n.hasResourceBundle(l, "translation")) ?? [];
-    const loaded: Tracked = Promise.all(
-      languages.map(async (l) => {
-        i18n.addResourceBundle(l, "translation", await loadPart(l, "rest"), true, true);
-      }),
-    ).then(() => {
-      markFulfilled(loaded);
-    });
+    const done = new Set<string>();
+    // The languages whose core is in but not the rest; checked again after loading, in case a language switch
+    // finished in between with the core only.
+    const pending = () => (i18n.languages ?? []).filter((l) => !done.has(l) && i18n.hasResourceBundle(l, "translation"));
+    const topUp = (languages: string[]) =>
+      Promise.all(
+        languages.map(async (l) => {
+          done.add(l);
+          i18n.addResourceBundle(l, "translation", await loadPart(l, "rest"), true, true);
+        }),
+      );
+    const loaded: Tracked = topUp(pending())
+      .then(() => topUp(pending()))
+      .then(() => {
+        markFulfilled(loaded);
+      });
     state.loaded = loaded;
     // A failed load is retried by the next page that asks.
     loaded.catch(() => {

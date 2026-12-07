@@ -1,6 +1,6 @@
 // KIN-174: the first visit loads only the strings of the shell, sign-in and Overview; the rest arrives with any other page.
 import { describe, expect, it } from "vitest";
-import { splitCatalogue, uncoveredKeys } from "./catalogueSplit";
+import { splitCatalogue, uncoveredKeys, usesUncheckedKeys } from "./catalogueSplit";
 
 const messages = {
   app: { title: "Kindevai", loading: "Loading…" },
@@ -30,5 +30,14 @@ describe("uncoveredKeys", () => {
   it("treats a dynamic key as covered only when its whole prefix is core", () => {
     expect(uncoveredKeys("t(`tasks.${k}`)", namespaces, ["tasks.state_"])).toEqual(["tasks."]);
     expect(uncoveredKeys("t(`tasks.state_${k}`)", namespaces, ["tasks.state_"])).toEqual([]);
+  });
+});
+
+describe("usesUncheckedKeys", () => {
+  it("flags key prefixes and namespaces, which hide the full key from the guard", () => {
+    expect(usesUncheckedKeys('useTranslation("tasks")')).toBe(true);
+    expect(usesUncheckedKeys('useTranslation(undefined, { keyPrefix: "tasks" })')).toBe(true);
+    expect(usesUncheckedKeys('t("title", { ns: "tasks" })')).toBe(true);
+    expect(usesUncheckedKeys('const { t } = useTranslation(); t("tasks.title", { n: 1 })')).toBe(false);
   });
 });

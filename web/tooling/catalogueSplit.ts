@@ -42,6 +42,9 @@ export function uncoveredKeys(code: string, namespaces: readonly string[], coreP
   return [...new Set(refs)].filter((ref) => !corePrefixes.some((p) => ref.startsWith(p)));
 }
 
+/** Ways to name a key that the guard cannot read: namespaces and key prefixes. */
+export const usesUncheckedKeys = (code: string) => /\bkeyPrefix\b|useTranslation\(\s*["'`[]|\bns\s*:/.test(code);
+
 const PART = /\/src\/i18n\/locales\/(\w+)\.ts\?(core|rest)$/;
 
 /** Evaluates a catalogue module (plain TypeScript data, type-only imports) and returns its exported object. */
@@ -85,7 +88,8 @@ export function catalogueSplit({ core, gatedBy, ungated }: { core: readonly stri
         const info = this.getModuleInfo(id);
         if (!info) continue;
         const own = id.includes("/src/") && !id.includes("/node_modules/") && !id.includes("/src/i18n/locales/");
-        const missing = own && info.code ? uncoveredKeys(info.code, namespaces, core) : [];
+        const missing: string[] = own && info.code ? uncoveredKeys(info.code, namespaces, core) : [];
+        if (own && info.code && usesUncheckedKeys(info.code)) missing.push("(keyPrefix / namespace: name full keys instead)");
         if (missing.length) problems.push(`${id.replace(/^.*\/src\//, "src/")}: ${missing.join(", ")}`);
         queue.push(...info.importedIds);
         const gated = id.endsWith(`/${gatedBy}`);

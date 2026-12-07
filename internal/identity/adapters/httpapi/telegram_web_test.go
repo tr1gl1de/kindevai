@@ -304,7 +304,8 @@ func TestLinkTelegramFromWebsiteRefusesWrongOrExpiredGrant(t *testing.T) {
 	wantError(t, e.linkWeb(t, alice, webAuth(t, fakeBotToken, 46, e.clock.Now()), ""), 403, "step_up_required")
 }
 
-// KIN-173: with a password the confirmation stays the password; a grant does not replace a wrong one.
+// KIN-173: with a password the confirmation stays the password; a grant does not replace it (a stolen session that
+// can pass step-up still needs the password) and is not used up by the refused attempt.
 func TestLinkTelegramFromWebsitePasswordPathUnchanged(t *testing.T) {
 	t.Parallel()
 	e := telegramStack(t)
@@ -313,12 +314,19 @@ func TestLinkTelegramFromWebsitePasswordPathUnchanged(t *testing.T) {
 	if code, b := e.stepUpPassword(t, alice, "telegram:link", "correct horse battery"); code != 200 {
 		t.Fatalf("step-up = %d %v", code, b)
 	}
+	wantError(t, e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), ""), 401, "invalid_credentials")
 	wantError(t, e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), "wrong password!!"), 401, "invalid_credentials")
-	rec := e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), "correct horse battery")
+	bob, _ := login(t, e.h, "bob", "correct horse battery")
+	rec := e.linkWeb(t, bob, webAuth(t, fakeBotToken, 43, e.clock.Now()), "correct horse battery")
 	if rec.Code != 200 {
 		t.Fatalf("link = %d %s", rec.Code, rec.Body)
 	}
 	if n := countRows(t, e.db, `SELECT count(*) FROM audit_events WHERE kind = 'telegram.linked' AND details LIKE '%"confirmedBy":"password"%'`); n != 1 {
 		t.Fatalf("linked audit events = %d", n)
+	}
+	// The refused attempts kept alice's grant: once the account is passwordless it links with it.
+	e.dropPassword(t, "u-alice")
+	if rec := e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), ""); rec.Code != 200 {
+		t.Fatalf("link with kept grant = %d %s", rec.Code, rec.Body)
 	}
 }

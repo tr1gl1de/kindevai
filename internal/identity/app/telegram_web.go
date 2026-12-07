@@ -164,8 +164,8 @@ const ScopeTelegramLink = "telegram:link"
 
 // LinkWeb links the Telegram user of a signed Telegram Login result to the signed-in actor: the website alternative
 // to the Mini App code flow, with the same uniqueness rules (domain.ErrTelegramTaken / ErrUserHasTelegram) and audit
-// event. It is confirmed with the actor's password or, when password is empty, with the session's fresh step-up
-// grant for ScopeTelegramLink (KIN-173: passwordless accounts confirm with a passkey). A password on a passwordless
+// event. It is confirmed with the actor's password or, for an account without one (password empty), with the
+// session's fresh step-up grant for ScopeTelegramLink (KIN-173: passwordless accounts confirm with a passkey). A password on a passwordless
 // account is domain.ErrConfirmPasswordUnavailable, a wrong one domain.ErrConfirmPasswordWrong, a missing grant
 // domain.ErrStepUpRequired. The result is checked only after the password; the result and the grant are used up only
 // by a successful link.
@@ -176,8 +176,10 @@ func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, ses
 	}
 	confirmedBy := "password"
 	switch {
-	case password == "" && s.StepUp != nil:
-		confirmedBy = "step_up" // the grant is consumed inside the link transaction below
+	case u.PasswordHash == "" && password == "" && s.StepUp != nil:
+		// Only a passwordless account: with a password, a grant never replaces it. The grant is consumed inside
+		// the link transaction below.
+		confirmedBy = "step_up"
 	case u.PasswordHash == "" || s.Passwords == nil:
 		return domain.TelegramIdentity{}, domain.ErrConfirmPasswordUnavailable
 	default:

@@ -97,7 +97,8 @@ const fields = ["password"] as const;
 function LinkWithPassword({ result, message }: { result: string; message: (err: unknown) => string }) {
   const { t } = useTranslation();
   const link = useLinkTelegramWeb();
-  const passwordless = useMe(false).data?.hasPassword === false;
+  const me = useMe(true);
+  const passwordless = me.data?.hasPassword === false;
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState<string>();
   const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
@@ -128,7 +129,9 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
   return (
     <AuthLayout>
       <PageHeading>{link.isSuccess ? t("telegramWeb.linkedTitle") : t("telegramWeb.linkTitle")}</PageHeading>
-      {link.isSuccess ? (
+      {me.isPending ? (
+        <Loading label={t("app.loading")} />
+      ) : link.isSuccess ? (
         <>
           <p>{t("telegramWeb.linkedText")}</p>
           <div className="form-actions">

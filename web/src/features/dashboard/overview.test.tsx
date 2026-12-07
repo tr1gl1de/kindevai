@@ -73,6 +73,8 @@ describe("overview dashboard", () => {
     expect(within(runners).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
     expect(within(await tile("Approvals waiting")).getByRole("link", { name: "Review approvals" })).toHaveAttribute("href", "/approvals");
     expect(within(await tile("Open alerts")).getByRole("link", { name: "Open alerts" })).toHaveAttribute("href", "/alerts");
+    // KIN-179: the row knows its tile count, so the stylesheet splits 7 tiles 4 + 3 (not 5 + 2) in a medium column.
+    expect(runners.closest("ul")).toHaveAttribute("data-tiles", "7");
     await expectAccessible(container);
   });
 
@@ -153,6 +155,7 @@ describe("overview dashboard", () => {
     await renderApp("/");
     expect(await tile("Tasks completed")).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Runners online" })).not.toBeInTheDocument();
+    expect((await tile("Tasks completed")).closest("ul")).toHaveAttribute("data-tiles", "6");
     expect(screen.queryByRole("region", { name: "Storage" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
   });

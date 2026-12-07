@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { Project, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { Skeleton } from "../../ui/Skeleton";
@@ -145,6 +145,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
         rows={items}
         rowKey={(task) => task.id}
         rowHref={(task) => `/tasks/${encodeURIComponent(task.id)}`}
+        cardsBelow={WIDE_TABLE}
       />
     </div>
   );

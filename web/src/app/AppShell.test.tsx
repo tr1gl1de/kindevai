@@ -167,8 +167,9 @@ describe("business IDE layout", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(toggle).toHaveAttribute("aria-controls", "context-panel");
     // A page that provides nothing for the panel still shows the runner overview.
-    expect(within(screen.getByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" }))
-      .toBeInTheDocument();
+    const overview = within(screen.getByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    // KIN-179: a runner without CLI limit data says so instead of a bare dash.
+    expect((await within(overview).findByText("No limit data")).closest(".visually-hidden")).toBeNull();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();

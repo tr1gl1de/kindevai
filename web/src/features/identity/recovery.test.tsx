@@ -65,7 +65,7 @@ describe("owner recovery page", () => {
 
   it("explains a link without a token, in Russian", async () => {
     const { container } = await renderApp("/recover", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Восстановление доступа Owner" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Восстановление доступа владельца" })).toBeInTheDocument();
     expect(screen.getByText(/ссылка восстановления недействительна/)).toBeInTheDocument();
     await expectAccessible(container);
   });

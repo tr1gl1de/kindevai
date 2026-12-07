@@ -46,6 +46,7 @@
   --header: 64px;
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
   --context-panel: 360px;
+  --scroll-fade: 32px; /* KIN-179: the fade at the bottom of a column that scrolls on its own */
   /* Brandbook type scale: size/line height pairs, always set together. */
   --size-h1: 32px;
   --leading-h1: 40px;
@@ -568,6 +569,28 @@ h3 {
     padding: 24px 32px;
   }
 }
+/* KIN-179: the sticky sidebar is one screen tall. With a fine pointer its rows are compact (WCAG 2.5.8 asks 24 px; phones
+   and touch screens keep --tap), so every project of the tree shows on a 900 px tall screen. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .sidebar a,
+  .sidebar .tree-row {
+    min-height: 34px;
+  }
+}
+/* KIN-179: a column that scrolls on its own (sidebar, context panel) fades out at its bottom edge while more is below,
+   so a card cut by the screen's edge reads as "scroll for more". At the end the fade covers only its own empty strip. */
+@media (min-width: 1024px) {
+  .sidebar::after,
+  .shell.ide .context-panel::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    height: var(--scroll-fade);
+    background: linear-gradient(to bottom, transparent, var(--surface));
+    pointer-events: none;
+  }
+}
 .content:focus {
   outline: none;
 }
@@ -615,7 +638,24 @@ h3 {
   list-style: none;
 }
 .runner-list li {
-  padding: 4px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 0;
+}
+.runner-list li + li {
+  border-top: 1px solid var(--border);
+}
+.runner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runner-usage {
+  grid-column: 1 / -1;
+  min-height: 24px;
 }
 .panel-toggle {
   display: inline-flex;
@@ -1382,74 +1422,77 @@ textarea[aria-invalid="true"] {
   position: relative;
   z-index: 1;
 }
-/* Sorting in the phone card layout (KIN-163): the header row is not shown there. */
+/* Sorting in the card layout (KIN-163): the header row is not shown there. */
 .table-sort {
   display: none;
 }
-/* Below 768 px each row is a card and each cell shows its column label. */
-@media (max-width: 767.98px) {
-  /* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
-     the "Sort by" select sorts instead). */
-  .data-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .table-sort {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-  .table-sort label {
-    font-weight: 600;
-  }
-  .table-sort select {
-    width: auto;
-    max-width: 100%;
-    min-height: var(--tap);
-  }
-  .data-table,
-  .data-table tbody,
-  .data-table tr,
-  .data-table td {
-    display: block;
-  }
-  .data-table tr {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 8px 12px;
-    margin-bottom: 12px;
-  }
-  .data-table td {
-    border: 0;
-    padding: 6px 0;
-  }
-  .data-table td[data-label] {
-    display: grid;
-    grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
-    gap: 8px;
-  }
-  /* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
-  .cell-value {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  /* Sighted users only (alt text ""): screen readers already announce the column header. */
-  .data-table td[data-label]::before {
-    content: attr(data-label) / "";
-    font-weight: 600;
-    color: var(--muted);
-    /* A long label ("Зарегистрирован") wraps in its column instead of running into the value (KIN-155). */
-    min-width: 0;
-    overflow-wrap: break-word;
-    hyphens: auto;
-  }
+/* KIN-179: a table narrower than its columns need (DataTable's cardsBelow: its own width, not the viewport's) shows
+   each row as a card whose cells show their column label; cards sit side by side where two fit. */
+/* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
+   the "Sort by" select sorts instead). */
+.table-wrap.table-cards .data-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.table-wrap.table-cards .table-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.table-sort label {
+  font-weight: 600;
+}
+.table-sort select {
+  width: auto;
+  max-width: 100%;
+  min-height: var(--tap);
+}
+.table-wrap.table-cards .data-table,
+.table-wrap.table-cards .data-table tr,
+.table-wrap.table-cards .data-table td {
+  display: block;
+}
+.table-wrap.table-cards .data-table tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 12px;
+}
+.table-wrap.table-cards .data-table tr {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 8px 12px;
+}
+.table-wrap.table-cards .data-table td {
+  border: 0;
+  padding: 6px 0;
+}
+.table-wrap.table-cards .data-table td[data-label] {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: 8px;
+}
+/* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
+.table-wrap.table-cards .cell-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Sighted users only (alt text ""): screen readers already announce the column header. */
+.table-wrap.table-cards .data-table td[data-label]::before {
+  content: attr(data-label) / "";
+  font-weight: 600;
+  color: var(--muted);
+  /* A long label ("Зарегистрирован") wraps in its column instead of running into the value (KIN-155). */
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 /* Tabs (KIN-156, web/src/ui/Tabs.tsx) */
@@ -1458,6 +1501,23 @@ textarea[aria-invalid="true"] {
   gap: 4px;
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
+}
+/* KIN-179: the side with hidden tabs fades out, so a row wider than the screen reads as scrollable (a mask: only the
+   colour's opacity counts). */
+.tab-list[data-more="end"] {
+  mask-image: linear-gradient(to right, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="start"] {
+  mask-image: linear-gradient(to left, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--text) var(--scroll-fade),
+    var(--text) calc(100% - var(--scroll-fade)),
+    transparent
+  );
 }
 .tab {
   font: inherit;

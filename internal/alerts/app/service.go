@@ -329,17 +329,25 @@ func (s *Service) List(ctx context.Context, p auth.Principal, activeOnly bool) (
 			out = append(out, v)
 		}
 	}
-	return out, s.name(ctx, out)
+	return out, s.name(ctx, out, acc.owner)
 }
 
 // name fills in the names of the runners and tasks the views refer to: one lookup of each kind for the whole list.
-func (s *Service) name(ctx context.Context, vs []View) error {
+// Runners are the Owner's (KIN-14): only the Owner's list names them, whatever alert kinds carry a runner later.
+func (s *Service) name(ctx context.Context, vs []View, owner bool) error {
 	if s.Names == nil {
 		return nil
 	}
+	refs := func(a domain.Alert) ([]string, []string) {
+		r, t := a.Refs()
+		if !owner {
+			r = nil
+		}
+		return r, t
+	}
 	var runnerIDs, taskIDs []string
 	for _, v := range vs {
-		r, t := v.Alert.Refs()
+		r, t := refs(v.Alert)
 		runnerIDs, taskIDs = append(runnerIDs, r...), append(taskIDs, t...)
 	}
 	slices.Sort(runnerIDs)
@@ -357,7 +365,7 @@ func (s *Service) name(ctx context.Context, vs []View) error {
 		}
 	}
 	for i := range vs {
-		r, t := vs[i].Alert.Refs()
+		r, t := refs(vs[i].Alert)
 		vs[i].Names = map[string]string{}
 		for _, id := range r {
 			if n, ok := runners[id]; ok {

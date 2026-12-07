@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -204,6 +204,7 @@ function AlertTable({ items }: { items: Alert[] }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
+        cardsBelow={WIDE_TABLE}
       />
       {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
     </>

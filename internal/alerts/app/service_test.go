@@ -666,8 +666,23 @@ func TestListNamesRunnersAndTasks(t *testing.T) {
 		t.Errorf("lookups = %d, want one for runners and one for tasks", calls)
 	}
 
+	// A project member sees the task's title, never a runner's name, even on a project alert that refers to a runner.
+	if err := f.svc.Raise(ctx, "e9", domain.Occurrence{ProjectID: "p1", Kind: domain.KindCLIHeld, Severity: domain.SeverityWarning,
+		DedupKey: "cli/R1", Subject: "claude @ R1", Details: map[string]string{"runnerId": "R1"}}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := f.svc.List(ctx, member, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range ms {
+		if _, named := v.Names["R1"]; named || (v.Alert.Subject == "T1" && v.Names["T1"] != "Fix login") {
+			t.Errorf("member's names of %s = %v", v.Alert.Subject, v.Names)
+		}
+	}
+
 	f.svc.Names = nil
-	if vs, err := f.svc.List(ctx, owner, true); err != nil || len(vs) != 4 || len(vs[0].Names) != 0 {
+	if vs, err := f.svc.List(ctx, owner, true); err != nil || len(vs) != 5 || len(vs[0].Names) != 0 {
 		t.Fatalf("without a names port: %d views, err %v", len(vs), err)
 	}
 }

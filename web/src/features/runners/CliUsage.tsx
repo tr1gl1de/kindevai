@@ -175,7 +175,7 @@ export function CliUsageCompact({ snapshots, cli }: { snapshots: CLIUsageSnapsho
 }
 
 /** The runners list's small indicator: the highest window of the runner's fresh snapshots, as a bar and a figure. */
-export function UsageIndicator({ snapshots }: { snapshots: CLIUsageSnapshot[] | undefined }) {
+export function UsageIndicator({ snapshots, spellNone }: { snapshots: CLIUsageSnapshot[] | undefined; spellNone?: boolean }) {
   const { t, i18n } = useTranslation();
   const fresh = (snapshots ?? []).filter((s) => !s.stale);
   // The worst state wins (a rejected CLI is never hidden behind another CLI's higher figure), then the higher figure.
@@ -191,6 +191,8 @@ export function UsageIndicator({ snapshots }: { snapshots: CLIUsageSnapshot[] | 
     }
   }
   if (!top) {
+    // KIN-179: outside a table (the context panel) a bare dash reads as a glitch: say it.
+    if (spellNone) return <span className="muted small">{t("cliUsage.none")}</span>;
     return (
       <span className="muted">
         <span aria-hidden="true">—</span>

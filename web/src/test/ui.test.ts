@@ -51,19 +51,21 @@ describe("shared components", () => {
     expect(base).toMatch(/\n\.dialog-actions \.button\.danger \{[^}]*background: var\(--danger\);/);
   });
 
-  it("reflows data tables into labelled cards below 768 px", () => {
+  // KIN-179: by the table's own width (DataTable's cardsBelow sets .table-cards), not the viewport's.
+  it("reflows data tables into labelled cards when the table is narrow", () => {
     const base = strip(readFileSync(join(src, "styles.css"), "utf8"));
-    const phone = base.slice(base.indexOf("@media (max-width: 767.98px)"));
-    expect(phone).toMatch(/\.data-table tr \{[^}]*display: block|\.data-table tr,?[^{]*\{[^}]*display: block/);
-    expect(phone).toMatch(/\.cell-value \{[^}]*overflow-wrap: anywhere;/);
+    const c = ".table-wrap.table-cards ";
+    const esc = c.replace(/\./g, "\\.");
+    expect(base).toMatch(new RegExp(`${esc}\\.data-table tr,?[^{]*\\{[^}]*display: block`));
+    expect(base).toMatch(new RegExp(`${esc}\\.cell-value \\{[^}]*overflow-wrap: anywhere;`));
     // The label is drawn for sighted users only: screen readers already hear the column header (KIN-163).
-    expect(phone).toMatch(/\.data-table td\[data-label\]::before \{[^}]*content: attr\(data-label\) \/ "";/);
+    expect(base).toMatch(new RegExp(`${esc}\\.data-table td\\[data-label\\]::before \\{[^}]*content: attr\\(data-label\\) / "";`));
     // Clipped, not display: none — screen readers keep the column headers; DataTable renders them without sort
     // buttons there, and a "Sort by" select sorts instead (KIN-163).
-    expect(phone).not.toMatch(/\.data-table thead \{[^}]*display: none/);
-    expect(phone).toMatch(/\.data-table thead \{[^}]*clip-path: inset\(50%\);/);
+    expect(base).not.toMatch(/\.data-table thead \{[^}]*display: none/);
+    expect(base).toMatch(new RegExp(`${esc}\\.data-table thead \\{[^}]*clip-path: inset\\(50%\\);`));
     expect(base).toMatch(/\n\.table-sort \{[^}]*display: none;/);
-    expect(phone).toMatch(/\.table-sort \{[^}]*display: flex;/);
+    expect(base).toMatch(new RegExp(`${esc}\\.table-sort \\{[^}]*display: flex;`));
   });
 
   it("defines no .btn class anywhere", () => {

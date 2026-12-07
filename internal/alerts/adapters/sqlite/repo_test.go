@@ -138,14 +138,14 @@ func TestPreferencesDefaultAndSave(t *testing.T) {
 	if err != nil || p.Language != domain.LangEN || len(p.Disabled) != 0 {
 		t.Fatalf("default = %+v, %v", p, err)
 	}
-	want, _ := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised})
+	want, _ := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised}, []string{"p1", "p2"})
 	for range 2 { // upsert
 		if err := r.SavePreferences(ctx, want, t0); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, _ := r.Preferences(ctx, "u1")
-	if got.Language != domain.LangRU || !slices.Equal(got.Disabled, want.Disabled) {
+	if got.Language != domain.LangRU || !slices.Equal(got.Disabled, want.Disabled) || !slices.Equal(got.MutedProjects, want.MutedProjects) {
 		t.Fatalf("got = %+v", got)
 	}
 }

@@ -224,15 +224,18 @@ var (
 )
 
 type fixture struct {
-	svc   *app.Service
-	repo  *memRepo
-	out   *outbox
-	audit *audit
+	svc     *app.Service
+	repo    *memRepo
+	out     *outbox
+	audit   *audit
+	notices *memNotices
+	clock   *clock
 }
 
 func newFixture() fixture {
 	repo := &memRepo{prefs: map[string]domain.Preferences{}}
 	out, au := &outbox{}, &audit{}
+	ns, clk := &memNotices{}, &clock{t: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)}
 	n := 0
 	var mu sync.Mutex
 	svc := &app.Service{
@@ -249,8 +252,8 @@ func newFixture() fixture {
 		},
 		People:    fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100, "member": 300}},
 		Approvals: fakeApprovals{"AP1": true, "AP2": true, "AP3": true},
-		Tx:        noTx{}, Audit: au, Outbox: out,
-		Now: func() time.Time { return time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC) },
+		Tx:        noTx{}, Audit: au, Outbox: out, Notices: ns,
+		Now: clk.now,
 		NewID: func() string {
 			mu.Lock()
 			defer mu.Unlock()
@@ -258,7 +261,7 @@ func newFixture() fixture {
 			return "A" + strconv.Itoa(n)
 		},
 	}
-	return fixture{svc: svc, repo: repo, out: out, audit: au}
+	return fixture{svc: svc, repo: repo, out: out, audit: au, notices: ns, clock: clk}
 }
 
 func runnerDown(sev domain.Severity) domain.Occurrence {
@@ -373,7 +376,7 @@ func TestNotifyMergeApproval(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyApproval(ctx, app.ApprovalRequest{ApprovalID: "AP3", ProjectID: "p1", TaskID: "T1", Risk: "L2",
@@ -391,7 +394,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	req := app.ApprovalRequest{ApprovalID: "AP1", ProjectID: "p1", TaskID: "T1", Risk: "L2", Reason: "execute"}
@@ -406,7 +409,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 	if f.out.msgs[0].Key != "approval/AP1/owner" {
 		t.Fatalf("key = %q", f.out.msgs[0].Key)
 	}
-	v, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyApprovalRequested})
+	v, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyApprovalRequested}, nil)
 	if err != nil || !v.TelegramLinked || v.Preferences.Wants(domain.NotifyApprovalRequested) {
 		t.Fatalf("prefs = %+v, %v", v, err)
 	}
@@ -417,7 +420,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 		t.Fatalf("opted-out owner still notified (%d messages)", got)
 	}
 	// Review: an approval decided meanwhile is not announced.
-	if _, err := f.svc.SavePreferences(ctx, owner, "en", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "en", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyApproval(ctx, app.ApprovalRequest{ApprovalID: "DECIDED"}); err != nil {
@@ -427,7 +430,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 		t.Fatalf("decided approval announced (%d messages)", got)
 	}
 	var ve *domain.ValidationError
-	if _, err := f.svc.SavePreferences(ctx, owner, "xx", nil); !errors.As(err, &ve) {
+	if _, err := f.svc.SavePreferences(ctx, owner, "xx", nil, nil); !errors.As(err, &ve) {
 		t.Fatalf("invalid language: %v", err)
 	}
 }
@@ -440,13 +443,17 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 	ctx := t.Context()
 	f.svc.People = fakePeople{owners: []string{"owner"},
 		chats: map[string]int64{"owner": 100, "admin": 200, "member": 300, "alien": 400, "gone": 500}}
-	if _, err := f.svc.SavePreferences(ctx, member, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, member, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	ev := app.TaskFinished{TaskID: "T1", ProjectID: "p1", State: app.TaskFailed, Title: "Fix login", CreatedBy: "member"}
 	if err := f.svc.NotifyTask(ctx, ev); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.svc.NotifyTask(ctx, ev); err != nil { // a redelivery adds nothing
+		t.Fatal(err)
+	}
+	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
 	chats := map[int64]app.SendPayload{}
 	for _, p := range sent {
@@ -465,7 +472,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		keys = append(keys, m.Key)
 	}
 	slices.Sort(keys)
-	if want := []string{"task/T1/FAILED/admin", "task/T1/FAILED/member", "task/T1/FAILED/owner"}; !slices.Equal(keys, want) {
+	if want := []string{"tasknotice/admin/1", "tasknotice/member/2", "tasknotice/owner/3"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v", keys)
 	}
 
@@ -475,6 +482,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		Title: "x", CreatedBy: "gone"}); err != nil {
 		t.Fatal(err)
 	}
+	f.flushAfterWindow(t)
 	for _, p := range f.out.sent(t) {
 		if p.ChatID == 500 || p.ChatID == 400 {
 			t.Fatalf("non-member notified: %+v", p)
@@ -489,19 +497,20 @@ func TestNotifyTaskHonoursPreferencesAndValidates(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyTaskFinished}); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyTaskFinished}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyTask(ctx, app.TaskFinished{TaskID: "T1", ProjectID: "p1", State: app.TaskCompleted,
 		Title: "x", CreatedBy: "member"}); err != nil {
 		t.Fatal(err)
 	}
+	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
 	if len(sent) != 1 || sent[0].ChatID != 300 || !strings.Contains(sent[0].Text, "completed") {
 		t.Fatalf("sent = %+v (owner opted out; admin has no Telegram)", sent)
 	}
 	var ve *domain.ValidationError
-	for _, bad := range []app.TaskFinished{{ProjectID: "p1", State: app.TaskFailed}, {TaskID: "T1", State: app.TaskFailed},
+	for _, bad := range []app.TaskFinished{{ProjectID: "p1", State: app.TaskFailed, TaskID: ""}, {TaskID: "T1", State: app.TaskFailed},
 		{TaskID: "T1", ProjectID: "p1", State: "CANCELLED"}} {
 		if err := f.svc.NotifyTask(ctx, bad); !errors.As(err, &ve) {
 			t.Fatalf("%+v: err = %v", bad, err)

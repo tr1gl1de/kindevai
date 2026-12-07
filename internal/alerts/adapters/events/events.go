@@ -184,6 +184,25 @@ func (h Handlers) TaskFinished(ctx context.Context, d messaging.Delivery) error 
 		Title: p.Title, CreatedBy: p.CreatedBy}))
 }
 
+// TaskEvent handles telegram.task_event {taskId, projectId, title, createdBy, event, participants} (KIN-144): the
+// task's audience gets a notice, grouped into one Telegram message per task by the flusher. The delivery key (the
+// workflow's task/<id>/<event>/<seq>) makes a redelivery a no-op.
+func (h Handlers) TaskEvent(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		TaskID       string           `json:"taskId"`
+		ProjectID    string           `json:"projectId"`
+		Title        string           `json:"title"`
+		CreatedBy    string           `json:"createdBy"`
+		Event        domain.TaskEvent `json:"event"`
+		Participants []string         `json:"participants"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	return permanent(h.Svc.NotifyTaskEvent(ctx, app.TaskEventRequest{Key: d.Key, TaskID: p.TaskID, ProjectID: p.ProjectID,
+		Title: p.Title, CreatedBy: p.CreatedBy, Event: p.Event, Participants: p.Participants}))
+}
+
 // StorageDedupKey groups a volume's level alerts until the volume recovers.
 func StorageDedupKey(machineID, role string) string { return "storage/" + machineID + "/" + role }
 

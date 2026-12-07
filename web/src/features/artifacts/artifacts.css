@@ -173,3 +173,9 @@
   border: 0;
   border-top: 1px solid var(--border);
 }
+.markdown-view h3,
+.markdown-view h4,
+.markdown-view h5,
+.markdown-view h6 {
+  margin: 16px 0 8px;
+}

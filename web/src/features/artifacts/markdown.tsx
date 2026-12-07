@@ -122,7 +122,8 @@ export function MarkdownView({ text }: { text: string }) {
       {parse(text).map((b, i) => {
         switch (b.kind) {
           case "h": {
-            const H = `h${b.level}` as const;
+            // Under the preview's own h2 title: # becomes h3, deeper levels follow, capped at h6.
+            const H = `h${Math.min(b.level + 2, 6)}` as "h3";
             return <H key={i}>{inline(b.text)}</H>;
           }
           case "code":

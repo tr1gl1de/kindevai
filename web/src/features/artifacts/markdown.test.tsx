@@ -5,7 +5,7 @@ import { MarkdownView } from "./markdown";
 describe("MarkdownView", () => {
   it("renders headings, lists, code, emphasis and quotes as elements", () => {
     render(<MarkdownView text={"# Title\n\nSome **bold** and *it* and `code`.\n\n- one\n- two\n\n1. first\n\n> quoted\n\n```go\nfmt.Println()\n```\n\n---"} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Title" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Title" })).toBeInTheDocument();
     expect(screen.getByText("bold").tagName).toBe("STRONG");
     expect(screen.getByText("it").tagName).toBe("EM");
     expect(screen.getByText("code").tagName).toBe("CODE");

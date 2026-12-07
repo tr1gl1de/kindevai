@@ -267,7 +267,7 @@ describe("task timeline (KIN-159)", () => {
 
   it("lands on the latest chat message from a #chat link", async () => {
     page(awaiting(), { messages: [msg({}), msg({ id: "m2", text: "And Google", createdAt: "2026-11-25T08:10:00Z" })] });
-    await renderApp("/tasks/t1?x=1#chat");
+    await renderApp("/tasks/t1?tab=plan#chat"); // a chat link always opens the activity
     const last = (await screen.findByText("And Google")).closest("li") as HTMLElement;
     await waitFor(() => expect(last).toHaveFocus());
   });

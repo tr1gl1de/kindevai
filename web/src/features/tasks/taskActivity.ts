@@ -88,6 +88,7 @@ export function buildTimeline(d: TaskDetail, approvals: Approval[], messages: Di
     if (e.finishedAt) out.push({ kind: "execution", id: `execution-${e.id}`, at: e.finishedAt });
   }
   for (const p of d.pullRequests ?? []) {
+    // The API has no opening time for a pull request: its last update places it (it moves on CI and merge news).
     if (p.state !== "opening") out.push({ kind: "pr", id: `pr-${p.repository}-${p.branch}`, at: p.updatedAt, pr: p });
   }
   return out

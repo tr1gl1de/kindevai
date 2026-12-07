@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
@@ -66,16 +67,20 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const projects = useProjects();
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const approvals = useTaskApprovals(task.id, d.canManage);
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const asked = params.get("tab");
-  const tab: TabId = TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
-  const select = (id: string) =>
-    setParams((p) => {
-      const next = new URLSearchParams(p);
-      if (id === "activity") next.delete("tab");
-      else next.set("tab", id);
-      return next;
-    }, { replace: true, preventScrollReset: true });
+  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is.
+  const tab: TabId = location.hash === taskChatHash ? "activity" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
+  const select = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (id === "activity") next.delete("tab");
+    else next.set("tab", id);
+    const search = next.toString();
+    // Choosing a tab is not a chat link any more: the hash goes, so the choice sticks.
+    void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
+  };
 
   return (
     <>

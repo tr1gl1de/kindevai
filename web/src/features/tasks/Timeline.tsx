@@ -26,18 +26,14 @@ import { PrBadges } from "./TaskHeader";
  * the chat composer after it. The chat exists once the task has a plan.
  */
 export function Timeline({ d, approvals }: { d: TaskDetail; approvals: Approval[] }) {
-  return d.revision ? <WithChat d={d} approvals={approvals} /> : <TimelineView d={d} approvals={approvals} />;
-}
-
-function WithChat({ d, approvals }: { d: TaskDetail; approvals: Approval[] }) {
   const { t } = useTranslation();
-  const q = useDiscussion(d.task.id);
+  // One tree whether or not the plan exists yet, so a plan arriving keeps open logs and focus.
+  const q = useDiscussion(d.task.id, !!d.revision);
   useRefreshOnNews(d.task.id, q.data);
-  const failed = q.isError && !q.data;
-  return (
-    <TimelineView d={d} approvals={approvals} th={q.data} stale={q.isError && !!q.data}
-      chatState={failed ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : q.data ? undefined : <Skeleton variant="text" />} />
-  );
+  const chatState = !d.revision ? undefined
+    : q.isError && !q.data ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+    : q.data ? undefined : <Skeleton variant="text" />;
+  return <TimelineView d={d} approvals={approvals} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data} chatState={chatState} />;
 }
 
 function TimelineView({ d, approvals, th, stale, chatState }: {

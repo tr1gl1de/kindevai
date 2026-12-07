@@ -322,6 +322,7 @@ describe("share links (KIN-133)", () => {
     await waitFor(() => expect(within(p).queryByRole("heading", { name: "report.md" })).toBeNull());
     expect(deleted).toEqual(["a1"]);
     expect(await screen.findByText("File “report.md” deleted.")).toBeInTheDocument();
+    await waitFor(() => expect(within(p).getByRole("heading", { name: "Files" })).toHaveFocus()); // not lost on <body>
 
     await user.click(within(p).getByRole("button", { name: "Preview data.csv" }));
     const dialog = await screen.findByRole("dialog", { name: "data.csv" });
@@ -330,6 +331,7 @@ describe("share links (KIN-133)", () => {
     await user.click(within(confirm).getByRole("button", { name: "Delete file" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "data.csv" })).toBeNull());
     expect(deleted).toEqual(["a1", "a2"]);
+    await waitFor(() => expect(within(p).getByRole("heading", { name: "Files" })).toHaveFocus());
     await expectAccessible(container);
   });
 

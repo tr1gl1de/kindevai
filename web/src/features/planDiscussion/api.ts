@@ -26,9 +26,11 @@ export const IDLE_POLL_MS = 15_000;
 /** A message still waits for the AI (queued, runner offline or being answered). */
 export const isOpen = (m: DiscussionMessage) => m.role === "user" && (m.status === "PENDING" || m.status === "DELIVERED");
 
-export function useDiscussion(taskId: string) {
+/** The plan chat; `enabled` false (no plan yet) asks nothing. */
+export function useDiscussion(taskId: string, enabled = true) {
   return useQuery({
     queryKey: keys.thread(taskId),
+    enabled,
     queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
     refetchInterval: (q) => {
       const d = q.state.data;

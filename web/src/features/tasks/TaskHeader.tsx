@@ -191,7 +191,9 @@ function ActionBar({ d, primary, more, approval }: {
         ) : primary && primary !== "approve" ? (
           <Button variant="primary" loading={run[primary].busy} onClick={() => {
             setError(undefined);
-            run[primary].go();
+            // A replan drops the current revision's approvals: it confirms even as the next action.
+            if (primary === "replanAI") setConfirming(primary);
+            else run[primary].go();
           }}>
             {label(primary)}
           </Button>

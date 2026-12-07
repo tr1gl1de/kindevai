@@ -43,7 +43,7 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       // A confirmation opened over the preview handles its own keys.
-      if (!ref.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
+      if (document.querySelector('[role="alertdialog"]')) return;
       if (e.key === "Escape") onClose();
       if (e.key !== "Tab") return;
       const items = [...(ref.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), iframe, [tabindex='0']") ?? [])];
@@ -94,7 +94,7 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
             <ShareButton taskId={taskId} a={a} size="md" />
           )}
           <DownloadLink taskId={taskId} a={a} size="md" variant="secondary" />
-          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} size="md" onDeleted={onClose} />}
+          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} size="md" anchor={opener} onDeleted={onClose} />}
         </div>
       </div>
     </div>,

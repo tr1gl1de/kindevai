@@ -244,6 +244,9 @@ export function startTarget(startParam: string): { kind: StartKind; token: strin
   return m ? { kind: m[1] as StartKind, token: m[2]! } : null;
 }
 
+/** URL fragment that opens a task page at its plan chat (KIN-145); the notification's web link carries it too. */
+export const taskChatHash = "#chat";
+
 /** The page a notification's deep link opens after sign-in; null for the pre-sign-in flows. */
 export function startPath(target: { kind: StartKind; token: string }): string | null {
   switch (target.kind) {
@@ -252,7 +255,7 @@ export function startPath(target: { kind: StartKind; token: string }): string | 
     case "alert":
       return "/alerts";
     case "task":
-      return `/tasks/${target.token}`; // task page: KIN-25
+      return `/tasks/${target.token}${taskChatHash}`; // task page (KIN-25) with its plan chat in view (KIN-145)
     case "tasks":
       return "/tasks"; // the digest of folded task updates (KIN-144)
     default:

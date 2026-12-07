@@ -15,11 +15,20 @@ import (
 // Options configures the HTTP handler.
 type Options struct {
 	Version string
+	// Demo: the data directory holds the fake demo dataset (KIN-154); /api/health says so and the UI shows a banner.
+	Demo    bool
 	Assets  fs.FS // site root with index.html; see web.Assets
 	Logger  *slog.Logger
 	Modules []Module // bounded-context HTTP adapters
 	// Middleware wraps all routes (authentication, CSRF); security headers are applied outside it.
 	Middleware func(http.Handler) http.Handler
+}
+
+// health is the body of GET /api/health.
+type health struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Demo    bool   `json:"demo,omitempty"`
 }
 
 // Module registers a bounded context's API routes (under /api/).
@@ -34,7 +43,7 @@ func New(opts Options) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/health", httpx.Allow([]string{http.MethodGet, http.MethodHead}, func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": opts.Version})
+		httpx.WriteJSON(w, http.StatusOK, health{Status: "ok", Version: opts.Version, Demo: opts.Demo})
 	}))
 	for _, m := range opts.Modules {
 		m.Register(mux)

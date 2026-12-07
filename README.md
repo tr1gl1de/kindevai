@@ -829,6 +829,7 @@ pinned by digest. Without `DOMAIN` the https profile serves `https://localhost` 
 ```bash
 make help             # list targets
 make dev              # run the Control Plane on this worktree's port
+make demo             # fake demo dataset on this worktree's port (see "Demo mode")
 npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
 make lint             # go vet + TypeScript typecheck
@@ -836,6 +837,26 @@ make clean            # remove build and test leftovers
 ```
 
 Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev`. `main` is owner-only.
+
+### Demo mode (`make demo`)
+
+`make demo` builds the binary and serves a reproducible fake dataset, without GitHub, YouTrack or Telegram
+credentials and without any outbound call: three projects (Acme Payments, Atlas Mobile, Nimbus Data) with members
+and repositories, 25 tasks in every state with plans, review rounds, pull requests, CI and merges, agent time over
+30 days, a plan discussion with an attachment, two online runners, an offline one and one waiting for approval,
+pending approvals, open and resolved alerts and the audit log. It prints the URL (this worktree's port) and the
+sign-in: `demo` / `kindevai-demo`.
+
+- The data lives in `data/demo`, recreated on every run; `make demo-clean` removes it. The seed refuses any data
+  directory that is not empty, and `--reset`/`--remove` delete only a directory with the demo marker
+  (`demo.json`) naming the installation inside, so a real installation can never be seeded, switched to demo mode
+  or deleted by it (a copied marker is refused). The demo listens on a loopback address only: its sign-in is public.
+- The header shows a **Demo data** badge. Demo mode comes from the data directory only (no flag turns it on).
+- The clock and IDs are fixed (the 30 days before 2026-12-01 09:00 UTC), so screenshots are stable;
+  `make demo DEMO_NOW=2027-03-01T09:00:00Z` moves the dataset to another date.
+- The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
+  For a live run, open a CREATED task and use **Demo → Plan with the mock planner** (plan, risk and approval live).
+  These mock controls show only in demo mode and in developer builds.
 
 ## CI and releases
 

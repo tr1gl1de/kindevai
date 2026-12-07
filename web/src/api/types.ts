@@ -4,6 +4,8 @@
 export interface Health {
   status: "ok";
   version: string;
+  /** KIN-154: the Control Plane serves the fake demo dataset (`make demo`); absent otherwise. */
+  demo?: boolean;
 }
 
 /** Every API error. `field` is set for validation errors. */
@@ -749,13 +751,24 @@ export interface AlertAnalysisPreview {
   task: AlertAnalysisTask | null;
 }
 
-export type NotificationType = "approval_requested" | "alert_raised" | "task_finished";
+export type NotificationType =
+  | "approval_requested"
+  | "alert_raised"
+  | "task_finished"
+  // Task lifecycle events (KIN-144).
+  | "task_pr_opened"
+  | "task_merged"
+  | "task_needs_input"
+  | "task_blocked"
+  | "artifact_returned";
 
 export interface NotificationPreferences {
   language: "en" | "ru";
   disabled: NotificationType[];
   types?: NotificationType[];
   telegramLinked?: boolean;
+  /** Projects whose task events (and non-critical alerts) are muted (KIN-144); omitted in a PUT keeps the stored list. */
+  mutedProjects?: string[];
 }
 
 // Tasks & Executions (KIN-23 API, KIN-25 UI with agent time accounting)

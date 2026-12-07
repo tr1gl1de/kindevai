@@ -53,6 +53,7 @@ func (r *Repository) taskNotices(ctx context.Context, state string, limit int) (
 	if err != nil {
 		return nil, fmt.Errorf("listing task notices: %w", err)
 	}
+	defer rows.Close() //nolint:errcheck // closed explicitly below before marking dropped notices; Close is idempotent
 	var out []domain.TaskNotice
 	var bad []int64
 	for rows.Next() {

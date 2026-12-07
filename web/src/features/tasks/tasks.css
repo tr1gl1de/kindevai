@@ -234,3 +234,12 @@ td.ws-path {
   --link: var(--warn-link);
   border-color: var(--warn-border);
 }
+/* KIN-154: the Demo label of the mock planner controls: a secondary action, below the real ones. */
+.demo-run-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}

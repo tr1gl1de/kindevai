@@ -1,0 +1,246 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+)
+
+// seededDemo seeds a demo dataset into a new temporary directory.
+func seededDemo(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "demo")
+	if err := seedDemo(t.Context(), dir, demoEpoch, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// AC (KIN-154): the seed fills a temp dir and the served HTTP API lists the expected tasks per state; /api/health
+// says the Control Plane serves demo data.
+func TestDemoSeedListsTheExpectedTasksPerState(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	base, stop := startServe(t, dir)
+	defer stop()
+	s := newHTTPSession(t, base)
+	if h := s.must(200, "GET", "/api/health", ""); h["demo"] != true {
+		t.Fatalf("health = %v, want demo true", h)
+	}
+	s.must(200, "POST", "/api/auth/login", `{"login":"`+demoLogin+`","password":"`+demoPassword+`"}`)
+	_, body := s.do("GET", "/api/tasks", "")
+	var list struct {
+		Tasks []struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+		} `json:"tasks"`
+		Total struct {
+			Seconds float64 `json:"seconds"`
+		} `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("tasks %s: %v", body, err)
+	}
+	got := map[string]int{}
+	for _, x := range list.Tasks {
+		got[x.State]++
+	}
+	want := map[string]int{"COMPLETED": 12, "FAILED": 2, "CANCELLED": 1, "BLOCKED": 1, "VERIFYING": 2,
+		"AWAITING_APPROVAL": 2, "RUNNING": 1, "READY": 1, "ANALYZING": 1, "CREATED": 2}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("tasks per state = %v, want %v", got, want)
+	}
+	if !strings.Contains(body, "Fix rounding in VAT invoice export") {
+		t.Errorf("tasks do not include the seeded titles: %.300s", body)
+	}
+	var done string
+	for _, x := range list.Tasks {
+		if x.State == "COMPLETED" {
+			done = x.ID
+		}
+	}
+	for path, want := range map[string]string{
+		"/api/tasks/" + done:           "https://github.com/",
+		"/api/projects":                "Acme Payments",
+		"/api/runners":                 "build-01",
+		"/api/approvals?state=pending": "Encrypt card fingerprints at rest",
+		"/api/alerts":                  "runner_unreachable",
+		"/api/audit?limit=200":         "workflow.pull_request_opened",
+	} {
+		code, out := s.do("GET", path, "")
+		if code != 200 || !strings.Contains(out, want) {
+			t.Errorf("GET %s = %d, want %q in %.300s", path, code, want, out)
+		}
+	}
+}
+
+// AC (KIN-154): the seed refuses a data directory that is not empty, so it can never touch a real installation.
+func TestDemoSeedRefusesANonEmptyDataDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("real data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t.Context(), []string{"demo", "--seed-only", "--data-dir", dir}, io.Discard, io.Discard, nil)
+	if !errors.Is(err, errDemoDirNotEmpty) {
+		t.Fatalf("demo on a non-empty dir = %v, want errDemoDirNotEmpty", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("the seed wrote into the non-empty dir: %v", entries)
+	}
+}
+
+// AC (KIN-154): a regular installation is never in demo mode: no marker, no demo flag on /api/health.
+func TestServeWithoutTheMarkerIsNoDemo(t *testing.T) {
+	t.Parallel()
+	base, stop := startServe(t, t.TempDir())
+	defer stop()
+	if h := newHTTPSession(t, base).must(200, "GET", "/api/health", ""); h["demo"] != nil {
+		t.Fatalf("health = %v, want no demo flag", h)
+	}
+}
+
+// AC (KIN-154): fixed clock and IDs, so two seeds are the same dataset (stable screenshots).
+func TestDemoSeedIsDeterministic(t *testing.T) {
+	t.Parallel()
+	dump := func(dir string) string {
+		d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		var b strings.Builder
+		for _, q := range []string{
+			"SELECT id, project_id, title, state, created_at, updated_at FROM tasks ORDER BY id",
+			"SELECT id, login FROM users ORDER BY id",
+			"SELECT id, hostname, status FROM runners ORDER BY id",
+			"SELECT id, kind, state, first_seen_at FROM alerts ORDER BY id",
+		} {
+			b.WriteString(queryText(t, d, q))
+		}
+		return b.String()
+	}
+	a, b := dump(seededDemo(t)), dump(seededDemo(t))
+	if a != b || !strings.Contains(a, demoEpoch.Add(-29*24*time.Hour).Format("2006-01-02")) {
+		t.Fatalf("two seeds differ or miss the fixed clock:\n%s\n---\n%s", a, b)
+	}
+}
+
+// AC (KIN-154): make demo recreates and make demo-clean removes only a directory the seed made.
+func TestDemoResetRemovesOnlyADemoDir(t *testing.T) {
+	t.Parallel()
+	real := t.TempDir()
+	if err := os.WriteFile(filepath.Join(real, "keep.txt"), []byte("real data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--reset", "--remove"} {
+		err := run(t.Context(), []string{"demo", flag, "--seed-only", "--data-dir", real}, io.Discard, io.Discard, nil)
+		if !errors.Is(err, errNotDemoDir) {
+			t.Fatalf("demo %s on a real dir = %v, want errNotDemoDir", flag, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(real, "keep.txt")); err != nil {
+		t.Fatalf("the real dir was touched: %v", err)
+	}
+	demo := filepath.Join(t.TempDir(), "demo")
+	if err := os.MkdirAll(demo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDemo(demo, demoInfo{Version: 1, SeededAt: demoEpoch, Login: demoLogin}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"demo", "--remove", "--data-dir", demo}, io.Discard, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(demo); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the demo dir is still there: %v", err)
+	}
+}
+
+// queryText is the rows of q, one line each.
+func queryText(t *testing.T, d *sql.DB, q string) string {
+	t.Helper()
+	rows, err := d.QueryContext(t.Context(), q)
+	if err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintln(&b, vals...)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// Review finding (KIN-154): a demo.json copied into a real installation neither switches it to demo mode nor lets
+// `demo --remove` delete it: the marker must name the installation in the directory.
+func TestForeignDemoMarkerIsRefused(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	inst, err := bootstrap.Run(t.Context(), bootstrap.Options{DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "ANOTHERINSTALLATION"} {
+		if err := writeDemo(dir, demoInfo{Version: 1, SeededAt: demoEpoch, Login: demoLogin, Installation: id}); err != nil {
+			t.Fatal(err)
+		}
+		err := run(t.Context(), []string{"serve", "--addr", "127.0.0.1:0", "--data-dir", dir}, io.Discard, io.Discard, nil)
+		if !errors.Is(err, errDemoMarkerForeign) {
+			t.Errorf("serve with a foreign marker (%q) = %v, want errDemoMarkerForeign", id, err)
+		}
+		err = run(t.Context(), []string{"demo", "--remove", "--data-dir", dir}, io.Discard, io.Discard, nil)
+		if !errors.Is(err, errNotDemoDir) {
+			t.Errorf("demo --remove with a foreign marker (%q) = %v, want errNotDemoDir", id, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "db")); err != nil {
+			t.Fatalf("the installation was touched: %v", err)
+		}
+	}
+}
+
+// Review finding (KIN-154): the demo Owner's password is public, so the demo never listens beyond this machine.
+func TestDemoListensOnLoopbackOnly(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "demo")
+	err := run(t.Context(), []string{"demo", "--addr", "0.0.0.0:0", "--data-dir", dir}, io.Discard, io.Discard, nil)
+	if !errors.Is(err, errDemoNotLoopback) {
+		t.Fatalf("demo on 0.0.0.0 = %v, want errDemoNotLoopback", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused demo seeded anyway: %v", err)
+	}
+	for addr, want := range map[string]bool{"127.0.0.1:8254": true, "[::1]:80": true, "localhost:1": true, ":8080": false, "10.0.0.5:80": false} {
+		if loopback(addr) != want {
+			t.Errorf("loopback(%q) = %v, want %v", addr, !want, want)
+		}
+	}
+}

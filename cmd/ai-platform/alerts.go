@@ -43,6 +43,13 @@ import (
 // Call it before msg.start; dead messages that waited for these handlers are requeued by msg.start's caller.
 func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditModule, users identityapp.AccountRepository,
 	telegramAPI string, logger *slog.Logger) server.Module {
+	_, h := newAlertCenter(inst, msg, audit, users, telegramAPI, logger, time.Now, rand.Text)
+	return h
+}
+
+// newAlertCenter is newAlerts on a given clock and ID source (the demo seed's, KIN-154); it also returns the service.
+func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *auditModule, users identityapp.AccountRepository,
+	telegramAPI string, logger *slog.Logger, now func() time.Time, newID func() string) (*alertsapp.Service, server.Module) {
 	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB), Users: userDirectory{users}}
 	tgRepo := identitydb.NewTelegramRepository(inst.DB)
 	svc := &alertsapp.Service{
@@ -54,8 +61,8 @@ func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		Audit:     audit.Service,
 		Outbox:    msg.Outbox,
 		Notices:   alertsdb.New(inst.DB), // KIN-144 grouped task notifications
-		Now:       time.Now,
-		NewID:     rand.Text,
+		Now:       now,
+		NewID:     newID,
 	}
 	wireAnalysisTasks(inst, msg, svc) // KIN-61
 	ev := alertsevents.Handlers{Svc: svc}
@@ -88,7 +95,7 @@ func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		settings: tgRepo,
 	}
 	msg.Outbox.Handle(alertsapp.TopicTelegramSend, (&alertstg.Sender{Bot: bot, APIBase: telegramAPI, Logger: logger}).Deliver)
-	return &alertshttp.Handler{Service: svc, Logger: logger}
+	return svc, &alertshttp.Handler{Service: svc, Logger: logger}
 }
 
 // alertsPublicURL gives the Alert Center the first --public-url origin for the "Open in browser" buttons (KIN-144).

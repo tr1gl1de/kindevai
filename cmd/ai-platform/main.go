@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	identitydomain "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
@@ -48,6 +49,7 @@ commands:
   recover-owner  print a one-time link that sets a new Owner password (needs access to the data directory)
   export    write a consistent backup archive of the installation (works while serving)
   import    restore a backup archive into an empty data directory
+  demo      seed a new, empty data directory with a fake demo dataset and serve it (default data/demo)
   version   print the version
 `
 
@@ -70,6 +72,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, ready cha
 		return exportCmd(ctx, args[1:], stdout, stderr)
 	case "import":
 		return importCmd(ctx, args[1:], stdout, stderr)
+	case "demo":
+		return demoCmd(ctx, args[1:], stdout, stderr, ready)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -120,6 +124,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	passkeyRP, err := identitydomain.NewRelyingParty(*publicURL) // KIN-147: RP ID and origins only from --public-url
+	if err != nil {
+		return err
+	}
 	ghURL, err := integrations.NewBaseURL(*githubAPI)
 	if err != nil {
 		return fmt.Errorf("--github-api-url: %w", err)
@@ -143,6 +151,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 			logger.Error("closing installation", "err", cerr)
 		}
 	}()
+	demo, err := checkDemoMarker(inst.Dir.Path(), inst.ID) // KIN-154
+	if err != nil {
+		return err
+	}
+	if demo != nil {
+		logger.Warn(demoDescription(demo))
+	}
 	if inst.Fresh {
 		logger.Info("new installation created", "data_dir", inst.Dir.Path(), "installation_id", inst.ID)
 	} else {
@@ -155,6 +170,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
@@ -189,6 +205,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)    // KIN-37 CI fix loop, policy-gated merge into dev
 	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
 	intake.planWith(apv.Workflow)                             // KIN-85 intake tasks auto-planned (per project)
+	if demo != nil {                                          // KIN-154: no outbound GitHub calls in demo mode
+		gh := newDemoGitHub()
+		apv.Workflow.PullRequests, apv.Workflow.CI = gh, gh
+	}
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
 	modules = append(modules, netHTTP)
@@ -204,15 +224,21 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, term.HTTP, gateway)
-	defer msg.start(ctx)()    // deferred after inst.Close, so the dispatchers stop before the database closes
-	defer intake.start(ctx)() // the YouTrack poller stops first
+	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
+	if demo == nil {
+		defer intake.start(ctx)() // the YouTrack poller stops first
+	}
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
 	defer term.start(ctx, logger)()                                    // KIN-139 terminal limits, recording retention
-	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
-	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
+	if demo == nil {
+		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
+		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
+	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
+		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
+	}
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
 
 	assets, built := web.Assets()
@@ -221,7 +247,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Version: version, Assets: assets, Logger: logger, Modules: modules,
+			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules,
 			Middleware: func(h http.Handler) http.Handler {
 				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
 			},

@@ -84,7 +84,7 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
   );
 }
 
-function Repositories({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
+export function Repositories({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const remove = useRemoveRepository(project.id);
@@ -303,7 +303,7 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
 
 const repoFields = ["owner", "name", "integrationBranch"] as const;
 
-function AddRepository({ project }: { project: Project }) {
+export function AddRepository({ project }: { project: Project }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const add = useAddRepository(project.id);

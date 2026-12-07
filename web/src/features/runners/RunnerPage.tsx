@@ -163,7 +163,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 }
 
 /** Explicit project list: approval of a pending runner, or a change of an approved/disabled one. */
-function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolean; onSubmit: (ids: string[]) => Promise<void> }) {
+export function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolean; onSubmit: (ids: string[]) => Promise<void> }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(runner.projects.map((p) => p.id)));
@@ -338,6 +338,21 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
                   value: tool ? tool.version || t("runners.versionUnknown") : <span className="muted">{t("runners.toolMissing")}</span>,
                 };
               }),
+              {
+                key: "seededRepos",
+                label: t("runners.seededRepos"),
+                value: c.seededRepos?.length ? (
+                  <ul aria-label={t("runners.seededRepos")} className="seed-list">
+                    {c.seededRepos.map((r) => (
+                      <li key={r}>
+                        <code>{r}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="muted">{t("runners.seededReposNone")}</span>
+                ),
+              },
             ]}
           />
         </>

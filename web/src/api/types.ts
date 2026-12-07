@@ -4,6 +4,8 @@
 export interface Health {
   status: "ok";
   version: string;
+  /** KIN-154: the Control Plane serves the fake demo dataset (`make demo`); absent otherwise. */
+  demo?: boolean;
 }
 
 /** Every API error. `field` is set for validation errors. */
@@ -15,6 +17,12 @@ export interface ApiErrorBody {
 
 export interface SetupStatus {
   setupRequired: boolean;
+}
+
+/** GET /api/setup/guide (Owner only, KIN-146): the "Finish setup" guide was dismissed for the installation. */
+export interface SetupGuide {
+  dismissed: boolean;
+  dismissedAt: string | null;
 }
 
 export interface SetupRequest {
@@ -237,6 +245,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
+  seededRepos?: string[];
   /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
   terminal?: boolean;
 }

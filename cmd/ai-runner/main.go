@@ -331,6 +331,9 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"refresh Claude Code's usage limits with its zero-token `claude -p /usage` (KIN-141); off: passive only")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
+	var seedVals seedFlags
+	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
+		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
 	var term terminalOptions
 	fs.BoolVar(&term.allow, "allow-terminal", false,
 		"allow the Owner to open a shell on this host from the Dashboard (KIN-138): it runs as this runner's OS user "+
@@ -338,6 +341,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	fs.StringVar(&term.shell, "terminal-shell", "", "the terminal's shell (default: $SHELL, else /bin/sh)")
 	fs.IntVar(&term.sessions, "terminal-sessions", 1, "concurrent terminal sessions (1 to 3)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	seeds, err := repoSeeds(seedVals, os.Getenv(repoSeedsEnv))
+	if err != nil {
 		return err
 	}
 	if *maxParallel < 0 || *maxParallel > protocol.MaxParallelSteps {
@@ -377,10 +384,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return fmt.Errorf("locating the ai-runner binary for the mock agent: %w", err)
 	}
-	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree)
+	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree, seeds, logger)
 	if err != nil {
 		return err
 	}
+	ws.CheckSeeds(ctx)
 	x := newExecutor(ch, d.Path(), exe, splitList(*projects), logger)
 	x.Workspaces, x.ChangesEvery = ws, changesEvery // KIN-51: interim changed-file reports while an attempt runs
 	defer x.Close()                                 // running attempts keep running; the next start adopts them
@@ -406,6 +414,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
+	pr.SeededRepos = ws.SeededRepos                      // KIN-167: names only
 	pr.Terminal = terminal.Enabled                       // KIN-138: advertised read-only; the Control Plane cannot change it
 	rep := &app.Reporter{Probe: pr, Usage: usage.Report} // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
 	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission

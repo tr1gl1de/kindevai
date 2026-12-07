@@ -10,6 +10,7 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
+import { useTelegramMainButton } from "../telegram/buttons";
 import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
 import { Skeleton } from "../../ui/Skeleton";
@@ -194,6 +195,14 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
   const [error, setError] = useState<string>();
   const [stale, setStale] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const sending = useRef(false);
+  // In the Mini App approving is Telegram's Main button too (KIN-163); the form's button stays the web fallback.
+  useTelegramMainButton({
+    text: t("approvals.approve", { number: a.planRevision }),
+    onClick: () => void submit(true),
+    busy: decide.isPending,
+    hidden: stale || a.state !== "pending" || waitsForVerification || !d.canDecide,
+  });
 
   if (stale && a.state !== "pending") return <StaleRevision d={d} />;
   if (a.state !== "pending") return null;
@@ -203,6 +212,8 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
 
   async function submit(approve: boolean, ev?: FormEvent) {
     ev?.preventDefault();
+    // A second press of Telegram's Main button can arrive before the re-render that disables it (KIN-163).
+    if (sending.current) return;
     setError(undefined);
     setStale(false);
     if (!approve && comment.trim() === "") {
@@ -212,6 +223,7 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
       return;
     }
     setFieldError(undefined);
+    sending.current = true;
     try {
       await decide.mutateAsync({ approve, planRevision: a.planRevision, planHash: a.planHash, comment });
       notify(t(approve ? "approvals.approved" : "approvals.rejected"));
@@ -227,6 +239,8 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
         return;
       }
       setError(errorMessage(t, err));
+    } finally {
+      sending.current = false;
     }
   }
 

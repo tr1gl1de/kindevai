@@ -57,6 +57,9 @@ describe("audit log (owner)", () => {
     expect(rows[1]).toHaveTextContent("[redacted]");
     expect(rows[2]).toHaveTextContent("User created");
     expect(rows[2]).toHaveTextContent("Platform");
+    // A DataTable (KIN-163): on phones each event is a card whose cells name their column.
+    expect(table).toHaveClass("data-table");
+    expect(within(rows[1]!).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Actor");
     expect(screen.getByText("2 events shown.")).toBeInTheDocument();
     await expectAccessible(container);
 

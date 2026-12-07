@@ -39,7 +39,8 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const q = useTask(id);
 
   if (q.isPending) return <Loading />;
-  if (isApiError(q.error, "not_found")) {
+  // A foreign task answers 404; 403 is treated the same, so a deep link never shows an error for it (KIN-145).
+  if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
       <>
         <p className="breadcrumbs">
@@ -47,6 +48,11 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
         </p>
         <PageHeading>{t("tasks.notFound")}</PageHeading>
         <p>{t("tasks.notFoundText")}</p>
+        <p>
+          <Link to="/tasks" className="button">
+            {t("tasks.openList")}
+          </Link>
+        </p>
       </>
     );
   }

@@ -157,3 +157,52 @@ it("returns focus to the New project button after cancelling", async () => {
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
 });
+
+// KIN-145: one switch per project page; approvals and critical alerts still arrive.
+it("mutes and unmutes the project's notifications from its page", async () => {
+  as({ id: "u2", login: "bob", role: "user", mustChangePassword: false });
+  let prefs = { language: "ru", disabled: ["alert_raised"], types: ["approval_requested", "alert_raised", "task_finished"],
+    telegramLinked: true, mutedProjects: ["p9"] };
+  const puts: unknown[] = [];
+  server.use(
+    http.get("/api/projects/p1", () => json({ ...web, myRole: "member" })),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.get("/api/notifications/preferences", () => json(prefs)),
+    http.put("/api/notifications/preferences", async ({ request }) => {
+      const body = (await request.json()) as typeof prefs;
+      puts.push(body);
+      prefs = { ...prefs, ...body };
+      return json(prefs);
+    }),
+  );
+  const { container } = await renderApp("/projects/p1");
+  const user = userEvent.setup();
+  const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
+  expect(sw).not.toBeChecked();
+  expect(sw).toHaveAccessibleDescription(/Approvals and critical alerts still arrive/);
+  await expectAccessible(container);
+  await user.click(sw);
+  await expectStatus("Notifications for Web are muted.");
+  expect(sw).toBeChecked();
+  // The rest of the settings are sent back unchanged.
+  expect(puts[0]).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: ["p9", "p1"] });
+  await user.click(sw);
+  await expectStatus("Notifications for Web are on again.");
+  expect(sw).not.toBeChecked();
+  expect(puts[1]).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: ["p9"] });
+});
+
+it("keeps the switch as it was and says why when muting fails", async () => {
+  as(owner);
+  server.use(
+    http.get("/api/projects/p1", () => json(web)),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.put("/api/notifications/preferences", () => apiError(422, "validation", "mutedProjects")),
+  );
+  await renderApp("/projects/p1");
+  const user = userEvent.setup();
+  const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
+  await user.click(sw);
+  expect(await within(sw.closest(".mute-project") as HTMLElement).findByRole("alert")).toBeInTheDocument();
+  expect(sw).not.toBeChecked();
+});

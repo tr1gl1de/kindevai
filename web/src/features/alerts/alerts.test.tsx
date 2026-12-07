@@ -177,8 +177,55 @@ describe("notification preferences", () => {
     await user.selectOptions(within(section).getByLabelText("Notification language"), "ru");
     await user.click(within(section).getByRole("button", { name: "Save notifications" }));
     await expectStatus("Notification settings saved.");
-    expect(saved).toEqual({ language: "ru", disabled: ["alert_raised"] });
+    expect(saved).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: [] });
     await expectAccessible(container);
+  });
+
+  // KIN-145: every type the server knows, with a one-line hint, and the projects the user muted.
+  it("lists every lifecycle type with a hint and unmutes a project from the account page", async () => {
+    const all = ["approval_requested", "alert_raised", "task_finished", "task_pr_opened", "task_merged", "task_needs_input",
+      "task_blocked", "artifact_returned"] as NotificationPreferences["disabled"];
+    let saved: unknown;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([{ id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" }])),
+      http.get("/api/notifications/preferences", () =>
+        json<NotificationPreferences>({ language: "en", disabled: ["task_merged"], types: all, telegramLinked: true,
+          mutedProjects: ["p1", "gone"] }),
+      ),
+      http.put("/api/notifications/preferences", async ({ request }) => {
+        saved = await request.json();
+        return json({ ...(saved as object), types: all, telegramLinked: true });
+      }),
+    );
+    const { container } = await renderApp("/account/password");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Notifications" });
+    const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
+    expect(await within(types).findAllByRole("checkbox")).toHaveLength(8);
+    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task is blocked",
+      "The agent returned files"]) {
+      expect(within(types).getByRole("checkbox", { name })).toBeInTheDocument();
+    }
+    const merged = within(types).getByRole("checkbox", { name: "Work was merged into dev" });
+    expect(merged).not.toBeChecked();
+    expect(merged).toHaveAccessibleDescription("The task's pull request was merged into dev.");
+
+    const muted = within(section).getByRole("group", { name: "Muted projects" });
+    expect(await within(muted).findByRole("checkbox", { name: "Alpha" })).toBeChecked();
+    expect(within(muted).getByRole("checkbox", { name: "gone" })).toBeChecked(); // a project the user left: its id
+    await user.click(within(muted).getByRole("checkbox", { name: "Alpha" }));
+    await user.click(within(section).getByRole("button", { name: "Save notifications" }));
+    await expectStatus("Notification settings saved.");
+    expect(saved).toEqual({ language: "en", disabled: ["task_merged"], mutedProjects: ["gone"] });
+    await expectAccessible(container);
+  });
+
+  it("explains how to mute a project when none is muted, in Russian", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/password", "ru");
+    const section = await screen.findByRole("region", { name: "Уведомления" });
+    expect(await within(section).findByText("Заглушённых проектов нет. Заглушить проект можно на его странице.")).toBeInTheDocument();
   });
 });
 

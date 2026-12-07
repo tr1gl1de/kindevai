@@ -64,7 +64,31 @@ export function useSaveNotificationPreferences() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (p: NotificationPreferences) =>
-      api<NotificationPreferences>("PUT", "/api/notifications/preferences", { language: p.language, disabled: p.disabled }),
+      api<NotificationPreferences>("PUT", "/api/notifications/preferences", {
+        language: p.language,
+        disabled: p.disabled,
+        mutedProjects: p.mutedProjects ?? [],
+      }),
+    onSuccess: (p) => qc.setQueryData(keys.prefs, p),
+  });
+}
+
+/**
+ * Mutes or unmutes one project's notifications (KIN-145): reads the stored settings first, so the types and language
+ * are sent back unchanged and a project muted elsewhere meanwhile is kept.
+ */
+export function useMuteProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (muted: boolean) => {
+      const cur = await api<NotificationPreferences>("GET", "/api/notifications/preferences");
+      const others = (cur.mutedProjects ?? []).filter((id) => id !== projectId);
+      return api<NotificationPreferences>("PUT", "/api/notifications/preferences", {
+        language: cur.language,
+        disabled: cur.disabled,
+        mutedProjects: muted ? [...others, projectId] : others,
+      });
+    },
     onSuccess: (p) => qc.setQueryData(keys.prefs, p),
   });
 }

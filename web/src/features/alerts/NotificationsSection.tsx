@@ -4,10 +4,12 @@ import type { NotificationPreferences, NotificationType } from "../../api/types"
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
+import { useProjects } from "../projects/api";
 import { useNotificationPreferences, useSaveNotificationPreferences } from "./api";
 import "./alerts.css";
 
-const allTypes: NotificationType[] = ["approval_requested", "alert_raised", "task_finished"];
+const allTypes: NotificationType[] = ["approval_requested", "alert_raised", "task_finished", "task_pr_opened", "task_merged",
+  "task_needs_input", "task_blocked", "artifact_returned"];
 
 /** Account page: which Telegram notifications this user receives and in which language. */
 export function NotificationsSection() {
@@ -31,12 +33,26 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveNotificationPreferences();
-  const [draft, setDraft] = useState<NotificationPreferences>({ language: initial.language, disabled: initial.disabled });
+  const [draft, setDraft] = useState<NotificationPreferences>({
+    language: initial.language,
+    disabled: initial.disabled,
+    mutedProjects: initial.mutedProjects ?? [],
+  });
   const [error, setError] = useState<string>();
-  const types = initial.types ?? allTypes;
+  // Known types only: a type a newer server adds has no label here yet.
+  const types = (initial.types ?? allTypes).filter((x) => allTypes.includes(x));
+  // Muted projects stay listed until saved, so unticking one by mistake can be undone before saving.
+  const [listed] = useState(initial.mutedProjects ?? []);
 
   function toggle(type: NotificationType, on: boolean) {
     setDraft((d) => ({ ...d, disabled: on ? d.disabled.filter((x) => x !== type) : [...d.disabled, type] }));
+  }
+
+  function mute(id: string, on: boolean) {
+    setDraft((d) => {
+      const rest = (d.mutedProjects ?? []).filter((x) => x !== id);
+      return { ...d, mutedProjects: on ? [...rest, id] : rest };
+    });
   }
 
   async function onSubmit(ev: FormEvent) {
@@ -58,12 +74,22 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
         <fieldset className="checkbox-list">
           <legend>{t("notifications.typesLegend")}</legend>
           {types.map((type) => (
-            <label key={type}>
-              <input type="checkbox" checked={!draft.disabled.includes(type)} onChange={(e) => toggle(type, e.target.checked)} />{" "}
-              {t(`notifications.type_${type}`)}
-            </label>
+            <div key={type} className="checkbox-item">
+              <input
+                type="checkbox"
+                id={`notify-${type}`}
+                aria-describedby={`notify-${type}-hint`}
+                checked={!draft.disabled.includes(type)}
+                onChange={(e) => toggle(type, e.target.checked)}
+              />
+              <label htmlFor={`notify-${type}`}>{t(`notifications.type_${type}`)}</label>
+              <p id={`notify-${type}-hint`} className="field-hint">
+                {t(`notifications.hint_${type}`)}
+              </p>
+            </div>
           ))}
         </fieldset>
+        <MutedProjects listed={listed} muted={draft.mutedProjects ?? []} onChange={mute} />
         <div className="field">
           <label htmlFor="notifications-language">{t("notifications.language")}</label>
           <select
@@ -80,5 +106,25 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
         </button>
       </form>
     </>
+  );
+}
+
+/** The projects this user muted (KIN-145): untick to hear from one again; muting happens on the project page. */
+function MutedProjects({ listed, muted, onChange }: { listed: string[]; muted: string[]; onChange: (id: string, on: boolean) => void }) {
+  const { t } = useTranslation();
+  const projects = useProjects();
+  const name = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? id;
+  return (
+    <fieldset className="checkbox-list" aria-describedby="muted-projects-hint">
+      <legend>{t("notifications.mutedLegend")}</legend>
+      <p id="muted-projects-hint" className="field-hint">
+        {listed.length === 0 ? t("notifications.mutedNone") : t("notifications.mutedHint")}
+      </p>
+      {listed.map((id) => (
+        <label key={id} className="checkbox-item">
+          <input type="checkbox" checked={muted.includes(id)} onChange={(e) => onChange(id, e.target.checked)} /> {name(id)}
+        </label>
+      ))}
+    </fieldset>
   );
 }

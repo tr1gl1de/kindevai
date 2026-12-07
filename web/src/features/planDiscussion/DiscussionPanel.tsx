@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
@@ -26,22 +26,28 @@ export interface DiscussionPanelProps {
   approvals?: Approval[];
   /** h3 inside a page section (task page), h2 as a page section of its own (approval page). */
   level?: 2 | 3;
+  /** Opened from a notification (KIN-145): once the thread loads, scroll to the latest message and focus it. */
+  focusLatest?: boolean;
 }
 
 /**
  * The plan discussion with the AI (KIN-44 over the KIN-43 API): the thread, the state of each message, revisions the
  * answers created and a composer for the Owner and project admins. Message texts are untrusted and shown as text.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3 }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
   const H = level === 2 ? "h2" : "h3";
+  const root = useRef<HTMLElement>(null);
   useRefreshOnNews(taskId, q.data);
+  useFocusLatest(root, focusLatest === true && q.data !== undefined);
 
   return (
-    <section aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
-      <H id={titleId}>{t("planDiscussion.title")}</H>
+    <section ref={root} aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
+      <H id={titleId} tabIndex={-1}>
+        {t("planDiscussion.title")}
+      </H>
       <p className="muted">{t("planDiscussion.intro")}</p>
       {q.data ? (
         <>
@@ -56,6 +62,25 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
       )}
     </section>
   );
+}
+
+/**
+ * Once, when the thread is first shown: scroll its latest message into view and move focus to it (the heading when
+ * the thread is empty), so a notification lands on the conversation. Later polls never move focus.
+ */
+function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current || !root.current) return;
+    done.current = true;
+    const target =
+      root.current.querySelector<HTMLElement>(".discussion-list > li:last-child") ??
+      root.current.querySelector<HTMLElement>("h2, h3");
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1"); // focusable by script only
+    target.scrollIntoView?.({ block: "center" });
+    target.focus({ preventScroll: true });
+  }, [ready, root]);
 }
 
 /** A new answer or notice may have changed the plan: refresh the task and its approvals. */

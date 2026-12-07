@@ -17,6 +17,8 @@ import (
 const (
 	denyPasskeyInvalid = "passkey_invalid"
 	denySignCount      = "sign_count"
+	denyChallenge      = "challenge_invalid" // unknown, used, expired, another session's or another purpose's
+	denyScope          = "scope_mismatch"
 )
 
 // StepUpPasskeys is the passkey store as step-up uses it (*sqlite.PasskeyRepository).
@@ -117,16 +119,34 @@ func (s *StepUpService) FinishPasskey(ctx context.Context, rp domain.RelyingPart
 	if s.Passkeys == nil || s.Assertions == nil {
 		return domain.StepUpGrant{}, domain.ErrStepUpMethodNotAllowed
 	}
+	actorEntry := auditapp.UserActor(actor)
+	details := map[string]string{"ip": client}
+	audit := func(reason string, extra map[string]string) {
+		for k, v := range extra {
+			details[k] = v
+		}
+		if err := s.inTx(ctx, func(ctx context.Context) error {
+			return s.recordDenied(ctx, actorEntry, actor.UserID, domain.StepUpPasskey, sc, reason, details)
+		}); err != nil {
+			s.logger().Error("recording denied step-up", "err", err)
+		}
+	}
+	deny := func(reason string, extra map[string]string) (domain.StepUpGrant, error) {
+		audit(reason, extra)
+		return domain.StepUpGrant{}, domain.ErrPasskeyInvalid
+	}
 	now := s.Now()
 	ch, err := s.Passkeys.ConsumeChallenge(ctx, domain.HashChallengeID(challengeID), actor.UserID, sessionHash,
 		domain.PurposeStepUp, now)
 	if errors.Is(err, domain.ErrChallengeInvalid) {
+		audit(denyChallenge, nil)
 		return domain.StepUpGrant{}, domain.ErrStepUpRequired
 	}
 	if err != nil {
 		return domain.StepUpGrant{}, err
 	}
-	if ch.Scope != string(sc) { // an assertion for one action never confirms another
+	if ch.Scope != string(sc) { // an assertion for one action never confirms another; the challenge is spent
+		audit(denyScope, map[string]string{"challengeScope": ch.Scope})
 		return domain.StepUpGrant{}, domain.ErrStepUpRequired
 	}
 	keys, err := s.Passkeys.ListByUser(ctx, actor.UserID)
@@ -136,19 +156,6 @@ func (s *StepUpService) FinishPasskey(ctx context.Context, rp domain.RelyingPart
 	handle, err := s.Passkeys.UserHandle(ctx, actor.UserID)
 	if err != nil {
 		return domain.StepUpGrant{}, fmt.Errorf("loading user handle: %w", err)
-	}
-	actorEntry := auditapp.UserActor(actor)
-	details := map[string]string{"ip": client}
-	deny := func(reason string, extra map[string]string) (domain.StepUpGrant, error) {
-		for k, v := range extra {
-			details[k] = v
-		}
-		if err := s.inTx(ctx, func(ctx context.Context) error {
-			return s.recordDenied(ctx, actorEntry, actor.UserID, domain.StepUpPasskey, sc, reason, details)
-		}); err != nil {
-			s.logger().Error("recording denied step-up", "err", err)
-		}
-		return domain.StepUpGrant{}, domain.ErrPasskeyInvalid
 	}
 	res, err := s.Assertions.VerifyAssertion(rp, PasskeyUser{Handle: handle, Name: actor.Login}, ch.Value, keys, response)
 	if errors.Is(err, domain.ErrPasskeyInvalid) {
@@ -183,7 +190,7 @@ func (s *StepUpService) FinishPasskey(ctx context.Context, rp domain.RelyingPart
 		return err
 	})
 	if errors.Is(err, domain.ErrPasskeyCloned) { // a concurrent assertion recorded the same counter first
-		return deny(denySignCount, nil)
+		return deny(denySignCount, nil) // details already carry the passkey
 	}
 	return g, err
 }

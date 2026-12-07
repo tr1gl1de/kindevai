@@ -133,8 +133,10 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     setPasskeyWaiting(true);
     try {
       const begin = await startPasskeyStepUp(scope);
+      if (!begin.id) throw new Error("passkey step-up without a challenge id");
       const credential = await getAssertion(begin.options);
-      await finishPasskeyStepUp(scope, begin.id ?? "", credential);
+      const done = await finishPasskeyStepUp(scope, begin.id, credential);
+      if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
       onGranted();
     } catch (err) {
       if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));

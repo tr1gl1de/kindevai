@@ -179,6 +179,11 @@ func TestStepUpPasskeyAssertionForOneScopeCannotGrantAnother(t *testing.T) {
 	if c := e.danger(t, alice, "r1"); c != http.StatusForbidden {
 		t.Fatalf("r1 = %d, want 403", c)
 	}
+	denied := e.stepUpAudit(t, "auth.step_up_denied")
+	if len(denied) != 2 || !strings.Contains(denied[0], `"reason":"scope_mismatch"`) || !strings.Contains(denied[0], `"method":"passkey"`) ||
+		!strings.Contains(denied[0], `"scope":"terminal:r2"`) || !strings.Contains(denied[1], `"reason":"challenge_invalid"`) {
+		t.Fatalf("denied audit = %v", denied)
+	}
 }
 
 func TestStepUpPasskeyChallengeBoundToSessionAndSingleUse(t *testing.T) {

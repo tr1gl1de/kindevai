@@ -113,13 +113,15 @@ describe("phones and the Telegram Mini App", () => {
   });
 
   it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
-    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", "li > a", "h3 > a"];
+    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".machine-head a", ".setup-checklist a"];
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
     expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
     expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
     expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
+    // Not every link in a list item: one inside running text must not turn into a 44 px block.
+    expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
 
   it("has no hover-only affordances: nothing is shown only on hover", () => {

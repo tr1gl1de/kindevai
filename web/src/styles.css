@@ -204,14 +204,14 @@ h3 {
 }
 
 /* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
-   (buttons, fields, tabs and nav links set it themselves); links inside running text are exempt (WCAG 2.5.8). */
+   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
+   running text are exempt (WCAG 2.5.8). */
 @media (pointer: coarse), (max-width: 767.98px) {
   .skip-link,
   .breadcrumbs a,
   .card-footer a,
   .card-actions a,
-  li > a,
-  h3 > a {
+  .runner-list a {
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);

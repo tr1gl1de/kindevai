@@ -182,9 +182,10 @@ table.compact td {
   gap: 4px 12px;
 }
 
-/* KIN-163: the overview card's details link is a 44 px touch target on touch screens and phones. */
+/* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
 @media (pointer: coarse), (max-width: 767.98px) {
-  .storage-more a {
+  .storage-more a,
+  .machine-head a {
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);

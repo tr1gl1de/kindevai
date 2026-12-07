@@ -195,6 +195,7 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
   const [error, setError] = useState<string>();
   const [stale, setStale] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const sending = useRef(false);
   // In the Mini App approving is Telegram's Main button too (KIN-163); the form's button stays the web fallback.
   useTelegramMainButton({
     text: t("approvals.approve", { number: a.planRevision }),
@@ -211,6 +212,8 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
 
   async function submit(approve: boolean, ev?: FormEvent) {
     ev?.preventDefault();
+    // A second press of Telegram's Main button can arrive before the re-render that disables it (KIN-163).
+    if (sending.current) return;
     setError(undefined);
     setStale(false);
     if (!approve && comment.trim() === "") {
@@ -220,6 +223,7 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
       return;
     }
     setFieldError(undefined);
+    sending.current = true;
     try {
       await decide.mutateAsync({ approve, planRevision: a.planRevision, planHash: a.planHash, comment });
       notify(t(approve ? "approvals.approved" : "approvals.rejected"));
@@ -235,6 +239,8 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
         return;
       }
       setError(errorMessage(t, err));
+    } finally {
+      sending.current = false;
     }
   }
 

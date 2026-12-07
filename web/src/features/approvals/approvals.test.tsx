@@ -122,13 +122,13 @@ describe("approval center (owner)", () => {
     };
     const postEvent = vi.fn<(type: string, data: string) => void>();
     host.TelegramWebviewProxy = { postEvent };
-    let approved = false;
+    let approved = 0;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals", () => json([exec, integ])),
       http.get("/api/approvals/a2", () => json(detail(exec, true))),
       http.post("/api/approvals/a2/approve", () => {
-        approved = true;
+        approved += 1;
         return json({ approval: { ...exec, state: "approved" } });
       }),
     );
@@ -139,8 +139,14 @@ describe("approval center (owner)", () => {
         postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
       await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve revision 2" }));
       expect(postEvent.mock.calls.filter(([t]) => t === "web_app_setup_back_button").at(-1)?.[1]).toBe('{"is_visible":true}');
-      act(() => host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {}));
-      await waitFor(() => expect(approved).toBe(true));
+      // Two quick presses, before the re-render that disables the button: one decision.
+      act(() => {
+        host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {});
+        host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {});
+      });
+      await waitFor(() => expect(approved).toBe(1));
+      await screen.findByText("Approved.");
+      expect(approved).toBe(1);
     } finally {
       delete host.Telegram;
       delete host.TelegramGameProxy;

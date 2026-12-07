@@ -7,6 +7,7 @@ import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useAlerts } from "../features/alerts/api";
 import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
+import { DemoBadge } from "../features/demo/DemoBadge";
 
 export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const { t } = useTranslation();
@@ -43,6 +44,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         <span className="brand">
           <BrandLogo />
         </span>
+        <DemoBadge />
         <div className="user-area">
           <span className="user">
             <span className="visually-hidden">{t("app.signedInAs")} </span>

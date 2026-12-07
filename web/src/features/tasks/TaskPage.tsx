@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
+import { useMockControls } from "../demo/api";
 import type { AgentUsage, Attempt, MockScenario, PullRequest, Step, TaskDetail } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SelectField } from "../../ui/Field";
@@ -156,7 +157,8 @@ function Actions({ d }: { d: TaskDetail }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string>();
   const fail = (e: unknown) => setError(errorMessage(t, e));
-  const canPlan = task.state === "CREATED";
+  const mockControls = useMockControls();
+  const canPlan = task.state === "CREATED" && mockControls;
   const canRetry = task.state === "FAILED" && task.planRevision > 0;
   const canCancel = !isTerminal(task.state);
   const planning = d.planning && ["PREPARING", "QUEUED", "RUNNING"].includes(d.planning.state);
@@ -176,23 +178,6 @@ function Actions({ d }: { d: TaskDetail }) {
     <section aria-labelledby="task-actions" className="section">
       <h2 id="task-actions">{t("tasks.actionsTitle")}</h2>
       <FormAlert message={error} />
-      {canPlan && (
-        <form onSubmit={plan} className="card form-card">
-          <SelectField label={t("tasks.scenario")} hint={t("tasks.scenarioHint")} value={scenario}
-            onChange={(e) => setScenario(e.target.value as MockScenario)}>
-            {scenarios.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </SelectField>
-          <div>
-            <button type="submit" className="button primary" disabled={mock.isPending}>
-              {mock.isPending ? t("tasks.mockRunning") : t("tasks.mockRun")}
-            </button>
-          </div>
-        </form>
-      )}
       <div className="task-actions">
         {canPlanAI && (
           <div>
@@ -292,6 +277,27 @@ function Actions({ d }: { d: TaskDetail }) {
             });
           }}
         />
+      )}
+      {canPlan && (
+        <form onSubmit={plan} className="card form-card" aria-labelledby="demo-run-title">
+          <p id="demo-run-title" className="demo-run-title">
+            <span className="badge">{t("tasks.demoLabel")}</span>
+            {t("tasks.demoRunTitle")}
+          </p>
+          <SelectField label={t("tasks.scenario")} hint={t("tasks.scenarioHint")} value={scenario}
+            onChange={(e) => setScenario(e.target.value as MockScenario)}>
+            {scenarios.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </SelectField>
+          <div>
+            <button type="submit" className="button" disabled={mock.isPending}>
+              {mock.isPending ? t("tasks.mockRunning") : t("tasks.mockRun")}
+            </button>
+          </div>
+        </form>
       )}
     </section>
   );

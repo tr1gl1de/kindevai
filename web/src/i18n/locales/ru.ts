@@ -691,6 +691,8 @@ export const ru: Messages = {
     scenario: "Сценарий mock",
     scenarioHint: "Пока настоящие CLI-агенты не подключены, mock-планировщик создаёт план из одного шага, который runner выполняет mock-агентом.",
     mockRun: "Спланировать mock-планировщиком",
+    demoLabel: "Демо",
+    demoRunTitle: "Живой запуск mock-планировщиком (без AI и без изменений в репозитории)",
     mockRunning: "Планируем…",
     mockRunDone: "Mock-план создан; задача начнётся, когда освободится runner.",
     cancel: "Отменить задачу",
@@ -1503,6 +1505,10 @@ export const ru: Messages = {
     v_name_taken: "Профиль с таким названием уже есть.",
     v_test_pending: "На этом runner уже идёт проверка; дождитесь результата.",
     v_runner_inactive: "Runner не одобрен.",
+  },
+  demo: {
+    badge: "Демо-данные",
+    hint: "Вымышленный демо-набор: без настоящих репозиториев, раннеров и секретов",
   },
   maintenance: {
     title: "Режим обслуживания",

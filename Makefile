@@ -5,7 +5,7 @@ export
 
 GO_PKGS ?= ./...
 # Per-package limit. Tests copy a once-migrated template DB (internal/platform/db/dbtest, KIN-175), so the slowest
-# packages take about a minute under -race on CI runners; a package that needs more than this is a regression.
+# package (cmd/ai-platform) takes ~110 s under -race on CI runners; a package that needs more than this is a regression.
 GO_TEST_TIMEOUT ?= 5m
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)

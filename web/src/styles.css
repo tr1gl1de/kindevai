@@ -235,6 +235,7 @@ h3 {
 }
 .menu-icon {
   display: block;
+  flex: none;
   width: 20px;
   height: 20px;
 }
@@ -396,8 +397,8 @@ h3 {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+/* Text colour, not --muted: Telegram's hint colour is not bound to 4.5:1 at this size. */
 .user-menu-role {
-  color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -496,7 +497,8 @@ h3 {
   .brand {
     width: calc(var(--sidebar) - 2 * var(--space));
   }
-  .menu-button {
+  /* Two classes: the shared .button rule later in this sheet would otherwise show it again (KIN-157). */
+  .button.menu-button {
     display: none;
   }
   .sidebar {
@@ -1378,6 +1380,12 @@ textarea[aria-invalid="true"] {
   .user-area {
     gap: 4px;
   }
+  .user-menu-chevron {
+    display: none;
+  }
+  .demo-badge {
+    white-space: nowrap;
+  }
   /* The avatar names the user on phones; the menu button keeps its icon (its name stays "Menu"). */
   .user-menu-login,
   .menu-label {
@@ -1396,6 +1404,19 @@ textarea[aria-invalid="true"] {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* KIN-157: with the demo badge the 320 px header row has room only for the logo's mark (the lockup keeps its name). */
+@media (max-width: 420px) {
+  .topbar:has(.demo-badge) .brand {
+    flex: none;
+    width: 30px;
+    overflow: hidden;
+  }
+  .topbar:has(.demo-badge) .brand-logo {
+    flex: none;
+    max-width: none;
   }
 }
 

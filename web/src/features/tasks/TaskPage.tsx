@@ -32,6 +32,7 @@ import {
 } from "./api";
 import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge, TaskStateBadge } from "./badges";
 import "./tasks.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {
@@ -39,7 +40,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { id = "" } = useParams();
   const q = useTask(id);
 
-  if (q.isPending) return <Loading />;
+  if (q.isPending) return <Skeleton variant="page" />;
   // A foreign task answers 404; 403 is treated the same, so a deep link never shows an error for it (KIN-145).
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (

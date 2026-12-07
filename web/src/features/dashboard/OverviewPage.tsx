@@ -8,6 +8,7 @@ import { errorMessage } from "../../ui/errors";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { SetupBanner } from "../setup/SetupBanner";
+import { FirstMergeCard } from "./FirstMergeCard";
 import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
 import { useOverview } from "./api";
 import { IntegrationsCard } from "./IntegrationsCard";
@@ -26,13 +27,15 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
  */
 export function OverviewPage() {
   const { t } = useTranslation();
-  const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded; never refetched here
+  const me = useMe(false).data; // the signed-in user App already loaded; never refetched here
+  const owner = me?.role === "owner";
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
   const q = useOverview(period);
   const firstRun = q.data?.projects === 0;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
+      {me && <FirstMergeCard userId={me.id} />}
       {owner && <SetupBanner />}
       {q.isError && !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />

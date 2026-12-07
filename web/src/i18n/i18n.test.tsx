@@ -2,7 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { describe, expect, it } from "vitest";
-import { LOCALE_STORAGE_KEY, createI18n, resources } from ".";
+import { LOCALE_STORAGE_KEY, createI18n } from ".";
+import { resources } from "./resources";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
 function Title() {
@@ -47,7 +48,8 @@ describe("LanguageSwitcher", () => {
     );
     expect(screen.getByRole("heading")).toHaveTextContent(resources.en.translation.app.title);
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Language" }), "ru");
-    expect(screen.getByRole("heading")).toHaveTextContent(resources.ru.translation.app.title);
+    // The Russian catalogue loads on demand (KIN-161): the page switches once it has arrived.
+    expect(await screen.findByRole("heading", { name: resources.ru.translation.app.title })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Язык" })).toHaveValue("ru");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("ru");
     expect(document.documentElement.lang).toBe("ru");

@@ -4,13 +4,14 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
 import { isKnownKind, kindKey } from "./kinds";
 import "./audit.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Filter fields as kept in the URL (dates as YYYY-MM-DD in the viewer's time zone). */
 interface Draft {
@@ -76,7 +77,7 @@ export function AuditPage() {
         }}
         onReset={filtered ? () => setParams(new URLSearchParams()) : undefined}
       />
-      {events.isPending && <Loading />}
+      {events.isPending && <Skeleton variant="table" columns={4} rows={8} />}
       {events.isError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.refetch()} />}
       {events.isSuccess && rows.length === 0 && (
         <EmptyState title={t("audit.emptyTitle")}>

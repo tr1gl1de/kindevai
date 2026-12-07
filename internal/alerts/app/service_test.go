@@ -582,3 +582,19 @@ func TestRaiseIgnoresOccurrencesTheLastResolveEnded(t *testing.T) {
 		t.Fatalf("a stale resolve moved the tombstone to %v", got)
 	}
 }
+
+// KIN-142: a used-up CLI window notifies the Owner on Telegram through the alert notifications.
+func TestCLIUsageLimitHitNotifiesTheOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	o := domain.Occurrence{Kind: domain.KindCLIUsageLimitHit, Severity: domain.SeverityWarning,
+		DedupKey: "cli-usage/r1/claude/five_hour/1", Subject: "claude @ r1", Details: map[string]string{"runnerId": "r1",
+			"cli": "claude", "window": "five_hour", "resetsAt": "2026-12-07T17:00:00Z", "usedPercent": "100"}}
+	if err := f.svc.Raise(t.Context(), "e1", o); err != nil {
+		t.Fatal(err)
+	}
+	sent := f.out.sent(t)
+	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "claude on runner r1 has used up its five_hour limit window") {
+		t.Fatalf("sent = %+v", sent)
+	}
+}

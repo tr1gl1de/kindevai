@@ -4,11 +4,12 @@ import type { Approval } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
-import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useApprovals, type ApprovalFilter } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
+import { Skeleton } from "../../ui/Skeleton";
 
 const filters: ApprovalFilter[] = ["pending", "decided", "all"];
 
@@ -30,14 +31,16 @@ export function ApprovalsPage() {
         ))}
       </Toolbar>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
         <EmptyState
           title={t(filter === "pending" ? "approvals.emptyPending" : "approvals.emptyOther")}
           mood={filter === "pending" ? "success" : "idle"}
-        />
+        >
+          {filter === "pending" && <p>{t("approvals.emptyPendingText")}</p>}
+        </EmptyState>
       ) : (
         <ApprovalTable items={list.data} />
       )}

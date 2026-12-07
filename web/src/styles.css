@@ -291,6 +291,7 @@ h3 {
   }
   .shell[data-nav="open"] .sidebar {
     display: flex;
+    animation: drawer-in var(--motion-base) ease-out; /* KIN-161 */
   }
 }
 @media (min-width: 768px) {
@@ -567,6 +568,18 @@ h3 {
   border-radius: var(--radius-lg);
   padding: var(--space);
 }
+/* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
+@media (hover: hover) {
+  .cards > .card {
+    transition:
+      transform var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  .cards > .card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+}
 .card h2 {
   margin-top: 0;
   font-size: var(--size-h3);
@@ -653,6 +666,11 @@ h3 {
   border: 1px solid var(--border);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+  /* KIN-161: a badge that changes state eases into its new tone. */
+  transition:
+    border-color var(--motion-base) ease-out,
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
 }
 /* State tones (KIN-120): the text names the state, the icon and colour repeat it. */
 .badge-icon {
@@ -690,13 +708,26 @@ h3 {
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
 }
-.empty-state h2 {
+/* KIN-162: room from whatever precedes it (a table, a form). */
+* + .empty-state {
+  margin-block-start: var(--space);
+}
+.empty-state :is(h2, h3, h4) {
   margin: 8px 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
 .empty-state p {
   margin-inline: auto;
+  max-inline-size: 40rem;
+}
+/* KIN-162: the next action under the one-line why; wraps on narrow screens. */
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: var(--space);
 }
 /* Kibi (KIN-120): decorative, sized to sit above the empty state's heading. */
 .kibi {
@@ -808,10 +839,15 @@ textarea[aria-invalid="true"] {
   cursor: pointer;
   transition:
     background-color var(--motion-fast) ease-out,
-    border-color var(--motion-fast) ease-out;
+    border-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) ease-out;
 }
 .button:hover:not(:disabled) {
   border-color: var(--text);
+}
+/* KIN-161: a press sinks the button slightly. */
+.button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .button.primary {
   background: var(--primary);
@@ -1172,6 +1208,84 @@ textarea[aria-invalid="true"] {
     transform: rotate(360deg);
   }
 }
+/* KIN-161: skeletons take the size of what they stand for (one text line = --leading-body), so nothing shifts when
+   data arrives. A slow pulse built from the motion tokens; the reduced-motion rule below stops it. */
+.skeleton-shapes {
+  display: grid;
+  gap: 8px;
+}
+.skeleton-block {
+  display: block;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  animation: skeleton-pulse calc(var(--motion-slow) * 5) ease-in-out infinite alternate;
+}
+.skeleton-line,
+.skeleton-cell {
+  height: var(--leading-body);
+}
+.skeleton-title {
+  width: 40%;
+  height: var(--leading-h3);
+  margin-bottom: 8px;
+}
+.skeleton-heading {
+  width: min(60%, 20rem);
+  height: var(--leading-h1);
+  margin: 0.67em 0;
+}
+.skeleton-figure {
+  width: 30%;
+  height: var(--leading-h1);
+}
+.skeleton-card,
+.skeleton-tile {
+  display: grid;
+  gap: 8px;
+}
+.skeleton[data-variant="tile"] .skeleton-shapes {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space);
+}
+.skeleton-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space);
+  min-height: var(--tap);
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* KIN-161: an item that just arrived in a timeline (useHighlightNew) glows Honey for a moment. */
+[data-fresh="true"] {
+  animation: fresh-item calc(var(--motion-slow) * 6) ease-out;
+}
+@keyframes fresh-item {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
 .error-state {
   display: grid;
   gap: 8px;
@@ -1187,9 +1301,18 @@ textarea[aria-invalid="true"] {
   border-radius: var(--radius);
   background: var(--text);
   color: var(--bg);
+  /* KIN-161: the toast rises in and fades out with its message, then the message is cleared (notify.tsx). */
+  transition:
+    opacity var(--motion-base) ease-out,
+    transform var(--motion-base) ease-out;
+}
+.notice:empty {
+  padding: 0;
 }
 .notice[data-visible="false"] {
-  padding: 0;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
 }
 
 .dialog-backdrop {

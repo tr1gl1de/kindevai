@@ -481,6 +481,74 @@ func (h Handlers) CLIReady(ctx context.Context, d messaging.Delivery) error {
 	return h.Svc.ResolveKeyObservedAt(ctx, CLIDedupKey(clip(p.RunnerID), clip(p.Agent)), eventTime(p.At))
 }
 
+// CLIUsageDedupKey groups the usage alert of one window period of a runner's CLI (KIN-142): level "full" is
+// cli_usage_limit_hit, "high" the optional notice; resetsAt is the window's reset (RFC 3339).
+func CLIUsageDedupKey(level, runnerID, cli, window, resetsAt string) string {
+	prefix := "cli-usage"
+	if level == "high" {
+		prefix = "cli-usage-high"
+	}
+	var unix string
+	if t, err := time.Parse(time.RFC3339, resetsAt); err == nil {
+		unix = strconv.FormatInt(t.Unix(), 10)
+	}
+	return clip(prefix + "/" + runnerID + "/" + cli + "/" + window + "/" + unix)
+}
+
+type cliUsagePayload struct {
+	RunnerID    string  `json:"runnerId"`
+	CLI         string  `json:"cli"`
+	Window      string  `json:"window"`
+	Level       string  `json:"level"`
+	ResetsAt    string  `json:"resetsAt"`
+	UsedPercent float64 `json:"usedPercent"`
+	At          string  `json:"at"`
+}
+
+func decodeCLIUsage(d messaging.Delivery) (cliUsagePayload, error) {
+	var p cliUsagePayload
+	if err := decode(d, &p); err != nil {
+		return p, err
+	}
+	if p.RunnerID == "" || p.CLI == "" || p.Window == "" || (p.Level != "full" && p.Level != "high") {
+		return p, messaging.Permanent(fmt.Errorf("%s: incomplete usage event", d.Topic))
+	}
+	if _, err := time.Parse(time.RFC3339, p.ResetsAt); err != nil {
+		return p, messaging.Permanent(fmt.Errorf("%s: bad resetsAt", d.Topic))
+	}
+	return p, nil
+}
+
+// CLIUsageLimitHit handles alerts.cli_usage_limit_hit and alerts.cli_usage_high {runnerId, cli, window, level,
+// resetsAt, usedPercent, at} (KIN-142): a platform alert per window period (warning when used up; info for the
+// optional ≥90% notice), notifying the Owners; it resolves itself after the window resets.
+func (h Handlers) CLIUsageLimitHit(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeCLIUsage(d)
+	if err != nil {
+		return err
+	}
+	kind, sev := domain.KindCLIUsageLimitHit, domain.SeverityWarning
+	if p.Level == "high" {
+		kind, sev = domain.KindCLIUsageHigh, domain.SeverityInfo
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: kind, Severity: sev, ObservedAt: eventTime(p.At),
+		DedupKey: CLIUsageDedupKey(p.Level, clip(p.RunnerID), clip(p.CLI), clip(p.Window), p.ResetsAt),
+		Subject:  clip(p.CLI + " @ " + p.RunnerID),
+		Details: map[string]string{"runnerId": clip(p.RunnerID), "cli": clip(p.CLI), "window": clip(p.Window),
+			"resetsAt": clip(p.ResetsAt), "usedPercent": strconv.FormatFloat(p.UsedPercent, 'f', 0, 64)}}))
+}
+
+// CLIUsageReset handles alerts.cli_usage_reset (same payload): the window reset or a fresh snapshot no longer shows
+// it, so its alert resolves.
+func (h Handlers) CLIUsageReset(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeCLIUsage(d)
+	if err != nil {
+		return err
+	}
+	return h.Svc.ResolveKeyObservedAt(ctx, CLIUsageDedupKey(p.Level, clip(p.RunnerID), clip(p.CLI), clip(p.Window), p.ResetsAt),
+		eventTime(p.At))
+}
+
 // eventTime parses an event's RFC 3339 time; a missing or malformed one is zero (unknown: the event applies as
 // before KIN-88).
 func eventTime(s string) time.Time {

@@ -1,21 +1,17 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { ProjectIntegrations, SetupGuide } from "../../api/types";
+import type { SetupGuide } from "../../api/types";
 import { useIntegrations } from "../integrations/api";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/api";
 import { useTelegramLink, useTelegramSettings } from "../telegram/api";
 import { deriveSteps, type SetupFacts, type Step } from "./steps";
 
-const guideKey = ["setup-guide"] as const;
+/** Also invalidated when a repository is added or removed (integrations/api). */
+export const guideKey = ["setup-guide"] as const;
 
 /** How often the runner step looks for the new machine while it waits for it (KIN-146). */
 export const RUNNER_POLL_MS = 3000;
-/**
- * The repository step reads the registry of at most this many projects (setup needs one repository): with more
- * projects, a repository only in a later one is not seen and the step stays open (the Owner can skip it).
- */
-export const MAX_PROJECTS_READ = 20;
 
 /** Whether the Owner dismissed the "Finish setup" guide (installation-wide, Owner only). */
 export function useSetupGuide(enabled = true) {
@@ -51,15 +47,8 @@ export function useSetupProgress(runnerPoll?: number): SetupProgress {
   const runners = useRunners(runnerPoll);
   const telegram = useTelegramSettings();
   const link = useTelegramLink();
-  const ids = (projects.data ?? []).slice(0, MAX_PROJECTS_READ).map((p) => p.id);
-  const repos = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ["integrations", "project", id] as const,
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api<ProjectIntegrations>("GET", `/api/projects/${encodeURIComponent(id)}/integrations`, undefined, signal),
-    })),
-  });
-  const all = [projects, integrations, runners, telegram, link, ...repos];
+  const guide = useSetupGuide(); // the server answers "any repository registered" for every project (KIN-162)
+  const all = [projects, integrations, runners, telegram, link, guide];
   // Only a read that never succeeded counts: a failed background refetch keeps the last data (and the page with any
   // one-time token or typed input on it).
   const failed = all.find((q) => q.isError && q.data === undefined);
@@ -69,7 +58,7 @@ export function useSetupProgress(runnerPoll?: number): SetupProgress {
     const facts: SetupFacts = {
       projects: projects.data!.length,
       githubApp: integrations.data!.github !== null,
-      repositories: repos.reduce((n, q) => n + (q.data?.repositories.length ?? 0), 0),
+      hasRepository: guide.data!.hasRepository,
       runnersApproved: runners.data!.filter((r) => r.status === "approved").length,
       telegramConfigured: telegram.data!.configured,
       telegramLinked: link.data!.identity !== null,

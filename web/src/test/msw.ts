@@ -22,6 +22,8 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  // KIN-162: the Overview asks for COMPLETED tasks (first-merge card); none unless a test says otherwise.
+  http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
   http.get("/api/integrations", () => json({ youtrack: null, github: null })),

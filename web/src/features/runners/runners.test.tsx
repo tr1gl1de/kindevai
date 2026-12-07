@@ -103,8 +103,8 @@ describe("runners list (owner)", () => {
     );
     const { container } = await renderApp("/runners", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Раннеры" })).toBeInTheDocument();
-    expect(await screen.findByText("Раннеров пока нет.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Добавить раннер" })).toBeInTheDocument();
+    expect(await screen.findByText("Раннеров пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Подключить раннер" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 

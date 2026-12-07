@@ -1091,6 +1091,7 @@ export const en = {
     days_other: "{{count}} days",
     kpiTitle: "Key metrics",
     stale: "These numbers may be out of date: {{error}}",
+    limitsStale: "No fresh usage data: runners report it with their next snapshot.",
     limitsTitle: "CLI usage limits",
     limitMeter: "{{cli}}: {{percent}}% used",
     limitUsed: "{{percent}}% used on {{runner}}",

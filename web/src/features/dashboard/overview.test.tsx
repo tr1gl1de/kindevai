@@ -312,6 +312,36 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     await expectAccessible(container);
   });
 
+  it("puts a held window before a fuller one", async () => {
+    signedIn();
+    serve();
+    server.use(
+      http.get("/api/runners", () =>
+        json([
+          runner("build-01", [snapshot("claude", 60, { windows: [
+            { kind: "five_hour", usedPercent: 60, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" },
+            { kind: "weekly", usedPercent: 70, resetsAt: "2026-12-09T00:00:00Z", windowMinutes: 10080, state: "ok" },
+          ] })]),
+        ]),
+      ),
+    );
+    await renderApp("/");
+    const card = await screen.findByRole("region", { name: "CLI usage limits" });
+    const claude = (await within(card).findByText("claude")).closest("li")!;
+    expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
+    expect(within(claude).getByRole("meter", { name: "claude: 60% used" })).toBeInTheDocument();
+  });
+
+  it("says there is no fresh data when every snapshot is stale", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 99, { stale: true })])])));
+    await renderApp("/");
+    const card = await screen.findByRole("region", { name: "CLI usage limits" });
+    expect(within(card).getByText(/No fresh usage data/)).toBeInTheDocument();
+    expect(within(card).queryByRole("meter")).not.toBeInTheDocument();
+  });
+
   it("is hidden while no runner reported its CLI usage", async () => {
     signedIn();
     serve();

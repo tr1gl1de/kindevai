@@ -15,7 +15,12 @@ interface Row {
   state: CLIUsageWindowState;
 }
 
-/** Per CLI, the fullest current window across the approved runners' fresh snapshots (KIN-142); stale ones never count. */
+const RANK: Record<CLIUsageWindowState, number> = { full: 2, high: 1, ok: 0, reset: 0 };
+
+/**
+ * Per CLI, its worst current window across the approved runners' fresh snapshots (KIN-142): a held ("full") or near
+ * ("high") window first, then the fullest. Stale snapshots and windows of unknown use (reset) never count.
+ */
 export function fullestByCli(runners: Runner[]): Row[] {
   const best = new Map<string, Row>();
   for (const r of runners) {
@@ -25,7 +30,7 @@ export function fullestByCli(runners: Runner[]): Row[] {
       for (const w of s.windows) {
         if (w.usedPercent === null) continue;
         const cur = best.get(s.cli);
-        if (!cur || w.usedPercent > cur.percent) {
+        if (!cur || RANK[w.state] > RANK[cur.state] || (RANK[w.state] === RANK[cur.state] && w.usedPercent > cur.percent)) {
           best.set(s.cli, { cli: s.cli, percent: w.usedPercent, runner: r.hostname, resetsAt: w.resetsAt, state: w.state });
         }
       }
@@ -41,11 +46,15 @@ export function fullestByCli(runners: Runner[]): Row[] {
 export function CliLimitsCard() {
   const { t, i18n } = useTranslation();
   const q = useRunners(60_000);
-  const rows = fullestByCli(q.data ?? []);
-  if (rows.length === 0) return null;
+  const rs = q.data ?? [];
+  const rows = fullestByCli(rs);
+  // Snapshots exist but none is fresh: say so rather than hide the tile (stale numbers are never shown as current).
+  const reported = rs.some((r) => r.status === "approved" && (r.usage ?? []).length > 0);
+  if (rows.length === 0 && !reported) return null;
   return (
     <Card title={t("overview.limitsTitle")} footer={<Link to="/runners">{t("overview.openRunners")}</Link>}>
-      <ul className="cli-limits" aria-label={t("overview.limitsTitle")}>
+      {rows.length === 0 && <p className="muted">{t("overview.limitsStale")}</p>}
+      {rows.length > 0 && <ul className="cli-limits" aria-label={t("overview.limitsTitle")}>
         {rows.map((r) => {
           const percent = Math.round(r.percent);
           return (
@@ -64,7 +73,7 @@ export function CliLimitsCard() {
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </Card>
   );
 }

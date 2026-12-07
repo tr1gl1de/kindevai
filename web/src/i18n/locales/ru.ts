@@ -1091,6 +1091,7 @@ export const ru: Messages = {
     days_other: "{{count}} дня",
     kpiTitle: "Ключевые показатели",
     stale: "Данные могут быть устаревшими: {{error}}",
+    limitsStale: "Свежих данных нет: раннеры пришлют их со следующим снимком.",
     limitsTitle: "Лимиты AI CLI",
     limitMeter: "{{cli}}: занято {{percent}}%",
     limitUsed: "занято {{percent}}% на {{runner}}",

@@ -49,34 +49,7 @@ interface KnownIssue {
   target?: RegExp;
 }
 
-export const knownIssues: KnownIssue[] = [
-  {
-    rule: "color-contrast",
-    miniApp: true,
-    issue: "KIN-164",
-    why: "Telegram's default palette as --primary/--link (#3390ec, #8774e1) is under 4.5:1 with white text and on its own background",
-  },
-  {
-    rule: "label-content-name-mismatch",
-    target: /^li\[data-key="p:/,
-    issue: "KIN-164",
-    why: "an expanded project treeitem is named by its row only, axe counts the child tasks' text as its content",
-  },
-  {
-    rule: "label-content-name-mismatch",
-    screens: ["alerts"],
-    target: /td\[data-label=/,
-    issue: "KIN-164",
-    why: "alert row actions: the accessible name does not contain the visible label",
-  },
-  {
-    rule: "scrollable-region-focusable",
-    screens: ["task-chat"],
-    target: /\.table-wrap/,
-    issue: "KIN-164",
-    why: "the task page's table wrapper scrolls on phones but cannot take keyboard focus",
-  },
-];
+export const knownIssues: KnownIssue[] = [];
 
 /** The violations left after removing the known issues of this screen and variant. */
 export function unknownViolations(violations: Violation[], screen: string, variant: Variant): Violation[] {

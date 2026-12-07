@@ -56,14 +56,13 @@ export function TaskHeader({ d, projectName, approvals }: { d: TaskDetail; proje
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
-      {task.blockReason ? (
-        <p className="card warn task-status">
-          {t(`tasks.block_${task.blockReason}`)}
-          {task.reason ? ` — ${task.reason}` : ""}
-        </p>
-      ) : (
-        <p className="task-status muted">{t(`taskPage.status_${task.state}`)}</p>
-      )}
+      {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change is
+          announced (a region inserted together with its text is not); its look follows the state. */}
+      <output className={task.blockReason ? "card warn task-status" : "task-status muted"}>
+        {task.blockReason
+          ? `${t(`tasks.block_${task.blockReason}`)}${task.reason ? ` — ${task.reason}` : ""}`
+          : t(`taskPage.status_${task.state}`)}
+      </output>
       {d.canManage && <ActionBar d={d} primary={actions.primary} more={actions.more} approval={pending} />}
     </header>
   );

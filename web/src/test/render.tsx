@@ -60,5 +60,6 @@ export async function fill(user: UserEvent, field: HTMLElement, text: string) {
 export async function expectStatus(text: string | RegExp) {
   const { screen, waitFor } = await import("@testing-library/react");
   const { expect } = await import("vitest");
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(text));
+  // The app-wide notice (ui/notify.tsx); a page may have status regions of its own (the task's state line, KIN-164).
+  await waitFor(() => expect(screen.getAllByRole("status").find((el) => el.matches("output.notice"))).toHaveTextContent(text));
 }

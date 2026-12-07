@@ -113,7 +113,9 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
   return (
     <>
       <p className="breadcrumbs">
-        <Link to="/projects">{t("projects.back")}</Link>
+        <Link to="/projects" className="tap-link">
+          {t("projects.back")}
+        </Link>
       </p>
       <div className="page-head">
         <PageHeading>{p.name}</PageHeading>
@@ -191,7 +193,11 @@ function Overview({ project }: { project: Project }) {
           ]}
         />
       </div>
-      <Card title={t("projectPage.recentTasks")} headingLevel={3} footer={<Link to={allTasks}>{t("projectPage.allTasks")}</Link>}>
+      <Card title={t("projectPage.recentTasks")} headingLevel={3} footer={
+          <Link to={allTasks} className="tap-link">
+            {t("projectPage.allTasks")}
+          </Link>
+        }>
         <DataTable
           caption={t("projectPage.recentTasks")}
           columns={columns}

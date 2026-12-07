@@ -4,6 +4,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
@@ -219,6 +221,18 @@ describe("project page (KIN-160)", () => {
       expect(primaryOverflow(container)).toEqual([]);
       unmount();
     }
+  });
+
+  it("gives the page's text links a touch target of at least 44 px", async () => {
+    setup();
+    await renderApp("/projects/p1");
+    const links = [
+      await screen.findByRole("link", { name: "Back to projects" }),
+      await screen.findByRole("link", { name: "All tasks of this project" }),
+    ];
+    for (const link of links) expect(link).toHaveClass("tap-link");
+    const css = readFileSync(join(process.cwd(), "src/features/projects/projects.css"), "utf8");
+    expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
   });
 
   it("is translated into Russian", async () => {

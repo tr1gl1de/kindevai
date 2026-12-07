@@ -26,3 +26,13 @@ export function startTelegramStepUp(scope: string, lang: string) {
 export function fetchStepUp(id: string, signal?: AbortSignal) {
   return api<StepUpView>("GET", `/api/auth/step-up/${encodeURIComponent(id)}`, undefined, signal);
 }
+
+/** Passkey step-up (KIN-152), first call: a challenge with WebAuthn request options. */
+export function startPasskeyStepUp(scope: string) {
+  return api<StepUpView>("POST", "/api/auth/step-up", { method: "passkey", scope });
+}
+
+/** Passkey step-up, second call: the assertion for the challenge; answers granted. */
+export function finishPasskeyStepUp(scope: string, challengeId: string, credential: unknown) {
+  return api<StepUpView>("POST", "/api/auth/step-up", { method: "passkey", scope, challengeId, credential });
+}

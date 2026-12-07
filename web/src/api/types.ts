@@ -1321,7 +1321,7 @@ export interface TelegramWebLinkRequest {
 }
 
 /** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
-export type StepUpMethod = "password" | "telegram" | (string & {});
+export type StepUpMethod = "passkey" | "password" | "telegram" | (string & {});
 
 export type StepUpStatus = "pending" | "granted" | "denied" | "expired";
 
@@ -1332,4 +1332,6 @@ export interface StepUpView {
   scope: string;
   method: StepUpMethod;
   expiresAt: string;
+  /** WebAuthn request options of a pending passkey step-up (KIN-152), for navigator.credentials.get(). */
+  options?: unknown;
 }

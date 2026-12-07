@@ -11,6 +11,7 @@ import (
 
 	alertsapp "github.com/tr1gl1de/kindevai/internal/alerts/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/adapters/httpapi"
+	"github.com/tr1gl1de/kindevai/internal/identity/adapters/passkeys"
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	identitytg "github.com/tr1gl1de/kindevai/internal/identity/adapters/telegram"
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
@@ -43,11 +44,14 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		Vault:     vault,
 		Passwords: id.Hasher,
 		Notifier:  stepUpNotifier{msg.Outbox},
-		Tx:        db.Transactor{DB: inst.DB},
-		Audit:     audit.Service,
-		Now:       time.Now,
-		Rand:      rand.Reader,
-		Logger:    logger,
+		// KIN-152: a passkey is a step-up method; the handler's RP is set from --public-url by main.
+		Passkeys:   identitydb.NewPasskeyRepository(inst.DB),
+		Assertions: passkeys.Ceremony{Logger: logger},
+		Tx:         db.Transactor{DB: inst.DB},
+		Audit:      audit.Service,
+		Now:        time.Now,
+		Rand:       rand.Reader,
+		Logger:     logger,
 	}
 	poller := identitytg.NewPoller(identitytg.PollerConfig{
 		Token:   vault.BotToken,
@@ -64,6 +68,7 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 			IPLimiter:       id.Auth.IPLimiter,
 			LoginLimiter:    id.Auth.LoginLimiter,
 			TelegramLimiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 10_000}, time.Now),
+			PasskeyLimiter:  ratelimit.New(ratelimit.Config{Burst: 20, Every: time.Minute, MaxKeys: 10_000}, time.Now),
 			Logger:          logger,
 		},
 		Service: svc,

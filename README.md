@@ -220,6 +220,10 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
   (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+  In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
+  task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
+  CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download
+  only. Share appears only where the device can share files (Web Share API).
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

@@ -214,3 +214,20 @@ func (r *TelegramRepository) SaveSettings(ctx context.Context, s domain.BotSetti
 	}
 	return nil
 }
+
+// UseWebLogin marks a signed Telegram Login result (by digest) as used until expiresAt, purging marks that
+// expired by now; a second use is domain.ErrWebLoginReplayed.
+func (r *TelegramRepository) UseWebLogin(ctx context.Context, digest []byte, expiresAt, now time.Time) error {
+	c := db.Conn(ctx, r.db)
+	if _, err := c.ExecContext(ctx, "DELETE FROM telegram_web_logins WHERE expires_at <= ?", ts(now)); err != nil {
+		return fmt.Errorf("purging Telegram login marks: %w", err)
+	}
+	_, err := c.ExecContext(ctx, "INSERT INTO telegram_web_logins(digest, expires_at) VALUES (?, ?)", digest, ts(expiresAt))
+	if db.IsUniqueViolation(err) {
+		return domain.ErrWebLoginReplayed
+	}
+	if err != nil {
+		return fmt.Errorf("marking Telegram login used: %w", err)
+	}
+	return nil
+}

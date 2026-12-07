@@ -34,6 +34,10 @@ var publicAPI = map[string]bool{
 	"/api/telegram/login":        true,
 	"/api/telegram/link/preview": true,
 	"/api/telegram/link/confirm": true,
+	// Telegram Login on the website proves identity with a signed tgAuthResult (rate limited); methods feed the
+	// login page.
+	"/api/auth/telegram-web/login": true,
+	"/api/auth/methods":            true,
 	// A new runner has only its one-time enrollment token (runners context; rate limited per client address).
 	"/api/runners/enroll": true,
 	// YouTrack calls the intake webhook with its shared secret (integrations context; rate limited per address).

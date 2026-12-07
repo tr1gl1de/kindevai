@@ -52,6 +52,10 @@ const (
 )
 
 // NewSession creates a session for userID and returns its plaintext token (for the cookie) and stored form.
+// MiniApp reports whether the session was opened from the Telegram Mini App (initData). Such a session acts on the
+// account like a website session but needs a step-up grant to remove a sign-in method (KIN-177).
+func (s Session) MiniApp() bool { return s.Via == ViaTelegram }
+
 func NewSession(rnd io.Reader, userID string, now time.Time) (string, Session, error) {
 	var b [32]byte
 	if _, err := io.ReadFull(rnd, b[:]); err != nil {

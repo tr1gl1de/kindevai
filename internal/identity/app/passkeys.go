@@ -47,6 +47,9 @@ type PasskeyRepository interface {
 // ScopePasskeyRegister is the step-up scope that re-authenticates a passkey registration (KIN-171).
 const ScopePasskeyRegister = "passkey:register"
 
+// ScopePasskeyRevoke is the step-up scope a Telegram Mini App session needs to remove a passkey (KIN-177).
+const ScopePasskeyRevoke = "passkey:revoke"
+
 // PasskeyUser is the account as a WebAuthn ceremony sees it.
 type PasskeyUser struct {
 	Handle []byte
@@ -265,7 +268,10 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id, name string) (d
 }
 
 // Revoke deletes one of the user's own passkeys unless it is their last way to sign in (KIN-149 guard).
-func (s *PasskeyService) Revoke(ctx context.Context, userID, id string) error {
+// Revoke removes one of the user's passkeys unless it is their last way to sign in. A Telegram Mini App session must
+// also present a fresh step-up grant for ScopePasskeyRevoke (KIN-177), used up only when the removal goes ahead;
+// without one Revoke returns domain.ErrStepUpRequired.
+func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash []byte, id string) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
 		u, p, err := s.own(ctx, userID, id)
 		if err != nil {
@@ -274,11 +280,39 @@ func (s *PasskeyService) Revoke(ctx context.Context, userID, id string) error {
 		if err := s.guard().CheckRemoval(ctx, userID, domain.MethodPasskey); err != nil {
 			return err
 		}
+		if err := s.stepUpFromMiniApp(ctx, userID, sessionHash, ScopePasskeyRevoke); err != nil {
+			return err
+		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {
 			return err
 		}
 		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRevoked, p, nil))
 	})
+}
+
+// stepUpFromMiniApp consumes the session's step-up grant for scope if the session is a Telegram Mini App session
+// (fail closed: an unknown session or no step-up service counts as one without a grant).
+func (s *PasskeyService) stepUpFromMiniApp(ctx context.Context, userID string, sessionHash []byte, scope string) error {
+	sess, err := s.Sessions.ByTokenHash(ctx, sessionHash)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return domain.ErrStepUpRequired
+	case err != nil:
+		return fmt.Errorf("loading session: %w", err)
+	case sess.UserID != userID:
+		return domain.ErrStepUpRequired
+	case !sess.MiniApp():
+		return nil
+	case s.StepUp == nil:
+		return domain.ErrStepUpRequired
+	}
+	switch err := s.StepUp.Consume(ctx, sessionHash, scope); {
+	case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
+		return domain.ErrStepUpRequired
+	case err != nil:
+		return fmt.Errorf("consuming step-up grant: %w", err)
+	}
+	return nil
 }
 
 func (s *PasskeyService) guard() SignInMethodGuard {

@@ -221,6 +221,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "добавить passkey для учётной записи " + login
 	case scope.Action() == "passkey" && scope.Target() == "register":
 		what = "add a passkey to account " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke" && ru: // KIN-177
+		what = "удалить passkey учётной записи " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke":
+		what = "remove a passkey from account " + login
 	case ru:
 		what = "действие " + string(scope)
 	default:

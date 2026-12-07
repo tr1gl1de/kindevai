@@ -200,6 +200,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
 	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
+	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
 	modules = append(modules, newInsights(inst, tel, logger)) // KIN-158 Overview dashboard
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)

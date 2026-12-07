@@ -2330,6 +2330,7 @@ export const en = {
       nameTooLong: "Use at most 64 characters.",
       added: "Passkey “{{name}}” added. You can sign in with it now.",
       confirmAction: "Adding a passkey to your account",
+      confirmRemoveAction: "Removing a passkey from your account",
       limit: "You have {{max}} passkeys, the most allowed. Remove one to add another.",
       unsupported: "This browser cannot create passkeys. Open Kindevai in a current browser on your computer or phone.",
       unavailable_no_public_url: "Passkeys need the server's public address. Ask the owner to start Kindevai with --public-url.",

@@ -24,15 +24,15 @@ import (
 )
 
 // newInsights wires the Overview dashboard (KIN-158): GET /api/overview reads the workflow, approvals, alerts and
-// runners contexts for the projects the caller may see.
-func newInsights(inst *bootstrap.Installation, tel *runnersapp.Telemetry, logger *slog.Logger) server.Module {
+// runners contexts for the projects the caller may see. now is the dashboard's clock (demoClockFor).
+func newInsights(inst *bootstrap.Installation, tel *runnersapp.Telemetry, logger *slog.Logger, now func() time.Time) server.Module {
 	svc := &insightsapp.Service{
 		Projects:  insightProjects{&projectsapp.Service{Repo: projectsdb.New(inst.DB)}},
 		Delivery:  insightDelivery{workflowdb.New(inst.DB)},
 		Approvals: insightApprovals{approvalsdb.New(inst.DB)},
 		Alerts:    alertsdb.New(inst.DB),
 		Runners:   insightRunners{repo: runnersdb.New(inst.DB), tel: tel},
-		Now:       time.Now,
+		Now:       now,
 	}
 	return &insightshttp.Handler{Service: svc, Logger: logger}
 }

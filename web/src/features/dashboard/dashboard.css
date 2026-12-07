@@ -280,3 +280,12 @@
     min-height: var(--tap);
   }
 }
+
+/* KIN-155: the activity feed's task link stands alone in its row: a 44 px touch target (found by the visual suite). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .activity-subject a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

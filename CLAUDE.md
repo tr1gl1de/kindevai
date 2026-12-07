@@ -14,7 +14,8 @@ on demand with the `youtrack` skill; do not copy specs into the repo.
 ## Commands
 Everything goes through `make` (targets are no-ops until that part is scaffolded; `make help` lists them):
 - `make test` — Go `-race -shuffle=on` + web unit tests; `make test-pkg P=./internal/x/...` for the fast loop.
-- `make test-integration`, `make lint`, `make build`, `make cover`, `make dev`.
+- `make test-integration`, `make lint`, `make build`, `make cover`, `make dev`; `make test-visual` (screenshots + axe, own CI job;
+  baseline refresh in `.claude/rules/testing.md`).
 - Tests must be parallel- and order-safe (rules in `.claude/rules/testing.md`).
 
 ## Autonomy and tracking

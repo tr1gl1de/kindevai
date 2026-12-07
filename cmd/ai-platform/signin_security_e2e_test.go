@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -563,6 +564,10 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 	bobID, bob := s.user(t, "bob")
 	key := newSoftKey(t)
 	register(t, bob, key)
+	// Positive control: this key signs bob in while the account is enabled.
+	pc := s.client(t)
+	id, opts := loginBegin(t, pc)
+	pc.must(200, "POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": key.assert(t, opts)})
 
 	wrong := s.client(t).call("POST", "/api/auth/login", map[string]string{"login": "bob", "password": "not the password at all"})
 	s.owner.must(204, "POST", "/api/users/"+bobID+"/disable", nil)
@@ -575,12 +580,13 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 		t.Fatalf("disabled answer %s differs from a wrong password %s", r.raw, wrong.raw)
 	}
 	c := s.client(t)
-	id, opts := loginBegin(t, c)
+	id, opts = loginBegin(t, c)
 	loginFinish(c, id, key.assert(t, opts)).refused(t, "disabled passkey sign-in", 401, "passkey_invalid")
 	me := s.owner.must(200, "GET", "/api/auth/me", nil)
-	if r := s.owner.call("POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.code/100 == 2 {
-		t.Fatalf("the Owner disabled itself: %d", r.code)
+	if r := s.owner.call("POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.code != 422 || r.body["message"] != "owner_cannot_be_disabled" {
+		t.Fatalf("disabling the Owner = %d %s", r.code, r.raw)
 	}
+	s.owner.must(200, "GET", "/api/auth/me", nil)
 
 	// Recovery: link 1 revoked by link 2, link 2 single-use, link 3 expired.
 	first, second := recoverOwner(t, s.dir), recoverOwner(t, s.dir)
@@ -606,7 +612,7 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	redeem(third).refused(t, "expired link", 410, "recovery_expired")
-	redeem("A"+third[1:]).refused(t, "unknown link", 404, "recovery_invalid")
+	redeem("0123456789abcdefghijklmnopqrstuvwxyzABCDEFG").refused(t, "unknown link", 404, "recovery_invalid")
 }
 
 // ---- Telegram ----
@@ -705,8 +711,21 @@ func TestSignInSecurityTelegramMatrix(t *testing.T) {
 			web(s.client(t), c.raw).refused(t, "website sign-in", c.status, c.code)
 		})
 	}
-	mini(s.client(t), tgInitData(secBotToken, 999, now)).refused(t, "Mini App unlinked", 401, "telegram_not_linked")
-	mini(s.client(t), tgInitData(secBotToken, 4242, now.Add(-2*time.Hour))).refused(t, "Mini App stale", 401, "telegram_auth_expired")
+	// Mini App launch data (initData) is accepted again within its window by design: Telegram hands the same data to
+	// every relaunch of the app, so only the signature and auth_date window (1 h past, 5 min future) bind it.
+	forged := strings.Replace(tgInitData(secBotToken, 4242, now), "%22id%22%3A4242", "%22id%22%3A4243", 1)
+	if !strings.Contains(tgInitData(secBotToken, 4242, now), "%22id%22%3A4242") {
+		t.Fatal("tampering helper no longer matches the encoded user")
+	}
+	for _, c := range []struct{ name, raw, code string }{
+		{"unlinked Telegram id", tgInitData(secBotToken, 999, now), "telegram_not_linked"},
+		{"stale auth_date", tgInitData(secBotToken, 4242, now.Add(-2*time.Hour)), "telegram_auth_expired"},
+		{"future auth_date", tgInitData(secBotToken, 4242, now.Add(10*time.Minute)), "telegram_auth_expired"},
+		{"signed with another bot token", tgInitData("987654321:ANOTHER_token-for-e2e-tests_only_00", 4242, now), "telegram_auth_invalid"},
+		{"tampered user, hash kept", forged, "telegram_auth_invalid"},
+	} {
+		mini(s.client(t), c.raw).refused(t, "Mini App sign-in, "+c.name, 401, c.code)
+	}
 	if n := len(s.owner.must(200, "GET", "/api/users", nil).raw); n != users {
 		t.Fatal("a Telegram sign-in changed the accounts")
 	}
@@ -745,8 +764,8 @@ func TestSignInSecurityTelegramMatrix(t *testing.T) {
 // ---- rate limits and proxy headers ----
 
 // AC (KIN-153, KIN-129): without --trusted-proxies, X-Forwarded-For/Forwarded/X-Real-IP from the peer are ignored:
-// password and passkey sign-in share one 20/min budget per address, Telegram website and Mini App sign-in have 20/min
-// each and Owner recovery 10/min; a spoofed X-Forwarded-Proto does not make cookies Secure and a spoofed host does
+// password and passkey sign-in share one budget of 20 attempts per address, Telegram website and Mini App sign-in have
+// 20 each and Owner recovery 10 (token buckets regaining one attempt per minute); a spoofed X-Forwarded-Proto does not make cookies Secure and a spoofed host does
 // not move the RP ID.
 func TestSignInSecurityRateLimitsIgnoreSpoofedForwardedHeaders(t *testing.T) {
 	t.Parallel()
@@ -792,7 +811,8 @@ func TestSignInSecurityRateLimitsIgnoreSpoofedForwardedHeaders(t *testing.T) {
 // AC (KIN-153, KIN-129): behind a trusted reverse proxy the forwarded client address keys the limits (one client's
 // exhausted budget leaves another's intact, and an address the client prepends itself is not believed), the
 // proxy's X-Forwarded-Proto: https makes the cookie Secure, and the RP ID still comes only from --public-url.
-// Cross-site posts to every sign-in endpoint are refused (login CSRF).
+// Cross-site posts to every sign-in endpoint are refused (login CSRF) while same-origin ones pass. IPv6 clients are
+// limited per /64 (regression: rotating addresses inside one's own /64 reset the budget).
 func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	t.Parallel()
 	s := startSecServer(t, true)
@@ -822,8 +842,32 @@ func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	// the victim's browser through any method.
 	for _, path := range []string{"/api/auth/login", "/api/auth/passkeys/login/finish", "/api/auth/telegram-web/login",
 		"/api/telegram/login", "/api/auth/recover"} {
-		c := from("192.0.2.9")
-		c.hdr["Sec-Fetch-Site"], c.hdr["Origin"] = "cross-site", "https://evil.example"
-		c.call("POST", path, "{}").refused(t, "cross-site "+path, 403, "cross_origin")
+		for _, h := range []map[string]string{
+			{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+			{"Origin": "https://evil.example"}, // a browser without Fetch Metadata
+			{"Origin": "null"},                 // sandboxed frame or opaque origin
+		} {
+			c := from("192.0.2.9")
+			maps.Copy(c.hdr, h)
+			c.call("POST", path, "{}").refused(t, fmt.Sprintf("cross-site %s %v", path, h), 403, "cross_origin")
+		}
+	}
+	// Positive control: the dashboard's own same-origin posts pass the check.
+	for _, h := range []map[string]string{{"Sec-Fetch-Site": "same-origin", "Origin": secPublicURL}, {"Origin": secPublicURL}} {
+		c := from("192.0.2.10")
+		c.host = secRPID
+		maps.Copy(c.hdr, h)
+		if r := c.call("POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass}); r.code != 200 {
+			t.Fatalf("same-origin sign-in %v = %d %s", h, r.code, r.raw)
+		}
+	}
+
+	// IPv6: one client rotating addresses inside its /64 shares one budget; another /64 does not.
+	for i := range 20 {
+		from(fmt.Sprintf("2001:db8:1:2::%x", i+1)).call("POST", "/api/auth/login", "{}")
+	}
+	from("2001:db8:1:2:ffff::1").call("POST", "/api/auth/login", "{}").refused(t, "same /64", 429, "rate_limited")
+	if c := from("2001:db8:1:3::1").call("POST", "/api/auth/login", "{}").code; c == 429 {
+		t.Fatal("another /64 was limited")
 	}
 }

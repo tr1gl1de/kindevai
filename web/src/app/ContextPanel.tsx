@@ -112,9 +112,10 @@ function OwnerRunner({ id }: { id: string }) {
 
 /** The runner's CLI limits (KIN-143), from the Owner-only runner list the card already polls. */
 function RunnerLimits({ id, cli }: { id: string; cli?: string }) {
+  const { t } = useTranslation();
   const runners = useRunners(RUNNER_REFRESH_MS);
   const r = runners.data?.find((x) => x.id === id);
-  if (!r) return null;
+  if (!r) return <span className="muted">{t("cliUsage.none")}</span>;
   return <CliUsageCompact snapshots={r.usage ?? []} cli={cli} />;
 }
 

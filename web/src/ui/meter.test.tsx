@@ -16,7 +16,7 @@ describe("Meter", () => {
   it("leaves the value out when it is unknown and clamps the fill to 0..100", () => {
     const { container, rerender } = render(<Meter label="Weekly" value={null} valueText="Unknown" tone="muted" />);
     const bar = screen.getByRole("progressbar", { name: "Weekly" });
-    expect(bar).not.toHaveAttribute("value");
+    expect(bar).toHaveAttribute("value", "0"); // determinate: never announced as busy
     expect(bar).toHaveAttribute("aria-valuetext", "Unknown");
     rerender(<Meter label="Weekly" value={140} valueText="100%" tone="danger" />);
     expect(screen.getByRole("progressbar", { name: "Weekly" })).toHaveAttribute("value", "100");

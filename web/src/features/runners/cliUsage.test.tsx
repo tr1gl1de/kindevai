@@ -87,7 +87,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
     await renderApp("/runners/r1");
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Refresh" });
-    expect(button).toHaveAccessibleDescription("Asks the runner for fresh numbers, at most once in 5 minutes per CLI.");
+    expect(button).toHaveAccessibleDescription("Asks the runner for fresh numbers, at most once in 5 min per CLI.");
     await user.click(button);
     await expectStatus("Refresh requested. New numbers arrive with the runner's next heartbeat.");
     expect(await screen.findByText("Refresh available in 5 min")).toBeInTheDocument();
@@ -138,5 +138,20 @@ describe("CLI limits in the runners list (KIN-143)", () => {
     expect(within(row).getByText("96%")).toBeInTheDocument();
     const mac = within(main).getByRole("link", { name: "mac-mini" }).closest("tr")!;
     expect(within(mac).getByText("No limit data")).toBeInTheDocument();
+  });
+
+  it("never hides a rejected CLI behind another CLI's higher figure", async () => {
+    const calm: CLIUsageSnapshot = { ...claude, status: "allowed", windows: [{ ...claude.windows[0]!, usedPercent: 70 }] };
+    const rejected: CLIUsageSnapshot = { ...claude, cli: "codex", status: "rejected", windows: [{ ...claude.windows[0]!, usedPercent: 60 }] };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/runners/enrollment-tokens", () => json([])),
+      http.get("/api/runners", () => json([{ ...runner, usage: [calm, rejected] }])),
+    );
+    await renderApp("/runners");
+    await screen.findByRole("heading", { level: 1, name: "Runners" });
+    const main = screen.getByRole("main");
+    const row = (await within(main).findByRole("link", { name: "wsl-box" })).closest("tr")!;
+    expect(within(row).getByRole("progressbar", { name: /of Codex$/ })).toHaveAttribute("aria-valuetext", "100%");
   });
 });

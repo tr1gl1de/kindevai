@@ -29,6 +29,7 @@ import "./runners.css";
 // KIN-143: CLI subscription limits (KIN-142 snapshots) — the runner page card, the compact list of the context
 // panel's "Runner status" card and the small indicator of the runners list. Owner only, like the runner API.
 
+const LEVEL_ORDER: UsageLevel[] = ["ok", "warning", "danger", "full"];
 const LEVEL_TONE: Record<UsageLevel, Tone> = { ok: "success", warning: "warning", danger: "danger", full: "danger" };
 
 /** The current time, ticking every `everyMs` so "resets in …" and cooldowns stay true while a page is open. */
@@ -86,7 +87,7 @@ export function CliUsageSection({ runner }: { runner: Runner }) {
         <p id="cli-usage-refresh-note" className="muted small">
           {coolingDown
             ? t("cliUsage.refreshCooldown", { in: formatWait(remainingMs, i18n.language) })
-            : t("cliUsage.refreshHint")}
+            : t("cliUsage.refreshHint", { in: formatWait((usage.data?.refreshMinSeconds ?? 300) * 1000, i18n.language) })}
         </p>
       )}
       <FormAlert message={error} />
@@ -177,11 +178,17 @@ export function CliUsageCompact({ snapshots, cli }: { snapshots: CLIUsageSnapsho
 export function UsageIndicator({ snapshots }: { snapshots: CLIUsageSnapshot[] | undefined }) {
   const { t, i18n } = useTranslation();
   const fresh = (snapshots ?? []).filter((s) => !s.stale);
-  let top: { s: CLIUsageSnapshot; p: number; kind: string } | null = null;
+  // The worst state wins (a rejected CLI is never hidden behind another CLI's higher figure), then the higher figure.
+  let top: { s: CLIUsageSnapshot; level: UsageLevel; p: number; kind: string } | null = null;
   for (const s of fresh) {
     const w = highestWindow(s);
-    const p = s.windows.some((x) => x.state === "full") ? 100 : w?.usedPercent;
-    if (p != null && (top === null || p > top.p)) top = { s, p, kind: w?.kind ?? s.windows[0]!.kind };
+    const level = snapshotLevel(s);
+    const p = level === "full" ? 100 : w?.usedPercent;
+    if (p == null) continue;
+    const rank = LEVEL_ORDER.indexOf(level);
+    if (top === null || rank > LEVEL_ORDER.indexOf(top.level) || (rank === LEVEL_ORDER.indexOf(top.level) && p > top.p)) {
+      top = { s, level, p, kind: (level === "full" ? s.windows.find((x) => x.state === "full") : w)?.kind ?? w?.kind ?? "" };
+    }
   }
   if (!top) {
     return (
@@ -191,7 +198,7 @@ export function UsageIndicator({ snapshots }: { snapshots: CLIUsageSnapshot[] | 
       </span>
     );
   }
-  const level = snapshotLevel(top.s);
+  const level = top.level;
   const tone = level === "ok" ? "ok" : level === "warning" ? "warning" : "danger";
   const text = formatPercent(t, top.p, i18n.language);
   const label = t("cliUsage.highest", { window: windowLabel(t, top.kind), cli: cliName(top.s.cli) });

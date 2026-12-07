@@ -284,7 +284,9 @@ func TestDemoSeedReportsCLIUsage(t *testing.T) {
 			CLI     string `json:"cli"`
 			Stale   bool   `json:"stale"`
 			Windows []struct {
-				State string `json:"state"`
+				Kind        string   `json:"kind"`
+				UsedPercent *float64 `json:"usedPercent"`
+				State       string   `json:"state"`
 			} `json:"windows"`
 		} `json:"snapshots"`
 	}
@@ -310,6 +312,18 @@ func TestDemoSeedReportsCLIUsage(t *testing.T) {
 			t.Fatalf("build-01 usage never became fresh: %+v", u)
 		}
 		time.Sleep(100 * time.Millisecond) // polling the served process, bounded by the deadline
+	}
+	// Each online runner reports its own profile (the served demo pairs runner ids and hosts by order).
+	for host, want := range map[string]float64{"build-01": 42, "anna-macbook": 86} {
+		var got *float64
+		for _, sn := range read(host).Snapshots {
+			if sn.CLI == "claude" && len(sn.Windows) > 0 && sn.Windows[0].Kind == "five_hour" {
+				got = sn.Windows[0].UsedPercent
+			}
+		}
+		if got == nil || *got != want {
+			t.Errorf("%s claude five_hour = %v, want %v", host, got, want)
+		}
 	}
 	if u := read("win-ws-07"); len(u.Snapshots) != 1 || !u.Snapshots[0].Stale {
 		t.Errorf("offline runner usage = %+v, want one stale snapshot", u)

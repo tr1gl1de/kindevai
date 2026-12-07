@@ -160,3 +160,29 @@ func TestPreferencesAPI(t *testing.T) {
 		t.Fatalf("bad type = %d", code)
 	}
 }
+
+// KIN-144 AC: mutedProjects takes only the user's projects; leaving it out keeps the stored list.
+func TestPreferencesMutedProjectsAPI(t *testing.T) {
+	t.Parallel()
+	h, _ := setup(t)
+	put := func(body map[string]any) (int, httpapi.PreferencesView) {
+		code, b := do(t, h, "member", "PUT", "/api/notifications/preferences", body)
+		var v httpapi.PreferencesView
+		_ = json.Unmarshal(b, &v)
+		return code, v
+	}
+	if code, v := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{"p1"}}); code != 200 ||
+		len(v.MutedProjects) != 1 || v.MutedProjects[0] != "p1" {
+		t.Fatalf("mute = %d %+v", code, v)
+	}
+	if code, v := put(map[string]any{"language": "ru", "disabled": []string{}}); code != 200 || len(v.MutedProjects) != 1 {
+		t.Fatalf("omitted list = %d %+v", code, v)
+	}
+	if code, _ := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{"p9"}}); code != 422 {
+		t.Fatalf("foreign project = %d", code)
+	}
+	if code, v := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{}}); code != 200 ||
+		v.MutedProjects == nil || len(v.MutedProjects) != 0 {
+		t.Fatalf("unmute = %d %+v", code, v)
+	}
+}

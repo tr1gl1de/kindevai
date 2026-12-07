@@ -180,7 +180,7 @@ describe("runner terminal (KIN-140)", () => {
     await waitFor(() => expect(term.written.join("")).toBe("$ "));
     expect(within(card).getByText(/Runs outside the task sandbox as the runner OS user\. Actions are audited\./)).toBeInTheDocument();
     expect(within(card).getByText(/This session is recorded/)).toBeInTheDocument();
-    expect(within(card).getByRole("timer")).toHaveTextContent(/Ends after 1\d:\d\d without input · at most (60:00|59:\d\d) left/);
+    expect(await within(card).findByRole("timer")).toHaveTextContent(/Ends after 1\d:\d\d without input · at most (60:00|59:\d\d) left/);
     await expectAccessible(container);
 
     act(() => term.type("whoami\r"));

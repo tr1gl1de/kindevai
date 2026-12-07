@@ -34,7 +34,7 @@ export function ProjectsPage({ me }: { me: Me }) {
           </button>
         )}
       </div>
-      {creating && <NewProjectForm onDone={() => setCreating(false)} />}
+      {creating && <NewProjectForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
       {projects.isPending && <Loading />}
       {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
       {projects.data?.length === 0 && !creating && (
@@ -62,7 +62,8 @@ export function ProjectsPage({ me }: { me: Me }) {
 const fields = ["name", "slug"] as const;
 type F = (typeof fields)[number];
 
-function NewProjectForm({ onDone }: { onDone: () => void }) {
+/** Creates a project; onCancel adds a Cancel button (the setup guide has none: it offers Skip instead). */
+export function NewProjectForm({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const create = useCreateProject();
@@ -133,9 +134,11 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
         <button type="submit" className="button primary" disabled={create.isPending}>
           {create.isPending ? t("form.submitting") : t("projects.create")}
         </button>
-        <button type="button" className="button" onClick={onDone}>
-          {t("projects.cancel")}
-        </button>
+        {onCancel && (
+          <button type="button" className="button" onClick={onCancel}>
+            {t("projects.cancel")}
+          </button>
+        )}
       </div>
     </form>
   );

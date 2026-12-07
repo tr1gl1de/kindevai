@@ -154,7 +154,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 }
 
 /** Explicit project list: approval of a pending runner, or a change of an approved/disabled one. */
-function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolean; onSubmit: (ids: string[]) => Promise<void> }) {
+export function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolean; onSubmit: (ids: string[]) => Promise<void> }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(runner.projects.map((p) => p.id)));

@@ -59,6 +59,7 @@ type opts struct {
 	sessions []SessionFunc
 	limiter  *ratelimit.Limiter
 	server   func(*http.Server) // adjust the HTTP server before it starts
+	termKey  string
 }
 
 // newEnv serves the gateway over a real SQLite database with one enrolled runner.
@@ -97,7 +98,7 @@ func newEnv(t *testing.T, o opts) *env {
 	}
 	h := &Handler{
 		Gateway: &app.Gateway{Runners: repo, Hub: hub, Rand: rand.Reader, Now: time.Now, NewID: rand.Text},
-		Limiter: o.limiter, Config: o.cfg, Messages: o.messages, Sessions: o.sessions,
+		Limiter: o.limiter, Config: o.cfg, Messages: o.messages, Sessions: o.sessions, TerminalKey: o.termKey,
 	}
 	mux := http.NewServeMux()
 	h.Register(mux)
@@ -239,6 +240,17 @@ func TestChallengeResponseAuthorizesApprovedRunner(t *testing.T) {
 	}
 	_ = c.Close(websocket.StatusNormalClosure, "")
 	waitFor(t, "session cleanup", func() bool { return !e.hub.Online(e.runner) })
+}
+
+// KIN-139: runner.authorized carries the Control Plane's terminal grant key (public part only).
+func TestAuthorizedCarriesTheTerminalKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, opts{termKey: "dGVybWluYWwta2V5LXB1YmxpYy1wYXJ0LTMyLWJ5dGVzISE="})
+	e.approve(t)
+	_, a := e.connect(t)
+	if a.TerminalKey != "dGVybWluYWwta2V5LXB1YmxpYy1wYXJ0LTMyLWJ5dGVzISE=" {
+		t.Fatalf("authorized %+v", a)
+	}
 }
 
 func TestImpostorAndReplayAreRejected(t *testing.T) {

@@ -46,6 +46,7 @@ type authenticator struct {
 	origin string // clientDataJSON origin
 	rpID   string // whose SHA-256 goes into authenticatorData
 	flags  byte
+	count  uint32 // signature counter put into assertions (0 = an authenticator that does not count)
 }
 
 func newAuthenticator(t *testing.T) *authenticator {
@@ -98,6 +99,40 @@ func (a *authenticator) create(t *testing.T, options json.RawMessage) json.RawMe
 		"authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
 		"response": map[string]any{"clientDataJSON": b64.EncodeToString(clientData),
 			"attestationObject": b64.EncodeToString(att), "transports": []string{"internal", "hybrid"}},
+	})
+	return out
+}
+
+// assert answers request options from a passkey step-up (or sign-in) begin with a PublicKeyCredential JSON signed
+// by this authenticator's key over authenticatorData || SHA-256(clientDataJSON).
+func (a *authenticator) assert(t *testing.T, options json.RawMessage) json.RawMessage {
+	t.Helper()
+	var opts struct {
+		PublicKey struct {
+			Challenge string `json:"challenge"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(options, &opts); err != nil || opts.PublicKey.Challenge == "" {
+		t.Fatalf("options %s: %v", options, err)
+	}
+	clientData, _ := json.Marshal(map[string]any{"type": "webauthn.get", "challenge": opts.PublicKey.Challenge,
+		"origin": a.origin, "crossOrigin": false})
+	rpHash := sha256.Sum256([]byte(a.rpID))
+	var auth bytes.Buffer
+	auth.Write(rpHash[:])
+	auth.WriteByte(a.flags &^ 0x40) // no attested credential data in an assertion
+	_ = binary.Write(&auth, binary.BigEndian, a.count)
+	cdHash := sha256.Sum256(clientData)
+	signed := sha256.Sum256(append(auth.Bytes(), cdHash[:]...))
+	sig, err := ecdsa.SignASN1(rand.Reader, a.key, signed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(map[string]any{
+		"id": b64.EncodeToString(a.credID), "rawId": b64.EncodeToString(a.credID), "type": "public-key",
+		"authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
+		"response": map[string]any{"clientDataJSON": b64.EncodeToString(clientData),
+			"authenticatorData": b64.EncodeToString(auth.Bytes()), "signature": b64.EncodeToString(sig)},
 	})
 	return out
 }
@@ -168,6 +203,15 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 	mux := http.NewServeMux()
 	authn.Register(mux)
 	(&PasskeysHandler{Service: svc, RP: rp, Limiter: lim(), Logger: slog.New(slog.DiscardHandler)}).Register(mux)
+	// Step-up with passkeys (KIN-152) guards a test action, as the runner terminal does.
+	stepUp := &StepUpHandler{
+		Service: &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Passwords: hasher, Passkeys: pkRepo,
+			Assertions: passkeys.Ceremony{}, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader},
+		RP: rp, IPLimiter: lim(), LoginLimiter: lim(), TelegramLimiter: lim(), PasskeyLimiter: lim(),
+	}
+	stepUp.Register(mux)
+	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e
 }

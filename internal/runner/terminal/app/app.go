@@ -52,7 +52,7 @@ type Spawner interface {
 	Start(spec Spec) (Shell, error)
 }
 
-// keyed is the link's view of runner.authorized: the Control Plane's terminal key.
+// keyed is the link's view of runner.authorized: the Control Plane's terminal key and the connection id.
 type keyed interface {
 	Authorized() protocol.Authorized
 }
@@ -218,10 +218,15 @@ func (h *Handler) open(ctx context.Context, c connapp.Conn, o protocol.TerminalO
 		exit(ctx, c, o.Session, reason, -1)
 	}
 	var key ed25519.PublicKey
+	var connection string
 	if k, ok := c.(keyed); ok {
-		key, _ = protocol.ParseTerminalKey(k.Authorized().TerminalKey)
+		a := k.Authorized()
+		key, _ = protocol.ParseTerminalKey(a.TerminalKey)
+		connection = a.SessionID
 	}
-	if err := protocol.VerifyTerminalGrant(key, h.RunnerID, o.Session, o.Grant); err != nil {
+	// The grant names this connection (KIN-139): one recorded on an earlier connection — before a reconnect or a
+	// restart, when the used-session-id set below was lost — does not verify here.
+	if err := protocol.VerifyTerminalGrant(key, h.RunnerID, connection, o.Session, o.Grant); err != nil {
 		reject(protocol.TerminalRefused, err.Error())
 		return
 	}

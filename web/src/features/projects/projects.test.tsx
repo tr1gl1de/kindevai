@@ -17,7 +17,7 @@ describe("projects", () => {
     as(owner);
     const { container } = await renderApp("/projects");
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create project" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -36,7 +36,7 @@ describe("projects", () => {
     );
     await renderApp("/projects");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "New project" }));
+    await user.click(await screen.findByRole("button", { name: "Create project" }));
     const form = screen.getByRole("form", { name: "New project" });
     await fill(user, within(form).getByLabelText("Name"), "Web App 2");
     expect(within(form).getByLabelText("Slug")).toHaveValue("web-app-2");
@@ -51,7 +51,7 @@ describe("projects", () => {
     server.use(http.post("/api/projects", () => apiError(409, "slug_taken")));
     await renderApp("/projects");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "New project" }));
+    await user.click(await screen.findByRole("button", { name: "Create project" }));
     await fill(user, screen.getByLabelText("Name"), "Web");
     await user.click(screen.getByRole("button", { name: "Create project" }));
     expect(await screen.findByLabelText("Slug")).toHaveAccessibleDescription(/already used/i);
@@ -84,7 +84,7 @@ describe("projects", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/members");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(await screen.findByRole("cell", { name: "alice" })).toBeInTheDocument();
@@ -141,21 +141,21 @@ it("treats an already removed member as removed", async () => {
       return apiError(404, "membership_not_found");
     }),
   );
-  await renderApp("/projects/p1");
+  await renderApp("/projects/p1/members");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Remove alice" }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
   await expectStatus("alice removed from Web.");
-  expect(await screen.findByText("No members yet.")).toBeInTheDocument();
+  expect(await screen.findByText("No members yet")).toBeInTheDocument();
 });
 
-it("returns focus to the New project button after cancelling", async () => {
+it("returns focus to the empty state's Create project button after cancelling", async () => {
   as(owner);
   await renderApp("/projects");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "New project" }));
+  await user.click(await screen.findByRole("button", { name: "Create project" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Create project" })).toHaveFocus();
 });
 
 // KIN-145: one switch per project page; approvals and critical alerts still arrive.

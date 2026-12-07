@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { EnrollmentToken, Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -11,6 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { enrollCommand, needsHttpsForRemote, useCreateEnrollmentToken, useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
+import { UsageIndicator, usageSortValue } from "./CliUsage";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
 
@@ -20,6 +21,8 @@ export function RunnersPage() {
   const create = useCreateEnrollmentToken();
   const [shown, setShown] = useState<{ token: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string>();
+  // KIN-162: with no runner the empty state carries the one primary action instead of the heading.
+  const empty = useRunners().data?.length === 0;
 
   async function add() {
     setError(undefined);
@@ -36,20 +39,34 @@ export function RunnersPage() {
     <>
       <div className="page-head">
         <PageHeading>{t("runners.title")}</PageHeading>
-        <Button
-          variant="primary"
-          onClick={() => void add()}
-          disabled={shown !== null}
-          loading={create.isPending}
-          loadingText={t("form.submitting")}
-        >
-          {t("runners.add")}
-        </Button>
+        {!empty && (
+          <Button
+            variant="primary"
+            onClick={() => void add()}
+            disabled={shown !== null}
+            loading={create.isPending}
+            loadingText={t("form.submitting")}
+          >
+            {t("runners.add")}
+          </Button>
+        )}
       </div>
       <p className="muted">{t("runners.intro")}</p>
       <FormAlert message={error} />
       {shown && <TokenCard key={shown.token} {...shown} onDone={() => setShown(null)} />}
-      <RunnerList />
+      <RunnerList
+        enroll={
+          <Button
+            variant="primary"
+            onClick={() => void add()}
+            disabled={shown !== null}
+            loading={create.isPending}
+            loadingText={t("form.submitting")}
+          >
+            {t("runners.emptyAction")}
+          </Button>
+        }
+      />
       <PendingTokens />
     </>
   );
@@ -94,12 +111,18 @@ function TokenCard({ token, expiresAt, onDone }: { token: string; expiresAt: str
   );
 }
 
-function RunnerList() {
+function RunnerList({ enroll }: { enroll: ReactNode }) {
   const { t, i18n } = useTranslation();
   const runners = useRunners();
   const columns: Column<Runner>[] = [
     { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
     { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
+    {
+      key: "usage",
+      header: t("cliUsage.title"),
+      render: (r) => <UsageIndicator snapshots={r.usage} />,
+      sortValue: (r) => usageSortValue(r.usage),
+    },
     { key: "fingerprint", header: t("runners.fingerprint"), render: (r) => <code className="fingerprint">{r.fingerprint}</code> },
     { key: "platform", header: t("runners.platform"), render: (r) => `${r.os}/${r.arch}` },
     {
@@ -124,7 +147,7 @@ function RunnerList() {
         rowHref={(r) => `/runners/${encodeURIComponent(r.id)}`}
         error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
         empty={
-          <EmptyState title={t("runners.empty")}>
+          <EmptyState title={t("runners.empty")} action={enroll}>
             <p className="muted">{t("runners.emptyHint")}</p>
           </EmptyState>
         }

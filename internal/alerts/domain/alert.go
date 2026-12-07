@@ -71,6 +71,13 @@ const (
 	KindCLIHeld                Kind = "cli_held"                 // KIN-83: a runner's AI CLI is logged out, refused by billing or keeps hitting its limit
 	KindYouTrackWriteFailed    Kind = "youtrack_write_failed"    // KIN-107: a task's write-back to YouTrack was given up
 	KindOwnerRecovered         Kind = "owner_recovered"          // KIN-149: an Owner's access was recovered from the host shell
+	KindCLIUsageLimitHit       Kind = "cli_usage_limit_hit"      // KIN-142: a runner's AI CLI used up a limit window
+	KindCLIUsageHigh           Kind = "cli_usage_high"           // KIN-142: optional notice, a window is 90% used or more
+	KindTerminalOpened         Kind = "runner_terminal_opened"   // KIN-139: an Owner opened a shell on a runner
+	// KIN-150: a passkey's signature counter did not advance.
+	KindPasskeyCloneSuspected Kind = "passkey_clone_suspected" //nolint:gosec // G101: an alert kind, not a credential
+	// KIN-134: Telegram gave up on returned files sent to a user (they got a link into the app instead).
+	KindArtifactTelegramFailed Kind = "artifact_telegram_failed"
 )
 
 // Limits of stored alert fields.

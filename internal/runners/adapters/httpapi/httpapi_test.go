@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +19,8 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
@@ -45,19 +47,19 @@ type env struct {
 	db  *sql.DB
 	now atomic.Pointer[time.Time]
 	tel *app.Telemetry
+	// KIN-142: the CLI usage service and the cli.usage_refresh commands it queued.
+	usage *app.Usage
+	cmds  *cmdLog
+	// KIN-168: runners shown online, step-up grants available, the prune's keep set.
+	online  sync.Map
+	stepUps atomic.Int64
+	mirrors *app.Mirrors
 }
 
 // newEnv serves the runners API; X-Test-User stands in for the identity middleware.
 func newEnv(t *testing.T, burst int) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x'), ('bob1', 'bob', 'h', 'user', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -83,6 +85,26 @@ func newEnv(t *testing.T, burst int) *env {
 			Output: sqlite.New(d), OutputPolicy: domain.RetentionPolicy{Output: 3 * domain.Day, Events: 7 * domain.Day, MaxOutputBytes: 100 << 20}},
 	}
 	e.tel = h.Telemetry
+	e.cmds = &cmdLog{}
+	h.Usage = &app.Usage{Repo: sqlite.New(d), Runners: sqlite.New(d), Tx: db.Transactor{DB: d},
+		Outbox: messaging.NewOutbox(d, messaging.Config{}), Audit: h.Service.Audit, Commands: e.cmds, Now: clock,
+		NewID: func() string { return "u" + string(rune('a'+n.Add(1))) }}
+	e.usage = h.Usage
+	h.Mirrors = &app.Mirrors{Repo: sqlite.New(d), Runners: sqlite.New(d), Tx: db.Transactor{DB: d}, Audit: h.Service.Audit,
+		Commands: e.cmds, Now: clock, NewID: func() string { return "m" + string(rune('a'+n.Add(1))) },
+		Keep:   keepRepos{"acme/api"},
+		Online: func(_ context.Context, id string) (bool, error) { _, ok := e.online.Load(id); return ok, nil }}
+	e.mirrors = h.Mirrors
+	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if e.stepUps.Add(-1) < 0 {
+				e.stepUps.Add(1)
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "step_up_required", "scope": scope(r)})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	mux := http.NewServeMux()
 	h.Register(mux)
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

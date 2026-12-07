@@ -107,6 +107,14 @@ SameSite=Strict cookie (Secure over HTTPS), and the session ends after 12 hours 
 or on sign-out. Every API endpoint except health, setup, login, invitation acceptance and runner enrollment requires a session; cross-origin state-changing
 requests are rejected, and login attempts are rate-limited per address and per account.
 
+#### Signing in and the Security page
+
+The sign-in page offers, in this order, a passkey, Telegram (when the bot and an HTTPS `--public-url` are set up)
+and login + password; ways the server cannot offer are hidden. **User menu → Security** lists your passkeys (add,
+rename, remove), links or unlinks Telegram, and changes, sets or removes your password. A password is optional:
+you can remove it once a passkey or a linked Telegram account remains (`DELETE /api/auth/password` with the
+current password). Notifications moved to **User menu → Notifications**.
+
 #### Lost access to the Owner account
 
 Whoever can run commands on the host (or in the container) is trusted to recover the Owner. Run, while the
@@ -213,6 +221,31 @@ ai-runner fingerprint                                    # compare with the runn
   (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 turns uploads off). Files live under
   `<data>/artifacts/attachments` (included in `ai-platform export`); drafts never sent are removed after 24 hours and
   files go with their task.
+- Agent artifacts (KIN-131): files an agent returns from a plan chat turn or a task step are uploaded by the runner
+  (`POST /runner/outputs`, a per-attempt token, accepted only while the attempt is current) and stored under
+  `<data>/artifacts/outputs` (included in `ai-platform export`); typed by their bytes (unknown types are download
+  only); 20 files and 50 MiB per attempt, 50 MiB per file, 2 GiB in total (`--artifacts-quota-mb` /
+  `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
+  (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
+  `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+  On the runner (KIN-132) every writing CLI attempt gets an outbox, `$KINDEV_OUTPUTS` = `<state dir>/outputs`
+  (outside the worktree; Claude `--add-dir`, Codex writable root; named in the prompt). After the CLI exits
+  `agent-exec` collects it (inside the sandbox when there is one): top-level files as they are, top-level
+  directories as deterministic zips (≤ 10,000 entries, depth ≤ 32); symlinks, hardlinks, devices, FIFOs and sockets
+  are skipped with a reason, never followed. The runner uploads the result (retried while the attempt is current,
+  resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
+  Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
+  Plane restart; each stored file sends the "artifact returned" Telegram notice.
+  Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is
+  a project member, wants the "Artifacts" type and has not muted the project: one file as a document, several as an
+  album of up to 10 (≤ 50 MiB per request), with the file name and task title as the caption. A file over 50 MiB, or
+  one Telegram refused, comes as a message with a "Download in the app" button (Mini App, `startapp=artifact_…`,
+  opening `/tasks/<id>#file-<art>`) — never a public share link; a refused delivery also raises the project alert
+  `artifact_telegram_failed`. Each delivered file is audited as `artifact.sent_telegram`.
+  In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
+  task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
+  CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download
+  only. Share appears only where the device can share files (Web Share API).
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows
@@ -339,7 +372,13 @@ ai-runner fingerprint                                    # compare with the runn
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
-  2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is ever deleted.
+  2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is deleted automatically.
+- Repository mirrors (Owner, KIN-168): the same measurement breaks the repos category down per mirror (`owner/name`
+  and size, names only), shown on the runner page and the Storage page. **Prune unused mirrors** on the runner page
+  (online, approved runner; confirmation and step-up) sends the runner only the repositories to keep — those of its
+  projects and of running tasks on it. The runner itself deletes mirrors under its own `repos/` outside that set,
+  never one with a worktree, workspace record, running preparation or push, and never a `--repo-seed` checkout; it
+  reports what it freed (audited: `runner.mirrors_prune_requested`, `runner.mirrors_pruned`).
 - Runner terminal (runner side, KIN-138): **off by default**. Only the runner host's own `ai-runner run --allow-terminal`
   enables it (`--terminal-shell` picks the shell, default `$SHELL`; `--terminal-sessions` 1–3, default 1); the Control
   Plane cannot switch it on and only shows `terminal` read-only on the runner page. The shell runs as the runner's
@@ -349,12 +388,29 @@ ai-runner fingerprint                                    # compare with the runn
   the whole session; output is flow-controlled (≤ 64 KiB unacknowledged, 1 MiB/s) so task events keep flowing. The
   shell's environment is an allowlist (HOME, USER, LOGNAME, PATH, LANG/LC_*, TZ, SHELL, TERM): no `KINDEV_*`,
   proxy credentials or API keys — but the shell can read whatever the runner user can, including its data dir.
-  Each session is logged locally (open/close, user, duration, bytes). The Control Plane broker and UI follow in
-  KIN-139/KIN-140.
+  Each session is logged locally (open/close, user, duration, bytes). The xterm.js UI follows in KIN-140.
+- Runner terminal (Control Plane broker, KIN-139): `GET /api/runners/{id}/terminal` (WebSocket) opens a session for an
+  **Owner only**, from the same origin, after a fresh step-up for `terminal:<runner>` (password or Telegram, single
+  use), on an approved, online runner that advertises `terminal`. Limits: 1 session per runner, 2 per Owner, idle
+  15 min / max 60 min (a warning frame one minute before). Grants are signed with the Control Plane's terminal key
+  (generated once, stored encrypted) and bound to the runner's current connection, so a recorded open cannot be
+  replayed after a reconnect. Every session is audited (`runner.terminal_opened` / `runner.terminal_closed`: user,
+  IP, duration, bytes, reason) and raises an info alert with a Telegram notice to the Owners. Open sessions are
+  listed on the runner page, where the Owner can end them. Optional recording `--terminal-recording`
+  (`KINDEV_TERMINAL_RECORDING`, off): asciicast v2 of the **output only** (typed input is never stored) under
+  `<data>/artifacts/terminal/<runner>/<session>.cast` (0600, ≤ 32 MiB per session), kept
+  `--terminal-recording-retention-days` (30), part of `ai-platform export`, downloadable by the Owner only.
 - CLI usage limits: a runner reads the AI CLIs' subscription limit windows (Claude Code's 5-hour and weekly windows,
   Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
   only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's
   zero-token `claude -p /usage` only on a runner started with `ai-runner run --usage-probe` (off by default).
+  The Control Plane keeps the latest snapshot per runner and CLI (`GET /api/runners/{id}/usage`, also in the runner
+  list; Owner only) and marks it stale after 30 minutes. The Owner can ask for a refresh
+  (`POST /api/runners/{id}/usage/refresh`, once per 5 minutes per CLI). A runner whose CLI is at 90% or more of a
+  window ranks below the others for that CLI; a used-up window (100% or `rejected` with a known reset) holds the CLI
+  there until the reset with the usual usage-limit hold, and raises a `cli_usage_limit_hit` alert (Telegram to the
+  Owner) that resolves itself after the reset. Stale data never holds anything. `--cli-usage-high-notice` /
+  `KINDEV_CLI_USAGE_HIGH_NOTICE=true` also sends an info notice at 90% (off by default).
 
 ### Integrations and external calls
 
@@ -874,7 +930,10 @@ sign-in: `demo` / `kindevai-demo`.
 - The clock and IDs are fixed (the 30 days before 2026-12-01 09:00 UTC), so screenshots are stable;
   `make demo DEMO_NOW=2027-03-01T09:00:00Z` moves the dataset to another date.
 - The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
-  For a live run, open a CREATED task and use **Demo → Plan with the mock planner** (plan, risk and approval live).
+  For a live run, create a task and use **Demo → Plan with the mock planner**: an in-process demo runner plays it
+  to the end — implement (with test evidence and two sample files in the **Files** panel), review, publish, then the
+  pull request's CI and the merge — a few seconds per phase (`--demo-pace`, default 3s). Scenario `flaky` shows a
+  failed attempt and its retry, `fail` a failed task. Seeded tasks are never played, so the dataset stays as seeded.
   These mock controls show only in demo mode and in developer builds.
 
 ## CI and releases

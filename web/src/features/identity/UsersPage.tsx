@@ -8,12 +8,13 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { Menu } from "../../ui/Menu";
 import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { useFieldErrors } from "../../ui/form";
+import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useCreateUser, useResetPassword, useSetDisabled, useUsers } from "./accountsApi";
 import { InvitationsSection } from "./InvitationsSection";
+import { INVITATIONS_ID } from "./invitationsApi";
 
 type Confirm = { kind: "disable" | "reset"; user: Account } | null;
 
@@ -102,6 +103,18 @@ export function UsersPage() {
         rowKey={(u) => u.id}
         error={users.isError && <ErrorState message={errorMessage(t, users.error)} onRetry={() => void users.refetch()} />}
       />
+      {users.data?.length === 1 && (
+        <EmptyState
+          title={t("users.onlyYouTitle")}
+          action={
+            <Button variant="primary" onClick={() => focusFirstField(INVITATIONS_ID)}>
+              {t("users.inviteAction")}
+            </Button>
+          }
+        >
+          <p>{t("users.onlyYouText")}</p>
+        </EmptyState>
+      )}
       {confirm && (
         <ConfirmDialog
           title={t(confirm.kind === "disable" ? "users.disableTitle" : "users.resetTitle", { login: confirm.user.login })}

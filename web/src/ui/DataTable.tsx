@@ -1,7 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Loading } from "./feedback";
+import { Skeleton } from "./Skeleton";
+import { useMediaQuery } from "./useMediaQuery";
+
+/** Below this width every row is a card (styles.css); keep the two in step. */
+export const CARD_LAYOUT_QUERY = "(max-width: 767.98px)";
 
 export interface Column<T> {
   key: string;
@@ -43,8 +47,10 @@ const compare = (a: string | number, b: string | number) =>
 
 /**
  * A list of records (KIN-156): sortable headers (aria-sort), an optional row link, loading/error/empty slots, and
- * below 768 px every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet) and
- * the header row is hidden (its sort buttons leave the Tab order).
+ * below 768 px every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet).
+ * There the header row is read only by screen readers and holds plain text, and a "Sort by" select sorts (KIN-163).
+ * The card layout changes the display of table elements, which drops table semantics in some screen readers
+ * (Safari/VoiceOver), so every table element states its role explicitly.
  * In a linked row only links, buttons, form controls and tooltips stay clickable above the stretched row link.
  */
 export function DataTable<T>({
@@ -63,6 +69,7 @@ export function DataTable<T>({
 }: Props<T>) {
   const { t } = useTranslation();
   const [sort, setSort] = useState(initialSort);
+  const cards = useMediaQuery(CARD_LAYOUT_QUERY);
   const sorted = useMemo(() => {
     if (!rows || !sort) return rows;
     const col = columns.find((c) => c.key === sort.key);
@@ -73,7 +80,7 @@ export function DataTable<T>({
   }, [rows, columns, sort]);
 
   if (error) return <>{error}</>;
-  if (!sorted) return <>{loading ?? <Loading />}</>;
+  if (!sorted) return <>{loading ?? <Skeleton variant="table" columns={columns.length} />}</>;
   if (sorted.length === 0 && empty) return <>{empty}</>;
 
   const content = (c: Column<T>, row: T, i: number) =>
@@ -91,24 +98,34 @@ export function DataTable<T>({
   const toggle = (key: string) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 
+  const sortable = columns.filter((c) => c.sortValue && !c.hideHeader);
+  const sortSelect = cards && sortable.length > 0 && sorted.length > 1 && (
+    <SortSelect columns={sortable} sort={sort} onChange={setSort} />
+  );
+
+  // Explicit roles below are not redundant: the phone card layout changes the display of these elements (KIN-163).
+  // They restate the native roles (the linter takes row/columnheader for interactive ones), changing nothing else.
+  /* oxlint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
   return (
     <div className="table-wrap">
-      <table className={["data-table", className].filter(Boolean).join(" ")}>
+      {sortSelect}
+      <table role="table" className={["data-table", className].filter(Boolean).join(" ")}>
         <caption className={showCaption ? "table-caption" : "visually-hidden"}>{caption}</caption>
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             {columns.map((c) => {
               const dir = sort?.key === c.key ? sort.dir : undefined;
               return (
                 <th
                   key={c.key}
+                  role="columnheader"
                   scope="col"
                   className={c.className}
                   aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : undefined}
                 >
                   {c.hideHeader ? (
                     <span className="visually-hidden">{c.header}</span>
-                  ) : c.sortValue ? (
+                  ) : c.sortValue && !cards ? (
                     <button type="button" className="sort-button" onClick={() => toggle(c.key)}>
                       {c.header}
                       <span className="sort-icon" aria-hidden="true">
@@ -124,11 +141,11 @@ export function DataTable<T>({
             })}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {sorted.map((row) => (
-            <tr key={rowKey(row)} id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
+            <tr role="row" key={rowKey(row)} id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
               {columns.map((c, i) => (
-                <td key={c.key} data-label={c.hideHeader ? undefined : c.header} className={c.className}>
+                <td role="cell" key={c.key} data-label={c.hideHeader ? undefined : c.header} className={c.className}>
                   {c.hideHeader ? (
                     content(c, row, i)
                   ) : (
@@ -141,6 +158,45 @@ export function DataTable<T>({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+  /* oxlint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
+}
+
+/** Sorting for the phone card layout, where the header row with its sort buttons is not shown. */
+function SortSelect<T>({
+  columns,
+  sort,
+  onChange,
+}: {
+  columns: Column<T>[];
+  sort: { key: string; dir: SortDir } | undefined;
+  onChange: (sort: { key: string; dir: SortDir } | undefined) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const value = sort && columns.some((c) => c.key === sort.key) ? `${sort.key}:${sort.dir}` : "";
+  return (
+    <div className="table-sort">
+      <label htmlFor={id}>{t("ui.sortBy")}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          const at = v.lastIndexOf(":");
+          onChange(v ? { key: v.slice(0, at), dir: v.slice(at + 1) as SortDir } : undefined);
+        }}
+      >
+        <option value="">{t("ui.sortDefault")}</option>
+        {columns.flatMap((c) =>
+          (["asc", "desc"] as const).map((dir) => (
+            <option key={`${c.key}:${dir}`} value={`${c.key}:${dir}`}>
+              {t(dir === "asc" ? "ui.sortAscending" : "ui.sortDescending", { column: c.header })}
+            </option>
+          )),
+        )}
+      </select>
     </div>
   );
 }

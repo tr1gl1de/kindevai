@@ -132,6 +132,9 @@ type Service struct {
 	NewID       func() string
 	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
 	MaxAttempts int           // DefaultMaxAttempts when zero
+	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
+	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
+	MockReviewLoop bool
 	// Presence tells which runners are offline and since when (KIN-118); nil: an offline runner keeps its steps
 	// until the Owner disables or revokes it. OfflineRunnerGrace is DefaultOfflineRunnerGrace when zero.
 	Presence           RunnerPresence
@@ -154,6 +157,14 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// Artifacts and ArtifactFiles store agent artifacts and ArtifactUploads bounds the uploads in progress (KIN-131);
+	// any of them nil: artifacts are off. ArtifactLimits are domain.DefaultArtifactLimits when zero; ArtifactRetention
+	// (0: keep with the task) deletes older artifacts in SweepArtifacts.
+	Artifacts         ArtifactRepository
+	ArtifactFiles     AttachmentFiles
+	ArtifactUploads   *ArtifactGate
+	ArtifactLimits    domain.ArtifactLimits
+	ArtifactRetention time.Duration
 	// ChangeSets stores published branches and their pull requests, PullRequests opens them (KIN-36; with Outbox).
 	// Both are required once a review-loop step publishes: without them its publish cannot be recorded.
 	ChangeSets   ChangeSets

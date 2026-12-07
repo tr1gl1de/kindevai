@@ -35,9 +35,9 @@ describe("demo mode", () => {
     signedIn(true);
     const { container } = await renderApp("/tasks/t1");
     expect(await within(await screen.findByRole("banner")).findByText("Demo data")).toBeInTheDocument();
-    const demo = await screen.findByRole("form", { name: /Demo.*Live run with the mock planner/ });
-    const plan = within(demo).getByRole("button", { name: "Plan with the mock planner" });
-    expect(plan).not.toHaveClass("primary"); // a secondary action next to the real ones
+    const demo = await screen.findByRole("button", { name: "Demo" });
+    expect(demo).not.toHaveClass("primary"); // a secondary action next to the real ones (KIN-159)
+    expect(screen.getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
     await expectAccessible(container);
   });
 
@@ -45,7 +45,7 @@ describe("demo mode", () => {
     signedIn(true);
     await renderApp("/tasks/t1", "ru");
     expect(await within(await screen.findByRole("banner")).findByText("Демо-данные")).toBeInTheDocument();
-    expect(await screen.findByRole("form", { name: /Демо/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Демо" })).toBeInTheDocument();
   });
 
   it("hides the badge and the mock planner on a real installation in a production build", async () => {
@@ -53,15 +53,15 @@ describe("demo mode", () => {
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("heading", { level: 1, name: "Export disputes to CSV" })).toBeInTheDocument();
     expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Plan with the mock planner" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Plan with AI" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Demo" })).not.toBeInTheDocument();
   });
 
   it("keeps the mock planner for developers", async () => {
     vi.mocked(devBuild).mockReturnValue(true);
     signedIn(false);
     await renderApp("/tasks/t1");
-    expect(await screen.findByRole("button", { name: "Plan with the mock planner" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Demo" })).toBeInTheDocument();
     expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
   });
 });

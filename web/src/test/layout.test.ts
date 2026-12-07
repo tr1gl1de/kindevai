@@ -70,10 +70,17 @@ describe("layout", () => {
     expect(decl(":root", "--header")).toBe("64px");
     expect(decl(".topbar", "min-height")).toBe("var(--header)");
     expect(decl(".sidebar", "display", DESKTOP)).toBe("flex");
-    expect(decl(".menu-button", "display", DESKTOP)).toBe("none");
+    expect(decl(".button.menu-button", "display", DESKTOP)).toBe("none");
     expect(decl(".sidebar", "align-self", DESKTOP)).toBe("start");
     // Sticky header: focus and anchors land below it (WCAG 2.4.11).
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
+  });
+
+  // KIN-157: language, theme and sign-out live in the user menu, so the header is one 64 px row on phones too.
+  it("keeps the header in one row at every width", () => {
+    expect(decl(".topbar", "flex-wrap")).toBe("nowrap");
+    expect(decl(".topbar", "flex-wrap", "@media (max-width: 600px)")).toBeUndefined();
+    expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
   });
 
   it("hides the navigation drawer below 1024 px until the Menu button opens it", () => {
@@ -84,6 +91,44 @@ describe("layout", () => {
   it("keeps the content within 1600 px and long text within 72ch", () => {
     expect(decl(".content", "max-width")).toBe("1600px");
     expect(decl(".content p", "max-width")).toBe("72ch");
+  });
+});
+
+// KIN-163: phones and the Telegram Mini App.
+const TOUCH = "@media (pointer: coarse), (max-width: 767.98px)";
+
+describe("phones and the Telegram Mini App", () => {
+  it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
+    const html = readFileSync(`${src}/../index.html`, "utf8");
+    expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);
+    for (const side of ["top", "right", "bottom", "left"]) {
+      // The device inset (browser or Telegram full screen) plus the area under Telegram's own controls.
+      expect(decl(":root", `--safe-${side}`)).toBe(
+        `calc(max(env(safe-area-inset-${side}, 0px), var(--tg-safe-area-inset-${side}, 0px)) + var(--tg-content-safe-area-inset-${side}, 0px))`,
+      );
+    }
+    expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
+    expect(decl(".notice", "bottom")).toBe("calc(var(--space) + var(--safe-bottom))");
+    expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
+  });
+
+  it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
+    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".machine-head a", ".setup-checklist a"];
+    expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
+      targets.map((s) => [s, "var(--tap)", "inline-flex"]),
+    );
+    expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
+    expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
+    expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
+    // Not every link in a list item: one inside running text must not turn into a 44 px block.
+    expect(decl("li > a", "display", TOUCH)).toBeUndefined();
+  });
+
+  it("has no hover-only affordances: nothing is shown only on hover", () => {
+    const hoverOnly = all.filter(
+      (r) => /:hover/.test(r.selector) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
+    );
+    expect(hoverOnly.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
   });
 });
 
@@ -192,6 +237,26 @@ describe("motion", () => {
       .filter((r) => /\d(m?s)\b/.test(r.decls.transition!) || !/var\(--motion-(fast|base|slow)\)/.test(r.decls.transition!))
       .map((r) => `${r.file} ${r.selector} { transition: ${r.decls.transition} }`);
     expect(offenders).toEqual([]);
+  });
+
+  it("times every animation with a motion token (KIN-161: spinner aside)", () => {
+    const offenders = all
+      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner")
+      .filter((r) => !/var\(--motion-(fast|base|slow)\)/.test(r.decls.animation!))
+      .map((r) => `${r.file} ${r.selector} { animation: ${r.decls.animation} }`);
+    expect(offenders).toEqual([]);
+  });
+
+  it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
+    expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
+    expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
+    expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
+    expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
+    expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
+    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
+    expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
+    expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
+    expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
   });
 
   it("turns motion off when the user prefers reduced motion", () => {

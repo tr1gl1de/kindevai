@@ -23,6 +23,10 @@ export interface SetupStatus {
 export interface SetupGuide {
   dismissed: boolean;
   dismissedAt: string | null;
+  /** Some project, however many there are, has a registered repository (KIN-162). */
+  hasRepository: boolean;
+  /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
+  publicUrl: string;
 }
 
 export interface SetupRequest {
@@ -233,6 +237,50 @@ export interface Runner {
   maxParallelSteps?: number | null;
   /** The limit the scheduler applies: the lower of the Owner's and the runner's flag; 0 = no limit. */
   effectiveMaxParallelSteps?: number;
+  /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
+  usage?: CLIUsageSnapshot[];
+}
+
+/** KIN-142 window state: high ≥ 90% (routing prefers other runners), full = used up until resetsAt (held), reset =
+ * the reset time passed (usage unknown until the next snapshot; usedPercent is null). */
+export type CLIUsageWindowState = "ok" | "high" | "full" | "reset";
+
+export interface CLIUsageWindow {
+  kind: string;
+  usedPercent: number | null;
+  resetsAt: string | null;
+  windowMinutes: number;
+  state: CLIUsageWindowState;
+}
+
+/** KIN-142: one CLI's limit windows on a runner as last observed (numbers and times only). */
+export interface CLIUsageSnapshot {
+  cli: string;
+  account: string;
+  status: "allowed" | "allowed_warning" | "rejected";
+  source: "stream" | "rollout" | "probe";
+  observedAt: string;
+  receivedAt: string;
+  ageSeconds: number;
+  /** Older than staleAfterSeconds: shown with a marker, never used to hold or alert. */
+  stale: boolean;
+  nearLimit: boolean;
+  heldUntil: string | null;
+  windows: CLIUsageWindow[];
+}
+
+/** GET /api/runners/{id}/usage (Owner). */
+export interface RunnerUsage {
+  generatedAt: string;
+  staleAfterSeconds: number;
+  highPercent: number;
+  refreshMinSeconds: number;
+  snapshots: CLIUsageSnapshot[];
+}
+
+/** POST /api/runners/{id}/usage/refresh → 202 (429 refresh_too_soon with Retry-After). */
+export interface RefreshUsageResult {
+  clis: string[];
 }
 
 export type RunnerAvailability = "never_connected" | "online" | "unreachable";
@@ -302,6 +350,14 @@ export interface StorageOverview {
   machines: StorageMachine[];
   /** Runner output stored in the Control Plane's database (KIN-52 limit, KIN-59); absent on older servers. */
   runnerOutput?: RunnerOutputStorage;
+  /** Agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota; absent on older servers. */
+  agentArtifacts?: AgentArtifactsStorage;
+}
+
+export interface AgentArtifactsStorage {
+  usedBytes: number;
+  files: number;
+  quotaBytes: number;
 }
 
 /** ok; high: ≥ 90% of the limit (the oldest finished output is evicted); full: new output is being dropped. */
@@ -346,7 +402,36 @@ export interface StorageMachineDetail extends StorageMachine {
   /** Volume role → hourly samples, oldest first. */
   history: Partial<Record<VolumeRole, StorageSample[]>>;
   /** The runner's last measurement; null when it never measured (it needs ai-runner run --measure-space). */
-  consumers: { measuredAt: string; items: SpaceConsumer[] } | null;
+  consumers: { measuredAt: string; items: SpaceConsumer[]; mirrors?: MirrorUsage[] } | null;
+}
+
+/** One repository mirror on a runner (KIN-168): names only, largest first; partial: bytes is a lower bound. */
+export interface MirrorUsage {
+  repository: string;
+  bytes: number;
+  partial: boolean;
+}
+
+export type MirrorPruneStatus = "pending" | "done" | "failed" | "timed_out";
+
+/** The Owner's "prune unused mirrors" request and the runner's result (KIN-168). */
+export interface MirrorPrune {
+  id: string;
+  status: MirrorPruneStatus;
+  /** Set when failed: busy (another prune runs) or failed. */
+  code?: string;
+  requestedAt: string;
+  completedAt: string | null;
+  removed: MirrorUsage[];
+  skipped: number;
+  freedBytes: number;
+}
+
+/** GET /api/runners/{id}/mirrors; measuredAt null when the runner never measured (ai-runner run --measure-space). */
+export interface RunnerMirrors {
+  measuredAt: string | null;
+  mirrors: MirrorUsage[];
+  prune: MirrorPrune | null;
 }
 
 /** Body of approve and PUT projects: an explicit, non-empty list. */
@@ -1241,6 +1326,8 @@ export interface DiscussionMessage {
   updatedAt: string;
   /** Files a user message carries (KIN-123). */
   attachments?: DiscussionAttachment[];
+  /** Files the AI returned with an answer (KIN-131). */
+  artifacts?: Artifact[];
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -1309,6 +1396,22 @@ export interface AuthMethods {
   password: boolean;
   /** Telegram Login: the oauth.telegram.org address the button opens. */
   telegram: { authUrl: string } | null;
+  /** KIN-150: passkey sign-in works on this page (its address allows WebAuthn). */
+  passkey: boolean;
+}
+
+/** POST /api/auth/passkeys/login/begin: the opaque challenge id and {"publicKey": request options} (base64url). */
+export interface PasskeyLoginBegin {
+  challengeId: string;
+  options: {
+    publicKey: {
+      challenge: string;
+      timeout?: number;
+      rpId?: string;
+      allowCredentials?: { type: "public-key"; id: string; transports?: AuthenticatorTransport[] }[];
+      userVerification?: UserVerificationRequirement;
+    };
+  };
 }
 
 /** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */
@@ -1323,7 +1426,7 @@ export interface TelegramWebLinkRequest {
 }
 
 /** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
-export type StepUpMethod = "password" | "telegram" | (string & {});
+export type StepUpMethod = "passkey" | "password" | "telegram" | (string & {});
 
 export type StepUpStatus = "pending" | "granted" | "denied" | "expired";
 
@@ -1334,6 +1437,26 @@ export interface StepUpView {
   scope: string;
   method: StepUpMethod;
   expiresAt: string;
+  /** WebAuthn request options of a pending passkey step-up (KIN-152), for navigator.credentials.get(). */
+  options?: unknown;
+}
+
+/** An open runner terminal session (KIN-139), on the runner page. */
+export interface TerminalSession {
+  id: string;
+  userId: string;
+  login: string;
+  ip: string;
+  openedAt: string;
+  lastInputAt: string;
+  bytesIn: number;
+  bytesOut: number;
+}
+
+/** Stored terminal recordings of a runner (--terminal-recording, KIN-139). */
+export interface TerminalRecordings {
+  enabled: boolean;
+  recordings: { session: string; size: number; modifiedAt: string }[];
 }
 
 /** GET /api/overview?period=7d|30d (KIN-158): the dashboard of the projects the caller may see. */
@@ -1380,4 +1503,117 @@ export interface Overview {
   /** One entry per UTC day of the current period, oldest first. */
   agentSecondsByDay: { day: string; seconds: number }[];
   activity: OverviewActivity[];
+}
+
+/** What an agent artifact is (KIN-131, sniffed from its bytes on the server). */
+export type ArtifactKind = "text" | "markdown" | "csv" | "json" | "image" | "pdf" | "office" | "archive" | "binary";
+
+/** One file an agent attempt returned (KIN-131). */
+export interface Artifact {
+  id: string;
+  name: string;
+  size: number;
+  kind: ArtifactKind;
+  contentType: string;
+  sha256: string;
+  stepId: string;
+  fence: number;
+  /** A plan chat turn: the user message it answers. */
+  messageId?: string;
+  /** ?inline=1 is allowed. */
+  inline: boolean;
+  createdAt: string;
+}
+
+/** The artifacts of one attempt (a plan chat turn or a task step), oldest first. */
+export interface ArtifactGroup {
+  stepId: string;
+  fence: number;
+  messageId?: string;
+  artifacts: Artifact[];
+}
+
+/** GET /api/tasks/{id}/artifacts: groups newest first. */
+export interface ArtifactList {
+  groups: ArtifactGroup[];
+  canDelete: boolean;
+}
+
+/** An external link of an artifact (KIN-133); its token is shown only once, when it is created. */
+export interface ArtifactShare {
+  id: string;
+  artifactId: string;
+  oneTime: boolean;
+  /** The creator's login. */
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  uses: number;
+  usedAt?: string;
+  canRevoke: boolean;
+}
+
+/** GET …/artifacts/{art}/shares: live links newest first; canShare: the caller may create one (else why not). */
+export interface ArtifactShareList {
+  shares: ArtifactShare[];
+  canShare: boolean;
+  unavailable?: "shares_disabled" | "public_url_required" | "forbidden";
+}
+
+/** POST …/artifacts/{art}/shares: the link (shown once) and its share. */
+export interface CreatedArtifactShare {
+  url: string;
+  share: ArtifactShare;
+}
+
+/** KIN-147: one of the signed-in user's passkeys (no key material). */
+export interface OwnPasskey {
+  id: string;
+  name: string;
+  aaguid?: string;
+  transports: string[];
+  /** Synced by a passkey provider (backup state); false: bound to one device. */
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Sign-in saw a signature counter that did not advance; this passkey no longer signs in (KIN-150). */
+  suspectedClone: boolean;
+}
+
+/** GET /api/auth/passkeys: the list, the per-user limit and whether this address may register passkeys. */
+export interface PasskeyList {
+  passkeys: OwnPasskey[];
+  max: number;
+  available: boolean;
+  unavailableReason?: "no_public_url" | "ip_host" | "insecure_origin";
+}
+
+/** POST /api/auth/passkeys/register/begin: options for navigator.credentials.create() as {publicKey: …} JSON. */
+export interface PasskeyRegisterBegin {
+  challengeId: string;
+  options: unknown;
+}
+
+/** KIN-176: one live session of the signed-in user (no token or hash; `id` is a random public name). */
+export interface AccountSession {
+  id: string;
+  via: "password" | "passkey" | "telegram" | "telegram_web";
+  /** Guessed from the User-Agent; "" when unknown. */
+  browser: string;
+  os: string;
+  /** The client's network (IPv4 /24, IPv6 /48), never the full address; "" when unknown. */
+  network: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+/** GET /api/auth/sessions, most recently active first. */
+export interface AccountSessionList {
+  sessions: AccountSession[];
+}
+
+/** KIN-151: DELETE /api/auth/password — makes the account passwordless (another sign-in method must remain). */
+export interface RemovePasswordRequest {
+  currentPassword: string;
 }

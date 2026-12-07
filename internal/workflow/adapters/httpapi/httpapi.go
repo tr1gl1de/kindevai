@@ -313,6 +313,8 @@ type DetailView struct {
 	// KIN-38: the YouTrack write-back (null without an issue) and the documentation decision (null when none).
 	Publication *PublicationView `json:"publication"`
 	Docs        *DocsView        `json:"docs"`
+	// Artifacts are the files the task's attempts returned (KIN-131), newest first; each names its step and fence.
+	Artifacts []ArtifactView `json:"artifacts"`
 }
 
 // PublicationView is the task's YouTrack write-back: pending writes are awaiting publication (retried while
@@ -531,6 +533,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	h.registerDiscussion(mux)
 	h.registerAttachments(mux)
+	h.registerArtifacts(mux)
 }
 
 func (h *Handler) now() time.Time { return h.Service.Now().UTC() }
@@ -640,7 +643,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
-		Docs: docsView(d.Docs)}
+		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts)}
 	if d.Revision != nil {
 		v.Revision = revisionView(*d.Revision)
 	}

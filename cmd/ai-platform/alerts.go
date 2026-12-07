@@ -32,8 +32,11 @@ import (
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	routingapp "github.com/tr1gl1de/kindevai/internal/routing/app"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	terminalapp "github.com/tr1gl1de/kindevai/internal/runners/terminal/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
+	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
 
@@ -51,6 +54,7 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 	telegramAPI string, logger *slog.Logger, now func() time.Time, newID func() string) (*alertsapp.Service, server.Module) {
 	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB), Users: userDirectory{users}}
 	tgRepo := identitydb.NewTelegramRepository(inst.DB)
+	docs := artifactDocs{repo: workflowdb.New(inst.DB), files: attachfs.Store{Root: inst.Dir.Join(ArtifactsDir)}}
 	svc := &alertsapp.Service{
 		Repo:      alertsdb.New(inst.DB),
 		Projects:  alertProjects{projectsSvc},
@@ -60,6 +64,7 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 		Audit:     audit.Service,
 		Outbox:    msg.Outbox,
 		Notices:   alertsdb.New(inst.DB), // KIN-144 grouped task notifications
+		Artifacts: docs,                  // KIN-134 returned files sent as documents
 		Now:       now,
 		NewID:     newID,
 	}
@@ -88,11 +93,21 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackWriteFailed, ev.YouTrackWriteFailed)       // KIN-107
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackWritePublished, ev.YouTrackWritePublished) // KIN-107
 	msg.Outbox.Handle(identityapp.TopicOwnerRecovered, ev.OwnerRecovered)                     // KIN-149
+	msg.Outbox.Handle(runnersapp.TopicCLIUsageLimitHit, ev.CLIUsageLimitHit)                  // KIN-142
+	msg.Outbox.Handle(runnersapp.TopicCLIUsageHigh, ev.CLIUsageLimitHit)                      // KIN-142 (optional notice)
+	msg.Outbox.Handle(runnersapp.TopicCLIUsageReset, ev.CLIUsageReset)                        // KIN-142
+	msg.Outbox.Handle(terminalapp.TopicTerminalOpened, ev.TerminalOpened)                     // KIN-139
+	msg.Outbox.Handle(identityapp.TopicPasskeyCloneSuspected, ev.PasskeyCloneSuspected)       // KIN-150
 	bot := alertBot{
 		vault:    botTokenVault{&integrationsapp.Vault{Store: integrationsdb.New(inst.DB), Cipher: inst.Box, Now: time.Now}},
 		settings: tgRepo,
 	}
-	msg.Outbox.Handle(alertsapp.TopicTelegramSend, (&alertstg.Sender{Bot: bot, APIBase: telegramAPI, Logger: logger}).Deliver)
+	sender := &alertstg.Sender{Bot: bot, APIBase: telegramAPI, Logger: logger}
+	msg.Outbox.Handle(alertsapp.TopicTelegramSend, sender.Deliver)
+	// KIN-134: returned files, paced with the messages; a dead one gets a link into the app and an alert.
+	msg.Outbox.Handle(alertsapp.TopicTelegramSendDocument,
+		(&alertstg.DocumentSender{Sender: sender, Files: docs, Recipients: svc}).Deliver)
+	msg.Outbox.OnDead(alertsapp.TopicTelegramSendDocument, svc.DocumentDead)
 	return svc, &alertshttp.Handler{Service: svc, Logger: logger}
 }
 

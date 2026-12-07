@@ -269,6 +269,15 @@ func (r *Repository) Repositories(ctx context.Context, projectID string) ([]doma
 	return r.listRepos(ctx, "WHERE project_id = ?", projectID)
 }
 
+// AnyRepository reports whether any project has a registered repository (the setup guide's repository step, KIN-162).
+func (r *Repository) AnyRepository(ctx context.Context) (bool, error) {
+	var ok bool
+	if err := r.conn(ctx).QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM project_repositories)").Scan(&ok); err != nil {
+		return false, fmt.Errorf("checking repositories: %w", err)
+	}
+	return ok, nil
+}
+
 // AllRepositories lists every registered repository.
 func (r *Repository) AllRepositories(ctx context.Context) ([]domain.Repository, error) {
 	return r.listRepos(ctx, "")

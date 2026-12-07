@@ -492,3 +492,53 @@ func (r racingAccounts) ByID(ctx context.Context, id string) (domain.User, error
 	}
 	return u, err
 }
+
+// countedPasskeys reports a fixed number of passkeys for every user (the guard's PasskeyCounter).
+type countedPasskeys int
+
+func (c countedPasskeys) CountByUser(context.Context, string) (int, error) { return int(c), nil }
+
+// KIN-151: a user removes their password after proving it, only while another sign-in method remains.
+func TestRemovePasswordNeedsAnotherSignInMethod(t *testing.T) {
+	t.Parallel()
+	s, repo, rev, audit := accountsFixtureWithAudit()
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(0)}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); !errors.Is(err, domain.ErrLastSignInMethod) {
+		t.Fatalf("only a password = %v, want ErrLastSignInMethod", err)
+	}
+	if !repo.users["u-bob"].HasPassword() {
+		t.Fatal("the last sign-in method was removed")
+	}
+
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(1)}
+	if err := s.RemovePassword(t.Context(), bobP, "wrong", []byte("cur")); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("wrong current password = %v, want ErrInvalidCredentials", err)
+	}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); err != nil {
+		t.Fatal(err)
+	}
+	if u := repo.users["u-bob"]; u.HasPassword() || u.MustChangePassword {
+		t.Fatalf("user = %+v, want passwordless", u)
+	}
+	if len(rev.all) != 1 || rev.keeps[0] != "cur" {
+		t.Fatalf("other sessions not revoked while keeping the current one: %v %v", rev.all, rev.keeps)
+	}
+	if e := audit.last(); e.Kind != KindUserPasswordRemoved || e.Subject != "user:u-bob" {
+		t.Fatalf("audit = %+v", e)
+	}
+	if err := s.RemovePassword(t.Context(), bobP, "", []byte("cur")); !errors.Is(err, domain.ErrPasswordNotSet) {
+		t.Fatalf("no password = %v, want ErrPasswordNotSet", err)
+	}
+}
+
+// Without a guard wired only the password itself is counted, so removal fails closed.
+func TestRemovePasswordWithoutGuardFailsClosed(t *testing.T) {
+	t.Parallel()
+	s, repo, _ := accountsFixture()
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", nil); !errors.Is(err, domain.ErrLastSignInMethod) {
+		t.Fatalf("no guard = %v, want ErrLastSignInMethod", err)
+	}
+	if !repo.users["u-bob"].HasPassword() {
+		t.Fatal("password removed without a guard")
+	}
+}

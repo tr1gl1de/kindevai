@@ -82,6 +82,9 @@ func TestRenderAlertNewSources(t *testing.T) {
 		{domain.KindTaskBlocked, "t1", map[string]string{"reason": "runner"}, "is blocked", "заблокирована"},
 		{domain.KindYouTrackWriteFailed, "KIN-7", map[string]string{"code": "unauthorized"}, "YouTrack write-back", "в YouTrack"},
 		{domain.KindOwnerRecovered, "owner", nil, "recovered from the host shell", "восстановлена из консоли хоста"},
+		{domain.KindTerminalOpened, "r1", map[string]string{"login": "max"}, "Terminal opened on r1 by max", "Открыт терминал на r1 пользователем max"},
+		{domain.KindPasskeyCloneSuspected, "alice", map[string]string{"name": "MacBook"}, `Passkey "MacBook" of alice may be cloned`, "«MacBook» пользователя alice, возможно, скопирован"},
+		{domain.KindArtifactTelegramFailed, "Fix login", map[string]string{"files": "2"}, `Telegram did not deliver 2 returned files of task "Fix login"`, "Telegram не доставил файлы задачи «Fix login» (2)"},
 	}
 	for _, c := range cases {
 		a, err := domain.NewAlert("a", domain.Occurrence{Kind: c.kind, Severity: domain.SeverityWarning, DedupKey: "k",
@@ -95,6 +98,30 @@ func TestRenderAlertNewSources(t *testing.T) {
 		}
 		if !strings.Contains(ru, c.ru) || !strings.Contains(ru, c.subject) {
 			t.Errorf("%s ru = %q", c.kind, ru)
+		}
+	}
+}
+
+// KIN-142: the CLI usage alerts name the CLI, the runner, the window and the reset in both languages.
+func TestRenderCLIUsage(t *testing.T) {
+	t.Parallel()
+	d := map[string]string{"runnerId": "r1", "cli": "claude", "window": "five_hour", "resetsAt": "2026-12-07T17:00:00Z", "usedPercent": "92"}
+	hit, _ := domain.NewAlert("a1", domain.Occurrence{Kind: domain.KindCLIUsageLimitHit, Severity: domain.SeverityWarning,
+		DedupKey: "k", Subject: "claude @ r1", Details: d}, t0)
+	high, _ := domain.NewAlert("a2", domain.Occurrence{Kind: domain.KindCLIUsageHigh, Severity: domain.SeverityInfo,
+		DedupKey: "k2", Subject: "claude @ r1", Details: d}, t0)
+	for _, c := range []struct {
+		a      domain.Alert
+		en, ru string
+	}{
+		{hit, "claude on runner r1 has used up its five_hour limit window until 2026-12-07T17:00:00Z", "claude на раннере r1 исчерпал окно лимита five_hour"},
+		{high, "has used 92% of its five_hour limit window", "израсходовал 92% окна лимита five_hour"},
+	} {
+		if en := domain.RenderAlert(domain.LangEN, c.a); !strings.Contains(en, c.en) {
+			t.Errorf("en = %q", en)
+		}
+		if ru := domain.RenderAlert(domain.LangRU, c.a); !strings.Contains(ru, c.ru) {
+			t.Errorf("ru = %q", ru)
 		}
 	}
 }

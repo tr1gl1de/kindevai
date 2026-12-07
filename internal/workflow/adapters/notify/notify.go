@@ -30,6 +30,7 @@ type Event struct {
 	Reason      string   `json:"reason,omitempty"`
 	Count       int      `json:"count,omitempty"`
 	Names       []string `json:"names,omitempty"`
+	Artifacts   []string `json:"artifacts,omitempty"` // KIN-134: the artifact ids, for the bot to send the files
 }
 
 // Payload is the outbox event: ids, the title (the handler clips it for the chat) and the event.
@@ -59,7 +60,7 @@ func Key(taskID string, e app.TaskEvent) string {
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
 	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
 		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Revision: e.Revision, Reason: e.Reason,
-			Count: e.Count, Names: e.Names}, Participants: e.Participants})
+			Count: e.Count, Names: e.Names, Artifacts: e.Artifacts}, Participants: e.Participants})
 	if err != nil {
 		return err
 	}

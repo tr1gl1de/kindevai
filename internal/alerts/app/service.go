@@ -124,6 +124,8 @@ type Service struct {
 	// events. PublicURL (the first --public-url origin) adds an "Open in browser" button when it is HTTPS.
 	Notices   TaskNotices
 	PublicURL string
+	// Artifacts lets the flusher send the files an "artifacts" event announced (KIN-134); nil sends none.
+	Artifacts ArtifactCatalog
 	Now       func() time.Time
 	NewID     func() string
 }

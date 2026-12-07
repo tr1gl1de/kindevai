@@ -4,6 +4,7 @@ import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useAttemptWorkspace } from "./api";
+import { Skeleton } from "../../ui/Skeleton";
 
 interface Props {
   taskId: string;
@@ -24,11 +25,7 @@ export function AttemptWorkspace({ taskId, stepId, fence, number, live }: Props)
   const { t } = useTranslation();
   const q = useAttemptWorkspace(taskId, stepId, fence, live);
   if (q.isPending)
-    return (
-      <p className="muted" aria-busy="true">
-        {t("tasks.wsLoading")}
-      </p>
-    );
+    return <Skeleton label={t("tasks.wsLoading")} lines={2} />;
   if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   const { prepared, changes } = q.data;
   if (!prepared && !changes) return <p className="muted">{t("tasks.wsNone")}</p>;

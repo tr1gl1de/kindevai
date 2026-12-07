@@ -121,11 +121,15 @@ export function useTelegramWebLogin() {
   });
 }
 
-/** Links Telegram from the website with a Telegram Login result, confirmed with the account password. */
+/**
+ * Links Telegram from the website with a Telegram Login result, confirmed with the account password; without one
+ * the server uses the session's step-up grant (KIN-173) or answers 403 step_up_required.
+ */
 export function useLinkTelegramWeb() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: { tgAuthResult: string; password: string }) => api<TelegramIdentity>("POST", "/api/telegram/link/web", req),
+    mutationFn: ({ tgAuthResult, password }: { tgAuthResult: string; password: string }) =>
+      api<TelegramIdentity>("POST", "/api/telegram/link/web", password ? { tgAuthResult, password } : { tgAuthResult }),
     onSuccess: () => qc.invalidateQueries({ queryKey: linkKey }),
   });
 }

@@ -9,6 +9,7 @@ import { useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { OutputStorageSummary } from "./OutputStorage";
 import "./runners.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /**
  * Compact Storage tile of the Overview (KIN-20, KIN-158, KB KIN-A-26): per machine its fullest volume with the level and
@@ -24,7 +25,7 @@ export function StorageOverviewCard() {
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
-        <p aria-busy="true">{t("app.loading")}</p>
+        <Skeleton lines={2} />
       ) : (
         <>
           {!machines.some((m) => m.volumes.length > 0) ? (
@@ -37,7 +38,7 @@ export function StorageOverviewCard() {
             </ul>
           )}
           {q.data.runnerOutput && <OutputStorageSummary o={q.data.runnerOutput} />}
-          <p>
+          <p className="storage-more">
             <Link to="/infrastructure/storage">{t("storage.openDetails")}</Link>
           </p>
         </>

@@ -182,14 +182,15 @@ describe("project integrations (owner)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "Integrations" });
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    const youtrack = await screen.findByRole("region", { name: "YouTrack" });
+    const section = await screen.findByRole("region", { name: "Repositories" });
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await fill(user, within(section).getByLabelText("YouTrack project"), "kin");
-    await user.click(within(section).getByRole("button", { name: "Save YouTrack project" }));
+    await fill(user, await within(youtrack).findByLabelText("YouTrack project"), "kin");
+    await user.click(within(youtrack).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to YouTrack project KIN.");
 
     const add = within(section).getByRole("form", { name: "Add repository" });
@@ -210,20 +211,23 @@ describe("project integrations (owner)", () => {
     expect(within(row).getByText("Not configured")).toBeInTheDocument(); // KIN-35: no test command yet
 
     await user.click(within(row).getByRole("button", { name: "Change branch of acme/web" }));
-    const edit = within(row).getByLabelText("Integration branch");
+    const editor = within(section).getByRole("form", { name: "Change branch of acme/web" });
+    const edit = within(editor).getByLabelText("Integration branch");
+    expect(edit).toHaveFocus();
     await user.clear(edit);
     await fill(user, edit, "next");
-    await fill(user, within(row).getByLabelText("Test command"), "make test");
-    await user.click(within(row).getByRole("button", { name: "Save" }));
+    await fill(user, within(editor).getByLabelText("Test command"), "make test");
+    await user.click(within(editor).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(section).getByRole("cell", { name: "next" })).toBeInTheDocument());
     expect(within(section).getByText("make test")).toBeInTheDocument();
+    expect(within(section).queryByRole("form", { name: "Change branch of acme/web" })).not.toBeInTheDocument();
 
     const row2 = within(section).getByRole("cell", { name: "acme/web" }).closest("tr")!;
     await user.click(within(row2).getByRole("button", { name: "Remove acme/web" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remove acme/web from Alpha?" });
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await expectStatus("acme/web removed.");
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
   });
 });
 
@@ -350,7 +354,7 @@ describe("GitHub App (owner)", () => {
         return json(state.repositories[0], 202);
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
     const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
     expect(within(row).getByText("App installed; default branch main.")).toBeInTheDocument();
@@ -392,7 +396,7 @@ describe("GitHub App (owner)", () => {
         }),
       ),
     );
-    await renderApp("/projects/p1", "ru");
+    await renderApp("/projects/p1/repositories", "ru");
     expect(await screen.findByText("Приложение не установлено на этот репозиторий. Установите его в GitHub и обновите.")).toBeInTheDocument();
   });
 });

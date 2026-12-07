@@ -76,6 +76,31 @@ func TestNewChallenge(t *testing.T) {
 	if !l.ExpiresAt.Equal(now.Add(2 * time.Minute)) {
 		t.Errorf("login challenge expires %v, want 2 min", l.ExpiresAt)
 	}
+	_, su, _ := domain.NewChallenge(bytes.NewReader(make([]byte, 64)), domain.PurposeStepUp, "u1", []byte("sess"), "terminal:r1", now)
+	if !su.ExpiresAt.Equal(now.Add(domain.StepUpChallengeTTL)) || su.Scope != "terminal:r1" {
+		t.Errorf("step-up challenge = %+v, want scope kept and %v TTL", su, domain.StepUpChallengeTTL)
+	}
+}
+
+func TestCheckSignCount(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		stored, got uint32
+		ok          bool
+	}{
+		{0, 0, true},  // authenticators without a counter (most synced passkeys) always report 0
+		{0, 1, true},  // first use of a counting authenticator
+		{5, 6, true},  // advanced
+		{5, 5, false}, // repeated: a cloned key or a replayed assertion
+		{5, 3, false}, // went back
+		{5, 0, false}, // a counting authenticator suddenly reports 0
+	}
+	for _, c := range cases {
+		err := domain.CheckSignCount(c.stored, c.got)
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, domain.ErrPasskeyCloned)) {
+			t.Errorf("CheckSignCount(%d, %d) = %v, want ok=%v", c.stored, c.got, err, c.ok)
+		}
+	}
 }
 
 func TestRecentSignIn(t *testing.T) {
@@ -176,5 +201,14 @@ func TestRelyingPartyConfigFor(t *testing.T) {
 	ip, _ := domain.NewRelyingParty("https://10.0.0.5")
 	if _, err := ip.For("10.0.0.5", false); !errors.Is(err, domain.ErrPasskeysUnavailable) {
 		t.Fatalf("ip RP = %v, want unavailable", err)
+	}
+}
+
+func TestLoginChallengeTTL(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	_, c, err := domain.NewChallenge(bytes.NewReader(bytes.Repeat([]byte{1}, 64)), domain.PurposeLogin, "", nil, "", now)
+	if err != nil || c.ExpiresAt.Sub(now) != 2*time.Minute || c.UserID != "" || c.SessionHash != nil {
+		t.Fatalf("login challenge %+v, %v", c, err)
 	}
 }

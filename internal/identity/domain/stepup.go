@@ -12,8 +12,8 @@ import (
 )
 
 // Step-up confirmation (KIN-137): a dangerous Owner action (e.g. opening a runner terminal) needs a fresh proof of
-// presence on top of the session — the account password typed again, or a button pressed in the user's linked
-// Telegram chat. A successful proof becomes a grant bound to the session and one action scope, valid for
+// presence on top of the session — one of the user's passkeys (KIN-152), the account password typed again, or a
+// button pressed in the user's linked Telegram chat. A successful proof becomes a grant bound to the session and one action scope, valid for
 // StepUpGrantTTL and usable once. Mini App initData alone is never a step-up.
 const (
 	StepUpGrantTTL     = 5 * time.Minute
@@ -35,12 +35,14 @@ var (
 type StepUpMethod string
 
 const (
+	StepUpPasskey  StepUpMethod = "passkey" // KIN-152: a WebAuthn assertion with user verification
 	StepUpPassword StepUpMethod = "password"
 	StepUpTelegram StepUpMethod = "telegram"
 )
 
-// stepUpMethodOrder is the order methods are offered in (strongest/most convenient first is the UI's choice).
-var stepUpMethodOrder = []StepUpMethod{StepUpPassword, StepUpTelegram}
+// stepUpMethodOrder is the order methods are offered in: a passkey first (phishing-resistant and one touch), then
+// the password, then Telegram — which stays the fallback where WebAuthn is missing (e.g. the Mini App WebView).
+var stepUpMethodOrder = []StepUpMethod{StepUpPasskey, StepUpPassword, StepUpTelegram}
 
 // Known reports whether m is a step-up method this version implements.
 func (m StepUpMethod) Known() bool { return slices.Contains(stepUpMethodOrder, m) }
@@ -211,10 +213,26 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "открыть терминал на раннере " + scope.Target()
 	case scope.Action() == "terminal":
 		what = "open a terminal on runner " + scope.Target()
+	case scope.Action() == "mirrors_prune" && ru: // KIN-168
+		what = "удалить неиспользуемые зеркала репозиториев на раннере " + scope.Target()
+	case scope.Action() == "mirrors_prune":
+		what = "delete unused repository mirrors on runner " + scope.Target()
 	case scope.Action() == "account" && scope.Target() == "password" && ru:
 		what = "задать пароль для учётной записи " + login
 	case scope.Action() == "account" && scope.Target() == "password":
 		what = "set a password for account " + login
+	case scope.Action() == "passkey" && scope.Target() == "register" && ru: // KIN-171
+		what = "добавить passkey для учётной записи " + login
+	case scope.Action() == "passkey" && scope.Target() == "register":
+		what = "add a passkey to account " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke" && ru: // KIN-177
+		what = "удалить passkey учётной записи " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke":
+		what = "remove a passkey from account " + login
+	case scope.Action() == "sessions" && scope.Target() == "revoke" && ru: // KIN-176
+		what = "завершить другие сеансы учётной записи " + login
+	case scope.Action() == "sessions" && scope.Target() == "revoke":
+		what = "sign out other sessions of account " + login
 	case ru:
 		what = "действие " + string(scope)
 	default:

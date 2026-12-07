@@ -11,12 +11,23 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
+import { formatBytes, formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { useRunner, useRunnerAction, type RunnerAction } from "./api";
+import {
+  terminalRecordingURL,
+  useEndTerminalSession,
+  useRunner,
+  useRunnerAction,
+  useTerminalRecordings,
+  useTerminalSessions,
+  type RunnerAction,
+} from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
+import { CliUsageSection } from "./CliUsage";
+import { MirrorsSection } from "./Mirrors";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Owner-only runner card: identity to verify, project permissions and lifecycle actions. */
 export function RunnerPage() {
@@ -24,7 +35,7 @@ export function RunnerPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
 
-  if (runner.isPending) return <Loading />;
+  if (runner.isPending) return <Skeleton variant="page" />;
   if (isApiError(runner.error, "not_found")) {
     return (
       <>
@@ -101,7 +112,10 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         />
       </Card>
 
+      {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}
+      {(r.status === "approved" || r.status === "disabled") && <MirrorsSection runner={r} />}
+      {r.status !== "pending" && <TerminalSessionsSection runner={r} />}
 
       {r.status !== "revoked" && (
         <ParallelStepsForm
@@ -353,3 +367,90 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
 }
 
 const KNOWN_TOOLS = ["claude", "codex", "git", "docker"];
+
+/** Open terminal sessions on this runner, which the Owner can end, and the stored recordings (KIN-139). */
+function TerminalSessionsSection({ runner }: { runner: Runner }) {
+  const { t, i18n } = useTranslation();
+  const notify = useNotify();
+  const sessions = useTerminalSessions(runner.id);
+  const recordings = useTerminalRecordings(runner.id);
+  const end = useEndTerminalSession(runner.id);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const list = sessions.data ?? [];
+  const recs = recordings.data;
+
+  async function endSession(id: string) {
+    setError(undefined);
+    try {
+      await end.mutateAsync(id);
+      notify(t("runners.terminalSessionEnded"));
+    } catch (err) {
+      setError(errorMessage(t, err));
+    } finally {
+      setConfirm(null);
+    }
+  }
+
+  return (
+    <Card title={t("runners.terminalSessions")} className="page-section">
+      <FormAlert message={error} />
+      {sessions.isError ? (
+        <ErrorState message={errorMessage(t, sessions.error)} onRetry={() => void sessions.refetch()} />
+      ) : list.length === 0 ? (
+        <p className="muted">{t("runners.terminalNoSessions")}</p>
+      ) : (
+        <ul className="terminal-sessions">
+          {list.map((s) => (
+            <li key={s.id}>
+              <span>
+                {t("runners.terminalSessionLine", {
+                  login: s.login,
+                  ip: s.ip,
+                  date: formatDateTime(s.openedAt, i18n.language),
+                  out: formatBytes(s.bytesOut, i18n.language),
+                })}
+              </span>{" "}
+              <Button variant="danger" onClick={() => setConfirm(s.id)}>
+                {t("runners.terminalEnd")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {recs?.enabled && (
+        <>
+          <h3>{t("runners.terminalRecordings")}</h3>
+          <p className="muted">{t("runners.terminalRecordingsHint")}</p>
+          {recs.recordings.length === 0 ? (
+            <p className="muted">{t("runners.terminalNoRecordings")}</p>
+          ) : (
+            <ul>
+              {recs.recordings.map((rec) => (
+                <li key={rec.session}>
+                  <a href={terminalRecordingURL(runner.id, rec.session)} download>
+                    {t("runners.terminalRecordingLink", {
+                      date: formatDateTime(rec.modifiedAt, i18n.language),
+                      size: formatBytes(rec.size, i18n.language),
+                    })}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={t("runners.terminalEndTitle")}
+          text={t("runners.terminalEndText")}
+          confirmLabel={t("runners.terminalEnd")}
+          cancelLabel={t("users.cancel")}
+          busy={end.isPending}
+          onConfirm={() => void endSession(confirm)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </Card>
+  );
+}

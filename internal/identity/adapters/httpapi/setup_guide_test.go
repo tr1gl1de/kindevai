@@ -1,10 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -21,14 +23,20 @@ import (
 // guideStack serves the setup guide API behind the session middleware, with an Owner and a regular user.
 func guideStack(t *testing.T) (http.Handler, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	return guideStackWith(t, &fakeRepos{}, "")
+}
+
+// fakeRepos answers the setup guide's "any repository registered" question.
+type fakeRepos struct {
+	any bool
+	err error
+}
+
+func (f *fakeRepos) AnyRepository(context.Context) (bool, error) { return f.any, f.err }
+
+func guideStackWith(t *testing.T, repos app.RepositoryProbe, publicURL string) (http.Handler, *sql.DB) {
+	t.Helper()
+	d := dbtest.Open(t)
 	hasher := password.New(password.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, MaxConcurrent: 4})
 	users := sqlite.NewUserRepository(d)
 	hash, _ := hasher.Hash(t.Context(), "correct horse battery")
@@ -50,7 +58,7 @@ func guideStack(t *testing.T) (http.Handler, *sql.DB) {
 	mux := http.NewServeMux()
 	authn.Register(mux)
 	(&SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(d), Tx: db.Transactor{DB: d},
-		Audit: audit, Now: time.Now}}).Register(mux)
+		Audit: audit, Now: time.Now, Repositories: repos, PublicURL: publicURL}}).Register(mux)
 	return authn.Middleware(mux), d
 }
 
@@ -93,5 +101,47 @@ func TestSetupGuideDismissIsOwnerOnlyPersistentAndAudited(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("audit events = %d, want 1", n)
+	}
+}
+
+// KIN-162: the guide reports what the wizard cannot read cheaply itself — whether any repository is registered (in
+// any project, however many) and the --public-url origin for the Telegram Mini App address.
+func TestSetupGuideReportsRepositoriesAndPublicURL(t *testing.T) {
+	t.Parallel()
+	repos := &fakeRepos{}
+	h, _ := guideStackWith(t, repos, "https://kindevai.example.com")
+	owner, _ := login(t, h, "owner", "correct horse battery")
+
+	rec := doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner})
+	if body := decode(t, rec); rec.Code != 200 || body["hasRepository"] != false || body["publicUrl"] != "https://kindevai.example.com" {
+		t.Fatalf("no repository = %d %s", rec.Code, rec.Body)
+	}
+	repos.any = true
+	rec = doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner})
+	if decode(t, rec)["hasRepository"] != true {
+		t.Fatalf("with repository = %s", rec.Body)
+	}
+	// Dismissing answers with the same view, so the client cache keeps the facts.
+	rec = doCall(t, h, call{method: "POST", target: "/api/setup/guide/dismiss", cookie: owner})
+	if body := decode(t, rec); body["hasRepository"] != true || body["publicUrl"] != "https://kindevai.example.com" {
+		t.Fatalf("dismiss = %s", rec.Body)
+	}
+	repos.err = errors.New("disk")
+	if rec := doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner}); rec.Code != 500 {
+		t.Fatalf("probe failure = %d", rec.Code)
+	}
+	// A committed dismissal is not reported as failed when only the facts read fails.
+	if rec := doCall(t, h, call{method: "POST", target: "/api/setup/guide/dismiss", cookie: owner}); rec.Code != 200 || decode(t, rec)["dismissed"] != true {
+		t.Fatalf("dismiss with probe failure = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSetupGuideWithoutPublicURL(t *testing.T) {
+	t.Parallel()
+	h, _ := guideStack(t)
+	owner, _ := login(t, h, "owner", "correct horse battery")
+	rec := doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner})
+	if body := decode(t, rec); body["publicUrl"] != "" {
+		t.Fatalf("publicUrl = %s", rec.Body)
 	}
 }

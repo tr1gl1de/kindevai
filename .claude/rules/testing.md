@@ -12,7 +12,10 @@ paths:
 - Go: call `t.Parallel()` in every test and subtest unless it truly mutates process-global state; then name the
   reason in a comment. Suite runs with `-race -shuffle=on`, so hidden order dependencies fail fast.
 - No shared filesystem: use `t.TempDir()`; never write into the repo, `data/`, `/tmp/<fixed-name>` or `$HOME`.
-- SQLite: a fresh DB per test (`filepath.Join(t.TempDir(), "test.db")`) with real migrations applied — no shared file.
+- SQLite: a fresh DB per test with real migrations applied — no shared file. Use `dbtest.Open(t)` / `dbtest.Path(t)`
+  (`internal/platform/db/dbtest`): a copy of a template migrated once per test binary in `t.TempDir()`; migrating per
+  test made packages take minutes (KIN-175). Only migration tests run `db.Migrate` on an empty database.
+- Runner e2e tests never depend on the host: fake the probe's disk/tools (`e2eProbe`), wait by time (`waitFor`).
 - Network: `httptest.NewServer` / listen on `127.0.0.1:0`; never a fixed port. No real external calls (YouTrack,
   GitHub, Telegram) in unit tests — fake them behind interfaces.
 - Time and randomness are injected (clock interface, seeded rand); no `time.Sleep` for synchronisation —

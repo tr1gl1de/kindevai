@@ -13,7 +13,9 @@ export const handlers = [
   http.get("/api/health", () => json<Health>({ status: "ok", version: "test" })),
   http.get("/api/setup/status", () => json<SetupStatus>({ setupRequired: false })),
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
-  http.get("/api/auth/methods", () => json({ password: true, telegram: null })),
+  http.get("/api/auth/methods", () => json({ password: true, telegram: null, passkey: false })),
+  http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
+  http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176
   http.get("/api/projects", () => json([])),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
@@ -22,12 +24,24 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
+  http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
+  http.get("/api/projects/:id/members", () => json([])),
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
+  http.get("/api/runners/:id/terminal/sessions", () => json([])),
+  http.get("/api/runners/:id/usage", () =>
+    json({ generatedAt: "2026-12-07T10:00:00Z", staleAfterSeconds: 1800, highPercent: 90, refreshMinSeconds: 300, snapshots: [] }),
+  ),
+  http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
+  http.get("/api/runners/:id/mirrors", () => json({ measuredAt: null, mirrors: [], prune: null })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
   http.get("/api/integrations", () => json({ youtrack: null, github: null })),
   http.get("/api/telegram/settings", () => json({ configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
   http.get("/api/alerts", () => json([])),
+  // KIN-157: the sidebar counts approvals waiting for a decision.
+  http.get("/api/approvals", () => json([])),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>
     json({ language: "en", disabled: [], types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: false }),
@@ -37,6 +51,10 @@ export const handlers = [
     json({ messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
       canWrite: false, inFlight: false, used: 0, hasSession: false }),
   ),
+  // KIN-135: the artifacts panel on the task page; no files unless a test says otherwise.
+  http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
+  // KIN-133: external share links are off unless a test says otherwise.
+  http.get("/api/tasks/:id/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "shares_disabled" })),
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
   ),

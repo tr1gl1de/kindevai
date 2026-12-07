@@ -4,6 +4,7 @@ import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useAttemptLog, type LogEntry } from "./api";
+import { Skeleton } from "../../ui/Skeleton";
 
 interface Props {
   taskId: string;
@@ -30,7 +31,7 @@ function LogView({ taskId, stepId, fence, number, live, onRetry }: Props & { onR
     <div className="attempt-log" aria-busy={log.loading || undefined}>
       {log.trimmed && <p className="muted">{t("tasks.logTrimmed")}</p>}
       {log.loading && log.entries.length === 0 ? (
-        <p className="muted">{t("tasks.logLoading")}</p>
+        <Skeleton label={t("tasks.logLoading")} lines={4} />
       ) : log.entries.length === 0 ? (
         <p className="muted">{t("tasks.logEmpty")}</p>
       ) : (

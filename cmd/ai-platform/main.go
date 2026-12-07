@@ -105,14 +105,31 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		"GitHub REST API base URL (GitHub Enterprise Server: https://<host>/api/v3)")
 	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
 	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
+	artFlags := addArtifactFlags(fset, os.Getenv)   // KIN-131
+	usageNotice := fset.Bool("cli-usage-high-notice", os.Getenv("KINDEV_CLI_USAGE_HIGH_NOTICE") == "true",
+		"also notify the Owner (info alert) when a runner's AI CLI uses 90% or more of a limit window (KIN-142); "+
+			"the limit-hit alert is always on")
+	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
+	demoPace := fset.Duration("demo-pace", defaultDemoPace,
+		"demo mode only (KIN-169): the pause of each phase the in-process demo runner plays")
 	if err := fset.Parse(args); err != nil {
 		return err
+	}
+	if *demoPace < 0 || *demoPace > maxDemoPace {
+		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
 		return err
 	}
+	if err := termFlags.validate(); err != nil {
+		return err
+	}
 	attLimits, err := attFlags.limits()
+	if err != nil {
+		return err
+	}
+	artCfg, err := artFlags.config()
 	if err != nil {
 		return err
 	}
@@ -166,8 +183,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL)                                          // KIN-148 Telegram Login returns to the first origin
-	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
+	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL) // KIN-148 Telegram Login returns to the first origin
+	identity.SetupGuide.PublicURL = taskLinkBase(*publicURL)  // KIN-162: the Telegram Mini App address
+	passkeysHTTP := newPasskeys(inst, identity, audit, passkeyRP, logger)
+	identity.Modules = append(identity.Modules, passkeysHTTP) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
@@ -179,6 +198,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
+	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
+	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
+	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
 	modules = append(modules, newInsights(inst, tel, logger, demoClockFor(demo))) // KIN-158 Overview dashboard
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)
@@ -199,40 +221,50 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, files)
-	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)     // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)    // KIN-37 CI fix loop, policy-gated merge into dev
-	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
-	intake.planWith(apv.Workflow)                             // KIN-85 intake tasks auto-planned (per project)
-	if demo != nil {                                          // KIN-154: no outbound GitHub calls in demo mode
-		gh := newDemoGitHub()
-		apv.Workflow.PullRequests, apv.Workflow.CI = gh, gh
-	}
+	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
+	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)         // KIN-37 CI fix loop, policy-gated merge into dev
+	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
+	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
+	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
+	demoGH := wireDemoMode(demo, apv.Workflow)
 	modules = append(modules, netHTTP)
-	_, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
+	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
+	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
+	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
 	if err != nil {
 		return err
 	}
 	modules = append(modules, maint)
-	modules = append(modules, gateway)
+	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, logger) // KIN-139
+	if err != nil {
+		return err
+	}
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	modules = append(modules, term.HTTP, gateway)
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
 	}
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
+	defer startCLIUsage(ctx, cliUsage)()                               // KIN-142 usage alerts resolved after the reset
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
+	defer term.start(ctx, logger)()                                    // KIN-139 terminal limits, recording retention
 	if demo == nil {
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
 	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
+		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()
 	}
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
+	defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()     // KIN-131
 
 	assets, built := web.Assets()
 	if !built {

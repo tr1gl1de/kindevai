@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type {
   GitHubApp,
@@ -87,9 +87,10 @@ export function useDisconnectGitHub() {
   });
 }
 
-export function useProjectIntegrations(id: string) {
+export function useProjectIntegrations(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.project(id),
+    enabled,
     queryFn: ({ signal }) => api<ProjectIntegrations>("GET", `${projectPath(id)}/integrations`, undefined, signal),
     // Reads from GitHub run in the background (outbox); poll until they have a result.
     refetchInterval: (q) => (q.state.data?.repositories.some((r) => r.github?.sync.status === "pending") ? CHECK_POLL_MS : false),
@@ -112,11 +113,16 @@ export function useBindYouTrackProject(id: string) {
   });
 }
 
+/** A project's repositories changed: its registry and the setup guide's "any repository" answer (KIN-162). */
+function invalidateRepositories(qc: QueryClient, id: string) {
+  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
+}
+
 export function useAddRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: RepositoryRequest) => api<ProjectRepository>("POST", `${projectPath(id)}/repositories`, req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+    onSuccess: () => invalidateRepositories(qc, id),
   });
 }
 
@@ -133,6 +139,6 @@ export function useRemoveRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (repoId: string) => api<void>("DELETE", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+    onSuccess: () => invalidateRepositories(qc, id),
   });
 }

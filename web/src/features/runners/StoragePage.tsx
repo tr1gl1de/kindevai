@@ -9,7 +9,8 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { useStorageMachine, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
-import { OutputStorageSection } from "./OutputStorage";
+import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
+import { MirrorTable } from "./Mirrors";
 import "./runners.css";
 
 type Days = 7 | 30;
@@ -35,6 +36,7 @@ export function StoragePage() {
             <Link to="/runners">{t("storagePage.openRunners")}</Link>
           </EmptyState>
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       ) : (
         <>
@@ -51,6 +53,7 @@ export function StoragePage() {
             <MachineSection key={m.id} m={m} days={days} />
           ))}
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       )}
     </>
@@ -205,6 +208,17 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
         </table>
       </div>
       {items.some((x) => x.partial) && <p className="muted small">{t("storagePage.partialNote")}</p>}
+      {c.mirrors && c.mirrors.length > 0 && (
+        <MirrorTable
+          mirrors={c.mirrors}
+          caption={
+            <>
+              <h3>{t("mirrors.title")}</h3>
+              <span className="muted small">{t("mirrors.storageHint")}</span>
+            </>
+          }
+        />
+      )}
     </div>
   );
 }

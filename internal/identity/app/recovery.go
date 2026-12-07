@@ -228,6 +228,7 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, u2, err := s.load(ctx, token) // re-checked in the transaction: the token or the role may have changed
 		if err != nil {

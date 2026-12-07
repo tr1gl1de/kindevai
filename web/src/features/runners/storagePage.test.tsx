@@ -142,6 +142,28 @@ describe("Infrastructure → Storage page", () => {
     await expectAccessible(container);
   });
 
+  it("shows the agent artifacts stored against their quota", async () => {
+    signedIn();
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
+    const { container } = await renderApp("/infrastructure/storage");
+    const sec = await screen.findByRole("region", { name: "Agent artifacts" });
+    expect(within(sec).getByRole("meter", { name: "Agent artifacts: 25% of the quota used" })).toHaveAttribute("value", "25");
+    expect(within(sec).getByText(/in 3 files/)).toBeInTheDocument();
+    expect(within(sec).getByText("--artifacts-quota-mb")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows agent artifacts without a quota in Russian", async () => {
+    signedIn();
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
+    await renderApp("/infrastructure/storage", "ru");
+    const sec = await screen.findByRole("region", { name: "Артефакты агентов" });
+    expect(within(sec).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(sec).getByText(/1 файл, без квоты/)).toBeInTheDocument();
+  });
+
   it("says when no runner output was dropped", async () => {
     signedIn();
     server.use(http.get("/api/storage/overview", () =>
@@ -162,6 +184,19 @@ describe("Infrastructure → Storage page", () => {
     await userEvent.click(screen.getByRole("radio", { name: "30 days" }));
     expect(await within(wsl).findByRole("img", { name: /last 30 days/ })).toBeInTheDocument();
     expect(seen).toContain("r1?30");
+  });
+
+  it("breaks the repos category down per repository mirror (KIN-168)", async () => {
+    signedIn();
+    serveStorage();
+    const d = detail("r1", 7);
+    const mirrors = [{ repository: "acme/old", bytes: 300e6, partial: true }, { repository: "acme/api", bytes: 100e6, partial: false }];
+    server.use(http.get("/api/storage/machines/r1", () => json({ ...d, consumers: { ...d.consumers!, mirrors } })));
+    await renderApp("/infrastructure/storage");
+    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const table = await within(wsl).findByRole("table", { name: /Repository mirrors/ });
+    expect(within(table).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["acme/old", "acme/api"]);
+    expect(within(table).getByText("at least 300 MB")).toBeInTheDocument();
   });
 
   it("explains how to allow measuring space consumers on a runner that never measured", async () => {

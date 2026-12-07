@@ -27,6 +27,11 @@ type Handler struct {
 	Logger  *slog.Logger
 	// Telemetry adds liveness and capabilities to runner views and serves the Storage Overview (KIN-20).
 	Telemetry *app.Telemetry
+	// Usage adds CLI usage limits to runner views and serves the usage endpoints (KIN-142).
+	Usage *app.Usage
+	// Mirrors serves the runner's repository mirrors and their prune (KIN-168); StepUp guards the prune (nil: refused).
+	Mirrors *app.Mirrors
+	StepUp  StepUpFunc
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -74,6 +79,8 @@ type RunnerView struct {
 	// scheduler applies, the lower of it and the runner's reported flag (0: no limit).
 	MaxParallelSteps          *int `json:"maxParallelSteps"`
 	EffectiveMaxParallelSteps int  `json:"effectiveMaxParallelSteps"`
+	// KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported).
+	Usage []UsageSnapshotView `json:"usage"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -107,6 +114,14 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runners/{id}/disable", h.action(h.Service.Disable))
 	mux.HandleFunc("POST /api/runners/{id}/enable", h.action(h.Service.Enable))
 	mux.HandleFunc("POST /api/runners/{id}/revoke", h.action(h.Service.Revoke))
+	if h.Usage != nil {
+		mux.HandleFunc("GET /api/runners/{id}/usage", h.runnerUsage)
+		mux.HandleFunc("POST /api/runners/{id}/usage/refresh", h.refreshUsage)
+	}
+	if h.Mirrors != nil {
+		mux.HandleFunc("GET /api/runners/{id}/mirrors", h.runnerMirrors)
+		mux.HandleFunc("POST /api/runners/{id}/mirrors/prune", h.pruneMirrors)
+	}
 	if h.Telemetry != nil {
 		mux.HandleFunc("GET /api/storage/overview", h.storageOverview)
 		mux.HandleFunc("GET /api/storage/machines/{id}", h.storageMachine)
@@ -233,9 +248,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]RunnerView, 0, len(vs))
-	pr := h.presence(r.Context())
+	pr, us := h.presence(r.Context()), h.usage(r.Context())
 	for _, v := range vs {
-		out = append(out, withPresence(runnerView(v), pr))
+		out = append(out, withUsage(withPresence(runnerView(v), pr), us))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -250,7 +265,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, withPresence(runnerView(v), h.presence(r.Context())))
+	httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
 }
 
 type (
@@ -277,7 +292,7 @@ func (h *Handler) withProjects(op projectsOp) http.HandlerFunc {
 			h.fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, withPresence(runnerView(v), h.presence(r.Context())))
+		httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
 	}
 }
 
@@ -307,7 +322,7 @@ func (h *Handler) setMaxParallelSteps(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, withPresence(runnerView(v), h.presence(r.Context())))
+	httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
 }
 
 func (h *Handler) action(op runnerOp) http.HandlerFunc {
@@ -321,7 +336,7 @@ func (h *Handler) action(op runnerOp) http.HandlerFunc {
 			h.fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, withPresence(runnerView(v), h.presence(r.Context())))
+		httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
 	}
 }
 

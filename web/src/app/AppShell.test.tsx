@@ -6,8 +6,9 @@ import { http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Me, Project, Runner, StorageLevel, TaskDetail, TaskListItem } from "../api/types";
 import { stubViewport } from "../test/viewport";
-import { json, owner, server } from "../test/msw";
+import { apiError, json, owner, server } from "../test/msw";
 import { expectAccessible, renderApp } from "../test/render";
+import { initials } from "./UserMenu";
 
 describe("navigation drawer", () => {
   it("opens from the Menu button, closes on Escape and returns focus to the button", async () => {
@@ -69,7 +70,7 @@ describe("navigation drawer", () => {
     );
     await renderApp("/", "ru");
     await screen.findByRole("heading", { level: 1, name: "Обзор" });
-    expect(await screen.findByRole("button", { name: /Меню.*1 открытый алерт/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Меню 1 открытый алерт" })).toBeInTheDocument();
   });
 });
 
@@ -314,5 +315,221 @@ describe("business IDE layout", () => {
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
     expect(runnerCalls).toBe(0);
+    // CLI limits are Owner-only (KIN-143): a member sees none.
+    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the Owner the CLI limits of the task's runner, the task's CLI first (KIN-143)", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    const at = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+    const snap = (cli: string, kind: string, pct: number) => ({ cli, account: "", status: "allowed" as const,
+      source: "stream" as const, observedAt: at(-1), receivedAt: at(-1), ageSeconds: 60, stale: false, nearLimit: false,
+      heldUntil: null, windows: [{ kind, usedPercent: pct, resetsAt: at(90), windowMinutes: 300, state: "ok" as const }] });
+    server.use(http.get("/api/runners", () => json([{ ...runner, usage: [snap("codex", "primary", 12), snap("claude", "five_hour", 81)] }])));
+    const { container } = await renderApp("/tasks/t1");
+    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const bars = await within(card).findAllByRole("progressbar");
+    expect(bars.map((b) => b.getAttribute("aria-valuetext"))).toEqual(["81%", "12%"]);
+    expect(within(card).getByRole("progressbar", { name: "5-hour" })).toBeInTheDocument();
+    expect(within(card).getByText("Near limit")).toBeInTheDocument();
+    expect(within(card).getAllByText(/^resets in 1 hr 30 min/)).toHaveLength(2);
+    await expectAccessible(container);
+  });
+});
+
+// KIN-157: grouped navigation with icons, counters as badges and a user menu instead of loose header controls.
+describe("grouped navigation", () => {
+  const groupLinks = (name: string, nav = "Main") =>
+    within(within(screen.getByRole("navigation", { name: nav })).getByRole("list", { name }))
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+
+  it("groups the Owner's pages under Work, Infrastructure and Administration, one icon per page", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const { container } = await renderApp("/runners");
+    await screen.findByRole("heading", { level: 1, name: "Runners" });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const labels = within(nav).getAllByRole("list").map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent);
+    expect(labels).toEqual(["Work", "Infrastructure", "Administration"]);
+    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Tasks", "Approvals", "Alerts"]);
+    expect(groupLinks("Infrastructure")).toEqual(["Runners", "Agents", "Network", "Storage"]);
+    expect(groupLinks("Administration")).toEqual(["Users", "Integrations", "Telegram", "Maintenance", "Audit log"]);
+    for (const link of within(nav).getAllByRole("link")) {
+      const icons = link.querySelectorAll("svg.nav-icon");
+      expect(icons).toHaveLength(1);
+      expect(icons[0]).toHaveAttribute("aria-hidden", "true");
+      expect(icons[0]).toHaveAttribute("stroke", "currentColor");
+    }
+    expect(within(nav).getByRole("link", { name: "Runners" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+    // The account page moved into the user menu.
+    expect(within(nav).queryByRole("link", { name: "Account" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows a member only the Work group", async () => {
+    server.use(http.get("/api/auth/me", () => json<Me>({ id: "u2", login: "alice", role: "user", mustChangePassword: false })));
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getAllByRole("list")).toHaveLength(1);
+    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Tasks", "Approvals", "Alerts"]);
+    expect(within(nav).queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+  });
+
+  it("counts open alerts and approvals waiting for a decision as badges", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/alerts", () =>
+        json([{ id: "a1", kind: "runner_offline", severity: "warning", subject: "r1", details: {}, state: "OPEN",
+          occurrences: 1, firstSeenAt: "2026-11-26T10:00:00Z", lastSeenAt: "2026-11-26T10:00:00Z", ackedAt: null,
+          closedAt: null, canManage: true }]),
+      ),
+      http.get("/api/approvals", ({ request }) =>
+        json(new URL(request.url).searchParams.get("state") === "pending" ? [{ id: "ap1" }, { id: "ap2" }] : []),
+      ),
+    );
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const approvals = await within(nav).findByRole("link", { name: "Approvals 2 waiting for a decision" });
+    expect(approvals.querySelector(".badge")).toHaveTextContent(/^2/);
+    const alerts = await within(nav).findByRole("link", { name: "Alerts 1 open alert" });
+    expect(alerts.querySelector(".badge")).toHaveTextContent(/^1/);
+  });
+
+  it("names the groups, counters and user menu in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals", () => json([{ id: "ap1" }, { id: "ap2" }, { id: "ap3" }])),
+    );
+    await renderApp("/", "ru");
+    await screen.findByRole("heading", { level: 1, name: "Обзор" });
+    expect(groupLinks("Работа", "Основное меню")).toEqual(["Обзор", "Проекты", "Задачи", "Согласования", "Алерты"]);
+    expect(groupLinks("Инфраструктура", "Основное меню")).toHaveLength(4);
+    expect(groupLinks("Администрирование", "Основное меню")).toHaveLength(5);
+    expect(await screen.findByRole("link", { name: "Согласования 3 ждут решения" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Меню пользователя: owner" }));
+    const panel = screen.getByRole("region", { name: "Меню пользователя: owner" });
+    expect(within(panel).getByText("Владелец")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Безопасность" })).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox", { name: "Язык" })).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox", { name: "Тема" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Выйти" })).toBeInTheDocument();
+  });
+});
+
+describe("user menu", () => {
+  it("draws the avatar from the login's initials", () => {
+    expect(initials("owner")).toBe("OW");
+    expect(initials("alice.smith")).toBe("AS");
+    expect(initials("иван-петров")).toBe("ИП");
+    expect(initials("x")).toBe("X");
+    expect(initials("...")).toBe(".");
+  });
+
+  afterEach(() => {
+    delete document.documentElement.dataset.theme;
+    window.localStorage.clear();
+  });
+
+  it("replaces the loose header controls with a disclosure that Escape closes, returning focus", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const { container } = await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const header = screen.getByRole("banner");
+    // No loose language switcher or sign-out button in the header row.
+    expect(within(header).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    const button = within(header).getByRole("button", { name: "User menu: owner" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(within(button).getByText("OW")).toHaveAttribute("aria-hidden", "true");
+
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const panel = screen.getByRole("region", { name: "User menu: owner" });
+    expect(button).toHaveAttribute("aria-controls", panel.id);
+    expect(within(panel).getByText("owner")).toBeInTheDocument();
+    expect(within(panel).getByText("Owner")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Security" })).toHaveAttribute("href", "/account/security");
+    expect(within(panel).getByRole("link", { name: "Notifications" })).toHaveAttribute("href", "/account/notifications");
+    expect(within(panel).getByRole("combobox", { name: "Language" })).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox", { name: "Theme" })).toHaveValue("system");
+    expect(within(panel).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    await expectAccessible(container);
+
+    await user.click(within(panel).getByRole("combobox", { name: "Language" }));
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "User menu: owner" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("closes before the navigation drawer on Escape, and when focus tabs out of it", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const user = userEvent.setup();
+    const menu = screen.getByRole("button", { name: "Menu" });
+    const button = screen.getByRole("button", { name: "User menu: owner" });
+    await user.click(menu);
+    await user.click(button);
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button);
+    screen.getByRole("button", { name: "Sign out" }).focus();
+    await user.tab();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes on a press outside and after choosing Account", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "User menu: owner" });
+    await user.click(button);
+    await user.click(screen.getByRole("heading", { level: 1, name: "Overview" }));
+    expect(button).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button);
+    await user.click(screen.getByRole("link", { name: "Security" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
+    await waitFor(() => expect(button).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("switches the theme and remembers it in this browser", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "User menu: owner" }));
+    const theme = screen.getByRole("combobox", { name: "Theme" });
+    await user.selectOptions(theme, "dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("kindevai.theme")).toBe("dark");
+    await user.selectOptions(theme, "system");
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(window.localStorage.getItem("kindevai.theme")).toBeNull();
+  });
+
+  it("leaves the theme to Telegram in the Mini App", async () => {
+    server.use(
+      http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
+      http.post("/api/telegram/login", () => json({ user: owner })),
+    );
+    await renderApp("/", "en", { initData: "query_id=1&hash=x", startParam: "", languageCode: "en" });
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "User menu: owner" }));
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Theme" })).not.toBeInTheDocument();
   });
 });

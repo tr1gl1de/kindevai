@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -40,14 +40,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +179,44 @@ func TestOwnerRecoveredRaisesACriticalAlert(t *testing.T) {
 	}
 }
 
+// KIN-139 AC: an Owner opening a runner terminal raises an info alert per session ("Terminal opened on <runner> by
+// <user>"), which the Alert Center sends to the Owners over Telegram.
+func TestTerminalOpenedRaisesAnInfoAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened",
+		map[string]any{"runnerId": "r1", "terminalSession": "s1", "userId": "u1", "login": "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.TerminalOpenedDedupKey("s1"))
+	if !ok || a.Kind != domain.KindTerminalOpened || a.Severity != domain.SeverityInfo || a.Subject != "r1" ||
+		a.Details["login"] != "owner" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened", map[string]any{"login": "x"}); !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
+// KIN-150: a suspected cloned passkey raises a critical alert for the Owners.
+func TestPasskeyCloneSuspectedRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"userId": "u1",
+		"login": "alice", "passkeyId": "p1", "name": "MacBook", "at": "2026-12-07T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.PasskeyCloneDedupKey("p1"))
+	if !ok || a.Kind != domain.KindPasskeyCloneSuspected || a.Severity != domain.SeverityCritical || a.Subject != "alice" ||
+		a.Details["name"] != "MacBook" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"login": "alice"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // Malformed events can never succeed: they are permanent failures, not retried.
 func TestSourcesRejectIncompleteEvents(t *testing.T) {
 	t.Parallel()
@@ -204,14 +235,7 @@ func TestSourcesRejectIncompleteEvents(t *testing.T) {
 // KIN-59: a full runner output storage is one grouped Control Plane alert; output stored again resolves it.
 func TestRunnerOutputFullGroupsAndResolves(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	repo := alertsdb.New(d)
 	n := 0
 	svc := &app.Service{Repo: repo, People: nobody{}, Tx: db.Transactor{DB: d},
@@ -418,5 +442,51 @@ func TestCLIHeldOlderThanTheLastReadyOpensNoAlert(t *testing.T) {
 	held(t0.Add(3 * time.Hour).Format(time.RFC3339Nano)) // a newer hold opens a new alert
 	if _, ok := e.active(t, key); !ok {
 		t.Fatal("a cli_held after the ready opened no alert")
+	}
+}
+
+// KIN-142: a used-up CLI window is one warning alert per runner, CLI, window and reset time; the optional ≥90%
+// notice is an info alert of its own; both resolve after the reset.
+func TestCLIUsageLimitHitRaisesAndResolves(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	resets := "2026-12-07T17:00:00Z"
+	hit := map[string]any{"runnerId": "r1", "cli": "claude", "window": "five_hour", "level": "full", "resetsAt": resets,
+		"usedPercent": 100, "at": "2026-12-07T12:00:00Z"}
+	for range 2 {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", hit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := events.CLIUsageDedupKey("full", "r1", "claude", "five_hour", resets)
+	if key != "cli-usage/r1/claude/five_hour/1796662800" {
+		t.Fatalf("dedup key = %q", key)
+	}
+	a, ok := e.active(t, key)
+	if !ok || a.Kind != domain.KindCLIUsageLimitHit || a.Severity != domain.SeverityWarning || a.ProjectID != "" ||
+		a.Details["cli"] != "claude" || a.Details["window"] != "five_hour" || a.Details["resetsAt"] != resets ||
+		a.Details["usedPercent"] != "100" || a.Occurrences != 2 {
+		t.Fatalf("alert %+v %v", a, ok)
+	}
+	high := map[string]any{"runnerId": "r1", "cli": "codex", "window": "seven_day", "level": "high", "resetsAt": resets,
+		"usedPercent": 92.4, "at": "2026-12-07T12:00:00Z"}
+	if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_high", high); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := e.active(t, events.CLIUsageDedupKey("high", "r1", "codex", "seven_day", resets)); !ok ||
+		a.Kind != domain.KindCLIUsageHigh || a.Severity != domain.SeverityInfo || a.Details["usedPercent"] != "92" {
+		t.Fatalf("high notice %+v %v", a, ok)
+	}
+	hit["at"] = "2026-12-07T17:00:30Z"
+	if err := e.deliver(t, e.h.CLIUsageReset, "alerts.cli_usage_reset", hit); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.active(t, key); ok {
+		t.Fatal("still active after the reset")
+	}
+	for _, p := range []map[string]any{{"runnerId": "r1"}, {"runnerId": "r1", "cli": "claude", "window": "w", "level": "full", "resetsAt": "soon"}} {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", p); !messaging.IsPermanent(err) {
+			t.Fatalf("%v: err = %v, want permanent", p, err)
+		}
 	}
 }

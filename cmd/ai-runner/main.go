@@ -37,6 +37,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/mockagent"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/outputs"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/process"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/spoolevents"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
@@ -403,6 +404,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
 	wireAgents(x, d, agents, strict)                  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
+	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
 		return fmt.Errorf("recovering running attempts: %w", err)
 	}
@@ -410,7 +412,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	agent.Context = ctx
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
-	ch.Commands = withUsage(usage, withNetwork(agent, ch.Commands))
+	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
+	ch.Commands = withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
@@ -420,7 +423,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, terminal},
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal},
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
 	return conn.Run(ctx, en, id)
 }
@@ -442,6 +445,19 @@ func wireAttachments(x *sessionapp.Executor, cp *controlplane.Client, server dom
 	x.Attachments = &attachments.Deliverer{Fetch: func(ctx context.Context, id, token string, w io.Writer, max int64) error {
 		return cp.DownloadAttachment(ctx, server, id, token, w, max)
 	}}
+}
+
+// wireOutputs gives writing CLI attempts an outbox and returns what agent-exec collected from it to the Control
+// Plane the runner is enrolled with (the same verified TLS, no proxy), with the attempt's upload token.
+func wireOutputs(x *sessionapp.Executor, cp *controlplane.Client, server domain.ServerURL) {
+	x.Outputs = &outputs.Returner{Limits: sessiondomain.DefaultOutputLimits(),
+		Upload: func(ctx context.Context, token, name, sum string, size int64, body io.Reader) (protocol.OutputStored, error) {
+			stored, err := cp.UploadOutput(ctx, server, token, name, sum, size, body)
+			if ref, ok := errors.AsType[*controlplane.OutputRefusedError](err); ok {
+				return stored, &outputs.Refusal{Status: ref.Status, Code: ref.Code}
+			}
+			return stored, err
+		}}
 }
 
 // newExecutor wires the session context (KIN-23) onto the channel: commands start and cancel attempts (the mock

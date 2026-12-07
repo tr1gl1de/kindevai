@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation, useMatch } from "react-router";
 import { BrandLogo } from "../ui/BrandLogo";
 import type { Me } from "../api/types";
-import { useLogout } from "../features/identity/api";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useAlerts } from "../features/alerts/api";
+import { useApprovals } from "../features/approvals/api";
 import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
 import { DemoBadge } from "../features/demo/DemoBadge";
+import { useTelegramBackButton } from "../features/telegram/buttons";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { useTask } from "../features/tasks/api";
+import { Badge } from "../ui/Badge";
+import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ContextPanel } from "./ContextPanel";
+import { NavIcon, type NavPage } from "./NavIcon";
 import { ProjectTree } from "./ProjectTree";
+import { UserMenu } from "./UserMenu";
 
 /**
  * Where the context panel goes (KIN-136): a third column from 1440 px, a drawer behind a header toggle from 1024 px,
@@ -22,23 +26,21 @@ type PanelMode = "column" | "drawer" | "inline";
 
 export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const { t } = useTranslation();
-  const logout = useLogout();
   const alerts = useAlerts("active");
   const open = alerts.data?.filter((a) => a.state === "OPEN").length ?? 0;
+  const waiting = useApprovals("pending").data?.length ?? 0;
   const drawer = useDrawer();
   const telegram = useTelegramLaunch() !== null;
+  useTelegramBackButton();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const wide = useMediaQuery("(min-width: 1440px)");
   const mode: PanelMode = telegram || !desktop ? "inline" : wide ? "column" : "drawer";
   const panel = useContextPanel(me.id, mode);
+  // The panel's slot: the page is not inside the panel, so the shell hands the slot to it (ContextPanelContent).
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const task = useTask(taskId ?? "", taskId !== null && mode === "column");
-  const openAlerts = open > 0 && (
-    <span className="nav-count">
-      {open}
-      <span className="visually-hidden"> {t("nav.alertsOpen", { count: open })}</span>
-    </span>
-  );
+  const openAlerts = open > 0 && <NavCount count={open} text={t("nav.alertsOpen", { count: open })} />;
   return (
     <div
       className={mode === "inline" ? "shell" : "shell ide"}
@@ -60,7 +62,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <svg className="menu-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
-          {t("nav.menu")}
+          <span className="menu-label">{t("nav.menu")}</span>{" "}
           {!drawer.open && openAlerts}
         </button>
         <span className="brand">
@@ -84,48 +86,87 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
               {t("workspace.panelToggle")}
             </button>
           )}
-          <span className="user">
-            <span className="visually-hidden">{t("app.signedInAs")} </span>
-            <span>{me.login}</span>
-          </span>
-          <LanguageSwitcher />
-          <button type="button" className="button subtle" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            {t("login.signOut")}
-          </button>
+          <UserMenu me={me} themeChoice={!telegram} />
         </div>
       </header>
       {/* The context drawer covers the page's right side: what lies under it is inert while it is open (WCAG 2.4.11). */}
       <nav id="main-nav" aria-label={t("nav.label")} className="sidebar" inert={panel.drawer || undefined}>
-        <NavLink to="/" end>
-          {t("nav.overview")}
-        </NavLink>
-        <NavLink to="/projects">{t("nav.projects")}</NavLink>
-        <NavLink to="/tasks">{t("nav.tasks")}</NavLink>
-        <NavLink to="/approvals">{t("nav.approvals")}</NavLink>
-        <NavLink to="/alerts">
-          {t("nav.alerts")}
-          {openAlerts}
-        </NavLink>
-        {me.role === "owner" && <NavLink to="/users">{t("nav.users")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/runners">{t("nav.runners")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/infrastructure/storage">{t("nav.storage")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/integrations">{t("nav.integrations")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/agents">{t("nav.agents")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/network">{t("nav.network")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/audit">{t("nav.audit")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/settings/telegram">{t("nav.telegram")}</NavLink>}
-        {me.role === "owner" && <NavLink to="/settings/maintenance">{t("nav.maintenance")}</NavLink>}
-        <NavLink to="/account/password" className="nav-account">
-          {t("nav.changePassword")}
-        </NavLink>
+        <NavGroup label={t("nav.groupWork")}>
+          <NavItem to="/" page="overview" end />
+          <NavItem to="/projects" page="projects" />
+          <NavItem to="/tasks" page="tasks" />
+          <NavItem to="/approvals" page="approvals" count={waiting} countText={t("nav.approvalsWaiting", { count: waiting })} />
+          <NavItem to="/alerts" page="alerts" count={open} countText={t("nav.alertsOpen", { count: open })} />
+        </NavGroup>
+        {me.role === "owner" && (
+          <>
+            <NavGroup label={t("nav.groupInfrastructure")}>
+              <NavItem to="/runners" page="runners" />
+              <NavItem to="/agents" page="agents" />
+              <NavItem to="/network" page="network" />
+              <NavItem to="/infrastructure/storage" page="storage" />
+            </NavGroup>
+            <NavGroup label={t("nav.groupAdministration")}>
+              <NavItem to="/users" page="users" />
+              <NavItem to="/integrations" page="integrations" />
+              <NavItem to="/settings/telegram" page="telegram" />
+              <NavItem to="/settings/maintenance" page="maintenance" />
+              <NavItem to="/audit" page="audit" />
+            </NavGroup>
+          </>
+        )}
         {mode === "column" && <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />}
       </nav>
       <main id="main" className="content" tabIndex={-1} inert={panel.drawer || undefined}>
         <MaintenanceBanner owner={me.role === "owner"} />
-        {children}
+        <ContextPanelSlotContext.Provider value={panel.shown ? slot : null}>{children}</ContextPanelSlotContext.Provider>
       </main>
-      {panel.shown && <ContextPanel ref={panel.panelRef} taskId={taskId} isOwner={me.role === "owner"} />}
+      {panel.shown && <ContextPanel ref={panel.panelRef} slotRef={setSlot} taskId={taskId} isOwner={me.role === "owner"} />}
     </div>
+  );
+}
+
+/** A labelled group of the main navigation (KIN-157): a list named by its visible label. */
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="nav-group">
+      <span id={id} className="nav-group-label">
+        {label}
+      </span>
+      <ul className="nav-list" aria-labelledby={id}>
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+/** A page link with its icon and, when something waits there, a counter badge that says what it counts. */
+function NavItem({ to, page, end, count = 0, countText }: { to: string; page: Exclude<NavPage, "account">; end?: boolean; count?: number; countText?: string }) {
+  const { t } = useTranslation();
+  return (
+    <li>
+      <NavLink to={to} end={end}>
+        <NavIcon page={page} />
+        <span className="nav-text">{t(`nav.${page}`)}</span>
+        {count > 0 && (
+          <>
+            {" "}
+            <NavCount count={count} text={countText ?? ""} />
+          </>
+        )}
+      </NavLink>
+    </li>
+  );
+}
+
+/** The visible number is decorative; the hidden text reads "3 open alerts" after the page name. */
+function NavCount({ count, text }: { count: number; text: string }) {
+  return (
+    <Badge tone="warning" className="nav-count">
+      <span aria-hidden="true">{count}</span>
+      <span className="visually-hidden">{text}</span>
+    </Badge>
   );
 }
 

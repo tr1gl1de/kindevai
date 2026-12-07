@@ -39,6 +39,9 @@ type AgentRoute struct {
 	Blocked string
 	// Cooling reports a runner's CLI held after cli_limit (until a reset, or until the Owner acts); nil: none.
 	Cooling func(runnerID, agent string) (domain.Cooling, bool)
+	// NearLimit reports a runner's CLI at 90% or more of a fresh usage window (KIN-142): it ranks below the others
+	// for that CLI; nil: none.
+	NearLimit func(runnerID, agent string) bool
 }
 
 // AgentMock is the agent of mock plans (the mock adapter, no AI): they are never routed.
@@ -164,6 +167,33 @@ func (s *Service) Schedule(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// ScheduleTask is a scheduler pass for one task only (KIN-169: the demo runner plays a live task while the scheduler
+// is off, so nothing else changes): a READY task starts its execution and its running execution's schedulable steps
+// are claimed. Leases, planning runs and other tasks are left alone. domain.ErrNotFound for an unknown task.
+func (s *Service) ScheduleTask(ctx context.Context, taskID string) error {
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t.State == domain.TaskReady {
+		if _, err := s.StartExecution(ctx, taskID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
+			!errors.Is(err, domain.ErrConflict) {
+			return fmt.Errorf("starting task %s: %w", taskID, err)
+		}
+	}
+	e, err := s.Repo.RunningExecution(ctx, taskID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.scheduleExecution(ctx, e.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+		return fmt.Errorf("scheduling execution %s: %w", e.ID, err)
+	}
+	return nil
+}
+
 // schedulable: READY, WAITING for a runner, an AI CLI or a CLI limit without an unknown attempt (KIN-33), or
 // WAITING for the network once its retry is due (KIN-31). A step a CLI limit held (KIN-79) waits for the limit's
 // reset unless routing may pick another CLI or runner (routed: the runner's CLI cools down in routing meanwhile).
@@ -197,7 +227,8 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		for _, ps := range rev.Plan().Steps {
 			caps[ps.Key] = ps
 		}
-		routed := s.Agents != nil && rev.CreatedBy() != MockPlanner
+		mock := rev.CreatedBy() == MockPlanner
+		routed := s.Agents != nil && !mock
 		if !slices.ContainsFunc(e.Steps, func(st domain.Step) bool { return schedulable(&st, s.now(), routed) }) &&
 			!blockedForRunner && t.State == domain.TaskRunning {
 			return s.blockIfStuck(ctx, &e, &t, nil) // nothing to assign: only the task's block state may change
@@ -244,7 +275,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 					return err
 				}
 			}
-			claim, err := s.stepClaim(ctx, routed, t.ProjectID, ps, st, choice)
+			claim, err := s.stepClaim(ctx, routed, mock && s.MockReviewLoop, t.ProjectID, ps, st, choice)
 			if err != nil {
 				// The registry could not be read: this step waits for the next pass, the others go on (never without
 				// its test evidence).
@@ -344,7 +375,7 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		}
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitAgent, Detail: detail}, false, nil
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling)
+	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
 }
 
@@ -376,12 +407,14 @@ func author(e *domain.Execution, ps domain.PlanStep) string {
 	return best
 }
 
-// stepClaim decides the review loop for a claim (KIN-35): a routed implementer step on an AI CLI runs it, and its
-// implementation attempts get the repository's test command.
-func (s *Service) stepClaim(ctx context.Context, routed bool, projectID string, ps domain.PlanStep, st *domain.Step,
+// stepClaim decides the review loop for a claim (KIN-35): a routed implementer step on an AI CLI runs it (so does a
+// mock plan's implementer step when mockLoop, KIN-169 demo mode), and its implementation attempts get the
+// repository's test command.
+func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectID string, ps domain.PlanStep, st *domain.Step,
 	choice domain.AgentChoice) (domain.StepClaim, error) {
+	implementer := ps.StepRole() == domain.StepRoleImplementer
 	c := domain.StepClaim{Agent: choice,
-		Review: routed && ps.StepRole() == domain.StepRoleImplementer && choice.Agent != "" && choice.Agent != AgentMock}
+		Review: routed && implementer && choice.Agent != "" && choice.Agent != AgentMock || mockLoop && implementer}
 	if (c.Review || st.Review) && st.Phase == domain.PhaseImplement && s.TestCommands != nil {
 		cmd, err := s.TestCommands.TestCommand(ctx, projectID, ps.Repository)
 		if err != nil {

@@ -1,54 +1,215 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
-import type { Me, Project, ProjectRole } from "../../api/types";
+import type { Me, Member, Project, ProjectRole, TaskListItem } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Card, Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { FormFooter } from "../../ui/FormFooter";
+import { Tabs } from "../../ui/Tabs";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
+import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
+import { UnsavedChangesGuard, useConfirmLeave } from "../../ui/unsaved";
 import { useMembers, useProject, useRemoveMember, useSetMember } from "./api";
 import { ProjectIntegrationsPanel } from "../integrations/ProjectIntegrationsPanel";
 import { ProjectYouTrackPanel } from "../integrations/ProjectYouTrackPanel";
+import { useProjectIntegrations } from "../integrations/api";
 import { RiskPolicyPanel } from "../approvals/RiskPolicyPanel";
 import { ProjectAgentsPanel } from "../agents/ProjectAgentsPanel";
 import { MuteProjectSwitch } from "../alerts/MuteProjectSwitch";
+import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
+import { isTerminal, useTasks } from "../tasks/api";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
+import { Skeleton } from "../../ui/Skeleton";
+import "./projects.css";
+
+/** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
+const TABS = ["overview", "members", "repositories", "risk-policy", "agents"] as const;
+type Tab = (typeof TABS)[number];
+const RECENT = 5;
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const project = useProject(id);
 
-  if (project.isPending) return <Loading />;
+  if (project.isPending) return <Skeleton variant="page" />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) return <ErrorState message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
-  const p = project.data;
+  return (
+    // Keyed by project: following a link to another project starts with fresh forms, not this one's drafts.
+    <UnsavedChangesGuard key={project.data.id}>
+      <ProjectView me={me} project={project.data} />
+    </UnsavedChangesGuard>
+  );
+}
+
+function ProjectView({ me, project: p }: { me: Me; project: Project }) {
+  const { t } = useTranslation();
+  const { tab } = useParams();
+  const navigate = useNavigate();
+  const confirmLeave = useConfirmLeave();
+  const owner = me.role === "owner";
+  const manages = owner || p.myRole === "project_admin";
+  const available = TABS.filter((x) => manages || (x !== "risk-policy" && x !== "agents"));
+  const current: Tab = available.find((x) => x === tab) ?? "overview";
+  const base = `/projects/${encodeURIComponent(p.id)}`;
+  const tabs = useRef<HTMLDivElement>(null);
+  const byKeyboard = useRef(false);
+  const shown = useRef(current);
+
+  // An unknown tab, or one this user may not open, falls back to the overview.
+  useEffect(() => {
+    if (tab !== undefined && tab !== current) void navigate(base, { replace: true });
+  }, [tab, current, base, navigate]);
+
+  // On a phone the tab list scrolls sideways: keep the selected tab in view (also after a deep link).
+  useEffect(() => {
+    tabs.current?.querySelector<HTMLElement>(`[role=tab][id$="-tab-${current}"]`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [current]);
+
+  // A new section is announced like a new page: focus its heading, unless the arrow keys are moving along the tabs.
+  useEffect(() => {
+    if (shown.current === current) return;
+    shown.current = current;
+    if (byKeyboard.current) {
+      byKeyboard.current = false;
+      return;
+    }
+    const heading = tabs.current?.querySelector<HTMLElement>(".tab-panel h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }, [current, shown, byKeyboard, tabs]);
+
+  const panel = (x: Tab) => {
+    switch (x) {
+      case "overview":
+        return <Overview project={p} />;
+      case "members":
+        return <Members project={p} canManage={owner} />;
+      case "repositories":
+        return (
+          <>
+            <ProjectYouTrackPanel project={p} isOwner={owner} />
+            {owner && <ProjectIntegrationsPanel project={p} />}
+          </>
+        );
+      case "risk-policy":
+        return <RiskPolicyPanel projectId={p.id} canEdit={owner} />;
+      case "agents":
+        return <ProjectAgentsPanel projectId={p.id} />;
+    }
+  };
+
   return (
     <>
       <p className="breadcrumbs">
-        <Link to="/projects">{t("projects.back")}</Link>
+        <Link to="/projects" className="tap-link">
+          {t("projects.back")}
+        </Link>
       </p>
       <div className="page-head">
         <PageHeading>{p.name}</PageHeading>
         <RoleLabel role={p.myRole} />
       </div>
-      <p className="muted">{p.slug}</p>
-      <p>
-        <Link to={`/tasks?projectId=${encodeURIComponent(p.id)}`}>{t("tasks.projectLink")}</Link>
-      </p>
+      <p className="muted project-slug">{p.slug}</p>
+      <ProjectStats project={p} owner={owner} />
       <MuteProjectSwitch projectId={p.id} projectName={p.name} />
-      <Members project={p} canManage={me.role === "owner"} />
-      <ProjectYouTrackPanel project={p} isOwner={me.role === "owner"} />
-      {me.role === "owner" && <ProjectIntegrationsPanel project={p} />}
-      {(me.role === "owner" || p.myRole === "project_admin") && (
-        <RiskPolicyPanel projectId={p.id} canEdit={me.role === "owner"} />
-      )}
-      {(me.role === "owner" || p.myRole === "project_admin") && <ProjectAgentsPanel projectId={p.id} />}
+      <div ref={tabs} className="project-tabs">
+        <Tabs
+          label={t("projectPage.tabs")}
+          selected={current}
+          onSelect={(x, via) =>
+            x !== current &&
+            confirmLeave(() => {
+              byKeyboard.current = via === "keyboard";
+              void navigate(x === "overview" ? base : `${base}/${x}`);
+            })
+          }
+          tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), content: panel(x) }))}
+        />
+      </div>
     </>
+  );
+}
+
+/** Header counters: tasks active and done, repositories (only the Owner reads the registry) and members. */
+function ProjectStats({ project, owner }: { project: Project; owner: boolean }) {
+  const { t } = useTranslation();
+  const tasks = useTasks({ projectId: project.id, state: "" });
+  const members = useMembers(project.id, true);
+  const integrations = useProjectIntegrations(project.id, owner);
+  const count = (n: number | undefined) => (n === undefined ? "—" : String(n));
+  const list = tasks.data?.tasks;
+  const items = [
+    { key: "active", label: t("projectPage.activeTasks"), value: count(list?.filter((x) => !isTerminal(x.state)).length) },
+    { key: "done", label: t("projectPage.doneTasks"), value: count(list?.filter((x) => x.state === "COMPLETED").length) },
+    ...(owner
+      ? [{ key: "repos", label: t("projectPage.repositories"), value: count(integrations.data?.repositories.length) }]
+      : []),
+    { key: "members", label: t("projectPage.members"), value: count(members.data?.length) },
+  ];
+  return (
+    <section aria-label={t("projectPage.glance")} className="project-stats">
+      <DescriptionList items={items} />
+    </section>
+  );
+}
+
+function Overview({ project }: { project: Project }) {
+  const { t, i18n } = useTranslation();
+  const tasks = useTasks({ projectId: project.id, state: "" });
+  const list = tasks.data?.tasks;
+  const n = (pred: (x: TaskListItem) => boolean) => (list ? String(list.filter(pred).length) : "—");
+  const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
+  const columns: Column<TaskListItem>[] = [
+    { key: "task", header: t("tasks.colTask"), linkText: (x) => x.title, render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div> },
+    { key: "state", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
+    { key: "updated", header: t("projectPage.updated"), render: (x) => formatDateTime(x.updatedAt, i18n.language) },
+  ];
+  const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
+  return (
+    <Section title={t("projectPage.tab_overview")}>
+      <div className="project-kpis">
+        <DescriptionList
+          items={[
+            { key: "running", label: t("projectPage.inProgress"), value: n((x) => !isTerminal(x.state) && x.state !== "AWAITING_APPROVAL") },
+            { key: "approval", label: t("tasks.state_AWAITING_APPROVAL"), value: n((x) => x.state === "AWAITING_APPROVAL") },
+            { key: "failed", label: t("tasks.state_FAILED"), value: n((x) => x.state === "FAILED") },
+            {
+              key: "time",
+              label: t("tasks.agentTime"),
+              value: tasks.data ? <AgentTimeValue ms={tasks.data.total.ms} status={tasks.data.total.status} /> : "—",
+            },
+          ]}
+        />
+      </div>
+      <Card title={t("projectPage.recentTasks")} headingLevel={3} footer={
+          <Link to={allTasks} className="tap-link">
+            {t("projectPage.allTasks")}
+          </Link>
+        }>
+        <DataTable
+          caption={t("projectPage.recentTasks")}
+          columns={columns}
+          rows={recent}
+          rowKey={(x) => x.id}
+          rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
+          error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
+          empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={4} />}
+        />
+      </Card>
+    </Section>
   );
 }
 
@@ -81,50 +242,40 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
     }
   }
 
+  const columns: Column<Member>[] = [
+    { key: "login", header: t("members.login"), render: (m) => m.login, sortValue: (m) => m.login },
+    { key: "role", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
+    ...(canManage
+      ? [
+          {
+            key: "actions",
+            header: t("members.actions"),
+            hideHeader: true,
+            className: "row-actions",
+            render: (m: Member) => (
+              <Button variant="danger" size="sm" aria-label={t("members.removeLabel", { login: m.login })} onClick={() => setConfirm(m.login)}>
+                {t("members.remove")}
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <section aria-labelledby="members-title" className="section">
+    <section aria-labelledby="members-title" className="page-section">
       <h2 id="members-title" ref={heading} tabIndex={-1}>
         {t("members.title")}
       </h2>
       <FormAlert message={removeError} />
-      {members.isPending && <Loading />}
-      {members.isError && <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} />}
-      {members.data?.length === 0 && <p className="muted">{t("members.empty")}</p>}
-      {members.data && members.data.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("members.login")}</th>
-                <th scope="col">{t("members.role")}</th>
-                {canManage && <th scope="col">{t("members.actions")}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {members.data.map((m) => (
-                <tr key={m.userId}>
-                  <td>{m.login}</td>
-                  <td>
-                    <RoleLabel role={m.role} />
-                  </td>
-                  {canManage && (
-                    <td>
-                      <button
-                        type="button"
-                        className="button subtle"
-                        aria-label={t("members.removeLabel", { login: m.login })}
-                        onClick={() => setConfirm(m.login)}
-                      >
-                        {t("members.remove")}
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        caption={t("members.title")}
+        columns={columns}
+        rows={members.data}
+        rowKey={(m) => m.userId}
+        error={members.isError ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
+        empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
+      />
       {canManage && <AddMember project={project} />}
       {confirm && (
         <ConfirmDialog
@@ -197,11 +348,7 @@ function AddMember({ project }: { project: Project }) {
         <option value="member">{t("projects.role_member")}</option>
         <option value="project_admin">{t("projects.role_project_admin")}</option>
       </SelectField>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={setMember.isPending}>
-          {setMember.isPending ? t("form.submitting") : t("members.add")}
-        </button>
-      </div>
+      <FormFooter dirty={login.trim() !== ""} saving={setMember.isPending} label={t("members.add")} track={false} />
     </form>
   );
 }

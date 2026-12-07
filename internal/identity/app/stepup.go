@@ -54,8 +54,8 @@ type StepUpNotifier interface {
 	AskConfirmation(ctx context.Context, key string, chatID int64, p domain.StepUpPrompt, confirmData, denyData string) error
 }
 
-// StepUpService implements step-up confirmation of dangerous actions: password re-entry or a Telegram button,
-// either one turning into a single-use grant bound to the session and an action scope.
+// StepUpService implements step-up confirmation of dangerous actions: a passkey assertion (stepup_passkey.go),
+// password re-entry or a Telegram button, each one turning into a single-use grant bound to the session and an action scope.
 type StepUpService struct {
 	Repo      StepUpRepository
 	Users     UserRepository
@@ -63,10 +63,13 @@ type StepUpService struct {
 	Vault     BotTokenVault // the bot must be configured for the telegram method
 	Passwords PasswordVerifier
 	Notifier  StepUpNotifier
-	Tx        TxRunner
-	Audit     AuditLog
-	Now       func() time.Time
-	Rand      io.Reader
+	// Passkeys and Assertions enable the passkey method (KIN-152); nil leaves it off.
+	Passkeys   StepUpPasskeys
+	Assertions PasskeyAssertion
+	Tx         TxRunner
+	Audit      AuditLog
+	Now        func() time.Time
+	Rand       io.Reader
 	// Wake, if set, is called after a challenge is stored so the Telegram update poller starts listening.
 	Wake   func()
 	Logger *slog.Logger
@@ -79,7 +82,8 @@ func (s *StepUpService) logger() *slog.Logger {
 	return s.Logger
 }
 
-// Methods lists the step-up methods of userID.
+// Methods lists the step-up methods of userID. The passkey method is listed when the user has a passkey; whether
+// the page's address and browser can use it is decided by the caller (HTTP: the relying party; UI: WebAuthn).
 func (s *StepUpService) Methods(ctx context.Context, userID string) ([]domain.StepUpMethod, error) {
 	u, err := s.Users.ByID(ctx, userID)
 	if err != nil {
@@ -90,6 +94,13 @@ func (s *StepUpService) Methods(ctx context.Context, userID string) ([]domain.St
 		return nil, err
 	}
 	var available []domain.StepUpMethod
+	hasPasskey, err := s.hasPasskey(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if hasPasskey {
+		available = append(available, domain.StepUpPasskey)
+	}
 	if u.HasPassword() {
 		available = append(available, domain.StepUpPassword)
 	}

@@ -29,6 +29,8 @@ const (
 // (KIN-23); until then the heartbeat carries only the runner's send time, informational.
 type Heartbeat struct {
 	SentAt string `json:"sentAt,omitempty"` // RFC 3339, the runner's clock
+	// Usage is the AI CLIs' limit windows (KIN-141), present when they changed since the link's last heartbeat.
+	Usage []UsageSnapshot `json:"usage,omitempty"`
 }
 
 // Tool is a command-line tool the runner found on its PATH.

@@ -122,6 +122,19 @@ export interface InvitationPreview {
   expiresAt: string;
 }
 
+/** Owner recovery link check (KIN-149): the Owner's login and the passkeys that will be kept unless revoked. */
+export interface RecoveryPreview {
+  login: string;
+  expiresAt: string;
+  passkeys: { id: string; name: string; createdAt: string }[];
+}
+
+export interface RecoverRequest {
+  token: string;
+  password: string;
+  revokePasskeys: boolean;
+}
+
 export interface AcceptInvitationRequest {
   token: string;
   login: string;
@@ -1265,4 +1278,18 @@ export interface DiscussionLimitError extends ApiErrorBody {
   code: DiscussionLimitCode;
   limit?: number;
   retryAfterSec?: number;
+}
+
+/** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
+export type StepUpMethod = "password" | "telegram" | (string & {});
+
+export type StepUpStatus = "pending" | "granted" | "denied" | "expired";
+
+/** POST /api/auth/step-up and GET /api/auth/step-up/{id}. */
+export interface StepUpView {
+  status: StepUpStatus;
+  id?: string;
+  scope: string;
+  method: StepUpMethod;
+  expiresAt: string;
 }

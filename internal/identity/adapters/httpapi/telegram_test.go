@@ -75,6 +75,10 @@ type tgEnv struct {
 	clock *clock
 	vault *memVault
 	logs  *bytes.Buffer
+	// step-up (KIN-137)
+	stepUp *app.StepUpService
+	asked  *memNotifier
+	authn  *AuthHandler
 }
 
 // initData signs Mini App launch data like Telegram does (HMAC-SHA256 with key HMAC("WebAppData", bot token)).
@@ -155,6 +159,16 @@ func telegramStack(t *testing.T) *tgEnv {
 	(&TelegramHandler{Service: tg, Limiter: lim(), Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
 	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}).Register(mux)
+	e.authn = authn
+	e.asked = &memNotifier{}
+	e.stepUp = &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Telegram: sqlite.NewTelegramRepository(d),
+		Vault: e.vault, Passwords: hasher, Notifier: e.asked, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader,
+		Logger: logger}
+	stepUp := &StepUpHandler{Service: e.stepUp, IPLimiter: authn.IPLimiter, LoginLimiter: authn.LoginLimiter,
+		TelegramLimiter: lim(), Logger: logger}
+	stepUp.Register(mux)
+	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e
 }
@@ -485,6 +499,29 @@ func TestUnlinkRevokesTelegramSessions(t *testing.T) {
 	}
 	// Linking again works after unlinking.
 	e.link(t, "alice", 42, "Ann")
+}
+
+// KIN-149: a passwordless account keeps its last sign-in method — unlinking its only Telegram is refused with
+// 409 last_sign_in_method; a password login for it fails like a wrong password (never a 500).
+func TestUnlinkKeepsTheLastSignInMethod(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 42, "Ann")
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/auth/login",
+		body: `{"login":"alice","password":"correct horse battery"}`}), 401, "invalid_credentials")
+	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+	r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
+	r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	wantError(t, rec, 409, "last_sign_in_method")
+	if countRows(t, e.db, "SELECT count(*) FROM telegram_identities WHERE user_id = 'u-alice'") != 1 {
+		t.Fatal("the last sign-in method was removed")
+	}
 }
 
 // AC: disabling the user revokes Telegram sessions and blocks Mini App sign-in.

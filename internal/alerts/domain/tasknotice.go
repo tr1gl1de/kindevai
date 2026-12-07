@@ -63,6 +63,7 @@ type TaskEvent struct {
 	Reason      string        `json:"reason,omitempty"`      // blocked: the reason category (runner, network, …)
 	Count       int           `json:"count,omitempty"`       // artifacts
 	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
+	Artifacts   []string      `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
 }
 
 // TaskNotice is one event waiting for (or already in) a recipient's message.

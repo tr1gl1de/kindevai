@@ -187,7 +187,11 @@ func (o *Outbox) call(ctx context.Context, r record) (err error) {
 	if h == nil {
 		return Permanent(errMissingHandler)
 	}
-	ctx, cancel := context.WithTimeout(ctx, o.q.cfg.DeliveryTimeout)
+	timeout := o.q.cfg.DeliveryTimeout
+	if d := o.q.cfg.TopicTimeouts[r.topic]; d > 0 {
+		timeout = d
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {

@@ -742,3 +742,49 @@ func TestOutboxOrderingKeyDeliversInEnqueueOrder(t *testing.T) {
 		t.Fatalf("y was not delivered after x went dead: %v", got)
 	}
 }
+
+// KIN-134: a topic with a longer delivery timeout (large uploads) gets it, others keep DeliveryTimeout; the lease
+// covers the longest so a live delivery is never claimed twice.
+func TestOutboxTopicTimeout(t *testing.T) {
+	t.Parallel()
+	cfg := messaging.Config{DeliveryTimeout: 30 * time.Second,
+		TopicTimeouts: map[string]time.Duration{"telegram.send_document": 3 * time.Minute}}
+	if l := cfg.WithDefaults().Lease; l != 3*time.Minute+30*time.Second {
+		t.Fatalf("lease = %s", l)
+	}
+	d, _ := newDB(t)
+	o := messaging.NewOutbox(d, cfg)
+	left := make(chan time.Duration, 2)
+	record := func(ctx context.Context, _ messaging.Delivery) error {
+		dl, _ := ctx.Deadline()
+		left <- time.Until(dl)
+		return nil
+	}
+	o.Handle("telegram.send_document", record)
+	o.Handle("youtrack.comment", record)
+	for _, m := range []messaging.Message{{Adapter: "telegram", Topic: "telegram.send_document", Key: "d", Payload: []byte(`{}`)}, msg("c")} {
+		if err := o.Enqueue(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- o.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	var long, short int
+	for range 2 {
+		select {
+		case l := <-left:
+			if l > time.Minute {
+				long++
+			} else if l <= 30*time.Second {
+				short++
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("not delivered")
+		}
+	}
+	if long != 1 || short != 1 {
+		t.Fatalf("long %d short %d", long, short)
+	}
+}

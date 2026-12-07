@@ -104,6 +104,8 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 		return &domain.ValidationError{Field: "kind", Code: "invalid"}
 	case len(e.Participants) > MaxParticipants:
 		return &domain.ValidationError{Field: "participants", Code: "too_many"}
+	case len(e.Event.Artifacts) > domain.MaxDocumentsPerMessage:
+		return &domain.ValidationError{Field: "artifacts", Code: "too_many"}
 	case s.Notices == nil:
 		return errors.New("task notices are not configured")
 	}
@@ -348,7 +350,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		if web := s.webURL("/tasks"); web != "" {
 			p.WebURL, p.WebButton = web, domain.WebButtonLabel(prefs.Language)
 		}
-		if err := f.enqueue(ctx, key, p, folded); err != nil {
+		if err := f.enqueue(ctx, key, "", p, folded); err != nil {
 			return 0, err
 		}
 		n++
@@ -366,7 +368,14 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		if web := s.webURL("/tasks/" + g.TaskID + taskChatFragment); web != "" {
 			p.WebURL, p.WebButton = web, domain.WebButtonLabel(prefs.Language)
 		}
-		if err := f.enqueue(ctx, key, p, noticeIDs(g.Notices)); err != nil {
+		ordering := ""
+		if s.Artifacts != nil && len(groupArtifacts(g)) > 0 {
+			ordering = chatOrderingKey(chat) // KIN-134: the files follow this message
+		}
+		if err := f.enqueue(ctx, key, ordering, p, noticeIDs(g.Notices)); err != nil {
+			return 0, err
+		}
+		if err := f.documents(ctx, u, chat, prefs, g, last.Title); err != nil {
 			return 0, err
 		}
 		n++
@@ -379,14 +388,15 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 	return n, nil
 }
 
-// enqueue sends one message and marks its notices sent with its key (the rate cap counts the keys).
-func (f *flush) enqueue(ctx context.Context, key string, p SendPayload, ids []int64) error {
+// enqueue sends one message (ordering: its outbox ordering key, "" for none) and marks its notices sent with its
+// key (the rate cap counts the keys).
+func (f *flush) enqueue(ctx context.Context, key, ordering string, p SendPayload, ids []int64) error {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	if err := f.s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterTelegram, Topic: TopicTelegramSend, Key: key,
-		Payload: b}); err != nil {
+		Payload: b, OrderingKey: ordering}); err != nil {
 		return fmt.Errorf("enqueueing notification: %w", err)
 	}
 	return f.s.Notices.MarkTaskNotices(ctx, ids, NoticeSent, key, f.now)

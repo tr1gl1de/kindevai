@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { Card } from "../../ui/Card";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useRunners } from "../runners/api";
@@ -15,28 +16,26 @@ export function RunnersCard() {
   const unreachable = approved.filter((r) => r.availability === "unreachable").length;
   const pending = rs.filter((r) => r.status === "pending").length;
   const attention = q.isSuccess && (online === 0 || unreachable > 0 || pending > 0);
+  const link = rs.length === 0 ? t("overview.addRunner") : t("overview.openRunners");
   return (
-    <section className={`card${attention ? " warn" : ""}`} aria-labelledby="ov-runners">
-      <h2 id="ov-runners">{t("overview.runnersTitle")}</h2>
+    <Card
+      title={t("overview.runnersTitle")}
+      tone={attention ? "warn" : undefined}
+      footer={q.isSuccess && <Link to="/runners">{link}</Link>}
+    >
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
         <p aria-busy="true">{t("app.loading")}</p>
       ) : rs.length === 0 ? (
-        <>
-          <p>{t("overview.runnersNone")}</p>
-          <Link to="/runners">{t("overview.addRunner")}</Link>
-        </>
+        <p>{t("overview.runnersNone")}</p>
       ) : (
-        <>
-          <ul className="runner-counts" aria-label={t("overview.runnerCounts")}>
-            <li>{t("overview.runnersOnline", { count: online })}</li>
-            <li>{t("overview.runnersUnreachable", { count: unreachable })}</li>
-            <li>{t("overview.runnersPending", { count: pending })}</li>
-          </ul>
-          <Link to="/runners">{t("overview.openRunners")}</Link>
-        </>
+        <ul className="runner-counts" aria-label={t("overview.runnerCounts")}>
+          <li>{t("overview.runnersOnline", { count: online })}</li>
+          <li>{t("overview.runnersUnreachable", { count: unreachable })}</li>
+          <li>{t("overview.runnersPending", { count: pending })}</li>
+        </ul>
       )}
-    </section>
+    </Card>
   );
 }

@@ -47,13 +47,16 @@ func TestStepUpMethods(t *testing.T) {
 		{[]domain.StepUpMethod{domain.StepUpTelegram}, []domain.StepUpMethod{domain.StepUpTelegram}}, // password-less accounts
 		{nil, []domain.StepUpMethod{}},
 		{[]domain.StepUpMethod{"carrier-pigeon", domain.StepUpTelegram, domain.StepUpTelegram}, []domain.StepUpMethod{domain.StepUpTelegram}},
+		// KIN-152: a passkey is offered first.
+		{[]domain.StepUpMethod{domain.StepUpTelegram, domain.StepUpPassword, domain.StepUpPasskey},
+			[]domain.StepUpMethod{domain.StepUpPasskey, domain.StepUpPassword, domain.StepUpTelegram}},
 	}
 	for _, c := range cases {
 		if got := domain.StepUpMethods(c.available...); !slices.Equal(got, c.want) {
 			t.Errorf("StepUpMethods(%v) = %v, want %v", c.available, got, c.want)
 		}
 	}
-	if !domain.StepUpPassword.Known() || domain.StepUpMethod("passkey").Known() {
+	if !domain.StepUpPassword.Known() || !domain.StepUpPasskey.Known() || domain.StepUpMethod("carrier-pigeon").Known() {
 		t.Error("Known() wrong")
 	}
 }

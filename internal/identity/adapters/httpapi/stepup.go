@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
@@ -16,7 +18,9 @@ import (
 // StepUpHandler serves step-up confirmation (KIN-137):
 //
 //	GET  /api/auth/step-up           methods available to the caller
-//	POST /api/auth/step-up           {method, scope, password | lang}: password → 200 granted; telegram → 202 pending
+//	POST /api/auth/step-up           {method, scope, password | lang}: password → 200 granted; telegram → 202 pending;
+//	                                 passkey (KIN-152): {method, scope} → 200 pending + WebAuthn request options,
+//	                                 then {method, scope, challengeId, credential} → 200 granted
 //	GET  /api/auth/step-up/{id}      state of the session's Telegram challenge (the UI polls it ≤ 2 min)
 //
 // and RequireStepUp for the handlers of dangerous actions. Grants live only on the server, keyed by the session.
@@ -28,7 +32,11 @@ type StepUpHandler struct {
 	LoginLimiter *ratelimit.Limiter
 	// TelegramLimiter bounds confirmation messages per user (spam in their chat).
 	TelegramLimiter *ratelimit.Limiter
-	Logger          *slog.Logger
+	// PasskeyLimiter bounds passkey step-up attempts per user (nil: unlimited). RP comes only from --public-url,
+	// exactly as for passkey registration (KIN-147).
+	PasskeyLimiter *ratelimit.Limiter
+	RP             domain.RelyingPartyConfig
+	Logger         *slog.Logger
 }
 
 // StepUpRequest is the body of POST /api/auth/step-up.
@@ -37,6 +45,9 @@ type StepUpRequest struct {
 	Scope    string `json:"scope"`
 	Password string `json:"password,omitempty"`
 	Lang     string `json:"lang,omitempty"` // language of the Telegram message: "en" or "ru"
+	// Passkey finish (KIN-152): the challenge id from the begin answer and the PublicKeyCredential JSON (toJSON()).
+	ChallengeID string          `json:"challengeId,omitempty"`
+	Credential  json.RawMessage `json:"credential,omitempty"`
 }
 
 // StepUpView is the state of a step-up attempt.
@@ -46,6 +57,8 @@ type StepUpView struct {
 	Scope     string    `json:"scope"`
 	Method    string    `json:"method"`
 	ExpiresAt time.Time `json:"expiresAt"` // of the challenge while pending, of the grant once granted
+	// Options are the WebAuthn request options of a pending passkey step-up, for navigator.credentials.get().
+	Options json.RawMessage `json:"options,omitempty"`
 }
 
 // StepUpRequiredBody is the 403 answer of RequireStepUp.
@@ -85,12 +98,25 @@ func (h *StepUpHandler) methods(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
-	m, err := h.Service.Methods(r.Context(), p.UserID)
+	m, err := h.available(r, p.UserID)
 	if err != nil {
 		h.internal(w, "listing step-up methods", err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"methods": m})
+}
+
+// available lists the caller's methods for this request: the passkey method only where this address can use
+// passkeys. (A browser without WebAuthn, e.g. some Telegram WebViews, hides it itself and keeps the others.)
+func (h *StepUpHandler) available(r *http.Request, userID string) ([]domain.StepUpMethod, error) {
+	m, err := h.Service.Methods(r.Context(), userID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.RP.For(r.Host, loopbackPeer(r)); err != nil {
+		m = slices.DeleteFunc(m, func(x domain.StepUpMethod) bool { return x == domain.StepUpPasskey })
+	}
+	return m, nil
 }
 
 func (h *StepUpHandler) start(w http.ResponseWriter, r *http.Request) {
@@ -113,6 +139,8 @@ func (h *StepUpHandler) start(w http.ResponseWriter, r *http.Request) {
 		h.password(w, r, p, in, client)
 	case domain.StepUpTelegram:
 		h.telegram(w, r, p, in, client)
+	case domain.StepUpPasskey:
+		h.passkey(w, r, p, in, client)
 	default:
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_method", "unknown step-up method")
 	}
@@ -162,10 +190,55 @@ func (h *StepUpHandler) telegram(w http.ResponseWriter, r *http.Request, p auth.
 		Scope: string(c.Scope), Method: string(domain.StepUpTelegram), ExpiresAt: c.ExpiresAt})
 }
 
+// passkey begins (no challengeId) or finishes a passkey step-up. Every challenge problem — unknown, used, expired,
+// another session's or another scope's, a sign-in or registration challenge — is 403 step_up_required: the user
+// simply starts again. A response that fails verification (another user's key, bad signature, counter that did
+// not advance) is 403 passkey_invalid and audited.
+func (h *StepUpHandler) passkey(w http.ResponseWriter, r *http.Request, p auth.Principal, in StepUpRequest, client string) {
+	if h.PasskeyLimiter != nil && !h.PasskeyLimiter.Allow(p.UserID) {
+		h.logger().Warn("step-up rate limited", "client", client, "by", "passkey")
+		rateLimited(w)
+		return
+	}
+	rp, err := h.RP.For(r.Host, loopbackPeer(r))
+	var ue *domain.PasskeysUnavailableError
+	if errors.As(err, &ue) {
+		httpx.WriteJSON(w, http.StatusConflict, unavailableBody{Error: "passkeys_unavailable",
+			Message: "passkeys are not available at this address", Reason: ue.Reason})
+		return
+	}
+	if err != nil {
+		h.internal(w, "passkey relying party", err)
+		return
+	}
+	if in.ChallengeID == "" {
+		b, err := h.Service.BeginPasskey(r.Context(), rp, p, sessionHash(r), in.Scope)
+		if err != nil {
+			h.fail(w, r, p, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, StepUpView{Status: string(domain.ChallengePending), ID: b.ChallengeID,
+			Scope: string(b.Scope), Method: string(domain.StepUpPasskey), ExpiresAt: b.ExpiresAt, Options: b.Options})
+		return
+	}
+	g, err := h.Service.FinishPasskey(r.Context(), rp, p, sessionHash(r), in.Scope, in.ChallengeID, in.Credential, client)
+	switch {
+	case errors.Is(err, domain.ErrStepUpRequired):
+		h.WriteRequired(w, r, p, in.Scope)
+	case errors.Is(err, domain.ErrPasskeyInvalid):
+		httpx.WriteError(w, http.StatusForbidden, "passkey_invalid", "the passkey response could not be verified")
+	case err != nil:
+		h.fail(w, r, p, err)
+	default:
+		httpx.WriteJSON(w, http.StatusOK, StepUpView{Status: string(domain.ChallengeGranted), Scope: string(g.Scope),
+			Method: string(g.Method), ExpiresAt: g.ExpiresAt})
+	}
+}
+
 func (h *StepUpHandler) fail(w http.ResponseWriter, r *http.Request, p auth.Principal, err error) {
 	switch {
 	case errors.Is(err, domain.ErrStepUpMethodNotAllowed):
-		m, merr := h.Service.Methods(r.Context(), p.UserID)
+		m, merr := h.available(r, p.UserID)
 		if merr != nil {
 			h.internal(w, "listing step-up methods", merr)
 			return
@@ -230,7 +303,7 @@ func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next htt
 // WriteRequired answers 403 step_up_required for scope with the caller's methods, for handlers whose use case
 // consumes the grant itself (e.g. the first password of a passwordless account, KIN-170).
 func (h *StepUpHandler) WriteRequired(w http.ResponseWriter, r *http.Request, p auth.Principal, scope string) {
-	m, err := h.Service.Methods(r.Context(), p.UserID)
+	m, err := h.available(r, p.UserID)
 	if err != nil {
 		h.internal(w, "listing step-up methods", err)
 		return

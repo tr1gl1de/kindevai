@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
 import { formatBytes, formatDateTime } from "../../ui/format";
-import { artifactUrl, CSV_PREVIEW_ROWS, fetchArtifact, TEXT_PREVIEW_BYTES } from "./api";
+import { artifactUrl, CSV_PREVIEW_ROWS, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
 import { DownloadLink, kindName, ShareButton } from "./FileCard";
 import { KindIcon, previewKind } from "./kinds";
@@ -86,6 +86,7 @@ export function ArtifactPreview({ taskId, a, opener, onClose }: {
 
 function Body({ taskId, a }: { taskId: string; a: Artifact }) {
   const kind = previewKind(a.kind, a.inline);
+  if (kind === "image" && a.size > IMAGE_PREVIEW_BYTES) return <Details a={a} tooLarge />;
   switch (kind) {
     case "pdf":
       return <PdfPreview taskId={taskId} a={a} />;
@@ -99,7 +100,7 @@ function Body({ taskId, a }: { taskId: string; a: Artifact }) {
 type Load = { state: "loading" } | { state: "error" } | { state: "text"; text: string } | { state: "image"; url: string };
 
 /** Fetches the preview's bytes: text kinds up to 1 MiB (a Range request), images whole as a blob URL. */
-function usePreviewData(url: string, image: boolean): Load {
+function usePreviewData(url: string, image: boolean, truncated: boolean): Load {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   useEffect(() => {
     const ctl = new AbortController();
@@ -111,7 +112,8 @@ function usePreviewData(url: string, image: boolean): Load {
           setLoad({ state: "image", url: blobUrl });
         } else {
           const bytes = new Uint8Array(await blob.arrayBuffer());
-          setLoad({ state: "text", text: new TextDecoder("utf-8").decode(bytes) });
+          // A cut file may end inside a character: streaming decode drops the partial sequence instead of showing U+FFFD.
+          setLoad({ state: "text", text: new TextDecoder("utf-8").decode(bytes, { stream: truncated }) });
         }
       })
       .catch(() => {
@@ -121,13 +123,13 @@ function usePreviewData(url: string, image: boolean): Load {
       ctl.abort();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [url, image]);
+  }, [url, image, truncated]);
   return load;
 }
 
 function Loaded({ taskId, a, kind }: { taskId: string; a: Artifact; kind: "markdown" | "csv" | "text" | "image" }) {
   const { t } = useTranslation();
-  const load = usePreviewData(artifactUrl(taskId, a, true), kind === "image");
+  const load = usePreviewData(artifactUrl(taskId, a, true), kind === "image", a.size > TEXT_PREVIEW_BYTES);
   if (load.state === "loading") {
     return (
       <p className="muted" aria-live="polite">
@@ -211,11 +213,11 @@ function PdfPreview({ taskId, a }: { taskId: string; a: Artifact }) {
   );
 }
 
-function Details({ a }: { a: Artifact }) {
+function Details({ a, tooLarge }: { a: Artifact; tooLarge?: boolean }) {
   const { t, i18n } = useTranslation();
   return (
     <>
-      <p>{t("artifacts.noPreview")}</p>
+      <p>{t(tooLarge ? "artifacts.tooLarge" : "artifacts.noPreview")}</p>
       <dl className="details artifact-details">
         <dt>{t("artifacts.type")}</dt>
         <dd>{kindName(t, a)}{a.contentType ? ` (${a.contentType})` : ""}</dd>

@@ -14,15 +14,38 @@ type Block =
   | { kind: "code"; text: string }
   | { kind: "hr" };
 
-const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+// Every pattern is anchored and linear: the text is untrusted, so nothing here may backtrack (no ReDoS).
+const heading = /^ {0,3}(#{1,6})[ \t]+/;
 const bullet = /^\s*[-*+]\s+(.*)$/;
 const numbered = /^\s*\d{1,9}[.)]\s+(.*)$/;
 const fence = /^\s*(```|~~~)/;
-const quote = /^\s{0,3}>\s?(.*)$/;
-const rule = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const quote = /^ {0,3}>\s?(.*)$/;
+/** Lines longer than this are plain text: no block or inline syntax is looked for in them. */
+const MAX_SYNTAX_LINE = 10_000;
+/** Inline syntax (code, links, emphasis) is looked for only in lines up to this length (each scan is O(n²) at worst). */
+const MAX_INLINE_LINE = 2_000;
+
+/** A thematic break: at most 3 leading spaces, then 3+ of one of - * _ (spaces between allowed). */
+function isRule(l: string): boolean {
+  if (l.length > MAX_SYNTAX_LINE || /^ {4}/.test(l)) return false;
+  return /^([-*_])\1{2,}$/.test(l.replace(/[ \t]/g, ""));
+}
+
+/** The heading's level and text (closing #s removed), or undefined. */
+function headingOf(l: string): { level: number; text: string } | undefined {
+  if (l.length > MAX_SYNTAX_LINE) return undefined;
+  const m = heading.exec(l);
+  if (!m) return undefined;
+  let text = l.slice(m[0].length).trimEnd();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  if (end === 0 || /\s/.test(text[end - 1] ?? "")) text = text.slice(0, end).trimEnd();
+  return { level: (m[1] ?? "#").length, text };
+}
 
 function startsBlock(l: string): boolean {
-  return heading.test(l) || fence.test(l) || bullet.test(l) || numbered.test(l) || quote.test(l) || rule.test(l);
+  if (l.length > MAX_SYNTAX_LINE) return false;
+  return headingOf(l) !== undefined || fence.test(l) || bullet.test(l) || numbered.test(l) || quote.test(l) || isRule(l);
 }
 
 function parse(text: string): Block[] {
@@ -31,7 +54,7 @@ function parse(text: string): Block[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    const f = fence.exec(line);
+    const f = line.length > MAX_SYNTAX_LINE ? null : fence.exec(line);
     if (f) {
       const body: string[] = [];
       i++;
@@ -44,14 +67,19 @@ function parse(text: string): Block[] {
       i++;
       continue;
     }
-    if (rule.test(line)) {
+    if (line.length > MAX_SYNTAX_LINE) {
+      out.push({ kind: "p", lines: [line] });
+      i++;
+      continue;
+    }
+    if (isRule(line)) {
       out.push({ kind: "hr" });
       i++;
       continue;
     }
-    const h = heading.exec(line);
+    const h = headingOf(line);
     if (h) {
-      out.push({ kind: "h", level: (h[1] ?? "#").length as 1, text: h[2] ?? "" });
+      out.push({ kind: "h", level: h.level as 1, text: h.text });
       i++;
       continue;
     }
@@ -84,9 +112,10 @@ function parse(text: string): Block[] {
 const safeHref = (href: string) => /^(https?:\/\/|mailto:)/i.test(href.trim());
 
 // `code` | ![alt](src) | [text](href) | **bold** | *italic* / _italic_
-const token = /(`[^`\n]+`|!\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]+\]\([^)\s\n]*\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_)/g;
+const token = /(`[^`\n]+`|!\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]+\]\([^)\s\n]*\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w))/g;
 
 function inline(text: string): ReactNode[] {
+  if (text.length > MAX_INLINE_LINE) return [text];
   return text.split(token).map((part, i) => {
     if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
     const img = /^!\[([^\]]*)\]\(([^)]*)\)$/.exec(part);

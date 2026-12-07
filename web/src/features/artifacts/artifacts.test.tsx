@@ -172,6 +172,24 @@ describe("previews", () => {
     const { dialog } = await open(art({ id: "a3", name: "shot.png", kind: "image", contentType: "image/png" }));
     const img = await within(dialog).findByRole("img", { name: "shot.png" });
     expect(img.getAttribute("src")).toMatch(/^blob:/);
+    expect(document.querySelector("#root, body > div:not(.dialog-backdrop)")).toHaveAttribute("inert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(img.getAttribute("src")));
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("does not preview an image over 25 MiB", async () => {
+    const { dialog } = await open(art({ id: "a7", name: "huge.png", kind: "image", contentType: "image/png", size: 30 << 20 }));
+    expect(within(dialog).getByText(/too large to preview/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("img")).toBeNull();
+  });
+
+  it("reads no more than 1 MiB even when the server ignores the Range", async () => {
+    server.use(http.get("/api/tasks/t1/artifacts/a8", () => new HttpResponse(`a${"é".repeat(1 << 20)}`)));
+    const { dialog } = await open(art({ id: "a8", name: "huge.txt", kind: "text", contentType: "text/plain", size: 2 << 20 }));
+    const pre = await within(dialog).findByLabelText("File contents");
+    expect(pre.textContent).toHaveLength(1 << 19);
+    expect(pre.textContent).not.toContain("\uFFFD");
   });
 
   it("frames a PDF from its inline URL and always offers a new tab and download", async () => {

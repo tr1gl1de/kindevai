@@ -8,6 +8,8 @@ export const ARTIFACTS_POLL_MS = 15_000;
 export const TEXT_PREVIEW_BYTES = 1 << 20;
 /** CSV previews show at most this many rows, the header included. */
 export const CSV_PREVIEW_ROWS = 1000;
+/** Larger images are not previewed (the whole file would sit in memory): details and download instead. */
+export const IMAGE_PREVIEW_BYTES = 25 << 20;
 
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/artifacts`;
 
@@ -39,6 +41,21 @@ export async function fetchArtifact(url: string, signal: AbortSignal, bytes?: nu
     headers: bytes ? { Range: `bytes=0-${bytes - 1}` } : undefined,
   });
   if (!res.ok) throw new PreviewError(res.status);
-  const blob = await res.blob();
-  return bytes && blob.size > bytes ? blob.slice(0, bytes) : blob;
+  if (!bytes || !res.body) {
+    const blob = await res.blob();
+    return bytes && blob.size > bytes ? blob.slice(0, bytes) : blob;
+  }
+  // Read no more than asked even if the Range was ignored (a 200 with the whole file): stop and cancel at the limit.
+  const reader = res.body.getReader();
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let got = 0;
+  while (got < bytes) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const part = value.subarray(0, bytes - got);
+    parts.push(new Uint8Array(part));
+    got += part.length;
+  }
+  if (got >= bytes) await reader.cancel().catch(() => undefined);
+  return new Blob(parts);
 }

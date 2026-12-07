@@ -40,3 +40,14 @@ describe("MarkdownView", () => {
     expect(container.textContent).toContain("pic");
   });
 });
+
+describe("MarkdownView on hostile input", () => {
+  it("renders a megabyte of pathological lines quickly and keeps snake_case words intact", () => {
+    const evil = [`# a${" ".repeat(200_000)}x`, `${"- ".repeat(50_000)}y`, `---${" -".repeat(100_000)}z`,
+      `#${" ".repeat(9_000)}x`, `${"[".repeat(1_999)}`, `${"_a".repeat(4_000)}`, `${" ".repeat(9_000)}-x`].join("\n");
+    const start = performance.now();
+    render(<MarkdownView text={`${evil}\n\nuse my_var_name here`} />);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(screen.getByText(/my_var_name/)).toBeInTheDocument();
+  });
+});

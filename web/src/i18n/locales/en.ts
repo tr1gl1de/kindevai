@@ -1843,6 +1843,7 @@ export const en = {
     pdfFallback: "If the PDF does not appear here, your browser blocked it for safety.",
     openNewTab: "Open in a new tab",
     noPreview: "No preview for this type. Download the file to open it.",
+    tooLarge: "This file is too large to preview. Download it to open it.",
     type: "Type",
     size: "Size",
     created: "Created",

@@ -164,6 +164,28 @@ func TestSourcesRaiseAndResolve(t *testing.T) {
 	}
 }
 
+// KIN-149: an Owner recovery raises its own critical alert (one per recovery, never grouped with an earlier one).
+func TestOwnerRecoveredRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, id := range []string{"r1", "r2"} {
+		if err := e.deliver(t, e.h.OwnerRecovered, "alerts.owner_recovered",
+			map[string]any{"userId": "u1", "login": "owner", "recoveryId": id, "at": "2026-12-07T12:00:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"r1", "r2"} {
+		a, ok := e.active(t, events.OwnerRecoveredDedupKey(id))
+		if !ok || a.Kind != domain.KindOwnerRecovered || a.Severity != domain.SeverityCritical || a.Subject != "owner" {
+			t.Fatalf("alert %+v, active %v", a, ok)
+		}
+	}
+	err := e.deliver(t, e.h.OwnerRecovered, "alerts.owner_recovered", map[string]any{"login": "owner"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // Malformed events can never succeed: they are permanent failures, not retried.
 func TestSourcesRejectIncompleteEvents(t *testing.T) {
 	t.Parallel()

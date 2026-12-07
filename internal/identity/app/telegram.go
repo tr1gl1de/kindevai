@@ -72,6 +72,15 @@ type TelegramService struct {
 	Rand     io.Reader
 	NewID    func() string
 	Logger   *slog.Logger
+	// Guard keeps a sign-in method on unlink (KIN-149); nil counts the password and Telegram only.
+	Guard *SignInGuard
+}
+
+func (s *TelegramService) guard() *SignInGuard {
+	if s.Guard != nil {
+		return s.Guard
+	}
+	return &SignInGuard{Users: s.Users, Telegram: s.Repo}
 }
 
 func (s *TelegramService) logger() *slog.Logger {
@@ -463,7 +472,8 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 	return id, nil
 }
 
-// Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one.
+// Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one,
+// domain.ErrLastSignInMethod if it is their only way to sign in.
 func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) error {
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		id, err := s.Repo.IdentityByUser(ctx, actor.UserID)
@@ -472,6 +482,9 @@ func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) erro
 		}
 		if err != nil {
 			return fmt.Errorf("loading Telegram identity: %w", err)
+		}
+		if err := s.guard().CheckRemoval(ctx, actor.UserID, domain.MethodTelegram); err != nil {
+			return err
 		}
 		if _, err := s.Repo.DeleteIdentity(ctx, actor.UserID); err != nil {
 			return fmt.Errorf("unlinking Telegram: %w", err)

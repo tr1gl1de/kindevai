@@ -76,6 +76,8 @@ export function useAlertText() {
         });
       case "youtrack_write_failed":
         return t("alerts.kind_youtrack_write_failed", { subject: a.subject, code: a.details.code ?? "?" });
+      case "owner_recovered":
+        return t("alerts.kind_owner_recovered", { subject: a.subject });
       default:
         return t("alerts.kind_other", { kind: a.kind, subject: a.subject });
     }

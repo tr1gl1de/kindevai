@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -36,14 +36,7 @@ func (f *fakeRepos) AnyRepository(context.Context) (bool, error) { return f.any,
 
 func guideStackWith(t *testing.T, repos app.RepositoryProbe, publicURL string) (http.Handler, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	hasher := password.New(password.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, MaxConcurrent: 4})
 	users := sqlite.NewUserRepository(d)
 	hash, _ := hasher.Hash(t.Context(), "correct horse battery")

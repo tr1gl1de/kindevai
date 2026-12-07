@@ -71,7 +71,7 @@ func TestStepUpTelegramRoundTrip(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: t.TempDir()})
+			inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -66,7 +66,7 @@ describe("analysis task from an alert (KIN-61)", () => {
     const row = (await screen.findByText("CI failed on acme/app dev (failure)")).closest("tr")!;
     await user.click(
       within(row).getByRole("button", {
-        name: "Suggest an analysis task in YouTrack: CI failed on acme/app dev (failure)",
+        name: "Suggest analysis task in YouTrack: CI failed on acme/app dev (failure)",
       }),
     );
     const dialog = await screen.findByRole("alertdialog", {
@@ -82,13 +82,13 @@ describe("analysis task from an alert (KIN-61)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(posted).toBeUndefined();
 
-    await user.click(within(row).getByRole("button", { name: /^Suggest an analysis task/ }));
+    await user.click(within(row).getByRole("button", { name: /^Suggest analysis task/ }));
     const again = await screen.findByRole("alertdialog");
     await user.click(await within(again).findByRole("button", { name: "Create task" }));
     await expectStatus("Analysis task requested. It appears in YouTrack in a moment.");
     expect(posted).toEqual({ language: "en", projectId: "p1" });
     await waitFor(() => expect(within(row).getByText("Analysis task requested (SHOP)")).toBeInTheDocument());
-    expect(within(row).queryByRole("button", { name: /^Suggest an analysis task/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /^Suggest analysis task/ })).not.toBeInTheDocument();
   });
 
   it("links the created issue and explains a missing YouTrack connection in Russian", async () => {
@@ -154,7 +154,7 @@ describe("analysis task from an alert (KIN-61)", () => {
     );
     await renderApp("/alerts");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Suggest an analysis task/ }));
+    await user.click(await screen.findByRole("button", { name: /^Suggest analysis task/ }));
     const dialog = await screen.findByRole("alertdialog");
     await user.selectOptions(await within(dialog).findByRole("combobox", { name: "YouTrack project" }), "p2");
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
@@ -171,6 +171,6 @@ describe("analysis task from an alert (KIN-61)", () => {
     await renderApp("/alerts");
     const row = (await screen.findByText("CI failed on acme/app dev (failure)")).closest("tr")!;
     expect(within(row).getByText(/YouTrack refused the analysis task \(SHOP: project_not_found\)/)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: /^Suggest an analysis task/ })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: /^Suggest analysis task/ })).toBeInTheDocument();
   });
 });

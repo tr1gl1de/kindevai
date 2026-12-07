@@ -15,6 +15,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -23,6 +24,8 @@ import (
 type Handler struct {
 	Service *app.Service
 	Logger  *slog.Logger
+	// ShareLimiter bounds the requests to /s/ per client address (KIN-133); nil: no limit.
+	ShareLimiter *ratelimit.Limiter
 }
 
 // TaskView is a task in the list and the details.
@@ -534,6 +537,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerDiscussion(mux)
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
+	h.registerShares(mux) // KIN-133
 }
 
 func (h *Handler) now() time.Time { return h.Service.Now().UTC() }

@@ -6,6 +6,8 @@ import type { Alert, ApprovalDetail, Me, NotificationPreferences } from "../../a
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import type { TelegramLaunch } from "../telegram/webapp";
+import { en } from "../../i18n/locales/en";
+import { ru } from "../../i18n/locales/ru";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 
@@ -288,5 +290,19 @@ describe("Telegram deep links", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([runner])));
     await renderApp("/", "en", launch("alert_A1"));
     expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+  });
+});
+
+// KIN-164 (WCAG 2.5.3 Label in Name): a row action's accessible name names the alert, and starts with the words the
+// button shows, so a speech user can say what they see.
+describe("alert row action names", () => {
+  it.each([
+    ["en", en],
+    ["ru", ru],
+  ] as const)("contain the visible label (%s)", (_, messages) => {
+    const a = messages.alerts as Record<string, string>;
+    const actions = Object.keys(a).filter((k) => /^action_[a-z]+$/.test(k) && `${k}_label` in a);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const k of actions) expect(`${k}: ${a[`${k}_label`]!.toLowerCase()}`).toContain(a[k]!.toLowerCase());
   });
 });

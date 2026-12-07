@@ -11,7 +11,7 @@
   --primary: var(--tg-theme-button-color, #ffb928);
   --primary-text: var(--tg-theme-button-text-color, #242420);
   --primary-hover: var(--tg-theme-button-color, #eca91d); /* Telegram: its own button colour, no hover shade */
-  --accent: var(--tg-theme-button-color, #805300); /* current nav/segment/revision, charts: 6.2 / 6.7 / 5.8:1 */
+  --accent: var(--tg-theme-link-color, #805300); /* current nav/segment/revision, charts: 6.2 / 6.7 / 5.8:1 */
   --link: var(--tg-theme-link-color, #805300);
   --border: #d9d5c9; /* decorative dividers and outlines only */
   --border-strong: #817f74; /* control boundaries, chart axes: 3.7 / 4.0 / 3.5:1 (KIN-111) */
@@ -93,7 +93,7 @@
     --primary: var(--tg-theme-button-color, #ffb928);
     --primary-text: var(--tg-theme-button-text-color, #242420);
     --primary-hover: var(--tg-theme-button-color, #ffd16a);
-    --accent: var(--tg-theme-button-color, #ffb928);
+    --accent: var(--tg-theme-link-color, #ffb928);
     --link: var(--tg-theme-link-color, #ffd16a);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
@@ -127,7 +127,7 @@
   --primary: var(--tg-theme-button-color, #ffb928);
   --primary-text: var(--tg-theme-button-text-color, #242420);
   --primary-hover: var(--tg-theme-button-color, #ffd16a);
-  --accent: var(--tg-theme-button-color, #ffb928);
+  --accent: var(--tg-theme-link-color, #ffb928);
   --link: var(--tg-theme-link-color, #ffd16a);
   --border: #46463c;
   --border-strong: #88887b;

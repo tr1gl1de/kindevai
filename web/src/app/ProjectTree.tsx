@@ -102,10 +102,10 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
             if (key) setActive(key);
           }}
         >
-          {list.map((p) => {
+          {list.flatMap((p) => {
             const open = isOpen(p.id);
             const key = `p:${p.id}`;
-            return (
+            const item = (
               <li
                 key={p.id}
                 role="treeitem"
@@ -122,9 +122,10 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
                   id={`tree-project-${p.id}`}
                   className="tree-row"
                   onClick={(e) => {
-                    const item = e.currentTarget.parentElement;
+                    const project = e.currentTarget.parentElement;
                     // Closing hides a focused task: focus goes to its project instead of the page body.
-                    if (open && item && item !== document.activeElement && item.contains(document.activeElement)) item.focus();
+                    const focused = document.activeElement as HTMLElement | null;
+                    if (open && project && focused?.dataset.parent === p.id) project.focus();
                     setActive(key);
                     setOpen(p.id, !open);
                   }}
@@ -134,9 +135,17 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
                   </svg>
                   {p.name}
                 </span>
-                {open && <ProjectTasks projectId={p.id} currentTaskId={currentTaskId} tabStop={tabStop} />}
               </li>
             );
+            // KIN-164: the tasks follow their project instead of sitting inside it, so the project item's content is
+            // just its name (WCAG 2.5.3 label in name); aria-level carries the nesting (WAI-ARIA tree pattern).
+            if (!open) return [item];
+            return [
+              item,
+              <li key={`${p.id}-tasks`} role="none">
+                <ProjectTasks projectId={p.id} currentTaskId={currentTaskId} tabStop={tabStop} />
+              </li>,
+            ];
           })}
         </ul>
       )}
@@ -164,12 +173,14 @@ function ProjectTasks({ projectId, currentTaskId, tabStop }: { projectId: string
           {t("workspace.tasksEmpty")}
         </li>
       ) : (
-        tasks.data.tasks.map((task) => (
+        tasks.data.tasks.map((task, i, all) => (
           <li key={task.id} role="none">
             <Link
               to={`/tasks/${encodeURIComponent(task.id)}`}
               role="treeitem"
               aria-level={2}
+              aria-posinset={i + 1}
+              aria-setsize={all.length}
               aria-current={task.id === currentTaskId ? "page" : undefined}
               aria-selected={task.id === currentTaskId}
               tabIndex={tabStop === `t:${projectId}/${task.id}` ? 0 : -1}

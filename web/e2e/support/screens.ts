@@ -24,4 +24,6 @@ export const screens: Screen[] = [
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },
   { name: "runner", path: (ids) => `/runners/${ids.runner}` },
+  // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
+  { name: "storage", path: () => "/infrastructure/storage" },
 ];

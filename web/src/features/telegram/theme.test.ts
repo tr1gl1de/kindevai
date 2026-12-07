@@ -1,7 +1,7 @@
 // KIN-114: the Mini App follows Telegram's theme after a reload and when the user switches it inside Telegram,
 // instead of falling back to the OS scheme.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followTheme, readLaunch } from "./webapp";
+import { followTheme, readLaunch, relativeLuminance } from "./webapp";
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%7D&auth_date=1800000000&hash=abc";
 const DARK = { bg_color: "#17212b", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3" };
@@ -165,5 +165,57 @@ describe("Telegram theme", () => {
     expect(readLaunch(at(""))).toBeNull();
     expect(root.dataset.theme).toBeUndefined();
     expect([...root.style].filter((p) => p.startsWith("--tg-theme-"))).toEqual([]);
+  });
+});
+
+// KIN-164: Telegram's own palettes miss WCAG AA in places (white on #3390ec is 3.6:1, the light hint #707579 is 4.3:1 on
+// #f4f4f5, white on #8774e1 is 4.0:1). The Mini App keeps Telegram's hues but nudges such colours until text reaches
+// 4.5:1 on the backgrounds it is painted on.
+describe("Telegram theme contrast", () => {
+  const TG_LIGHT = {
+    bg_color: "#ffffff",
+    text_color: "#000000",
+    hint_color: "#707579",
+    link_color: "#3390ec",
+    button_color: "#3390ec",
+    button_text_color: "#ffffff",
+    secondary_bg_color: "#f4f4f5",
+  };
+  const TG_DARK = {
+    bg_color: "#212121",
+    text_color: "#ffffff",
+    hint_color: "#aaaaaa",
+    link_color: "#8774e1",
+    button_color: "#8774e1",
+    button_text_color: "#ffffff",
+    secondary_bg_color: "#0f0f0f",
+  };
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [relativeLuminance(a), relativeLuminance(b)].sort((p, q) => q - p);
+    return (x! + 0.05) / (y! + 0.05);
+  };
+
+  it.each([
+    ["light", TG_LIGHT],
+    ["dark", TG_DARK],
+    ["dark blue", { ...DARK, secondary_bg_color: "#232e3c", button_color: "#5288c1", button_text_color: "#ffffff" }],
+  ])("reaches 4.5:1 for text, hints, links and the button label (%s)", (_, theme) => {
+    readLaunch(at(launchHash(theme)));
+    for (const bg of [tg("bg-color"), tg("secondary-bg-color")]) {
+      for (const fg of ["text-color", "hint-color", "link-color"]) {
+        expect(ratio(tg(fg), bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(ratio(tg("button-text-color"), tg("button-color")), "button label").toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps colours that already pass and the hue of those it changes", () => {
+    readLaunch(at(launchHash(TG_LIGHT)));
+    expect(tg("bg-color")).toBe("#ffffff");
+    expect(tg("text-color")).toBe("#000000");
+    expect(tg("button-text-color")).toBe("#ffffff");
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(tg("button-color").slice(i, i + 2), 16));
+    expect(b).toBeGreaterThan(g!);
+    expect(g).toBeGreaterThan(r!);
   });
 });

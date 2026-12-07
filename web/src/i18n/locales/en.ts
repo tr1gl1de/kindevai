@@ -462,7 +462,7 @@ export const en = {
     done_dismiss: "Alert dismissed.",
     // KIN-61: analysis task in YouTrack, created only after confirmation.
     action_analysis: "Suggest analysis task",
-    action_analysis_label: "Suggest an analysis task in YouTrack: {{alert}}",
+    action_analysis_label: "Suggest analysis task in YouTrack: {{alert}}",
     analysisTitle: "Create an analysis task in YouTrack?",
     analysisText: "The issue below is created in YouTrack only when you confirm. Secrets are masked.",
     analysisLoading: "Preparing the draft…",
@@ -2214,6 +2214,9 @@ export const en = {
       artifact_stored: "Agent artifact stored",
       artifact_downloaded: "Agent artifact downloaded",
       artifact_deleted: "Agent artifact deleted",
+      artifact_share_created: "Artifact share link created",
+      artifact_share_used: "Artifact share link used",
+      artifact_share_revoked: "Artifact share link revoked",
       artifact_sent_telegram: "Agent artifact sent to Telegram",
       workflow_push_refused: "Push to a protected branch refused",
       workflow_pull_request_refused: "Pull request into a protected branch refused",

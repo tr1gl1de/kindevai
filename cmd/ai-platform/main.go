@@ -161,6 +161,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
 	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
+	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
+	modules = append(modules, stepUp.HTTP)
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)
 	channel := newRunnerChannel(inst, apv.Workflow, retention, logger)
 	attachRunnerChannel(gateway, channel)
@@ -199,6 +201,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
+	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123

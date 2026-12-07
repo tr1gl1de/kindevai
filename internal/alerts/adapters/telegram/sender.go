@@ -117,8 +117,9 @@ func (s *Sender) pace(ctx context.Context, chat int64) error {
 }
 
 type button struct {
-	Text string `json:"text"`
-	URL  string `json:"url"`
+	Text         string `json:"text"`
+	URL          string `json:"url,omitempty"`
+	CallbackData string `json:"callback_data,omitempty"`
 }
 
 type sendMessage struct {
@@ -158,6 +159,16 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	}
 	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
 	var rows [][]button
+	if len(p.Actions) > 0 { // KIN-137: callback buttons, e.g. step-up Confirm / Deny
+		row := make([]button, 0, len(p.Actions))
+		for _, a := range p.Actions {
+			if a.Text == "" || a.Data == "" || len(a.Data) > 64 {
+				return messaging.Permanent(errors.New("telegram.send: bad callback button"))
+			}
+			row = append(row, button{Text: a.Text, CallbackData: a.Data})
+		}
+		rows = append(rows, row)
+	}
 	if p.StartParam != "" && p.Button != "" {
 		link, ok, err := s.Bot.MiniAppLink(ctx, p.StartParam)
 		if err != nil {

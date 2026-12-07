@@ -922,7 +922,10 @@ sign-in: `demo` / `kindevai-demo`.
 - The clock and IDs are fixed (the 30 days before 2026-12-01 09:00 UTC), so screenshots are stable;
   `make demo DEMO_NOW=2027-03-01T09:00:00Z` moves the dataset to another date.
 - The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
-  For a live run, open a CREATED task and use **Demo → Plan with the mock planner** (plan, risk and approval live).
+  For a live run, create a task and use **Demo → Plan with the mock planner**: an in-process demo runner plays it
+  to the end — implement (with test evidence and two sample files in the **Files** panel), review, publish, then the
+  pull request's CI and the merge — a few seconds per phase (`--demo-pace`, default 3s). Scenario `flaky` shows a
+  failed attempt and its retry, `fail` a failed task. Seeded tasks are never played, so the dataset stays as seeded.
   These mock controls show only in demo mode and in developer builds.
 
 ## CI and releases

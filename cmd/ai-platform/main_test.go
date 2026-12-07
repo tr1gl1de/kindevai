@@ -131,11 +131,11 @@ func TestServeFailsWhenKeyMissingForExistingDB(t *testing.T) {
 
 // startServe runs `serve` on a random port and returns its base URL and a stop function. A data directory lock
 // still held by the previous `serve` is waited for (see bootstrapWhenUnlocked).
-func startServe(t *testing.T, dataDir string) (string, func()) {
+func startServe(t *testing.T, dataDir string, extra ...string) (string, func()) {
 	t.Helper()
 	deadline := time.Now().Add(e2eWait)
 	for {
-		base, stop, err := tryServe(t, dataDir)
+		base, stop, err := tryServe(t, dataDir, extra...)
 		if err == nil {
 			return base, stop
 		}
@@ -146,13 +146,14 @@ func startServe(t *testing.T, dataDir string) (string, func()) {
 	}
 }
 
-func tryServe(t *testing.T, dataDir string) (string, func(), error) {
+func tryServe(t *testing.T, dataDir string, extra ...string) (string, func(), error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, []string{"serve", "--addr", "127.0.0.1:0", "--data-dir", dataDir}, io.Discard, io.Discard, ready)
+		args := append([]string{"serve", "--addr", "127.0.0.1:0", "--data-dir", dataDir}, extra...)
+		done <- run(ctx, args, io.Discard, io.Discard, ready)
 	}()
 	select {
 	case addr := <-ready:

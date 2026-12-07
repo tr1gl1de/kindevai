@@ -139,8 +139,9 @@ describe("app shell", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
     expect(screen.getByText("owner")).toBeInTheDocument();
-    // Integrations and runners are not configured yet: the overview says so instead of pretending to be ready.
-    expect(await screen.findByText(/no runners enrolled yet/i)).toBeInTheDocument();
+    // Nothing is set up yet: the overview says so instead of pretending to be ready.
+    expect(await screen.findByRole("region", { name: "No projects yet" })).toBeInTheDocument();
+    expect(await screen.findByText("GitHub")).toBeInTheDocument(); // integrations show their real (missing) status
     await expectAccessible(container);
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
@@ -223,9 +224,9 @@ describe("session handling", () => {
 });
 
 describe("overview", () => {
-  it("shows an error with retry when projects cannot be loaded", async () => {
+  it("shows an error with retry when the dashboard cannot be loaded", async () => {
     signedIn();
-    server.use(http.get("/api/projects", () => apiError(500, "internal")));
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
     await renderApp("/");
     expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

@@ -96,35 +96,6 @@ table.compact th,
 table.compact td {
   padding: 4px 8px 4px 0;
 }
-.segmented {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  border: 0;
-  padding: 0;
-  margin: var(--space) 0 0;
-}
-.segmented legend {
-  padding: 0;
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-.segmented label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tap);
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.segmented label:has(input:checked) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
-  font-weight: 600;
-}
 .history-chart {
   margin: 8px 0 0;
 }
@@ -185,20 +156,6 @@ table.compact td {
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   color: var(--muted);
-}
-.chart-tooltip {
-  position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  white-space: nowrap;
-  pointer-events: none;
 }
 .history-axis {
   display: flex;

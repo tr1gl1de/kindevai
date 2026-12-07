@@ -72,6 +72,11 @@ type TelegramService struct {
 	Rand     io.Reader
 	NewID    func() string
 	Logger   *slog.Logger
+
+	// Telegram Login on the website (KIN-148).
+	WebLogins    WebLoginMarks
+	PublicOrigin string           // first --public-url origin; Telegram Login needs it to be HTTPS
+	Passwords    PasswordVerifier // confirms linking from the website
 }
 
 func (s *TelegramService) logger() *slog.Logger {
@@ -479,8 +484,10 @@ func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) erro
 		if err := s.Repo.CancelOpenLinkRequests(ctx, actor.UserID, s.Now()); err != nil {
 			return err
 		}
-		if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, domain.ViaTelegram); err != nil {
-			return err
+		for _, v := range []domain.SessionVia{domain.ViaTelegram, domain.ViaTelegramWeb} {
+			if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, v); err != nil {
+				return err
+			}
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramUnlinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{"telegramId": strconv.FormatInt(id.TelegramID, 10)}})

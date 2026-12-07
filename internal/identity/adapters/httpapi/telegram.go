@@ -23,7 +23,11 @@ const TelegramSessionCookie = "kd_tg_session"
 type TelegramHandler struct {
 	Service *app.TelegramService
 	Limiter *ratelimit.Limiter // public Mini App calls per client address
-	Logger  *slog.Logger
+	// WebLimiter limits Telegram Login on the website per client address (Limiter when nil).
+	WebLimiter *ratelimit.Limiter
+	// AccountLimiter counts wrong passwords when linking from the website, per account.
+	AccountLimiter *ratelimit.Limiter
+	Logger         *slog.Logger
 }
 
 // TelegramInitDataRequest is the body of the public Mini App endpoints.
@@ -93,6 +97,8 @@ func (h *TelegramHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/telegram/link/complete", h.complete)
 	mux.HandleFunc("GET /api/telegram/settings", h.settings)
 	mux.HandleFunc("PUT /api/telegram/settings", h.saveSettings)
+	mux.HandleFunc("POST /api/auth/telegram-web/login", h.webLogin)
+	mux.HandleFunc("POST /api/telegram/link/web", h.linkWeb)
 }
 
 func (h *TelegramHandler) logger() *slog.Logger {
@@ -127,6 +133,14 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusServiceUnavailable, "telegram_not_configured", "Telegram is not configured")
 	case errors.Is(err, domain.ErrInitDataInvalid):
 		e(http.StatusUnauthorized, "telegram_auth_invalid", "invalid Telegram data")
+	case errors.Is(err, domain.ErrWebLoginDisabled):
+		e(http.StatusServiceUnavailable, "telegram_web_disabled", "Telegram sign-in is not available on this site")
+	case errors.Is(err, domain.ErrWebLoginReplayed):
+		e(http.StatusUnauthorized, "telegram_auth_used", "this Telegram sign-in was already used, sign in again")
+	case errors.Is(err, domain.ErrConfirmPasswordWrong):
+		httpx.WriteJSON(w, http.StatusUnauthorized, httpx.ErrorBody{Error: "invalid_credentials", Message: "password is wrong", Field: "password"})
+	case errors.Is(err, domain.ErrConfirmPasswordUnavailable):
+		e(http.StatusForbidden, "password_confirmation_unavailable", "this account has no password to confirm with")
 	case errors.Is(err, domain.ErrInitDataExpired):
 		e(http.StatusUnauthorized, "telegram_auth_expired", "Telegram data expired, reopen the app")
 	case errors.Is(err, domain.ErrTelegramNotLinked):

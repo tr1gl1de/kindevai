@@ -70,11 +70,13 @@ func tgUserJSON(id int64, name string) string {
 }
 
 type tgEnv struct {
-	h     http.Handler
-	db    *sql.DB
-	clock *clock
-	vault *memVault
-	logs  *bytes.Buffer
+	h          http.Handler
+	db         *sql.DB
+	clock      *clock
+	vault      *memVault
+	logs       *bytes.Buffer
+	tg         *app.TelegramService
+	webLimiter *ratelimit.Limiter // Telegram Login on the website per address
 }
 
 // initData signs Mini App launch data like Telegram does (HMAC-SHA256 with key HMAC("WebAppData", bot token)).
@@ -106,6 +108,12 @@ func (e *tgEnv) initData(t *testing.T, tgID int64, name, startParam string) stri
 }
 
 func telegramStack(t *testing.T) *tgEnv {
+	t.Helper()
+	return telegramStackWith(t, 1000)
+}
+
+// telegramStackWith sets the per-address burst of Telegram Login on the website.
+func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -144,7 +152,10 @@ func telegramStack(t *testing.T) *tgEnv {
 		IPLimiter: lim(), LoginLimiter: lim(), Logger: logger,
 	}
 	tg := &app.TelegramService{Repo: sqlite.NewTelegramRepository(d), Vault: e.vault, Users: users, Sessions: sessions,
-		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger}
+		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger,
+		WebLogins: sqlite.NewTelegramRepository(d), PublicOrigin: "https://kd.example.com", Passwords: hasher}
+	e.tg = tg
+	e.webLimiter = ratelimit.New(ratelimit.Config{Burst: webBurst, Every: time.Hour, MaxKeys: 100}, time.Now)
 	invitations := &app.InvitationsService{Invitations: sqlite.NewInvitationRepository(d), Accounts: users,
 		Projects: sqlProjects{d}, Tx: tx, Audit: audit, Hasher: hasher, Rand: rand.Reader, Now: e.clock.Now,
 		NewID: rand.Text, Logger: logger, Telegram: tg}
@@ -152,7 +163,8 @@ func telegramStack(t *testing.T) *tgEnv {
 		NewID: rand.Text, Tx: tx, Audit: audit}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&TelegramHandler{Service: tg, Limiter: lim(), Logger: logger}).Register(mux)
+	(&TelegramHandler{Service: tg, Limiter: lim(), WebLimiter: e.webLimiter, AccountLimiter: lim(), Logger: logger}).Register(mux)
+	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
 	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}).Register(mux)
 	e.h = authn.Middleware(mux)

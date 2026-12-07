@@ -147,6 +147,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL) // KIN-148 Telegram Login returns to the first origin
 	msg := newMessaging(inst, logger)
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)

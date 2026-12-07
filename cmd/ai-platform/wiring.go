@@ -87,12 +87,13 @@ func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
 type identityModule struct {
 	Modules    []server.Module
 	Middleware func(http.Handler) http.Handler
-	Users      app.AccountRepository   // for other contexts, via the adapters below
-	Hasher     *password.Hasher        // shared so the Argon2id concurrency cap is global
-	Telegram   *app.TelegramService    // Mini App sign-in; also links Telegram on invitation acceptance
-	Auth       *httpapi.AuthHandler    // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
-	Methods    *httpapi.MethodsHandler // the login page's methods; passkeys plug in after the RP is known (KIN-150)
-	Outbox     app.Outbox              // alerts raised by identity (Owner recovery, suspected passkey clone)
+	Users      app.AccountRepository    // for other contexts, via the adapters below
+	Hasher     *password.Hasher         // shared so the Argon2id concurrency cap is global
+	Telegram   *app.TelegramService     // Mini App sign-in; also links Telegram on invitation acceptance
+	Auth       *httpapi.AuthHandler     // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	Methods    *httpapi.MethodsHandler  // the login page's methods; passkeys plug in after the RP is known (KIN-150)
+	Outbox     app.Outbox               // alerts raised by identity (Owner recovery, suspected passkey clone)
+	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -186,6 +187,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Auth:       authn,
 		Methods:    methods,
 		Outbox:     outbox,
+		Accounts:   accounts,
 		Middleware: authn.Middleware,
 		Users:      sqlite.NewUserRepository(inst.DB),
 		Hasher:     hasher,

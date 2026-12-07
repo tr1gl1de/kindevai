@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,21 +9,14 @@ import (
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	networkapp "github.com/tr1gl1de/kindevai/internal/network/app"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/secrets"
 )
 
 // Proxy passwords live in the integrations vault under "network_profile.<id>.password" (KIN-26 slot format).
 func TestNetworkSecretsInTheVault(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	var k secrets.Key
 	_, _ = rand.Read(k[:])
 	box, _ := secrets.NewBox(k)

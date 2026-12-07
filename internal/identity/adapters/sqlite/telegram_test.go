@@ -2,25 +2,17 @@ package sqlite
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 func TestTelegramIdentityUniqueness(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	users := NewUserRepository(d)
 	for _, id := range []string{"u1", "u2"} {
 		if err := users.Create(t.Context(), domain.User{ID: id, Login: domain.Login(id + "x"), PasswordHash: "h", Role: domain.RoleUser, CreatedAt: time.Now()}); err != nil {
@@ -45,14 +37,7 @@ func TestTelegramIdentityUniqueness(t *testing.T) {
 
 func TestOldLinkRequestsArePurged(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if err := NewUserRepository(d).Create(t.Context(), domain.User{ID: "u1", Login: "alice", PasswordHash: "h", Role: domain.RoleUser, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,14 +65,7 @@ func TestOldLinkRequestsArePurged(t *testing.T) {
 
 func TestWebLoginIsSingleUseAndSessionsStoreTelegramWeb(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	r := NewTelegramRepository(d)
 	now := time.Now()
 	if err := r.UseWebLogin(t.Context(), []byte("digest-1"), now.Add(10*time.Minute), now); err != nil {

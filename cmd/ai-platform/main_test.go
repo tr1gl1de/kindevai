@@ -148,6 +148,7 @@ func startServe(t *testing.T, dataDir string) (string, func()) {
 
 func tryServe(t *testing.T, dataDir string) (string, func(), error) {
 	t.Helper()
+	seedDB(t, dataDir)
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)

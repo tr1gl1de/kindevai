@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -59,14 +59,7 @@ func stack(t *testing.T) http.Handler {
 // stackWith is stack with its database; log replaces the real audit service when not nil.
 func stackWith(t *testing.T, log func(*sql.DB) app.AuditLog) (http.Handler, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, u := range people {
 		role := map[bool]string{true: "owner", false: "user"}[u.Owner]
 		if _, err := d.ExecContext(t.Context(), "INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES (?, ?, 'h', ?, 'x')", u.ID, u.Login, role); err != nil {

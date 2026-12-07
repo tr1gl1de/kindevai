@@ -213,6 +213,13 @@ ai-runner fingerprint                                    # compare with the runn
   (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 turns uploads off). Files live under
   `<data>/artifacts/attachments` (included in `ai-platform export`); drafts never sent are removed after 24 hours and
   files go with their task.
+- Agent artifacts (KIN-131): files an agent returns from a plan chat turn or a task step are uploaded by the runner
+  (`POST /runner/outputs`, a per-attempt token, accepted only while the attempt is current) and stored under
+  `<data>/artifacts/outputs` (included in `ai-platform export`); typed by their bytes (unknown types are download
+  only); 20 files and 50 MiB per attempt, 50 MiB per file, 2 GiB in total (`--artifacts-quota-mb` /
+  `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
+  (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
+  `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

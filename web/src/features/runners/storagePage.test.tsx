@@ -142,6 +142,28 @@ describe("Infrastructure → Storage page", () => {
     await expectAccessible(container);
   });
 
+  it("shows the agent artifacts stored against their quota", async () => {
+    signedIn();
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
+    const { container } = await renderApp("/infrastructure/storage");
+    const sec = await screen.findByRole("region", { name: "Agent artifacts" });
+    expect(within(sec).getByRole("meter", { name: "Agent artifacts: 25% of the quota used" })).toHaveAttribute("value", "25");
+    expect(within(sec).getByText(/in 3 files/)).toBeInTheDocument();
+    expect(within(sec).getByText("--artifacts-quota-mb")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows agent artifacts without a quota in Russian", async () => {
+    signedIn();
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
+    await renderApp("/infrastructure/storage", "ru");
+    const sec = await screen.findByRole("region", { name: "Артефакты агентов" });
+    expect(within(sec).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(sec).getByText(/1 файл, без квоты/)).toBeInTheDocument();
+  });
+
   it("says when no runner output was dropped", async () => {
     signedIn();
     server.use(http.get("/api/storage/overview", () =>

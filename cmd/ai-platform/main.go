@@ -192,6 +192,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
+	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
 	modules = append(modules, stepUp.HTTP)
 	modules = append(modules, newInsights(inst, tel, logger)) // KIN-158 Overview dashboard
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)

@@ -56,7 +56,7 @@ describe("runners list (owner)", () => {
     expect(within(row).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(row).getByText(FP)).toBeInTheDocument();
     expect(within(row).getByText("linux/amd64")).toBeInTheDocument();
-    const mac = screen.getByRole("link", { name: "mac-mini" }).closest("tr")!;
+    const mac = within(screen.getByRole("main")).getByRole("link", { name: "mac-mini" }).closest("tr")!;
     expect(within(mac).getByText("Approved")).toBeInTheDocument();
     expect(within(mac).getByText("Alpha")).toBeInTheDocument();
     await expectAccessible(container);

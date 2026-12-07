@@ -8,7 +8,7 @@ import { json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { devBuild } from "./build";
 
-vi.mock("./build", () => ({ devBuild: vi.fn(() => false) })); // a production bundle
+vi.mock("./build", () => ({ devBuild: vi.fn<() => boolean>(() => false) })); // a production bundle
 
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const created: TaskDetail = {

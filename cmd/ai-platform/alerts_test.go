@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	alertshttp "github.com/tr1gl1de/kindevai/internal/alerts/adapters/httpapi"
 	alertsdb "github.com/tr1gl1de/kindevai/internal/alerts/adapters/sqlite"
 	alertsdomain "github.com/tr1gl1de/kindevai/internal/alerts/domain"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
@@ -19,9 +22,11 @@ import (
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -142,9 +147,10 @@ func TestAlertCenterDrainsDeadEventsIntoAlertsAndTelegram(t *testing.T) {
 	}
 }
 
-// KIN-62 AC: the workflow enqueues telegram.task_finished in the task's transaction; the Alert Center turns it
-// into a Telegram message to the Owner, the project's admin and the task's author (a plain member), each once,
-// with a Mini App link to the task; a member who is not the author is not told.
+// KIN-62/KIN-144 AC: the workflow enqueues telegram.task_event in the task's transaction; the Alert Center groups a
+// task's events for a minute and turns them into one Telegram message to the Owner, the project's admin and the
+// task's author (a plain member), each once, with a Mini App link and a browser link to the task; a member who is
+// not the author is not told; an event enqueued in a rolled-back transaction sends nothing.
 func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -183,22 +189,49 @@ func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 	api := &fakeBotAPI{}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
-	newAlerts(inst, msg, newAudit(inst, logger), identitydb.NewUserRepository(inst.DB), srv.URL, logger)
+	alerts := newAlerts(inst, msg, newAudit(inst, logger), identitydb.NewUserRepository(inst.DB), srv.URL, logger)
+	alertsPublicURL(alerts, "https://ai.example.com/,http://lan")
+	svc := alerts.(*alertshttp.Handler).Service
+	var clockMu sync.Mutex
+	at := time.Now()
+	svc.Now = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return at }
 
 	task := workflowTask("T1", "p1", "Fix login", "u3", "FAILED")
 	n := workflownotify.Notifier{Outbox: msg.Outbox}
-	for range 2 { // a repeated state change event is one message per user
-		if err := n.TaskFinished(ctx, task); err != nil {
+	tx := db.Transactor{DB: inst.DB}
+	boom := errors.New("rolled back")
+	if err := tx.InTx(ctx, func(ctx context.Context) error {
+		if err := n.TaskEvent(ctx, task, workflowapp.TaskEvent{Kind: workflowapp.EventBlocked, Seq: "v1", Reason: "runner"}); err != nil {
+			return err
+		}
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	pr := workflowapp.TaskEvent{Kind: workflowapp.EventPROpened, Seq: "pr7", PullRequest: 7}
+	failed := workflowapp.TaskEvent{Kind: workflowapp.EventFailed, Seq: "v3"}
+	for _, e := range []workflowapp.TaskEvent{pr, failed, failed} { // a repeated event is one notice per user
+		if err := n.TaskEvent(ctx, task, e); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for range 10 {
-		if n, err := msg.Outbox.Poll(ctx); err != nil {
-			t.Fatal(err)
-		} else if n == 0 {
-			break
+	drain := func() {
+		for range 10 {
+			if n, err := msg.Outbox.Poll(ctx); err != nil {
+				t.Fatal(err)
+			} else if n == 0 {
+				break
+			}
 		}
 	}
+	drain()
+	clockMu.Lock()
+	at = at.Add(time.Minute)
+	clockMu.Unlock()
+	if sent, err := svc.FlushTaskNotices(ctx); err != nil || sent != 3 {
+		t.Fatalf("flush = %d, %v", sent, err)
+	}
+	drain()
 	if dead, _ := msg.Outbox.Dead(ctx, 10); len(dead) != 0 {
 		t.Fatalf("dead: %+v", dead)
 	}
@@ -208,10 +241,14 @@ func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 	if len(api.bodies) != 3 || strings.Contains(all, `"chat_id":103`) {
 		t.Fatalf("telegram calls = %d: %s", len(api.bodies), all)
 	}
-	for _, want := range []string{`"chat_id":100`, `"chat_id":101`, `"chat_id":102`, "startapp=task_T1", "Fix login", "Alpha"} {
+	for _, want := range []string{`"chat_id":100`, `"chat_id":101`, `"chat_id":102`, "startapp=task_T1", "Fix login", "Alpha",
+		"#7", "Task failed", "https://ai.example.com/tasks/T1"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in %s", want, all)
 		}
+	}
+	if strings.Contains(all, "Blocked") {
+		t.Fatalf("a rolled-back event was sent: %s", all)
 	}
 }
 

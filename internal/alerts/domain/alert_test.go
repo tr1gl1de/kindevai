@@ -126,7 +126,7 @@ func TestPreferences(t *testing.T) {
 	if p.Language != domain.LangEN {
 		t.Fatalf("default language %q", p.Language)
 	}
-	p, err := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised})
+	p, err := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,10 +134,10 @@ func TestPreferences(t *testing.T) {
 		t.Fatalf("prefs = %+v", p)
 	}
 	var ve *domain.ValidationError
-	if _, err := domain.NewPreferences("u1", "de", nil); !errors.As(err, &ve) || ve.Field != "language" {
+	if _, err := domain.NewPreferences("u1", "de", nil, nil); !errors.As(err, &ve) || ve.Field != "language" {
 		t.Fatalf("language err = %v", err)
 	}
-	if _, err := domain.NewPreferences("u1", "en", []domain.NotificationType{"spam"}); !errors.As(err, &ve) || ve.Field != "disabled" {
+	if _, err := domain.NewPreferences("u1", "en", []domain.NotificationType{"spam"}, nil); !errors.As(err, &ve) || ve.Field != "disabled" {
 		t.Fatalf("type err = %v", err)
 	}
 }

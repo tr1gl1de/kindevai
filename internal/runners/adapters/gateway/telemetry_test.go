@@ -60,7 +60,10 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	e := newEnv(t, opts{messages: TelemetryMessages(s, func() time.Time { return now }, nil)})
 	e.approve(t)
 	c, _ := e.connect(t)
-	send(t, c, protocol.TypeHeartbeat, map[string]any{"sentAt": "1999-01-01T00:00:00Z", "futureField": 1})
+	// KIN-141: a heartbeat carrying CLI usage is accepted (stored from KIN-142 on).
+	send(t, c, protocol.TypeHeartbeat, map[string]any{"sentAt": "1999-01-01T00:00:00Z", "futureField": 1,
+		"usage": []protocol.UsageSnapshot{{CLI: "codex", Source: "rollout", Status: "allowed",
+			Windows: []protocol.UsageWindow{{Kind: "five_hour", UsedPercent: 12}}}}})
 	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
 		Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,

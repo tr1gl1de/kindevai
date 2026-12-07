@@ -102,27 +102,31 @@ type Events interface {
 	TaskVerifying(ctx context.Context, t domain.Task) error
 }
 
-// TaskNotifier is told, inside the use case's transaction, that a task finished: it entered COMPLETED or FAILED
-// (a cancellation is someone's own decision and is not announced). It runs once per state change, so the
-// notification (an outbox message, KIN-62) commits or rolls back with the task.
+// TaskNotifier is told, inside the use case's transaction, about a task's lifecycle event (KIN-62, KIN-144): it
+// finished (COMPLETED or FAILED; a cancellation is someone's own decision and is not announced), its pull request
+// was opened or merged, it needs input or got blocked, or the agent returned files. It runs once per change, so the
+// notification (an outbox message) commits or rolls back with the task.
 type TaskNotifier interface {
-	TaskFinished(ctx context.Context, t domain.Task) error
+	TaskEvent(ctx context.Context, t domain.Task, e TaskEvent) error
 }
 
 // Service implements the workflow use cases.
 type Service struct {
-	Repo        Repository
-	Projects    Projects
-	Policy      RiskPolicy   // required for SubmitPlan
-	Events      Events       // optional
-	Notifier    TaskNotifier // optional: "task finished" notifications (KIN-62)
-	Runners     RunnerPool   // required for Schedule
-	Agents      AgentRouter  // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher   // runner commands; required for Schedule, optional otherwise
-	Access      Access       // project visibility for the task API (KIN-23)
-	Outbox      Outbox       // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits    // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog   // attempt events for the task API (KIN-25); optional
+	Repo     Repository
+	Projects Projects
+	Policy   RiskPolicy   // required for SubmitPlan
+	Events   Events       // optional
+	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
+	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
+	// participants who are not on the page. nil: everyone is away.
+	Viewers     *Viewers
+	Runners     RunnerPool  // required for Schedule
+	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access      Access      // project visibility for the task API (KIN-23)
+	Outbox      Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string
@@ -449,10 +453,19 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 
 // finished tells the notifier when the saved task has just entered COMPLETED or FAILED.
 func (s *Service) finished(ctx context.Context, from domain.TaskState, t domain.Task) error {
-	if s.Notifier == nil || from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
+	return s.finishedAs(ctx, from, t, EventCompleted)
+}
+
+// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev).
+func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind) error {
+	if from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
 		return nil
 	}
-	return s.Notifier.TaskFinished(ctx, t)
+	kind := completed
+	if t.State == domain.TaskFailed {
+		kind = EventFailed
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: kind, Seq: versionSeq(t)})
 }
 
 // Claim gives runnerID the READY step with a new fencing token and a lease, only while the task is RUNNING (not

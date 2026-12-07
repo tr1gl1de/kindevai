@@ -292,6 +292,7 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 	if !ok {
 		return DiscussionThread{}, domain.ErrNotFound
 	}
+	s.Viewers.Seen(p.UserID, t.ID, s.now()) // KIN-144: on the page, so an answer needs no Telegram message
 	var out DiscussionThread
 	if out.Messages, err = s.Discussion.Messages(ctx, t.ID, MaxDiscussionList); err != nil {
 		return out, err
@@ -591,6 +592,9 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 	if err := s.Planning.SavePlanningRun(ctx, run); err != nil {
 		return err
 	}
+	if err := s.announceAnswer(ctx, t, ans, now); err != nil {
+		return err
+	}
 	d := map[string]string{"message": m.ID, "answer": ans.ID, "agent": run.Agent, "workMs": strconv.FormatInt(work.Milliseconds(), 10)}
 	if u := run.Usage; u != (domain.AgentUsage{}) {
 		d["inputTokens"], d["outputTokens"] = strconv.FormatInt(u.InputTokens, 10), strconv.FormatInt(u.OutputTokens, 10)
@@ -639,4 +643,30 @@ func (s *Service) applyProposedPlan(ctx context.Context, t domain.Task, m domain
 	}
 	return domain.NoticeRevisionCreated, planOutcome{revision: rev.Number(), text: fmt.Sprintf(
 		"revision %d was created from the answer (risk %s)", rev.Number(), rev.Risk())}
+}
+
+// maxAnswerRecipients bounds the participants one answer is announced to (the Alert Center's limit).
+const maxAnswerRecipients = 100
+
+// announceAnswer tells the discussion's participants (the authors of its user messages) who are not on its page
+// that the AI answered (KIN-144).
+func (s *Service) announceAnswer(ctx context.Context, t domain.Task, ans domain.DiscussionMessage, now time.Time) error {
+	if s.Notifier == nil {
+		return nil
+	}
+	ms, err := s.Discussion.Messages(ctx, t.ID, MaxDiscussionList)
+	if err != nil {
+		return err
+	}
+	var away []string
+	for _, m := range ms {
+		if m.Role == domain.RoleUser && m.Author != "" && !slices.Contains(away, m.Author) && !s.Viewers.Present(m.Author, t.ID, now) &&
+			len(away) < maxAnswerRecipients {
+			away = append(away, m.Author)
+		}
+	}
+	if len(away) == 0 {
+		return nil
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: EventPlanAnswer, Seq: ans.ID, Participants: away})
 }

@@ -7,12 +7,13 @@ import { MemoryRouter } from "react-router";
 import type { ReactElement } from "react";
 import { App } from "../app/App";
 import { createQueryClient } from "../app/queryClient";
-import { createI18n, type Locale } from "../i18n";
+import { createI18n, loadFullCatalogue, type Locale } from "../i18n";
 import type { TelegramLaunch } from "../features/telegram/webapp";
 
-/** Renders ui inside an isolated i18n instance with a fixed locale. */
+/** Renders ui inside an isolated i18n instance with a fixed locale and the full catalogue (any page may be under test). */
 export async function renderWithI18n(ui: ReactElement, locale: Locale = "en") {
   const i18n = await createI18n({ lng: locale });
+  await loadFullCatalogue(i18n);
   return { i18n, ...render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>) };
 }
 

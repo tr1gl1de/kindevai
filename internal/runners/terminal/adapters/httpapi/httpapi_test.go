@@ -74,6 +74,12 @@ type env struct {
 
 func newEnv(t *testing.T, withStepUp bool) *env {
 	t.Helper()
+	return newEnvWith(t, withStepUp, nil)
+}
+
+// newEnvWith lets a test configure the handler (e.g. its public origins) before the server starts.
+func newEnvWith(t *testing.T, withStepUp bool, configure func(*Handler)) *env {
+	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(nil)
 	e := &env{step: &stepUp{}, runner: make(chan protocol.Envelope, 64), recRoot: t.TempDir()}
 	var n atomic.Int64
@@ -85,6 +91,9 @@ func newEnv(t *testing.T, withStepUp bool) *env {
 	h := &Handler{Broker: e.broker, Recordings: &recording.Store{Root: e.recRoot}, WriteTimeout: 5 * time.Second}
 	if withStepUp {
 		h.StepUp = e.step.require
+	}
+	if configure != nil {
+		configure(h)
 	}
 	mux := http.NewServeMux()
 	h.Register(mux)
@@ -123,11 +132,17 @@ func (e *env) wsURL(path string) string { return "ws" + strings.TrimPrefix(e.srv
 
 func (e *env) dial(t *testing.T, origin string) (*websocket.Conn, *http.Response, error) {
 	t.Helper()
+	return e.dialHost(t, origin, "")
+}
+
+// dialHost sends another Host header, as a reverse proxy that rewrites Host to the upstream address does.
+func (e *env) dialHost(t *testing.T, origin, host string) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
 	hdr := http.Header{}
 	if origin != "" {
 		hdr.Set("Origin", origin)
 	}
-	c, resp, err := websocket.Dial(t.Context(), e.wsURL("/api/runners/r1/terminal?cols=100&rows=30"), &websocket.DialOptions{HTTPHeader: hdr})
+	c, resp, err := websocket.Dial(t.Context(), e.wsURL("/api/runners/r1/terminal?cols=100&rows=30"), &websocket.DialOptions{HTTPHeader: hdr, Host: host})
 	if c != nil {
 		t.Cleanup(func() { _ = c.CloseNow() })
 	}
@@ -199,6 +214,43 @@ func TestCrossOriginRefused(t *testing.T) {
 	}
 	if e.step.consumed.Load() != 0 || len(e.runner) != 0 {
 		t.Fatal("cross-origin request reached the step-up or the runner")
+	}
+}
+
+// AC (KIN-140, follow-up of KIN-139): behind a reverse proxy that rewrites Host to the upstream address, the page's
+// origin is one of --public-url's, not the request's Host: such an origin is accepted, a foreign one or the same host
+// over another scheme still is not.
+func TestPublicOriginBehindProxy(t *testing.T) {
+	t.Parallel()
+	e := newEnvWith(t, true, func(h *Handler) {
+		h.PublicOrigins = []string{"https://kindevai.example.com", "https://ops.example.com:8443"}
+	})
+	const upstream = "127.0.0.1:8080"
+	for _, origin := range []string{"https://evil.example", "http://kindevai.example.com", "https://kindevai.example.com.evil.example", ""} {
+		e.step.granted.Store(true)
+		if _, resp, err := e.dialHost(t, origin, upstream); err == nil || status(resp) != http.StatusForbidden {
+			t.Fatalf("origin %q behind the proxy: %v %d", origin, err, status(resp))
+		}
+	}
+	if e.step.consumed.Load() != 0 {
+		t.Fatal("a foreign origin used up the step-up grant")
+	}
+	for _, origin := range []string{"https://kindevai.example.com", "https://OPS.example.com:8443"} {
+		e.step.granted.Store(true)
+		c, _, err := e.dialHost(t, origin, upstream)
+		if err != nil {
+			t.Fatalf("public origin %q: %v", origin, err)
+		}
+		var opened OpenedFrame
+		if _, b, err := c.Read(t.Context()); err != nil || json.Unmarshal(b, &opened) != nil || opened.Type != "opened" {
+			t.Fatalf("public origin %q: opened %s %v", origin, b, err)
+		}
+		var o protocol.TerminalOpen
+		e.next(t, protocol.TypeTerminalOpen, &o)
+		_ = c.Close(websocket.StatusNormalClosure, "")
+		var cl protocol.TerminalClose
+		e.next(t, protocol.TypeTerminalClose, &cl)
+		waitNoSessions(t, e)
 	}
 }
 
@@ -358,5 +410,20 @@ func TestRecordingDownload(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("traversal %d", resp.StatusCode)
+	}
+}
+
+// waitNoSessions waits until the runner's session limit is free again.
+func waitNoSessions(t *testing.T, e *env) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if l, err := e.broker.List(ownerP, "r1"); err == nil && len(l) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("session still open")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

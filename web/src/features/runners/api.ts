@@ -12,6 +12,7 @@ import type {
   StorageOverview,
   TerminalRecordings,
   TerminalSession,
+  TerminalStatus,
 } from "../../api/types";
 
 const keys = {
@@ -29,6 +30,11 @@ export function useTerminalSessions(id: string) {
     refetchInterval: 10_000,
     queryFn: ({ signal }) => api<TerminalSession[]>("GET", `${path(id)}/terminal/sessions`, undefined, signal),
   });
+}
+
+/** Whether a terminal could be opened now (KIN-140 asks before the step-up dialog). */
+export function fetchTerminalStatus(id: string) {
+  return api<TerminalStatus>("GET", `${path(id)}/terminal/status`);
 }
 
 export function useEndTerminalSession(id: string) {

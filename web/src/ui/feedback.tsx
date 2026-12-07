@@ -37,22 +37,32 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-/** A benign empty list or first use, with Kibi (KIN-120). Errors use ErrorState, which never shows the mascot. */
+/**
+ * A benign empty list or first use, with Kibi (KIN-120): the title says what is empty, children say why in one line,
+ * action is the next step (one primary at most, KIN-162). Errors use ErrorState, which never shows the mascot.
+ */
 export function EmptyState({
   title,
   mood = "idle",
+  level = 2,
+  action,
   children,
 }: {
   title: string;
   /** "none" for a small empty list inside a page section, so one page does not show Kibi several times. */
   mood?: KibiMood | "none";
+  /** Heading level: 2 on a page, deeper inside a titled section. */
+  level?: 2 | 3 | 4;
+  action?: ReactNode;
   children?: ReactNode;
 }) {
+  const Heading = `h${level}` as const;
   return (
     <section className="empty-state" aria-label={title}>
       {mood !== "none" && <Kibi mood={mood} />}
-      <h2>{title}</h2>
+      <Heading>{title}</Heading>
       {children}
+      {action && <div className="empty-state-actions">{action}</div>}
     </section>
   );
 }

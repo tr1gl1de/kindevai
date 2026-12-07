@@ -20,18 +20,29 @@ type SetupGuideStore interface {
 	SaveGuideDismissed(ctx context.Context, at time.Time) error
 }
 
-// SetupGuideView is the Owner's view of the guide setting.
+// RepositoryProbe answers whether any project has a registered repository (the integrations context owns them).
+type RepositoryProbe interface {
+	AnyRepository(ctx context.Context) (bool, error)
+}
+
+// SetupGuideView is the Owner's view of the guide setting, with the facts the web UI cannot read cheaply itself.
 type SetupGuideView struct {
 	Dismissed   bool
 	DismissedAt *time.Time
+	// HasRepository: some project, however many there are, has a registered repository (KIN-162).
+	HasRepository bool
+	// PublicURL is the first --public-url origin ("" when none): the Telegram Mini App address (KIN-162).
+	PublicURL string
 }
 
 // SetupGuideService reads and dismisses the setup guide; Owner only.
 type SetupGuideService struct {
-	Store SetupGuideStore
-	Tx    TxRunner
-	Audit AuditLog
-	Now   func() time.Time
+	Store        SetupGuideStore
+	Tx           TxRunner
+	Audit        AuditLog
+	Now          func() time.Time
+	Repositories RepositoryProbe // nil reports no repository
+	PublicURL    string
 }
 
 // Guide reports whether the guide was dismissed.
@@ -43,7 +54,21 @@ func (s *SetupGuideService) Guide(ctx context.Context, actor auth.Principal) (Se
 	if err != nil {
 		return SetupGuideView{}, fmt.Errorf("reading setup guide: %w", err)
 	}
-	return SetupGuideView{Dismissed: at != nil, DismissedAt: at}, nil
+	return s.withFacts(ctx, SetupGuideView{Dismissed: at != nil, DismissedAt: at})
+}
+
+// withFacts adds the installation facts to the view.
+func (s *SetupGuideService) withFacts(ctx context.Context, v SetupGuideView) (SetupGuideView, error) {
+	v.PublicURL = s.PublicURL
+	if s.Repositories == nil {
+		return v, nil
+	}
+	ok, err := s.Repositories.AnyRepository(ctx)
+	if err != nil {
+		return SetupGuideView{}, fmt.Errorf("reading setup guide: %w", err)
+	}
+	v.HasRepository = ok
+	return v, nil
 }
 
 // Dismiss hides the guide for good; repeating it keeps the first time and records nothing.
@@ -72,5 +97,10 @@ func (s *SetupGuideService) Dismiss(ctx context.Context, actor auth.Principal) (
 	if err != nil {
 		return SetupGuideView{}, fmt.Errorf("dismissing setup guide: %w", err)
 	}
+	// The dismissal is committed: a failed facts read must not report it as failed (the client refetches the guide).
+	if full, err := s.withFacts(ctx, v); err == nil {
+		return full, nil
+	}
+	v.PublicURL = s.PublicURL
 	return v, nil
 }

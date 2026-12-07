@@ -254,3 +254,22 @@
 .overview-stale p {
   margin: 0;
 }
+/* KIN-162: Kibi's success moment for the first merged change. */
+.first-merge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  margin-block-end: var(--space);
+}
+.first-merge .kibi {
+  margin: 0;
+  width: 88px;
+}
+.first-merge > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.first-merge h2 {
+  margin-block-start: 0;
+}

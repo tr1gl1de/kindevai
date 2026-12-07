@@ -1,4 +1,4 @@
-import { unknownViolations, type Violation } from "./axe";
+import { knownIssues, unknownViolations, type KnownIssue, type Violation } from "./axe";
 import { CP_DISK, DEMO_NOW, findIds, pinLiveValues } from "./demo";
 import { matrix } from "./matrix";
 
@@ -99,15 +99,24 @@ describe("unknownViolations", () => {
   const desktop = matrix.find((m) => m.name === "desktop-light-en")!;
   const miniApp = matrix.find((m) => m.name === "miniapp-dark-en")!;
   const contrast: Violation = { id: "color-contrast", impact: "serious", help: "", targets: [".demo-badge"] };
+  const issues: KnownIssue[] = [
+    { rule: "color-contrast", miniApp: true, issue: "KIN-0", why: "example" },
+    { rule: "scrollable-region-focusable", screens: ["task-chat"], target: /\.table-wrap/, issue: "KIN-0", why: "example" },
+  ];
+
+  // KIN-164 fixed every known violation; a new entry needs a follow-up issue that owns it.
+  it("has no known issues left", () => {
+    expect(knownIssues).toEqual([]);
+  });
 
   it("hides a known issue only where it is known", () => {
-    expect(unknownViolations([contrast], "overview", miniApp)).toEqual([]);
-    expect(unknownViolations([contrast], "overview", desktop)).toEqual([contrast]);
+    expect(unknownViolations([contrast], "overview", miniApp, issues)).toEqual([]);
+    expect(unknownViolations([contrast], "overview", desktop, issues)).toEqual([contrast]);
   });
 
   it("keeps the other nodes of a violation with a known node", () => {
     const v: Violation = { id: "scrollable-region-focusable", impact: "serious", help: "", targets: [".table-wrap", ".log"] };
-    expect(unknownViolations([v], "task-chat", desktop)).toEqual([{ ...v, targets: [".log"] }]);
-    expect(unknownViolations([v], "tasks", desktop)).toEqual([v]);
+    expect(unknownViolations([v], "task-chat", desktop, issues)).toEqual([{ ...v, targets: [".log"] }]);
+    expect(unknownViolations([v], "tasks", desktop, issues)).toEqual([v]);
   });
 });

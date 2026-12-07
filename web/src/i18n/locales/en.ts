@@ -462,7 +462,7 @@ export const en = {
     done_dismiss: "Alert dismissed.",
     // KIN-61: analysis task in YouTrack, created only after confirmation.
     action_analysis: "Suggest analysis task",
-    action_analysis_label: "Suggest an analysis task in YouTrack: {{alert}}",
+    action_analysis_label: "Suggest analysis task in YouTrack: {{alert}}",
     analysisTitle: "Create an analysis task in YouTrack?",
     analysisText: "The issue below is created in YouTrack only when you confirm. Secrets are masked.",
     analysisLoading: "Preparing the draft…",

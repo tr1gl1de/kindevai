@@ -23,8 +23,9 @@ export default defineConfig({
   build: {
     outDir: "dist/app",
     emptyOutDir: true,
-    // The CSP (default-src 'self') blocks data: fonts: tiny font subsets ship as files like the rest (KIN-161).
-    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+    // The CSP (default-src 'self') blocks data: fonts: tiny font subsets ship as files like the rest (KIN-161, KIN-164;
+    // src/test/brand.test.ts).
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/.test(file) ? false : undefined),
     // KIN-174: the framework libraries every page needs form one chunk that keeps its hash between app releases, so a
     // returning browser re-downloads only the app code. Size of the first visit is unchanged.
     rolldownOptions: {

@@ -455,7 +455,7 @@ export const ru: Messages = {
     action_resolve: "Решён",
     action_dismiss: "Отклонить",
     action_acknowledge_label: "Подтвердить: {{alert}}",
-    action_resolve_label: "Отметить решённым: {{alert}}",
+    action_resolve_label: "Решён: {{alert}}",
     action_dismiss_label: "Отклонить: {{alert}}",
     done_acknowledge: "Алерт подтверждён.",
     done_resolve: "Алерт отмечен решённым.",

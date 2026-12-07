@@ -1,0 +1,81 @@
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+export interface TabItem {
+  id: string;
+  label: string;
+  content: ReactNode;
+}
+
+/**
+ * WAI-ARIA tabs with automatic activation (KIN-156): arrows move and select, Home/End jump; only the selected tab is
+ * in the Tab order and only its panel is rendered. Controlled with `selected`/`onSelect` (e.g. from the URL).
+ */
+export function Tabs({
+  label,
+  tabs,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  tabs: TabItem[];
+  selected?: string;
+  onSelect?: (id: string) => void;
+}) {
+  const base = useId();
+  const [own, setOwn] = useState(tabs[0]?.id);
+  const current = tabs.find((x) => x.id === (selected ?? own)) ?? tabs[0];
+  const refs = useRef(new Map<string, HTMLButtonElement>());
+
+  const choose = (id: string, focus = false) => {
+    if (selected === undefined) setOwn(id);
+    onSelect?.(id);
+    if (focus) refs.current.get(id)?.focus();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const i = tabs.findIndex((x) => x.id === current?.id);
+    const next =
+      e.key === "ArrowRight" ? (i + 1) % tabs.length
+      : e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length
+      : e.key === "Home" ? 0
+      : e.key === "End" ? tabs.length - 1
+      : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    choose(tabs[next]!.id, true);
+  };
+
+  return (
+    <div className="tabs">
+      <div role="tablist" aria-label={label} className="tab-list">
+        {tabs.map((x) => {
+          const on = x.id === current?.id;
+          return (
+            <button
+              key={x.id}
+              ref={(el) => {
+                if (el) refs.current.set(x.id, el);
+                else refs.current.delete(x.id);
+              }}
+              type="button"
+              role="tab"
+              id={`${base}-tab-${x.id}`}
+              aria-selected={on}
+              aria-controls={on ? `${base}-panel` : undefined}
+              tabIndex={on ? 0 : -1}
+              className="tab"
+              onClick={() => choose(x.id)}
+              onKeyDown={onKeyDown}
+            >
+              {x.label}
+            </button>
+          );
+        })}
+      </div>
+      {current && (
+        <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current.id}`} tabIndex={0} className="tab-panel">
+          {current.content}
+        </div>
+      )}
+    </div>
+  );
+}

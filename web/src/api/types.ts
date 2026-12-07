@@ -124,6 +124,19 @@ export interface InvitationPreview {
   expiresAt: string;
 }
 
+/** Owner recovery link check (KIN-149): the Owner's login and the passkeys that will be kept unless revoked. */
+export interface RecoveryPreview {
+  login: string;
+  expiresAt: string;
+  passkeys: { id: string; name: string; createdAt: string }[];
+}
+
+export interface RecoverRequest {
+  token: string;
+  password: string;
+  revokePasskeys: boolean;
+}
+
 export interface AcceptInvitationRequest {
   token: string;
   login: string;
@@ -226,6 +239,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
+  terminal?: boolean;
 }
 
 // Storage Overview (GET /api/storage/overview, KIN-20; metrics per KB KIN-A-26).

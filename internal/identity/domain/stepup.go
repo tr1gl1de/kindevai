@@ -211,6 +211,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "открыть терминал на раннере " + scope.Target()
 	case scope.Action() == "terminal":
 		what = "open a terminal on runner " + scope.Target()
+	case scope.Action() == "account" && scope.Target() == "password" && ru:
+		what = "задать пароль для учётной записи " + login
+	case scope.Action() == "account" && scope.Target() == "password":
+		what = "set a password for account " + login
 	case ru:
 		what = "действие " + string(scope)
 	default:

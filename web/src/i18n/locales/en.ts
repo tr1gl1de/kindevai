@@ -176,6 +176,12 @@ export const en = {
     submit: "Save password",
     changed: "Password changed. Other sessions were signed out.",
     wrongCurrent: "The current password is wrong.",
+    firstTitle: "Set a password",
+    firstIntro: "Your account has no password: you sign in with Telegram or a passkey. Add a password as another way to sign in; you confirm it in Telegram.",
+    firstHint: "At least 12 characters, different from your login.",
+    firstAction: "Setting a password for your account",
+    alreadySet: "Your account already has a password (set from another session). Enter it as the current password to change it.",
+    firstSet: "Password set. Other sessions were signed out.",
   },
   users: {
     actionsFor: "Actions for {{login}}",

@@ -52,6 +52,7 @@ func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		Tx:        db.Transactor{DB: inst.DB},
 		Audit:     audit.Service,
 		Outbox:    msg.Outbox,
+		Notices:   alertsdb.New(inst.DB), // KIN-144 grouped task notifications
 		Now:       time.Now,
 		NewID:     rand.Text,
 	}
@@ -73,7 +74,8 @@ func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	msg.Outbox.Handle(runnersapp.TopicRunnerOutputFull, ev.RunnerOutputFull)           // KIN-59
 	msg.Outbox.Handle(runnersapp.TopicRunnerOutputRecovered, ev.RunnerOutputRecovered) // KIN-59
 	msg.Outbox.Handle(approvalsapp.TopicApprovalRequested, ev.ApprovalRequested)
-	msg.Outbox.Handle(workflownotify.TopicTaskFinished, ev.TaskFinished)                      // KIN-62
+	msg.Outbox.Handle(workflownotify.TopicTaskFinished, ev.TaskFinished)                      // KIN-62 (queued before KIN-144)
+	msg.Outbox.Handle(workflownotify.TopicTaskEvent, ev.TaskEvent)                            // KIN-144
 	msg.Outbox.Handle(routingapp.TopicCLIHeld, ev.CLIHeld)                                    // KIN-83
 	msg.Outbox.Handle(routingapp.TopicCLIReady, ev.CLIReady)                                  // KIN-83
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackWriteFailed, ev.YouTrackWriteFailed)       // KIN-107
@@ -87,18 +89,27 @@ func newAlerts(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	return &alertshttp.Handler{Service: svc, Logger: logger}
 }
 
+// alertsPublicURL gives the Alert Center the first --public-url origin for the "Open in browser" buttons (KIN-144).
+func alertsPublicURL(alerts server.Module, publicURL string) {
+	alerts.(*alertshttp.Handler).Service.PublicURL = taskLinkBase(publicURL)
+}
+
 // alertRetentionPause lets other writers in between alert retention batches.
 const alertRetentionPause = 10 * time.Millisecond
 
-// startAlertMonitors runs the integration circuit monitor and the retention of closed alerts (KIN-60) until ctx
-// ends; the returned stop waits for both loops.
-func startAlertMonitors(ctx context.Context, inst *bootstrap.Installation, msg *messagingModule, logger *slog.Logger) (stop func()) {
+// startAlertMonitors runs the integration circuit monitor and the retention of closed alerts (KIN-60), and the
+// flusher of grouped task notifications (KIN-144) of the Alert Center alerts, until ctx ends; the returned stop
+// waits for the loops.
+func startAlertMonitors(ctx context.Context, inst *bootstrap.Installation, msg *messagingModule, alerts server.Module,
+	logger *slog.Logger) (stop func()) {
 	circuits := &alertsapp.CircuitMonitor{Health: msg.Outbox.Health(), Outbox: msg.Outbox, Now: time.Now, Logger: logger}
 	retention := &alertsapp.Retention{Repo: alertsdb.New(inst.DB), Now: time.Now, Logger: logger, Pause: alertRetentionPause}
+	notices := &alertsapp.NoticeFlusher{Svc: alerts.(*alertshttp.Handler).Service, Logger: logger}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { circuits.Run(ctx) })
 	wg.Go(func() { retention.Run(ctx) })
+	wg.Go(func() { notices.Run(ctx) })
 	return func() { cancel(); wg.Wait() }
 }
 

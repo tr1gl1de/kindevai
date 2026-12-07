@@ -272,6 +272,24 @@ func TestTaskFinishedRejectsBadEventsPermanently(t *testing.T) {
 	}
 }
 
+// KIN-144: a task event that can never succeed is permanent; a valid one is accepted.
+func TestTaskEventRejectsBadEventsPermanently(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.h.Svc.Notices = e.repo
+	for _, payload := range []string{`{`, `{"taskId":"t1","projectId":"p1","event":{"kind":"nope"}}`,
+		`{"projectId":"p1","event":{"kind":"merged"}}`} {
+		err := e.h.TaskEvent(t.Context(), messaging.Delivery{Topic: "telegram.task_event", Key: "k", Payload: []byte(payload)})
+		if !messaging.IsPermanent(err) {
+			t.Fatalf("%s: err = %v, want permanent", payload, err)
+		}
+	}
+	ok := map[string]any{"taskId": "t1", "projectId": "p1", "title": "x", "event": map[string]any{"kind": "pr_opened", "pullRequest": 3}}
+	if err := e.deliver(t, e.h.TaskEvent, "telegram.task_event", ok); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // KIN-83: a held CLI is one platform alert per runner and CLI; it escalates to critical with the streak and resolves
 // once the CLI works again (or the Owner marks it ready).
 func TestCLIHeldEscalatesAndResolves(t *testing.T) {

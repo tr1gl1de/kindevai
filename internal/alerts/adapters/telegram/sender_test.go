@@ -165,3 +165,44 @@ func TestDeliverPacesPerChatAndGlobally(t *testing.T) {
 		t.Fatalf("waits = %v, want %v", *waits, want)
 	}
 }
+
+type noMiniApp struct{ bot }
+
+func (noMiniApp) MiniAppLink(context.Context, string) (string, bool, error) { return "", false, nil }
+
+// KIN-144 AC: a task message carries "Open task" (Mini App) and "Open in browser" (the public URL); without the
+// Mini App settings only the web link is sent.
+func TestDeliverAddsTheBrowserButton(t *testing.T) {
+	t.Parallel()
+	p := app.SendPayload{ChatID: 42, Text: "Merged", Button: "Open task", StartParam: "task_T1",
+		WebURL: "https://ai.example.com/tasks/T1", WebButton: "Open in browser"}
+	keyboard := func(api *fakeAPI) string {
+		b, _ := json.Marshal(api.bodies[0]["reply_markup"])
+		return string(b)
+	}
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: token})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if k := keyboard(api); !strings.Contains(k, "startapp=task_T1") || !strings.Contains(k, `"Open in browser","url":"https://ai.example.com/tasks/T1"`) {
+		t.Fatalf("keyboard = %s", k)
+	}
+	api = &fakeAPI{}
+	s, _ = newSender(t, api, noMiniApp{bot{token: token}})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if k := keyboard(api); strings.Contains(k, "startapp") || !strings.Contains(k, "https://ai.example.com/tasks/T1") {
+		t.Fatalf("keyboard without the Mini App = %s", k)
+	}
+	p.WebURL = "http://insecure.example.com/tasks/T1" // never sent: Telegram buttons need https
+	api = &fakeAPI{}
+	s, _ = newSender(t, api, noMiniApp{bot{token: token}})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := api.bodies[0]["reply_markup"]; ok {
+		t.Fatalf("insecure link sent: %v", api.bodies[0])
+	}
+}

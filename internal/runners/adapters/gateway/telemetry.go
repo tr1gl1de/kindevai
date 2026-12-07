@@ -64,6 +64,7 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			if err == nil {
 				c, err = c.WithMaxParallelSteps(p.MaxParallelSteps)
 			}
+			c.Terminal = p.Terminal
 			if err != nil {
 				return err
 			}

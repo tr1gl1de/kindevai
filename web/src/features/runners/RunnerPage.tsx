@@ -326,6 +326,11 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
             <dd>{t(c.wsl ? "runners.yes" : "runners.no")}</dd>
             <dt>{t("runners.strictEgress")}</dt>
             <dd>{t(c.strictEgress ? "runners.supported" : "runners.notSupported")}</dd>
+            <dt>{t("runners.terminal")}</dt>
+            <dd>
+              {t(c.terminal ? "runners.terminalEnabled" : "runners.terminalDisabled")}
+              <span className="muted"> — {t("runners.terminalHint")}</span>
+            </dd>
             {KNOWN_TOOLS.map((name) => {
               const tool = c.tools.find((x) => x.name === name);
               return (

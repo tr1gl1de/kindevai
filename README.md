@@ -309,6 +309,17 @@ ai-runner fingerprint                                    # compare with the runn
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
   2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is ever deleted.
+- Runner terminal (runner side, KIN-138): **off by default**. Only the runner host's own `ai-runner run --allow-terminal`
+  enables it (`--terminal-shell` picks the shell, default `$SHELL`; `--terminal-sessions` 1–3, default 1); the Control
+  Plane cannot switch it on and only shows `terminal` read-only on the runner page. The shell runs as the runner's
+  OS user **outside any task sandbox** on a PTY carried over the existing outbound WSS (no inbound port). Every
+  message carries an Ed25519 grant signed by the Control Plane for this runner, session, user and expiry; session ids
+  are single use. Limits on the runner: idle 15 min without input, 60 min maximum, then SIGHUP → 5 s → SIGKILL to
+  the whole session; output is flow-controlled (≤ 64 KiB unacknowledged, 1 MiB/s) so task events keep flowing. The
+  shell's environment is an allowlist (HOME, USER, LOGNAME, PATH, LANG/LC_*, TZ, SHELL, TERM): no `KINDEV_*`,
+  proxy credentials or API keys — but the shell can read whatever the runner user can, including its data dir.
+  Each session is logged locally (open/close, user, duration, bytes). The Control Plane broker and UI follow in
+  KIN-139/KIN-140.
 
 ### Integrations and external calls
 

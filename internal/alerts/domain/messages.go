@@ -108,6 +108,12 @@ func RenderAlert(l Language, a Alert) string {
 			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
 			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
 		}[l]
+	case KindTerminalOpened:
+		login := clip(a.Details["login"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Terminal opened on %s by %s.", subject, login),
+			LangRU: fmt.Sprintf("Открыт терминал на %s пользователем %s.", subject, login),
+		}[l]
 	default:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("New alert: %s (%s).", a.Kind, subject),

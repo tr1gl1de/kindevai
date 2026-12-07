@@ -21,6 +21,8 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  http.get("/api/runners/:id/terminal/sessions", () => json([])),
+  http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
   http.get("/api/alerts", () => json([])),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),

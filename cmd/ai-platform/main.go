@@ -101,11 +101,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		"GitHub REST API base URL (GitHub Enterprise Server: https://<host>/api/v3)")
 	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
 	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
+	termFlags := addTerminalFlags(fset, os.Getenv)  // KIN-139
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
+		return err
+	}
+	if err := termFlags.validate(); err != nil {
 		return err
 	}
 	attLimits, err := attFlags.limits()
@@ -195,13 +199,18 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, maint)
-	modules = append(modules, gateway)
+	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, logger) // KIN-139
+	if err != nil {
+		return err
+	}
+	modules = append(modules, term.HTTP, gateway)
 	defer msg.start(ctx)()    // deferred after inst.Close, so the dispatchers stop before the database closes
 	defer intake.start(ctx)() // the YouTrack poller stops first
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
+	defer term.start(ctx, logger)()                                    // KIN-139 terminal limits, recording retention
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123

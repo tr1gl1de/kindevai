@@ -529,3 +529,26 @@ func (h Handlers) OwnerRecovered(ctx context.Context, d messaging.Delivery) erro
 		Severity: domain.SeverityCritical, DedupKey: OwnerRecoveredDedupKey(p.RecoveryID), Subject: p.Login,
 		Details: map[string]string{"userId": p.UserID, "login": p.Login}}))
 }
+
+// TerminalOpenedDedupKey identifies one terminal session: each opening is its own alert.
+func TerminalOpenedDedupKey(sessionID string) string { return "terminal-opened/" + sessionID }
+
+// TerminalOpened handles alerts.runner_terminal_opened {runnerId, terminalSession, userId, login} (KIN-139): an info
+// platform alert, sent to the Owners over Telegram — "Terminal opened on <runner> by <user>".
+func (h Handlers) TerminalOpened(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		RunnerID  string `json:"runnerId"`
+		SessionID string `json:"terminalSession"`
+		UserID    string `json:"userId"`
+		Login     string `json:"login"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.RunnerID == "" || p.SessionID == "" {
+		return messaging.Permanent(errors.New("runner_terminal_opened: no runnerId or terminalSession"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindTerminalOpened,
+		Severity: domain.SeverityInfo, DedupKey: TerminalOpenedDedupKey(p.SessionID), Subject: p.RunnerID,
+		Details: map[string]string{"runnerId": p.RunnerID, "terminalSession": p.SessionID, "userId": p.UserID, "login": p.Login}}))
+}

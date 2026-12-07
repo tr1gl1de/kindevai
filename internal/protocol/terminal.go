@@ -16,7 +16,7 @@ import (
 // terminal.open with terminal.exit{reason: disabled} and logs the attempt locally.
 //
 // Every Control Plane → runner message carries the session's grant: an Ed25519 signature of the Control Plane's
-// terminal key over TerminalGrantTranscript (runner, session, user, expiry). The public key arrives in
+// terminal key over TerminalGrantTranscript (runner, connection, session, user, expiry). The public key arrives in
 // runner.authorized (Authorized.TerminalKey). A session id is single use on the runner.
 //
 // Flow control: the runner keeps at most TerminalWindow output bytes unacknowledged (terminal.ack carries the
@@ -117,26 +117,31 @@ type TerminalExit struct {
 }
 
 // TerminalGrantContext domain-separates the grant transcript from every other signature.
-const TerminalGrantContext = "kindevai-terminal-grant/1"
+// v2 (KIN-139) adds the runner's connection: a grant is valid only on the connection it was signed for, so a
+// terminal.open recorded on an earlier connection cannot be replayed after the runner reconnected or restarted.
+const TerminalGrantContext = "kindevai-terminal-grant/2"
 
 // ErrTerminalGrant: a terminal grant is missing, malformed or its signature does not verify.
 var ErrTerminalGrant = errors.New("invalid terminal grant")
 
 // TerminalGrantFields are the values the Control Plane signs.
 type TerminalGrantFields struct {
-	RunnerID  string
-	Session   string
-	User      string
-	ExpiresAt int64
+	RunnerID string
+	// Connection is the runner connection the session is opened on: runner.authorized's SessionID (KIN-139).
+	Connection string
+	Session    string
+	User       string
+	ExpiresAt  int64
 }
 
 // TerminalGrantTranscript is the canonical signed payload, one field per line in this order:
 //
-//	kindevai-terminal-grant/1\n<runner_id>\n<session>\n<user>\n<expiry_unix>
+//	kindevai-terminal-grant/2\n<runner_id>\n<connection>\n<session>\n<user>\n<expiry_unix>
 //
 // No field may be empty, longer than MaxIDLen or contain control characters, so the encoding is unambiguous.
 func TerminalGrantTranscript(f TerminalGrantFields) ([]byte, error) {
-	for _, v := range []struct{ name, val string }{{"runnerId", f.RunnerID}, {"session", f.Session}, {"user", f.User}} {
+	for _, v := range []struct{ name, val string }{{"runnerId", f.RunnerID}, {"connection", f.Connection},
+		{"session", f.Session}, {"user", f.User}} {
 		if v.val == "" || len(v.val) > MaxIDLen || strings.IndexFunc(v.val, unicode.IsControl) >= 0 {
 			return nil, fmt.Errorf("%w: %s", ErrAuthField, v.name)
 		}
@@ -144,7 +149,7 @@ func TerminalGrantTranscript(f TerminalGrantFields) ([]byte, error) {
 	if f.ExpiresAt <= 0 {
 		return nil, fmt.Errorf("%w: expiresAt", ErrAuthField)
 	}
-	return []byte(strings.Join([]string{TerminalGrantContext, f.RunnerID, f.Session, f.User,
+	return []byte(strings.Join([]string{TerminalGrantContext, f.RunnerID, f.Connection, f.Session, f.User,
 		strconv.FormatInt(f.ExpiresAt, 10)}, "\n")), nil
 }
 
@@ -158,14 +163,14 @@ func SignTerminalGrant(key ed25519.PrivateKey, f TerminalGrantFields) (TerminalG
 		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(key, msg))}, nil
 }
 
-// VerifyTerminalGrant checks g's signature for runnerID and session with the Control Plane's terminal key. It does
-// not look at the clock: expiry is the runner's policy.
-func VerifyTerminalGrant(key ed25519.PublicKey, runnerID, session string, g TerminalGrant) error {
+// VerifyTerminalGrant checks g's signature for runnerID, the runner's current connection and session with the
+// Control Plane's terminal key. It does not look at the clock: expiry is the runner's policy.
+func VerifyTerminalGrant(key ed25519.PublicKey, runnerID, connection, session string, g TerminalGrant) error {
 	if len(key) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: no terminal key", ErrTerminalGrant)
 	}
-	msg, err := TerminalGrantTranscript(TerminalGrantFields{RunnerID: runnerID, Session: session, User: g.User,
-		ExpiresAt: g.ExpiresAt})
+	msg, err := TerminalGrantTranscript(TerminalGrantFields{RunnerID: runnerID, Connection: connection, Session: session,
+		User: g.User, ExpiresAt: g.ExpiresAt})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrTerminalGrant, err)
 	}

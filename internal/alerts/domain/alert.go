@@ -71,6 +71,7 @@ const (
 	KindCLIHeld                Kind = "cli_held"                 // KIN-83: a runner's AI CLI is logged out, refused by billing or keeps hitting its limit
 	KindYouTrackWriteFailed    Kind = "youtrack_write_failed"    // KIN-107: a task's write-back to YouTrack was given up
 	KindOwnerRecovered         Kind = "owner_recovered"          // KIN-149: an Owner's access was recovered from the host shell
+	KindTerminalOpened         Kind = "runner_terminal_opened"   // KIN-139: an Owner opened a shell on a runner
 )
 
 // Limits of stored alert fields.

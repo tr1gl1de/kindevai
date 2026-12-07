@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
+import { CliUsageCompact, UsageIndicator } from "../features/runners/CliUsage";
 import { useRunners, useStorageOverview } from "../features/runners/api";
 import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
@@ -85,6 +86,10 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
           <dd>
             <DiskLevel runnerId={run.runnerId} />
           </dd>
+          <dt>{t("cliUsage.panelLabel")}</dt>
+          <dd>
+            <RunnerLimits id={run.runnerId} cli={run.agent} />
+          </dd>
         </>
       )}
     </dl>
@@ -103,6 +108,14 @@ function OwnerRunner({ id }: { id: string }) {
       <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link> <AvailabilityBadge availability={r.availability} />
     </span>
   );
+}
+
+/** The runner's CLI limits (KIN-143), from the Owner-only runner list the card already polls. */
+function RunnerLimits({ id, cli }: { id: string; cli?: string }) {
+  const runners = useRunners(RUNNER_REFRESH_MS);
+  const r = runners.data?.find((x) => x.id === id);
+  if (!r) return null;
+  return <CliUsageCompact snapshots={r.usage ?? []} cli={cli} />;
 }
 
 const LEVEL_ORDER: StorageLevel[] = ["ok", "warning", "high", "critical"];
@@ -135,7 +148,7 @@ function RunnersOverview() {
         {list.map((r) => (
           <li key={r.id}>
             <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>{" "}
-            <AvailabilityBadge availability={r.availability} />
+            <AvailabilityBadge availability={r.availability} /> <UsageIndicator snapshots={r.usage} />
           </li>
         ))}
       </ul>

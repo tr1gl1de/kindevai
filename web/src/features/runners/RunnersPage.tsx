@@ -11,6 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { enrollCommand, needsHttpsForRemote, useCreateEnrollmentToken, useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
+import { UsageIndicator, usageSortValue } from "./CliUsage";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
 
@@ -116,6 +117,12 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
   const columns: Column<Runner>[] = [
     { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
     { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
+    {
+      key: "usage",
+      header: t("cliUsage.title"),
+      render: (r) => <UsageIndicator snapshots={r.usage} />,
+      sortValue: (r) => usageSortValue(r.usage),
+    },
     { key: "fingerprint", header: t("runners.fingerprint"), render: (r) => <code className="fingerprint">{r.fingerprint}</code> },
     { key: "platform", header: t("runners.platform"), render: (r) => `${r.os}/${r.arch}` },
     {

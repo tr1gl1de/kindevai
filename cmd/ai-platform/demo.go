@@ -305,10 +305,22 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 	wg.Go(func() {
 		t := time.NewTicker(demoHeartbeatEvery)
 		defer t.Stop()
+		hosts := demoOnlineHosts()
 		for {
-			for _, id := range ids {
+			for i, id := range ids {
 				if err := tel.Heartbeat(ctx, id, "demo"); err != nil && ctx.Err() == nil {
 					logger.Warn("demo runner heartbeat", "runner", id, "err", err)
+				}
+				if i >= len(hosts) {
+					continue
+				}
+				// KIN-143: the CLI limits stay fresh, their resets always ahead.
+				snaps, err := demoUsage(id, hosts[i], time.Now(), 2*time.Minute)
+				if err == nil {
+					err = tel.CLIUsage(ctx, id, "demo", snaps)
+				}
+				if err != nil && ctx.Err() == nil {
+					logger.Warn("demo runner usage", "runner", id, "err", err)
 				}
 			}
 			select {

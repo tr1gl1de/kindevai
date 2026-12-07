@@ -315,6 +315,26 @@ describe("business IDE layout", () => {
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
     expect(runnerCalls).toBe(0);
+    // CLI limits are Owner-only (KIN-143): a member sees none.
+    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the Owner the CLI limits of the task's runner, the task's CLI first (KIN-143)", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    const at = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+    const snap = (cli: string, kind: string, pct: number) => ({ cli, account: "", status: "allowed" as const,
+      source: "stream" as const, observedAt: at(-1), receivedAt: at(-1), ageSeconds: 60, stale: false, nearLimit: false,
+      heldUntil: null, windows: [{ kind, usedPercent: pct, resetsAt: at(90), windowMinutes: 300, state: "ok" as const }] });
+    server.use(http.get("/api/runners", () => json([{ ...runner, usage: [snap("codex", "primary", 12), snap("claude", "five_hour", 81)] }])));
+    const { container } = await renderApp("/tasks/t1");
+    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const bars = await within(card).findAllByRole("progressbar");
+    expect(bars.map((b) => b.getAttribute("aria-valuetext"))).toEqual(["81%", "12%"]);
+    expect(within(card).getByRole("progressbar", { name: "5-hour" })).toBeInTheDocument();
+    expect(within(card).getByText("Near limit")).toBeInTheDocument();
+    expect(within(card).getAllByText(/^resets in 1 hr 30 min/)).toHaveLength(2);
+    await expectAccessible(container);
   });
 });
 

@@ -266,3 +266,21 @@ func (r *Repository) List(ctx context.Context, f app.Filter) ([]domain.Approval,
 	args = append(args, limit)
 	return r.query(ctx, q, args...)
 }
+
+// CountPending counts the approvals waiting for a decision in the projects (KIN-158 Overview).
+func (r *Repository) CountPending(ctx context.Context, projectIDs []string) (int, error) {
+	if len(projectIDs) == 0 {
+		return 0, nil
+	}
+	args := []any{}
+	for _, id := range projectIDs {
+		args = append(args, id)
+	}
+	var n int
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT COUNT(*) FROM approvals WHERE state = 'pending' AND project_id IN (?`+
+		strings.Repeat(", ?", len(projectIDs)-1)+`)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting pending approvals: %w", err)
+	}
+	return n, nil
+}

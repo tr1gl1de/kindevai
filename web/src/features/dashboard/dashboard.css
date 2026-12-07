@@ -1,6 +1,243 @@
-/* Dashboard: the Runners card counts (KIN-55). */
-.runner-counts {
+/* Overview dashboard (KIN-158): KPI row of stat tiles, activity cards and the Owner's health cards. Brand tokens only. */
+.period-switch {
+  margin: 0 0 var(--space);
+}
+.overview-body[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity var(--motion-base) ease-out;
+}
+
+/* KPI row: tiles wrap from one column (320 px) to a full row on wide screens. */
+.kpi-row {
   list-style: none;
+  margin: 0 0 var(--space);
   padding: 0;
-  margin: 0 0 8px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+}
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px var(--space);
+  min-width: 0;
+}
+.stat-tile.warn {
+  border-color: var(--warn-border);
+  box-shadow: inset 3px 0 0 var(--warn-border); /* an accent edge: the value itself says why */
+}
+.stat-tile p {
+  margin: 0;
+}
+.stat-label {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.stat-value {
+  font-size: var(--size-h2);
+  line-height: var(--leading-h2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stat-delta,
+.stat-footer {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.stat-delta {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--muted);
+}
+.delta-good .delta-arrow {
+  color: var(--success);
+}
+.delta-bad .delta-arrow {
+  color: var(--danger);
+}
+.stat-footer {
+  margin-top: 4px;
+}
+.stat-footer a {
+  display: inline-block;
+  padding: 3px 0; /* a 24 px target (WCAG 2.2 target size) */
+}
+
+/* Skeletons: the tile's shape while loading; still when the user prefers reduced motion (global rule). */
+.stat-tile.skeleton {
+  display: grid;
+  gap: 8px;
+}
+.skeleton-line {
+  display: block;
+  height: 12px;
+  width: 70%;
+  border-radius: var(--radius);
+  background: var(--border);
+  animation: skeleton-pulse 1.2s ease-in-out infinite;
+}
+.skeleton-line.short {
+  width: 45%;
+}
+.skeleton-line.tall {
+  height: 32px;
+  width: 55%;
+}
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Cards: one column on phones, two from tablets, three on wide screens. */
+.overview-grid {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+}
+.overview-grid .activity-card {
+  grid-column: 1 / -1;
+}
+.overview-grid.health {
+  margin-top: var(--space);
+}
+
+/* Tasks by state: name, bar on one scale, count — the count is text, the bar repeats it. */
+.state-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.state-bars li {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.state-name,
+.state-count {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.state-count {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.state-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+.state-bar {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+/* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. */
+.hours-chart {
+  margin: 0;
+}
+.hours-plot {
+  position: relative;
+  height: 140px;
+}
+.hours-plot svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hours-plot .baseline {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.hours-plot .column {
+  fill: var(--accent); /* 3:1 or more against the surface in both themes (dataviz validator) */
+}
+.hours-plot .column.active {
+  fill: var(--text); /* the hovered day; its value is in the tooltip and the table */
+}
+.hours-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+
+/* Recent activity: kind, subject with links, time; wraps on phones. */
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity {
+  display: grid;
+  gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.activity:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.activity-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.activity-pr_merged .activity-dot {
+  background: var(--success);
+}
+.activity-task_failed .activity-dot {
+  background: var(--danger);
+}
+.activity-approval_requested .activity-dot {
+  background: var(--warn-border);
+}
+.activity-subject {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.activity time {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+}
+
+/* Integrations: name and status badge per row. */
+.integration-status {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.integration-status li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }

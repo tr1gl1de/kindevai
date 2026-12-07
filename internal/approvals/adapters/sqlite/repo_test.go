@@ -145,6 +145,36 @@ func TestListFiltersByProjectAndState(t *testing.T) {
 	}
 }
 
+func TestCountPendingByProject(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	for _, a := range []domain.Approval{
+		newApproval(t, "a1", "t1", "p1", domain.ScopeExecute, t0),
+		newApproval(t, "a2", "t2", "p2", domain.ScopeExecute, t0),
+		newApproval(t, "a3", "t1", "p1", domain.ScopeIntegrateDev, t0),
+	} {
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a3, _ := repo.Get(ctx, "a3")
+	if err := a3.Decide(domain.Decision{Approver: domain.Approver{ID: "u1", Login: "owner"}, Approve: true, Revision: 1, PlanHash: hash1}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, a3); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ids  []string
+		want int
+	}{{[]string{"p1"}, 1}, {[]string{"p1", "p2"}, 2}, {nil, 0}} {
+		if n, err := repo.CountPending(ctx, c.ids); err != nil || n != c.want {
+			t.Errorf("CountPending(%v) = %d, %v; want %d", c.ids, n, err, c.want)
+		}
+	}
+}
+
 func TestPolicyRoundTrip(t *testing.T) {
 	t.Parallel()
 	repo := sqlite.New(testDB(t))

@@ -21,6 +21,10 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  // KIN-160: the project page's header counters and overview read these on every tab.
+  http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
+  http.get("/api/projects/:id/members", () => json([])),
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
   http.get("/api/integrations", () => json({ youtrack: null, github: null })),

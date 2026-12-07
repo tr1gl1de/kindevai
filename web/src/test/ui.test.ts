@@ -74,6 +74,8 @@ describe("shared components", () => {
     "features/approvals/ApprovalsPage.tsx",
     "features/alerts/AlertsPage.tsx",
     "features/identity/UsersPage.tsx",
+    "features/projects/ProjectPage.tsx",
+    "features/integrations/ProjectIntegrationsPanel.tsx",
   ])("%s renders buttons with <Button> and tables with <DataTable>", (file) => {
     const code = readFileSync(join(src, file), "utf8");
     expect(code).not.toMatch(/<button[\s>]/);

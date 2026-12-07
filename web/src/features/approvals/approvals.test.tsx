@@ -232,7 +232,7 @@ describe("project risk policy", () => {
         return json({ custom: true, rules: b.rules });
       }),
     );
-    await renderApp("/projects/p1");
+    await renderApp("/projects/p1/risk-policy");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
@@ -258,7 +258,7 @@ describe("project risk policy", () => {
       http.get("/api/projects/p1/members", () => json([])),
       http.get("/api/projects/p1/risk-policy", () => json(policy)),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Save risk policy" })).not.toBeInTheDocument();

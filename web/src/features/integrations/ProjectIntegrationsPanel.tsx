@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Project, ProjectRepository } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { FormFooter } from "../../ui/FormFooter";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -13,24 +17,34 @@ import { githubFailure } from "./GitHubSettings";
 import { fieldError } from "./IntegrationsPage";
 import "./integrations.css";
 
-/** Owner-only part of the project page: YouTrack project link and the repository registry. */
+/**
+ * Owner-only part of the project page's "Repositories & YouTrack" tab (KIN-160): the repository registry. The YouTrack
+ * project link lives in the YouTrack section next to it (ProjectYouTrackPanel), so YouTrack is set up in one place.
+ */
 export function ProjectIntegrationsPanel({ project }: { project: Project }) {
   const { t } = useTranslation();
   const data = useProjectIntegrations(project.id);
   return (
-    <section aria-labelledby="project-integrations" className="section">
-      <h2 id="project-integrations">{t("integrations.title")}</h2>
+    <Section title={t("integrations.repositories")} description={t("integrations.repositoriesHint")}>
       {data.isPending && <Loading />}
       {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
       {data.isSuccess && (
         <>
-          <YouTrackBinding key={data.data.youtrackProject} project={project} current={data.data.youtrackProject} />
-          <Repositories project={project} repositories={data.data.repositories} />
+          <Repositories project={project} repositories={data.data.repositories} heading={false} />
           <AddRepository project={project} />
         </>
       )}
-    </section>
+    </Section>
   );
+}
+
+/** The Owner's link of the project to a YouTrack project (shown in the project's YouTrack section). */
+export function YouTrackLink({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const data = useProjectIntegrations(project.id);
+  if (data.isPending) return <Loading />;
+  if (data.isError) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
+  return <YouTrackBinding key={data.data.youtrackProject} project={project} current={data.data.youtrackProject} />;
 }
 
 function YouTrackBinding({ project, current }: { project: Project; current: string }) {
@@ -75,23 +89,29 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
           clear("shortName");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={bind.isPending}>
-          {bind.isPending ? t("form.submitting") : t("integrations.saveYoutrackProject")}
-        </button>
-      </div>
+      <FormFooter dirty={shortName.trim() !== current} saving={bind.isPending} label={t("integrations.saveYoutrackProject")} />
     </form>
   );
 }
 
-export function Repositories({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
+export function Repositories({
+  project,
+  repositories,
+  heading = true,
+}: {
+  project: Project;
+  repositories: ProjectRepository[];
+  /** false inside a section that already names the list (the project page). */
+  heading?: boolean;
+}) {
   const { t } = useTranslation();
   const notify = useNotify();
   const remove = useRemoveRepository(project.id);
   const [confirm, setConfirm] = useState<ProjectRepository | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const editingRepo = repositories.find((r) => r.id === editing);
 
   async function doRemove(r: ProjectRepository) {
     setError(undefined);
@@ -102,74 +122,77 @@ export function Repositories({ project, repositories }: { project: Project; repo
       setError(errorMessage(t, err));
     } finally {
       setConfirm(null);
-      queueMicrotask(() => heading.current?.focus());
+      queueMicrotask(() => top.current?.focus());
     }
   }
 
+  const columns: Column<ProjectRepository>[] = [
+    { key: "repo", header: t("integrations.repository"), render: (r) => r.fullName, sortValue: (r) => r.fullName },
+    { key: "branch", header: t("integrations.integrationBranch"), render: (r) => r.integrationBranch },
+    {
+      key: "test",
+      header: t("integrations.testCommand"),
+      render: (r) => (r.testCommand ? <code>{r.testCommand}</code> : <span className="muted">{t("integrations.noTestCommand")}</span>),
+    },
+    {
+      key: "protected",
+      header: t("integrations.protectedBranches"),
+      className: "repo-cell",
+      render: (r) => (
+        <>
+          {r.protectedBranches.join(", ")}
+          <RepoGitHubState project={project} repo={r} onError={setError} />
+        </>
+      ),
+    },
+    {
+      key: "actions",
+      header: t("members.actions"),
+      hideHeader: true,
+      className: "row-actions",
+      render: (r) => (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("integrations.changeBranchLabel", { repo: r.fullName })}
+            aria-expanded={editing === r.id}
+            onClick={() => setEditing(r.id)}
+          >
+            {t("integrations.changeBranch")}
+          </Button>
+          <Button variant="danger" size="sm" aria-label={t("integrations.removeRepoLabel", { repo: r.fullName })} onClick={() => setConfirm(r)}>
+            {t("members.remove")}
+          </Button>
+        </>
+      ),
+    },
+  ];
+
   return (
     <>
-      <h3 ref={heading} tabIndex={-1}>
-        {t("integrations.repositories")}
-      </h3>
-      <p className="muted">{t("integrations.repositoriesHint")}</p>
+      <div ref={top} tabIndex={-1} className="repo-list">
+        {heading && <h3>{t("integrations.repositories")}</h3>}
+        {heading && <p className="muted">{t("integrations.repositoriesHint")}</p>}
+      </div>
       <FormAlert message={error} />
-      {repositories.length === 0 ? (
-        <p className="muted">{t("integrations.noRepositories")}</p>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("integrations.repository")}</th>
-                <th scope="col">{t("integrations.integrationBranch")}</th>
-                <th scope="col">{t("integrations.testCommand")}</th>
-                <th scope="col">{t("integrations.protectedBranches")}</th>
-                <th scope="col">
-                  <span className="visually-hidden">{t("members.actions")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {repositories.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.fullName}</td>
-                  {editing === r.id ? (
-                    <td colSpan={4}>
-                      <BranchEditor project={project} repo={r} onDone={() => setEditing(null)} />
-                    </td>
-                  ) : (
-                    <>
-                      <td>{r.integrationBranch}</td>
-                      <td>{r.testCommand ? <code>{r.testCommand}</code> : <span className="muted">{t("integrations.noTestCommand")}</span>}</td>
-                      <td className="repo-cell">
-                        {r.protectedBranches.join(", ")}
-                        <RepoGitHubState project={project} repo={r} onError={setError} />
-                      </td>
-                      <td className="row-actions">
-                        <button
-                          type="button"
-                          className="button subtle"
-                          aria-label={t("integrations.changeBranchLabel", { repo: r.fullName })}
-                          onClick={() => setEditing(r.id)}
-                        >
-                          {t("integrations.changeBranch")}
-                        </button>
-                        <button
-                          type="button"
-                          className="button subtle"
-                          aria-label={t("integrations.removeRepoLabel", { repo: r.fullName })}
-                          onClick={() => setConfirm(r)}
-                        >
-                          {t("members.remove")}
-                        </button>
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <DataTable
+        caption={t("integrations.repositories")}
+        columns={columns}
+        rows={repositories}
+        rowKey={(r) => r.id}
+        empty={<p className="muted">{t("integrations.noRepositories")}</p>}
+      />
+      {editingRepo && (
+        <BranchEditor
+          key={editingRepo.id}
+          project={project}
+          repo={editingRepo}
+          onDone={() => {
+            setEditing(null);
+            queueMicrotask(() => top.current?.focus());
+          }}
+        />
       )}
       {confirm && (
         <ConfirmDialog
@@ -213,15 +236,15 @@ function RepoGitHubState({ project, repo, onError }: { project: Project; repo: P
         <p className="warning">{t("github.unprotected", { branches: gh.unprotected.join(", ") })}</p>
       )}
       {gh?.protection === "protected" && <p className="muted">{t("github.protected")}</p>}
-      <button
-        type="button"
-        className="button subtle"
+      <Button
+        variant="ghost"
+        size="sm"
         aria-label={t("github.refreshLabel", { repo: repo.fullName })}
         disabled={sync.isPending || gh?.sync.status === "pending"}
         onClick={() => void refresh()}
       >
         {t("github.refresh")}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -235,7 +258,7 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
   const [testCommand, setTestCommand] = useState(repo.testCommand ?? "");
   const [formError, setFormError] = useState<string>();
   const input = useRef<HTMLInputElement | null>(null);
-  // The editor replaces the button that opened it: keep keyboard focus in place.
+  // The editor opens under the list: move keyboard focus into it.
   useEffect(() => input.current?.focus(), []);
 
   async function onSubmit(ev: FormEvent) {
@@ -257,7 +280,7 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("integrations.changeBranchLabel", { repo: repo.fullName })} className="inline-form">
+    <form noValidate onSubmit={onSubmit} aria-label={t("integrations.changeBranchLabel", { repo: repo.fullName })} className="card form-card inline-form">
       <FormAlert message={formError} />
       <TextField
         ref={(el) => {
@@ -289,14 +312,15 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
           clear("testCommand");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={update.isPending}>
-          {update.isPending ? t("form.submitting") : t("integrations.saveBranch")}
-        </button>
-        <button type="button" className="button subtle" onClick={onDone}>
+      <FormFooter
+        dirty={branch.trim() !== repo.integrationBranch || testCommand.trim() !== (repo.testCommand ?? "")}
+        saving={update.isPending}
+        label={t("integrations.saveBranch")}
+      >
+        <Button variant="ghost" onClick={onDone}>
           {t("users.cancel")}
-        </button>
-      </div>
+        </Button>
+      </FormFooter>
     </form>
   );
 }
@@ -352,11 +376,12 @@ export function AddRepository({ project }: { project: Project }) {
       <TextField label={t("integrations.owner")} hint={t("integrations.ownerHint")} {...field("owner")} />
       <TextField label={t("integrations.repository")} {...field("name")} />
       <TextField label={t("integrations.integrationBranch")} hint={t("integrations.integrationBranchHint")} {...field("integrationBranch")} />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={add.isPending}>
-          {add.isPending ? t("form.submitting") : t("integrations.addRepository")}
-        </button>
-      </div>
+      <FormFooter
+        dirty={values.owner.trim() !== "" || values.name.trim() !== ""}
+        saving={add.isPending}
+        label={t("integrations.addRepository")}
+        track={false}
+      />
     </form>
   );
 }

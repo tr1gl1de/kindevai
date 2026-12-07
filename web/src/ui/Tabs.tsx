@@ -19,7 +19,8 @@ export function Tabs({
   label: string;
   tabs: TabItem[];
   selected?: string;
-  onSelect?: (id: string) => void;
+  /** `via` tells a click from the arrow keys: only a click may move focus into the panel (KIN-160). */
+  onSelect?: (id: string, via: "pointer" | "keyboard") => void;
 }) {
   const base = useId();
   const [own, setOwn] = useState(tabs[0]?.id);
@@ -28,7 +29,7 @@ export function Tabs({
 
   const choose = (id: string, focus = false) => {
     if (selected === undefined) setOwn(id);
-    onSelect?.(id);
+    onSelect?.(id, focus ? "keyboard" : "pointer");
     if (focus) refs.current.get(id)?.focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {

@@ -30,6 +30,8 @@ export const handlers = [
   http.get("/api/telegram/settings", () => json({ configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
   http.get("/api/alerts", () => json([])),
+  // KIN-157: the sidebar counts approvals waiting for a decision.
+  http.get("/api/approvals", () => json([])),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>
     json({ language: "en", disabled: [], types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: false }),

@@ -14,6 +14,13 @@ export const en = {
     signedInAs: "Signed in as",
   },
   nav: {
+    groupWork: "Work",
+    groupInfrastructure: "Infrastructure",
+    groupAdministration: "Administration",
+    approvalsWaiting_one: "{{count}} waiting for a decision",
+    approvalsWaiting_few: "{{count}} waiting for a decision",
+    approvalsWaiting_many: "{{count}} waiting for a decision",
+    approvalsWaiting_other: "{{count}} waiting for a decision",
     maintenance: "Maintenance",
     network: "Network",
     agents: "Agents",
@@ -38,6 +45,14 @@ export const en = {
     notFound: "Page not found",
     notFoundText: "There is nothing at this address.",
     home: "Go to the overview",
+  },
+  userMenu: {
+    label: "User menu",
+    named: "User menu: {{login}}",
+    theme: "Theme",
+    theme_system: "System",
+    theme_light: "Light",
+    theme_dark: "Dark",
   },
   workspace: {
     treeLabel: "Projects and tasks",

@@ -144,3 +144,36 @@ func TestNextUsageMarks(t *testing.T) {
 		t.Fatalf("dedup key = %q", k)
 	}
 }
+
+// Review: a reset time further ahead than the window can last is unknown, so it never holds the CLI.
+func TestImplausibleResetTimeIsUnknown(t *testing.T) {
+	t.Parallel()
+	far := usageNow.AddDate(10, 0, 0)
+	week := usageNow.Add(6 * 24 * time.Hour)
+	s := snap(t, UsageRejected, 0, UsageWindow{Kind: "five_hour", UsedPercent: 100, ResetsAt: &far},
+		UsageWindow{Kind: "short", UsedPercent: 100, ResetsAt: &week, WindowMinutes: 300},
+		UsageWindow{Kind: "seven_day", UsedPercent: 100, ResetsAt: &week, WindowMinutes: 10080})
+	if s.Windows[0].ResetsAt != nil || s.Windows[1].ResetsAt != nil || s.Windows[2].ResetsAt == nil {
+		t.Fatalf("windows = %+v", s.Windows)
+	}
+	if until, ok := s.HoldUntil(usageNow); !ok || !until.Equal(week) {
+		t.Fatalf("HoldUntil = %v, %v", until, ok)
+	}
+}
+
+// Review: a reset time that jitters by seconds between snapshots keeps the open alert instead of raising again.
+func TestJitteringResetKeepsTheOpenMark(t *testing.T) {
+	t.Parallel()
+	reset := usageNow.Add(time.Hour)
+	open := UsageMark{Level: UsageMarkFull, Window: "five_hour", ResetsAt: reset}
+	moved := reset.Add(37 * time.Second)
+	s := snap(t, UsageAllowed, 0, UsageWindow{Kind: "five_hour", UsedPercent: 100, ResetsAt: &moved})
+	if m := NextUsageMarks([]UsageMark{open}, &s, usageNow, false); len(m.Raise)+len(m.Resolve) != 0 || len(m.Keep) != 1 || m.Keep[0] != open {
+		t.Fatalf("jitter = %+v", m)
+	}
+	later := reset.Add(time.Hour)
+	s = snap(t, UsageAllowed, 0, UsageWindow{Kind: "five_hour", UsedPercent: 100, ResetsAt: &later})
+	if m := NextUsageMarks([]UsageMark{open}, &s, usageNow, false); len(m.Raise) != 1 || len(m.Resolve) != 1 {
+		t.Fatalf("a new window period = %+v", m)
+	}
+}

@@ -22,7 +22,7 @@ type windowJSON struct {
 }
 
 // SaveUsage upserts the snapshot of its runner and CLI unless the stored one was observed later; it reports
-// whether it was stored. The alert marks are kept (SaveUsageMarks changes them).
+// whether it was stored. observed_at compares as TEXT: correct because ts() is fixed-width UTC (tsFormat). The alert marks are kept (SaveUsageMarks changes them).
 func (r *Repository) SaveUsage(ctx context.Context, s domain.UsageSnapshot) (bool, error) {
 	ws := make([]windowJSON, 0, len(s.Windows))
 	for _, w := range s.Windows {

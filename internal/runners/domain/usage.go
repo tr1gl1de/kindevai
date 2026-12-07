@@ -32,6 +32,11 @@ const (
 	MaxUsageSnapshots = 4
 	maxUsageAge       = 30 * 24 * time.Hour
 	maxWindowMinutes  = 366 * 24 * 60
+	// MaxUsageResetAhead bounds a believable reset time (the longest vendor window is a week).
+	MaxUsageResetAhead = 31 * 24 * time.Hour
+	// usageResetJitter: a mark whose window reports a reset this close to the open mark's keeps the open mark, so a
+	// reset time that jitters between snapshots does not resolve and raise the alert again.
+	usageResetJitter = 5 * time.Minute
 )
 
 // Usage statuses (the CLI vendor's words) and sources (how the runner observed it).
@@ -113,6 +118,15 @@ func NewUsageSnapshot(runnerID, cli, account string, windows []UsageWindow, stat
 		if w.ResetsAt != nil {
 			t := w.ResetsAt.UTC()
 			w.ResetsAt = &t
+			// A reset further ahead than the window can last (or MaxUsageResetAhead) is not believable: it is
+			// treated as unknown, so a runner cannot hold its CLI for longer than a real window would.
+			limit := MaxUsageResetAhead
+			if w.WindowMinutes > 0 {
+				limit = min(limit, time.Duration(w.WindowMinutes)*time.Minute+time.Hour)
+			}
+			if t.After(receivedAt.Add(limit)) {
+				w.ResetsAt = nil
+			}
 		}
 		ws = append(ws, w)
 	}
@@ -231,6 +245,17 @@ func NextUsageMarks(prev []UsageMark, s *UsageSnapshot, now time.Time, notifyHig
 				!slices.ContainsFunc(full, func(f UsageWindow) bool { return f.Kind == w.Kind }) {
 				out.Keep = append(out.Keep, UsageMark{Level: UsageMarkHigh, Window: w.Kind, ResetsAt: *w.ResetsAt})
 			}
+		}
+	}
+	near := func(a UsageMark) func(UsageMark) bool {
+		return func(b UsageMark) bool {
+			d := a.ResetsAt.Sub(b.ResetsAt)
+			return a.Level == b.Level && a.Window == b.Window && d <= usageResetJitter && d >= -usageResetJitter
+		}
+	}
+	for i, m := range out.Keep {
+		if j := slices.IndexFunc(prev, near(m)); j >= 0 {
+			out.Keep[i] = prev[j]
 		}
 	}
 	same := func(a UsageMark) func(UsageMark) bool {

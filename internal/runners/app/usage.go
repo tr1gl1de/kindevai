@@ -117,6 +117,11 @@ func (u *Usage) Record(ctx context.Context, runnerID string, snaps []domain.Usag
 	if len(snaps) > domain.MaxUsageSnapshots {
 		return &domain.ValidationError{Field: "usage", Code: "too_many"}
 	}
+	for i, s := range snaps {
+		if slices.ContainsFunc(snaps[:i], func(x domain.UsageSnapshot) bool { return x.CLI == s.CLI }) {
+			return &domain.ValidationError{Field: "usage.cli", Code: "duplicate"}
+		}
+	}
 	return u.Tx.InTx(ctx, func(ctx context.Context) error {
 		recs, err := u.Repo.Usage(ctx, runnerID)
 		if err != nil {
@@ -126,11 +131,13 @@ func (u *Usage) Record(ctx context.Context, runnerID string, snaps []domain.Usag
 		for _, s := range snaps {
 			s.RunnerID = runnerID
 			stored, err := u.Repo.SaveUsage(ctx, s)
-			if errors.Is(err, domain.ErrNotFound) {
+			switch {
+			case errors.Is(err, domain.ErrNotFound):
 				return nil // the runner was removed meanwhile
-			}
-			if err != nil || !stored {
+			case err != nil:
 				return err
+			case !stored:
+				continue // a later-observed snapshot of this CLI is stored: this one changes nothing
 			}
 			var prev []domain.UsageMark
 			if i := slices.IndexFunc(recs, func(r UsageRecord) bool { return r.Snapshot.CLI == s.CLI }); i >= 0 {

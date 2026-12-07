@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -147,6 +148,9 @@ func usageSnapshots(in []protocol.UsageSnapshot, at time.Time) ([]domain.UsageSn
 		s, err := domain.NewUsageSnapshot("", u.CLI, u.Account, ws, u.Status, u.Source, u.AgeSeconds, at)
 		if err != nil {
 			return nil, err
+		}
+		if slices.ContainsFunc(out, func(x domain.UsageSnapshot) bool { return x.CLI == s.CLI }) {
+			return nil, &domain.ValidationError{Field: "usage.cli", Code: "duplicate"}
 		}
 		out = append(out, s)
 	}

@@ -274,3 +274,31 @@ func TestRefreshSendsTheCommandRateLimitedAndAudited(t *testing.T) {
 		t.Fatalf("refresh all after the wait = %+v, %v", res, err)
 	}
 }
+
+// Review: an older snapshot of one CLI in a heartbeat does not cost the others; a CLI twice is rejected.
+func TestRecordSkipsOnlyTheOlderSnapshot(t *testing.T) {
+	t.Parallel()
+	f := newUsageFixture(t)
+	ctx := t.Context()
+	reset := f.now.Add(time.Hour)
+	fresh := f.snap(t, domain.UsageAllowed, 0, domain.UsageWindow{Kind: "five_hour", UsedPercent: 10, ResetsAt: &reset})
+	if err := f.u.Record(ctx, "r1", []domain.UsageSnapshot{fresh}); err != nil {
+		t.Fatal(err)
+	}
+	older := f.snap(t, domain.UsageAllowed, time.Minute, domain.UsageWindow{Kind: "five_hour", UsedPercent: 5})
+	codex, err := domain.NewUsageSnapshot("", "codex", "", []domain.UsageWindow{{Kind: "primary", UsedPercent: 100, ResetsAt: &reset}},
+		domain.UsageRejected, "rollout", 0, *f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.u.Record(ctx, "r1", []domain.UsageSnapshot{older, codex}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.holds.holds) != 1 || f.holds.holds[0].cli != "codex" || len(f.events(t, TopicCLIUsageLimitHit)) != 1 {
+		t.Fatalf("codex after an older claude snapshot: holds %+v", f.holds.holds)
+	}
+	var ve *domain.ValidationError
+	if err := f.u.Record(ctx, "r1", []domain.UsageSnapshot{codex, codex}); !errors.As(err, &ve) {
+		t.Fatalf("duplicate CLI: %v", err)
+	}
+}

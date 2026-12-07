@@ -94,7 +94,9 @@ type identityModule struct {
 	Methods    *httpapi.MethodsHandler  // the login page's methods; passkeys plug in after the RP is known (KIN-150)
 	Outbox     app.Outbox               // alerts raised by identity (Owner recovery, suspected passkey clone)
 	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
-	SetupGuide *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
+	// TelegramHTTP gets step-up from newStepUp (KIN-173 website link without a password).
+	TelegramHTTP *httpapi.TelegramHandler
+	SetupGuide   *app.SetupGuideService // main gives it the --public-url origin (KIN-162)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -171,6 +173,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Passwords: hasher,
 	}
 	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
+	telegramHTTP := &httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
+		AccountLimiter: perMinute(10), Logger: logger}
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
 		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
 	return &identityModule{
@@ -179,21 +183,21 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
 			accounts,
-			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
-				AccountLimiter: perMinute(10), Logger: logger},
+			telegramHTTP,
 			methods,
 			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},
 		},
-		Telegram:   telegram,
-		Auth:       authn,
-		Methods:    methods,
-		Outbox:     outbox,
-		Accounts:   accounts,
-		Middleware: authn.Middleware,
-		Users:      sqlite.NewUserRepository(inst.DB),
-		Hasher:     hasher,
+		Telegram:     telegram,
+		Auth:         authn,
+		Methods:      methods,
+		Outbox:       outbox,
+		Accounts:     accounts,
+		TelegramHTTP: telegramHTTP,
+		Middleware:   authn.Middleware,
+		Users:        sqlite.NewUserRepository(inst.DB),
+		Hasher:       hasher,
 	}, nil
 }
 

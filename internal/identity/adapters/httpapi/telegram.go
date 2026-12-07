@@ -27,7 +27,10 @@ type TelegramHandler struct {
 	WebLimiter *ratelimit.Limiter
 	// AccountLimiter counts wrong passwords when linking from the website, per account.
 	AccountLimiter *ratelimit.Limiter
-	Logger         *slog.Logger
+	// StepUp answers step_up_required when a website link comes without a password (KIN-173); nil answers it
+	// without the caller's methods.
+	StepUp *StepUpHandler
+	Logger *slog.Logger
 }
 
 // TelegramInitDataRequest is the body of the public Mini App endpoints.

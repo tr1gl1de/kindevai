@@ -3,8 +3,10 @@
 package cliagent
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -63,7 +65,13 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
+	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
+		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
+		}
+		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs)
+	}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).
 		cmd.TestsFile, cmd.TestsTimeout = filepath.Join(dir, TestsCommandFile), req.TestsTimeout

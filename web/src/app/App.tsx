@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
@@ -7,19 +7,11 @@ import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
+import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
-
-/**
- * KIN-161: every page but sign-in is its own chunk, fetched when its route is first opened, so the first load carries
- * only the shell, sign-in and the Overview; admin pages (and later the terminal, KIN-140) load on demand.
- */
-// oxlint-disable-next-line typescript/no-explicit-any -- React.lazy's own bound; each page's props stay checked at its route
-function page<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
-  return lazy(() => load().then((m) => ({ default: m[name] })));
-}
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
@@ -31,7 +23,8 @@ const ForcedPasswordChange = page(() => import("../features/identity/ForcedPassw
  */
 const boundaryKey = (path: string) => path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
 
-const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage");
+// The start page: its strings are in the core catalogue (src/i18n/core.ts), so it does not wait for the rest.
+const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
 const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");

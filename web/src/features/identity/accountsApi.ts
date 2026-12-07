@@ -40,6 +40,6 @@ export function useChangePassword() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: ChangePasswordRequest) => api<void>("POST", "/api/auth/password", req),
-    onSuccess: () => qc.setQueryData<Me | null>(identityKeys.me, (me) => (me ? { ...me, mustChangePassword: false } : me)),
+    onSuccess: () => qc.setQueryData<Me | null>(identityKeys.me, (me) => (me ? { ...me, mustChangePassword: false, hasPassword: true } : me)),
   });
 }

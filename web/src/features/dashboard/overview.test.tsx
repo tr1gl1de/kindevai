@@ -1,75 +1,219 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Me, Runner, RunnerAvailability, RunnerStatus } from "../../api/types";
+import type { Me, Overview } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 
-const runner = (id: string, status: RunnerStatus, availability: RunnerAvailability): Runner => ({
-  id, status, availability, fingerprint: "SHA256:x", publicKey: "k", hostname: id, os: "linux", arch: "amd64", version: "0.1.0",
-  enrolledAt: "2026-11-24T10:00:00Z", approvedAt: null, disabledAt: null, revokedAt: null, lastSeenAt: null, projects: [],
-  lastHeartbeatAt: null, capabilities: null,
-});
+const days = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, "0")}`, seconds: i === n - 1 ? 3 * 3600 : 0 }));
+
+const busy: Overview = {
+  period: "7d",
+  from: "2026-12-01T00:00:00Z",
+  to: "2026-12-07T15:00:00Z",
+  projects: 2,
+  tasksCompleted: { current: 12, previous: 9 },
+  prsMerged: { current: 4, previous: 6 },
+  agentSeconds: { current: 45000, previous: 36000 },
+  leadTimeSeconds: { current: 3 * 3600 + 20 * 60, previous: 5 * 3600 },
+  approvalsWaiting: 2,
+  openAlerts: 1,
+  runners: { online: 2, total: 3 },
+  tasksByState: [
+    { state: "RUNNING", count: 3 },
+    { state: "COMPLETED", count: 12 },
+    { state: "FAILED", count: 1 },
+  ],
+  agentSecondsByDay: days(7),
+  activity: [
+    { kind: "pr_merged", at: "2026-12-07T14:00:00Z", projectId: "p1", taskId: "t1", taskTitle: "Add login",
+      url: "https://github.com/acme/web/pull/7", number: 7, repository: "acme/web" },
+    { kind: "approval_requested", at: "2026-12-07T13:00:00Z", projectId: "p1", taskId: "t2", taskTitle: "Encrypt card data",
+      approvalId: "a1" },
+    { kind: "task_failed", at: "2026-12-07T12:00:00Z", projectId: "p1", taskId: "t3", taskTitle: "Fix VAT export" },
+  ],
+};
 
 const signedIn = (me: Me = owner) => server.use(http.get("/api/auth/me", () => json(me)));
 
-describe("runners card on the overview", () => {
-  it("shows live counts of online, unreachable and waiting-for-approval runners", async () => {
+/** Serves the overview and records the periods asked for. */
+function serve(o: Overview = busy) {
+  const periods: string[] = [];
+  server.use(
+    http.get("/api/overview", ({ request }) => {
+      const p = new URL(request.url).searchParams.get("period") ?? "";
+      periods.push(p);
+      return json(p === "30d" ? { ...o, period: "30d", tasksCompleted: { current: 40, previous: 31 }, agentSecondsByDay: days(30) } : o);
+    }),
+  );
+  return periods;
+}
+
+const tile = (name: string) => screen.findByRole("article", { name });
+
+describe("overview dashboard", () => {
+  it("shows the key metrics with trends against the previous period", async () => {
     signedIn();
-    server.use(
-      http.get("/api/runners", () =>
-        json([
-          runner("a", "approved", "online"),
-          runner("b", "approved", "online"),
-          runner("c", "approved", "unreachable"),
-          runner("d", "pending", "never_connected"),
-          runner("e", "revoked", "unreachable"), // gone for good: not counted
-          runner("f", "disabled", "online"),
-        ]),
-      ),
-    );
+    serve();
     const { container } = await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Runners" });
-    const counts = await within(card).findByRole("list", { name: "Runner counts" });
-    expect(within(counts).getByText("2 online")).toBeInTheDocument();
-    expect(within(counts).getByText("1 unreachable")).toBeInTheDocument();
-    expect(within(counts).getByText("1 waiting for approval")).toBeInTheDocument();
-    expect(within(card).queryByText(/No runners/)).not.toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
+    const done = await tile("Tasks completed");
+    expect(within(done).getByText("12")).toBeInTheDocument();
+    expect(within(done).getByText("+3 vs previous 7 days")).toBeInTheDocument();
+    const prs = await tile("PRs merged");
+    expect(within(prs).getByText("4")).toBeInTheDocument();
+    expect(within(prs).getByText("−2 vs previous 7 days")).toBeInTheDocument();
+    expect(within(await tile("Agent hours")).getByText("12.5 hr")).toBeInTheDocument();
+    const lead = await tile("Median lead time");
+    expect(within(lead).getByText("3 hr 20 min")).toBeInTheDocument();
+    expect(within(lead).getByText("1 hr 40 min faster than previous 7 days")).toBeInTheDocument();
+    const runners = await tile("Runners online");
+    expect(within(runners).getByText("2 / 3")).toBeInTheDocument();
+    expect(within(runners).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
+    expect(within(await tile("Approvals waiting")).getByRole("link", { name: "Review approvals" })).toHaveAttribute("href", "/approvals");
+    expect(within(await tile("Open alerts")).getByRole("link", { name: "Open alerts" })).toHaveAttribute("href", "/alerts");
     await expectAccessible(container);
   });
 
-  it("says so when no runner is enrolled and links to adding one", async () => {
+  it("switches between 7 and 30 days", async () => {
     signedIn();
+    const periods = serve();
+    const user = userEvent.setup();
     await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Runners" });
-    expect(await within(card).findByText(/No runners enrolled yet/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Add a runner" })).toHaveAttribute("href", "/runners");
+    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "7 days" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "30 days" }));
+    expect(await within(await tile("Tasks completed")).findByText("40")).toBeInTheDocument();
+    expect(within(await tile("Tasks completed")).getByText("+9 vs previous 30 days")).toBeInTheDocument();
+    expect(periods).toEqual(["7d", "30d"]);
   });
 
-  it("shows an error with retry", async () => {
+  it("shows tasks by state, agent hours per day with a data table, and recent activity with links", async () => {
     signedIn();
-    server.use(http.get("/api/runners", () => apiError(500, "internal")));
+    serve();
+    const { container } = await renderApp("/");
+    const states = await screen.findByRole("list", { name: "Tasks by state" });
+    expect(within(states).getByText("Running").closest("li")).toHaveTextContent("3");
+    expect(within(states).getByText("Completed").closest("li")).toHaveTextContent("12");
+
+    const hours = await screen.findByRole("region", { name: "Agent hours per day" });
+    expect(within(hours).getByRole("img", { name: /12\.5 hr in the last 7 days.*3 hr/ })).toBeInTheDocument();
+    expect(within(hours).getAllByRole("row")).toHaveLength(8); // header + 7 days
+
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getByRole("link", { name: "PR #7" })).toHaveAttribute("href", "https://github.com/acme/web/pull/7");
+    expect(within(feed).getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
+    expect(within(feed).getByRole("link", { name: "Encrypt card data" })).toHaveAttribute("href", "/approvals/a1");
+    expect(within(feed).getByRole("link", { name: "Fix VAT export" })).toHaveAttribute("href", "/tasks/t3");
+    expect(within(feed).getByText(/Task failed/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows the integrations' real status with a link to the setup guide", async () => {
+    signedIn();
+    serve();
+    server.use(
+      http.get("/api/integrations", () =>
+        json({
+          youtrack: { baseUrl: "https://yt", token: { set: true, updatedAt: null }, updatedAt: "2026-12-01T00:00:00Z",
+            check: { status: "ok", requestedAt: null } },
+          github: null,
+        }),
+      ),
+    );
     await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Runners" });
-    expect(await within(card).findByRole("alert")).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Integrations" });
+    const list = await within(card).findByRole("list", { name: "Integration status" });
+    expect(within(list).getByText("YouTrack").closest("li")).toHaveTextContent("Connected");
+    expect(within(list).getByText("GitHub").closest("li")).toHaveTextContent("Not set up");
+    expect(within(list).getByText("Telegram bot").closest("li")).toHaveTextContent("Not set up");
+    expect(within(card).getByRole("link", { name: "Finish in the setup guide" })).toHaveAttribute("href", "/setup");
+  });
+
+  it("is scoped for members: no runner, storage or integration tiles", async () => {
+    signedIn({ ...owner, role: "user" });
+    serve({ ...busy, runners: null });
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Runners online" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Storage" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
+  });
+
+  it("shows a first-run state that links to the setup guide when there are no projects", async () => {
+    signedIn();
+    serve({ ...busy, projects: 0, tasksByState: [], activity: [] });
+    const { container } = await renderApp("/");
+    const empty = await screen.findByRole("region", { name: "No projects yet" });
+    expect(within(empty).getByRole("link", { name: "Open the setup guide" })).toHaveAttribute("href", "/setup");
+    expect(screen.queryByRole("article", { name: "Tasks completed" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("tells a member without projects whom to ask", async () => {
+    signedIn({ ...owner, role: "user" });
+    serve({ ...busy, projects: 0, runners: null });
+    await renderApp("/");
+    const empty = await screen.findByRole("region", { name: "No projects yet" });
+    expect(within(empty).getByText(/Ask the Owner/)).toBeInTheDocument();
+  });
+
+  it("says when nothing happened in the period", async () => {
+    signedIn();
+    serve({ ...busy, activity: [], leadTimeSeconds: { current: null, previous: null } });
+    await renderApp("/");
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getByText(/Nothing happened in the last 7 days yet/)).toBeInTheDocument();
+    expect(within(await tile("Median lead time")).getByText("No merges yet")).toBeInTheDocument();
+  });
+
+  it("shows loading skeletons, then an error with retry", async () => {
+    signedIn();
+    let fail = true;
+    server.use(http.get("/api/overview", () => (fail ? apiError(500, "internal") : json(busy))));
+    const user = userEvent.setup();
+    await renderApp("/");
+    expect(await screen.findByLabelText("Loading metrics")).toHaveAttribute("aria-busy", "true");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await tile("Tasks completed")).toBeInTheDocument();
+  });
+
+  it("keeps the numbers but says so when a refresh fails, with retry", async () => {
+    signedIn();
+    let fail = false;
+    server.use(http.get("/api/overview", () => (fail ? apiError(500, "internal") : json(busy))));
+    const user = userEvent.setup();
+    const { client } = await renderApp("/");
+    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    fail = true;
+    await act(() => client.refetchQueries({ queryKey: ["overview"] })); // the minute's background refresh
+    expect(await screen.findByText(/These numbers may be out of date/)).toBeInTheDocument();
+    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/These numbers may be out of date/)).not.toBeInTheDocument());
+  });
+
+  it("links a merged pull request only when its address is https", async () => {
+    signedIn();
+    serve({ ...busy, activity: [{ ...busy.activity[0]!, url: "javascript:alert(1)" }] });
+    await renderApp("/");
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getByRole("link", { name: "Add login" })).toBeInTheDocument();
+    expect(within(feed).queryByRole("link", { name: "PR #7" })).not.toBeInTheDocument();
   });
 
   it("is in Russian too", async () => {
     signedIn();
-    server.use(http.get("/api/runners", () => json([runner("a", "approved", "online"), runner("d", "pending", "never_connected")])));
+    serve();
     await renderApp("/", "ru");
-    const card = await screen.findByRole("region", { name: "Раннеры" });
-    expect(await within(card).findByText("1 в сети")).toBeInTheDocument();
-    expect(within(card).getByText("0 недоступно")).toBeInTheDocument();
-    expect(within(card).getByText("1 ждёт одобрения")).toBeInTheDocument();
-  });
-
-  it("is not shown to members, who cannot see runners", async () => {
-    signedIn({ ...owner, role: "user" });
-    await renderApp("/");
-    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Runners" })).not.toBeInTheDocument();
+    const done = await tile("Задач завершено");
+    expect(within(done).getByText("+3 к прошлым 7 дням")).toBeInTheDocument();
+    expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Последние события" })).toBeInTheDocument();
   });
 });

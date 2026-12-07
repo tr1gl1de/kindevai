@@ -34,6 +34,7 @@ import { TelegramContext, useTelegramLaunch } from "../features/telegram/Telegra
 import { LinkConfirmPage } from "../features/telegram/LinkConfirmPage";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { TelegramSettingsPage } from "../features/telegram/TelegramSettingsPage";
+import { TelegramWebLoginPage } from "../features/telegram/TelegramWebLoginPage";
 import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 import { useEffect, useState } from "react";
 
@@ -63,6 +64,8 @@ function Gate() {
 
   // Invitation links are for people without an account: no setup or session checks apply.
   if (location.pathname === "/invite") return <AcceptInvitePage />;
+  // Telegram Login returns here (KIN-148); the page signs in or links, then leaves.
+  if (location.pathname === "/login/telegram" && !tg) return <TelegramWebLoginPage />;
   // Owner recovery links (printed by `ai-platform recover-owner`) are for an Owner who cannot sign in.
   if (location.pathname === "/recover") return <RecoverPage />;
   if (tg && target?.kind === "invite")

@@ -312,6 +312,15 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
               { label: t("runners.platform"), value: `${c.os}/${c.arch}` },
               { label: t("runners.wsl"), value: t(c.wsl ? "runners.yes" : "runners.no") },
               { label: t("runners.strictEgress"), value: t(c.strictEgress ? "runners.supported" : "runners.notSupported") },
+              {
+                label: t("runners.terminal"),
+                value: (
+                  <>
+                    {t(c.terminal ? "runners.terminalEnabled" : "runners.terminalDisabled")}
+                    <span className="muted"> — {t("runners.terminalHint")}</span>
+                  </>
+                ),
+              },
               ...KNOWN_TOOLS.map((name) => {
                 const tool = c.tools.find((x) => x.name === name);
                 return {

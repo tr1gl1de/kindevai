@@ -56,6 +56,9 @@ type AgentRequest struct {
 	Images  []string
 	// Unpack are archives among them that agent-exec unpacks inside the sandbox before the CLI: only a Confined run.
 	Unpack []string
+	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
+	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
+	Outputs string
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
@@ -100,6 +103,10 @@ func (r AgentRequest) Check() error {
 		if !argPath(p, false) || !withinAny(p, r.AddDirs) {
 			return badRequest("unpack")
 		}
+	}
+	if r.Outputs != "" && (!argPath(r.Outputs, true) || strings.ContainsAny(r.Outputs, `"\\`) ||
+		Within(r.Outputs, r.Workdir) || Within(r.Workdir, r.Outputs)) {
+		return badRequest("outputs")
 	}
 	if len(r.Images) > MaxAttachments {
 		return badRequest("images")

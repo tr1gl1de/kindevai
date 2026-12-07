@@ -3,7 +3,8 @@
 // bound to the runner, the attempt (step, fence) and the attachment, valid for TokenTTL and never stored in the
 // command log. The runner downloads GET protocol.AttachmentPath+id with "Authorization: Bearer <token>"; the
 // endpoint is outside /api/ (no session) and serves a file only for a valid, unexpired token whose attempt is still
-// current. The signing key lives in memory: after a restart the next send of the command carries new tokens.
+// current. The signing key is the installation's (stored sealed with the master key, KIN-132), so tokens survive a
+// Control Plane restart.
 package runnerfiles
 
 import (
@@ -62,6 +63,18 @@ func NewSigner() (*Signer, error) {
 		return nil, fmt.Errorf("attachment token key: %w", err)
 	}
 	return &Signer{key: k, Now: time.Now}, nil
+}
+
+// MinKeyBytes is the shortest signing key NewSignerKey takes.
+const MinKeyBytes = 32
+
+// NewSignerKey returns a signer with key, the installation's stored key (KIN-132): tokens issued before a Control
+// Plane restart stay valid after it.
+func NewSignerKey(key []byte) (*Signer, error) {
+	if len(key) < MinKeyBytes {
+		return nil, fmt.Errorf("runner token key: %d bytes, want at least %d", len(key), MinKeyBytes)
+	}
+	return &Signer{key: append([]byte{}, key...), Now: time.Now}, nil
 }
 
 // Token purposes: each signs under its own domain, so a download token never authorizes an upload and back.

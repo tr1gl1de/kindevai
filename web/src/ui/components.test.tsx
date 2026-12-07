@@ -3,9 +3,10 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { primaryOverflow } from "../test/hierarchy";
+import { stubViewport } from "../test/viewport";
 import { Button, IconButton } from "./Button";
 import { Card, Section } from "./Card";
 import { DataTable, type Column } from "./DataTable";
@@ -158,11 +159,12 @@ const columns: Column<Row>[] = [
   { key: "name", header: "Name", render: (r) => r.name, sortValue: (r) => r.name },
   { key: "size", header: "Size", render: (r) => `${r.size} GB`, sortValue: (r) => r.size },
 ];
-const renderTable = (props: Partial<Parameters<typeof DataTable<Row>>[0]> = {}) =>
+const renderTable = (props: Partial<Parameters<typeof DataTable<Row>>[0]> = {}, lang?: Parameters<typeof renderWithI18n>[1]) =>
   renderWithI18n(
     <MemoryRouter>
       <DataTable caption="Volumes" columns={columns} rows={rows} rowKey={(r) => r.id} {...props} />
     </MemoryRouter>,
+    lang,
   );
 const names = () =>
   screen
@@ -239,6 +241,74 @@ describe("DataTable", () => {
     await renderTable({ rows: [], empty: <p>No volumes yet.</p> });
     expect(screen.getByText("No volumes yet.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  // KIN-163: below 768 px the stylesheet lays rows out as cards (display: block/grid), which in some screen readers
+  // (Safari/VoiceOver) drops the table semantics; explicit roles keep them.
+  it("keeps table semantics with explicit roles for the phone card layout", async () => {
+    const { container } = await renderTable({ rowHref: (r) => `/volumes/${r.id}` });
+    expect(container.querySelector("table")).toHaveAttribute("role", "table");
+    for (const g of container.querySelectorAll("thead, tbody")) expect(g).toHaveAttribute("role", "rowgroup");
+    for (const tr of container.querySelectorAll("tr")) expect(tr).toHaveAttribute("role", "row");
+    for (const th of container.querySelectorAll("th")) expect(th).toHaveAttribute("role", "columnheader");
+    for (const td of container.querySelectorAll("td")) expect(td).toHaveAttribute("role", "cell");
+    await expectAccessible(container);
+  });
+
+  describe("on a phone", () => {
+    let restore: () => void = () => {};
+    beforeEach(() => {
+      restore = stubViewport(390);
+    });
+    afterEach(() => restore());
+
+    it("sorts with a Sort by select, since the header row is only read by screen readers there", async () => {
+      const user = userEvent.setup();
+      const { container } = await renderTable();
+      const header = screen.getByRole("columnheader", { name: "Size" });
+      expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+      const select = screen.getByRole("combobox", { name: "Sort by" });
+      expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Default order",
+        "Name, ascending",
+        "Name, descending",
+        "Size, ascending",
+        "Size, descending",
+      ]);
+      await user.selectOptions(select, "Size, descending");
+      expect(names()).toEqual(["alpha", "beta", "gamma"]);
+      expect(header).toHaveAttribute("aria-sort", "descending");
+      await user.selectOptions(select, "Default order");
+      expect(names()).toEqual(["beta", "alpha", "gamma"]);
+      expect(header).not.toHaveAttribute("aria-sort");
+      await expectAccessible(container);
+    });
+
+    it("shows the current sort in the select and names it in Russian", async () => {
+      await renderTable({ initialSort: { key: "name", dir: "asc" } }, "ru");
+      expect(screen.getByRole("combobox", { name: "Сортировка" })).toHaveDisplayValue("Name, по возрастанию");
+    });
+
+    it("offers no Sort by select without sortable columns", async () => {
+      await renderTable({ columns: columns.map((c) => ({ key: c.key, header: c.header, render: c.render })) });
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+
+    it("offers no Sort by select for a single row", async () => {
+      await renderTable({ rows: rows.slice(0, 1) });
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps the sort buttons in the header and shows no Sort by select on wider screens", async () => {
+    const restore = stubViewport(1024);
+    try {
+      await renderTable();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("columnheader", { name: /Size/ })).getByRole("button")).toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 });
 

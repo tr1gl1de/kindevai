@@ -172,6 +172,12 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if pw := domain.NewStepUpPrompt("ru", "account:password", "owner", "x"); !strings.Contains(pw.Text, "задать пароль") {
 		t.Fatalf("account:password prompt (ru) = %q", pw.Text)
 	}
+	if pk := domain.NewStepUpPrompt("en", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "add a passkey to account owner") {
+		t.Fatalf("passkey:register prompt = %q", pk.Text)
+	}
+	if pk := domain.NewStepUpPrompt("ru", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "добавить passkey") {
+		t.Fatalf("passkey:register prompt (ru) = %q", pk.Text)
+	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)
 	}

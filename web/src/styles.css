@@ -31,6 +31,12 @@
   --radius-lg: 16px;
   --space: 16px;
   --tap: 44px;
+  /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
+     under Telegram's controls in full screen (webapp.ts followSafeArea). */
+  --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-right: calc(max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)) + var(--tg-content-safe-area-inset-right, 0px));
+  --safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --safe-left: calc(max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)) + var(--tg-content-safe-area-inset-left, 0px));
   /* KIN-156: width caps of form fields, so a select does not stretch across a 1440 px page. */
   --measure-short: 16rem;
   --measure: 32rem;
@@ -134,7 +140,7 @@ body {
   color: var(--text);
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 a {
@@ -195,6 +201,25 @@ h3 {
 }
 .skip-link:focus {
   top: var(--space);
+}
+
+/* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
+   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
+   running text are exempt (WCAG 2.5.8). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .skip-link,
+  .breadcrumbs a,
+  .card-footer a,
+  .card-actions a,
+  .runner-list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  /* A list-item box (it keeps its disclosure marker): padding instead of flex centring. */
+  summary {
+    padding-block: 10px;
+  }
 }
 
 /* Layout (KIN-120, Brand System components.md): the header spans the top; from 1024 px the navigation is a sticky
@@ -1247,11 +1272,36 @@ textarea[aria-invalid="true"] {
   position: relative;
   z-index: 1;
 }
+/* Sorting in the phone card layout (KIN-163): the header row is not shown there. */
+.table-sort {
+  display: none;
+}
 /* Below 768 px each row is a card and each cell shows its column label. */
 @media (max-width: 767.98px) {
-  /* Hidden, not clipped: its sort buttons must not stay in the Tab order invisibly. Cells name their column. */
+  /* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
+     the "Sort by" select sorts instead). */
   .data-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .table-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .table-sort label {
+    font-weight: 600;
+  }
+  .table-sort select {
+    width: auto;
+    max-width: 100%;
+    min-height: var(--tap);
   }
   .data-table,
   .data-table tbody,
@@ -1275,11 +1325,14 @@ textarea[aria-invalid="true"] {
     grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
     gap: 8px;
   }
+  /* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
   .cell-value {
     min-width: 0;
+    overflow-wrap: anywhere;
   }
+  /* Sighted users only (alt text ""): screen readers already announce the column header. */
   .data-table td[data-label]::before {
-    content: attr(data-label);
+    content: attr(data-label) / "";
     font-weight: 600;
     color: var(--muted);
   }
@@ -1499,7 +1552,7 @@ textarea[aria-invalid="true"] {
 .notice {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--space) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space) + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--space));
   padding: 10px 16px;

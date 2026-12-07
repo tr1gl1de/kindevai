@@ -56,6 +56,9 @@ type demoInfo struct {
 	// `demo --remove` delete it. Empty only while the seed has not bootstrapped yet.
 	Installation  string   `json:"installation"`
 	OnlineRunners []string `json:"onlineRunners"`
+	// Tasks are the seeded tasks (KIN-169): the demo runner never plays them, so they stay exactly as seeded. A
+	// marker from before KIN-169 has none; then a task created up to SeededAt counts as seeded.
+	Tasks []string `json:"tasks,omitempty"`
 }
 
 // readDemo returns the demo marker of a data directory, or nil for a regular installation.

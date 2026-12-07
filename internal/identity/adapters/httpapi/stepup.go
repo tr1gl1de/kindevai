@@ -224,7 +224,7 @@ func (h *StepUpHandler) passkey(w http.ResponseWriter, r *http.Request, p auth.P
 	g, err := h.Service.FinishPasskey(r.Context(), rp, p, sessionHash(r), in.Scope, in.ChallengeID, in.Credential, client)
 	switch {
 	case errors.Is(err, domain.ErrStepUpRequired):
-		h.stepUpRequired(w, r, p, in.Scope)
+		h.WriteRequired(w, r, p, in.Scope)
 	case errors.Is(err, domain.ErrPasskeyInvalid):
 		httpx.WriteError(w, http.StatusForbidden, "passkey_invalid", "the passkey response could not be verified")
 	case err != nil:
@@ -293,15 +293,16 @@ func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next htt
 		case err == nil:
 			next.ServeHTTP(w, r)
 		case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
-			h.stepUpRequired(w, r, p, sc)
+			h.WriteRequired(w, r, p, sc)
 		default:
 			h.internal(w, "consuming step-up grant", err)
 		}
 	})
 }
 
-// stepUpRequired answers 403 step_up_required with the scope and the caller's methods (the UI's dialog input).
-func (h *StepUpHandler) stepUpRequired(w http.ResponseWriter, r *http.Request, p auth.Principal, sc string) {
+// WriteRequired answers 403 step_up_required for scope with the caller's methods, for handlers whose use case
+// consumes the grant itself (e.g. the first password of a passwordless account, KIN-170).
+func (h *StepUpHandler) WriteRequired(w http.ResponseWriter, r *http.Request, p auth.Principal, scope string) {
 	m, err := h.available(r, p.UserID)
 	if err != nil {
 		h.internal(w, "listing step-up methods", err)
@@ -313,5 +314,5 @@ func (h *StepUpHandler) stepUpRequired(w http.ResponseWriter, r *http.Request, p
 	}
 	httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{
 		ErrorBody: httpx.ErrorBody{Error: "step_up_required", Message: msg},
-		Scope:     sc, Methods: m})
+		Scope:     scope, Methods: m})
 }

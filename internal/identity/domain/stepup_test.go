@@ -166,6 +166,12 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if !strings.Contains(ru.Text, "открыть терминал на раннере r1") || ru.ConfirmLabel != "Подтвердить" {
 		t.Fatalf("ru prompt = %+v", ru)
 	}
+	if pw := domain.NewStepUpPrompt("en", "account:password", "owner", "x"); !strings.Contains(pw.Text, "set a password for account owner") {
+		t.Fatalf("account:password prompt = %q", pw.Text)
+	}
+	if pw := domain.NewStepUpPrompt("ru", "account:password", "owner", "x"); !strings.Contains(pw.Text, "задать пароль") {
+		t.Fatalf("account:password prompt (ru) = %q", pw.Text)
+	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)
 	}

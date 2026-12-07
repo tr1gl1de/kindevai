@@ -40,6 +40,8 @@ export interface Me {
   role: PlatformRole;
   /** Signed in with a temporary password: only the password change is allowed. */
   mustChangePassword: boolean;
+  /** False for a passwordless account (KIN-170): its first password needs a step-up, not a current password. */
+  hasPassword?: boolean;
 }
 
 /** An account as listed for the Owner. */
@@ -1334,4 +1336,50 @@ export interface StepUpView {
   expiresAt: string;
   /** WebAuthn request options of a pending passkey step-up (KIN-152), for navigator.credentials.get(). */
   options?: unknown;
+}
+
+/** GET /api/overview?period=7d|30d (KIN-158): the dashboard of the projects the caller may see. */
+export type OverviewPeriod = "7d" | "30d";
+
+/** A value in the current period and the period of the same length before it. */
+export interface OverviewTrend {
+  current: number;
+  previous: number;
+}
+
+export type OverviewActivityKind = "pr_merged" | "approval_requested" | "approval_decided" | "task_failed";
+
+export interface OverviewActivity {
+  kind: OverviewActivityKind;
+  at: string;
+  projectId: string;
+  taskId: string;
+  taskTitle: string;
+  /** The merged pull request. */
+  url?: string;
+  number?: number;
+  repository?: string;
+  approvalId?: string;
+  decision?: "approved" | "rejected";
+}
+
+export interface Overview {
+  period: OverviewPeriod;
+  /** Start of the current period (whole UTC days ending today) and now. */
+  from: string;
+  to: string;
+  projects: number;
+  tasksCompleted: OverviewTrend;
+  prsMerged: OverviewTrend;
+  agentSeconds: OverviewTrend;
+  /** Median time from task creation to its pull request's merge; null when nothing merged. */
+  leadTimeSeconds: { current: number | null; previous: number | null };
+  approvalsWaiting: number;
+  openAlerts: number;
+  /** Approved runners and those online; null for users other than the Owner. */
+  runners: { online: number; total: number } | null;
+  tasksByState: { state: TaskState; count: number }[];
+  /** One entry per UTC day of the current period, oldest first. */
+  agentSecondsByDay: { day: string; seconds: number }[];
+  activity: OverviewActivity[];
 }

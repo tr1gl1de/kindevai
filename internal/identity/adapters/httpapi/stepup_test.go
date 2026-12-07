@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -434,4 +435,89 @@ func TestStepUpForeignPressOnClosedChallengeNotAudited(t *testing.T) {
 	if n := auditCount(t, e, "auth.step_up_denied"); n != 0 {
 		t.Fatalf("late foreign press audited %d times", n)
 	}
+}
+
+// passwordlessSession makes owner passwordless and signs them in with a fresh web session (as passkey/Telegram would).
+func (e *tgEnv) passwordlessSession(t *testing.T, seed string) string {
+	t.Helper()
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE login = 'owner'"); err != nil {
+		t.Fatal(err)
+	}
+	token, sess, err := domain.NewSession(strings.NewReader(strings.Repeat(seed, 32)), "u-owner", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.authn.Service.Sessions.Create(t.Context(), sess); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// KIN-170 regression: a passwordless account setting its first password got a 500 (verifying against an empty
+// hash). Now it needs a fresh step-up for scope account:password instead of the current password.
+func TestFirstPasswordForPasswordlessAccount(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	token := e.passwordlessSession(t, "f")
+	other := e.passwordlessSession(t, "g")
+	if err := sqliteTelegram(e).CreateIdentity(t.Context(), domain.TelegramIdentity{UserID: "u-owner", TelegramID: 501, LinkedAt: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if v := decode(t, doCall(t, e.h, call{method: "GET", target: "/api/auth/me", cookie: token})); v["hasPassword"] != false {
+		t.Fatalf("me = %v, want hasPassword false", v)
+	}
+	set := func(body string) *httptest.ResponseRecorder {
+		return doCall(t, e.h, call{method: "POST", target: "/api/auth/password", cookie: token, body: body})
+	}
+	rec := set(`{"currentPassword":"","newPassword":"brand new password 1"}`)
+	wantError(t, rec, http.StatusForbidden, "step_up_required")
+	if b := decode(t, rec); b["scope"] != "account:password" || !slices.Equal(b["methods"].([]any), []any{"telegram"}) {
+		t.Fatalf("step-up answer = %v", b)
+	}
+	// Confirm in Telegram, then a weak password is refused without using up the grant.
+	rec = doCall(t, e.h, call{method: "POST", target: "/api/auth/step-up", cookie: token, body: `{"method":"telegram","scope":"account:password"}`})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("telegram step-up = %d %s", rec.Code, rec.Body)
+	}
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), 501, domain.StepUpCallbackData(decode(t, rec)["id"].(string), true)); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, set(`{"newPassword":"short"}`), http.StatusUnprocessableEntity, "validation")
+	if rec := set(`{"newPassword":"brand new password 1"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("first password = %d %s", rec.Code, rec.Body)
+	}
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM audit_events WHERE kind = 'user.password_changed' AND details LIKE '%step_up%'"); n != 1 {
+		t.Fatalf("audited first-password changes = %d", n)
+	}
+	if rec := doCall(t, e.h, call{method: "GET", target: "/api/auth/me", cookie: other}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session survived = %d", rec.Code)
+	}
+	if v := decode(t, doCall(t, e.h, call{method: "GET", target: "/api/auth/me", cookie: token})); v["hasPassword"] != true {
+		t.Fatalf("me = %v, want hasPassword true", v)
+	}
+	// From now on the current password is required (a step-up no longer replaces it) and errors stay 4xx.
+	wantError(t, set(`{"newPassword":"another password 2"}`), http.StatusUnauthorized, "invalid_credentials")
+	if rec := set(`{"currentPassword":"brand new password 1","newPassword":"another password 2"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("change = %d %s", rec.Code, rec.Body)
+	}
+	login(t, e.h, "owner", "another password 2")
+}
+
+// Attempts without a grant count on the password-change limiter (each one costs an Argon2id hash).
+func TestFirstPasswordWithoutGrantIsRateLimited(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.accounts.Limiter = ratelimit.New(ratelimit.Config{Burst: 3, Every: time.Minute, MaxKeys: 10}, time.Now)
+	token := e.passwordlessSession(t, "h")
+	for range 4 {
+		rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/password", cookie: token, body: `{"newPassword":"brand new password 1"}`})
+		if rec.Code == http.StatusTooManyRequests {
+			return
+		}
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("attempt = %d %s", rec.Code, rec.Body)
+		}
+	}
+	t.Fatal("attempts without a step-up grant were never rate limited")
 }

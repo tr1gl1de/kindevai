@@ -1,0 +1,238 @@
+package domain
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Task lifecycle notifications (KIN-144). The workflow announces a task's events; the Alert Center keeps one notice
+// per event and recipient, groups a user's notices of one task for GroupWindow into one Telegram message (latest
+// first) and sends a user at most RateLimit messages per RateWindow, folding the rest into one digest.
+const (
+	GroupWindow = time.Minute
+	RateWindow  = 10 * time.Minute
+	RateLimit   = 20
+	// maxArtifactNames is how many returned file names one line lists.
+	maxArtifactNames = 5
+)
+
+// TaskEventKind is what happened to a task.
+type TaskEventKind string
+
+const (
+	TaskEventCompleted        TaskEventKind = "completed"         // COMPLETED without a merge (KIN-62)
+	TaskEventFailed           TaskEventKind = "failed"            // FAILED (KIN-62)
+	TaskEventPROpened         TaskEventKind = "pr_opened"         // a pull request into dev was opened (KIN-36)
+	TaskEventMerged           TaskEventKind = "merged"            // the change set was merged and the task completed
+	TaskEventAwaitingApproval TaskEventKind = "awaiting_approval" // a plan revision waits for review and approval
+	TaskEventPlanAnswer       TaskEventKind = "plan_answer"       // the AI answered in the plan chat
+	TaskEventBlocked          TaskEventKind = "blocked"           // the task entered BLOCKED
+	TaskEventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+)
+
+var taskEventTypes = map[TaskEventKind]NotificationType{
+	TaskEventCompleted:        NotifyTaskFinished,
+	TaskEventFailed:           NotifyTaskFinished,
+	TaskEventPROpened:         NotifyTaskPROpened,
+	TaskEventMerged:           NotifyTaskMerged,
+	TaskEventAwaitingApproval: NotifyTaskNeedsInput,
+	TaskEventPlanAnswer:       NotifyTaskNeedsInput,
+	TaskEventBlocked:          NotifyTaskBlocked,
+	TaskEventArtifacts:        NotifyArtifactReturned,
+}
+
+// Type is the preference type that silences the event; ok is false for an unknown kind.
+func (k TaskEventKind) Type() (NotificationType, bool) {
+	t, ok := taskEventTypes[k]
+	return t, ok
+}
+
+// Task reports a notification type about one task (its button opens the task).
+func (t NotificationType) Task() bool {
+	return slices.Contains([]NotificationType{NotifyTaskFinished, NotifyTaskPROpened, NotifyTaskMerged,
+		NotifyTaskNeedsInput, NotifyTaskBlocked, NotifyArtifactReturned}, t)
+}
+
+// TaskEvent is one event of a task: only numbers and short codes, never free text from the CLI.
+type TaskEvent struct {
+	Kind        TaskEventKind `json:"kind"`
+	PullRequest int           `json:"pullRequest,omitempty"` // pr_opened
+	Revision    int           `json:"revision,omitempty"`    // awaiting_approval
+	Reason      string        `json:"reason,omitempty"`      // blocked: the reason category (runner, network, …)
+	Count       int           `json:"count,omitempty"`       // artifacts
+	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
+}
+
+// TaskNotice is one event waiting for (or already in) a recipient's message.
+type TaskNotice struct {
+	ID        int64
+	Key       string // the event's key and the recipient: a redelivered event adds nothing
+	UserID    string
+	TaskID    string
+	ProjectID string
+	Title     string
+	Event     TaskEvent
+	CreatedAt time.Time
+}
+
+// NoticeGroup is a user's pending notices of one task, oldest first.
+type NoticeGroup struct {
+	UserID, TaskID string
+	Notices        []TaskNotice
+}
+
+// Due reports whether the group's window has ended.
+func (g NoticeGroup) Due(now time.Time) bool {
+	return len(g.Notices) > 0 && !now.Before(g.Notices[0].CreatedAt.Add(GroupWindow))
+}
+
+// Events are the group's events, oldest first.
+func (g NoticeGroup) Events() []TaskEvent {
+	out := make([]TaskEvent, 0, len(g.Notices))
+	for _, n := range g.Notices {
+		out = append(out, n.Event)
+	}
+	return out
+}
+
+// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice.
+func GroupNotices(ns []TaskNotice) []NoticeGroup {
+	var out []NoticeGroup
+	at := map[[2]string]int{}
+	for _, n := range ns {
+		k := [2]string{n.UserID, n.TaskID}
+		i, ok := at[k]
+		if !ok {
+			i = len(out)
+			at[k] = i
+			out = append(out, NoticeGroup{UserID: n.UserID, TaskID: n.TaskID})
+		}
+		out[i].Notices = append(out[i].Notices, n)
+	}
+	return out
+}
+
+// UserFlush is what one flush does for one user.
+type UserFlush struct {
+	Digest bool          // send the digest of the folded notices first
+	Send   []NoticeGroup // one message each
+	Fold   []NoticeGroup // over the cap: into the next digest
+}
+
+// PlanUserFlush decides a user's due groups given the messages sent to them in the last RateWindow and the
+// notices folded so far: the digest goes first once there is room, then groups until the cap, the rest is folded.
+func PlanUserFlush(due []NoticeGroup, sentInWindow, folded int) UserFlush {
+	var p UserFlush
+	room := RateLimit - sentInWindow
+	if folded > 0 && room > 0 {
+		p.Digest = true
+		room--
+	}
+	for _, g := range due {
+		if room > 0 {
+			p.Send = append(p.Send, g)
+			room--
+		} else {
+			p.Fold = append(p.Fold, g)
+		}
+	}
+	return p
+}
+
+var blockReasons = map[Language]map[string]string{
+	LangEN: {"runner": "no runner is available", "network": "waits for network access", "cli_limit": "the AI CLI hit its usage limit",
+		"ci": "CI or the merge into dev failed", "approval": "waits for an approval", "agent": "no AI CLI is allowed for the step"},
+	LangRU: {"runner": "нет доступного раннера", "network": "ждёт доступа к сети", "cli_limit": "AI CLI упёрся в лимит",
+		"ci": "не прошёл CI или merge в dev", "approval": "ждёт одобрения", "agent": "для шага не разрешён ни один AI CLI"},
+}
+
+func eventLine(l Language, e TaskEvent) string {
+	ru := l == LangRU
+	pick := func(en, r string) string {
+		if ru {
+			return r
+		}
+		return en
+	}
+	switch e.Kind {
+	case TaskEventCompleted:
+		return pick("Task completed.", "Задача выполнена.")
+	case TaskEventFailed:
+		return pick("Task failed: open it to see why.", "Задача завершилась с ошибкой: причина в приложении.")
+	case TaskEventPROpened:
+		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
+			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
+	case TaskEventMerged:
+		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.")
+	case TaskEventAwaitingApproval:
+		return pick(fmt.Sprintf("Plan revision %d waits for review and approval.", e.Revision),
+			fmt.Sprintf("Ревизия плана %d ждёт проверки и одобрения.", e.Revision))
+	case TaskEventPlanAnswer:
+		return pick("The AI answered in the plan chat.", "AI ответил в чате плана.")
+	case TaskEventBlocked:
+		if why, ok := blockReasons[l][e.Reason]; ok { // a known category only: never free text
+			return pick("Blocked: "+why+".", "Задача заблокирована: "+why+".")
+		}
+		return pick("Blocked.", "Задача заблокирована.")
+	case TaskEventArtifacts:
+		names := make([]string, 0, maxArtifactNames)
+		for i, n := range e.Names {
+			if i == maxArtifactNames {
+				names = append(names, "…")
+				break
+			}
+			names = append(names, clip(n))
+		}
+		list := strings.Join(names, ", ")
+		return pick(fmt.Sprintf("The agent returned %d files: %s.", e.Count, list),
+			fmt.Sprintf("Агент вернул файлы, %d: %s.", e.Count, list))
+	default:
+		return pick("Task updated.", "Задача обновлена.")
+	}
+}
+
+// RenderTaskEvents is one message about a task's events (given oldest first, listed latest first).
+func RenderTaskEvents(l Language, title, project string, events []TaskEvent) string {
+	l = lang(l)
+	title, project = clip(title), clip(project)
+	if project == "" {
+		project = "—"
+	}
+	var b strings.Builder
+	b.WriteString(title)
+	if l == LangRU {
+		b.WriteString("\nПроект: " + project)
+	} else {
+		b.WriteString("\nProject: " + project)
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		b.WriteString("\n• " + eventLine(l, events[i]))
+	}
+	return b.String()
+}
+
+// RenderDigest is the message that stands for n task updates folded by the rate cap.
+func RenderDigest(l Language, n int) string {
+	if lang(l) == LangRU {
+		return fmt.Sprintf("И ещё %d обновлений задач за последние минуты. Откройте список задач.", n)
+	}
+	return fmt.Sprintf("And %d more task updates in the last minutes. Open the task list.", n)
+}
+
+// WebButtonLabel is the label of the button opening the task in the browser.
+func WebButtonLabel(l Language) string {
+	if lang(l) == LangRU {
+		return "Открыть в браузере"
+	}
+	return "Open in browser"
+}
+
+// DigestButtonLabel is the label of the digest's button opening the task list.
+func DigestButtonLabel(l Language) string {
+	if lang(l) == LangRU {
+		return "Открыть задачи"
+	}
+	return "Open tasks"
+}

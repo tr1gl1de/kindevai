@@ -44,10 +44,7 @@ export function TerminalSection({ runner }: { runner: Runner }) {
   return (
     <Card title={t("terminal.title")} className="page-section terminal-card">
       {!allowed ? (
-        <>
-          <p>{t("terminal.unavailable")}</p>
-          <p className="muted">{t("terminal.unavailableHint")}</p>
-        </>
+        <p>{t("terminal.unavailable")}</p>
       ) : step.step === "open" ? (
         <Suspense fallback={<Loading />}>
           <TerminalPanel

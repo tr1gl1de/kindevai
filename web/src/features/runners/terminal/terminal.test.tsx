@@ -255,11 +255,18 @@ describe("runner terminal (KIN-140)", () => {
     expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Copy" }));
   });
 
-  it("speaks Russian", async () => {
+  it("speaks Russian, the lazily added panel strings too", async () => {
     serve();
     await renderApp("/runners/r1", "ru");
+    const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Терминал раннера" });
     expect(within(card).getByText(/Работает вне sandbox задачи от имени пользователя ОС раннера/)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Открыть терминал" })).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Открыть терминал" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.type(await within(dialog).findByLabelText("Ваш пароль"), "secret");
+    await user.click(within(dialog).getByRole("button", { name: "Подтвердить паролем" }));
+    expect(await within(card).findByText("Подключено")).toBeInTheDocument();
+    expect(within(card).getByRole("toolbar", { name: "Дополнительные клавиши" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Завершить сессию" })).toBeInTheDocument();
   });
 });

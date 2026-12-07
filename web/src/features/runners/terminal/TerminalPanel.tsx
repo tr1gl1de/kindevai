@@ -7,6 +7,7 @@ import { Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { useNotify } from "../../../ui/notify";
 import { adoptInlineStyles } from "./adoptStyles";
+import { addTerminalMessages, TERMINAL_NS } from "./messages";
 import { EXTRA_KEYS, applyModifiers, keySequence, type ExtraKeyId, type Modifier } from "./keys";
 import { TerminalSocket, terminalURL, type ExitFrame, type OpenedFrame, type WarningFrame } from "./socket";
 
@@ -52,7 +53,9 @@ function clock(seconds: number): string {
  * gives phones and the Telegram Mini App the keys their keyboards lack.
  */
 export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Props) {
-  const { t } = useTranslation();
+  const { i18n, t: tApp } = useTranslation();
+  useState(() => addTerminalMessages(i18n)); // before the first t() of this namespace
+  const { t } = useTranslation(TERMINAL_NS);
   const notify = useNotify();
   const headingId = useId();
   const hintId = useId();
@@ -199,14 +202,14 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
   async function copy() {
     const term = termRef.current;
     if (!term?.hasSelection()) {
-      notify(t("terminal.nothingSelected"));
+      notify(t("nothingSelected"));
       return;
     }
     try {
       await navigator.clipboard.writeText(term.getSelection());
-      notify(t("terminal.copied"));
+      notify(t("copied"));
     } catch {
-      notify(t("terminal.clipboardUnavailable"));
+      notify(t("clipboardUnavailable"));
     }
   }
 
@@ -222,14 +225,14 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
         }
       }
     } catch {
-      notify(t("terminal.clipboardUnavailable"));
+      notify(t("clipboardUnavailable"));
     }
     termRef.current?.focus();
   }
 
   function reason(exit: ExitFrame): string {
-    const key = `terminal.reasons.${exit.reason}`;
-    return t(key as "terminal.reasons.closed", { defaultValue: "" }) || t("terminal.reasons.other", { reason: exit.reason });
+    const key = `reasons.${exit.reason}`;
+    return t(key as "reasons.closed", { defaultValue: "" }) || t("reasons.other", { reason: exit.reason });
   }
 
   let timer: string | null = null;
@@ -238,22 +241,22 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
     const { now, lastInput } = clockAt;
     const idleLeft = o.idleTimeoutSeconds - (now - lastInput) / 1000;
     const maxEnd = Math.min(state.at + o.maxDurationSeconds * 1000, o.expiresAt * 1000 || Infinity);
-    timer = t("terminal.timer", { idle: clock(idleLeft), max: clock((maxEnd - now) / 1000) });
+    timer = t("timer", { idle: clock(idleLeft), max: clock((maxEnd - now) / 1000) });
   }
 
   return (
     <section className="terminal-panel" aria-labelledby={headingId} ref={panelRef}>
       <div className="terminal-head">
-        <h3 id={headingId}>{t("terminal.screenLabel", { name: runnerName })}</h3>
+        <h3 id={headingId}>{t("screenLabel", { name: runnerName })}</h3>
         <p className="terminal-state" aria-live="polite">
-          {state.phase === "connecting" && t("terminal.connecting")}
-          {state.phase === "open" && t("terminal.connected")}
-          {state.phase === "ended" && t("terminal.ended", { reason: reason(state.exit) })}
+          {state.phase === "connecting" && t("connecting")}
+          {state.phase === "open" && t("connected")}
+          {state.phase === "ended" && t("ended", { reason: reason(state.exit) })}
         </p>
       </div>
       <p className="warning terminal-warning">
-        <strong>{t("terminal.warning")}</strong>
-        {state.phase === "open" && state.opened.recording && <> {t("terminal.recorded")}</>}
+        <strong>{tApp("terminal.warning")}</strong>
+        {state.phase === "open" && state.opened.recording && <> {t("recorded")}</>}
       </p>
       {timer && (
         <p className="terminal-timer muted" role="timer">
@@ -263,39 +266,39 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
       {warning && (
         <p className="warning" role="alert">
           {warning.reason === "max_duration"
-            ? t("terminal.warnMax", { seconds: warning.secondsLeft })
-            : t("terminal.warnIdle", { seconds: warning.secondsLeft })}
+            ? t("warnMax", { seconds: warning.secondsLeft })
+            : t("warnIdle", { seconds: warning.secondsLeft })}
         </p>
       )}
       <div className="toolbar terminal-toolbar" ref={toolbarRef}>
         {state.phase === "ended" ? (
           <>
             <Button variant="primary" onClick={onReconnect}>
-              {t("terminal.reconnect")}
+              {t("reconnect")}
             </Button>
-            <Button onClick={onClose}>{t("terminal.close")}</Button>
+            <Button onClick={onClose}>{t("close")}</Button>
           </>
         ) : (
           <>
             <Button size="sm" onClick={() => void copy()}>
-              {t("terminal.copy")}
+              {t("copy")}
             </Button>
             <Button size="sm" onClick={() => void paste()} disabled={!open}>
-              {t("terminal.paste")}
+              {t("paste")}
             </Button>
             <Button size="sm" variant="danger" onClick={() => setConfirmEnd(true)} disabled={!open}>
-              {t("terminal.end")}
+              {t("end")}
             </Button>
           </>
         )}
       </div>
-      {state.phase === "ended" && <p className="muted">{t("terminal.reconnectHint")}</p>}
+      {state.phase === "ended" && <p className="muted">{t("reconnectHint")}</p>}
       <p id={hintId} className="muted terminal-hint">
-        {t("terminal.focusHint")}
+        {t("focusHint")}
       </p>
       <div className="terminal-screen" ref={screenRef} aria-describedby={hintId} />
       {state.phase !== "ended" && (
-        <div className="extra-keys" role="toolbar" aria-label={t("terminal.extraKeys")}>
+        <div className="extra-keys" role="toolbar" aria-label={t("extraKeys")}>
           {EXTRA_KEYS.map((k) => {
             const modifier = k.id === "ctrl" || k.id === "alt";
             return (
@@ -303,7 +306,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
                 key={k.id}
                 type="button"
                 className="button button-sm extra-key"
-                aria-label={t(`terminal.keys.${k.id}`)}
+                aria-label={t(`keys.${k.id}`)}
                 aria-pressed={modifier ? mods[k.id as Modifier] : undefined}
                 disabled={!open}
                 // Keep focus (and the phone's keyboard) in the terminal while tapping a key.
@@ -318,10 +321,10 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
       )}
       {confirmEnd && (
         <ConfirmDialog
-          title={t("terminal.endTitle")}
-          text={t("terminal.endText", { name: runnerName })}
-          confirmLabel={t("terminal.end")}
-          cancelLabel={t("users.cancel")}
+          title={t("endTitle")}
+          text={t("endText", { name: runnerName })}
+          confirmLabel={t("end")}
+          cancelLabel={tApp("users.cancel")}
           onConfirm={() => {
             setConfirmEnd(false);
             sockRef.current?.close();

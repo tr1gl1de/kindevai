@@ -183,6 +183,8 @@ func (s *Service) taskAudience(ctx context.Context, projectID string) (audience,
 const (
 	startTaskPrefix = "task_"
 	startTaskList   = "tasks_all"
+	// taskChatFragment opens the task page at its plan chat, like the Mini App link (KIN-145).
+	taskChatFragment = "#chat"
 )
 
 // webURL is path on the public URL when it is HTTPS (Telegram opens only https links), else "".
@@ -361,7 +363,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		typ, _ := last.Event.Kind.Type()
 		p := SendPayload{ChatID: chat, Text: domain.RenderTaskEvents(prefs.Language, last.Title, proj.name, g.Events()),
 			Button: domain.ButtonLabel(prefs.Language, typ), StartParam: startTaskPrefix + g.TaskID}
-		if web := s.webURL("/tasks/" + g.TaskID); web != "" {
+		if web := s.webURL("/tasks/" + g.TaskID + taskChatFragment); web != "" {
 			p.WebURL, p.WebButton = web, domain.WebButtonLabel(prefs.Language)
 		}
 		if err := f.enqueue(ctx, key, p, noticeIDs(g.Notices)); err != nil {

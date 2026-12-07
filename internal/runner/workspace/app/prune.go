@@ -45,8 +45,13 @@ func (r PruneReport) Freed() int64 {
 	return n
 }
 
+// mirrorKey keys a mirror's locks and use count without case: on a case-insensitive filesystem (macOS) two
+// spellings of a repository are one directory, so they must share one lock (KIN-168 review).
+func mirrorKey(mirror string) string { return strings.ToLower(mirror) }
+
 // use marks the mirror as used by a preparation or push until the returned func runs.
 func (m *Manager) use(mirror string) func() {
+	mirror = mirrorKey(mirror)
 	m.mu.Lock()
 	if m.using == nil {
 		m.using = map[string]int{}
@@ -128,7 +133,7 @@ func (m *Manager) pruneOne(ms MirrorStore, owner, name string, seeds []string) (
 	}
 	defer releaseWorktree()
 	m.mu.Lock()
-	busy := m.using[mirror] > 0
+	busy := m.using[mirrorKey(mirror)] > 0
 	m.mu.Unlock()
 	if busy {
 		return 0, false

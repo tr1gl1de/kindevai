@@ -351,7 +351,7 @@ func (r *Repository) mirrors(ctx context.Context, machineID string) ([]domain.Mi
 func (r *Repository) RemoveMirrors(ctx context.Context, machineID string, repos []string) error {
 	c := db.Conn(ctx, r.db)
 	for _, x := range repos {
-		if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ? AND repository = ?", machineID, x); err != nil {
+		if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ? AND repository = ? COLLATE NOCASE", machineID, x); err != nil {
 			return fmt.Errorf("removing pruned mirrors: %w", err)
 		}
 	}

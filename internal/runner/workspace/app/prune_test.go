@@ -89,3 +89,16 @@ func TestPruneMirrorsSkipsAMirrorWithAPreparationInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Review: on a case-insensitive filesystem two spellings are one mirror, so a push with one spelling keeps the
+// mirror the prune lists under the other.
+func TestPruneMirrorsSharesLocksAcrossSpellings(t *testing.T) {
+	t.Parallel()
+	m, _, st := pruneManager(map[string]int64{"acme/api": 1})
+	done := m.use(m.Store.MirrorPath("Acme", "Api"))
+	rep, err := m.PruneMirrors(t.Context(), nil, nil)
+	done()
+	if err != nil || len(st.removed) != 0 || rep.Skipped != 1 {
+		t.Fatalf("removed %v, report %+v, %v", st.removed, rep, err)
+	}
+}

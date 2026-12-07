@@ -193,7 +193,7 @@ func TestPruneResultIsRecordedForItsOwnRunnerOnly(t *testing.T) {
 	f := newMirrorsFixture(t)
 	p, _ := f.m.Prune(t.Context(), mirrorsOwner, "r1")
 	res := protocol.MirrorsPruneResult{PruneID: p.ID, Removed: []protocol.MirrorUsage{{Repository: "acme/old", Bytes: 300}},
-		Skipped: 1, FreedBytes: 300}
+		Skipped: 1, FreedBytes: 1 << 40} // the freed size is the removed mirrors', not the runner's claim
 	if err := f.m.Record(t.Context(), "r2", res); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("another runner's result: %v", err)
 	}
@@ -212,5 +212,20 @@ func TestPruneResultIsRecordedForItsOwnRunnerOnly(t *testing.T) {
 	}
 	if err := f.m.Record(t.Context(), "r1", res); !errors.Is(err, domain.ErrPruneCompleted) {
 		t.Fatalf("a replayed result: %v", err)
+	}
+}
+
+// Review: a result the Control Plane cannot accept ends the prune as failed instead of leaving it pending.
+func TestInvalidPruneResultFailsThePrune(t *testing.T) {
+	t.Parallel()
+	f := newMirrorsFixture(t)
+	p, _ := f.m.Prune(t.Context(), mirrorsOwner, "r1")
+	if err := f.m.Record(t.Context(), "r1", protocol.MirrorsPruneResult{PruneID: p.ID,
+		Removed: []protocol.MirrorUsage{{Repository: "/etc/passwd", Bytes: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := f.m.View(t.Context(), mirrorsOwner, "r1")
+	if v.Prune.Status != domain.PruneFailed || v.Prune.Code != domain.PruneCodeFailed || len(v.Mirrors) != 2 {
+		t.Fatalf("view %+v / %+v", v.Prune, v.Mirrors)
 	}
 }

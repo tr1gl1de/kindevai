@@ -228,10 +228,11 @@ func (m *Manager) mirrorSem(locks *map[string]chan struct{}, mirror string) chan
 	if *locks == nil {
 		*locks = map[string]chan struct{}{}
 	}
-	sem, ok := (*locks)[mirror]
+	k := mirrorKey(mirror)
+	sem, ok := (*locks)[k]
 	if !ok {
 		sem = make(chan struct{}, 1)
-		(*locks)[mirror] = sem
+		(*locks)[k] = sem
 	}
 	return sem
 }

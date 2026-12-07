@@ -78,8 +78,11 @@ const (
 // PruneTimeout is how long a prune may stay pending before it is shown as timed out (the Owner may then repeat it).
 const PruneTimeout = 10 * time.Minute
 
+// PruneCodeFailed: the prune failed (also set by the Control Plane for a result it cannot accept).
+const PruneCodeFailed = "failed"
+
 // Failure codes a runner reports.
-var pruneCodes = []string{"", "busy", "failed"}
+var pruneCodes = []string{"", "busy", PruneCodeFailed}
 
 // ErrPruneCompleted: the prune already has its result.
 var ErrPruneCompleted = errors.New("mirror prune already completed")

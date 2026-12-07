@@ -148,6 +148,12 @@ func (m *Mirrors) Prune(ctx context.Context, actor auth.Principal, runnerID stri
 	}
 	p := domain.NewMirrorPrune(m.NewID(), runnerID, actor.UserID, m.Now())
 	err = m.Tx.InTx(ctx, func(ctx context.Context) error {
+		// Re-checked in the transaction: two concurrent requests never both start a prune.
+		if last, err := m.Repo.LatestMirrorPrune(ctx, runnerID); err != nil {
+			return err
+		} else if last != nil && last.StatusAt(p.RequestedAt) == domain.PrunePending {
+			return domain.ErrPruneRunning
+		}
 		if err := m.Repo.CreateMirrorPrune(ctx, p); err != nil {
 			return err
 		}
@@ -164,6 +170,13 @@ func (m *Mirrors) Prune(ctx context.Context, actor auth.Principal, runnerID stri
 	return p, nil
 }
 
+func (m *Mirrors) logger() *slog.Logger {
+	if m.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return m.Logger
+}
+
 // maxAuditRepos bounds the repositories named in the audit record of a prune.
 const maxAuditRepos = 20
 
@@ -175,9 +188,13 @@ func (m *Mirrors) Record(ctx context.Context, runnerID string, res protocol.Mirr
 	}
 	removed := make([]domain.Mirror, 0, len(res.Removed))
 	names := make([]string, 0, len(res.Removed))
+	var freed int64 // what the removed mirrors took, not the runner's separate claim
 	for _, x := range res.Removed {
 		removed = append(removed, domain.Mirror{Repository: x.Repository, Bytes: x.Bytes})
 		names = append(names, x.Repository)
+		if x.Bytes > 0 {
+			freed += x.Bytes
+		}
 	}
 	return m.Tx.InTx(ctx, func(ctx context.Context) error {
 		p, err := m.Repo.MirrorPrune(ctx, res.PruneID)
@@ -187,7 +204,13 @@ func (m *Mirrors) Record(ctx context.Context, runnerID string, res protocol.Mirr
 		if p.RunnerID != runnerID {
 			return domain.ErrNotFound
 		}
-		if err := p.Complete(res.Code, removed, res.Skipped, res.FreedBytes, m.Now()); err != nil {
+		var ve *domain.ValidationError
+		err = p.Complete(res.Code, removed, res.Skipped, freed, m.Now())
+		if errors.As(err, &ve) { // a result the Control Plane cannot accept ends the prune as failed, not pending
+			m.logger().Warn("invalid mirror prune result", "runner", runnerID, "prune", p.ID, "err", err)
+			names, err = nil, p.Complete(domain.PruneCodeFailed, nil, 0, 0, m.Now())
+		}
+		if err != nil {
 			return err
 		}
 		if err := m.Repo.SaveMirrorPrune(ctx, p); err != nil {

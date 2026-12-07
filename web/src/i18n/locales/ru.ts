@@ -1056,6 +1056,8 @@ export const ru: Messages = {
     notSupported: "Пока недоступен",
     toolMissing: "Не найден",
     versionUnknown: "Найден, версия неизвестна",
+    seededRepos: "Локальные копии репозиториев",
+    seededReposNone: "Нет: репозитории клонируются с GitHub. Чтобы большой репозиторий стартовал из локальной копии, задайте ai-runner run --repo-seed owner/name=/путь.",
   },
   storage: {
     title: "Хранилище",

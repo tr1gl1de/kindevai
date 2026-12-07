@@ -224,6 +224,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
+  seededRepos?: string[];
 }
 
 // Storage Overview (GET /api/storage/overview, KIN-20; metrics per KB KIN-A-26).

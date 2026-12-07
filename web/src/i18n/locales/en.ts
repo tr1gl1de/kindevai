@@ -1056,6 +1056,8 @@ export const en = {
     notSupported: "Not available yet",
     toolMissing: "Not found",
     versionUnknown: "Found, version unknown",
+    seededRepos: "Local seed repositories",
+    seededReposNone: "None: repositories are cloned from GitHub. Set ai-runner run --repo-seed owner/name=/path to start a large repository from a local checkout.",
   },
   storage: {
     title: "Storage",

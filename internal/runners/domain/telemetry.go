@@ -56,7 +56,37 @@ type Capabilities struct {
 	// MaxParallelSteps is the parallel-step limit the runner declared (KIN-76): it only ever restricts the runner
 	// itself; 0 = none.
 	MaxParallelSteps int
-	ReportedAt       time.Time
+	// SeededRepos are the repositories ("owner/name", sorted) the runner's operator gave a local seed (KIN-167):
+	// their first mirror is filled from a checkout on the runner machine. Names only: a path never leaves the runner.
+	SeededRepos []string
+	ReportedAt  time.Time
+}
+
+// MaxSeededRepos bounds the seeded repositories a runner reports.
+const MaxSeededRepos = 64
+
+var seededRepoRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$`)
+
+// WithSeededRepos returns c with the repositories the runner has a local seed for (KIN-167).
+func (c Capabilities) WithSeededRepos(repos []string) (Capabilities, error) {
+	if len(repos) > MaxSeededRepos {
+		return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "too_many"}
+	}
+	rs := slices.Clone(repos)
+	for _, r := range rs {
+		if !seededRepoRe.MatchString(r) {
+			return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "repository_format"}
+		}
+	}
+	slices.Sort(rs)
+	if len(slices.Compact(slices.Clone(rs))) != len(rs) {
+		return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "duplicate_repository"}
+	}
+	if rs == nil {
+		rs = []string{}
+	}
+	c.SeededRepos = rs
+	return c, nil
 }
 
 // MaxParallelSteps bounds a declared parallel-step limit.

@@ -337,6 +337,20 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
                 </div>
               );
             })}
+            <dt id="seeds-title">{t("runners.seededRepos")}</dt>
+            <dd>
+              {c.seededRepos?.length ? (
+                <ul aria-labelledby="seeds-title" className="seed-list">
+                  {c.seededRepos.map((r) => (
+                    <li key={r}>
+                      <code>{r}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="muted">{t("runners.seededReposNone")}</span>
+              )}
+            </dd>
           </dl>
         </>
       )}

@@ -34,7 +34,7 @@ func TestGitCredentialSubcommand(t *testing.T) {
 
 func TestRunRefusesAGitBaseURLWithCredentials(t *testing.T) {
 	t.Parallel()
-	if _, err := newWorkspaces(t.TempDir(), "/bin/ai-runner", "https://user:pw@github.com", 0); err == nil {
+	if _, err := newWorkspaces(t.TempDir(), "/bin/ai-runner", "https://user:pw@github.com", 0, nil, nil); err == nil {
 		t.Fatal("accepted")
 	}
 }
@@ -60,7 +60,7 @@ func TestSessionWorkspacesOnARealRepository(t *testing.T) {
 	g(src, "add", "-A")
 	g(src, "commit", "-q", "-m", "init")
 	g(remotes, "clone", "-q", "--bare", src, filepath.Join(remotes, "acme", "api.git"))
-	ws, err := newWorkspaces(t.TempDir(), "/bin/ai-runner", "file://"+remotes, 0)
+	ws, err := newWorkspaces(t.TempDir(), "/bin/ai-runner", "file://"+remotes, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestCancelDuringASlowFetchOnARealRepository(t *testing.T) {
 	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil { //nolint:gosec // test helper program
 		t.Fatal(err)
 	}
-	ws, err := newWorkspaces(data, "/bin/ai-runner", "file://"+remotes, 0)
+	ws, err := newWorkspaces(data, "/bin/ai-runner", "file://"+remotes, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

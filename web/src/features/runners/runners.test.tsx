@@ -262,3 +262,40 @@ describe("runner parallel-step limit (KIN-116)", () => {
     expect(within(section).getByRole("spinbutton", { name: "Лимит Owner'а" })).toBeInTheDocument();
   });
 });
+
+describe("runner local seed repositories (KIN-167)", () => {
+  const seeded: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    projects: [{ id: "p1", name: "Alpha" }],
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z",
+      seededRepos: ["acme/api", "acme/web"] },
+  };
+
+  it("lists the repositories the runner fills from a local checkout, names only", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(seeded)),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const section = await screen.findByRole("region", { name: "Capabilities" });
+    const list = within(section).getByRole("list", { name: "Local seed repositories" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["acme/api", "acme/web"]);
+    await expectAccessible(container);
+  });
+
+  it("says when there is none, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json({ ...seeded, capabilities: { ...seeded.capabilities!, seededRepos: [] } })),
+    );
+    await renderApp("/runners/r1", "ru");
+    const section = await screen.findByRole("region", { name: "Возможности" });
+    expect(within(section).getByText("Локальные копии репозиториев")).toBeInTheDocument();
+    expect(within(section).getByText(/Нет: репозитории клонируются с GitHub/)).toBeInTheDocument();
+  });
+});

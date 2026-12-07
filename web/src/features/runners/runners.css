@@ -217,3 +217,13 @@ table.compact td {
   align-items: center;
   cursor: pointer;
 }
+
+/* KIN-167: repositories with a local seed checkout on the runner */
+.seed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}

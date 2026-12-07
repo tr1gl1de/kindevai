@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/url"
@@ -50,6 +51,10 @@ const (
 type Git struct {
 	Program string        // "git" when empty
 	Timeout time.Duration // DefaultTimeout when zero
+	// Seeds are the operator's local repositories used as object sources for a new mirror (KIN-167, seed.go).
+	Seeds domain.Seeds
+	// Warn reports a seed that could not be used (the mirror is then cloned as usual); nil: not reported.
+	Warn func(msg string, args ...any)
 	base    *url.URL
 	helper  []string
 }
@@ -128,6 +133,11 @@ func (l *limited) String() string { return l.buf.String() }
 
 // run executes git with args after the hardening config; extraConfig adds -c entries (the credential helper).
 func (g *Git) run(ctx context.Context, env, extraConfig []string, args ...string) ([]byte, error) {
+	return g.runStdin(ctx, nil, env, extraConfig, args...)
+}
+
+// runStdin is run with stdin fed from in (nil: none).
+func (g *Git) runStdin(ctx context.Context, in io.Reader, env, extraConfig []string, args ...string) ([]byte, error) {
 	timeout := g.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -141,6 +151,7 @@ func (g *Git) run(ctx context.Context, env, extraConfig []string, args ...string
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, g.program(), full...) //nolint:gosec // G204: fixed program, validated arguments
 	cmd.Env = environ(env...)
+	cmd.Stdin = in
 	stdout, stderr := &limited{max: maxOutput}, &limited{max: 2048}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 5 * time.Second
@@ -197,6 +208,11 @@ func (g *Git) FetchBase(ctx context.Context, mirror, repository, base string, to
 		if _, err := g.run(ctx, nil, nil, "init", "--bare", "--quiet", "--template=", "--end-of-options", mirror); err != nil {
 			return "", err
 		}
+		g.seed(ctx, mirror, repository)
+	}
+	if g.Seeds.For(repository) != "" {
+		// The seed's refs only steer the first fetch; they never stay (an agent sees the mirror's refs).
+		defer g.dropSeedRefs(context.WithoutCancel(ctx), mirror, repository)
 	}
 	extra, done, err := g.credentials(ctx, tok)
 	if err != nil {

@@ -329,7 +329,14 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"allow measuring what takes space in the data dir and docker (I/O-limited, every 6 h; KIN-55)")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
+	var seedVals seedFlags
+	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
+		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	seeds, err := repoSeeds(seedVals, os.Getenv(repoSeedsEnv))
+	if err != nil {
 		return err
 	}
 	if *maxParallel < 0 || *maxParallel > protocol.MaxParallelSteps {
@@ -360,10 +367,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return fmt.Errorf("locating the ai-runner binary for the mock agent: %w", err)
 	}
-	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree)
+	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree, seeds, logger)
 	if err != nil {
 		return err
 	}
+	ws.CheckSeeds(ctx)
 	x := newExecutor(ch, d.Path(), exe, splitList(*projects), logger)
 	x.Workspaces, x.ChangesEvery = ws, changesEvery // KIN-51: interim changed-file reports while an attempt runs
 	defer x.Close()                                 // running attempts keep running; the next start adopts them
@@ -387,6 +395,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
+	pr.SeededRepos = ws.SeededRepos // KIN-167: names only
 	rep := &app.Reporter{Probe: pr} // KIN-20 heartbeat, capabilities, storage
 	if *measureSpace {              // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure

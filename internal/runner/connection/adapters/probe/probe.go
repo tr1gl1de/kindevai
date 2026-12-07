@@ -42,6 +42,8 @@ type Probe struct {
 	// MaxParallelSteps is the parallel-step limit the operator set (ai-runner run --max-parallel-steps, KIN-76);
 	// 0: none.
 	MaxParallelSteps int
+	// SeededRepos lists the repositories with a usable local seed (ai-runner run --repo-seed, KIN-167); nil: none.
+	SeededRepos func(ctx context.Context) []string
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -107,6 +109,9 @@ func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 		MaxParallelSteps: p.MaxParallelSteps}
 	if p.StrictEgress != nil {
 		c.StrictEgress = p.StrictEgress(ctx)
+	}
+	if p.SeededRepos != nil {
+		c.SeededRepos = p.SeededRepos(ctx)
 	}
 	for _, name := range Tools {
 		path, err := p.LookPath(name)

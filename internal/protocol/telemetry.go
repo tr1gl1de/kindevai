@@ -22,6 +22,7 @@ const (
 	MaxTools         = 16
 	MaxVolumes       = 8
 	MaxParallelSteps = 64 // Capabilities.MaxParallelSteps (KIN-76)
+	MaxSeededRepos   = 64 // Capabilities.SeededRepos (KIN-167)
 )
 
 // Heartbeat is the payload of runner.heartbeat. Running assignments and capacity arrive with the scheduler
@@ -46,6 +47,9 @@ type Capabilities struct {
 	// MaxParallelSteps is the runner's parallel-step limit set by its operator (KIN-76): the Control Plane assigns
 	// it no more steps at once. 0 (or absent): no limit.
 	MaxParallelSteps int `json:"maxParallelSteps,omitempty"`
+	// SeededRepos are the repositories ("owner/name") the runner's operator gave a local seed checkout (KIN-167,
+	// ai-runner run --repo-seed). Names only: the seed's path never leaves the runner. At most MaxSeededRepos.
+	SeededRepos []string `json:"seededRepos,omitempty"`
 }
 
 // Volume roles of runner.storage.

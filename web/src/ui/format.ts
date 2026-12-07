@@ -28,3 +28,25 @@ export function formatDuration(ms: number, lng: string): string {
   if (m > 0) return s > 0 ? `${unit(m, "minute")} ${unit(s, "second")}` : unit(m, "minute");
   return unit(s, "second");
 }
+
+const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 86_400],
+  ["month", 30 * 86_400],
+  ["week", 7 * 86_400],
+  ["day", 86_400],
+  ["hour", 3600],
+  ["minute", 60],
+];
+
+/**
+ * How long ago (or ahead) a moment is, in the largest whole unit of the UI language: "3 min. ago", "yesterday",
+ * "2 wk. ago" / "3 мин. назад"; under a minute "now". The absolute time belongs in a tooltip (RelativeTime).
+ */
+export function formatRelative(iso: string, lng: string, now: Date = new Date()): string {
+  const sec = (new Date(iso).getTime() - now.getTime()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(lng, { numeric: "auto", style: "short" });
+  for (const [unit, size] of RELATIVE_UNITS) {
+    if (Math.abs(sec) >= size) return rtf.format(Math.trunc(sec / size), unit);
+  }
+  return rtf.format(0, "second");
+}

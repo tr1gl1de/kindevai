@@ -24,6 +24,9 @@ var ErrInvalidCredentials = errors.New("invalid login or password")
 // ErrPasswordAlreadySet: a first password was requested for an account that has one by now (KIN-170).
 var ErrPasswordAlreadySet = errors.New("the account already has a password")
 
+// ErrPasswordNotSet: removing the password of an account that has none (KIN-151).
+var ErrPasswordNotSet = errors.New("the account has no password")
+
 // ErrUnauthenticated means the request has no valid session.
 var ErrUnauthenticated = errors.New("not authenticated")
 
@@ -44,6 +47,8 @@ const (
 	ViaTelegram SessionVia = "telegram" // Mini App initData; revoked when Telegram is unlinked
 	// ViaTelegramWeb is Telegram Login on the website (cookie kd_session); also revoked when Telegram is unlinked.
 	ViaTelegramWeb SessionVia = "telegram_web"
+	// ViaPasskey is a passwordless sign-in with a passkey (KIN-150, cookie kd_session).
+	ViaPasskey SessionVia = "passkey"
 )
 
 // NewSession creates a session for userID and returns its plaintext token (for the cookie) and stored form.

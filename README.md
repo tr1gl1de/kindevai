@@ -107,6 +107,14 @@ SameSite=Strict cookie (Secure over HTTPS), and the session ends after 12 hours 
 or on sign-out. Every API endpoint except health, setup, login, invitation acceptance and runner enrollment requires a session; cross-origin state-changing
 requests are rejected, and login attempts are rate-limited per address and per account.
 
+#### Signing in and the Security page
+
+The sign-in page offers, in this order, a passkey, Telegram (when the bot and an HTTPS `--public-url` are set up)
+and login + password; ways the server cannot offer are hidden. **User menu → Security** lists your passkeys (add,
+rename, remove), links or unlinks Telegram, and changes, sets or removes your password. A password is optional:
+you can remove it once a passkey or a linked Telegram account remains (`DELETE /api/auth/password` with the
+current password). Notifications moved to **User menu → Notifications**.
+
 #### Lost access to the Owner account
 
 Whoever can run commands on the host (or in the container) is trusted to recover the Owner. Run, while the
@@ -228,6 +236,12 @@ ai-runner fingerprint                                    # compare with the runn
   resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
+  Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is
+  a project member, wants the "Artifacts" type and has not muted the project: one file as a document, several as an
+  album of up to 10 (≤ 50 MiB per request), with the file name and task title as the caption. A file over 50 MiB, or
+  one Telegram refused, comes as a message with a "Download in the app" button (Mini App, `startapp=artifact_…`,
+  opening `/tasks/<id>#file-<art>`) — never a public share link; a refused delivery also raises the project alert
+  `artifact_telegram_failed`. Each delivered file is audited as `artifact.sent_telegram`.
   In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
   task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
   CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download

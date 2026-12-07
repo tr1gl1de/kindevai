@@ -182,17 +182,86 @@ type demoRunner struct {
 	State          string // online, offline, pending
 	Tools          []runners.Tool
 	Total, Avail   int64 // workspaces volume, bytes
+	Usage          []demoCLIUsage
 }
+
+// demoCLIUsage is a CLI's subscription limits on a demo runner (KIN-143): how full each window is and how long until
+// it resets, counted from the moment the runner reports. No window is used up, so the demo never holds a CLI.
+type demoCLIUsage struct {
+	CLI, Account, Status, Source string
+	Windows                      []demoWindow
+}
+
+type demoWindow struct {
+	Kind     string
+	Percent  float64
+	ResetsIn time.Duration
+	Minutes  int
+}
+
+// demoUsage is what runner id reports about its CLIs at now (observed age ago).
+func demoUsage(id string, r demoRunner, now time.Time, age time.Duration) ([]runners.UsageSnapshot, error) {
+	out := make([]runners.UsageSnapshot, 0, len(r.Usage))
+	for _, u := range r.Usage {
+		ws := make([]runners.UsageWindow, 0, len(u.Windows))
+		for _, w := range u.Windows {
+			at := now.Add(w.ResetsIn)
+			ws = append(ws, runners.UsageWindow{Kind: w.Kind, UsedPercent: w.Percent, ResetsAt: &at, WindowMinutes: w.Minutes})
+		}
+		sn, err := runners.NewUsageSnapshot(id, u.CLI, u.Account, ws, u.Status, u.Source, int64(age/time.Second), now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sn)
+	}
+	return out, nil
+}
+
+// demoOnlineHosts lists the runners the served demo keeps online, in demoInfo.OnlineRunners order.
+func demoOnlineHosts() []demoRunner {
+	var out []demoRunner
+	for _, r := range demoRunners {
+		if r.State == "online" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+const (
+	fiveHours = 300
+	week      = 7 * 24 * 60
+)
 
 const gib = int64(1) << 30
 
 var demoRunners = []demoRunner{
 	{Host: "build-01", OS: "linux", Arch: "amd64", State: "online", Total: 512 * gib, Avail: 341 * gib,
-		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"}}},
+		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"}},
+		Usage: []demoCLIUsage{
+			{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
+				{"five_hour", 42, 2*time.Hour + 14*time.Minute, fiveHours},
+				{"seven_day", 63, 3*day + 5*time.Hour, week},
+				{"seven_day_opus", 18, 3*day + 5*time.Hour, week}}},
+			{CLI: "codex", Account: "pro", Status: "allowed", Source: "rollout", Windows: []demoWindow{
+				{"primary", 27, 3*time.Hour + 10*time.Minute, fiveHours},
+				{"secondary", 55, 4*day + 2*time.Hour, week}}},
+		}},
 	{Host: "anna-macbook", OS: "darwin", Arch: "arm64", State: "online", Total: 1000 * gib, Avail: 88 * gib,
-		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.46.0"}}},
+		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.46.0"}},
+		Usage: []demoCLIUsage{
+			{CLI: "claude", Status: "allowed_warning", Source: "stream", Windows: []demoWindow{
+				{"five_hour", 86, 47 * time.Minute, fiveHours},
+				{"seven_day", 91, day + 6*time.Hour, week},
+				{"seven_day_opus", 96, day + 6*time.Hour, week}}},
+			{CLI: "codex", Account: "plus", Status: "allowed", Source: "rollout", Windows: []demoWindow{
+				{"primary", 12, 4*time.Hour + 32*time.Minute, fiveHours},
+				{"secondary", 34, 5 * day, week}}},
+		}},
 	{Host: "win-ws-07", OS: "linux", Arch: "amd64", WSL: true, State: "offline", Total: 256 * gib, Avail: 61 * gib,
-		Tools: []runners.Tool{{Name: "claude", Version: "2.0.9"}, {Name: "git", Version: "2.43.0"}}},
+		Tools: []runners.Tool{{Name: "claude", Version: "2.0.9"}, {Name: "git", Version: "2.43.0"}},
+		Usage: []demoCLIUsage{{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
+			{"five_hour", 35, 3 * time.Hour, fiveHours}, {"seven_day", 58, 2 * day, week}}}}},
 	{Host: "gpu-lab-02", OS: "linux", Arch: "amd64", State: "pending"},
 }
 
@@ -479,6 +548,9 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.L
 	s.alerts, _ = newAlertCenter(inst, s.msg, audit, identitydb.NewUserRepository(inst.DB), "", logger, clk.Now, ids.Next)
 	tel := newTelemetry(inst, s.msg, logger)
 	tel.Now = clk.Now
+	usageRepo := runnersdb.New(inst.DB)
+	tel.Usage = &runnersapp.Usage{Repo: usageRepo, Runners: usageRepo, Tx: db.Transactor{DB: inst.DB}, Outbox: s.msg.Outbox,
+		Audit: audit.Service, Now: clk.Now, NewID: ids.Next, Logger: slog.New(slog.DiscardHandler)}
 	if err := s.runners(audit, tel); err != nil {
 		return fmt.Errorf("runners: %w", err)
 	}
@@ -635,7 +707,11 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 			return err
 		}
 	}
-	return nil
+	snaps, err := demoUsage(id, r, s.clk.Now(), 2*time.Minute)
+	if err != nil {
+		return err
+	}
+	return tel.CLIUsage(s.ctx, id, session, snaps)
 }
 
 // stories plays every task: the finished ones in the order they happened, then the ones still in flight in an

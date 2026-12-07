@@ -99,6 +99,9 @@ type Passkey struct {
 	Name            PasskeyName
 	CreatedAt       time.Time
 	LastUsedAt      time.Time // zero until the first sign-in (KIN-150)
+	// SuspectedCloneAt is when sign-in saw a signature counter that did not advance; such a passkey never signs
+	// in again (the user revokes it and registers a new one). Zero when never suspected.
+	SuspectedCloneAt time.Time
 }
 
 // AAGUIDString formats the authenticator model id as a UUID ("" when absent).

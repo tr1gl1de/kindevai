@@ -315,6 +315,26 @@ describe("business IDE layout", () => {
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
     expect(runnerCalls).toBe(0);
+    // CLI limits are Owner-only (KIN-143): a member sees none.
+    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the Owner the CLI limits of the task's runner, the task's CLI first (KIN-143)", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    const at = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+    const snap = (cli: string, kind: string, pct: number) => ({ cli, account: "", status: "allowed" as const,
+      source: "stream" as const, observedAt: at(-1), receivedAt: at(-1), ageSeconds: 60, stale: false, nearLimit: false,
+      heldUntil: null, windows: [{ kind, usedPercent: pct, resetsAt: at(90), windowMinutes: 300, state: "ok" as const }] });
+    server.use(http.get("/api/runners", () => json([{ ...runner, usage: [snap("codex", "primary", 12), snap("claude", "five_hour", 81)] }])));
+    const { container } = await renderApp("/tasks/t1");
+    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const bars = await within(card).findAllByRole("progressbar");
+    expect(bars.map((b) => b.getAttribute("aria-valuetext"))).toEqual(["81%", "12%"]);
+    expect(within(card).getByRole("progressbar", { name: "5-hour" })).toBeInTheDocument();
+    expect(within(card).getByText("Near limit")).toBeInTheDocument();
+    expect(within(card).getAllByText(/^resets in 1 hr 30 min/)).toHaveLength(2);
+    await expectAccessible(container);
   });
 });
 
@@ -394,7 +414,7 @@ describe("grouped navigation", () => {
     await user.click(screen.getByRole("button", { name: "Меню пользователя: owner" }));
     const panel = screen.getByRole("region", { name: "Меню пользователя: owner" });
     expect(within(panel).getByText("Владелец")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Учётная запись" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Безопасность" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Язык" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Тема" })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Выйти" })).toBeInTheDocument();
@@ -434,7 +454,8 @@ describe("user menu", () => {
     expect(button).toHaveAttribute("aria-controls", panel.id);
     expect(within(panel).getByText("owner")).toBeInTheDocument();
     expect(within(panel).getByText("Owner")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account/password");
+    expect(within(panel).getByRole("link", { name: "Security" })).toHaveAttribute("href", "/account/security");
+    expect(within(panel).getByRole("link", { name: "Notifications" })).toHaveAttribute("href", "/account/notifications");
     expect(within(panel).getByRole("combobox", { name: "Language" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Theme" })).toHaveValue("system");
     expect(within(panel).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -480,8 +501,8 @@ describe("user menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
 
     await user.click(button);
-    await user.click(screen.getByRole("link", { name: "Account" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Security" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
     await waitFor(() => expect(button).toHaveAttribute("aria-expanded", "false"));
   });
 

@@ -393,7 +393,8 @@ func TestArtifactStoredAnnouncesTheFile(t *testing.T) {
 			got = append(got, ev)
 		}
 	}
-	if len(got) != 1 || got[0].Count != 1 || len(got[0].Names) != 1 || got[0].Names[0] != a.Name || got[0].Seq != a.ID {
+	if len(got) != 1 || got[0].Count != 1 || len(got[0].Names) != 1 || got[0].Names[0] != a.Name || got[0].Seq != a.ID ||
+		len(got[0].Artifacts) != 1 || got[0].Artifacts[0] != a.ID { // KIN-134: the bot sends the file by its id
 		t.Fatalf("artifact events = %+v", got)
 	}
 }

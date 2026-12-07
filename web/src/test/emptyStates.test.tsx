@@ -163,8 +163,12 @@ describe("nested empty lists", () => {
       http.get("/api/projects/p1/members", () => json([])),
       http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [] })),
     );
-    const { container } = await renderApp("/projects/p1");
+    // KIN-160: members and repositories are separate tabs of the project page.
+    const members = await renderApp("/projects/p1/members");
     await emptyState("No members yet", "none");
+    expect(members.container.querySelectorAll("svg.kibi")).toHaveLength(0);
+    members.unmount();
+    const { container } = await renderApp("/projects/p1/repositories");
     await emptyState("No repositories yet", "none");
     expect(container.querySelectorAll("svg.kibi")).toHaveLength(0);
   });

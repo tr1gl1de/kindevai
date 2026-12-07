@@ -54,6 +54,9 @@ type AccountsService struct {
 	NewID    func() string
 	// StepUp confirms a first password on a passwordless account (KIN-170); nil refuses it (fail closed).
 	StepUp StepUpConsumer
+	// Guard keeps a sign-in method when the password is removed (KIN-151); nil counts the password alone, so
+	// removal fails closed.
+	Guard *SignInGuard
 }
 
 func ownerOnly(p auth.Principal) error {
@@ -250,4 +253,49 @@ func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principa
 	}
 	return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
 		Subject: userSubject(u.ID), Details: map[string]string{"method": method}})
+}
+
+// RemovePassword makes the actor's account passwordless after they prove the current password (KIN-151). It is
+// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains. Other sessions
+// end; the caller's (keepSession) stays signed in.
+func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Principal, current string, keepSession []byte) error {
+	u, err := s.Accounts.ByID(ctx, actor.UserID)
+	if err != nil {
+		return err
+	}
+	if !u.HasPassword() {
+		return domain.ErrPasswordNotSet
+	}
+	ok, err := s.Hasher.Verify(ctx, u.PasswordHash, current)
+	if err != nil {
+		return fmt.Errorf("verifying password: %w", err)
+	}
+	if !ok {
+		return domain.ErrInvalidCredentials
+	}
+	guard := s.Guard
+	if guard == nil {
+		guard = &SignInGuard{Users: s.Accounts}
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		// Re-read inside the transaction: the password may have changed meanwhile in another session.
+		cur, err := s.Accounts.ByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if cur.PasswordHash != u.PasswordHash {
+			return domain.ErrInvalidCredentials
+		}
+		if err := guard.CheckRemoval(ctx, u.ID, domain.MethodPassword); err != nil {
+			return err
+		}
+		if err := s.Accounts.SetPassword(ctx, u.ID, "", false); err != nil {
+			return fmt.Errorf("removing password: %w", err)
+		}
+		if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
+			return fmt.Errorf("revoking other sessions: %w", err)
+		}
+		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
+			Subject: userSubject(u.ID)})
+	})
 }

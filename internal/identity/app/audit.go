@@ -20,6 +20,7 @@ const (
 	KindUserEnabled         = "user.enabled"
 	KindUserPasswordReset   = "user.password_reset"
 	KindUserPasswordChanged = "user.password_changed"
+	KindUserPasswordRemoved = "user.password_removed" // KIN-151: the account signs in with a passkey or Telegram only
 	KindInvitationCreated   = "invitation.created"
 	KindInvitationRevoked   = "invitation.revoked"
 	KindInvitationAccepted  = "invitation.accepted"

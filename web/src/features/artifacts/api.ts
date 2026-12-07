@@ -99,3 +99,21 @@ export function useRevokeShare(taskId: string, artId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: sharesKey(taskId, artId) }),
   });
 }
+
+/** Deletes a file (KIN-131, the Owner only): the list and the plan chat's answer cards drop it. */
+export function useDeleteArtifact(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (artId: string) => api<void>("DELETE", `${path(taskId)}/${encodeURIComponent(artId)}`),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["artifacts", taskId] }),
+        qc.invalidateQueries({ queryKey: ["plan-discussion", taskId] }),
+      ]),
+  });
+}
+
+/** Whether the caller may delete the task's files (the Owner); the list says so. */
+export function useCanDelete(taskId: string): boolean {
+  return useArtifacts(taskId).data?.canDelete === true;
+}

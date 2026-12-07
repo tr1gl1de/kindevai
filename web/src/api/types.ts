@@ -1367,6 +1367,22 @@ export interface AuthMethods {
   password: boolean;
   /** Telegram Login: the oauth.telegram.org address the button opens. */
   telegram: { authUrl: string } | null;
+  /** KIN-150: passkey sign-in works on this page (its address allows WebAuthn). */
+  passkey: boolean;
+}
+
+/** POST /api/auth/passkeys/login/begin: the opaque challenge id and {"publicKey": request options} (base64url). */
+export interface PasskeyLoginBegin {
+  challengeId: string;
+  options: {
+    publicKey: {
+      challenge: string;
+      timeout?: number;
+      rpId?: string;
+      allowCredentials?: { type: "public-key"; id: string; transports?: AuthenticatorTransport[] }[];
+      userVerification?: UserVerificationRequirement;
+    };
+  };
 }
 
 /** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */
@@ -1519,4 +1535,37 @@ export interface ArtifactShareList {
 export interface CreatedArtifactShare {
   url: string;
   share: ArtifactShare;
+}
+
+/** KIN-147: one of the signed-in user's passkeys (no key material). */
+export interface OwnPasskey {
+  id: string;
+  name: string;
+  aaguid?: string;
+  transports: string[];
+  /** Synced by a passkey provider (backup state); false: bound to one device. */
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Sign-in saw a signature counter that did not advance; this passkey no longer signs in (KIN-150). */
+  suspectedClone: boolean;
+}
+
+/** GET /api/auth/passkeys: the list, the per-user limit and whether this address may register passkeys. */
+export interface PasskeyList {
+  passkeys: OwnPasskey[];
+  max: number;
+  available: boolean;
+  unavailableReason?: "no_public_url" | "ip_host" | "insecure_origin";
+}
+
+/** POST /api/auth/passkeys/register/begin: options for navigator.credentials.create() as {publicKey: …} JSON. */
+export interface PasskeyRegisterBegin {
+  challengeId: string;
+  options: unknown;
+}
+
+/** KIN-151: DELETE /api/auth/password — makes the account passwordless (another sign-in method must remain). */
+export interface RemovePasswordRequest {
+  currentPassword: string;
 }

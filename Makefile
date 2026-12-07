@@ -4,6 +4,8 @@
 export
 
 GO_PKGS ?= ./...
+# Per-package limit: internal/identity/adapters/httpapi alone takes 6-8 min under -race on CI runners (KIN-175 speeds it up).
+GO_TEST_TIMEOUT ?= 20m
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
@@ -32,7 +34,7 @@ endif
 
 test: web-deps test-hooks test-scripts ## unit tests: Go (race, shuffled, uncached) + web + hooks + scripts
 ifneq ($(HAS_GO),)
-	go test -race -shuffle=on -count=1 $(GO_PKGS)
+	go test -race -shuffle=on -count=1 -timeout=$(GO_TEST_TIMEOUT) $(GO_PKGS)
 endif
 ifneq ($(HAS_WEB),)
 	npm --prefix web test -- --run
@@ -55,10 +57,10 @@ test-integration: ## integration tests (//go:build integration); test stack alwa
 ifneq ($(HAS_GO),)
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) up -d --wait; \
-	  go test -race -count=1 -tags=integration $(GO_PKGS); rc=$$?; \
+	  go test -race -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS); rc=$$?; \
 	  docker compose -f $(COMPOSE_TEST) down -v --remove-orphans; exit $$rc
 else
-	go test -race -count=1 -tags=integration $(GO_PKGS)
+	go test -race -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS)
 endif
 endif
 
@@ -98,7 +100,7 @@ docker: ## build the Control Plane image (ghcr.io/tr1gl1de/kindevai:local)
 	docker compose build --build-arg VERSION=$(VERSION) cp
 
 cover: ## coverage report to coverage.out
-	go test -race -count=1 -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
+	go test -race -count=1 -timeout=$(GO_TEST_TIMEOUT) -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
 
 dev: ## run control plane on this worktree's port (web: npm --prefix web run dev in another shell)
 	go run ./cmd/ai-platform serve --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $${KINDEV_DATA_DIR:-./data}

@@ -31,6 +31,12 @@
   --radius-lg: 16px;
   --space: 16px;
   --tap: 44px;
+  /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
+     under Telegram's controls in full screen (webapp.ts followSafeArea). */
+  --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-right: calc(max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)) + var(--tg-content-safe-area-inset-right, 0px));
+  --safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --safe-left: calc(max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)) + var(--tg-content-safe-area-inset-left, 0px));
   /* KIN-156: width caps of form fields, so a select does not stretch across a 1440 px page. */
   --measure-short: 16rem;
   --measure: 32rem;
@@ -134,7 +140,7 @@ body {
   color: var(--text);
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 a {
@@ -195,6 +201,25 @@ h3 {
 }
 .skip-link:focus {
   top: var(--space);
+}
+
+/* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
+   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
+   running text are exempt (WCAG 2.5.8). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .skip-link,
+  .breadcrumbs a,
+  .card-footer a,
+  .card-actions a,
+  .runner-list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  /* A list-item box (it keeps its disclosure marker): padding instead of flex centring. */
+  summary {
+    padding-block: 10px;
+  }
 }
 
 /* Layout (KIN-120, Brand System components.md): the header spans the top; from 1024 px the navigation is a sticky
@@ -875,6 +900,90 @@ h3 {
 .tone-danger .badge-icon {
   color: var(--danger);
 }
+/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. The fill carries the tone (the Badge
+   tones: success → warning → danger; the amber accent would read as a warning) over a lighter track of the same
+   colour (dataviz meter); text keeps the text inks, never the tone. */
+.meter {
+  --meter-fill: var(--success);
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.meter + .meter {
+  margin-block-start: 12px;
+}
+.meter-warning {
+  --meter-fill: var(--warn-border);
+}
+.meter-danger {
+  --meter-fill: var(--danger);
+}
+.meter-muted {
+  --meter-fill: var(--border-strong);
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.meter-label {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meter-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter-track {
+  --meter-track: color-mix(in srgb, var(--meter-fill) 22%, var(--surface));
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--meter-track);
+  color: var(--meter-fill);
+}
+.meter-track::-webkit-progress-bar {
+  background: var(--meter-track);
+}
+.meter-track::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--meter-fill);
+  transition: width var(--motion-base) ease-out;
+}
+.meter-track::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--meter-fill);
+}
+/* Unknown value: the empty track only, no indeterminate animation. */
+.meter-track:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+.meter-detail {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.meter-compact .meter-track {
+  height: 6px;
+}
+.meter-compact + .meter-compact {
+  margin-block-start: 8px;
+}
+.meter-mini {
+  width: 48px;
+  flex: none;
+}
+.meter-mini .meter-track {
+  height: 6px;
+}
 .empty-state {
   text-align: center;
   padding: 32px var(--space);
@@ -991,6 +1100,38 @@ textarea[aria-invalid="true"] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
+   form it sticks to the bottom of the screen while the form is in view. */
+.form-footer {
+  align-items: center;
+}
+.form-footer.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--space);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.card .form-footer.sticky {
+  background: var(--surface);
+}
+.form-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-border);
 }
 
 /* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
@@ -1215,11 +1356,36 @@ textarea[aria-invalid="true"] {
   position: relative;
   z-index: 1;
 }
+/* Sorting in the phone card layout (KIN-163): the header row is not shown there. */
+.table-sort {
+  display: none;
+}
 /* Below 768 px each row is a card and each cell shows its column label. */
 @media (max-width: 767.98px) {
-  /* Hidden, not clipped: its sort buttons must not stay in the Tab order invisibly. Cells name their column. */
+  /* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
+     the "Sort by" select sorts instead). */
   .data-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .table-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .table-sort label {
+    font-weight: 600;
+  }
+  .table-sort select {
+    width: auto;
+    max-width: 100%;
+    min-height: var(--tap);
   }
   .data-table,
   .data-table tbody,
@@ -1243,11 +1409,14 @@ textarea[aria-invalid="true"] {
     grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
     gap: 8px;
   }
+  /* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
   .cell-value {
     min-width: 0;
+    overflow-wrap: anywhere;
   }
+  /* Sighted users only (alt text ""): screen readers already announce the column header. */
   .data-table td[data-label]::before {
-    content: attr(data-label);
+    content: attr(data-label) / "";
     font-weight: 600;
     color: var(--muted);
   }
@@ -1467,7 +1636,7 @@ textarea[aria-invalid="true"] {
 .notice {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--space) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space) + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--space));
   padding: 10px 16px;

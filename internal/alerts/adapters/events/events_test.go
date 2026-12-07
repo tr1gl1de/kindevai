@@ -205,6 +205,25 @@ func TestTerminalOpenedRaisesAnInfoAlert(t *testing.T) {
 	}
 }
 
+// KIN-150: a suspected cloned passkey raises a critical alert for the Owners.
+func TestPasskeyCloneSuspectedRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"userId": "u1",
+		"login": "alice", "passkeyId": "p1", "name": "MacBook", "at": "2026-12-07T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.PasskeyCloneDedupKey("p1"))
+	if !ok || a.Kind != domain.KindPasskeyCloneSuspected || a.Severity != domain.SeverityCritical || a.Subject != "alice" ||
+		a.Details["name"] != "MacBook" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"login": "alice"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // Malformed events can never succeed: they are permanent failures, not retried.
 func TestSourcesRejectIncompleteEvents(t *testing.T) {
 	t.Parallel()

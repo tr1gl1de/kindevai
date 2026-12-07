@@ -33,7 +33,7 @@ function tokens(selector: string): Record<string, string | null> {
   const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
   const out: Record<string, string | null> = {};
   for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-    if (!/#|\b(rgba?|hsla?)\(|var\(--tg-/.test(m[2]!)) continue;
+    if (!/#|\b(rgba?|hsla?)\(|var\(--tg-theme-/.test(m[2]!)) continue; // not --tg-safe-area-* (KIN-163)
     const hex = /#[0-9a-fA-F]{6}\b(?![^)]*#)/.exec(m[2]!.trim());
     out[m[1]!] = hex && /#[0-9a-fA-F]{6}\)?$/.test(m[2]!.trim()) ? hex[0] : null;
   }

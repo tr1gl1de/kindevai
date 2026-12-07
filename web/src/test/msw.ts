@@ -13,7 +13,8 @@ export const handlers = [
   http.get("/api/health", () => json<Health>({ status: "ok", version: "test" })),
   http.get("/api/setup/status", () => json<SetupStatus>({ setupRequired: false })),
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
-  http.get("/api/auth/methods", () => json({ password: true, telegram: null })),
+  http.get("/api/auth/methods", () => json({ password: true, telegram: null, passkey: false })),
+  http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
   http.get("/api/projects", () => json([])),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
@@ -22,9 +23,14 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
-  // KIN-162: the Overview asks for COMPLETED tasks (first-merge card); none unless a test says otherwise.
+  // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
+  http.get("/api/projects/:id/members", () => json([])),
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
   http.get("/api/runners/:id/terminal/sessions", () => json([])),
+  http.get("/api/runners/:id/usage", () =>
+    json({ generatedAt: "2026-12-07T10:00:00Z", staleAfterSeconds: 1800, highPercent: 90, refreshMinSeconds: 300, snapshots: [] }),
+  ),
   http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),

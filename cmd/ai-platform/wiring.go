@@ -161,6 +161,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Rand:     rand.Reader,
 		NewID:    rand.Text,
 		Logger:   logger,
+		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
 	}
 	return &identityModule{
 		Modules: []server.Module{
@@ -195,6 +196,7 @@ func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVe
 		Rand:       rand.Reader,
 		Now:        time.Now,
 		NewID:      rand.Text,
+		Passkeys:   recoveryPasskeys{sqlite.NewPasskeyRepository(d)}, // KIN-147
 	}
 }
 

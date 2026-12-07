@@ -329,6 +329,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"allow measuring what takes space in the data dir and docker (I/O-limited, every 6 h; KIN-55)")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
+	var term terminalOptions
+	fs.BoolVar(&term.allow, "allow-terminal", false,
+		"allow the Owner to open a shell on this host from the Dashboard (KIN-138): it runs as this runner's OS user "+
+			"OUTSIDE any task sandbox; off by default and only this flag enables it")
+	fs.StringVar(&term.shell, "terminal-shell", "", "the terminal's shell (default: $SHELL, else /bin/sh)")
+	fs.IntVar(&term.sessions, "terminal-sessions", 1, "concurrent terminal sessions (1 to 3)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -351,6 +357,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	fmt.Fprintf(e.stderr, "ai-runner %s: runner %s enrolled with %s (fingerprint %s); data dir %s\n", version, en.RunnerID,
 		en.Server, en.Fingerprint, d.Path())
 	logger := slog.New(slog.NewTextHandler(e.stderr, nil))
+	terminal, err := terminalHandler(term, en.RunnerID, os.LookupEnv, logger)
+	if err != nil {
+		return err
+	}
+	defer terminal.CloseAll(protocol.TerminalLinkLost) // no shell outlives the daemon
+	if terminal.Enabled {
+		logger.Warn("terminal enabled (--allow-terminal): the Owner can open a shell on this host as this user, outside "+
+			"any task sandbox", "shell", terminal.Shell.Path, "sessions", terminal.Limits.MaxSessions)
+	}
 	ch, closeSpool, err := commandChannel(d, logger)
 	if err != nil {
 		return err
@@ -387,11 +402,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
+	pr.Terminal = terminal.Enabled  // KIN-138: advertised read-only; the Control Plane cannot change it
 	rep := &app.Reporter{Probe: pr} // KIN-20 heartbeat, capabilities, storage
 	if *measureSpace {              // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}},
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, terminal},
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
 	return conn.Run(ctx, en, id)
 }

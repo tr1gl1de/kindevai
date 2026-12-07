@@ -224,6 +224,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
+  terminal?: boolean;
 }
 
 // Storage Overview (GET /api/storage/overview, KIN-20; metrics per KB KIN-A-26).

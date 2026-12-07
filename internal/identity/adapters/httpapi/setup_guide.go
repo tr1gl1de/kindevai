@@ -19,8 +19,10 @@ type SetupGuideHandler struct {
 
 // SetupGuide is the response of GET /api/setup/guide and POST /api/setup/guide/dismiss.
 type SetupGuide struct {
-	Dismissed   bool       `json:"dismissed"`
-	DismissedAt *time.Time `json:"dismissedAt"`
+	Dismissed     bool       `json:"dismissed"`
+	DismissedAt   *time.Time `json:"dismissedAt"`
+	HasRepository bool       `json:"hasRepository"` // any project has a registered repository (KIN-162)
+	PublicURL     string     `json:"publicUrl"`     // first --public-url origin, "" when none (KIN-162)
 }
 
 // Register mounts the routes.
@@ -50,7 +52,8 @@ func (h *SetupGuideHandler) dismiss(w http.ResponseWriter, r *http.Request) {
 func (h *SetupGuideHandler) write(w http.ResponseWriter, v app.SetupGuideView, err error) {
 	switch {
 	case err == nil:
-		httpx.WriteJSON(w, http.StatusOK, SetupGuide{Dismissed: v.Dismissed, DismissedAt: v.DismissedAt})
+		httpx.WriteJSON(w, http.StatusOK, SetupGuide{Dismissed: v.Dismissed, DismissedAt: v.DismissedAt,
+			HasRepository: v.HasRepository, PublicURL: v.PublicURL})
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	default:

@@ -87,10 +87,11 @@ func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
 type identityModule struct {
 	Modules    []server.Module
 	Middleware func(http.Handler) http.Handler
-	Users      app.AccountRepository // for other contexts, via the adapters below
-	Hasher     *password.Hasher      // shared so the Argon2id concurrency cap is global
-	Telegram   *app.TelegramService  // Mini App sign-in; also links Telegram on invitation acceptance
-	Auth       *httpapi.AuthHandler  // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	Users      app.AccountRepository  // for other contexts, via the adapters below
+	Hasher     *password.Hasher       // shared so the Argon2id concurrency cap is global
+	Telegram   *app.TelegramService   // Mini App sign-in; also links Telegram on invitation acceptance
+	Auth       *httpapi.AuthHandler   // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	SetupGuide *app.SetupGuideService // main gives it the --public-url origin (KIN-162)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -163,14 +164,16 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Logger:   logger,
 		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
 	}
+	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
+		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
 	return &identityModule{
+		SetupGuide: guide,
 		Modules: []server.Module{
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
 			accounts,
 			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
-			&httpapi.SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB),
-				Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now}, Logger: logger}, // KIN-146
+			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},
 		},

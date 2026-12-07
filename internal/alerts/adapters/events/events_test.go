@@ -439,3 +439,49 @@ func TestCLIHeldOlderThanTheLastReadyOpensNoAlert(t *testing.T) {
 		t.Fatal("a cli_held after the ready opened no alert")
 	}
 }
+
+// KIN-142: a used-up CLI window is one warning alert per runner, CLI, window and reset time; the optional ≥90%
+// notice is an info alert of its own; both resolve after the reset.
+func TestCLIUsageLimitHitRaisesAndResolves(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	resets := "2026-12-07T17:00:00Z"
+	hit := map[string]any{"runnerId": "r1", "cli": "claude", "window": "five_hour", "level": "full", "resetsAt": resets,
+		"usedPercent": 100, "at": "2026-12-07T12:00:00Z"}
+	for range 2 {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", hit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := events.CLIUsageDedupKey("full", "r1", "claude", "five_hour", resets)
+	if key != "cli-usage/r1/claude/five_hour/1796662800" {
+		t.Fatalf("dedup key = %q", key)
+	}
+	a, ok := e.active(t, key)
+	if !ok || a.Kind != domain.KindCLIUsageLimitHit || a.Severity != domain.SeverityWarning || a.ProjectID != "" ||
+		a.Details["cli"] != "claude" || a.Details["window"] != "five_hour" || a.Details["resetsAt"] != resets ||
+		a.Details["usedPercent"] != "100" || a.Occurrences != 2 {
+		t.Fatalf("alert %+v %v", a, ok)
+	}
+	high := map[string]any{"runnerId": "r1", "cli": "codex", "window": "seven_day", "level": "high", "resetsAt": resets,
+		"usedPercent": 92.4, "at": "2026-12-07T12:00:00Z"}
+	if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_high", high); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := e.active(t, events.CLIUsageDedupKey("high", "r1", "codex", "seven_day", resets)); !ok ||
+		a.Kind != domain.KindCLIUsageHigh || a.Severity != domain.SeverityInfo || a.Details["usedPercent"] != "92" {
+		t.Fatalf("high notice %+v %v", a, ok)
+	}
+	hit["at"] = "2026-12-07T17:00:30Z"
+	if err := e.deliver(t, e.h.CLIUsageReset, "alerts.cli_usage_reset", hit); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.active(t, key); ok {
+		t.Fatal("still active after the reset")
+	}
+	for _, p := range []map[string]any{{"runnerId": "r1"}, {"runnerId": "r1", "cli": "claude", "window": "w", "level": "full", "resetsAt": "soon"}} {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", p); !messaging.IsPermanent(err) {
+			t.Fatalf("%v: err = %v, want permanent", p, err)
+		}
+	}
+}

@@ -23,6 +23,10 @@ export interface SetupStatus {
 export interface SetupGuide {
   dismissed: boolean;
   dismissedAt: string | null;
+  /** Some project, however many there are, has a registered repository (KIN-162). */
+  hasRepository: boolean;
+  /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
+  publicUrl: string;
 }
 
 export interface SetupRequest {
@@ -233,6 +237,50 @@ export interface Runner {
   maxParallelSteps?: number | null;
   /** The limit the scheduler applies: the lower of the Owner's and the runner's flag; 0 = no limit. */
   effectiveMaxParallelSteps?: number;
+  /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
+  usage?: CLIUsageSnapshot[];
+}
+
+/** KIN-142 window state: high ≥ 90% (routing prefers other runners), full = used up until resetsAt (held), reset =
+ * the reset time passed (usage unknown until the next snapshot; usedPercent is null). */
+export type CLIUsageWindowState = "ok" | "high" | "full" | "reset";
+
+export interface CLIUsageWindow {
+  kind: string;
+  usedPercent: number | null;
+  resetsAt: string | null;
+  windowMinutes: number;
+  state: CLIUsageWindowState;
+}
+
+/** KIN-142: one CLI's limit windows on a runner as last observed (numbers and times only). */
+export interface CLIUsageSnapshot {
+  cli: string;
+  account: string;
+  status: "allowed" | "allowed_warning" | "rejected";
+  source: "stream" | "rollout" | "probe";
+  observedAt: string;
+  receivedAt: string;
+  ageSeconds: number;
+  /** Older than staleAfterSeconds: shown with a marker, never used to hold or alert. */
+  stale: boolean;
+  nearLimit: boolean;
+  heldUntil: string | null;
+  windows: CLIUsageWindow[];
+}
+
+/** GET /api/runners/{id}/usage (Owner). */
+export interface RunnerUsage {
+  generatedAt: string;
+  staleAfterSeconds: number;
+  highPercent: number;
+  refreshMinSeconds: number;
+  snapshots: CLIUsageSnapshot[];
+}
+
+/** POST /api/runners/{id}/usage/refresh → 202 (429 refresh_too_soon with Retry-After). */
+export interface RefreshUsageResult {
+  clis: string[];
 }
 
 export type RunnerAvailability = "never_connected" | "online" | "unreachable";
@@ -302,6 +350,14 @@ export interface StorageOverview {
   machines: StorageMachine[];
   /** Runner output stored in the Control Plane's database (KIN-52 limit, KIN-59); absent on older servers. */
   runnerOutput?: RunnerOutputStorage;
+  /** Agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota; absent on older servers. */
+  agentArtifacts?: AgentArtifactsStorage;
+}
+
+export interface AgentArtifactsStorage {
+  usedBytes: number;
+  files: number;
+  quotaBytes: number;
 }
 
 /** ok; high: ≥ 90% of the limit (the oldest finished output is evicted); full: new output is being dropped. */

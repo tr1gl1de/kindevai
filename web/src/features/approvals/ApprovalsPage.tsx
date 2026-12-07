@@ -37,7 +37,9 @@ export function ApprovalsPage() {
         <EmptyState
           title={t(filter === "pending" ? "approvals.emptyPending" : "approvals.emptyOther")}
           mood={filter === "pending" ? "success" : "idle"}
-        />
+        >
+          {filter === "pending" && <p>{t("approvals.emptyPendingText")}</p>}
+        </EmptyState>
       ) : (
         <ApprovalTable items={list.data} />
       )}

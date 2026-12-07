@@ -126,6 +126,8 @@ type TaskDetail struct {
 	// documentation decision of its latest completed run (nil when none).
 	Publication *Publication
 	Docs        *domain.DocsDecision
+	// Artifacts are the files the task's attempts returned (KIN-131), newest first.
+	Artifacts []domain.Artifact
 }
 
 // TaskDetail returns a task p may see (domain.ErrNotFound otherwise).
@@ -190,6 +192,9 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 		case !errors.Is(err, domain.ErrNotFound):
 			return TaskDetail{}, err
 		}
+	}
+	if d.Artifacts, err = s.taskArtifacts(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
 	}
 	return d, nil
 }

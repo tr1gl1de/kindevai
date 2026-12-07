@@ -22,6 +22,7 @@ import (
 // fakeConn records what the handler sends and carries the Control Plane's terminal key.
 type fakeConn struct {
 	key        string
+	connID     string // runner.authorized's sessionId: the connection grants are bound to (KIN-139)
 	failOutput atomic.Bool
 	mu         sync.Mutex
 	sent       []protocol.Envelope
@@ -29,7 +30,7 @@ type fakeConn struct {
 }
 
 func newConn(pub ed25519.PublicKey) *fakeConn {
-	c := &fakeConn{got: make(chan protocol.Envelope, 4096)}
+	c := &fakeConn{connID: "conn-1", got: make(chan protocol.Envelope, 4096)}
 	if pub != nil {
 		c.key = base64.StdEncoding.EncodeToString(pub)
 	}
@@ -39,7 +40,9 @@ func newConn(pub ed25519.PublicKey) *fakeConn {
 func (c *fakeConn) Wait(context.Context) error { return nil }
 func (c *fakeConn) SetHandler(func(context.Context, protocol.Envelope) error) {
 }
-func (c *fakeConn) Authorized() protocol.Authorized { return protocol.Authorized{TerminalKey: c.key} }
+func (c *fakeConn) Authorized() protocol.Authorized {
+	return protocol.Authorized{RunnerID: runnerID, SessionID: c.connID, TerminalKey: c.key}
+}
 func (c *fakeConn) Send(_ context.Context, typ string, payload any) error {
 	if typ == protocol.TypeTerminalOutput && c.failOutput.Load() {
 		return errors.New("write timeout")
@@ -209,8 +212,8 @@ func newRig(t *testing.T, enabled bool) *rig {
 
 func (r *rig) grant(t *testing.T, session string, exp time.Time) protocol.TerminalGrant {
 	t.Helper()
-	g, err := protocol.SignTerminalGrant(r.priv, protocol.TerminalGrantFields{RunnerID: runnerID, Session: session,
-		User: "owner-1", ExpiresAt: exp.Unix()})
+	g, err := protocol.SignTerminalGrant(r.priv, protocol.TerminalGrantFields{RunnerID: runnerID, Connection: "conn-1",
+		Session: session, User: "owner-1", ExpiresAt: exp.Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +293,7 @@ func TestBadGrantsAreRefused(t *testing.T) {
 	_, otherKey, _ := ed25519.GenerateKey(nil)
 	cases := map[string]func(r *rig) protocol.TerminalOpen{
 		"forged": func(r *rig) protocol.TerminalOpen {
-			g, _ := protocol.SignTerminalGrant(otherKey, protocol.TerminalGrantFields{RunnerID: runnerID, Session: "s1",
+			g, _ := protocol.SignTerminalGrant(otherKey, protocol.TerminalGrantFields{RunnerID: runnerID, Connection: "conn-1", Session: "s1",
 				User: "owner-1", ExpiresAt: r.clock.Now().Add(time.Hour).Unix()})
 			return protocol.TerminalOpen{Session: "s1", Grant: g, Cols: 80, Rows: 24}
 		},
@@ -322,6 +325,19 @@ func TestBadGrantsAreRefused(t *testing.T) {
 				t.Fatal("a shell started")
 			}
 		})
+	}
+}
+
+// KIN-139 regression: the used-session-id set lives in memory, so after a restart (or on any later connection) a
+// recorded terminal.open must still be refused: its grant names the connection it was signed for.
+func TestGrantOfAnEarlierConnectionIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, true)
+	g := r.grant(t, "s1", r.clock.Now().Add(time.Hour)) // signed for conn-1
+	r.conn.connID = "conn-2"                            // the runner reconnected (or restarted) since
+	r.send(t, protocol.TypeTerminalOpen, protocol.TerminalOpen{Session: "s1", Grant: g, Cols: 80, Rows: 24})
+	if e := r.exit(t); e.Reason != protocol.TerminalRefused || r.sp.started() != 0 {
+		t.Fatalf("replayed open: exit %+v, shells %d", e, r.sp.started())
 	}
 }
 

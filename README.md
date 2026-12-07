@@ -220,6 +220,10 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
   (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+  In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
+  task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
+  CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download
+  only. Share appears only where the device can share files (Web Share API).
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows
@@ -356,8 +360,18 @@ ai-runner fingerprint                                    # compare with the runn
   the whole session; output is flow-controlled (≤ 64 KiB unacknowledged, 1 MiB/s) so task events keep flowing. The
   shell's environment is an allowlist (HOME, USER, LOGNAME, PATH, LANG/LC_*, TZ, SHELL, TERM): no `KINDEV_*`,
   proxy credentials or API keys — but the shell can read whatever the runner user can, including its data dir.
-  Each session is logged locally (open/close, user, duration, bytes). The Control Plane broker and UI follow in
-  KIN-139/KIN-140.
+  Each session is logged locally (open/close, user, duration, bytes). The xterm.js UI follows in KIN-140.
+- Runner terminal (Control Plane broker, KIN-139): `GET /api/runners/{id}/terminal` (WebSocket) opens a session for an
+  **Owner only**, from the same origin, after a fresh step-up for `terminal:<runner>` (password or Telegram, single
+  use), on an approved, online runner that advertises `terminal`. Limits: 1 session per runner, 2 per Owner, idle
+  15 min / max 60 min (a warning frame one minute before). Grants are signed with the Control Plane's terminal key
+  (generated once, stored encrypted) and bound to the runner's current connection, so a recorded open cannot be
+  replayed after a reconnect. Every session is audited (`runner.terminal_opened` / `runner.terminal_closed`: user,
+  IP, duration, bytes, reason) and raises an info alert with a Telegram notice to the Owners. Open sessions are
+  listed on the runner page, where the Owner can end them. Optional recording `--terminal-recording`
+  (`KINDEV_TERMINAL_RECORDING`, off): asciicast v2 of the **output only** (typed input is never stored) under
+  `<data>/artifacts/terminal/<runner>/<session>.cast` (0600, ≤ 32 MiB per session), kept
+  `--terminal-recording-retention-days` (30), part of `ai-platform export`, downloadable by the Owner only.
 - CLI usage limits: a runner reads the AI CLIs' subscription limit windows (Claude Code's 5-hour and weekly windows,
   Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
   only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's

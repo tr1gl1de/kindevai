@@ -12,9 +12,11 @@ import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
+import { useHighlightNew } from "../../ui/useHighlightNew";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -117,13 +119,15 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
   const lastFailed = [...th.messages].reverse().find((m) => m.role === "user");
   const retryable = th.canWrite && lastFailed?.status === "FAILED" ? lastFailed.id : undefined;
   const logLabel = t("planDiscussion.messages");
+  const listRef = useRef<HTMLOListElement>(null);
+  useHighlightNew(listRef, th.messages.map((m) => m.id));
   return (
     <>
       {th.messages.length === 0 ? (
         <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <div role="log" aria-label={logLabel} className="discussion-log">
-          <ol className="discussion-list">
+          <ol ref={listRef} className="discussion-list">
             {th.messages.map((m) => (
               <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
                 currentRevision={currentRevision} approvals={approvals} />
@@ -194,6 +198,7 @@ function MessageItem({ level, m, mine, taskId, retryable, currentRevision, appro
       </div>
       {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} />}
+      {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>

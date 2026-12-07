@@ -84,7 +84,10 @@ type Handler struct {
 	Config   Config
 	Messages map[string]MessageFunc // message types accepted after authorization; anything else closes 4400
 	Sessions []SessionFunc          // features started for every authorized session
-	Logger   *slog.Logger
+	// TerminalKey is the Control Plane's terminal grant public key (standard base64), sent in runner.authorized
+	// (KIN-139). It lets a runner verify terminal grants; it never enables the terminal (only --allow-terminal does).
+	TerminalKey string
+	Logger      *slog.Logger
 
 	live       sync.WaitGroup // connection handlers that have upgraded; Wait drains them on shutdown
 	active     atomic.Int64
@@ -339,7 +342,7 @@ func (h *Handler) handshake(ctx context.Context, stop func(), c *websocket.Conn,
 	}
 	sess.Send = func(ctx context.Context, typ string, payload any) error { return h.write(ctx, c, typ, payload) }
 	if err := h.write(ctx, c, protocol.TypeAuthorized, protocol.Authorized{RunnerID: sess.RunnerID, SessionID: sess.ID,
-		Capabilities: []string{}}); err != nil {
+		Capabilities: []string{}, TerminalKey: h.TerminalKey}); err != nil {
 		sess.Detach()
 		return app.Session{}, false
 	}

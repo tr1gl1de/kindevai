@@ -11,7 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -28,6 +28,7 @@ import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
 import { isTerminal, useTasks } from "../tasks/api";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
+import { Skeleton } from "../../ui/Skeleton";
 import "./projects.css";
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
@@ -40,7 +41,7 @@ export function ProjectPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
   const project = useProject(id);
 
-  if (project.isPending) return <Loading />;
+  if (project.isPending) return <Skeleton variant="page" />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) return <ErrorState message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
   return (

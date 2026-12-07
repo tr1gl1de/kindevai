@@ -7,9 +7,12 @@ import {
   confirmWithPassword,
   fetchStepUp,
   fetchStepUpMethods,
+  finishPasskeyStepUp,
+  startPasskeyStepUp,
   startTelegramStepUp,
   type StepUpMethod,
 } from "./stepUp";
+import { getAssertion, webauthnSupported } from "./webauthn";
 
 interface Props {
   /** Action scope the grant is for, e.g. "terminal:<runner id>" (from the 403 step_up_required answer). */
@@ -29,8 +32,8 @@ type TelegramState =
   | { phase: "waiting"; id: string; expiresAt: number };
 
 /**
- * Step-up confirmation for a dangerous action (KIN-137): re-enter the password or confirm with a button in the linked
- * Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
+ * Step-up confirmation for a dangerous action (KIN-137): a passkey (KIN-152, offered first where the browser has
+ * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
  * it is open; focus returns to the opener.
  */
 export function StepUpDialog({ scope, action, methods: given, onGranted, onCancel, pollMs = 2000 }: Props) {
@@ -43,6 +46,8 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [tg, setTg] = useState<TelegramState>({ phase: "idle" });
+  const [passkeyWaiting, setPasskeyWaiting] = useState(false);
+  const [canPasskey] = useState(webauthnSupported);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -122,6 +127,30 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     }
   }
 
+  async function confirmWithPasskey() {
+    setBusy(true);
+    setError(undefined);
+    setPasskeyWaiting(true);
+    try {
+      const begin = await startPasskeyStepUp(scope);
+      if (!begin.id) throw new Error("passkey step-up without a challenge id");
+      const credential = await getAssertion(begin.options);
+      const done = await finishPasskeyStepUp(scope, begin.id, credential);
+      if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
+      onGranted();
+    } catch (err) {
+      if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));
+      else if (isApiError(err, "passkey_invalid")) setError(t("stepUp.passkeyInvalid"));
+      else if (isApiError(err, "step_up_required")) setError(t("stepUp.passkeyExpired"));
+      else if (isApiError(err, "passkeys_unavailable") || isApiError(err, "method_unavailable")) setError(t("stepUp.passkeyUnavailable"));
+      else if (isApiError(err, "rate_limited")) setError(t("stepUp.rateLimited"));
+      else setError(t("stepUp.errorGeneric"));
+    } finally {
+      setPasskeyWaiting(false);
+      setBusy(false);
+    }
+  }
+
   async function startTelegram() {
     setBusy(true);
     setError(undefined);
@@ -138,8 +167,11 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     }
   }
 
+  // A passkey needs WebAuthn in this browser too; without it (e.g. the Telegram WebView) the other ways remain.
+  const hasPasskey = canPasskey && (methods?.includes("passkey") ?? false);
   const hasPassword = methods?.includes("password") ?? false;
   const hasTelegram = methods?.includes("telegram") ?? false;
+  const usable = hasPasskey || hasPassword || hasTelegram;
   const left = tg.phase === "waiting" ? Math.max(0, Math.ceil((tg.expiresAt - now) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
 
@@ -149,9 +181,18 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
         <h2 id={`${id}-title`}>{t("stepUp.title")}</h2>
         <p id={`${id}-text`}>{t("stepUp.intro", { action })}</p>
         {error && <p role="alert">{error}</p>}
-        {methods !== null && methods.length === 0 && <p role="alert">{t("stepUp.noMethod")}</p>}
+        {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
+        {hasPasskey && (
+          <section aria-label={t("stepUp.passkeySection")}>
+            <button type="button" className="button primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
+              {t("stepUp.confirmPasskey")}
+            </button>
+            <p className="muted">{passkeyWaiting ? <output>{t("stepUp.passkeyWaiting")}</output> : t("stepUp.passkeyHint")}</p>
+          </section>
+        )}
         {hasPassword && (
           <form onSubmit={submitPassword} noValidate>
+            {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
             <TextField
               label={t("stepUp.password")}
               type="password"
@@ -160,14 +201,14 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
               error={passwordError}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <button type="submit" className="button primary" disabled={busy}>
+            <button type="submit" className={hasPasskey ? "button" : "button primary"} disabled={busy}>
               {t("stepUp.confirmPassword")}
             </button>
           </form>
         )}
         {hasTelegram && (
           <section aria-label={t("stepUp.telegramSection")}>
-            {hasPassword && <p>{t("stepUp.or")}</p>}
+            {(hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
             {tg.phase === "waiting" ? (
               <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
             ) : (

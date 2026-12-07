@@ -12,8 +12,8 @@ import (
 )
 
 // Step-up confirmation (KIN-137): a dangerous Owner action (e.g. opening a runner terminal) needs a fresh proof of
-// presence on top of the session — the account password typed again, or a button pressed in the user's linked
-// Telegram chat. A successful proof becomes a grant bound to the session and one action scope, valid for
+// presence on top of the session — one of the user's passkeys (KIN-152), the account password typed again, or a
+// button pressed in the user's linked Telegram chat. A successful proof becomes a grant bound to the session and one action scope, valid for
 // StepUpGrantTTL and usable once. Mini App initData alone is never a step-up.
 const (
 	StepUpGrantTTL     = 5 * time.Minute
@@ -35,12 +35,14 @@ var (
 type StepUpMethod string
 
 const (
+	StepUpPasskey  StepUpMethod = "passkey" // KIN-152: a WebAuthn assertion with user verification
 	StepUpPassword StepUpMethod = "password"
 	StepUpTelegram StepUpMethod = "telegram"
 )
 
-// stepUpMethodOrder is the order methods are offered in (strongest/most convenient first is the UI's choice).
-var stepUpMethodOrder = []StepUpMethod{StepUpPassword, StepUpTelegram}
+// stepUpMethodOrder is the order methods are offered in: a passkey first (phishing-resistant and one touch), then
+// the password, then Telegram — which stays the fallback where WebAuthn is missing (e.g. the Mini App WebView).
+var stepUpMethodOrder = []StepUpMethod{StepUpPasskey, StepUpPassword, StepUpTelegram}
 
 // Known reports whether m is a step-up method this version implements.
 func (m StepUpMethod) Known() bool { return slices.Contains(stepUpMethodOrder, m) }

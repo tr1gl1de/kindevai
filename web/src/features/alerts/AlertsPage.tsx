@@ -5,12 +5,13 @@ import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { AnalysisDialog, AnalysisStatus } from "./AnalysisDialog";
 import { useAlertAction, useAlerts, type AlertFilter } from "./api";
+import { Skeleton } from "../../ui/Skeleton";
 
 const filters: AlertFilter[] = ["active", "all"];
 
@@ -34,7 +35,7 @@ export function AlertsPage() {
         ))}
       </Toolbar>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
@@ -91,6 +92,8 @@ export function useAlertText() {
         });
       case "owner_recovered":
         return t("alerts.kind_owner_recovered", { subject: a.subject });
+      case "runner_terminal_opened":
+        return t("alerts.kind_runner_terminal_opened", { subject: a.subject, login: a.details.login ?? "?" });
       default:
         return t("alerts.kind_other", { kind: a.kind, subject: a.subject });
     }

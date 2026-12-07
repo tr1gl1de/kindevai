@@ -68,29 +68,15 @@
 }
 
 /* Skeletons: the tile's shape while loading; still when the user prefers reduced motion (global rule). */
-.stat-tile.skeleton {
-  display: grid;
-  gap: 8px;
-}
-.skeleton-line {
-  display: block;
-  height: 12px;
+/* KPI placeholders use the shared skeleton shapes (ui/Skeleton, KIN-161); only their widths are the row's own. */
+.kpi-row .skeleton-line {
   width: 70%;
-  border-radius: var(--radius);
-  background: var(--border);
-  animation: skeleton-pulse 1.2s ease-in-out infinite;
 }
-.skeleton-line.short {
+.kpi-row .skeleton-line.short {
   width: 45%;
 }
-.skeleton-line.tall {
-  height: 32px;
+.kpi-row .skeleton-figure {
   width: 55%;
-}
-@keyframes skeleton-pulse {
-  50% {
-    opacity: 0.45;
-  }
 }
 
 /* Cards: one column on phones, two from tablets, three on wide screens. */

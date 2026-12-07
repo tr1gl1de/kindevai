@@ -47,6 +47,8 @@ var (
 	ErrReauthRequired = errors.New("recent sign-in required")
 	// ErrReauthFailed means the re-entered password was wrong (or the account has none).
 	ErrReauthFailed = errors.New("re-authentication failed")
+	// ErrPasskeyCloned means an assertion's signature counter did not advance: the key may be cloned (KIN-152).
+	ErrPasskeyCloned = errors.New("passkey signature counter did not advance")
 	// ErrPasskeysUnavailable means this installation's address does not allow WebAuthn.
 	ErrPasskeysUnavailable = errors.New("passkeys unavailable")
 )
@@ -160,12 +162,29 @@ func NewChallenge(rnd io.Reader, purpose ChallengePurpose, userID string, sessio
 		return "", Challenge{}, fmt.Errorf("generating challenge: %w", err)
 	}
 	ttl := RegisterChallengeTTL
-	if purpose == PurposeLogin {
+	switch purpose {
+	case PurposeLogin:
 		ttl = LoginChallengeTTL
+	case PurposeStepUp:
+		ttl = StepUpChallengeTTL
+	case PurposeRegister:
 	}
 	plain := base64.RawURLEncoding.EncodeToString(id[:])
 	return plain, Challenge{IDHash: HashChallengeID(plain), UserID: userID, SessionHash: sessionHash, Purpose: purpose,
 		Scope: scope, Value: value, CreatedAt: now, ExpiresAt: now.Add(ttl)}, nil
+}
+
+// CheckSignCount applies the WebAuthn signature-counter rule to an assertion: an authenticator that counts must
+// report more than the stored value; one that never counts reports 0 every time (most synced passkeys). Anything
+// else is ErrPasskeyCloned — the assertion is refused and the stored counter kept.
+func CheckSignCount(stored, got uint32) error {
+	if got == 0 && stored == 0 {
+		return nil
+	}
+	if got <= stored {
+		return ErrPasskeyCloned
+	}
+	return nil
 }
 
 // HashChallengeID is the lookup key for a presented challenge id.

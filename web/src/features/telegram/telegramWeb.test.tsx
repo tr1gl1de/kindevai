@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,52 @@ describe("Telegram Login on the website (KIN-148)", () => {
     expect(sent).toEqual({ tgAuthResult: RESULT, password: "correct horse battery" });
     expect(sessionStorage.getItem("kd_tg_web_intent")).toBeNull();
     await expectAccessible(container);
+  });
+
+  it("links a passwordless account after step-up instead of a password (KIN-173, RU)", async () => {
+    sessionStorage.setItem("kd_tg_web_intent", "link");
+    const sent: unknown[] = [];
+    let granted = false;
+    server.use(
+      http.get("/api/auth/me", () => json({ ...alice, hasPassword: false })),
+      http.post("/api/telegram/link/web", async ({ request }) => {
+        sent.push(await request.json());
+        if (!granted) return json({ error: "step_up_required", message: "confirm", scope: "telegram:link", methods: ["password"] }, 403);
+        return json({ telegramId: "42", username: "ann", linkedAt: "2026-12-07T10:00:00Z" });
+      }),
+      http.post("/api/auth/step-up", async ({ request }) => {
+        const body = (await request.json()) as { scope: string };
+        expect(body.scope).toBe("telegram:link");
+        granted = true;
+        return json({ status: "granted", scope: "telegram:link", method: "password", expiresAt: "2026-12-07T10:05:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp(`/login/telegram#tgAuthResult=${RESULT}`, "ru");
+    await user.click(await screen.findByRole("button", { name: "Подтвердить и привязать" }));
+    expect(screen.queryByLabelText("Пароль")).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Привязка Telegram к вашей учётной записи");
+    await fill(user, within(dialog).getByLabelText("Ваш пароль"), "correct horse battery");
+    await user.click(within(dialog).getByRole("button", { name: "Подтвердить паролем" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Telegram привязан" })).toBeInTheDocument();
+    expect(sent).toEqual([{ tgAuthResult: RESULT }, { tgAuthResult: RESULT }]);
+    await expectAccessible(container);
+  });
+
+  it("explains when a passwordless account has no way to confirm yet", async () => {
+    sessionStorage.setItem("kd_tg_web_intent", "link");
+    server.use(
+      http.get("/api/auth/me", () => json({ ...alice, hasPassword: false })),
+      http.post("/api/telegram/link/web", () =>
+        json({ error: "step_up_required", message: "none", scope: "telegram:link", methods: [] }, 403),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp(`/login/telegram#tgAuthResult=${RESULT}`, "en");
+    await user.click(await screen.findByRole("button", { name: "Confirm and link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No way to confirm this is set up for your account yet.");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("offers linking with Telegram sign-in on the account page", async () => {

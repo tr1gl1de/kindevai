@@ -233,9 +233,92 @@ func TestLinkTelegramFromWebsite(t *testing.T) {
 	e.clock.add(time.Second)
 	wantError(t, e.linkWeb(t, bob, webAuth(t, fakeBotToken, 42, e.clock.Now()), "correct horse battery"), 409, "telegram_taken")
 	wantError(t, e.linkWeb(t, "", webAuth(t, fakeBotToken, 44, e.clock.Now()), "x"), 401, "unauthenticated")
-	// A passwordless account cannot confirm with a password (step-up comes with KIN-152).
-	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-bob'"); err != nil {
+}
+
+func (e *tgEnv) dropPassword(t *testing.T, userID string) {
+	t.Helper()
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = ?", userID); err != nil {
 		t.Fatal(err)
 	}
-	wantError(t, e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now()), ""), 403, "password_confirmation_unavailable")
+}
+
+// KIN-173 AC: a passwordless account links Telegram on the website with a fresh step-up grant for telegram:link
+// (passkey with KIN-152; here a password grant obtained before the password was dropped). Without one the answer is
+// 403 step_up_required with the scope; the grant is used once.
+func TestLinkTelegramFromWebsiteWithStepUpGrant(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	bob, _ := login(t, e.h, "bob", "correct horse battery")
+	if code, b := e.stepUpPassword(t, bob, "telegram:link", "correct horse battery"); code != 200 {
+		t.Fatalf("step-up = %d %v", code, b)
+	}
+	e.dropPassword(t, "u-bob")
+	res := webAuth(t, fakeBotToken, 45, e.clock.Now())
+	rec := e.linkWeb(t, bob, res, "")
+	if rec.Code != 200 || decode(t, rec)["telegramId"] != "45" {
+		t.Fatalf("link = %d %s", rec.Code, rec.Body)
+	}
+	if n := countRows(t, e.db, `SELECT count(*) FROM audit_events WHERE kind = 'telegram.linked'
+		AND details LIKE '%"via":"telegram_web"%' AND details LIKE '%"confirmedBy":"step_up"%'`); n != 1 {
+		t.Fatalf("linked audit events = %d", n)
+	}
+	// The grant is used up: unlinking and linking again needs a new confirmation.
+	if _, err := e.db.ExecContext(t.Context(), "DELETE FROM telegram_identities WHERE user_id = 'u-bob'"); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.add(time.Second)
+	rec = e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now()), "")
+	wantError(t, rec, 403, "step_up_required")
+	if decode(t, rec)["scope"] != "telegram:link" {
+		t.Fatalf("scope = %v", decode(t, rec)["scope"])
+	}
+}
+
+// KIN-173 AC: a grant for another scope or an expired grant does not link, and a refused attempt (here: Telegram
+// result expired) keeps a valid grant.
+func TestLinkTelegramFromWebsiteRefusesWrongOrExpiredGrant(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	bob, _ := login(t, e.h, "bob", "correct horse battery")
+	if code, b := e.stepUpPassword(t, bob, "terminal:r1", "correct horse battery"); code != 200 {
+		t.Fatalf("step-up = %d %v", code, b)
+	}
+	if code, b := e.stepUpPassword(t, bob, "telegram:link", "correct horse battery"); code != 200 {
+		t.Fatalf("step-up = %d %v", code, b)
+	}
+	e.dropPassword(t, "u-bob")
+	wantError(t, e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now().Add(-time.Hour)), ""), 401, "telegram_auth_expired")
+	e.clock.add(domain.StepUpGrantTTL + time.Second)
+	wantError(t, e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now()), ""), 403, "step_up_required")
+	if n := countRows(t, e.db, "SELECT count(*) FROM telegram_identities WHERE user_id = 'u-bob'"); n != 0 {
+		t.Fatalf("identities = %d", n)
+	}
+	// Wrong scope: only the terminal grant is fresh.
+	alice, _ := login(t, e.h, "alice", "correct horse battery")
+	if code, b := e.stepUpPassword(t, alice, "terminal:r1", "correct horse battery"); code != 200 {
+		t.Fatalf("step-up = %d %v", code, b)
+	}
+	e.dropPassword(t, "u-alice")
+	wantError(t, e.linkWeb(t, alice, webAuth(t, fakeBotToken, 46, e.clock.Now()), ""), 403, "step_up_required")
+}
+
+// KIN-173: with a password the confirmation stays the password; a grant does not replace a wrong one.
+func TestLinkTelegramFromWebsitePasswordPathUnchanged(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	alice, _ := login(t, e.h, "alice", "correct horse battery")
+	if code, b := e.stepUpPassword(t, alice, "telegram:link", "correct horse battery"); code != 200 {
+		t.Fatalf("step-up = %d %v", code, b)
+	}
+	wantError(t, e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), "wrong password!!"), 401, "invalid_credentials")
+	rec := e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), "correct horse battery")
+	if rec.Code != 200 {
+		t.Fatalf("link = %d %s", rec.Code, rec.Body)
+	}
+	if n := countRows(t, e.db, `SELECT count(*) FROM audit_events WHERE kind = 'telegram.linked' AND details LIKE '%"confirmedBy":"password"%'`); n != 1 {
+		t.Fatalf("linked audit events = %d", n)
+	}
 }

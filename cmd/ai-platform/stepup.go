@@ -69,6 +69,10 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	if id.Accounts != nil {
 		id.Accounts.Service.StepUp, id.Accounts.StepUp = svc, h
 	}
+	// KIN-173: a passwordless account links Telegram on the website with step-up instead of a password.
+	if id.Telegram != nil && id.TelegramHTTP != nil {
+		id.Telegram.StepUp, id.TelegramHTTP.StepUp = svc, h
+	}
 	return &stepUpModule{HTTP: h, Service: svc, poller: poller}
 }
 

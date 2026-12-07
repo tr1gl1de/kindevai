@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { EnrollmentToken } from "../../api/types";
+import type { EnrollmentToken, Runner } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Section } from "../../ui/Card";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -34,9 +36,15 @@ export function RunnersPage() {
     <>
       <div className="page-head">
         <PageHeading>{t("runners.title")}</PageHeading>
-        <button type="button" className="button primary" onClick={() => void add()} disabled={create.isPending || shown !== null}>
-          {create.isPending ? t("form.submitting") : t("runners.add")}
-        </button>
+        <Button
+          variant="primary"
+          onClick={() => void add()}
+          disabled={shown !== null}
+          loading={create.isPending}
+          loadingText={t("form.submitting")}
+        >
+          {t("runners.add")}
+        </Button>
       </div>
       <p className="muted">{t("runners.intro")}</p>
       <FormAlert message={error} />
@@ -78,9 +86,9 @@ function TokenCard({ token, expiresAt, onDone }: { token: string; expiresAt: str
       </ol>
       {needsHttpsForRemote() && <p className="warning">{t("runners.httpsWarning")}</p>}
       <div className="form-actions">
-        <button type="button" className="button primary" onClick={onDone}>
+        <Button variant="primary" onClick={onDone}>
           {t("users.done")}
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -89,51 +97,39 @@ function TokenCard({ token, expiresAt, onDone }: { token: string; expiresAt: str
 function RunnerList() {
   const { t, i18n } = useTranslation();
   const runners = useRunners();
+  const columns: Column<Runner>[] = [
+    { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
+    { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
+    { key: "fingerprint", header: t("runners.fingerprint"), render: (r) => <code className="fingerprint">{r.fingerprint}</code> },
+    { key: "platform", header: t("runners.platform"), render: (r) => `${r.os}/${r.arch}` },
+    {
+      key: "projects",
+      header: t("runners.projects"),
+      render: (r) => (r.projects.length ? r.projects.map((p) => p.name || p.id).join(", ") : t("runners.noProjects")),
+    },
+    {
+      key: "enrolled",
+      header: t("runners.enrolled"),
+      render: (r) => formatDateTime(r.enrolledAt, i18n.language),
+      sortValue: (r) => r.enrolledAt,
+    },
+  ];
   return (
-    <section aria-labelledby="runners-list" className="page-section">
-      <h2 id="runners-list">{t("runners.listTitle")}</h2>
-      {runners.isPending && <Loading />}
-      {runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
-      {runners.data?.length === 0 && (
-        <EmptyState title={t("runners.empty")}>
-          <p className="muted">{t("runners.emptyHint")}</p>
-        </EmptyState>
-      )}
-      {runners.data && runners.data.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("runners.hostname")}</th>
-                <th scope="col">{t("runners.status")}</th>
-                <th scope="col">{t("runners.fingerprint")}</th>
-                <th scope="col">{t("runners.platform")}</th>
-                <th scope="col">{t("runners.projects")}</th>
-                <th scope="col">{t("runners.enrolled")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runners.data.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname}</Link>
-                  </td>
-                  <td>
-                    <StatusBadge status={r.status} />
-                  </td>
-                  <td>
-                    <code className="fingerprint">{r.fingerprint}</code>
-                  </td>
-                  <td>{`${r.os}/${r.arch}`}</td>
-                  <td>{r.projects.length ? r.projects.map((p) => p.name || p.id).join(", ") : t("runners.noProjects")}</td>
-                  <td>{formatDateTime(r.enrolledAt, i18n.language)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    <Section title={t("runners.listTitle")}>
+      <DataTable
+        caption={t("runners.listTitle")}
+        columns={columns}
+        rows={runners.data}
+        rowKey={(r) => r.id}
+        rowHref={(r) => `/runners/${encodeURIComponent(r.id)}`}
+        error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
+        empty={
+          <EmptyState title={t("runners.empty")}>
+            <p className="muted">{t("runners.emptyHint")}</p>
+          </EmptyState>
+        }
+      />
+    </Section>
   );
 }
 
@@ -161,36 +157,24 @@ function PendingTokens() {
 
   if (tokens.isError) return <ErrorState message={errorMessage(t, tokens.error)} onRetry={() => void tokens.refetch()} />;
   if (pending.length === 0) return <FormAlert message={error} />;
+  const columns: Column<EnrollmentToken>[] = [
+    { key: "state", header: t("runners.tokenState"), render: (tok) => t(`runners.tokenState_${tok.state}`) },
+    { key: "expires", header: t("runners.tokenExpires"), render: (tok) => formatDateTime(tok.expiresAt, i18n.language) },
+    {
+      key: "revoke",
+      header: t("runners.revokeToken"),
+      hideHeader: true,
+      render: (tok) => (
+        <Button variant="danger" size="sm" onClick={() => setConfirm(tok)}>
+          {t("runners.revokeToken")}
+        </Button>
+      ),
+    },
+  ];
   return (
-    <section aria-labelledby="runner-tokens" className="page-section">
-      <h2 id="runner-tokens">{t("runners.tokensTitle")}</h2>
+    <Section title={t("runners.tokensTitle")}>
       <FormAlert message={error} />
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t("runners.tokenState")}</th>
-              <th scope="col">{t("runners.tokenExpires")}</th>
-              <th scope="col">
-                <span className="visually-hidden">{t("runners.revokeToken")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pending.map((tok) => (
-              <tr key={tok.id}>
-                <td>{t(`runners.tokenState_${tok.state}`)}</td>
-                <td>{formatDateTime(tok.expiresAt, i18n.language)}</td>
-                <td className="row-actions">
-                  <button type="button" className="button subtle" onClick={() => setConfirm(tok)}>
-                    {t("runners.revokeToken")}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable caption={t("runners.tokensTitle")} columns={columns} rows={pending} rowKey={(tok) => tok.id} />
       {confirm && (
         <ConfirmDialog
           title={t("runners.revokeTokenTitle")}
@@ -202,6 +186,6 @@ function PendingTokens() {
           onCancel={() => setConfirm(null)}
         />
       )}
-    </section>
+    </Section>
   );
 }

@@ -12,14 +12,26 @@ const catalogues: Record<Locale, () => Promise<object>> = {
   ru: () => import("./locales/ru").then((m) => m.ru),
 };
 
+/**
+ * KIN-151: namespaces of pages that are themselves lazy keep their strings out of the start-up catalogue; a page
+ * asks for one with useTranslation("<namespace>") and suspends until it has arrived.
+ */
+const namespaces: Record<string, Record<Locale, () => Promise<object>>> = {
+  security: {
+    en: () => import("./locales/security.en").then((m) => m.securityEn),
+    ru: () => import("./locales/security.ru").then((m) => m.securityRu),
+  },
+};
+
 const lazyCatalogues: BackendModule = {
   type: "backend",
   init() {},
-  read(lng, _ns, done) {
-    const load = catalogues[lng as Locale];
-    if (!load) return done(null, {});
+  read(lng, ns, done) {
+    const set = ns === "translation" ? catalogues : namespaces[ns];
+    const load = set?.[lng as Locale];
+    if (!set || !load) return done(null, {});
     // A Russian catalogue that fails to arrive falls back to English text rather than raw keys.
-    const withFallback = lng === "en" ? load() : load().catch(() => catalogues.en());
+    const withFallback = lng === "en" ? load() : load().catch(() => set.en());
     withFallback.then(
       (c) => done(null, c as Record<string, unknown>),
       (e: unknown) => done(e instanceof Error ? e : new Error(String(e)), false),

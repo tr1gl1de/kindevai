@@ -414,7 +414,7 @@ describe("grouped navigation", () => {
     await user.click(screen.getByRole("button", { name: "Меню пользователя: owner" }));
     const panel = screen.getByRole("region", { name: "Меню пользователя: owner" });
     expect(within(panel).getByText("Владелец")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Учётная запись" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Безопасность" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Язык" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Тема" })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Выйти" })).toBeInTheDocument();
@@ -454,7 +454,8 @@ describe("user menu", () => {
     expect(button).toHaveAttribute("aria-controls", panel.id);
     expect(within(panel).getByText("owner")).toBeInTheDocument();
     expect(within(panel).getByText("Owner")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account/password");
+    expect(within(panel).getByRole("link", { name: "Security" })).toHaveAttribute("href", "/account/security");
+    expect(within(panel).getByRole("link", { name: "Notifications" })).toHaveAttribute("href", "/account/notifications");
     expect(within(panel).getByRole("combobox", { name: "Language" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: "Theme" })).toHaveValue("system");
     expect(within(panel).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -500,8 +501,8 @@ describe("user menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
 
     await user.click(button);
-    await user.click(screen.getByRole("link", { name: "Account" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Security" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
     await waitFor(() => expect(button).toHaveAttribute("aria-expanded", "false"));
   });
 

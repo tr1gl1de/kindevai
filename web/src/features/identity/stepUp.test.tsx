@@ -205,7 +205,7 @@ describe("step-up dialog", () => {
     server.use(http.get("/api/auth/step-up", () => json({ methods: [] })));
     const { onCancel } = renderDialog();
     const user = userEvent.setup();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Link Telegram on the Account page/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Link Telegram on the Security page/);
     expect(screen.queryByRole("button", { name: /Confirm with/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalled();

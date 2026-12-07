@@ -23,6 +23,11 @@ describe("resources", () => {
     const leaves = JSON.stringify(resources.ru.translation);
     expect(leaves).not.toContain('""');
   });
+
+  it("every lazy namespace has the same keys in ru and en, none empty", () => {
+    expect(flatKeys(resources.ru.security).sort()).toEqual(flatKeys(resources.en.security).sort());
+    expect(JSON.stringify(resources.ru.security)).not.toContain('""');
+  });
 });
 
 describe("createI18n", () => {
@@ -33,6 +38,15 @@ describe("createI18n", () => {
   ])("browser language %s resolves to %s", async (lng, want) => {
     const i18n = await createI18n({ lng });
     expect(i18n.resolvedLanguage).toBe(want);
+  });
+});
+
+describe("lazy namespaces", () => {
+  it("loads a page's namespace on demand in the current language", async () => {
+    const i18n = await createI18n({ lng: "ru" });
+    expect(i18n.hasResourceBundle("ru", "security")).toBe(false);
+    await i18n.loadNamespaces("security");
+    expect(i18n.t("title", { ns: "security" })).toBe(resources.ru.security.title);
   });
 });
 

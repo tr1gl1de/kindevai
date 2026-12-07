@@ -1536,3 +1536,36 @@ export interface CreatedArtifactShare {
   url: string;
   share: ArtifactShare;
 }
+
+/** KIN-147: one of the signed-in user's passkeys (no key material). */
+export interface OwnPasskey {
+  id: string;
+  name: string;
+  aaguid?: string;
+  transports: string[];
+  /** Synced by a passkey provider (backup state); false: bound to one device. */
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Sign-in saw a signature counter that did not advance; this passkey no longer signs in (KIN-150). */
+  suspectedClone: boolean;
+}
+
+/** GET /api/auth/passkeys: the list, the per-user limit and whether this address may register passkeys. */
+export interface PasskeyList {
+  passkeys: OwnPasskey[];
+  max: number;
+  available: boolean;
+  unavailableReason?: "no_public_url" | "ip_host" | "insecure_origin";
+}
+
+/** POST /api/auth/passkeys/register/begin: options for navigator.credentials.create() as {publicKey: …} JSON. */
+export interface PasskeyRegisterBegin {
+  challengeId: string;
+  options: unknown;
+}
+
+/** KIN-151: DELETE /api/auth/password — makes the account passwordless (another sign-in method must remain). */
+export interface RemovePasswordRequest {
+  currentPassword: string;
+}

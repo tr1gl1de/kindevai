@@ -182,7 +182,7 @@ describe("notification preferences", () => {
         return json({ ...(saved as object), types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: true });
       }),
     );
-    const { container } = await renderApp("/account/password");
+    const { container } = await renderApp("/account/notifications");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Notifications" });
     const box = await within(section).findByRole("checkbox", { name: "New or escalated alerts" });
@@ -213,7 +213,7 @@ describe("notification preferences", () => {
         return json({ ...(saved as object), types: all, telegramLinked: true });
       }),
     );
-    const { container } = await renderApp("/account/password");
+    const { container } = await renderApp("/account/notifications");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Notifications" });
     const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
@@ -238,7 +238,7 @@ describe("notification preferences", () => {
 
   it("explains how to mute a project when none is muted, in Russian", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
-    await renderApp("/account/password", "ru");
+    await renderApp("/account/notifications", "ru");
     const section = await screen.findByRole("region", { name: "Уведомления" });
     expect(await within(section).findByText("Заглушённых проектов нет. Заглушить проект можно на его странице.")).toBeInTheDocument();
   });

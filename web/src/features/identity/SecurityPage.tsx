@@ -1,0 +1,418 @@
+import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { isApiError } from "../../api/client";
+import type { OwnPasskey } from "../../api/types";
+import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { TextField } from "../../ui/Field";
+import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { errorMessage } from "../../ui/errors";
+import { formatDateTime } from "../../ui/format";
+import { useNotify } from "../../ui/notify";
+import { useTelegramLink } from "../telegram/api";
+import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
+import { useMe } from "./api";
+import { ChangePasswordForm } from "./ChangePasswordForm";
+import { isPasskeyCancel } from "./passkey";
+import { PasskeyIcon } from "./PasskeyIcon";
+import { useAddPasskey, usePasskeys, useRemovePassword, useRenamePasskey, useRevokePasskey } from "./securityApi";
+import { StepUpDialog } from "./StepUpDialog";
+import { webauthnCreateSupported } from "./webauthnCreate";
+import "./security.css";
+
+/** Passkey names: 1–64 characters (KIN-147). */
+const MAX_NAME = 64;
+
+type SecurityT = TFunction<"security">;
+
+/**
+ * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password.
+ * Removing a method the account cannot do without is refused by the server (409 last_sign_in_method, KIN-149).
+ */
+export function SecurityPage() {
+  const { t } = useTranslation("security");
+  const me = useMe(false).data;
+  const passkeys = usePasskeys();
+  const telegram = useTelegramLink();
+  const others = (passkeys.data?.passkeys.length ?? 0) > 0 || !!telegram.data?.identity;
+  return (
+    <div className="narrow security-page">
+      <PageHeading>{t("title")}</PageHeading>
+      <p className="security-intro">{t("intro")}</p>
+      <PasskeysSection />
+      <TelegramLinkSection />
+      <PasswordSection hasPassword={me?.hasPassword !== false} otherMethods={others} />
+    </div>
+  );
+}
+
+function passkeyAddError(t: SecurityT, tc: TFunction, err: unknown, max: number): string {
+  if (err instanceof DOMException && err.name === "InvalidStateError") return t("passkeys.exists");
+  if (isApiError(err, "passkey_exists")) return t("passkeys.exists");
+  if (isApiError(err, "passkey_limit")) return t("passkeys.limit", { max });
+  if (isApiError(err, "passkey_invalid")) return t("passkeys.invalid");
+  if (isApiError(err, "challenge_invalid")) return t("passkeys.expired");
+  if (isApiError(err, "passkeys_unavailable")) return unavailableText(t, String(err.body?.reason ?? ""));
+  return errorMessage(tc, err);
+}
+
+function unavailableText(t: SecurityT, reason: string): string {
+  if (reason === "ip_host") return t("passkeys.unavailable_ip_host");
+  if (reason === "insecure_origin") return t("passkeys.unavailable_insecure_origin");
+  return t("passkeys.unavailable_no_public_url");
+}
+
+type Dialog = { kind: "add" } | { kind: "rename"; passkey: OwnPasskey } | { kind: "remove"; passkey: OwnPasskey };
+
+function PasskeysSection() {
+  const { t: tc } = useTranslation();
+  const { t } = useTranslation("security");
+  const notify = useNotify();
+  const list = usePasskeys();
+  const add = useAddPasskey();
+  const rename = useRenamePasskey();
+  const revoke = useRevokePasskey();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string>();
+  const [dialogError, setDialogError] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [stepUp, setStepUp] = useState<{ scope: string; name: string } | null>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const max = list.data?.max ?? 10;
+
+  const close = useCallback(() => {
+    setDialog(null);
+    setNameError(undefined);
+    setDialogError(undefined);
+  }, []);
+  const closeStepUp = useCallback(() => setStepUp(null), []);
+
+  function open(d: Dialog) {
+    setError(undefined);
+    setName(d.kind === "rename" ? d.passkey.name : "");
+    setDialog(d);
+  }
+
+  function checkedName(): string | null {
+    const n = name.trim();
+    if (!n) setNameError(tc("form.required"));
+    else if ([...n].length > MAX_NAME) setNameError(t("passkeys.nameTooLong"));
+    else return n;
+    nameRef.current?.focus();
+    return null;
+  }
+
+  async function create(n: string) {
+    setError(undefined);
+    try {
+      await add.mutateAsync(n);
+      close();
+      notify(t("passkeys.added", { name: n }));
+    } catch (err) {
+      close();
+      // KIN-171: the server wants a fresh confirmation of who you are; after the step-up the request is repeated.
+      if (isApiError(err, "reauth_required")) {
+        setStepUp({ scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:register", name: n });
+      } else if (isPasskeyCancel(err)) notify(t("passkeys.cancelled"));
+      else setError(passkeyAddError(t, tc, err, max));
+      addRef.current?.focus();
+    }
+  }
+
+  async function onConfirm() {
+    if (!dialog) return;
+    if (dialog.kind === "remove") {
+      const pk = dialog.passkey;
+      try {
+        await revoke.mutateAsync(pk.id);
+        notify(t("passkeys.removed", { name: pk.name }));
+      } catch (err) {
+        setError(errorMessage(tc, err));
+      }
+      close();
+      // The row (and its button, the dialog's opener) is gone: continue from the section's main action.
+      addRef.current?.focus();
+      return;
+    }
+    const n = checkedName();
+    if (n === null) return;
+    if (dialog.kind === "add") return void create(n);
+    try {
+      await rename.mutateAsync({ id: dialog.passkey.id, name: n });
+      close();
+      notify(t("passkeys.renamed", { name: n }));
+    } catch (err) {
+      if (isApiError(err, "validation")) setNameError(t("passkeys.nameTooLong"));
+      else setDialogError(errorMessage(tc, err));
+    }
+  }
+
+  const canCreate = webauthnCreateSupported();
+  const data = list.data;
+  const full = !!data && data.passkeys.length >= data.max;
+  const addButton =
+    data && data.available && canCreate && !full ? (
+      <Button ref={addRef} variant="primary" icon={<PasskeyIcon />} onClick={() => open({ kind: "add" })}>
+        {t("passkeys.add")}
+      </Button>
+    ) : null;
+
+  let body;
+  if (list.isPending) body = <Loading />;
+  else if (list.isError) body = <ErrorState message={errorMessage(tc, list.error)} onRetry={() => void list.refetch()} />;
+  else {
+    const d = list.data;
+    body = (
+      <>
+        {!canCreate ? (
+          <p className="muted">{t("passkeys.unsupported")}</p>
+        ) : !d.available ? (
+          <p className="muted">{unavailableText(t, d.unavailableReason ?? "")}</p>
+        ) : full ? (
+          <p className="muted">{t("passkeys.limit", { max: d.max })}</p>
+        ) : null}
+        {d.passkeys.length === 0 ? (
+          <EmptyState title={t("passkeys.emptyTitle")} mood="none" level={3}>
+            <p>{t("passkeys.emptyText")}</p>
+          </EmptyState>
+        ) : (
+          <ul className="passkey-list" aria-label={t("passkeys.listLabel")}>
+            {d.passkeys.map((pk) => (
+              <PasskeyRow key={pk.id} passkey={pk} onRename={() => open({ kind: "rename", passkey: pk })} onRemove={() => open({ kind: "remove", passkey: pk })} />
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+
+  const nameField = (
+    <form
+      noValidate
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void onConfirm();
+      }}
+    >
+      <FormAlert message={dialogError} />
+      <TextField
+        ref={nameRef}
+        label={t("passkeys.name")}
+        hint={t("passkeys.nameHint")}
+        error={nameError}
+        autoComplete="off"
+        maxLength={MAX_NAME * 2}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setNameError(undefined);
+        }}
+      />
+    </form>
+  );
+
+  return (
+    <Card title={t("passkeys.title")} actions={addButton} className="security-section">
+      <p className="muted">{t("passkeys.intro")}</p>
+      <FormAlert message={error} />
+      {body}
+      {dialog?.kind === "add" && (
+        <ConfirmDialog
+          tone="primary"
+          title={t("passkeys.addTitle")}
+          text={t("passkeys.addText")}
+          confirmLabel={add.isPending ? t("passkeys.adding") : t("passkeys.addConfirm")}
+          cancelLabel={t("passkeys.cancel")}
+          busy={add.isPending}
+          initialFocus={nameRef}
+          onConfirm={() => void onConfirm()}
+          onCancel={close}
+        >
+          {nameField}
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === "rename" && (
+        <ConfirmDialog
+          tone="primary"
+          title={t("passkeys.renameTitle", { name: dialog.passkey.name })}
+          text={t("passkeys.nameHint")}
+          confirmLabel={t("passkeys.renameConfirm")}
+          cancelLabel={t("passkeys.cancel")}
+          busy={rename.isPending}
+          initialFocus={nameRef}
+          onConfirm={() => void onConfirm()}
+          onCancel={close}
+        >
+          {nameField}
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === "remove" && (
+        <ConfirmDialog
+          title={t("passkeys.removeTitle", { name: dialog.passkey.name })}
+          text={t("passkeys.removeText")}
+          confirmLabel={t("passkeys.remove")}
+          cancelLabel={t("passkeys.keep")}
+          busy={revoke.isPending}
+          onConfirm={() => void onConfirm()}
+          onCancel={close}
+        />
+      )}
+      {stepUp && (
+        <StepUpDialog
+          scope={stepUp.scope}
+          action={t("passkeys.confirmAction")}
+          onCancel={closeStepUp}
+          onGranted={() => {
+            const n = stepUp.name;
+            setStepUp(null);
+            void create(n);
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; onRename: () => void; onRemove: () => void }) {
+  const { t, i18n } = useTranslation("security");
+  const lng = i18n.language;
+  return (
+    <li className="passkey-item">
+      <span className="passkey-glyph" aria-hidden="true">
+        <PasskeyIcon />
+      </span>
+      <div className="passkey-main">
+        <div className="passkey-title">
+          <span className="passkey-name">{pk.name}</span>
+          <Badge tone={pk.backedUp ? "info" : "neutral"}>{pk.backedUp ? t("passkeys.synced") : t("passkeys.deviceBound")}</Badge>
+          {pk.suspectedClone && <Badge tone="danger">{t("passkeys.clone")}</Badge>}
+        </div>
+        <p className="passkey-meta">
+          {t("passkeys.created", { date: formatDateTime(pk.createdAt, lng) })}
+          {" · "}
+          {pk.lastUsedAt ? t("passkeys.lastUsed", { date: formatDateTime(pk.lastUsedAt, lng) }) : t("passkeys.neverUsed")}
+        </p>
+        {pk.suspectedClone && <p className="passkey-warning">{t("passkeys.cloneText")}</p>}
+      </div>
+      <div className="passkey-actions">
+        <Button size="sm" variant="ghost" aria-label={t("passkeys.renameLabel", { name: pk.name })} onClick={onRename}>
+          {t("passkeys.rename")}
+        </Button>
+        <Button size="sm" variant="danger" aria-label={t("passkeys.removeLabel", { name: pk.name })} onClick={onRemove}>
+          {t("passkeys.remove")}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; otherMethods: boolean }) {
+  const { t: tc } = useTranslation();
+  const { t } = useTranslation("security");
+  const notify = useNotify();
+  const remove = useRemovePassword();
+  const [round, setRound] = useState(0); // remount the form to clear the fields after a change
+  const [confirm, setConfirm] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [fieldError, setFieldError] = useState<string>();
+  const [dialogError, setDialogError] = useState<string>();
+  const [error, setError] = useState<string>();
+  const currentRef = useRef<HTMLInputElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+
+  const close = useCallback(() => {
+    setConfirm(false);
+    setCurrent("");
+    setFieldError(undefined);
+    setDialogError(undefined);
+  }, []);
+
+  async function onRemove() {
+    if (!current) {
+      setFieldError(tc("form.required"));
+      currentRef.current?.focus();
+      return;
+    }
+    try {
+      await remove.mutateAsync({ currentPassword: current });
+      close();
+      setRound((r) => r + 1);
+      notify(t("password.removed"));
+    } catch (err) {
+      if (isApiError(err, "invalid_credentials")) {
+        setFieldError(t("password.wrong"));
+        currentRef.current?.focus();
+      } else if (isApiError(err, "last_sign_in_method")) {
+        close();
+        setError(tc("errors.last_sign_in_method"));
+        removeRef.current?.focus();
+      } else setDialogError(errorMessage(tc, err));
+    }
+  }
+
+  return (
+    <Card title={hasPassword ? tc("account.title") : tc("account.firstTitle")} className="security-section">
+      {!hasPassword && <p>{tc("account.firstIntro")}</p>}
+      <FormAlert message={error} />
+      <ChangePasswordForm
+        key={round}
+        temporary={false}
+        firstPassword={!hasPassword}
+        onDone={(wasFirst) => {
+          notify(wasFirst ? tc("account.firstSet") : tc("account.changed"));
+          setRound((r) => r + 1);
+        }}
+      />
+      {hasPassword &&
+        (otherMethods ? (
+          <div className="security-remove">
+            <p className="muted">{t("password.removeHint")}</p>
+            <Button ref={removeRef} variant="danger" onClick={() => setConfirm(true)}>
+              {t("password.remove")}
+            </Button>
+          </div>
+        ) : (
+          <p className="security-remove muted">{t("password.lastMethod")}</p>
+        ))}
+      {confirm && (
+        <ConfirmDialog
+          title={t("password.removeTitle")}
+          text={t("password.removeText")}
+          confirmLabel={t("password.remove")}
+          cancelLabel={t("password.keep")}
+          busy={remove.isPending}
+          initialFocus={currentRef}
+          onConfirm={() => void onRemove()}
+          onCancel={close}
+        >
+          <form
+            noValidate
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void onRemove();
+            }}
+          >
+            <FormAlert message={dialogError} />
+            <TextField
+              ref={currentRef}
+              label={t("password.current")}
+              error={fieldError}
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => {
+                setCurrent(e.target.value);
+                setFieldError(undefined);
+              }}
+            />
+          </form>
+        </ConfirmDialog>
+      )}
+    </Card>
+  );
+}

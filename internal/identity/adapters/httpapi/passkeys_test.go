@@ -555,6 +555,27 @@ func TestPasskeyRegistrationAcceptsAStepUpGrant(t *testing.T) {
 	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
 }
 
+func TestPasskeyLimitDoesNotUseUpTheStepUpGrant(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	for i := range domain.MaxPasskeysPerUser {
+		e.register(t, alice, "key "+string(rune('a'+i)))
+	}
+	e.clock.add(domain.RecentSignInWindow + time.Minute)
+	if rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password", "scope": app.ScopePasskeyRegister,
+		"password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d", rec.Code)
+	}
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 409, "passkey_limit")
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+e.list(t, alice).Passkeys[0].ID, alice, nil); rec.Code != 204 {
+		t.Fatalf("revoke = %d", rec.Code)
+	}
+	if id, _ := e.begin(t, alice, map[string]string{}); id == "" {
+		t.Fatal("the grant must still be usable after the refused attempt")
+	}
+}
+
 func TestPasskeyRevokeHonoursLastSignInMethodGuard(t *testing.T) {
 	t.Parallel()
 	e := passkeyStack(t, pkOrigin)

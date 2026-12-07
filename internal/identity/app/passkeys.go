@@ -101,14 +101,15 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.Relyin
 	if err != nil {
 		return Registration{}, fmt.Errorf("loading user: %w", err)
 	}
-	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
-		return Registration{}, err
-	}
 	existing, err := s.Repo.ListByUser(ctx, userID)
 	if err != nil {
 		return Registration{}, err
 	}
+	// The limit is checked first so that a full account does not use up a step-up grant (KIN-171).
 	if err := domain.CheckPasskeyLimit(len(existing)); err != nil {
+		return Registration{}, err
+	}
+	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
 		return Registration{}, err
 	}
 	now := s.Now()

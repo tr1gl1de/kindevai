@@ -39,6 +39,8 @@ export const handlers = [
     json({ messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
       canWrite: false, inFlight: false, used: 0, hasSession: false }),
   ),
+  // KIN-135: the artifacts panel on the task page; no files unless a test says otherwise.
+  http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
   ),

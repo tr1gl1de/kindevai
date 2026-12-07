@@ -1,0 +1,175 @@
+/* Agent artifacts (KIN-135): file cards, the panel in the context column and the preview dialog. Tokens only. */
+.file-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.discussion-msg .file-cards {
+  margin-top: 8px;
+}
+.file-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.file-card-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--muted);
+}
+.file-card-icon.file-kind-image,
+.file-card-icon.file-kind-pdf {
+  color: var(--accent);
+}
+.file-card-main {
+  min-width: 0;
+  flex: 1;
+}
+.file-card-name {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.file-card-meta {
+  margin: 2px 0 8px;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.file-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.artifact-filter {
+  margin-bottom: 12px;
+}
+.artifact-group + .artifact-group {
+  margin-top: 16px;
+}
+.artifact-group-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 600;
+}
+.artifact-dialog {
+  max-width: min(960px, 100%);
+  max-height: calc(100vh - 2 * var(--space));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.artifact-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.artifact-dialog .artifact-dialog-title {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.artifact-dialog-body {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.artifact-text {
+  margin: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.artifact-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--radius);
+}
+.artifact-pdf {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.artifact-table-wrap {
+  overflow: auto;
+  max-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.artifact-table {
+  border-collapse: collapse;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.artifact-table th,
+.artifact-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.artifact-hash {
+  overflow-wrap: anywhere;
+}
+.markdown-view {
+  overflow-wrap: anywhere;
+}
+.markdown-view pre {
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.markdown-view blockquote {
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
+}
+.markdown-view hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}

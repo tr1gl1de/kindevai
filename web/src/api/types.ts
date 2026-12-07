@@ -1297,6 +1297,8 @@ export interface DiscussionMessage {
   updatedAt: string;
   /** Files a user message carries (KIN-123). */
   attachments?: DiscussionAttachment[];
+  /** Files the AI returned with an answer (KIN-131). */
+  artifacts?: Artifact[];
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -1436,4 +1438,38 @@ export interface Overview {
   /** One entry per UTC day of the current period, oldest first. */
   agentSecondsByDay: { day: string; seconds: number }[];
   activity: OverviewActivity[];
+}
+
+/** What an agent artifact is (KIN-131, sniffed from its bytes on the server). */
+export type ArtifactKind = "text" | "markdown" | "csv" | "json" | "image" | "pdf" | "office" | "archive" | "binary";
+
+/** One file an agent attempt returned (KIN-131). */
+export interface Artifact {
+  id: string;
+  name: string;
+  size: number;
+  kind: ArtifactKind;
+  contentType: string;
+  sha256: string;
+  stepId: string;
+  fence: number;
+  /** A plan chat turn: the user message it answers. */
+  messageId?: string;
+  /** ?inline=1 is allowed. */
+  inline: boolean;
+  createdAt: string;
+}
+
+/** The artifacts of one attempt (a plan chat turn or a task step), oldest first. */
+export interface ArtifactGroup {
+  stepId: string;
+  fence: number;
+  messageId?: string;
+  artifacts: Artifact[];
+}
+
+/** GET /api/tasks/{id}/artifacts: groups newest first. */
+export interface ArtifactList {
+  groups: ArtifactGroup[];
+  canDelete: boolean;
 }

@@ -1,0 +1,44 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import type { Artifact, ArtifactList } from "../../api/types";
+
+/** How often the panel looks for new files while it is shown (an attempt may return files at any time). */
+export const ARTIFACTS_POLL_MS = 15_000;
+/** Text previews read at most this much (a Range request): the rest is offered as a download. */
+export const TEXT_PREVIEW_BYTES = 1 << 20;
+/** CSV previews show at most this many rows, the header included. */
+export const CSV_PREVIEW_ROWS = 1000;
+
+const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/artifacts`;
+
+/** The task's artifacts by attempt, newest first (KIN-131). */
+export function useArtifacts(taskId: string) {
+  return useQuery({
+    queryKey: ["artifacts", taskId],
+    queryFn: ({ signal }) => api<ArtifactList>("GET", path(taskId), undefined, signal),
+    refetchInterval: ARTIFACTS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The download URL: an attachment; with inline, images, PDFs and text kinds open in the browser (text as text/plain). */
+export const artifactUrl = (taskId: string, a: Pick<Artifact, "id">, inline = false) =>
+  `${path(taskId)}/${encodeURIComponent(a.id)}${inline ? "?inline=1" : ""}`;
+
+export class PreviewError extends Error {
+  constructor(readonly status: number) {
+    super(`artifact preview: ${status}`);
+  }
+}
+
+/** The file's bytes (with bytes, only the first ones: a Range request). */
+export async function fetchArtifact(url: string, signal: AbortSignal, bytes?: number): Promise<Blob> {
+  const res = await fetch(url, {
+    signal,
+    credentials: "same-origin",
+    headers: bytes ? { Range: `bytes=0-${bytes - 1}` } : undefined,
+  });
+  if (!res.ok) throw new PreviewError(res.status);
+  const blob = await res.blob();
+  return bytes && blob.size > bytes ? blob.slice(0, bytes) : blob;
+}

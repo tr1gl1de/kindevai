@@ -93,6 +93,13 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
+Right after the Owner is created, the **setup guide** (`/setup`, Owner only) walks through four steps: create a
+project, connect the GitHub App and a repository (with the main/master ruleset reminder), install and approve a
+runner (enrollment token, the `install.sh runner` command, the page waits for the machine to appear), and set up
+the Telegram bot and link your own account (Telegram needs HTTPS: start with `--public-url https://…`). Each step's
+status comes from the real state; every step can be skipped and the guide resumes at the first open one. Until all
+four are done, Overview shows "Finish setup N/4"; "Hide setup guide" removes that reminder for the installation.
+
 ### Signing in
 
 After setup, sign in with the Owner login and password. Sessions are server-side: the browser keeps an HttpOnly,

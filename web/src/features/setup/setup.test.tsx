@@ -151,6 +151,25 @@ describe("setup guide", () => {
     expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
   });
 
+  it("keeps the one-time token on screen when a background poll fails", async () => {
+    signedIn();
+    let polls = 0;
+    installation({ projects: [project], github: true, repos: true });
+    server.use(
+      http.get("/api/runners", () => (++polls > 1 ? apiError(502, "bad_gateway") : json([]))),
+      http.post("/api/runners/enrollment-tokens", () =>
+        json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token" }, 201),
+      ),
+    );
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Create enrollment token" }));
+    expect(await screen.findByText("secret-token")).toBeInTheDocument();
+    await waitFor(() => expect(polls).toBeGreaterThan(1), { timeout: 8000 });
+    expect(screen.getByText("secret-token")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   it("explains that Telegram needs HTTPS when the dashboard is on plain HTTP", async () => {
     signedIn();
     installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });

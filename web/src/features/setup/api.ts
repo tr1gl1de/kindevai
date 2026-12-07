@@ -11,7 +11,10 @@ const guideKey = ["setup-guide"] as const;
 
 /** How often the runner step looks for the new machine while it waits for it (KIN-146). */
 export const RUNNER_POLL_MS = 3000;
-/** The repository step reads the registry of at most this many projects (setup needs one repository). */
+/**
+ * The repository step reads the registry of at most this many projects (setup needs one repository): with more
+ * projects, a repository only in a later one is not seen and the step stays open (the Owner can skip it).
+ */
 export const MAX_PROJECTS_READ = 20;
 
 /** Whether the Owner dismissed the "Finish setup" guide (installation-wide, Owner only). */
@@ -57,7 +60,9 @@ export function useSetupProgress(runnerPoll?: number): SetupProgress {
     })),
   });
   const all = [projects, integrations, runners, telegram, link, ...repos];
-  const failed = all.find((q) => q.isError);
+  // Only a read that never succeeded counts: a failed background refetch keeps the last data (and the page with any
+  // one-time token or typed input on it).
+  const failed = all.find((q) => q.isError && q.data === undefined);
   const pending = all.some((q) => q.isPending);
   let steps: Step[] | null = null;
   if (!pending && !failed) {

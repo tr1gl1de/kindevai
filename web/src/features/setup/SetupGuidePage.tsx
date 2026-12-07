@@ -21,7 +21,9 @@ import { useTelegramSettings } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
 import { SettingsForm as TelegramSettingsForm } from "../telegram/TelegramSettingsPage";
 import { RUNNER_POLL_MS, useDismissSetupGuide, useSetupProgress } from "./api";
-import { doneCount, firstIncomplete, nextAfter, stepStatus, type Step, type StepId, type StepStatus } from "./steps";
+import { doneCount, firstIncomplete, nextAfter, stepIds, stepStatus, type Step, type StepId, type StepStatus } from "./steps";
+
+const doneKey = (steps: Step[]) => steps.map((s) => (s.done ? "1" : "0")).join("");
 import "./setup.css";
 
 const statusTone: Record<StepStatus, Tone> = { done: "success", skipped: "warning", current: "info", todo: "neutral" };
@@ -45,15 +47,20 @@ export function SetupGuidePage() {
   const [current, setCurrent] = useState<number | null>(null);
   const [visited, setVisited] = useState<Set<number>>(() => new Set());
   const [moved, setMoved] = useState(false); // the Owner chose a step: focus follows it (not on page load)
-  const waitingForRunner = current === 2;
+  // The last derived steps: while a new read is in flight (e.g. the repositories of a just-created project) the
+  // panel keeps showing them instead of unmounting into a spinner.
+  const [kept, setKept] = useState<Step[] | null>(null);
+  const runnerIndex = stepIds.indexOf("runner");
+  const waitingForRunner = current === runnerIndex && kept !== null && !kept[runnerIndex]!.done;
   const progress = useSetupProgress(waitingForRunner ? RUNNER_POLL_MS : undefined);
-  const steps = progress.steps;
+  if (progress.steps && doneKey(progress.steps) !== (kept && doneKey(kept))) setKept(progress.steps);
+  const steps = progress.steps ?? kept;
 
   // Resume where the Owner left off: the first step that is not done (fixed once the state has loaded, so finishing
   // a step shows its result instead of jumping away). Setting state while rendering is React's "adjust on change".
   if (steps && current === null) setCurrent(firstIncomplete(steps));
 
-  if (progress.error) return <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} />;
+  if (progress.error && !steps) return <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} />;
   if (!steps || current === null) return <Loading />;
 
   const go = (i: number) => {
@@ -65,14 +72,14 @@ export function SetupGuidePage() {
 
   return (
     <div className="setup-guide">
-      <header className="setup-welcome">
+      <div className="setup-welcome">
         <Kibi mood={allDone ? "success" : "idle"} />
         <div>
           <PageHeading>{t("setupGuide.title")}</PageHeading>
           <p className="setup-tagline">{t("setupGuide.tagline")}</p>
           <p>{t("setupGuide.intro")}</p>
         </div>
-      </header>
+      </div>
       <p className="setup-count" aria-live="polite">
         {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
       </p>

@@ -12,14 +12,11 @@ import { App } from "./app/App";
 import { createQueryClient } from "./app/queryClient";
 import { createI18n, LOCALE_STORAGE_KEY } from "./i18n";
 import { followTheme, readLaunch, seedLocale, signalReady } from "./features/telegram/webapp";
-import { applyTheme, readTheme } from "./ui/theme";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
 const telegram = readLaunch();
 seedLocale(telegram, LOCALE_STORAGE_KEY);
-// KIN-157: the theme picked in the user menu, before the first paint; Telegram sets its own theme instead.
-if (!telegram) applyTheme(readTheme());
 const i18n = await createI18n();
 const queryClient = createQueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: 1 } },

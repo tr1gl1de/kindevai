@@ -1,4 +1,5 @@
 // KIN-157: the user menu's Theme choice (System / Light / Dark), remembered per browser and applied before first paint.
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyTheme, readTheme, saveTheme, THEME_KEY } from "./theme";
 
@@ -27,5 +28,20 @@ describe("theme choice", () => {
     expect(el.dataset.theme).toBeUndefined();
     applyTheme("dark", el);
     expect(el.dataset.theme).toBe("dark");
+  });
+
+  it("is applied before the first paint by a same-origin classic script in <head>", () => {
+    const web = `${process.cwd()}/`; // vitest runs in web/
+    const head = readFileSync(`${web}index.html`, "utf8").split("</head>")[0];
+    expect(head).toMatch(/<script src="\/theme-boot\.js"><\/script>/);
+    const boot = readFileSync(`${web}public/theme-boot.js`, "utf8");
+    expect(boot).toContain(THEME_KEY);
+    window.localStorage.setItem(THEME_KEY, "dark");
+    new Function(boot)();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    delete document.documentElement.dataset.theme;
+    window.localStorage.setItem(THEME_KEY, "x");
+    new Function(boot)();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 });

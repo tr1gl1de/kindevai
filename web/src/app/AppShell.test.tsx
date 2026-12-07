@@ -407,6 +407,7 @@ describe("user menu", () => {
     expect(initials("alice.smith")).toBe("AS");
     expect(initials("иван-петров")).toBe("ИП");
     expect(initials("x")).toBe("X");
+    expect(initials("...")).toBe(".");
   });
 
   afterEach(() => {
@@ -444,6 +445,28 @@ describe("user menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("region", { name: "User menu: owner" })).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it("closes before the navigation drawer on Escape, and when focus tabs out of it", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const user = userEvent.setup();
+    const menu = screen.getByRole("button", { name: "Menu" });
+    const button = screen.getByRole("button", { name: "User menu: owner" });
+    await user.click(menu);
+    await user.click(button);
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button);
+    screen.getByRole("button", { name: "Sign out" }).focus();
+    await user.tab();
+    expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
   it("closes on a press outside and after choosing Account", async () => {

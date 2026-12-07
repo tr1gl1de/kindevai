@@ -11,7 +11,7 @@ import { NavIcon } from "./NavIcon";
 export function initials(login: string): string {
   const words = login.split(/[\s._@-]+/).filter(Boolean).map((w) => Array.from(w));
   const [first = [], second] = words;
-  return (second ? [first[0], second[0]] : first.slice(0, 2)).join("").toUpperCase();
+  return (second ? [first[0], second[0]] : first.slice(0, 2)).join("").toUpperCase() || Array.from(login)[0] || "?";
 }
 
 /**
@@ -52,7 +52,14 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
   }, [open]);
 
   return (
-    <div className="user-menu" ref={wrap}>
+    <div
+      className="user-menu"
+      ref={wrap}
+      // Tabbing past the last control closes the panel, so it does not stay over the page.
+      onBlur={(e) => {
+        if (open && e.relatedTarget instanceof Node && !wrap.current?.contains(e.relatedTarget)) setOpenOn(null);
+      }}
+    >
       <button
         ref={button}
         type="button"

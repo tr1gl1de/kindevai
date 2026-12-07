@@ -132,6 +132,9 @@ func (cp *controlPlane) auditKinds(t *testing.T) string {
 		}
 		out = append(out, k)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return strings.Join(out, " ")
 }
 
@@ -431,6 +434,9 @@ func planAnswerEvents(t *testing.T, cp *controlPlane, taskID string) [][]string 
 			t.Fatal(err)
 		}
 		out = append(out, p.Participants)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return out
 }

@@ -336,7 +336,9 @@ func (h *PasskeysHandler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrPasskeyInvalid):
 		httpx.WriteError(w, http.StatusBadRequest, "passkey_invalid", "the authenticator response could not be verified")
 	case errors.Is(err, domain.ErrReauthRequired):
-		httpx.WriteError(w, http.StatusForbidden, "reauth_required", "sign in again or enter your password")
+		// scope lets the UI offer step-up confirmation instead (KIN-171).
+		httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "reauth_required",
+			"message": "sign in again, enter your password or confirm with step-up", "scope": app.ScopePasskeyRegister})
 	case errors.Is(err, domain.ErrReauthFailed):
 		httpx.WriteJSON(w, http.StatusForbidden, httpx.ErrorBody{Error: "reauth_failed", Message: "password is wrong", Field: "password"})
 	case errors.Is(err, domain.ErrLastSignInMethod):

@@ -38,7 +38,7 @@ export function StorageOverviewCard() {
             </ul>
           )}
           {q.data.runnerOutput && <OutputStorageSummary o={q.data.runnerOutput} />}
-          <p>
+          <p className="storage-more">
             <Link to="/infrastructure/storage">{t("storage.openDetails")}</Link>
           </p>
         </>

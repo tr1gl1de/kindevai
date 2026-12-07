@@ -15,7 +15,6 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
-	"github.com/tr1gl1de/kindevai/internal/server"
 )
 
 // signInGuard counts every sign-in method: password, passkeys and a linked Telegram account (KIN-149).
@@ -47,7 +46,7 @@ func (r recoveryPasskeys) DeleteByUser(ctx context.Context, userID string) (int,
 // per-address sign-in limiter with password sign-in and is offered by GET /api/auth/methods. The relying party
 // comes only from --public-url; main refuses to start when its origins cannot share one RP ID.
 func newPasskeys(inst *bootstrap.Installation, id *identityModule, audit *auditModule, rp identity.RelyingPartyConfig,
-	logger *slog.Logger) server.Module {
+	logger *slog.Logger) *httpapi.PasskeysHandler {
 	if rp.Unavailable != "" {
 		logger.Warn("passkeys unavailable at the public URL", "reason", rp.Unavailable)
 	}

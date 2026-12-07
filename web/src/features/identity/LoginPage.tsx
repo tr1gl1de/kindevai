@@ -71,12 +71,7 @@ export function LoginPage() {
           {login.isPending ? t("form.submitting") : t("login.submit")}
         </button>
       </form>
-      {telegramUrl && (
-        <>
-          <p className="tg-login-divider">{t("telegramWeb.or")}</p>
-          <TelegramLoginButton authUrl={telegramUrl} intent="login" />
-        </>
-      )}
+      {telegramUrl && <TelegramLoginButton authUrl={telegramUrl} intent="login" divider />}
     </AuthLayout>
   );
 }

@@ -6,9 +6,15 @@ import "./telegram.css";
  * Opens Telegram Login (oauth.telegram.org) in this tab: no Telegram script runs on our pages (CSP stays 'self').
  * Telegram returns to /login/telegram, which reads the intent remembered here.
  */
-export function TelegramLoginButton({ authUrl, intent, label }: { authUrl: string; intent: TelegramWebIntent; label?: string }) {
+export function TelegramLoginButton({ authUrl, intent, label, divider = false }: {
+  authUrl: string;
+  intent: TelegramWebIntent;
+  label?: string;
+  /** Precede the button with an "or" divider (after another way to do the same). */
+  divider?: boolean;
+}) {
   const { t } = useTranslation();
-  return (
+  const button = (
     <a className="button tg-login" href={authUrl} onClick={() => setTelegramWebIntent(intent)}>
       <svg className="tg-login-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path
@@ -18,5 +24,12 @@ export function TelegramLoginButton({ authUrl, intent, label }: { authUrl: strin
       </svg>
       {label ?? t("telegramWeb.signIn")}
     </a>
+  );
+  if (!divider) return button;
+  return (
+    <>
+      <p className="tg-login-divider">{t("telegramWeb.or")}</p>
+      {button}
+    </>
   );
 }

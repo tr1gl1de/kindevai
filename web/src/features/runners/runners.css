@@ -182,6 +182,56 @@ table.compact td {
   gap: 4px 12px;
 }
 
+/* CLI limits (KIN-143): one block per CLI on the runner page, a compact list in the context panel. */
+.usage-clis {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.usage-cli {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.usage-clis .usage-cli {
+  padding: var(--space);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.usage-cli > p {
+  margin: 0;
+}
+.usage-cli-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.usage-cli-head h3 {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.usage-cli-name {
+  font-weight: 600;
+}
+/* Stale data is greyed: muted bars (set by the component) and dimmed figures. */
+.usage-cli.stale .meter-value {
+  color: var(--muted);
+}
+.usage-compact {
+  display: grid;
+  gap: 12px;
+}
+.usage-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
 /* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
 @media (pointer: coarse), (max-width: 767.98px) {
   .storage-more a,

@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { server } from "../test/msw";
-import { api } from "./client";
+import { ApiError, api } from "./client";
 
 describe("api", () => {
   it("returns JSON and sends JSON bodies", async () => {
@@ -26,5 +26,18 @@ describe("api", () => {
   it("reports network failures as status 0", async () => {
     server.use(http.get("/api/down", () => HttpResponse.error()));
     await expect(api("GET", "/api/down")).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("passes a Retry-After header on as retryAfterSec unless the body names it (KIN-143)", async () => {
+    server.use(
+      http.post("/a", () => new Response(JSON.stringify({ error: "refresh_too_soon" }), { status: 429, headers: { "Retry-After": "125" } })),
+      http.post("/b", () => new Response(JSON.stringify({ error: "limit", retryAfterSec: 7 }), { status: 429, headers: { "Retry-After": "125" } })),
+      http.post("/c", () => new Response(JSON.stringify({ error: "x" }), { status: 503, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } })),
+    );
+    await expect(api("POST", "/a")).rejects.toMatchObject({ status: 429, code: "refresh_too_soon", body: { retryAfterSec: 125 } });
+    await expect(api("POST", "/b")).rejects.toMatchObject({ body: { retryAfterSec: 7 } });
+    const err = await api("POST", "/c").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).body?.retryAfterSec).toBeUndefined();
   });
 });

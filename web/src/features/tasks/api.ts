@@ -33,20 +33,23 @@ function live(d: TaskDetail | undefined): boolean {
   return d.time.agentStatus === "incomplete" && Date.now() - Date.parse(d.task.updatedAt) < SETTLE_MS;
 }
 
-export function useTasks(f: TaskFilter) {
+/** poll = false: no polling (the sidebar tree, KIN-136); the list still refreshes when it is opened again. */
+export function useTasks(f: TaskFilter, poll = true) {
   const qs = new URLSearchParams();
   if (f.projectId) qs.set("projectId", f.projectId);
   if (f.state) qs.set("state", f.state);
   return useQuery({
     queryKey: keys.list(f),
     queryFn: ({ signal }) => api<TaskList>("GET", `/api/tasks?${qs.toString()}`, undefined, signal),
-    refetchInterval: (q) => (q.state.data?.tasks.some((t) => !isTerminal(t.state) || t.time.running) ? LIVE_REFRESH_MS : false),
+    refetchInterval: (q) =>
+      poll && q.state.data?.tasks.some((t) => !isTerminal(t.state) || t.time.running) ? LIVE_REFRESH_MS : false,
   });
 }
 
-export function useTask(id: string) {
+export function useTask(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.one(id),
+    enabled,
     queryFn: ({ signal }) => api<TaskDetail>("GET", path(id), undefined, signal),
     refetchInterval: (q) => (live(q.state.data) ? LIVE_REFRESH_MS : false),
   });

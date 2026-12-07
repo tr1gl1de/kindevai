@@ -49,7 +49,7 @@ type Outbox interface {
 // saveTask saves t and, with an Outbox, tells the Alert Center when it entered or left BLOCKED since it was stored.
 // With IssueSync, the change is written back to the task's YouTrack issue as well (KIN-38).
 func (s *Service) saveTask(ctx context.Context, t *domain.Task) error {
-	if s.Outbox == nil && s.IssueSync == nil && s.Docs == nil && s.Events == nil {
+	if s.Outbox == nil && s.IssueSync == nil && s.Docs == nil && s.Events == nil && s.Notifier == nil {
 		return s.Repo.SaveTask(ctx, t)
 	}
 	stored, err := s.Repo.Task(ctx, t.ID)
@@ -60,6 +60,9 @@ func (s *Service) saveTask(ctx context.Context, t *domain.Task) error {
 		return err
 	}
 	if err := s.syncIssue(ctx, stored, *t); err != nil {
+		return err
+	}
+	if err := s.lifecycle(ctx, stored, *t); err != nil {
 		return err
 	}
 	if s.Events != nil && t.State == domain.TaskVerifying && stored.State != domain.TaskVerifying {

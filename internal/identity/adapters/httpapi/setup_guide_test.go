@@ -137,6 +137,10 @@ func TestSetupGuideReportsRepositoriesAndPublicURL(t *testing.T) {
 	if rec := doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner}); rec.Code != 500 {
 		t.Fatalf("probe failure = %d", rec.Code)
 	}
+	// A committed dismissal is not reported as failed when only the facts read fails.
+	if rec := doCall(t, h, call{method: "POST", target: "/api/setup/guide/dismiss", cookie: owner}); rec.Code != 200 || decode(t, rec)["dismissed"] != true {
+		t.Fatalf("dismiss with probe failure = %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestSetupGuideWithoutPublicURL(t *testing.T) {

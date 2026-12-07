@@ -1056,6 +1056,7 @@ export const ru: Messages = {
     firstMergeTitle: "Первое изменение влито",
     firstMergeText: "Kindevai спланировал, реализовал, проверил и влил его в dev: весь цикл работает.",
     firstMergeOpen: "Открыть задачу",
+    firstMergeOpenAll: "Открыть завершённые задачи",
     firstMergeDismiss: "Понятно",
     runnersTitle: "Раннеры",
     runnersNone: "Раннеров пока нет. Задачи будут ждать, пока не подключится раннер.",

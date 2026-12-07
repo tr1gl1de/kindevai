@@ -1056,6 +1056,7 @@ export const en = {
     firstMergeTitle: "Your first change is merged",
     firstMergeText: "Kindevai planned, built, reviewed and merged it into dev: the whole loop works.",
     firstMergeOpen: "Open the task",
+    firstMergeOpenAll: "Open completed tasks",
     firstMergeDismiss: "Got it",
     runnersTitle: "Runners",
     runnersNone: "No runners enrolled yet. Tasks will wait until a runner is enrolled.",

@@ -30,7 +30,9 @@ function Celebration({ userId, onDismiss }: { userId: string; onDismiss: () => v
   const { t } = useTranslation();
   const completed = useTasks({ projectId: "", state: "COMPLETED" }, false);
   if (!completed.data || completed.data.tasks.length === 0) return null;
-  const first = completed.data.tasks.reduce((a, b) => (Date.parse(b.updatedAt) < Date.parse(a.updatedAt) ? b : a));
+  // One merged task: open it. Several (e.g. the card was not seen in time): the list of them, not a guessed "first".
+  const tasks = completed.data.tasks;
+  const only = tasks.length === 1 ? tasks[0]! : null;
   const dismiss = () => {
     try {
       window.localStorage.setItem(storageKey(userId), new Date().toISOString());
@@ -46,8 +48,8 @@ function Celebration({ userId, onDismiss }: { userId: string; onDismiss: () => v
         <h2 id="first-merge-title">{t("overview.firstMergeTitle")}</h2>
         <p>{t("overview.firstMergeText")}</p>
         <div className="form-actions">
-          <Link className={buttonClass("primary")} to={`/tasks/${encodeURIComponent(first.id)}`}>
-            {t("overview.firstMergeOpen")}
+          <Link className={buttonClass("primary")} to={only ? `/tasks/${encodeURIComponent(only.id)}` : "/tasks?state=COMPLETED"}>
+            {t(only ? "overview.firstMergeOpen" : "overview.firstMergeOpenAll")}
           </Link>
           <Button variant="ghost" onClick={dismiss}>
             {t("overview.firstMergeDismiss")}

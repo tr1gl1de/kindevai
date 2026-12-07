@@ -95,7 +95,8 @@ describe("first merged change (KIN-162)", () => {
     const card = await screen.findByRole("region", { name: "Your first change is merged" });
     expect(asked).toBe("COMPLETED");
     expect(card.querySelector("svg.kibi")).toHaveAttribute("data-mood", "success");
-    expect(within(card).getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/tasks/t1");
+    // Several merged tasks: the list of them rather than a guessed first one.
+    expect(within(card).getByRole("link", { name: "Open completed tasks" })).toHaveAttribute("href", "/tasks?state=COMPLETED");
     await expectAccessible(container);
     await userEvent.setup().click(within(card).getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
@@ -117,7 +118,8 @@ describe("first merged change (KIN-162)", () => {
     server.use(http.get("/api/tasks", () => json({ tasks: [done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } })));
     cleanup();
     await renderApp("/", "ru");
-    expect(await screen.findByRole("region", { name: "Первое изменение влито" })).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Первое изменение влито" });
+    expect(within(card).getByRole("link", { name: "Открыть задачу" })).toHaveAttribute("href", "/tasks/t1");
     window.localStorage.clear();
   });
 });

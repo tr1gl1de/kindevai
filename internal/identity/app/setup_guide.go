@@ -97,5 +97,10 @@ func (s *SetupGuideService) Dismiss(ctx context.Context, actor auth.Principal) (
 	if err != nil {
 		return SetupGuideView{}, fmt.Errorf("dismissing setup guide: %w", err)
 	}
-	return s.withFacts(ctx, v)
+	// The dismissal is committed: a failed facts read must not report it as failed (the client refetches the guide).
+	if full, err := s.withFacts(ctx, v); err == nil {
+		return full, nil
+	}
+	v.PublicURL = s.PublicURL
+	return v, nil
 }

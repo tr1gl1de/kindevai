@@ -151,7 +151,6 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
 
 const fields = ["title"] as const;
 
-/** Manual task in a project the user manages (Owner or project admin). */
 /** The empty task list's next steps (KIN-162): create a task here, connect YouTrack, or first create a project. */
 function NoTasksActions({ canCreate, owner }: { canCreate: boolean; owner: boolean }) {
   const { t } = useTranslation();
@@ -178,6 +177,7 @@ function NoTasksActions({ canCreate, owner }: { canCreate: boolean; owner: boole
 
 const CREATE_TASK_ID = "create-task";
 
+/** Manual task in a project the user manages (Owner or project admin). */
 function CreateTask({ projects, preselect }: { projects: Project[]; preselect: string }) {
   const { t } = useTranslation();
   const notify = useNotify();

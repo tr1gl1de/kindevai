@@ -9,24 +9,26 @@ import (
 )
 
 // TestTerminalGrantTranscriptVector pins the canonical payload the Control Plane signs for a terminal session
-// (KIN-138). Changing it breaks every deployed runner: bump TerminalGrantContext's version instead.
+// (KIN-138; v2 binds the runner's connection, KIN-139). Changing it breaks every deployed runner: bump
+// TerminalGrantContext's version instead.
 func TestTerminalGrantTranscriptVector(t *testing.T) {
 	t.Parallel()
-	got, err := TerminalGrantTranscript(TerminalGrantFields{RunnerID: "runner-1", Session: "sess-1", User: "user-1",
-		ExpiresAt: 1795000000})
+	got, err := TerminalGrantTranscript(TerminalGrantFields{RunnerID: "runner-1", Connection: "conn-1", Session: "sess-1",
+		User: "user-1", ExpiresAt: 1795000000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "kindevai-terminal-grant/1\nrunner-1\nsess-1\nuser-1\n1795000000"; string(got) != want {
+	if want := "kindevai-terminal-grant/2\nrunner-1\nconn-1\nsess-1\nuser-1\n1795000000"; string(got) != want {
 		t.Fatalf("transcript %q, want %q", got, want)
 	}
 }
 
 func TestTerminalGrantTranscriptRejectsAmbiguousFields(t *testing.T) {
 	t.Parallel()
-	ok := TerminalGrantFields{RunnerID: "r", Session: "s", User: "u", ExpiresAt: 1}
+	ok := TerminalGrantFields{RunnerID: "r", Connection: "c", Session: "s", User: "u", ExpiresAt: 1}
 	for name, f := range map[string]func(*TerminalGrantFields){
 		"empty runner":    func(g *TerminalGrantFields) { g.RunnerID = "" },
+		"empty conn":      func(g *TerminalGrantFields) { g.Connection = "" },
 		"newline session": func(g *TerminalGrantFields) { g.Session = "s\nx" },
 		"empty user":      func(g *TerminalGrantFields) { g.User = "" },
 		"no expiry":       func(g *TerminalGrantFields) { g.ExpiresAt = 0 },
@@ -46,7 +48,7 @@ func TestTerminalGrantSignAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := TerminalGrantFields{RunnerID: "runner-1", Session: "sess-1", User: "user-1", ExpiresAt: 1795000000}
+	f := TerminalGrantFields{RunnerID: "runner-1", Connection: "conn-1", Session: "sess-1", User: "user-1", ExpiresAt: 1795000000}
 	g, err := SignTerminalGrant(priv, f)
 	if err != nil {
 		t.Fatal(err)
@@ -54,31 +56,33 @@ func TestTerminalGrantSignAndVerify(t *testing.T) {
 	if g.User != "user-1" || g.ExpiresAt != 1795000000 {
 		t.Fatalf("grant %+v", g)
 	}
-	if err := VerifyTerminalGrant(pub, "runner-1", "sess-1", g); err != nil {
+	if err := VerifyTerminalGrant(pub, "runner-1", "conn-1", "sess-1", g); err != nil {
 		t.Fatalf("valid grant refused: %v", err)
 	}
 	for name, check := range map[string]func() error{
-		"other runner":  func() error { return VerifyTerminalGrant(pub, "runner-2", "sess-1", g) },
-		"other session": func() error { return VerifyTerminalGrant(pub, "runner-1", "sess-2", g) },
+		"other runner":  func() error { return VerifyTerminalGrant(pub, "runner-2", "conn-1", "sess-1", g) },
+		"other session": func() error { return VerifyTerminalGrant(pub, "runner-1", "conn-1", "sess-2", g) },
+		// KIN-139: a grant signed for an earlier connection (the runner restarted or reconnected) is refused.
+		"other connection": func() error { return VerifyTerminalGrant(pub, "runner-1", "conn-2", "sess-1", g) },
 		"other user": func() error {
 			h := g
 			h.User = "user-2"
-			return VerifyTerminalGrant(pub, "runner-1", "sess-1", h)
+			return VerifyTerminalGrant(pub, "runner-1", "conn-1", "sess-1", h)
 		},
 		"later expiry": func() error {
 			h := g
 			h.ExpiresAt++
-			return VerifyTerminalGrant(pub, "runner-1", "sess-1", h)
+			return VerifyTerminalGrant(pub, "runner-1", "conn-1", "sess-1", h)
 		},
 		"garbage signature": func() error {
 			h := g
 			h.Signature = "!!"
-			return VerifyTerminalGrant(pub, "runner-1", "sess-1", h)
+			return VerifyTerminalGrant(pub, "runner-1", "conn-1", "sess-1", h)
 		},
-		"no key": func() error { return VerifyTerminalGrant(nil, "runner-1", "sess-1", g) },
+		"no key": func() error { return VerifyTerminalGrant(nil, "runner-1", "conn-1", "sess-1", g) },
 		"other key": func() error {
 			other, _, _ := ed25519.GenerateKey(nil)
-			return VerifyTerminalGrant(other, "runner-1", "sess-1", g)
+			return VerifyTerminalGrant(other, "runner-1", "conn-1", "sess-1", g)
 		},
 	} {
 		if err := check(); !errors.Is(err, ErrTerminalGrant) {

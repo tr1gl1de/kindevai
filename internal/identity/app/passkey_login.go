@@ -53,7 +53,7 @@ func (s *PasskeyService) BeginLogin(ctx context.Context, rp domain.RelyingParty)
 	if err != nil {
 		return SignIn{}, err
 	}
-	opts, err := s.Ceremony.AssertionOptions(rp, ch.Value)
+	opts, err := s.Ceremony.RequestOptions(rp, ch.Value, nil)
 	if err != nil {
 		return SignIn{}, fmt.Errorf("request options: %w", err)
 	}
@@ -64,7 +64,8 @@ func (s *PasskeyService) BeginLogin(ctx context.Context, rp domain.RelyingParty)
 }
 
 // FinishLogin consumes the sign-in challenge, verifies the assertion with the passkey its credential id and user
-// handle name, applies the signature-counter rule and opens a session via passkey. Every refusal — bad or used
+// handle name, applies the signature-counter rule (domain.CheckSignCount, shared with KIN-152 step-up) and opens a
+// session via passkey. Every refusal — bad or used
 // challenge, unknown credential, foreign user handle, failed verification, disabled account, suspected clone — is
 // domain.ErrPasskeyInvalid, so the answer never tells which accounts or credentials exist; the reason goes to the
 // audit log only. A counter that does not advance marks the passkey as a suspected clone, audits it and alerts the
@@ -80,14 +81,15 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 		return "", domain.User{}, err
 	}
 	var u domain.User
+	var p domain.Passkey
 	unknown := false
 	find := func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error) {
-		p, err := s.Repo.ByCredentialID(ctx, credentialID)
+		found, err := s.Repo.ByCredentialID(ctx, credentialID)
 		if err != nil {
 			unknown = errors.Is(err, domain.ErrNotFound)
 			return PasskeyUser{}, domain.Passkey{}, err
 		}
-		handle, err := s.Repo.UserHandle(ctx, p.UserID)
+		handle, err := s.Repo.UserHandle(ctx, found.UserID)
 		if err != nil {
 			unknown = errors.Is(err, domain.ErrNotFound)
 			return PasskeyUser{}, domain.Passkey{}, err
@@ -96,23 +98,23 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 			unknown = true
 			return PasskeyUser{}, domain.Passkey{}, domain.ErrNotFound
 		}
-		if u, err = s.Users.ByID(ctx, p.UserID); err != nil {
+		if u, err = s.Users.ByID(ctx, found.UserID); err != nil {
 			unknown = errors.Is(err, domain.ErrNotFound)
 			return PasskeyUser{}, domain.Passkey{}, err
 		}
-		return PasskeyUser{Handle: handle, Name: string(u.Login)}, p, nil
+		p = found
+		return PasskeyUser{Handle: handle, Name: string(u.Login)}, found, nil
 	}
-	a, err := s.Ceremony.VerifyAssertion(rp, ch.Value, response, find)
+	a, err := s.Ceremony.VerifyDiscoverable(rp, ch.Value, response, find)
 	if errors.Is(err, domain.ErrPasskeyInvalid) {
 		if unknown {
 			return "", domain.User{}, s.loginFailed(ctx, domain.User{}, domain.Passkey{}, failPasskeyUnknown, client)
 		}
-		return "", domain.User{}, s.loginFailed(ctx, u, a.Passkey, failPasskeyAssertion, client)
+		return "", domain.User{}, s.loginFailed(ctx, u, p, failPasskeyAssertion, client)
 	}
 	if err != nil {
 		return "", domain.User{}, err
 	}
-	p := a.Passkey
 	if u.Disabled {
 		return "", domain.User{}, s.loginFailed(ctx, u, p, failDisabled, client)
 	}
@@ -128,7 +130,7 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 	}
 	sess.Via = domain.ViaPasskey
 	err = s.inTx(ctx, func(ctx context.Context) error {
-		if err := s.Repo.RecordSignIn(ctx, p.ID, a.SignCount, now); err != nil {
+		if err := s.Repo.RecordUse(ctx, u.ID, p.ID, a.SignCount, a.BackupState, now); err != nil {
 			return err
 		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
@@ -138,7 +140,7 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 			Subject: userSubject(u.ID), Details: map[string]string{"ip": client, "method": methodPasskey,
 				"passkeyId": p.ID, "name": string(p.Name)}})
 	})
-	if errors.Is(err, domain.ErrPasskeyCloneSuspected) { // a concurrent sign-in advanced the counter past this one
+	if errors.Is(err, domain.ErrPasskeyCloned) { // a concurrent sign-in advanced the counter past this one
 		return "", domain.User{}, s.cloneSuspected(ctx, u, p, a.SignCount, client)
 	}
 	if err != nil {

@@ -32,6 +32,7 @@ import (
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	routingapp "github.com/tr1gl1de/kindevai/internal/routing/app"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	terminalapp "github.com/tr1gl1de/kindevai/internal/runners/terminal/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -91,6 +92,7 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 	msg.Outbox.Handle(runnersapp.TopicCLIUsageLimitHit, ev.CLIUsageLimitHit)                  // KIN-142
 	msg.Outbox.Handle(runnersapp.TopicCLIUsageHigh, ev.CLIUsageLimitHit)                      // KIN-142 (optional notice)
 	msg.Outbox.Handle(runnersapp.TopicCLIUsageReset, ev.CLIUsageReset)                        // KIN-142
+	msg.Outbox.Handle(terminalapp.TopicTerminalOpened, ev.TerminalOpened)                     // KIN-139
 	msg.Outbox.Handle(identityapp.TopicPasskeyCloneSuspected, ev.PasskeyCloneSuspected)       // KIN-150
 	bot := alertBot{
 		vault:    botTokenVault{&integrationsapp.Vault{Store: integrationsdb.New(inst.DB), Cipher: inst.Box, Now: time.Now}},

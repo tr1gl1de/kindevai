@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import type { Me } from "../../api/types";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
-import { base64urlToBuffer, bufferToBase64url } from "./passkey";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 const CHALLENGE = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
@@ -66,13 +65,6 @@ function passkeyServer() {
 }
 
 describe("passkey sign-in (KIN-150)", () => {
-  it("round-trips base64url", () => {
-    const buf = base64urlToBuffer(CHALLENGE);
-    expect(buf.byteLength).toBe(32);
-    expect(bufferToBase64url(buf)).toBe(CHALLENGE);
-    expect(bufferToBase64url(bytes(0xfb, 0xff))).toBe("-_8");
-  });
-
   it("offers no passkey where the server does not allow it", async () => {
     await renderApp("/", "en");
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
@@ -91,8 +83,8 @@ describe("passkey sign-in (KIN-150)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     const opts = get.mock.calls[0]![0];
     expect(opts.mediation).toBeUndefined();
-    expect(bufferToBase64url(opts.publicKey!.challenge as ArrayBuffer)).toBe(CHALLENGE);
-    expect(opts.publicKey!.allowCredentials).toEqual([]);
+    expect(new Uint8Array(opts.publicKey!.challenge as ArrayBuffer)).toEqual(Uint8Array.from({ length: 32 }, (_, i) => i));
+    expect(opts.publicKey!.allowCredentials ?? []).toEqual([]); // discoverable: no allow-list
     expect(finished).toEqual([
       {
         challengeId: "ch-1",

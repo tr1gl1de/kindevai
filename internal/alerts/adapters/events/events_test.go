@@ -186,6 +186,25 @@ func TestOwnerRecoveredRaisesACriticalAlert(t *testing.T) {
 	}
 }
 
+// KIN-139 AC: an Owner opening a runner terminal raises an info alert per session ("Terminal opened on <runner> by
+// <user>"), which the Alert Center sends to the Owners over Telegram.
+func TestTerminalOpenedRaisesAnInfoAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened",
+		map[string]any{"runnerId": "r1", "terminalSession": "s1", "userId": "u1", "login": "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.TerminalOpenedDedupKey("s1"))
+	if !ok || a.Kind != domain.KindTerminalOpened || a.Severity != domain.SeverityInfo || a.Subject != "r1" ||
+		a.Details["login"] != "owner" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened", map[string]any{"login": "x"}); !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // KIN-150: a suspected cloned passkey raises a critical alert for the Owners.
 func TestPasskeyCloneSuspectedRaisesACriticalAlert(t *testing.T) {
 	t.Parallel()

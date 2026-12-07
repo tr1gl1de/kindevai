@@ -8,7 +8,8 @@ import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { Button } from "../../ui/Button";
 import { useLogin, usePasskeyLogin } from "./api";
-import { conditionalMediationAvailable, isPasskeyCancel, passkeysSupported } from "./passkey";
+import { conditionalMediationAvailable, isPasskeyCancel } from "./passkey";
+import { webauthnSupported } from "./webauthn";
 import { useAuthMethods } from "../telegram/api";
 import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
@@ -42,7 +43,7 @@ export function LoginPage() {
   const login = useLogin();
   const methods = useAuthMethods();
   const telegramUrl = methods.data?.telegram?.authUrl;
-  const passkeyEnabled = !!methods.data?.passkey && passkeysSupported();
+  const passkeyEnabled = !!methods.data?.passkey && webauthnSupported();
   const passkey = usePasskeyLogin(); // the "Sign in with a passkey" button
   // Conditional mediation: passkeys offered in the login field's autofill. mutateAsync is stable across renders.
   const { mutateAsync: autofillLogin } = usePasskeyLogin();

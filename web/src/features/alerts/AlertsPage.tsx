@@ -92,6 +92,8 @@ export function useAlertText() {
         });
       case "owner_recovered":
         return t("alerts.kind_owner_recovered", { subject: a.subject });
+      case "runner_terminal_opened":
+        return t("alerts.kind_runner_terminal_opened", { subject: a.subject, login: a.details.login ?? "?" });
       case "passkey_clone_suspected":
         return t("alerts.kind_passkey_clone_suspected", { subject: a.subject, name: a.details.name ?? "?" });
       default:

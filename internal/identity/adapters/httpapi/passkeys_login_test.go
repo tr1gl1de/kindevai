@@ -2,10 +2,7 @@ package httpapi
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,40 +12,6 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 )
-
-// get answers the request options from login/begin with an assertion (PublicKeyCredential JSON).
-func (a *authenticator) get(t *testing.T, options json.RawMessage) json.RawMessage {
-	t.Helper()
-	var opts struct {
-		PublicKey struct {
-			Challenge string `json:"challenge"`
-		} `json:"publicKey"`
-	}
-	if err := json.Unmarshal(options, &opts); err != nil || opts.PublicKey.Challenge == "" {
-		t.Fatalf("options %s: %v", options, err)
-	}
-	clientData, _ := json.Marshal(map[string]any{"type": "webauthn.get", "challenge": opts.PublicKey.Challenge,
-		"origin": a.origin, "crossOrigin": false})
-	rpHash := sha256.Sum256([]byte(a.rpID))
-	var auth bytes.Buffer
-	auth.Write(rpHash[:])
-	auth.WriteByte(a.flags &^ 0x40) // no attested credential data in an assertion
-	_ = binary.Write(&auth, binary.BigEndian, a.count)
-	cdHash := sha256.Sum256(clientData)
-	digest := sha256.Sum256(append(bytes.Clone(auth.Bytes()), cdHash[:]...))
-	sig, err := ecdsa.SignASN1(rand.Reader, a.key, digest[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, _ := json.Marshal(map[string]any{
-		"id": b64.EncodeToString(a.credID), "rawId": b64.EncodeToString(a.credID), "type": "public-key",
-		"authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
-		"response": map[string]any{"clientDataJSON": b64.EncodeToString(clientData),
-			"authenticatorData": b64.EncodeToString(auth.Bytes()), "signature": b64.EncodeToString(sig),
-			"userHandle": b64.EncodeToString(a.handle)},
-	})
-	return out
-}
 
 // loginBegin starts a passkey sign-in without a session and returns the challenge id and request options.
 func (e *pkEnv) loginBegin(t *testing.T) (string, json.RawMessage) {
@@ -73,7 +36,7 @@ func (e *pkEnv) loginFinish(t *testing.T, challengeID string, cred json.RawMessa
 func (e *pkEnv) signIn(t *testing.T, a *authenticator) *httptest.ResponseRecorder {
 	t.Helper()
 	id, opts := e.loginBegin(t)
-	return e.loginFinish(t, id, a.get(t, opts))
+	return e.loginFinish(t, id, a.assert(t, opts))
 }
 
 // withPasskey registers a fresh authenticator for alice and returns it.
@@ -130,7 +93,7 @@ func TestPasskeySignInDiscoverable(t *testing.T) {
 	}
 
 	a.count = 7
-	rec := e.loginFinish(t, id, a.get(t, opts))
+	rec := e.loginFinish(t, id, a.assert(t, opts))
 	if rec.Code != 200 {
 		t.Fatalf("login/finish = %d %s", rec.Code, rec.Body)
 	}
@@ -201,7 +164,7 @@ func TestPasskeySignInReplayAndExpiredChallenge(t *testing.T) {
 	a := e.withPasskey(t)
 
 	id, opts := e.loginBegin(t)
-	assertion := a.get(t, opts)
+	assertion := a.assert(t, opts)
 	if rec := e.loginFinish(t, id, assertion); rec.Code != 200 {
 		t.Fatalf("first use = %d %s", rec.Code, rec.Body)
 	}
@@ -211,7 +174,7 @@ func TestPasskeySignInReplayAndExpiredChallenge(t *testing.T) {
 
 	id3, opts3 := e.loginBegin(t)
 	e.clock.add(2*time.Minute + time.Second)
-	wantPasskeyInvalid(t, e.loginFinish(t, id3, a.get(t, opts3)))
+	wantPasskeyInvalid(t, e.loginFinish(t, id3, a.assert(t, opts3)))
 
 	// A sign-in challenge is never accepted by registration, nor a registration one by sign-in.
 	alice, _ := login(t, e.h, "alice", pkPass)
@@ -220,7 +183,7 @@ func TestPasskeySignInReplayAndExpiredChallenge(t *testing.T) {
 		t.Fatalf("login challenge used for registration = %d", rec.Code)
 	}
 	regID, regOpts := e.begin(t, alice, map[string]string{})
-	wantPasskeyInvalid(t, e.loginFinish(t, regID, a.get(t, regOpts)))
+	wantPasskeyInvalid(t, e.loginFinish(t, regID, a.assert(t, regOpts)))
 }
 
 func TestPasskeySignInRejectsWrongOriginAndRPID(t *testing.T) {
@@ -342,10 +305,10 @@ func TestPasskeySignInRateLimitSharedWithPasswordLogin(t *testing.T) {
 	e := passkeyStackWith(t, pkOrigin, 4)
 	stranger := newAuthenticator(t)
 	stranger.handle = bytes.Repeat([]byte{7}, 64)
-	id, opts := e.loginBegin(t)                                        // 1
-	wantPasskeyInvalid(t, e.loginFinish(t, id, stranger.get(t, opts))) // 2
-	id, opts = e.loginBegin(t)                                         // 3
-	wantPasskeyInvalid(t, e.loginFinish(t, id, stranger.get(t, opts))) // 4
+	id, opts := e.loginBegin(t)                                           // 1
+	wantPasskeyInvalid(t, e.loginFinish(t, id, stranger.assert(t, opts))) // 2
+	id, opts = e.loginBegin(t)                                            // 3
+	wantPasskeyInvalid(t, e.loginFinish(t, id, stranger.assert(t, opts))) // 4
 	if rec := e.call(t, "POST", "/api/auth/passkeys/login/begin", "", map[string]string{}); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("begin after the limit = %d", rec.Code)
 	}
@@ -353,7 +316,7 @@ func TestPasskeySignInRateLimitSharedWithPasswordLogin(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("password login after passkey failures = %d", rec.Code)
 	}
-	if rec := e.loginFinish(t, "x", stranger.get(t, opts)); rec.Code != http.StatusTooManyRequests {
+	if rec := e.loginFinish(t, "x", stranger.assert(t, opts)); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("finish after the limit = %d", rec.Code)
 	}
 }
@@ -391,7 +354,7 @@ func TestPasskeySignInStorageFailureIsNotACredentialFailure(t *testing.T) {
 	if _, err := e.db.ExecContext(t.Context(), "DROP TABLE webauthn_user_handles"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := e.loginFinish(t, id, a.get(t, opts)); rec.Code != http.StatusInternalServerError {
+	if rec := e.loginFinish(t, id, a.assert(t, opts)); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("finish with a broken store = %d %s", rec.Code, rec.Body)
 	}
 }

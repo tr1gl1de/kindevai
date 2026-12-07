@@ -40,7 +40,7 @@ type PasskeyRepository interface {
 	DeleteExpiredChallenges(ctx context.Context, now time.Time) error
 	// Sign-in (KIN-150).
 	ByCredentialID(ctx context.Context, credentialID []byte) (domain.Passkey, error)
-	RecordSignIn(ctx context.Context, id string, signCount uint32, at time.Time) error
+	RecordUse(ctx context.Context, userID, id string, signCount uint32, backupState bool, at time.Time) error
 	MarkSuspectedClone(ctx context.Context, id string, at time.Time) (bool, error)
 }
 
@@ -58,19 +58,14 @@ type PasskeyCeremony interface {
 	// VerifyCreation checks an attestation response against the challenge, RP ID and origins; any failure is
 	// domain.ErrPasskeyInvalid. The returned passkey has only the credential fields set.
 	VerifyCreation(rp domain.RelyingParty, u PasskeyUser, challenge []byte, response []byte) (domain.Passkey, error)
-	// AssertionOptions returns the JSON for navigator.credentials.get() of a discoverable sign-in (KIN-150).
-	AssertionOptions(rp domain.RelyingParty, challenge []byte) (json.RawMessage, error)
-	// VerifyAssertion checks a sign-in response against the challenge, RP ID and origins with the passkey find
+	// RequestOptions returns the JSON for navigator.credentials.get(); no allowed passkeys = a discoverable
+	// sign-in (KIN-150).
+	RequestOptions(rp domain.RelyingParty, challenge []byte, allow []domain.Passkey) (json.RawMessage, error)
+	// VerifyDiscoverable checks a sign-in response against the challenge, RP ID and origins with the passkey find
 	// returns for the presented credential id and user handle; any failure is domain.ErrPasskeyInvalid, except
 	// that find's own errors other than domain.ErrNotFound (storage failures) are returned as they are.
-	VerifyAssertion(rp domain.RelyingParty, challenge, response []byte,
-		find func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error)) (PasskeyAssertion, error)
-}
-
-// PasskeyAssertion is a verified sign-in: the stored passkey used and the signature counter it reported.
-type PasskeyAssertion struct {
-	Passkey   domain.Passkey
-	SignCount uint32
+	VerifyDiscoverable(rp domain.RelyingParty, challenge, response []byte,
+		find func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error)) (domain.PasskeyAssertion, error)
 }
 
 // SignInMethodGuard keeps a user with at least one way to sign in (*SignInGuard, KIN-149); it runs inside the

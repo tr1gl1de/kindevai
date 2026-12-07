@@ -47,9 +47,8 @@ var (
 	ErrReauthRequired = errors.New("recent sign-in required")
 	// ErrReauthFailed means the re-entered password was wrong (or the account has none).
 	ErrReauthFailed = errors.New("re-authentication failed")
-	// ErrPasskeyCloneSuspected means the authenticator's signature counter did not advance (KIN-150): the
-	// credential's private key is probably in two places.
-	ErrPasskeyCloneSuspected = errors.New("passkey clone suspected")
+	// ErrPasskeyCloned means an assertion's signature counter did not advance: the key may be cloned (KIN-152).
+	ErrPasskeyCloned = errors.New("passkey signature counter did not advance")
 	// ErrPasskeysUnavailable means this installation's address does not allow WebAuthn.
 	ErrPasskeysUnavailable = errors.New("passkeys unavailable")
 )
@@ -103,16 +102,6 @@ type Passkey struct {
 	// SuspectedCloneAt is when sign-in saw a signature counter that did not advance; such a passkey never signs
 	// in again (the user revokes it and registers a new one). Zero when never suspected.
 	SuspectedCloneAt time.Time
-}
-
-// CheckSignCount applies the WebAuthn signature-counter rule (KIN-150): when both the stored and the received
-// counter are non-zero, the received one must be greater, otherwise ErrPasskeyCloneSuspected. Synced passkeys
-// always report 0 and are accepted.
-func CheckSignCount(stored, received uint32) error {
-	if stored != 0 && received != 0 && received <= stored {
-		return ErrPasskeyCloneSuspected
-	}
-	return nil
 }
 
 // AAGUIDString formats the authenticator model id as a UUID ("" when absent).
@@ -176,12 +165,29 @@ func NewChallenge(rnd io.Reader, purpose ChallengePurpose, userID string, sessio
 		return "", Challenge{}, fmt.Errorf("generating challenge: %w", err)
 	}
 	ttl := RegisterChallengeTTL
-	if purpose == PurposeLogin {
+	switch purpose {
+	case PurposeLogin:
 		ttl = LoginChallengeTTL
+	case PurposeStepUp:
+		ttl = StepUpChallengeTTL
+	case PurposeRegister:
 	}
 	plain := base64.RawURLEncoding.EncodeToString(id[:])
 	return plain, Challenge{IDHash: HashChallengeID(plain), UserID: userID, SessionHash: sessionHash, Purpose: purpose,
 		Scope: scope, Value: value, CreatedAt: now, ExpiresAt: now.Add(ttl)}, nil
+}
+
+// CheckSignCount applies the WebAuthn signature-counter rule to an assertion: an authenticator that counts must
+// report more than the stored value; one that never counts reports 0 every time (most synced passkeys). Anything
+// else is ErrPasskeyCloned — the assertion is refused and the stored counter kept.
+func CheckSignCount(stored, got uint32) error {
+	if got == 0 && stored == 0 {
+		return nil
+	}
+	if got <= stored {
+		return ErrPasskeyCloned
+	}
+	return nil
 }
 
 // HashChallengeID is the lookup key for a presented challenge id.

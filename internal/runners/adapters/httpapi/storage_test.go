@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
@@ -172,5 +174,21 @@ func TestStorageOverviewShowsRunnerOutputStorage(t *testing.T) {
 	}
 	if w := e.do(t, "bob", "GET", "/api/storage/overview", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("member = %d", w.Code)
+	}
+}
+
+// AC (KIN-131): the Storage Overview counts the stored agent artifacts against their quota.
+func TestStorageOverviewCountsAgentArtifacts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	if ov := decode[StorageOverview](t, e.do(t, "owner", "GET", "/api/storage/overview", nil)); ov.AgentArtifacts != nil {
+		t.Fatalf("artifacts without a source = %+v", ov.AgentArtifacts)
+	}
+	e.tel.Artifacts = func(context.Context) (app.ArtifactStorage, error) {
+		return app.ArtifactStorage{UsedBytes: 3 << 20, Files: 4, QuotaBytes: 2 << 30}, nil
+	}
+	ov := decode[StorageOverview](t, e.do(t, "owner", "GET", "/api/storage/overview", nil))
+	if a := ov.AgentArtifacts; a == nil || *a != (AgentArtifactsView{UsedBytes: 3 << 20, Files: 4, QuotaBytes: 2 << 30}) {
+		t.Fatalf("artifacts = %+v", a)
 	}
 }

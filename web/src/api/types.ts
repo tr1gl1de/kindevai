@@ -275,6 +275,14 @@ export interface StorageOverview {
   machines: StorageMachine[];
   /** Runner output stored in the Control Plane's database (KIN-52 limit, KIN-59); absent on older servers. */
   runnerOutput?: RunnerOutputStorage;
+  /** Agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota; absent on older servers. */
+  agentArtifacts?: AgentArtifactsStorage;
+}
+
+export interface AgentArtifactsStorage {
+  usedBytes: number;
+  files: number;
+  quotaBytes: number;
 }
 
 /** ok; high: ≥ 90% of the limit (the oldest finished output is evicted); full: new output is being dropped. */

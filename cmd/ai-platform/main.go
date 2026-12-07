@@ -98,6 +98,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		"GitHub REST API base URL (GitHub Enterprise Server: https://<host>/api/v3)")
 	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
 	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
+	artFlags := addArtifactFlags(fset, os.Getenv)   // KIN-131
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
@@ -106,6 +107,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	attLimits, err := attFlags.limits()
+	if err != nil {
+		return err
+	}
+	artCfg, err := artFlags.config()
 	if err != nil {
 		return err
 	}
@@ -174,10 +179,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, files)
-	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)     // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)    // KIN-37 CI fix loop, policy-gated merge into dev
-	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
-	intake.planWith(apv.Workflow)                             // KIN-85 intake tasks auto-planned (per project)
+	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
+	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)         // KIN-37 CI fix loop, policy-gated merge into dev
+	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
+	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
 	modules = append(modules, netHTTP)
@@ -197,6 +203,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
+	defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()     // KIN-131
 
 	assets, built := web.Assets()
 	if !built {

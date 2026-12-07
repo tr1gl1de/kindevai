@@ -271,6 +271,8 @@ type DiscussionThread struct {
 	Drafts      []domain.Attachment
 	// AttachmentLimits are the limits a new message's attachments must keep (zero when attachments are off).
 	AttachmentLimits domain.AttachmentLimits
+	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
+	Artifacts map[string][]domain.Artifact
 }
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
@@ -314,6 +316,9 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 			return out, err
 		}
 		out.AttachmentLimits = s.attachmentLimits()
+	}
+	if out.Artifacts, err = s.answerArtifacts(ctx, t.ID, out.Messages); err != nil {
+		return out, err
 	}
 	return out, nil
 }

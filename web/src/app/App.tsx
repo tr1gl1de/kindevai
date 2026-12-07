@@ -47,6 +47,7 @@ const MaintenancePage = page(() => import("../features/maintenance/MaintenancePa
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
+const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
 
 /** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
@@ -86,6 +87,8 @@ function Gate() {
 
   // Invitation links are for people without an account: no setup or session checks apply.
   if (location.pathname === "/invite") return <AcceptInvitePage />;
+  // Telegram Login returns here (KIN-148); the page signs in or links, then leaves.
+  if (location.pathname === "/login/telegram" && !tg) return <TelegramWebLoginPage />;
   // Owner recovery links (printed by `ai-platform recover-owner`) are for an Owner who cannot sign in.
   if (location.pathname === "/recover") return <RecoverPage />;
   if (tg && target?.kind === "invite")

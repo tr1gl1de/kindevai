@@ -6,6 +6,8 @@ import { FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useLogin } from "./api";
+import { useAuthMethods } from "../telegram/api";
+import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
 
 const fields = ["login", "password"] as const;
@@ -13,6 +15,8 @@ const fields = ["login", "password"] as const;
 export function LoginPage() {
   const { t } = useTranslation();
   const login = useLogin();
+  const methods = useAuthMethods();
+  const telegramUrl = methods.data?.telegram?.authUrl;
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState({ login: "", password: "" });
   const [formError, setFormError] = useState<string>();
@@ -67,6 +71,7 @@ export function LoginPage() {
           {login.isPending ? t("form.submitting") : t("login.submit")}
         </button>
       </form>
+      {telegramUrl && <TelegramLoginButton authUrl={telegramUrl} intent="login" divider />}
     </AuthLayout>
   );
 }

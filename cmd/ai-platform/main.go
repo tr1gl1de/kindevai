@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	identitydomain "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
@@ -113,6 +114,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	passkeyRP, err := identitydomain.NewRelyingParty(*publicURL) // KIN-147: RP ID and origins only from --public-url
+	if err != nil {
+		return err
+	}
 	ghURL, err := integrations.NewBaseURL(*githubAPI)
 	if err != nil {
 		return fmt.Errorf("--github-api-url: %w", err)
@@ -147,6 +152,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
 	msg := newMessaging(inst, logger)
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)

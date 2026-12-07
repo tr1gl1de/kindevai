@@ -6,6 +6,7 @@ import { buttonClass, Button } from "../../ui/Button";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
+import { DeleteArtifactButton } from "./DeleteArtifact";
 import { DownloadLink, kindName, ShareButton } from "./FileCard";
 import { KindIcon, previewKind } from "./kinds";
 import { MarkdownView } from "./markdown";
@@ -18,12 +19,14 @@ import "./artifacts.css";
  * new-tab and download fallback (Chromium may refuse a PDF under the download's sandbox CSP), anything else as details
  * with a download. Escape or Close closes it; focus returns to the button that opened it.
  */
-export function ArtifactPreview({ taskId, a, opener, share, onClose }: {
+export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, onClose }: {
   taskId: string;
   a: Artifact;
   opener?: HTMLElement | null;
   /** Open with the share-link section shown (the card's Share button). */
   share?: boolean;
+  /** The caller is the Owner: Delete (with a confirmation) closes the preview once the file is gone (KIN-159). */
+  canDelete?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -39,6 +42,8 @@ export function ArtifactPreview({ taskId, a, opener, share, onClose }: {
     others.forEach((el) => el.setAttribute("inert", ""));
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // A confirmation opened over the preview handles its own keys.
+      if (!ref.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
       if (e.key === "Escape") onClose();
       if (e.key !== "Tab") return;
       const items = [...(ref.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), iframe, [tabindex='0']") ?? [])];
@@ -89,6 +94,7 @@ export function ArtifactPreview({ taskId, a, opener, share, onClose }: {
             <ShareButton taskId={taskId} a={a} size="md" />
           )}
           <DownloadLink taskId={taskId} a={a} size="md" variant="secondary" />
+          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} size="md" onDeleted={onClose} />}
         </div>
       </div>
     </div>,

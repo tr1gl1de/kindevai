@@ -339,7 +339,7 @@ function TelegramStep() {
       )}
       <h3>{t("setupGuide.botTitle")}</h3>
       <p>
-        {t("setupGuide.miniAppUrl")} <span className="code-value">{miniAppUrl}</span>
+        {t("setupGuide.miniAppUrl")} <code>{miniAppUrl}</code>
       </p>
       <CopyButton text={miniAppUrl} label={t("setupGuide.copyMiniAppUrl")} failedHint={t("runners.copyFailed")} />
       {settings.isPending && <Loading />}

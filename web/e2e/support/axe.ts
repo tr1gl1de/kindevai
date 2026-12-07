@@ -40,7 +40,7 @@ export async function axeViolations(page: Page): Promise<Violation[]> {
  * Violations the suite already knows about, each owned by a follow-up issue that removes its entry when fixed. An
  * entry hides only the matching nodes; anything else on the page still fails. Keep this list short and specific.
  */
-interface KnownIssue {
+export interface KnownIssue {
   rule: string;
   issue: string;
   why: string;
@@ -52,9 +52,9 @@ interface KnownIssue {
 export const knownIssues: KnownIssue[] = [];
 
 /** The violations left after removing the known issues of this screen and variant. */
-export function unknownViolations(violations: Violation[], screen: string, variant: Variant): Violation[] {
+export function unknownViolations(violations: Violation[], screen: string, variant: Variant, issues = knownIssues): Violation[] {
   const known = (rule: string, target: string) =>
-    knownIssues.some(
+    issues.some(
       (k) =>
         k.rule === rule &&
         (k.screens === undefined || k.screens.includes(screen)) &&

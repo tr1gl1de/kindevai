@@ -61,5 +61,9 @@ export async function expectStatus(text: string | RegExp) {
   const { screen, waitFor } = await import("@testing-library/react");
   const { expect } = await import("vitest");
   // The app-wide notice (ui/notify.tsx); a page may have status regions of its own (the task's state line, KIN-164).
-  await waitFor(() => expect(screen.getAllByRole("status").find((el) => el.matches("output.notice"))).toHaveTextContent(text));
+  await waitFor(() => {
+    const notice = screen.getAllByRole("status").find((el) => el.matches("output.notice"));
+    if (!notice) throw new Error("no app-wide notice (output.notice) on the page");
+    expect(notice).toHaveTextContent(text);
+  });
 }

@@ -79,13 +79,23 @@ describe("typography", () => {
     const { default: config } = await import("../../vite.config");
     const limit = config.build?.assetsInlineLimit;
     if (typeof limit !== "function") throw new Error("build.assetsInlineLimit must decide per file");
-    for (const f of ["a.woff2", "a.woff", "a.ttf", "a.otf"]) expect(limit(f, Buffer.alloc(16)), f).toBe(false);
+    for (const f of ["a.woff2", "a.woff", "a.ttf", "a.otf"]) expect({ f, inline: limit(f, Buffer.alloc(16)) }).toEqual({ f, inline: false });
     // A build in this checkout (make build) is checked too: no stylesheet carries a data: font.
     const assets = `${web}dist/app/assets`;
     if (!existsSync(assets)) return;
     for (const f of readdirSync(assets).filter((n) => n.endsWith(".css"))) {
       expect(`${f}: ${readFileSync(`${assets}/${f}`, "utf8")}`).not.toMatch(/url\(\s*["']?data:(font\/|application\/(x-)?font)/);
     }
+  });
+});
+
+// KIN-164: in the Mini App --accent (current nav, segment rings, chart series, icons) follows Telegram's link colour,
+// which webapp.ts keeps at 4.5:1 on --bg and --surface; the button colour is tuned against its label only.
+describe("Telegram accent", () => {
+  it.each([":root", DARK])("%s takes --accent from the readable link colour", (selector) => {
+    const start = css.indexOf(`${selector} {`);
+    const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+    expect(body).toMatch(/--accent:\s*var\(--tg-theme-link-color,/);
   });
 });
 

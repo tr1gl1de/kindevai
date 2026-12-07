@@ -115,8 +115,16 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 		_, b := owner("GET", "/api/runners/"+reg.RunnerID+"/terminal/status", "")
 		return b
 	}
-	if s := status(); !strings.Contains(s, `"terminal_disabled"`) {
-		t.Fatalf("status before capabilities: %s", s)
+	// The gateway sends authorized before it starts the session's features, so the terminal broker attaches the
+	// link a moment later and status says runner_offline until then (KIN-178). Wait for that by time; once
+	// online, a runner without capabilities must be terminal_disabled, never available.
+	var before string
+	waitFor(t, "the runner link to attach", func() (bool, string) {
+		before = status()
+		return !strings.Contains(before, `"runner_offline"`), before
+	})
+	if !strings.Contains(before, `"terminal_disabled"`) {
+		t.Fatalf("status before capabilities: %s", before)
 	}
 	write(protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", Terminal: true})
 	// The capabilities frame is handled asynchronously: wait for it by time, not by a count of status requests

@@ -182,6 +182,80 @@ table.compact td {
   gap: 4px 12px;
 }
 
+/* Runner terminal (KIN-140): the screen fills the card's width and never scrolls the page sideways (320 px). */
+.terminal-card {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.terminal-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.terminal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.terminal-head h3,
+.terminal-state,
+.terminal-timer,
+.terminal-hint {
+  margin: 0;
+}
+.terminal-state,
+.terminal-timer,
+.terminal-hint {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.terminal-timer {
+  font-variant-numeric: tabular-nums;
+}
+.terminal-toolbar {
+  margin: 0;
+}
+.terminal-screen {
+  min-width: 0;
+  width: 100%;
+  height: min(60vh, 480px);
+  min-height: 220px;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--terminal-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.terminal-screen:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.extra-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tap), 1fr));
+  gap: 6px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.extra-key {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  touch-action: manipulation;
+}
+.extra-key[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+@media (max-width: 600px) {
+  .terminal-screen {
+    height: 45vh;
+  }
+}
+
 /* CLI limits (KIN-143): one block per CLI on the runner page, a compact list in the context panel. */
 .usage-clis {
   display: grid;

@@ -167,8 +167,9 @@ describe("business IDE layout", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(toggle).toHaveAttribute("aria-controls", "context-panel");
     // A page that provides nothing for the panel still shows the runner overview.
-    expect(within(screen.getByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" }))
-      .toBeInTheDocument();
+    const overview = within(screen.getByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    // KIN-179: a runner without CLI limit data says so instead of a bare dash.
+    expect((await within(overview).findByText("No limit data")).closest(".visually-hidden")).toBeNull();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
@@ -278,8 +279,40 @@ describe("business IDE layout", () => {
     expect(within(tree).getByRole("treeitem", { name: /Export CSV/ })).toHaveFocus();
     await user.keyboard("{ArrowUp}");
     expect(login).toHaveFocus();
+    // KIN-164: while the task loads, nothing can take focus (a skeleton, never a "Loading…" heading); focus lands on
+    // the task's own heading once it is there.
+    const focused: string[] = [];
+    const onFocus = (e: FocusEvent) => focused.push((e.target as HTMLElement).textContent ?? "");
+    document.addEventListener("focusin", onFocus);
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1, name: /Add login/ })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: /Add login/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    document.removeEventListener("focusin", onFocus);
+    expect(focused.filter((text) => /Loading/i.test(text))).toEqual([]);
+  });
+
+  // KIN-164 (WCAG 2.5.3): a project item shows only its own name, so its accessible name matches what it shows; its
+  // tasks follow it as level-2 items (WAI-ARIA tree with aria-level) instead of inside it.
+  it("names each tree item by exactly what it shows and keeps focus when a project closes over its task", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    await renderApp("/tasks/t1");
+    const tree = await screen.findByRole("tree", { name: "Projects and tasks" });
+    const login = await within(tree).findByRole("treeitem", { name: /Add login/ });
+    const project = within(tree).getByRole("treeitem", { name: "Alpha" });
+    expect(project).toHaveTextContent(/^Alpha$/);
+    expect(project).toHaveAttribute("aria-level", "1");
+    expect(login).toHaveAttribute("aria-level", "2");
+    expect(login).toHaveAttribute("aria-posinset", "1");
+    expect(login).toHaveAttribute("aria-setsize", "2");
+    // The task page focuses its heading once it loads; the tree is used after that.
+    await screen.findByRole("heading", { level: 1, name: /Add login/ });
+
+    const user = userEvent.setup();
+    login.focus();
+    await user.click(within(project).getByText("Alpha"));
+    expect(project).toHaveAttribute("aria-expanded", "false");
+    expect(project).toHaveFocus();
   });
 
   it("keeps the focus order header → navigation and tree → page → context panel", async () => {

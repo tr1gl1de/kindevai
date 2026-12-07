@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { primaryOverflow } from "../test/hierarchy";
-import { stubViewport } from "../test/viewport";
+import { stubContainerWidth, stubViewport } from "../test/viewport";
 import { Button, IconButton } from "./Button";
 import { Card, Section } from "./Card";
 import { DataTable, type Column } from "./DataTable";
@@ -312,6 +312,40 @@ describe("DataTable", () => {
   });
 });
 
+// KIN-179: a table next to the context panel is narrow on a wide screen: the card layout follows the table's own
+// width (each table says below which width its columns no longer fit), not the viewport's.
+describe("DataTable in a narrow container", () => {
+  let restoreViewport: () => void = () => {};
+  let container: ReturnType<typeof stubContainerWidth>;
+  beforeEach(() => {
+    restoreViewport = stubViewport(1440);
+    container = stubContainerWidth(760);
+  });
+  afterEach(() => {
+    container.restore();
+    restoreViewport();
+  });
+
+  it("shows cards with a Sort by select below the table's width, and the table again when it fits", async () => {
+    const { container: dom } = await renderTable({ cardsBelow: 960 });
+    const wrap = screen.getByRole("table").closest(".table-wrap");
+    expect(wrap).toHaveClass("table-cards");
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toBeInTheDocument();
+    await expectAccessible(dom);
+    act(() => container.resize(1100));
+    expect(wrap).not.toHaveClass("table-cards");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("columnheader", { name: /Size/ })).getByRole("button")).toBeInTheDocument();
+  });
+
+  it("keeps a narrow table a table down to the phone layout's width", async () => {
+    await renderTable();
+    expect(screen.getByRole("table").closest(".table-wrap")).not.toHaveClass("table-cards");
+    act(() => container.resize(700));
+    expect(screen.getByRole("table").closest(".table-wrap")).toHaveClass("table-cards");
+  });
+});
+
 describe("fields", () => {
   it("cap their width at a readable measure, wider for text areas, full on request", async () => {
     await renderWithI18n(
@@ -376,6 +410,31 @@ describe("Tabs", () => {
     expect(onSelect).toHaveBeenCalledWith("danger", "pointer");
     await userEvent.setup().keyboard("{ArrowLeft}");
     expect(onSelect).toHaveBeenLastCalledWith("general", "keyboard");
+  });
+});
+
+// KIN-179: on a phone the tab row is wider than the screen; the hidden side fades out so the row reads as scrollable.
+describe("Tabs wider than the screen", () => {
+  const many = ["Overview", "Members", "Repositories and YouTrack", "Agents", "Integrations"].map((l) => ({
+    id: l.toLowerCase(), label: l, content: <p>{l} panel</p> }));
+
+  it("marks the side with more tabs, and both sides in the middle", async () => {
+    await renderWithI18n(<Tabs label="Project" tabs={many} />);
+    const list = screen.getByRole("tablist", { name: "Project" });
+    const scroll = (left: number, width = 390) => {
+      Object.defineProperty(list, "scrollWidth", { configurable: true, value: 700 });
+      Object.defineProperty(list, "clientWidth", { configurable: true, value: width });
+      Object.defineProperty(list, "scrollLeft", { configurable: true, value: left });
+      act(() => void list.dispatchEvent(new Event("scroll")));
+    };
+    scroll(0);
+    expect(list).toHaveAttribute("data-more", "end");
+    scroll(150);
+    expect(list).toHaveAttribute("data-more", "both");
+    scroll(310);
+    expect(list).toHaveAttribute("data-more", "start");
+    scroll(0, 700);
+    expect(list).not.toHaveAttribute("data-more");
   });
 });
 

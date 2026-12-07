@@ -126,10 +126,9 @@ describe("phones and the Telegram Mini App", () => {
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
 
-  it("wraps a long column label of the phone card layout instead of running it into the value", () => {
-    const phone = "@media (max-width: 767.98px)";
-    expect(decl('.data-table td[data-label]::before', "hyphens", phone)).toBe("auto");
-    expect(decl('.data-table td[data-label]::before', "min-width", phone)).toBe("0");
+  it("wraps a long column label of the card layout instead of running it into the value", () => {
+    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "hyphens")).toBe("auto");
+    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "min-width")).toBe("0");
   });
 
   it("has no hover-only affordances: nothing is shown only on hover", () => {

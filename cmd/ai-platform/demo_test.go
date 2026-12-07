@@ -356,3 +356,89 @@ func TestDemoSeedReportsCLIUsage(t *testing.T) {
 		t.Errorf("offline runner usage = %+v, want one stale snapshot", u)
 	}
 }
+
+// AC (KIN-179): the served demo reads consistently. The online runners' disks are fresh (the storage card does not
+// call them stale), the alert list names its runners and tasks instead of showing raw IDs, and no two recent activity
+// entries look alike (an L2 plan asks for two approvals at once: each entry says which).
+func TestDemoReadsConsistently(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	base, stop := startServe(t, dir)
+	defer stop()
+	s := newHTTPSession(t, base)
+	s.must(200, "POST", "/api/auth/login", `{"login":"`+demoLogin+`","password":"`+demoPassword+`"}`)
+
+	type storage struct {
+		Machines []struct {
+			Name         string `json:"name"`
+			Availability string `json:"availability"`
+			Volumes      []struct {
+				Role  string `json:"role"`
+				Stale bool   `json:"stale"`
+			} `json:"volumes"`
+		} `json:"machines"`
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		_, body := s.do("GET", "/api/storage/overview", "")
+		var o storage
+		if err := json.Unmarshal([]byte(body), &o); err != nil {
+			t.Fatalf("storage %s: %v", body, err)
+		}
+		var stale []string
+		for _, m := range o.Machines {
+			for _, v := range m.Volumes {
+				if m.Availability == "online" && v.Stale {
+					stale = append(stale, m.Name+"/"+v.Role)
+				}
+			}
+		}
+		if len(stale) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("online machines with stale disks: %v", stale)
+		}
+		time.Sleep(100 * time.Millisecond) // polling the served process, bounded by the deadline
+	}
+
+	_, body := s.do("GET", "/api/alerts", "")
+	var alerts []struct {
+		Kind    string            `json:"kind"`
+		Subject string            `json:"subject"`
+		Names   map[string]string `json:"names"`
+	}
+	if err := json.Unmarshal([]byte(body), &alerts); err != nil {
+		t.Fatalf("alerts %s: %v", body, err)
+	}
+	named := map[string]bool{}
+	for _, a := range alerts {
+		named[a.Kind] = len(a.Names) > 0
+	}
+	for _, kind := range []string{"runner_unreachable", "storage_level", "task_blocked"} {
+		if !named[kind] {
+			t.Errorf("%s alert without names: %.600s", kind, body)
+		}
+	}
+
+	_, body = s.do("GET", "/api/overview?period=7d", "")
+	var o struct {
+		Activity []struct {
+			Kind   string `json:"kind"`
+			TaskID string `json:"taskId"`
+			Scope  string `json:"scope"`
+			At     string `json:"at"`
+		} `json:"activity"`
+	}
+	if err := json.Unmarshal([]byte(body), &o); err != nil {
+		t.Fatalf("overview %s: %v", body, err)
+	}
+	seen := map[string]bool{}
+	for _, a := range o.Activity {
+		k := a.Kind + "|" + a.TaskID + "|" + a.Scope + "|" + a.At
+		if seen[k] {
+			t.Errorf("activity entry %q appears twice", k)
+		}
+		seen[k] = true
+	}
+}

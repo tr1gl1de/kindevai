@@ -189,6 +189,20 @@ describe("task header (KIN-159)", () => {
     expect(within(h).getByRole("button", { name: "More actions" })).toBeInTheDocument(); // cancel stays reachable
   });
 
+  // KIN-164: a state change is announced politely by one status line that stays in place (a live region inserted
+  // with its text is not announced); the live log lines are not.
+  it("announces a state change in the header's status line, the same region before and after", async () => {
+    page(base());
+    const { client } = await renderApp("/tasks/t1");
+    const h = await header();
+    const status = within(h).getByRole("status");
+    expect(status).toHaveTextContent("Nothing has happened yet. Start with a plan.");
+    server.use(http.get("/api/tasks/t1", () => json(base({ task: { ...base().task, state: "BLOCKED", blockReason: "runner" } }))));
+    await client.invalidateQueries();
+    await waitFor(() => expect(status).toHaveTextContent("Waiting for a runner"));
+    expect(within(h).getByRole("status")).toBe(status);
+  });
+
   it("shows members no actions and the chat read-only, with the reason", async () => {
     page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member, messages: [msg({})] });
     await renderApp("/tasks/t1");

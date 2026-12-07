@@ -6,6 +6,8 @@ import type { Alert, ApprovalDetail, Me, NotificationPreferences } from "../../a
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import type { TelegramLaunch } from "../telegram/webapp";
+import { en } from "../../i18n/locales/en";
+import { ru } from "../../i18n/locales/ru";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 
@@ -76,6 +78,28 @@ describe("alert center", () => {
       /^claude на раннере r1 исчерпал окно лимита five_hour до .+; шаги идут на другие раннеры или CLI$/)).toBeInTheDocument();
   });
 
+  // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
+  it("names runners and tasks instead of their IDs, in English and Russian", async () => {
+    const named: Alert[] = [
+      { ...runner, names: { r1: "build-01" } },
+      { ...disk, details: { machineId: "m1", role: "workspaces", usedPercent: "91" }, subject: "m1/workspaces", names: { m1: "anna-macbook" } },
+      { ...runner, id: "A3", kind: "task_blocked", subject: "T1", details: { reason: "ci" }, names: { T1: "Fix login" } },
+      { ...runner, id: "A4", kind: "cli_held", subject: "claude @ r1", details: { runnerId: "r1", agent: "claude", cause: "auth" }, names: { r1: "build-01" } },
+      { ...runner, id: "A5", subject: "r9", names: {} },
+    ];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json(named)));
+    const { unmount } = await renderApp("/alerts");
+    expect(await screen.findByText("Runner build-01 is unreachable (no heartbeats)")).toBeInTheDocument();
+    expect(screen.getByText("Disk anna-macbook/workspaces is 91% full")).toBeInTheDocument();
+    expect(screen.getByText("Task “Fix login” is blocked (ci)")).toBeInTheDocument();
+    expect(screen.getByText(/^claude on runner build-01: Logged out/)).toBeInTheDocument();
+    expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
+    unmount();
+    await renderApp("/alerts", "ru");
+    expect(await screen.findByText("Раннер build-01 недоступен (нет сигналов связи)")).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login» заблокирована (ci)")).toBeInTheDocument();
+  });
+
   it("lists active alerts with severity and acknowledges one", async () => {
     let action = "";
     server.use(
@@ -141,7 +165,7 @@ describe("alert center", () => {
     expect(await screen.findByText("Runner r1: egress check failed (egress_ip_mismatch)")).toBeInTheDocument();
     expect(screen.getByText("CI failed on acme/shop#7 (failure)")).toBeInTheDocument();
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task t9 is blocked (runner)")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9” is blocked (runner)")).toBeInTheDocument();
     expect(screen.getByText("YouTrack write-back to KIN-7 failed (unauthorized)")).toBeInTheDocument();
   });
 
@@ -266,5 +290,19 @@ describe("Telegram deep links", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([runner])));
     await renderApp("/", "en", launch("alert_A1"));
     expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+  });
+});
+
+// KIN-164 (WCAG 2.5.3 Label in Name): a row action's accessible name names the alert, and starts with the words the
+// button shows, so a speech user can say what they see.
+describe("alert row action names", () => {
+  it.each([
+    ["en", en],
+    ["ru", ru],
+  ] as const)("contain the visible label (%s)", (_, messages) => {
+    const a = messages.alerts as Record<string, string>;
+    const actions = Object.keys(a).filter((k) => /^action_[a-z]+$/.test(k) && `${k}_label` in a);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const k of actions) expect(`${k}: ${a[`${k}_label`]!.toLowerCase()}`).toContain(a[k]!.toLowerCase());
   });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // KIN-119: the web UI follows the Kindevai Brand System v1.0 — brand palette in the theme tokens (light + dark),
 // Nunito Sans / JetBrains Mono served from the app itself (no font CDN), page title and favicon.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("../../", import.meta.url));
@@ -71,6 +71,31 @@ describe("typography", () => {
     for (const f of ["index.html", "src/styles.css", "src/main.tsx"]) {
       expect(`${f}: ${read(f)}`).not.toMatch(/fonts\.(googleapis|gstatic)\.com|fonts\.bunny\.net|use\.typekit/);
     }
+  });
+
+  // KIN-164: Vite inlines small assets as data: URLs, and the CSP (default-src 'self') blocks a data: font — the
+  // JetBrains Mono cyrillic-ext subset was one, a console error on every page. Fonts always ship as files.
+  it("never inlines a font as a data: URL", async () => {
+    const { default: config } = await import("../../vite.config");
+    const limit = config.build?.assetsInlineLimit;
+    if (typeof limit !== "function") throw new Error("build.assetsInlineLimit must decide per file");
+    for (const f of ["a.woff2", "a.woff", "a.ttf", "a.otf"]) expect({ f, inline: limit(f, Buffer.alloc(16)) }).toEqual({ f, inline: false });
+    // A build in this checkout (make build) is checked too: no stylesheet carries a data: font.
+    const assets = `${web}dist/app/assets`;
+    if (!existsSync(assets)) return;
+    for (const f of readdirSync(assets).filter((n) => n.endsWith(".css"))) {
+      expect(`${f}: ${readFileSync(`${assets}/${f}`, "utf8")}`).not.toMatch(/url\(\s*["']?data:(font\/|application\/(x-)?font)/);
+    }
+  });
+});
+
+// KIN-164: in the Mini App --accent (current nav, segment rings, chart series, icons) follows Telegram's link colour,
+// which webapp.ts keeps at 4.5:1 on --bg and --surface; the button colour is tuned against its label only.
+describe("Telegram accent", () => {
+  it.each([":root", DARK])("%s takes --accent from the readable link colour", (selector) => {
+    const start = css.indexOf(`${selector} {`);
+    const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+    expect(body).toMatch(/--accent:\s*var\(--tg-theme-link-color,/);
   });
 });
 

@@ -34,12 +34,17 @@ const artifactSweepEvery = 10 * time.Minute
 // maxArtifactRetentionDays bounds --artifacts-retention-days (10 years).
 const maxArtifactRetentionDays = 3650
 
-type artifactFlags struct{ quotaMB, retentionDays *int64 }
+type artifactFlags struct {
+	quotaMB, retentionDays *int64
+	shares                 *bool
+	sharesEnv              string
+}
 
 // artifactConfig is what the artifact flags set.
 type artifactConfig struct {
 	Limits    workflow.ArtifactLimits
 	Retention time.Duration // 0: kept with their task
+	Shares    bool          // KIN-133 external share links
 }
 
 // addArtifactFlags declares --artifacts-quota-mb (KINDEV_ARTIFACTS_QUOTA_MB; 0 = no quota) and
@@ -60,11 +65,17 @@ func addArtifactFlags(fset *flag.FlagSet, getenv func(string) string) artifactFl
 			"total size of agent artifacts stored on this Control Plane, in MiB (0 = no quota)"),
 		retentionDays: fset.Int64("artifacts-retention-days", envInt("KINDEV_ARTIFACTS_RETENTION_DAYS", 0),
 			"delete agent artifacts older than this many days (0 = keep them with their task)"),
+		shares: fset.Bool("artifact-shares", envBool(getenv("KINDEV_ARTIFACT_SHARES"), true),
+			"allow external one-time/TTL share links to agent artifacts at <public-url>/s/<token> (KIN-133)"),
+		sharesEnv: getenv("KINDEV_ARTIFACT_SHARES"),
 	}
 }
 
 func (f artifactFlags) config() (artifactConfig, error) {
-	c := artifactConfig{Limits: workflow.DefaultArtifactLimits()}
+	c := artifactConfig{Limits: workflow.DefaultArtifactLimits(), Shares: *f.shares}
+	if _, err := strconv.ParseBool(f.sharesEnv); f.sharesEnv != "" && err != nil {
+		return c, fmt.Errorf("KINDEV_ARTIFACT_SHARES: must be true or false")
+	}
 	if *f.quotaMB < 0 || *f.quotaMB > maxAttachmentQuotaMB {
 		return c, fmt.Errorf("--artifacts-quota-mb: must be 0..%d", maxAttachmentQuotaMB)
 	}
@@ -143,4 +154,12 @@ func startArtifactSweep(ctx context.Context, wf *workflowapp.Service, every time
 		}
 	})
 	return func() { cancel(); wg.Wait() }
+}
+
+// envBool is an environment switch: def when unset or malformed (config() refuses a malformed one).
+func envBool(s string, def bool) bool {
+	if b, err := strconv.ParseBool(s); err == nil {
+		return b
+	}
+	return def
 }

@@ -39,6 +39,8 @@ type AlertView struct {
 	// KIN-61: the Owner / Project Admin may suggest an analysis task; the requested or created one, if any.
 	CanSuggestAnalysis bool              `json:"canSuggestAnalysis"`
 	AnalysisTask       *AnalysisTaskView `json:"analysisTask"`
+	// Names (KIN-179) names the runners and tasks the alert refers to by id, so the list shows names, not ids.
+	Names map[string]string `json:"names"`
 }
 
 // PreferencesRequest is the body of PUT /api/notifications/preferences.
@@ -110,7 +112,7 @@ func alertView(v app.View) AlertView {
 	return AlertView{ID: a.ID, ProjectID: a.ProjectID, ProjectName: v.ProjectName, Kind: string(a.Kind),
 		Severity: string(a.Severity), Subject: a.Subject, Details: d, State: string(a.State), Occurrences: a.Occurrences,
 		FirstSeenAt: a.FirstSeenAt, LastSeenAt: a.LastSeenAt, AckedAt: a.AckedAt, ClosedAt: a.ClosedAt,
-		CanManage: v.CanManage && a.Active(), CanSuggestAnalysis: v.CanSuggest, AnalysisTask: analysisView(v.Analysis)}
+		CanManage: v.CanManage && a.Active(), CanSuggestAnalysis: v.CanSuggest, AnalysisTask: analysisView(v.Analysis), Names: v.Names}
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {

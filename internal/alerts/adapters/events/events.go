@@ -123,7 +123,7 @@ func (h Handlers) RunnerOutputFull(ctx context.Context, d messaging.Delivery) er
 		return messaging.Permanent(errors.New("runner_output_full: no limitBytes"))
 	}
 	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindRunnerOutputFull,
-		Severity: domain.SeverityWarning, DedupKey: runnerOutputKey, Subject: "control-plane", Details: map[string]string{
+		Severity: domain.SeverityWarning, DedupKey: runnerOutputKey, Subject: domain.ControlPlaneMachine, Details: map[string]string{
 			"limitBytes": strconv.FormatInt(p.LimitBytes, 10), "limitMiB": strconv.FormatInt(p.LimitBytes>>20, 10),
 			"runnerId": clipID(p.RunnerID), "stepId": clipID(p.StepID)}}))
 }

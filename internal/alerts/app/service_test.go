@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -596,5 +597,92 @@ func TestCLIUsageLimitHitNotifiesTheOwner(t *testing.T) {
 	sent := f.out.sent(t)
 	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "claude on runner r1 has used up its five_hour limit window") {
 		t.Fatalf("sent = %+v", sent)
+	}
+}
+
+type fakeNames struct {
+	runners, tasks map[string]string
+	calls          *int
+}
+
+func (f fakeNames) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	*f.calls++
+	return pick(f.runners, ids), nil
+}
+
+func (f fakeNames) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	*f.calls++
+	return pick(f.tasks, ids), nil
+}
+
+func pick(m map[string]string, ids []string) map[string]string {
+	out := map[string]string{}
+	for _, id := range ids {
+		if v, ok := m[id]; ok {
+			out[id] = v
+		}
+	}
+	return out
+}
+
+// AC (KIN-179): the list names the runners and tasks its alerts refer to (one lookup each per list), so the UI shows
+// "build-01" and the task's title instead of raw IDs; unknown IDs stay unnamed, and no names port names nothing.
+func TestListNamesRunnersAndTasks(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	calls := 0
+	f.svc.Names = fakeNames{runners: map[string]string{"R1": "build-01", "R2": "anna-macbook"},
+		tasks: map[string]string{"T1": "Fix login"}, calls: &calls}
+	ctx := t.Context()
+	occs := []domain.Occurrence{
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R1", Subject: "R1"},
+		{Kind: domain.KindStorageLevel, Severity: domain.SeverityWarning, DedupKey: "disk/R2", Subject: "R2/workspaces",
+			Details: map[string]string{"machineId": "R2", "role": "workspaces"}},
+		{ProjectID: "p1", Kind: domain.KindTaskBlocked, Severity: domain.SeverityWarning, DedupKey: "task/T1", Subject: "T1"},
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R9", Subject: "R9"},
+	}
+	for i, o := range occs {
+		if err := f.svc.Raise(ctx, "e"+strconv.Itoa(i), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vs, err := f.svc.List(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]map[string]string{}
+	for _, v := range vs {
+		got[v.Alert.Subject] = v.Names
+	}
+	want := map[string]map[string]string{
+		"R1": {"R1": "build-01"}, "R2/workspaces": {"R2": "anna-macbook"}, "T1": {"T1": "Fix login"}, "R9": {},
+	}
+	for s, w := range want {
+		if !maps.Equal(got[s], w) {
+			t.Errorf("names of %s = %v, want %v", s, got[s], w)
+		}
+	}
+	if calls != 2 {
+		t.Errorf("lookups = %d, want one for runners and one for tasks", calls)
+	}
+
+	// A project member sees the task's title, never a runner's name, even on a project alert that refers to a runner.
+	if err := f.svc.Raise(ctx, "e9", domain.Occurrence{ProjectID: "p1", Kind: domain.KindCLIHeld, Severity: domain.SeverityWarning,
+		DedupKey: "cli/R1", Subject: "claude @ R1", Details: map[string]string{"runnerId": "R1"}}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := f.svc.List(ctx, member, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range ms {
+		if _, named := v.Names["R1"]; named || (v.Alert.Subject == "T1" && v.Names["T1"] != "Fix login") {
+			t.Errorf("member's names of %s = %v", v.Alert.Subject, v.Names)
+		}
+	}
+
+	f.svc.Names = nil
+	if vs, err := f.svc.List(ctx, owner, true); err != nil || len(vs) != 5 || len(vs[0].Names) != 0 {
+		t.Fatalf("without a names port: %d views, err %v", len(vs), err)
 	}
 }

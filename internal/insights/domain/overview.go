@@ -188,6 +188,7 @@ type Activity struct {
 	Number     int    // the pull request number
 	Repository string
 	ApprovalID string
+	Scope      string // the approval's scope (execute / integrate_dev): one plan may ask for both at once (KIN-179)
 	Decision   string // approved / rejected
 }
 

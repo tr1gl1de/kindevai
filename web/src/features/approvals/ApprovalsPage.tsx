@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { Approval } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -80,6 +80,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
       rows={items}
       rowKey={(a) => a.id}
       rowHref={(a) => `/approvals/${encodeURIComponent(a.id)}`}
+      cardsBelow={WIDE_TABLE}
     />
   );
 }

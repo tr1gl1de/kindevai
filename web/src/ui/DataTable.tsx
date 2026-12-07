@@ -1,11 +1,15 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Skeleton } from "./Skeleton";
 import { useMediaQuery } from "./useMediaQuery";
 
-/** Below this width every row is a card (styles.css); keep the two in step. */
+/** Without a measured width (no ResizeObserver) the viewport decides: below 768 px every row is a card. */
 export const CARD_LAYOUT_QUERY = "(max-width: 767.98px)";
+/** KIN-179: the default container width below which rows become cards: the phone layout's content width. */
+export const DEFAULT_CARDS_BELOW = 736;
+/** cardsBelow of a wide list (six or more columns: tasks, approvals, alerts): cards in the column beside the panel. */
+export const WIDE_TABLE = 960;
 
 export interface Column<T> {
   key: string;
@@ -40,6 +44,30 @@ interface Props<T> {
   /** Shown instead of an empty table; without it an empty list renders the header only. */
   empty?: ReactNode;
   className?: string;
+  /**
+   * KIN-179: the table's own width (px) below which its columns no longer fit and every row becomes a card. The table
+   * follows its container, not the viewport: next to the context panel a wide screen leaves it a narrow column.
+   */
+  cardsBelow?: number;
+}
+
+/** The element's content width, following resizes; undefined until measured or without ResizeObserver (jsdom). */
+function useWidth(el: HTMLElement | null): number | undefined {
+  const [width, setWidth] = useState<number>();
+  useLayoutEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measured = el.clientWidth; // the observer's content width: the wrapper has no padding or border
+    // Measuring layout before the first paint is what a layout effect is for: the table never flashes the wrong layout.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (measured > 0) setWidth(measured);
+    const ro = new ResizeObserver((entries) => {
+      const w = entries.at(-1)?.contentRect.width;
+      if (w) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return width;
 }
 
 const compare = (a: string | number, b: string | number) =>
@@ -47,7 +75,7 @@ const compare = (a: string | number, b: string | number) =>
 
 /**
  * A list of records (KIN-156): sortable headers (aria-sort), an optional row link, loading/error/empty slots, and
- * below 768 px every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet).
+ * when the table is narrower than `cardsBelow` (KIN-179: its own width, not the viewport's) every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet).
  * There the header row is read only by screen readers and holds plain text, and a "Sort by" select sorts (KIN-163).
  * The card layout changes the display of table elements, which drops table semantics in some screen readers
  * (Safari/VoiceOver), so every table element states its role explicitly.
@@ -66,10 +94,14 @@ export function DataTable<T>({
   error,
   empty,
   className,
+  cardsBelow = DEFAULT_CARDS_BELOW,
 }: Props<T>) {
   const { t } = useTranslation();
   const [sort, setSort] = useState(initialSort);
-  const cards = useMediaQuery(CARD_LAYOUT_QUERY);
+  const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
+  const width = useWidth(wrap);
+  const narrowViewport = useMediaQuery(CARD_LAYOUT_QUERY);
+  const cards = width === undefined ? narrowViewport : width < cardsBelow;
   const sorted = useMemo(() => {
     if (!rows || !sort) return rows;
     const col = columns.find((c) => c.key === sort.key);
@@ -107,7 +139,7 @@ export function DataTable<T>({
   // They restate the native roles (the linter takes row/columnheader for interactive ones), changing nothing else.
   /* oxlint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
   return (
-    <div className="table-wrap">
+    <div ref={setWrap} className={cards ? "table-wrap table-cards" : "table-wrap"}>
       {sortSelect}
       <table role="table" className={["data-table", className].filter(Boolean).join(" ")}>
         <caption className={showCaption ? "table-caption" : "visually-hidden"}>{caption}</caption>

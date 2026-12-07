@@ -287,6 +287,7 @@ td.ws-path {
   color: var(--muted);
 }
 .task-status {
+  display: block; /* an <output>, inline by default */
   margin: 0;
   max-width: var(--measure-long);
 }

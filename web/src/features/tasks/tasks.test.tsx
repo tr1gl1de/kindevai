@@ -351,9 +351,9 @@ describe("task detail", () => {
     await renderApp("/tasks/t1?tab=steps", "ru");
     const prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("CI пройден")).toBeInTheDocument();
-    expect(within(prs).getByText("Мерж отклонён")).toBeInTheDocument();
+    expect(within(prs).getByText("Слияние отклонено")).toBeInTheDocument();
     expect(within(prs).getByText(/Раунд исправления CI 1 из 3/)).toBeInTheDocument();
-    expect(screen.getByText(/Ждёт Owner: CI или мерж в dev/)).toBeInTheDocument();
+    expect(screen.getByText(/Ждёт владельца: CI или слияние в dev/)).toBeInTheDocument();
   });
 
   it("resumes a task blocked on CI and retries its refused merge (KIN-105)", async () => {
@@ -429,7 +429,7 @@ describe("task detail", () => {
     unmount();
     const ru = await renderApp("/tasks/t1", "ru");
     await user.click(await screen.findByRole("button", { name: "Другие действия" }));
-    expect(screen.getByRole("menuitem", { name: "Мерж без CI" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Слияние без CI" })).toBeInTheDocument();
     ru.unmount();
     ci = "failed";
     await renderApp("/tasks/t1");
@@ -473,7 +473,7 @@ describe("task detail", () => {
     await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("Нет проверок CI")).toBeInTheDocument();
-    expect(within(prs).getByText(/Без CI ничего не мержится: через 30 мин задача ждёт вас\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/Без CI ничего не сливается: через 30 мин задача ждёт вас\./)).toBeInTheDocument();
   });
 
   it("names the pull requests in Russian", async () => {

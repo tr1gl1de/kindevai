@@ -260,7 +260,7 @@ describe("runner terminal (KIN-140)", () => {
     await renderApp("/runners/r1", "ru");
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Терминал раннера" });
-    expect(within(card).getByText(/Работает вне sandbox задачи от имени пользователя ОС раннера/)).toBeInTheDocument();
+    expect(within(card).getByText(/Работает вне песочницы задачи от имени пользователя ОС раннера/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Открыть терминал" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.type(await within(dialog).findByLabelText("Ваш пароль"), "secret");

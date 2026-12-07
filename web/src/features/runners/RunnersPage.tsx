@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { EnrollmentToken, Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
@@ -145,6 +145,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
         rows={runners.data}
         rowKey={(r) => r.id}
         rowHref={(r) => `/runners/${encodeURIComponent(r.id)}`}
+        cardsBelow={WIDE_TABLE + 80 /* the fingerprint column */}
         error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
         empty={
           <EmptyState title={t("runners.empty")} action={enroll}>

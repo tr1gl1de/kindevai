@@ -328,10 +328,13 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 				if i >= len(hosts) {
 					continue
 				}
-				// KIN-143: the CLI limits stay fresh, their resets always ahead.
+				// KIN-143: the CLI limits stay fresh, their resets always ahead; KIN-179: so do the disks.
 				snaps, err := demoUsage(id, hosts[i], time.Now(), 2*time.Minute)
 				if err == nil {
 					err = tel.CLIUsage(ctx, id, "demo", snaps)
+				}
+				if err == nil {
+					err = reportDemoStorage(ctx, tel, id, "demo", hosts[i], time.Now())
 				}
 				if err != nil && ctx.Err() == nil {
 					logger.Warn("demo runner usage", "runner", id, "err", err)

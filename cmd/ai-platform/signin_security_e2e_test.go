@@ -761,6 +761,68 @@ func TestSignInSecurityTelegramMatrix(t *testing.T) {
 	mini(s.client(t), tgInitData(secBotToken, 4242, now.Add(-2*time.Second))).refused(t, "disabled Mini App", 403, "account_disabled")
 }
 
+// AC (KIN-177): with Telegram as the account's last sign-in method, unlinking it is refused from the website and the
+// Mini App alike and keeps the link and the Mini App session; a Mini App session removes a passkey only after
+// step-up (scope passkey:revoke); unlinking Telegram and removing the last passkey at once leave exactly one method.
+func TestSignInSecurityTelegramLastMethodGuard(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	s.owner.must(200, "PUT", "/api/telegram/settings", map[string]string{"botUsername": "kindev_test_bot",
+		"appShortName": "app", "botToken": secBotToken})
+	_, carol := s.user(t, "carol")
+	carol.must(200, "POST", "/api/telegram/link/web", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, 4343, time.Now()),
+		"password": secUserPass})
+	linked := func() bool {
+		return carol.must(200, "GET", "/api/telegram/link", nil).body["identity"] != nil
+	}
+
+	// Telegram is the only method left once the password is gone (which ends the account's other sessions).
+	carol.must(204, "DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass})
+	mb := s.client(t)
+	mb.must(200, "POST", "/api/telegram/login", map[string]string{"initData": tgInitData(secBotToken, 4343, time.Now())})
+	carol.call("DELETE", "/api/telegram/link", nil).refused(t, "website unlink of the last method", 409, "last_sign_in_method")
+	mb.call("DELETE", "/api/telegram/link", nil).refused(t, "Mini App unlink of the last method", 409, "last_sign_in_method")
+	if !linked() {
+		t.Fatal("the last sign-in method was removed")
+	}
+	mb.must(200, "GET", "/api/auth/me", nil)
+
+	// Telegram + one passkey. The Mini App session may not remove the passkey without step-up.
+	pk := register(t, carol, newSoftKey(t))
+	r := mb.call("DELETE", "/api/auth/passkeys/"+pk, nil)
+	r.refused(t, "Mini App passkey removal without step-up", 403, "step_up_required")
+	if r.body["scope"] != "passkey:revoke" {
+		t.Fatalf("step_up_required scope = %v", r.body["scope"])
+	}
+
+	// Both removals at once: exactly one wins and one method remains.
+	var wg sync.WaitGroup
+	var unlink, revoke secResp
+	start := make(chan struct{})
+	wg.Go(func() { <-start; unlink = carol.call("DELETE", "/api/telegram/link", nil) })
+	wg.Go(func() { <-start; revoke = carol.call("DELETE", "/api/auth/passkeys/"+pk, nil) })
+	close(start)
+	wg.Wait()
+	ok := 0
+	for _, r := range []secResp{unlink, revoke} {
+		switch {
+		case r.code == 204:
+			ok++
+		case r.code == 409 && r.body["error"] == "last_sign_in_method":
+		default:
+			t.Fatalf("concurrent removal = %d %s", r.code, r.raw)
+		}
+	}
+	hasKey := strings.Contains(carol.must(200, "GET", "/api/auth/passkeys", nil).raw, pk)
+	if ok != 1 || linked() == hasKey {
+		t.Fatalf("removals succeeded %d; Telegram linked %v; passkey kept %v", ok, linked(), hasKey)
+	}
+	// The Mini App session lives exactly as long as the Telegram link.
+	if code := mb.call("GET", "/api/auth/me", nil).code; (code == 200) != linked() {
+		t.Fatalf("Mini App session = %d with Telegram linked %v", code, linked())
+	}
+}
+
 // ---- rate limits and proxy headers ----
 
 // AC (KIN-153, KIN-129): without --trusted-proxies, X-Forwarded-For/Forwarded/X-Real-IP from the peer are ignored:
@@ -812,7 +874,8 @@ func TestSignInSecurityRateLimitsIgnoreSpoofedForwardedHeaders(t *testing.T) {
 // exhausted budget leaves another's intact, and an address the client prepends itself is not believed), the
 // proxy's X-Forwarded-Proto: https makes the cookie Secure, and the RP ID still comes only from --public-url.
 // Cross-site posts to every sign-in endpoint are refused (login CSRF) while same-origin ones pass. IPv6 clients are
-// limited per /64 (regression: rotating addresses inside one's own /64 reset the budget).
+// limited per /64 (regression: rotating addresses inside one's own /64 reset the budget). X-Forwarded-For is parsed
+// strictly (KIN-177): "address:port" hops key their client, unusable ones share a separate unknown-client bucket.
 func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	t.Parallel()
 	s := startSecServer(t, true)
@@ -869,5 +932,25 @@ func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	from("2001:db8:1:2:ffff::1").call("POST", "/api/auth/login", "{}").refused(t, "same /64", 429, "rate_limited")
 	if c := from("2001:db8:1:3::1").call("POST", "/api/auth/login", "{}").code; c == 429 {
 		t.Fatal("another /64 was limited")
+	}
+
+	// KIN-177: a proxy that appends "address:port" still keys each client separately (regression: such hops were
+	// rejected and every client fell into the proxy's own bucket), and requests without a usable client address
+	// share one bucket of their own that does not limit well-formed clients.
+	for range 20 {
+		from("192.0.2.60:1111").call("POST", "/api/auth/login", "{}")
+	}
+	from("192.0.2.60:2222").call("POST", "/api/auth/login", "{}").refused(t, "same client, other port", 429, "rate_limited")
+	for _, xff := range []string{"192.0.2.61:3333", "[2001:db8:9::1]:443"} {
+		if c := from(xff).call("POST", "/api/auth/login", "{}").code; c == 429 {
+			t.Fatalf("client %s was limited by another client's attempts", xff)
+		}
+	}
+	for range 20 {
+		from("garbage").call("POST", "/api/auth/login", "{}")
+	}
+	from("not-an-ip").call("POST", "/api/auth/login", "{}").refused(t, "unknown client", 429, "rate_limited")
+	if c := from("192.0.2.62").call("POST", "/api/auth/login", "{}").code; c == 429 {
+		t.Fatal("a well-formed client was limited by requests without a client address")
 	}
 }

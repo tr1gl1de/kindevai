@@ -185,6 +185,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if pk := domain.NewStepUpPrompt("ru", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "добавить passkey") {
 		t.Fatalf("passkey:register prompt (ru) = %q", pk.Text)
 	}
+	// KIN-177: a Mini App passkey removal names the action in the Telegram confirmation.
+	if pk := domain.NewStepUpPrompt("en", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "remove a passkey from account owner") {
+		t.Fatalf("passkey:revoke prompt = %q", pk.Text)
+	}
+	if pk := domain.NewStepUpPrompt("ru", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "удалить passkey") {
+		t.Fatalf("passkey:revoke prompt (ru) = %q", pk.Text)
+	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)
 	}

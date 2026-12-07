@@ -71,8 +71,24 @@ func TestTrustedProxies(t *testing.T) {
 		{"trusted proxy forwards the client", "172.29.240.5:1", "198.51.100.7", "198.51.100.7"},
 		{"spoofed prefix is ignored", "172.29.240.5:1", "127.0.0.1, 198.51.100.7", "198.51.100.7"},
 		{"chain of trusted proxies", "172.29.240.5:1", "198.51.100.7, 10.0.0.1", "198.51.100.7"},
-		{"trusted proxy without header", "172.29.240.5:1", "", "172.29.240.5"},
-		{"garbage header", "172.29.240.5:1", "nonsense", "172.29.240.5"},
+		{"proxy address with port", "172.29.240.5:1", "198.51.100.7:4711", "198.51.100.7"},
+		{"bracketed IPv6 with port", "172.29.240.5:1", "[2001:db8::7]:443", "2001:db8::7"},
+		{"bracketed IPv6", "172.29.240.5:1", "[2001:db8::7]", "2001:db8::7"},
+		{"IPv4-mapped IPv6 is unmapped", "172.29.240.5:1", "::ffff:198.51.100.7", "198.51.100.7"},
+		{"client garbage left of the real hop is ignored", "172.29.240.5:1", "nonsense, 198.51.100.7", "198.51.100.7"},
+		// KIN-177: without a usable client hop the request must not fall back to the proxy's own address (one
+		// bucket for every user) nor trust anything the client wrote: it gets the dedicated unknown-client key.
+		{"trusted proxy without header", "172.29.240.5:1", "", UnknownClient},
+		{"garbage header", "172.29.240.5:1", "nonsense", UnknownClient},
+		{"garbage behind trusted hops", "172.29.240.5:1", "198.51.100.7, nonsense, 10.0.0.1", UnknownClient},
+		{"only trusted hops", "172.29.240.5:1", "10.0.0.1, 172.29.240.9", UnknownClient},
+		{"empty hop", "172.29.240.5:1", "198.51.100.7, ", UnknownClient},
+		{"zoned address", "172.29.240.5:1", "fe80::1%eth0", UnknownClient},
+		{"unspecified address", "172.29.240.5:1", "0.0.0.0", UnknownClient},
+		{"unspecified IPv6", "172.29.240.5:1", "::", UnknownClient},
+		{"bad port", "172.29.240.5:1", "198.51.100.7:http", UnknownClient},
+		{"host name", "172.29.240.5:1", "client.example", UnknownClient},
+		{"RFC 7239 syntax is not X-Forwarded-For", "172.29.240.5:1", "for=198.51.100.7", UnknownClient},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

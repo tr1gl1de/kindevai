@@ -24,7 +24,10 @@ type PasskeysHandler struct {
 	// LoginLimiter is the per-address sign-in limiter shared with POST /api/auth/login (AuthHandler.IPLimiter):
 	// every login/begin and every failed login/finish counts.
 	LoginLimiter *ratelimit.Limiter
-	Logger       *slog.Logger
+	// StepUp answers step_up_required (with the caller's methods) when a Mini App session removes a passkey
+	// without a grant (KIN-177); nil answers a plain 403.
+	StepUp *StepUpHandler
+	Logger *slog.Logger
 }
 
 // OwnPasskeyView is one passkey in API responses; no key material.
@@ -309,7 +312,17 @@ func (h *PasskeysHandler) revoke(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.Revoke(r.Context(), p.UserID, r.PathValue("id")); err != nil {
+	err := h.Service.Revoke(r.Context(), p.UserID, sessionHash(r), r.PathValue("id"))
+	switch {
+	case errors.Is(err, domain.ErrStepUpRequired): // a Mini App session confirms the removal first (KIN-177)
+		if h.StepUp == nil {
+			httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{ErrorBody: httpx.ErrorBody{Error: "step_up_required",
+				Message: "confirm this action first"}, Scope: app.ScopePasskeyRevoke})
+			return
+		}
+		h.StepUp.WriteRequired(w, r, p, app.ScopePasskeyRevoke)
+		return
+	case err != nil:
 		h.fail(w, err)
 		return
 	}

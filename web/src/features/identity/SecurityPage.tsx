@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { isApiError } from "../../api/client";
@@ -14,7 +15,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useTelegramLink } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
-import { useMe } from "./api";
+import { keys as identityKeys, useMe } from "./api";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { isPasskeyCancel } from "./passkey";
 import { PasskeyIcon } from "./PasskeyIcon";
@@ -37,7 +38,11 @@ export function SecurityPage() {
   const me = useMe(false).data;
   const passkeys = usePasskeys();
   const telegram = useTelegramLink();
-  const others = (passkeys.data?.passkeys.length ?? 0) > 0 || !!telegram.data?.identity;
+  // Another way to sign in: known yes/no, or undefined while either list is loading or failed (the server's
+  // 409 last_sign_in_method stays the real guard, so the removal is then offered).
+  const pkCount = passkeys.data?.passkeys.length;
+  const linked = telegram.data ? !!telegram.data.identity : undefined;
+  const others = !!pkCount || linked === true ? true : pkCount === undefined || linked === undefined ? undefined : false;
   return (
     <div className="narrow security-page">
       <PageHeading>{t("title")}</PageHeading>
@@ -125,7 +130,7 @@ function PasskeysSection() {
   }
 
   async function onConfirm() {
-    if (!dialog) return;
+    if (!dialog || add.isPending || rename.isPending || revoke.isPending) return; // a double Enter sends once
     if (dialog.kind === "remove") {
       const pk = dialog.passkey;
       try {
@@ -311,11 +316,12 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
   );
 }
 
-function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; otherMethods: boolean }) {
+function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; otherMethods: boolean | undefined }) {
   const { t: tc } = useTranslation();
   const { t } = useTranslation("security");
   const notify = useNotify();
   const remove = useRemovePassword();
+  const qc = useQueryClient();
   const [round, setRound] = useState(0); // remount the form to clear the fields after a change
   const [confirm, setConfirm] = useState(false);
   const [current, setCurrent] = useState("");
@@ -333,6 +339,7 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
   }, []);
 
   async function onRemove() {
+    if (remove.isPending) return; // a double Enter must not spend two attempts
     if (!current) {
       setFieldError(tc("form.required"));
       currentRef.current?.focus();
@@ -347,6 +354,10 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
       if (isApiError(err, "invalid_credentials")) {
         setFieldError(t("password.wrong"));
         currentRef.current?.focus();
+      } else if (isApiError(err, "password_not_set")) {
+        // Removed meanwhile in another session: reload the account so the section offers setting one.
+        close();
+        void qc.invalidateQueries({ queryKey: identityKeys.me });
       } else if (isApiError(err, "last_sign_in_method")) {
         close();
         setError(tc("errors.last_sign_in_method"));
@@ -369,7 +380,7 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
         }}
       />
       {hasPassword &&
-        (otherMethods ? (
+        (otherMethods !== false ? (
           <div className="security-remove">
             <p className="muted">{t("password.removeHint")}</p>
             <Button ref={removeRef} variant="danger" onClick={() => setConfirm(true)}>

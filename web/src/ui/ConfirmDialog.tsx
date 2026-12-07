@@ -40,6 +40,11 @@ export function ConfirmDialog({
   const ref = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
+  // The open effect runs once: a new onCancel each render (inline callbacks) must not steal focus from a field.
+  const cancel = useRef(onCancel);
+  useEffect(() => {
+    cancel.current = onCancel;
+  }, [onCancel]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const host = ref.current?.closest(".dialog-backdrop");
@@ -63,7 +68,7 @@ export function ConfirmDialog({
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      if (e.key === "Escape") cancel.current();
       if (e.key === "Tab") trap(e);
     };
     document.addEventListener("keydown", onKey);
@@ -72,7 +77,7 @@ export function ConfirmDialog({
       others.forEach((el) => el.removeAttribute("inert"));
       if (opener?.isConnected) opener.focus();
     };
-  }, [onCancel, initialFocus]);
+  }, [initialFocus]);
 
   return createPortal(
     <div className="dialog-backdrop">

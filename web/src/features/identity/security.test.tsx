@@ -266,6 +266,34 @@ describe("removing the password (KIN-151)", () => {
     expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
   });
 
+  it("still offers the removal when the passkey list fails to load (the server keeps the guard)", async () => {
+    passkeysServer([]);
+    server.use(http.get("/api/auth/passkeys", () => apiError(500, "internal")));
+    await renderApp("/account/security", "en");
+    expect(await screen.findByRole("button", { name: "Remove password" })).toBeInTheDocument();
+    expect(screen.queryByText(/The password is your only way to sign in/)).not.toBeInTheDocument();
+  });
+
+  it("reloads the account when the password was removed in another session", async () => {
+    passkeysServer([laptop]);
+    let me: Me = { ...owner, hasPassword: true };
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.delete("/api/auth/password", () => {
+        me = { ...me, hasPassword: false };
+        return apiError(409, "password_not_set");
+      }),
+    );
+    await renderApp("/account/security", "en");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove password" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Remove your password?" });
+    await fill(user, within(dialog).getByLabelText("Current password"), "whatever");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 2, name: "Set a password" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("speaks Russian", async () => {
     passkeysServer([laptop]);
     const { container } = await renderApp("/account/security", "ru");

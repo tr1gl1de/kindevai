@@ -50,6 +50,9 @@ type Capabilities struct {
 	// SeededRepos are the repositories ("owner/name") the runner's operator gave a local seed checkout (KIN-167,
 	// ai-runner run --repo-seed). Names only: the seed's path never leaves the runner. At most MaxSeededRepos.
 	SeededRepos []string `json:"seededRepos,omitempty"`
+	// Terminal reports that the runner's operator started it with --allow-terminal (KIN-138). Informational: the
+	// Control Plane shows it read-only and cannot change it.
+	Terminal bool `json:"terminal,omitempty"`
 }
 
 // Volume roles of runner.storage.

@@ -59,7 +59,10 @@ type Capabilities struct {
 	// SeededRepos are the repositories ("owner/name", sorted) the runner's operator gave a local seed (KIN-167):
 	// their first mirror is filled from a checkout on the runner machine. Names only: a path never leaves the runner.
 	SeededRepos []string
-	ReportedAt  time.Time
+	// Terminal: the runner's operator enabled the admin terminal (ai-runner run --allow-terminal, KIN-138). Shown
+	// read-only; nothing on the Control Plane can change it.
+	Terminal   bool
+	ReportedAt time.Time
 }
 
 // MaxSeededRepos bounds the seeded repositories a runner reports.

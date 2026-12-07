@@ -53,6 +53,19 @@ func TestCapabilitiesReportStrictEgress(t *testing.T) {
 	}
 }
 
+// KIN-138: terminal is advertised only when the operator enabled it (off by default).
+func TestCapabilitiesReportTerminal(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.Terminal {
+		t.Fatal("terminal advertised by default")
+	}
+	p.Terminal = true
+	if c := p.Capabilities(t.Context()); !c.Terminal {
+		t.Fatal("enabled terminal not advertised")
+	}
+}
+
 // KIN-76: the runner reports the parallel-step limit its operator set (0: none).
 func TestCapabilitiesReportMaxParallelSteps(t *testing.T) {
 	t.Parallel()

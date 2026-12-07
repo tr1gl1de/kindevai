@@ -299,3 +299,40 @@ describe("runner local seed repositories (KIN-167)", () => {
     expect(within(section).getByText(/Нет: репозитории клонируются с GitHub/)).toBeInTheDocument();
   });
 });
+
+describe("runner terminal capability (KIN-138)", () => {
+  const online: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z" },
+  };
+
+  it("shows the runner's own terminal flag read-only", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json({ ...online, capabilities: { ...online.capabilities!, terminal: true } })),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const section = await screen.findByRole("region", { name: "Capabilities" });
+    expect(within(section).getByText("Terminal")).toBeInTheDocument();
+    expect(within(section).getByText("Allowed on the runner host")).toBeInTheDocument();
+    expect(within(section).getByText(/only the runner's own --allow-terminal flag/)).toBeInTheDocument();
+    expect(within(section).queryByRole("button")).toBeNull();
+    expect(within(section).queryByRole("checkbox")).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("shows an off terminal by default, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+    );
+    await renderApp("/runners/r1", "ru");
+    expect(await screen.findByText("Выключен")).toBeInTheDocument();
+    expect(screen.getByText("Терминал")).toBeInTheDocument();
+  });
+});

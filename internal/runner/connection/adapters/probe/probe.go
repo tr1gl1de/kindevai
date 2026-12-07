@@ -44,6 +44,8 @@ type Probe struct {
 	MaxParallelSteps int
 	// SeededRepos lists the repositories with a usable local seed (ai-runner run --repo-seed, KIN-167); nil: none.
 	SeededRepos func(ctx context.Context) []string
+	// Terminal: the operator started the runner with --allow-terminal (KIN-138); reported, never changed remotely.
+	Terminal bool
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -106,7 +108,7 @@ func versionLine(out []byte) string {
 // (it exists), with an empty version.
 func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 	c := protocol.Capabilities{OS: p.GOOS, Arch: p.GOARCH, WSL: p.IsWSL(), Tools: []protocol.Tool{},
-		MaxParallelSteps: p.MaxParallelSteps}
+		MaxParallelSteps: p.MaxParallelSteps, Terminal: p.Terminal}
 	if p.StrictEgress != nil {
 		c.StrictEgress = p.StrictEgress(ctx)
 	}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -173,6 +174,9 @@ type Executor struct {
 	// QuotaEvery is how often the session store of a running attempt whose sandbox bounds it (Quota) is measured
 	// (DefaultQuotaEvery when zero, KIN-115).
 	QuotaEvery time.Duration
+	// Outputs collects-and-returns the agent artifacts of a CLI attempt with an upload token (KIN-132) and measures
+	// its outbox for the watchdog; nil: no attempt gets an outbox.
+	Outputs Outputs
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -208,7 +212,10 @@ type run struct {
 	network  string
 	follower AgentFollower // the AI CLI's output (KIN-79); nil for the mock agent
 	agent    string
-	done     chan struct{}
+	// outbox is the attempt's outbox (KIN-132; "" none) and outputs what became of its files (nil until returned).
+	outbox  string
+	outputs *domain.OutputsResult
+	done    chan struct{}
 	// result is the terminal event kind once the process ended but reporting it failed; the run stays listed
 	// (with the result) and the report is retried.
 	result string
@@ -281,6 +288,7 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		if a.Credential != nil {
 			as.Token = domain.NewSecret(a.Credential.Token)
 		}
+		as.OutputsToken = domain.NewSecret(a.OutputsToken)
 		return x.Assign(ctx, as)
 	case protocol.CommandCancel:
 		var c protocol.Cancel
@@ -374,6 +382,9 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	for _, f := range a.Attachments { // download tokens (KIN-124) are masked like the git token
 		r.known = append(r.known, f.Token.Reveal())
 	}
+	if t := a.OutputsToken.Reveal(); t != "" { // the upload token (KIN-132) too
+		r.known = append(r.known, t)
+	}
 	if x.KnownSecrets != nil {
 		r.known = append(r.known, x.KnownSecrets()...)
 	}
@@ -432,7 +443,15 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 			return x.launchFailed(r, a, err)
 		}
 		agent, workdir = &cmd, cmd.Dir
-		if err := r.save(x.Journal, func(rec *domain.Record) { rec.Agent = a.Adapter }); err != nil {
+		if cmd.Collect != "" {
+			r.outbox = cmd.Collect
+		}
+		if err := r.save(x.Journal, func(rec *domain.Record) {
+			rec.Agent = a.Adapter
+			if r.outbox != "" {
+				rec.OutputsToken = a.OutputsToken.Reveal()
+			}
+		}); err != nil {
 			return x.abandon(r, fmt.Errorf("recording the attempt's agent: %w", err))
 		}
 	}
@@ -470,6 +489,7 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	x.runs[k] = r
 	x.guardEgress(r)
 	x.guardQuota(r)
+	x.guardOutbox(r)
 	if err := r.stream.Emit(protocol.EventStarted, protocol.Started{Agent: a.Adapter}); err != nil {
 		x.logger().Error("emitting started", "step", a.Step, "err", err)
 	}
@@ -510,11 +530,17 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 			}
 		}
 	}
+	prompt := x.reviewPrompt(a, workdir) + a.Delivered.PromptSection(sandbox != nil)
+	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
+		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
+		req.Outputs = filepath.Join(dir, domain.OutputsDir)
+		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits())
+	}
 	if !a.ReadOnly() {
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
-	return x.Agents.Prepare(dir, req, x.reviewPrompt(a, workdir)+a.Delivered.PromptSection(sandbox != nil), perms)
+	return x.Agents.Prepare(dir, req, prompt, perms)
 }
 
 // untrustedTagRe finds anything that could open or close an <untrusted> fence (any case, spaces), as the Control
@@ -599,7 +625,7 @@ func usage(u *domain.Usage) *protocol.AgentUsage {
 // carries its cause and reset time).
 func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	rep := &protocol.AgentReport{Session: r.ident(res.Session, 128), Model: r.ident(res.Model, 128),
-		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage)}
+		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs)}
 	if res.Failure == nil {
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
@@ -1234,8 +1260,11 @@ func (x *Executor) watch(r *run) {
 		close(r.done)
 		x.mu.Lock()
 		ok, reason := domain.Outcome(exit, r.cancelled)
-		network := r.network
+		network, cancelled := r.network, r.cancelled
 		x.mu.Unlock()
+		if res != nil && cancelled == "" && !x.returnOutputs(r) {
+			return // the runner stops: the next runner process returns the rest from the journal record
+		}
 		kind, body := protocol.EventCompleted, any(nil)
 		if !ok {
 			kind, body = protocol.EventFailed, protocol.Failure{Reason: reason}
@@ -1392,10 +1421,14 @@ func (x *Executor) Recover(ctx context.Context) error {
 			return err
 		}
 		r.proc = x.Launcher.Adopt(rec, d)
+		if rec.OutputsToken != "" { // KIN-132: the outbox is watched again and its files returned at the end
+			r.outbox = filepath.Join(d, domain.OutputsDir)
+			r.known = append(r.known, rec.OutputsToken)
+		}
 		if rec.Agent != "" { // KIN-79: read the CLI's output files on from where the last runner process stopped
 			r.agent = rec.Agent
 			if x.KnownSecrets != nil {
-				r.known = x.KnownSecrets()
+				r.known = append(r.known, x.KnownSecrets()...)
 			}
 			if x.Agents == nil {
 				x.logger().Error("adopted a CLI attempt without CLI agents: its result is lost", "step", rec.Step)
@@ -1411,6 +1444,7 @@ func (x *Executor) Recover(ctx context.Context) error {
 		x.watch(r)
 		x.guardEgress(r)
 		x.guardQuota(r)
+		x.guardOutbox(r)
 	}
 	return nil
 }

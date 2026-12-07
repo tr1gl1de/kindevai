@@ -17,6 +17,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/runnerfiles"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -123,6 +124,18 @@ func TestChatTurnUploadsArtifacts(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cp.inst.Dir.Path(), "artifacts", "outputs", task.ID, got.ID)); err != nil {
 		t.Fatalf("not under artifacts/outputs: %v", err)
+	}
+	// KIN-132: a restarted Control Plane signs with the installation's stored key, so the turn's token stays valid.
+	key, err := cp.inst.SealedKey(ctx, RunnerTokenKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := runnerfiles.NewSignerKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.VerifyOutputs(sent.OutputsToken); err != nil {
+		t.Fatalf("token refused after a restart: %v", err)
 	}
 	playTurn(t, cp, clk, runnerID, protocol.AgentReport{Session: "sess-1", Result: "Done, see the report."}, time.Second)
 	if c, _ := upload("late.md", "late"); c != http.StatusConflict {

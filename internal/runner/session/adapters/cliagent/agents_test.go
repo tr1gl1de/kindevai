@@ -4,11 +4,13 @@ package cliagent
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -411,5 +413,40 @@ func TestFollowObservesUsagePassively(t *testing.T) {
 	all, _ := os.ReadFile("testdata/claude/read.jsonl")
 	if snaps, _, _ := run("testdata/claude/read.jsonl", int64(len(all)), true); len(snaps) != 0 {
 		t.Fatalf("replayed lines observed again: %+v", snaps)
+	}
+}
+
+// AC (KIN-132): Prepare names the outbox to the CLI ($KINDEV_OUTPUTS) and to agent-exec (Collect); after the CLI
+// exited agent-exec collects it (the report taken, the symlink skipped) before it records the end.
+func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	state := t.TempDir()
+	outbox := filepath.Join(state, domain.OutputsDir)
+	if err := os.Mkdir(outbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := agentsFor(f, Claude{})
+	cmd, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: f.workdir, Timeout: time.Minute,
+		Outputs: outbox}, "x", domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) {
+		t.Fatalf("command %+v", cmd)
+	}
+	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs")
+	_ = run.Wait()
+	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
+	if err != nil {
+		t.Fatalf("no manifest: %v", err)
+	}
+	var m domain.Collected
+	if err := json.Unmarshal(b, &m); err != nil || len(m.Files) != 1 || m.Files[0].Name != "report.md" ||
+		len(m.Skipped) != 1 || m.Skipped[0].Reason != domain.SkipSymlink {
+		t.Fatalf("manifest %s", b)
+	}
+	if _, ok := ReadEnd(state); !ok {
+		t.Fatal("no end recorded")
 	}
 }

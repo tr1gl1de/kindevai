@@ -528,6 +528,15 @@ func TestSchedulingAndListingQueries(t *testing.T) {
 	if ids, _ := repo.ExecutionsHeldBy(ctx, "r9"); len(ids) != 0 {
 		t.Fatalf("a pin is no hold %v", ids)
 	}
+	// KIN-168: the repositories a runner's mirrors still hold work for — held or pinned steps of running executions.
+	for _, r := range []string{"r1", "r9"} {
+		if repos, err := repo.RepositoriesInUseBy(ctx, r); err != nil || !slices.Equal(repos, []string{e.StepByKey("backend").Repository}) {
+			t.Fatalf("repositories in use by %s: %v %v", r, repos, err)
+		}
+	}
+	if repos, err := repo.RepositoriesInUseBy(ctx, "r5"); err != nil || len(repos) != 0 {
+		t.Fatalf("idle runner: %v %v", repos, err)
+	}
 	// KIN-118: the runners an offline release may concern — holding a step, or pinned by an unfinished one.
 	if ids, err := repo.RunnersWithWork(ctx); err != nil || !slices.Equal(ids, []string{"r1", "r9"}) {
 		t.Fatalf("runners with work %v %v", ids, err)

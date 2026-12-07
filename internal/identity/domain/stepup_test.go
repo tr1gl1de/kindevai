@@ -166,6 +166,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if !strings.Contains(ru.Text, "открыть терминал на раннере r1") || ru.ConfirmLabel != "Подтвердить" {
 		t.Fatalf("ru prompt = %+v", ru)
 	}
+	// KIN-168: pruning a runner's unused repository mirrors deletes data.
+	if p := domain.NewStepUpPrompt("en", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "delete unused repository mirrors on runner r1") {
+		t.Fatalf("mirrors_prune prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на раннере r1") {
+		t.Fatalf("mirrors_prune prompt (ru) = %q", p.Text)
+	}
 	if pw := domain.NewStepUpPrompt("en", "account:password", "owner", "x"); !strings.Contains(pw.Text, "set a password for account owner") {
 		t.Fatalf("account:password prompt = %q", pw.Text)
 	}

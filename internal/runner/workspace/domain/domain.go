@@ -93,6 +93,12 @@ func SplitRepository(r string) (owner, name string, err error) {
 	return owner, name, nil
 }
 
+// ValidRepository checks an "owner/name" repository (SplitRepository without the parts).
+func ValidRepository(r string) error {
+	_, _, err := SplitRepository(r)
+	return err
+}
+
 // Instruction files (KB KIN-A-15 "Repository-native instructions"): found in any directory, or in a .claude
 // directory's agents, skills, rules and commands trees and settings, or at the repository root (Codex, MCP).
 var (

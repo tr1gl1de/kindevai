@@ -480,9 +480,14 @@ func (t *Telemetry) overview(ctx context.Context, only string) (Overview, map[st
 
 // SpaceConsumers stores a runner's space-consumer measurement (KIN-55). The runner measures only when its
 // operator allowed it; the Control Plane never asks for one. Stamped with the Control Plane's clock.
-func (t *Telemetry) SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer) error {
+// mirrors is the repos category broken down per mirror (KIN-168).
+func (t *Telemetry) SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer,
+	mirrors ...domain.Mirror) error {
 	now := t.Now()
 	m, err := domain.NewSpaceConsumers(items, now)
+	if err == nil {
+		m, err = m.WithMirrors(mirrors)
+	}
 	if err != nil {
 		return err
 	}

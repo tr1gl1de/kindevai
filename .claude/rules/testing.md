@@ -39,7 +39,7 @@ paths:
   vs the baseline, no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2 A/AA clean.
 - Stable by construction: browser clock frozen at the seed's "now" (2026-12-01T09:00Z), UTC, reduced motion, CSS
   animations off, fonts awaited, live API values pinned to the seed's "now" (runner heartbeats, running
-  durations; `pinLiveValues` in `e2e/support/demo.ts`), `/api/setup/status` (rate-limited) answered by the suite. If a screen still
+  durations, the Control Plane's host disk; `pinLiveValues` in `e2e/support/demo.ts`), `/api/setup/status` (rate-limited) answered by the suite. If a screen still
   flickers, fix the cause (or pin the value in `e2e/support/demo.ts`), never raise the diff tolerance (`maxDiffPixels: 50`).
 - Baselines: `web/e2e/__screenshots__/<variant>/<screen>.png`, one set for Linux + the Chromium pinned by the exact
   `@playwright/test` version (bumping it = re-record all). `make visual-browser` installs that browser once per machine

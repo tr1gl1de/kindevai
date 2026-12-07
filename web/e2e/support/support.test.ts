@@ -1,5 +1,5 @@
 import { unknownViolations, type Violation } from "./axe";
-import { DEMO_NOW, findIds, pinLiveValues } from "./demo";
+import { CP_DISK, DEMO_NOW, findIds, pinLiveValues } from "./demo";
 import { matrix } from "./matrix";
 
 // KIN-155: the visual suite's own helpers (run by `make test`, not by Playwright).
@@ -32,6 +32,21 @@ describe("pinLiveValues", () => {
         { time: { running: false, calendarMs: 1_234, agentStatus: "complete", agentMs: 1_234 } },
       ],
     });
+  });
+});
+
+describe("pinLiveValues on storage", () => {
+  it("replaces the Control Plane's host disk, not the runners' seeded ones", () => {
+    const vol = { role: "data", totalBytes: 7, availableBytes: 3, freeBytes: 3, usedPercent: 57, level: "ok", stale: false };
+    const json = JSON.stringify({
+      machines: [
+        { kind: "control_plane", volumes: [vol] },
+        { kind: "runner", volumes: [vol] },
+      ],
+    });
+    const out = JSON.parse(pinLiveValues(json, Date.parse("2026-12-07T00:00:00Z")));
+    expect(out.machines[0].volumes[0]).toEqual({ ...vol, ...CP_DISK });
+    expect(out.machines[1].volumes[0]).toEqual(vol);
   });
 });
 

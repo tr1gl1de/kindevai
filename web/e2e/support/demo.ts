@@ -39,13 +39,26 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
 const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const MINUTE = 60_000;
+const GiB = 1024 ** 3;
+
+/** A fixed Control Plane data volume: 512 GiB, 25% used. */
+export const CP_DISK = {
+  mountOrVolumeId: "/",
+  path: "/var/lib/kindevai",
+  totalBytes: 512 * GiB,
+  availableBytes: 384 * GiB,
+  freeBytes: 384 * GiB,
+  usedPercent: 25,
+  level: "ok",
+};
 
 /**
  * Live values in API responses, rewritten to read as of the seed's "now" (where the browser clock stands still):
  * - timestamps within a few hours of the wall clock and after the demo's "now" (the seeded online runners heartbeat
  *   at wall-clock time) become the demo's "now"; the seed's own timestamps, future ones included, stay;
  * - durations the server runs up to the wall clock (calendar time of a running task, agent time of a running CLI)
- *   lose the time since the demo's "now", rounded to the minute.
+ *   lose the time since the demo's "now", rounded to the minute;
+ * - the Control Plane's own disk (the data directory of whatever machine runs the suite) reads as CP_DISK.
  */
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
@@ -60,6 +73,9 @@ export function pinLiveValues(json: string, wallClock: number = Date.now()): str
       const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
       if (o.running === true && typeof o.calendarMs === "number") o.calendarMs = shift(o.calendarMs);
       if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
+      if (o.kind === "control_plane" && Array.isArray(o.volumes)) {
+        o.volumes = o.volumes.map((vol) => (vol !== null && typeof vol === "object" ? { ...vol, ...CP_DISK } : vol));
+      }
       return o;
     }
     return v;

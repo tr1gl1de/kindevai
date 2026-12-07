@@ -11,8 +11,8 @@ import { KindIcon } from "./kinds";
 import "./artifacts.css";
 
 /**
- * Whether this device can share a file through its share sheet (Web Share API level 2). Share links (KIN-133) are not
- * in the product yet, so this is the only way to share: without it the Share button is not shown at all.
+ * Whether this device can share a file through its share sheet (Web Share API level 2): the way to share when the
+ * caller may not create share links (KIN-133); with neither, no Share button is shown.
  */
 export function canShareFiles(): boolean {
   try {
@@ -71,11 +71,13 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
  * One artifact as a card (KIN-135): kind icon, name, size, kind and time, then Preview, Download and — where the device
  * can — Share. The name is untrusted and rendered as text only.
  */
-export function FileCard({ taskId, a, headingLevel = 3, onPreview }: {
+export function FileCard({ taskId, a, headingLevel = 3, canLink, onPreview }: {
   taskId: string;
   a: Artifact;
   headingLevel?: 3 | 4;
-  onPreview: (a: Artifact, opener: HTMLElement) => void;
+  /** The caller may create share links: Share opens the preview at its share section. */
+  canLink: boolean;
+  onPreview: (a: Artifact, opener: HTMLElement, share?: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const H = `h${headingLevel}` as const;
@@ -96,7 +98,14 @@ export function FileCard({ taskId, a, headingLevel = 3, onPreview }: {
             {t("artifacts.preview")}
           </Button>
           <DownloadLink taskId={taskId} a={a} />
-          <ShareButton taskId={taskId} a={a} />
+          {canLink ? (
+            <Button variant="ghost" size="sm" aria-label={t("artifacts.shareName", { name: a.name })}
+              onClick={(e) => onPreview(a, e.currentTarget, true)}>
+              {t("artifacts.share")}
+            </Button>
+          ) : (
+            <ShareButton taskId={taskId} a={a} />
+          )}
         </div>
       </div>
     </div>

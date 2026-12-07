@@ -4,11 +4,12 @@ import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
 import { formatBytes, formatDateTime } from "../../ui/format";
-import { artifactUrl, CSV_PREVIEW_ROWS, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
+import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
 import { DownloadLink, kindName, ShareButton } from "./FileCard";
 import { KindIcon, previewKind } from "./kinds";
 import { MarkdownView } from "./markdown";
+import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
 
 /**
@@ -17,13 +18,17 @@ import "./artifacts.css";
  * new-tab and download fallback (Chromium may refuse a PDF under the download's sandbox CSP), anything else as details
  * with a download. Escape or Close closes it; focus returns to the button that opened it.
  */
-export function ArtifactPreview({ taskId, a, opener, onClose }: {
+export function ArtifactPreview({ taskId, a, opener, share, onClose }: {
   taskId: string;
   a: Artifact;
   opener?: HTMLElement | null;
+  /** Open with the share-link section shown (the card's Share button). */
+  share?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const canLink = useCanLink(taskId, a.id);
+  const [sharing, setSharing] = useState(Boolean(share));
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -72,10 +77,17 @@ export function ArtifactPreview({ taskId, a, opener, onClose }: {
           </Button>
         </div>
         <div className="artifact-dialog-body">
+          {canLink && sharing && <ShareLinks taskId={taskId} a={a} />}
           <Body key={a.id} taskId={taskId} a={a} />
         </div>
         <div className="dialog-actions">
-          <ShareButton taskId={taskId} a={a} size="md" />
+          {canLink ? (
+            <Button aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
+              {t("artifacts.share")}
+            </Button>
+          ) : (
+            <ShareButton taskId={taskId} a={a} size="md" />
+          )}
           <DownloadLink taskId={taskId} a={a} size="md" variant="secondary" />
         </div>
       </div>

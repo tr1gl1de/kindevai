@@ -7,7 +7,7 @@ import { ContextPanelContent } from "../../ui/ContextPanelSlot";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
-import { useArtifacts } from "./api";
+import { useArtifacts, useCanLink } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { FileCard } from "./FileCard";
 import "./artifacts.css";
@@ -16,8 +16,8 @@ const PLANNING = "planner_";
 
 /** The file being previewed and the button that opened it (focus goes back there). */
 export function usePreview() {
-  const [open, setOpen] = useState<{ a: Artifact; opener: HTMLElement } | null>(null);
-  const show = useCallback((a: Artifact, opener: HTMLElement) => setOpen({ a, opener }), []);
+  const [open, setOpen] = useState<{ a: Artifact; opener: HTMLElement; share?: boolean } | null>(null);
+  const show = useCallback((a: Artifact, opener: HTMLElement, share?: boolean) => setOpen({ a, opener, share }), []);
   const close = useCallback(() => setOpen(null), []);
   return { open, show, close };
 }
@@ -26,16 +26,17 @@ export function usePreview() {
 export function MessageArtifacts({ taskId, files }: { taskId: string; files: Artifact[] }) {
   const { t } = useTranslation();
   const p = usePreview();
+  const canLink = useCanLink(taskId, files[0]?.id);
   return (
     <>
       <ul className="file-cards" aria-label={t("artifacts.answerFiles")}>
         {files.map((a) => (
           <li key={a.id}>
-            <FileCard taskId={taskId} a={a} headingLevel={4} onPreview={p.show} />
+            <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} onPreview={p.show} />
           </li>
         ))}
       </ul>
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} onClose={p.close} />}
+      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} onClose={p.close} />}
     </>
   );
 }
@@ -56,6 +57,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   const [kind, setKind] = useState<ArtifactKind | "">("");
   const p = usePreview();
   const groups = q.data?.groups ?? [];
+  const canLink = useCanLink(taskId, groups[0]?.artifacts[0]?.id);
   const kinds = [...new Set(groups.flatMap((g) => g.artifacts.map((a) => a.kind)))];
   const shown = groups
     .map((g) => ({ ...g, artifacts: kind ? g.artifacts.filter((a) => a.kind === kind) : g.artifacts }))
@@ -92,7 +94,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
             <ul className="file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
-                  <FileCard taskId={taskId} a={a} headingLevel={4} onPreview={p.show} />
+                  <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} onPreview={p.show} />
                 </li>
               ))}
             </ul>
@@ -104,7 +106,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   return (
     <Card title={t("artifacts.title")} className="artifacts-panel">
       {body}
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} onClose={p.close} />}
+      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} onClose={p.close} />}
     </Card>
   );
 }

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Artifact, ArtifactList, DiscussionMessage, DiscussionThread, Project, TaskDetail } from "../../api/types";
+import type { Artifact, ArtifactList, ArtifactShare, DiscussionMessage, DiscussionThread, Project, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 
@@ -234,5 +234,64 @@ describe("share", () => {
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     const arg = share.mock.calls[0]?.[0];
     expect(arg?.files?.[0]?.name).toBe("report.md");
+  });
+});
+
+describe("share links (KIN-133)", () => {
+  const share = (over: Partial<ArtifactShare> = {}): ArtifactShare => ({ id: "sh1", artifactId: "a1", oneTime: true, createdBy: "owner",
+    createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-08T10:00:00Z", uses: 0, canRevoke: true, ...over });
+
+  it("creates a one-time link with a TTL, shows it once with copy, lists and revokes live links", async () => {
+    let shares: ArtifactShare[] = [];
+    let posted: unknown;
+    const revoked: string[] = [];
+    page(one(art({})));
+    server.use(
+      http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")),
+      http.get("/api/tasks/t1/artifacts/:art/shares", () => json({ shares, canShare: true })),
+      http.post("/api/tasks/t1/artifacts/a1/shares", async ({ request }) => {
+        posted = await request.json();
+        const s = share({ id: "sh2", oneTime: false, expiresAt: "2026-12-14T10:00:00Z" });
+        shares = [s, ...shares];
+        return json({ url: "https://kin.example/s/tok123", share: s }, 201);
+      }),
+      http.delete("/api/tasks/t1/artifacts/a1/shares/:id", ({ params }) => {
+        revoked.push(String(params.id));
+        shares = shares.filter((s) => s.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    shares = [share()];
+    const { container } = await renderApp("/tasks/t1");
+    await userEvent.click(await within(await panel()).findByRole("button", { name: "Share report.md" }));
+    const dialog = await screen.findByRole("dialog", { name: "report.md" });
+    const region = await within(dialog).findByRole("region", { name: "Share link" });
+    expect(await within(region).findByText(/One-time/)).toBeInTheDocument();
+    await userEvent.selectOptions(within(region).getByRole("combobox", { name: "Link works for" }), "604800");
+    await userEvent.click(within(region).getByRole("checkbox", { name: /Works once/ }));
+    await userEvent.click(within(region).getByRole("button", { name: "Create link" }));
+    expect(await within(region).findByDisplayValue("https://kin.example/s/tok123")).toBeInTheDocument();
+    expect(posted).toEqual({ ttl: 604800, oneTime: false });
+    expect(within(region).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    await expectAccessible(container);
+    const items = await within(region).findAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    await userEvent.click(within(items[1]!).getByRole("button", { name: /Revoke/ }));
+    await waitFor(() => expect(revoked).toEqual(["sh1"]));
+    await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
+  });
+
+  it("explains why links are unavailable inside the preview and hides the card's Share button", async () => {
+    page(one(art({})));
+    server.use(
+      http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")),
+      http.get("/api/tasks/t1/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "public_url_required" })),
+    );
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    await userEvent.click(await within(p).findByRole("button", { name: "Preview report.md" }));
+    expect(within(p).queryByRole("button", { name: "Share report.md" })).toBeNull();
+    const dialog = await screen.findByRole("dialog", { name: "report.md" });
+    expect(within(dialog).queryByRole("button", { name: /Share/ })).toBeNull();
   });
 });

@@ -1493,3 +1493,30 @@ export interface ArtifactList {
   groups: ArtifactGroup[];
   canDelete: boolean;
 }
+
+/** An external link of an artifact (KIN-133); its token is shown only once, when it is created. */
+export interface ArtifactShare {
+  id: string;
+  artifactId: string;
+  oneTime: boolean;
+  /** The creator's login. */
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  uses: number;
+  usedAt?: string;
+  canRevoke: boolean;
+}
+
+/** GET …/artifacts/{art}/shares: live links newest first; canShare: the caller may create one (else why not). */
+export interface ArtifactShareList {
+  shares: ArtifactShare[];
+  canShare: boolean;
+  unavailable?: "shares_disabled" | "public_url_required" | "forbidden";
+}
+
+/** POST …/artifacts/{art}/shares: the link (shown once) and its share. */
+export interface CreatedArtifactShare {
+  url: string;
+  share: ArtifactShare;
+}

@@ -179,3 +179,67 @@
 .markdown-view h6 {
   margin: 16px 0 8px;
 }
+.share-links {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.share-links-title {
+  margin: 0 0 4px;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.share-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+.share-once {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+}
+.share-created {
+  margin-top: 12px;
+}
+.share-url {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.share-url input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+.share-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.share-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.share-once input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.share-url .share-url-input {
+  width: auto;
+}

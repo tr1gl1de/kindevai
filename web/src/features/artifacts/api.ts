@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Artifact, ArtifactList } from "../../api/types";
+import type { Artifact, ArtifactList, ArtifactShareList, CreatedArtifactShare } from "../../api/types";
 
 /** How often the panel looks for new files while it is shown (an attempt may return files at any time). */
 export const ARTIFACTS_POLL_MS = 15_000;
@@ -58,4 +58,44 @@ export async function fetchArtifact(url: string, signal: AbortSignal, bytes?: nu
   }
   if (got >= bytes) await reader.cancel().catch(() => undefined);
   return new Blob(parts);
+}
+
+const sharesPath = (taskId: string, artId: string) => `${path(taskId)}/${encodeURIComponent(artId)}/shares`;
+const sharesKey = (taskId: string, artId: string) => ["artifact-shares", taskId, artId] as const;
+
+/** The live external links of an artifact and whether the caller may create one (KIN-133). */
+export function useShares(taskId: string, artId: string | undefined) {
+  return useQuery({
+    queryKey: sharesKey(taskId, artId ?? ""),
+    queryFn: ({ signal }) => api<ArtifactShareList>("GET", sharesPath(taskId, artId ?? ""), undefined, signal),
+    enabled: artId !== undefined,
+    retry: false,
+  });
+}
+
+/**
+ * Whether the caller may create share links in this task: the platform's setting and the caller's role are the same
+ * for every file of a task, so one file's answer stands for all (any error = no links).
+ */
+export function useCanLink(taskId: string, anyArtId: string | undefined): boolean {
+  return useShares(taskId, anyArtId).data?.canShare === true;
+}
+
+/** Lifetimes offered for a link, in seconds (the server takes 5 min … 7 days; 24 h is its default). */
+export const SHARE_TTLS = [3600, 86_400, 604_800] as const;
+
+export function useCreateShare(taskId: string, artId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { ttl: number; oneTime: boolean }) => api<CreatedArtifactShare>("POST", sharesPath(taskId, artId), v),
+    onSettled: () => qc.invalidateQueries({ queryKey: sharesKey(taskId, artId) }),
+  });
+}
+
+export function useRevokeShare(taskId: string, artId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>("DELETE", `${sharesPath(taskId, artId)}/${encodeURIComponent(id)}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: sharesKey(taskId, artId) }),
+  });
 }

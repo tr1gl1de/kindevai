@@ -166,6 +166,26 @@ func TestDeliverPacesPerChatAndGlobally(t *testing.T) {
 	}
 }
 
+func TestDeliverSendsCallbackButtons(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: token})
+	p := app.SendPayload{ChatID: 501, Text: "Confirm?", Actions: []app.CallbackAction{
+		{Text: "Confirm", Data: "su:00ff:y"}, {Text: "Deny", Data: "su:00ff:n"}}}
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	kb, _ := api.bodies[0]["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	row, _ := kb[0].([]any)
+	if len(kb) != 1 || len(row) != 2 {
+		t.Fatalf("keyboard = %v", kb)
+	}
+	b0, _ := row[0].(map[string]any)
+	if b0["text"] != "Confirm" || b0["callback_data"] != "su:00ff:y" || b0["url"] != nil {
+		t.Fatalf("button = %v", b0)
+	}
+}
+
 type noMiniApp struct{ bot }
 
 func (noMiniApp) MiniAppLink(context.Context, string) (string, bool, error) { return "", false, nil }

@@ -70,13 +70,18 @@ func tgUserJSON(id int64, name string) string {
 }
 
 type tgEnv struct {
-	h          http.Handler
-	db         *sql.DB
-	clock      *clock
-	vault      *memVault
-	logs       *bytes.Buffer
+	h     http.Handler
+	db    *sql.DB
+	clock *clock
+	vault *memVault
+	logs  *bytes.Buffer
+	// step-up (KIN-137)
+	stepUp *app.StepUpService
+	asked  *memNotifier
+	authn  *AuthHandler
+	// Telegram Login on the website (KIN-148)
 	tg         *app.TelegramService
-	webLimiter *ratelimit.Limiter // Telegram Login on the website per address
+	webLimiter *ratelimit.Limiter // per address
 }
 
 // initData signs Mini App launch data like Telegram does (HMAC-SHA256 with key HMAC("WebAppData", bot token)).
@@ -167,6 +172,16 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
 	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}).Register(mux)
+	e.authn = authn
+	e.asked = &memNotifier{}
+	e.stepUp = &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Telegram: sqlite.NewTelegramRepository(d),
+		Vault: e.vault, Passwords: hasher, Notifier: e.asked, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader,
+		Logger: logger}
+	stepUp := &StepUpHandler{Service: e.stepUp, IPLimiter: authn.IPLimiter, LoginLimiter: authn.LoginLimiter,
+		TelegramLimiter: lim(), Logger: logger}
+	stepUp.Register(mux)
+	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e
 }

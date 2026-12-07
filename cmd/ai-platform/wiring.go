@@ -90,6 +90,7 @@ type identityModule struct {
 	Users      app.AccountRepository // for other contexts, via the adapters below
 	Hasher     *password.Hasher      // shared so the Argon2id concurrency cap is global
 	Telegram   *app.TelegramService  // Mini App sign-in; also links Telegram on invitation acceptance
+	Auth       *httpapi.AuthHandler  // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -176,6 +177,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 				Limiter: perMinute(10), Logger: logger},
 		},
 		Telegram:   telegram,
+		Auth:       authn,
 		Middleware: authn.Middleware,
 		Users:      sqlite.NewUserRepository(inst.DB),
 		Hasher:     hasher,

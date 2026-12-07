@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -93,7 +94,8 @@ type identityModule struct {
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
-func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *auditModule, logger *slog.Logger) (*identityModule, error) {
+func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *auditModule, outbox app.Outbox,
+	logger *slog.Logger) (*identityModule, error) {
 	hasher := password.New(password.DefaultParams)
 	tokenPath := filepath.Join(inst.Dir.Path(), "secrets", "setup-token")
 	setup := &app.SetupService{
@@ -166,6 +168,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			authn,
 			accounts,
 			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
+				Limiter: perMinute(10), Logger: logger},
 		},
 		Telegram:   telegram,
 		Auth:       authn,
@@ -173,6 +177,23 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Users:      sqlite.NewUserRepository(inst.DB),
 		Hasher:     hasher,
 	}, nil
+}
+
+// newRecoveryService is Owner access recovery (KIN-149), shared by the server (completing a link) and the
+// `recover-owner` command (issuing one). Passkeys (KIN-147) and step-up grants (KIN-137) plug in here.
+func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVerifier, outbox app.Outbox) *app.RecoveryService {
+	return &app.RecoveryService{
+		Recoveries: sqlite.NewRecoveryRepository(d),
+		Accounts:   sqlite.NewUserRepository(d),
+		Sessions:   sqlite.NewSessionRepository(d),
+		Hasher:     hasher,
+		Outbox:     outbox,
+		Tx:         db.Transactor{DB: d},
+		Audit:      audit,
+		Rand:       rand.Reader,
+		Now:        time.Now,
+		NewID:      rand.Text,
+	}
 }
 
 // newProjects wires the projects bounded context, the identity invitations that grant its memberships and the

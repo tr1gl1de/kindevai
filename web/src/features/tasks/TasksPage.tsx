@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { Project, TaskListItem, TaskState } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -65,14 +68,13 @@ export function TasksPage() {
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          <section aria-labelledby="tasks-total" className="card task-total">
-            <h2 id="tasks-total">{t("tasks.totalTitle")}</h2>
+          <Card title={t("tasks.totalTitle")} className="task-total">
             <p className="task-total-value">
               <AgentTimeValue ms={list.data.total.ms} status={list.data.total.status} />
             </p>
             <p className="muted">{t("tasks.totalHint")}</p>
             {list.data.total.status === "incomplete" && <p>{t("tasks.incompleteHint")}</p>}
-          </section>
+          </Card>
           {list.data.tasks.length === 0 ? (
             <EmptyState title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}>
               <p>{t(filtered ? "tasks.emptyFilteredText" : "tasks.emptyAllText")}</p>
@@ -89,44 +91,55 @@ export function TasksPage() {
 
 function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string, string> }) {
   const { t, i18n } = useTranslation();
+  const columns: Column<TaskListItem>[] = [
+    {
+      key: "task",
+      header: t("tasks.colTask"),
+      linkText: (task) => task.title,
+      render: (task) => task.youtrackIssue && <div className="muted">{task.youtrackIssue}</div>,
+      sortValue: (task) => task.title,
+    },
+    {
+      key: "project",
+      header: t("tasks.colProject"),
+      render: (task) => names.get(task.projectId) ?? task.projectId,
+      sortValue: (task) => names.get(task.projectId) ?? task.projectId,
+    },
+    {
+      key: "state",
+      header: t("tasks.colState"),
+      render: (task) => (
+        <>
+          <TaskStateBadge state={task.state} />
+          {task.blockReason && <div className="muted">{t(`tasks.block_${task.blockReason}`)}</div>}
+        </>
+      ),
+      sortValue: (task) => taskStates.indexOf(task.state),
+    },
+    { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—" },
+    {
+      key: "agentTime",
+      header: t("tasks.colAgentTime"),
+      render: (task) => <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />,
+      sortValue: (task) => task.time.agentMs,
+    },
+    { key: "calendar", header: t("tasks.colCalendar"), render: (task) => <CalendarValue time={task.time} /> },
+    {
+      key: "created",
+      header: t("tasks.colCreated"),
+      render: (task) => formatDateTime(task.createdAt, i18n.language),
+      sortValue: (task) => task.createdAt,
+    },
+  ];
   return (
-    <div className="table-wrap section">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{t("tasks.colTask")}</th>
-            <th scope="col">{t("tasks.colProject")}</th>
-            <th scope="col">{t("tasks.colState")}</th>
-            <th scope="col">{t("tasks.colRevision")}</th>
-            <th scope="col">{t("tasks.colAgentTime")}</th>
-            <th scope="col">{t("tasks.colCalendar")}</th>
-            <th scope="col">{t("tasks.colCreated")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((task) => (
-            <tr key={task.id}>
-              <td>
-                <Link to={`/tasks/${encodeURIComponent(task.id)}`}>{task.title}</Link>
-                {task.youtrackIssue && <div className="muted">{task.youtrackIssue}</div>}
-              </td>
-              <td>{names.get(task.projectId) ?? task.projectId}</td>
-              <td>
-                <TaskStateBadge state={task.state} />
-                {task.blockReason && <div className="muted">{t(`tasks.block_${task.blockReason}`)}</div>}
-              </td>
-              <td>{task.planRevision || "—"}</td>
-              <td>
-                <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />
-              </td>
-              <td>
-                <CalendarValue time={task.time} />
-              </td>
-              <td>{formatDateTime(task.createdAt, i18n.language)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="section">
+      <DataTable
+        caption={t("tasks.title")}
+        columns={columns}
+        rows={items}
+        rowKey={(task) => task.id}
+        rowHref={(task) => `/tasks/${encodeURIComponent(task.id)}`}
+      />
     </div>
   );
 }
@@ -167,8 +180,7 @@ function CreateTask({ projects, preselect }: { projects: Project[]; preselect: s
   };
 
   return (
-    <section aria-labelledby="task-create" className="card form-card section">
-      <h2 id="task-create">{t("tasks.createTitle")}</h2>
+    <Card title={t("tasks.createTitle")} className="form-card section">
       <form onSubmit={submit} noValidate>
         <FormAlert message={formError} />
         <TextField
@@ -194,11 +206,11 @@ function CreateTask({ projects, preselect }: { projects: Project[]; preselect: s
           </SelectField>
         )}
         <div>
-          <button type="submit" className="button primary" disabled={create.isPending}>
-            {create.isPending ? t("tasks.creating") : t("tasks.create")}
-          </button>
+          <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("tasks.creating")}>
+            {t("tasks.create")}
+          </Button>
         </div>
       </form>
-    </section>
+    </Card>
   );
 }

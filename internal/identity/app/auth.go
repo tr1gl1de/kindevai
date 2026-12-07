@@ -73,7 +73,7 @@ func (s *AuthService) Login(ctx context.Context, login, password, client string)
 	if err != nil {
 		return "", domain.User{}, fmt.Errorf("loading user: %w", err)
 	}
-	if u.PasswordHash == "" { // password-less account (Telegram only): fails like a wrong password
+	if !u.HasPassword() { // a passwordless account (passkey/Telegram only) fails like a wrong password
 		s.Passwords.DummyVerify(ctx, password)
 		return "", domain.User{}, s.loginFailed(ctx, u, failWrongPassword, client)
 	}

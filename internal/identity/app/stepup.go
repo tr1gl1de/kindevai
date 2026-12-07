@@ -90,7 +90,7 @@ func (s *StepUpService) Methods(ctx context.Context, userID string) ([]domain.St
 		return nil, err
 	}
 	var available []domain.StepUpMethod
-	if u.PasswordHash != "" {
+	if u.HasPassword() {
 		available = append(available, domain.StepUpPassword)
 	}
 	if linked {

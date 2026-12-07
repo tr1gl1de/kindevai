@@ -122,6 +122,19 @@ export interface InvitationPreview {
   expiresAt: string;
 }
 
+/** Owner recovery link check (KIN-149): the Owner's login and the passkeys that will be kept unless revoked. */
+export interface RecoveryPreview {
+  login: string;
+  expiresAt: string;
+  passkeys: { id: string; name: string; createdAt: string }[];
+}
+
+export interface RecoverRequest {
+  token: string;
+  password: string;
+  revokePasskeys: boolean;
+}
+
 export interface AcceptInvitationRequest {
   token: string;
   login: string;

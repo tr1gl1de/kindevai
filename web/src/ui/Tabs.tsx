@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 export interface TabItem {
   id: string;
@@ -19,17 +19,27 @@ export function Tabs({
   label: string;
   tabs: TabItem[];
   selected?: string;
-  onSelect?: (id: string) => void;
+  /** `via` tells a click from the arrow keys: only a click may move focus into the panel (KIN-160). */
+  onSelect?: (id: string, via: "pointer" | "keyboard") => void;
 }) {
   const base = useId();
   const [own, setOwn] = useState(tabs[0]?.id);
   const current = tabs.find((x) => x.id === (selected ?? own)) ?? tabs[0];
   const refs = useRef(new Map<string, HTMLButtonElement>());
+  // The arrow keys move focus to a tab once it is selected: a controlled owner may hold the change back (e.g. to ask
+  // about unsaved changes), and focus must not land on a tab that is not the selected one.
+  const focusNext = useRef<string | null>(null);
+  const currentId = current?.id;
+  useEffect(() => {
+    if (currentId === undefined || focusNext.current !== currentId) return;
+    focusNext.current = null;
+    refs.current.get(currentId)?.focus();
+  }, [currentId]);
 
   const choose = (id: string, focus = false) => {
+    focusNext.current = focus ? id : null;
     if (selected === undefined) setOwn(id);
-    onSelect?.(id);
-    if (focus) refs.current.get(id)?.focus();
+    onSelect?.(id, focus ? "keyboard" : "pointer");
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const i = tabs.findIndex((x) => x.id === current?.id);

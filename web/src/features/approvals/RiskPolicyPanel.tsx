@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
 import { SelectField, TextAreaField } from "../../ui/Field";
+import { FormFooter } from "../../ui/FormFooter";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -150,11 +151,12 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPoli
           );
         })}
       </div>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("riskPolicy.save")}
-        </button>
-      </div>
+      <FormFooter
+        dirty={JSON.stringify(drafts.map(toRule)) !== JSON.stringify(policy.rules)}
+        saving={save.isPending}
+        label={t("riskPolicy.save")}
+        sticky
+      />
     </form>
   );
 }

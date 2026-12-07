@@ -22,8 +22,10 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
-  // KIN-162: the Overview asks for COMPLETED tasks (first-merge card); none unless a test says otherwise.
+  // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
+  http.get("/api/projects/:id/members", () => json([])),
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
   http.get("/api/runners/:id/terminal/sessions", () => json([])),
   http.get("/api/runners/:id/usage", () =>
     json({ generatedAt: "2026-12-07T10:00:00Z", staleAfterSeconds: 1800, highPercent: 90, refreshMinSeconds: 300, snapshots: [] }),

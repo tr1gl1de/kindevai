@@ -1102,6 +1102,38 @@ textarea[aria-invalid="true"] {
   gap: 8px;
 }
 
+/* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
+   form it sticks to the bottom of the screen while the form is in view. */
+.form-footer {
+  align-items: center;
+}
+.form-footer.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--space);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.card .form-footer.sticky {
+  background: var(--surface);
+}
+.form-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-border);
+}
+
 /* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
    quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
 .button {

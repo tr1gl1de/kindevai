@@ -2,13 +2,16 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
+import { Section } from "../../ui/Card";
 import { TextField } from "../../ui/Field";
+import { FormFooter } from "../../ui/FormFooter";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { fieldError } from "./IntegrationsPage";
+import { YouTrackLink } from "./ProjectIntegrationsPanel";
 import { StateText } from "./IntakeSettingsSection";
 import {
   TASK_STATES,
@@ -30,8 +33,8 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
   const { t, i18n } = useTranslation();
   const data = useProjectYouTrack(project.id);
   return (
-    <section aria-labelledby="project-youtrack" className="section">
-      <h2 id="project-youtrack">{t("intake.projectTitle")}</h2>
+    <Section title={t("intake.projectTitle")}>
+      {isOwner && <YouTrackLink project={project} />}
       {data.isPending && <Loading />}
       {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
       {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
@@ -55,7 +58,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
           <Recent data={data.data} />
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -95,11 +98,7 @@ function TriggerTag({ project, current }: { project: Project; current: string })
           clear("triggerTag");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.saveTag")}
-        </button>
-      </div>
+      <FormFooter dirty={tag.trim() !== current} saving={save.isPending} label={t("intake.saveTag")} />
     </form>
   );
 }
@@ -223,11 +222,12 @@ function StateMap({ project, states }: { project: Project; states: Record<string
           />
         ))}
       </div>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.saveStates")}
-        </button>
-      </div>
+      <FormFooter
+        dirty={TASK_STATES.some((s) => (values[s] ?? "").trim() !== (states[s] ?? ""))}
+        saving={save.isPending}
+        label={t("intake.saveStates")}
+        sticky
+      />
     </form>
   );
 }
@@ -276,11 +276,7 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
           clear("issueId");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={run.isPending}>
-          {run.isPending ? t("form.submitting") : t("intake.run")}
-        </button>
-      </div>
+      <FormFooter dirty={issueId.trim() !== ""} saving={run.isPending} label={t("intake.run")} track={false} />
     </form>
   );
 }

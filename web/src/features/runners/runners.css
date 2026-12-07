@@ -1,7 +1,4 @@
 /* Storage Overview (KIN-20) */
-.details-row {
-  display: contents;
-}
 .storage-card {
   grid-column: 1 / -1;
 }

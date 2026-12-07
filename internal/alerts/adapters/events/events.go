@@ -507,3 +507,25 @@ func clip(s string) string {
 	}
 	return s
 }
+
+// OwnerRecoveredDedupKey identifies one Owner recovery: each recovery is its own alert.
+func OwnerRecoveredDedupKey(recoveryID string) string { return "owner-recovered/" + recoveryID }
+
+// OwnerRecovered handles alerts.owner_recovered {userId, login, recoveryId, at} (KIN-149): a critical platform
+// alert, sent to the Owners over Telegram when linked. It is closed by a person, never by a monitor.
+func (h Handlers) OwnerRecovered(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		UserID     string `json:"userId"`
+		Login      string `json:"login"`
+		RecoveryID string `json:"recoveryId"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.UserID == "" || p.RecoveryID == "" {
+		return messaging.Permanent(errors.New("owner_recovered: no userId or recoveryId"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindOwnerRecovered,
+		Severity: domain.SeverityCritical, DedupKey: OwnerRecoveredDedupKey(p.RecoveryID), Subject: p.Login,
+		Details: map[string]string{"userId": p.UserID, "login": p.Login}}))
+}

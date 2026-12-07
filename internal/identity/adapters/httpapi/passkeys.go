@@ -23,8 +23,8 @@ type PasskeysHandler struct {
 	Logger  *slog.Logger
 }
 
-// PasskeyView is one passkey in API responses; no key material.
-type PasskeyView struct {
+// OwnPasskeyView is one passkey in API responses; no key material.
+type OwnPasskeyView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	AAGUID     string     `json:"aaguid,omitempty"`
@@ -37,10 +37,10 @@ type PasskeyView struct {
 // PasskeyList is the response of GET /api/auth/passkeys. Available/UnavailableReason say whether this page may
 // register passkeys (the list is shown either way).
 type PasskeyList struct {
-	Passkeys          []PasskeyView `json:"passkeys"`
-	Max               int           `json:"max"`
-	Available         bool          `json:"available"`
-	UnavailableReason string        `json:"unavailableReason,omitempty"`
+	Passkeys          []OwnPasskeyView `json:"passkeys"`
+	Max               int              `json:"max"`
+	Available         bool             `json:"available"`
+	UnavailableReason string           `json:"unavailableReason,omitempty"`
 }
 
 // RegisterBeginRequest is the body of POST /api/auth/passkeys/register/begin. Password is optional: without it the
@@ -103,8 +103,8 @@ func loopbackPeer(r *http.Request) bool {
 	return err == nil && client.Unmap().IsLoopback() && httpx.Peer(r).Unmap().IsLoopback()
 }
 
-func passkeyView(p domain.Passkey) PasskeyView {
-	v := PasskeyView{ID: p.ID, Name: string(p.Name), AAGUID: p.AAGUIDString(), Transports: p.Transports,
+func ownPasskeyView(p domain.Passkey) OwnPasskeyView {
+	v := OwnPasskeyView{ID: p.ID, Name: string(p.Name), AAGUID: p.AAGUIDString(), Transports: p.Transports,
 		BackedUp: p.BackupState, CreatedAt: p.CreatedAt}
 	if v.Transports == nil {
 		v.Transports = []string{}
@@ -126,9 +126,9 @@ func (h *PasskeysHandler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := PasskeyList{Passkeys: make([]PasskeyView, 0, len(keys)), Max: domain.MaxPasskeysPerUser, Available: true}
+	out := PasskeyList{Passkeys: make([]OwnPasskeyView, 0, len(keys)), Max: domain.MaxPasskeysPerUser, Available: true}
 	for _, k := range keys {
-		out.Passkeys = append(out.Passkeys, passkeyView(k))
+		out.Passkeys = append(out.Passkeys, ownPasskeyView(k))
 	}
 	var ue *domain.PasskeysUnavailableError
 	if _, err := h.relyingParty(r); errors.As(err, &ue) {
@@ -187,7 +187,7 @@ func (h *PasskeysHandler) finish(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, passkeyView(pk))
+	httpx.WriteJSON(w, http.StatusCreated, ownPasskeyView(pk))
 }
 
 func (h *PasskeysHandler) rename(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +204,7 @@ func (h *PasskeysHandler) rename(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, passkeyView(pk))
+	httpx.WriteJSON(w, http.StatusOK, ownPasskeyView(pk))
 }
 
 func (h *PasskeysHandler) revoke(w http.ResponseWriter, r *http.Request) {

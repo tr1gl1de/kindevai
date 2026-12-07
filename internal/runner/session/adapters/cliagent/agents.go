@@ -13,6 +13,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
 // Agents is the session executor's AI CLIs (app.Agents, KIN-79): the configured adapters by agent name. The CLI
@@ -23,6 +24,9 @@ type Agents struct {
 	// Poll is how often a follower looks for new output (DefaultPoll when zero) and Save how often it reports the
 	// offsets reached (DefaultSave when zero).
 	Poll, Save time.Duration
+	// Usage receives the CLI limit windows seen in an attempt's output (KIN-141), apart from its events: observing
+	// them never changes the attempt. Nil: not observed.
+	Usage func(limits.Snapshot)
 }
 
 var _ app.Agents = (*Agents)(nil)
@@ -113,6 +117,9 @@ func (g *Agents) Follow(agent, dir string, h app.AgentFollow) (app.AgentFollower
 	}
 	f := &follower{dir: dir, h: h, parser: d.Parser(), maxLine: maxLine, poll: poll, save: save,
 		stop: make(chan struct{}), done: make(chan struct{})}
+	if g.Usage != nil {
+		f.usage, f.observe = UsageExtractor(agent), g.Usage
+	}
 	f.out.from, f.errs.from = h.From.Stdout, h.From.Stderr
 	go f.run()
 	return f, nil
@@ -129,6 +136,8 @@ type follower struct {
 	dir     string
 	h       app.AgentFollow
 	parser  Parser
+	usage   UsageExtract          // the CLI's limit windows (KIN-141); nil: not observed
+	observe func(limits.Snapshot) // where they go
 	maxLine int
 	poll    time.Duration
 	save    time.Duration
@@ -256,6 +265,11 @@ func (f *follower) parse(line []byte, send bool) {
 		f.tr.Apply(e)
 		if send && f.h.OnEvent != nil {
 			f.h.OnEvent(e)
+		}
+	}
+	if send && f.usage != nil { // a line re-read after a restart was observed before
+		if s, ok := f.usage(line, time.Now(), limits.SourceStream); ok {
+			f.observe(s)
 		}
 	}
 }

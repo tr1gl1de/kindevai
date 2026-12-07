@@ -148,6 +148,19 @@ func (r *PasskeyRepository) Delete(ctx context.Context, userID, id string) error
 	return r.change(ctx, "DELETE FROM webauthn_credentials WHERE id = ? AND user_id = ?", id, userID)
 }
 
+// DeleteByUser removes all of the user's passkeys (Owner recovery, KIN-149) and returns how many there were.
+func (r *PasskeyRepository) DeleteByUser(ctx context.Context, userID string) (int, error) {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, "DELETE FROM webauthn_credentials WHERE user_id = ?", userID)
+	if err != nil {
+		return 0, fmt.Errorf("revoking passkeys: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("revoking passkeys: %w", err)
+	}
+	return int(n), nil
+}
+
 func nullable(s string) any {
 	if s == "" {
 		return nil

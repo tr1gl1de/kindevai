@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
 // The test binary doubles as `ai-runner agent-exec`.
@@ -367,5 +369,47 @@ func TestPrepareWritesTheTestCommandAndTheResultIsRead(t *testing.T) {
 	}
 	if r := readTestsRun(t.TempDir()); r != nil {
 		t.Fatalf("run without a test command %+v", r)
+	}
+}
+
+// TestFollowObservesUsagePassively (KIN-141): the limit windows in an attempt's output reach Agents.Usage while the
+// attempt's events and result stay exactly as without it; lines re-read after a restart are not observed again.
+func TestFollowObservesUsagePassively(t *testing.T) {
+	t.Parallel()
+	run := func(file string, from int64, observe bool) ([]limits.Snapshot, []domain.AgentEvent, domain.AgentResult) {
+		state := t.TempDir()
+		copyFile(t, file, filepath.Join(state, StdoutFile))
+		var (
+			mu     sync.Mutex
+			snaps  []limits.Snapshot
+			events []domain.AgentEvent
+		)
+		g := &Agents{Poll: 5 * time.Millisecond}
+		if observe {
+			g.Usage = func(s limits.Snapshot) { mu.Lock(); snaps = append(snaps, s); mu.Unlock() }
+		}
+		fl, err := g.Follow(domain.AgentClaude, state, app.AgentFollow{From: domain.OutputOffsets{Stdout: from},
+			OnEvent: func(e domain.AgentEvent) { mu.Lock(); events = append(events, e); mu.Unlock() }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := fl.Finish(domain.Exit{}, "")
+		mu.Lock()
+		defer mu.Unlock()
+		return snaps, events, res
+	}
+	for _, f := range []string{"testdata/claude/read.jsonl", "testdata/claude/rate-limit.jsonl"} {
+		snaps, evs, res := run(f, 0, true)
+		_, plainEvs, plainRes := run(f, 0, false)
+		if len(snaps) != 1 || snaps[0].CLI != domain.AgentClaude || snaps[0].Source != limits.SourceStream {
+			t.Fatalf("%s: snapshots %+v", f, snaps)
+		}
+		if !reflect.DeepEqual(evs, plainEvs) || !reflect.DeepEqual(res, plainRes) {
+			t.Fatalf("%s: observing usage changed the attempt: %+v vs %+v", f, res, plainRes)
+		}
+	}
+	all, _ := os.ReadFile("testdata/claude/read.jsonl")
+	if snaps, _, _ := run("testdata/claude/read.jsonl", int64(len(all)), true); len(snaps) != 0 {
+		t.Fatalf("replayed lines observed again: %+v", snaps)
 	}
 }

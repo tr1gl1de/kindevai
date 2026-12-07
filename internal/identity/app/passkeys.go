@@ -54,10 +54,10 @@ type PasskeyCeremony interface {
 	VerifyCreation(rp domain.RelyingParty, u PasskeyUser, challenge []byte, response []byte) (domain.Passkey, error)
 }
 
-// SignInMethodGuard refuses to remove a user's last way to sign in (KIN-149 implements it); it runs inside the
+// SignInMethodGuard keeps a user with at least one way to sign in (*SignInGuard, KIN-149); it runs inside the
 // removal transaction and answers domain.ErrLastSignInMethod to refuse.
 type SignInMethodGuard interface {
-	BeforePasskeyRemoval(ctx context.Context, userID, passkeyID string) error
+	CheckRemoval(ctx context.Context, userID string, k domain.SignInMethod) error
 }
 
 // PasskeyService registers and manages a signed-in user's passkeys. Sign-in with them is KIN-150.
@@ -67,7 +67,7 @@ type PasskeyService struct {
 	Users     UserRepository
 	Sessions  SessionRepository
 	Passwords PasswordVerifier
-	Guard     SignInMethodGuard // optional until KIN-149
+	Guard     SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
 	Tx        TxRunner
 	Audit     AuditLog
 	Now       func() time.Time
@@ -134,7 +134,7 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.Relyin
 
 func (s *PasskeyService) reauthenticate(ctx context.Context, u domain.User, sessionHash []byte, password string) error {
 	if password != "" {
-		if u.PasswordHash == "" {
+		if !u.HasPassword() {
 			s.Passwords.DummyVerify(ctx, password)
 			return domain.ErrReauthFailed
 		}
@@ -231,23 +231,28 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id, name string) (d
 	return out, err
 }
 
-// Revoke deletes one of the user's own passkeys unless the guard refuses (last sign-in method).
+// Revoke deletes one of the user's own passkeys unless it is their last way to sign in (KIN-149 guard).
 func (s *PasskeyService) Revoke(ctx context.Context, userID, id string) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
 		u, p, err := s.own(ctx, userID, id)
 		if err != nil {
 			return err
 		}
-		if s.Guard != nil {
-			if err := s.Guard.BeforePasskeyRemoval(ctx, userID, id); err != nil {
-				return err
-			}
+		if err := s.guard().CheckRemoval(ctx, userID, domain.MethodPasskey); err != nil {
+			return err
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {
 			return err
 		}
 		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRevoked, p, nil))
 	})
+}
+
+func (s *PasskeyService) guard() SignInMethodGuard {
+	if s.Guard != nil {
+		return s.Guard
+	}
+	return &SignInGuard{Users: s.Users, Passkeys: s.Repo}
 }
 
 func (s *PasskeyService) own(ctx context.Context, userID, id string) (domain.User, domain.Passkey, error) {

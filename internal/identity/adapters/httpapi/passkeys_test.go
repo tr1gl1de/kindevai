@@ -110,14 +110,17 @@ type pkEnv struct {
 	guard *refuseGuard
 }
 
-// refuseGuard stands in for KIN-149's last-sign-in-method guard.
-type refuseGuard struct{ refuse bool }
+// refuseGuard wraps KIN-149's real guard; refuse forces a refusal to test the hook itself.
+type refuseGuard struct {
+	inner  *app.SignInGuard
+	refuse bool
+}
 
-func (g *refuseGuard) BeforePasskeyRemoval(_ context.Context, _, _ string) error {
+func (g *refuseGuard) CheckRemoval(ctx context.Context, userID string, k domain.SignInMethod) error {
 	if g.refuse {
 		return domain.ErrLastSignInMethod
 	}
-	return nil
+	return g.inner.CheckRemoval(ctx, userID, k)
 }
 
 func passkeyStack(t *testing.T, publicURL string) *pkEnv {
@@ -146,7 +149,9 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &pkEnv{db: d, clock: newClock(), users: users, guard: &refuseGuard{}}
+	pkRepo := sqlite.NewPasskeyRepository(d)
+	e := &pkEnv{db: d, clock: newClock(), users: users, guard: &refuseGuard{inner: &app.SignInGuard{Users: users,
+		Telegram: sqlite.NewTelegramRepository(d), Passkeys: pkRepo}}}
 	audit := &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}
 	tx := db.Transactor{DB: d}
 	lim := func() *ratelimit.Limiter {
@@ -157,7 +162,7 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 			Tx: tx, Audit: audit},
 		IPLimiter: lim(), LoginLimiter: lim(),
 	}
-	svc := &app.PasskeyService{Repo: sqlite.NewPasskeyRepository(d), Ceremony: passkeys.Ceremony{}, Users: users,
+	svc := &app.PasskeyService{Repo: pkRepo, Ceremony: passkeys.Ceremony{}, Users: users,
 		Sessions: sessions, Passwords: hasher, Guard: e.guard, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader,
 		NewID: rand.Text}
 	mux := http.NewServeMux()
@@ -468,6 +473,23 @@ func TestPasskeyRevokeHonoursLastSignInMethodGuard(t *testing.T) {
 	if l := e.list(t, alice); len(l.Passkeys) != 1 {
 		t.Fatalf("passkey removed despite the guard: %+v", l)
 	}
+}
+
+// A passwordless account cannot revoke its last passkey, but can once it has another way to sign in.
+func TestPasskeyRevokeKeepsTheLastSignInMethod(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	first := e.register(t, alice, "first")
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil), 409, "last_sign_in_method")
+	second := e.register(t, alice, "second") // the session is still recent
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil); rec.Code != 204 {
+		t.Fatalf("revoke with a second passkey = %d %s", rec.Code, rec.Body)
+	}
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil), 409, "last_sign_in_method")
 }
 
 func TestPasskeysKeptWhenUserDisabled(t *testing.T) {

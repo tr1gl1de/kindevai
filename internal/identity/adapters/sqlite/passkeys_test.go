@@ -104,6 +104,16 @@ func TestPasskeyCRUD(t *testing.T) {
 	if n, _ := r.CountByUser(ctx, "u1"); n != 0 {
 		t.Fatalf("after delete = %d", n)
 	}
+	for i, id := range []string{"pa", "pb"} {
+		q := p
+		q.ID, q.CredentialID = id, []byte{byte(i)}
+		if err := r.Create(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := r.DeleteByUser(ctx, "u1"); err != nil || n != 2 {
+		t.Fatalf("DeleteByUser = %d, %v", n, err)
+	}
 }
 
 func TestChallengeIsSingleUseAndBound(t *testing.T) {

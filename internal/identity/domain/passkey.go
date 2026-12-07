@@ -47,8 +47,6 @@ var (
 	ErrReauthRequired = errors.New("recent sign-in required")
 	// ErrReauthFailed means the re-entered password was wrong (or the account has none).
 	ErrReauthFailed = errors.New("re-authentication failed")
-	// ErrLastSignInMethod means removing the credential would leave the account without a way to sign in.
-	ErrLastSignInMethod = errors.New("last sign-in method")
 	// ErrPasskeysUnavailable means this installation's address does not allow WebAuthn.
 	ErrPasskeysUnavailable = errors.New("passkeys unavailable")
 )

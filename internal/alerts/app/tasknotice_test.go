@@ -202,7 +202,7 @@ func TestTaskEventsRateCapFoldsIntoADigest(t *testing.T) {
 		d.WebURL != "https://ai.example.com/tasks" || d.WebButton != "Open in browser" {
 		t.Fatalf("digest = %+v", d)
 	}
-	if first := sent[0]; first.WebURL != "https://ai.example.com/tasks/Ta" || first.WebButton != "Open in browser" {
+	if first := sent[0]; first.WebURL != "https://ai.example.com/tasks/Ta#chat" || first.WebButton != "Open in browser" {
 		t.Fatalf("task web link = %+v", first)
 	}
 	if n, _ := f.svc.FlushTaskNotices(ctx); n != 0 {

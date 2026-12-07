@@ -20,8 +20,8 @@ const Card = ({ lines }: { lines: number }) => (
 
 /**
  * A placeholder in the shape of the content that is loading (KIN-161): text lines, stat tiles, table rows, a card, or
- * a whole page (heading and a card) while a route's code loads. It is busy, names itself "Loading…" for screen
- * readers, and draws only decorative shapes: no heading and no focus stop, so keyboard focus never lands on it.
+ * a whole page (heading and a card) while a route's code loads. It is busy, says "Loading…" to screen readers, and
+ * draws only decorative shapes: no heading and no focus stop, so keyboard focus never lands on it.
  */
 export function Skeleton({
   variant = "text",
@@ -44,8 +44,9 @@ export function Skeleton({
   const { t } = useTranslation();
   return (
     <div className="skeleton" data-variant={variant} aria-busy="true">
-      {/* <output> is the native status region (implicit role="status"). */}
-      <output className="visually-hidden">{label ?? t("app.loading")}</output>
+      {/* Plain text, not a live region: a page may hold several skeletons, and repeated "Loading…" announcements are
+          noise. The busy wrapper and this text say what the region is when a screen reader reaches it. */}
+      <span className="visually-hidden">{label ?? t("app.loading")}</span>
       <div className="skeleton-shapes" aria-hidden="true">
         {variant === "text" && <Lines n={lines} />}
         {variant === "card" && <Card lines={lines} />}

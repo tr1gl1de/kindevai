@@ -18,7 +18,9 @@ const lazyCatalogues: BackendModule = {
   read(lng, _ns, done) {
     const load = catalogues[lng as Locale];
     if (!load) return done(null, {});
-    load().then(
+    // A Russian catalogue that fails to arrive falls back to English text rather than raw keys.
+    const withFallback = lng === "en" ? load() : load().catch(() => catalogues.en());
+    withFallback.then(
       (c) => done(null, c as Record<string, unknown>),
       (e: unknown) => done(e instanceof Error ? e : new Error(String(e)), false),
     );

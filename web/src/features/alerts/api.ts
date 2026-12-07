@@ -28,16 +28,24 @@ const after: Record<AlertAction, AlertState> = { acknowledge: "ACKNOWLEDGED", re
 export function useAlertAction() {
   const qc = useQueryClient();
   const lists = { queryKey: [...keys.all, "list"] };
+  const setState = (id: string, state: AlertState) =>
+    qc.setQueriesData<Alert[]>(lists, (l) => l?.map((a) => (a.id === id ? { ...a, state } : a)));
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: AlertAction }) =>
       api<Alert>("POST", `/api/alerts/${encodeURIComponent(id)}/${action}`),
     onMutate: async ({ id, action }) => {
       await qc.cancelQueries(lists);
-      const before = qc.getQueriesData<Alert[]>(lists);
-      qc.setQueriesData<Alert[]>(lists, (l) => l?.map((a) => (a.id === id ? { ...a, state: after[action] } : a)));
-      return { before };
+      const was = qc
+        .getQueriesData<Alert[]>(lists)
+        .flatMap(([, l]) => l ?? [])
+        .find((a) => a.id === id)?.state;
+      setState(id, after[action]);
+      return { was };
     },
-    onError: (_err, _vars, ctx) => ctx?.before.forEach(([key, data]) => qc.setQueryData(key, data)),
+    // Only this alert goes back, so another action still in flight keeps its own optimistic state.
+    onError: (_err, { id }, ctx) => {
+      if (ctx?.was) setState(id, ctx.was);
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
@@ -112,11 +120,15 @@ export function useMuteProject(projectId: string) {
         const others = (before.mutedProjects ?? []).filter((id) => id !== projectId);
         qc.setQueryData<NotificationPreferences>(keys.prefs, { ...before, mutedProjects: muted ? [...others, projectId] : others });
       }
-      return { before };
     },
-    onError: (_err, _muted, ctx) => {
-      if (ctx?.before) qc.setQueryData(keys.prefs, ctx.before);
+    // Put back only this project's mute; the refetch below settles anything else that changed meanwhile.
+    onError: (_err, muted) => {
+      const cur = qc.getQueryData<NotificationPreferences>(keys.prefs);
+      if (!cur) return;
+      const others = (cur.mutedProjects ?? []).filter((id) => id !== projectId);
+      qc.setQueryData<NotificationPreferences>(keys.prefs, { ...cur, mutedProjects: muted ? others : [...others, projectId] });
     },
     onSuccess: (p) => qc.setQueryData(keys.prefs, p),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.prefs }),
   });
 }

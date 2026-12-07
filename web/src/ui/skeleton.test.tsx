@@ -15,7 +15,8 @@ describe("Skeleton", () => {
     const { container } = await renderWithI18n(<Skeleton variant="card" />);
     const busy = container.querySelector("[aria-busy='true']");
     expect(busy).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(busy).toHaveTextContent("Loading…");
+    expect(screen.queryByRole("status")).toBeNull(); // several skeletons on a page must not each announce
     for (const b of blocks(container)) expect(b.closest("[aria-hidden='true']")).not.toBeNull();
     await expectAccessible(container);
   });
@@ -36,8 +37,8 @@ describe("Skeleton", () => {
   });
 
   it("speaks in Russian too", async () => {
-    await renderWithI18n(<Skeleton />, "ru");
-    expect(screen.getByRole("status")).toHaveTextContent("Загрузка…");
+    const { container } = await renderWithI18n(<Skeleton />, "ru");
+    expect(container).toHaveTextContent("Загрузка…");
   });
 
   it("is what Loading shows without a label, and a labelled Loading keeps its message", async () => {

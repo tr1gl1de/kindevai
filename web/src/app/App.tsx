@@ -7,7 +7,9 @@ import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
+import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 
 /**
@@ -45,7 +47,6 @@ const MaintenancePage = page(() => import("../features/maintenance/MaintenancePa
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
-const MiniAppSignIn = page(() => import("../features/telegram/MiniAppSignIn"), "MiniAppSignIn");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
 
 /** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
@@ -64,9 +65,11 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
-        <Suspense fallback={<Waiting />}>
-          <Gate />
-        </Suspense>
+        <ChunkErrorBoundary>
+          <Suspense fallback={<Waiting />}>
+            <Gate />
+          </Suspense>
+        </ChunkErrorBoundary>
       </NotifyProvider>
     </TelegramContext.Provider>
   );
@@ -108,32 +111,34 @@ function Gate() {
 
   return (
     <AppShell me={me.data}>
-      <Suspense fallback={<Skeleton variant="page" />}>
-        <Routes>
-          <Route path="/" element={<OverviewPage />} />
-          <Route path="/projects" element={<ProjectsPage me={me.data} />} />
-          <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
-          <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
-          <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
-          <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/approvals/:id" element={<ApprovalPage />} />
-          <Route path="/alerts" element={<AlertsPage />} />
-          <Route path="/account/password" element={<AccountPage />} />
-          {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
-          {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
-          {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
-          {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
-          {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
-          {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
-          {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
-          {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
-          {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
-          {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
-          {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
-          <Route path="*" element={<PageNotFound />} />
-        </Routes>
-      </Suspense>
+      <ChunkErrorBoundary key={location.pathname}>
+        <Suspense fallback={<Skeleton variant="page" />}>
+          <Routes>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/projects" element={<ProjectsPage me={me.data} />} />
+            <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
+            <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/approvals/:id" element={<ApprovalPage />} />
+            <Route path="/alerts" element={<AlertsPage />} />
+            <Route path="/account/password" element={<AccountPage />} />
+            {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
+            {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
+            {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
+            {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
+            {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
+            {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
+            {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
+            {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
+            {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
+            {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
+            {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
+            <Route path="*" element={<PageNotFound />} />
+          </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
     </AppShell>
   );
 }

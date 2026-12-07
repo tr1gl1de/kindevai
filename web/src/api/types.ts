@@ -40,6 +40,8 @@ export interface Me {
   role: PlatformRole;
   /** Signed in with a temporary password: only the password change is allowed. */
   mustChangePassword: boolean;
+  /** False for a passwordless account (KIN-170): its first password needs a step-up, not a current password. */
+  hasPassword?: boolean;
 }
 
 /** An account as listed for the Owner. */
@@ -1299,6 +1301,27 @@ export interface DiscussionLimitError extends ApiErrorBody {
   retryAfterSec?: number;
 }
 
+// Sign-in methods and Telegram Login on the website (KIN-148: internal/identity/adapters/httpapi/methods.go,
+// telegram_web.go).
+
+/** GET /api/auth/methods: what the login page offers; a disabled method is false or null. */
+export interface AuthMethods {
+  password: boolean;
+  /** Telegram Login: the oauth.telegram.org address the button opens. */
+  telegram: { authUrl: string } | null;
+}
+
+/** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */
+export interface TelegramWebLoginRequest {
+  tgAuthResult: string;
+}
+
+/** POST /api/telegram/link/web: link Telegram from the website, confirmed with the account password. */
+export interface TelegramWebLinkRequest {
+  tgAuthResult: string;
+  password: string;
+}
+
 /** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
 export type StepUpMethod = "password" | "telegram" | (string & {});
 
@@ -1311,4 +1334,50 @@ export interface StepUpView {
   scope: string;
   method: StepUpMethod;
   expiresAt: string;
+}
+
+/** GET /api/overview?period=7d|30d (KIN-158): the dashboard of the projects the caller may see. */
+export type OverviewPeriod = "7d" | "30d";
+
+/** A value in the current period and the period of the same length before it. */
+export interface OverviewTrend {
+  current: number;
+  previous: number;
+}
+
+export type OverviewActivityKind = "pr_merged" | "approval_requested" | "approval_decided" | "task_failed";
+
+export interface OverviewActivity {
+  kind: OverviewActivityKind;
+  at: string;
+  projectId: string;
+  taskId: string;
+  taskTitle: string;
+  /** The merged pull request. */
+  url?: string;
+  number?: number;
+  repository?: string;
+  approvalId?: string;
+  decision?: "approved" | "rejected";
+}
+
+export interface Overview {
+  period: OverviewPeriod;
+  /** Start of the current period (whole UTC days ending today) and now. */
+  from: string;
+  to: string;
+  projects: number;
+  tasksCompleted: OverviewTrend;
+  prsMerged: OverviewTrend;
+  agentSeconds: OverviewTrend;
+  /** Median time from task creation to its pull request's merge; null when nothing merged. */
+  leadTimeSeconds: { current: number | null; previous: number | null };
+  approvalsWaiting: number;
+  openAlerts: number;
+  /** Approved runners and those online; null for users other than the Owner. */
+  runners: { online: number; total: number } | null;
+  tasksByState: { state: TaskState; count: number }[];
+  /** One entry per UTC day of the current period, oldest first. */
+  agentSecondsByDay: { day: string; seconds: number }[];
+  activity: OverviewActivity[];
 }

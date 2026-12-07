@@ -331,7 +331,11 @@ ai-runner fingerprint                                    # compare with the runn
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
   Control Plane never sends a path, and the runner page lists only the seeded repository names.
-- Storage (Owner): the Overview shows every machine's disk space; **Infrastructure → Storage** (`/infrastructure/storage`)
+- Overview (KIN-158, `GET /api/overview?period=7d|30d`): what the agents delivered in the last 7 or 30 days against
+  the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
+  runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
+  and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
+- Storage (Owner): the Overview shows each machine's fullest disk; **Infrastructure → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
@@ -722,6 +726,10 @@ must no longer show the "main/master not protected" warning.
    bot token. The token is stored encrypted.
 4. Each user links their own Telegram account on the **Account** page (a one-time link plus a 6-digit code). Alerts
    reach linked users in Telegram.
+   **Sign in with Telegram on the website:** run `/setdomain` in BotFather → your bot → the public domain of the
+   first `--public-url` origin (e.g. `ai.example.com`). The login page shows the button only when a bot token is set
+   and `--public-url` is HTTPS. Only accounts that already have Telegram linked can sign in this way; on the
+   **Account** page a signed-in user can also link Telegram through this sign-in plus their password.
 5. Optionally give the bot the Kindevai look. BotFather keeps these settings, so the platform never changes them;
    the files are in `docs/brand/telegram/`:
    - `/setuserpic` → your bot → send `docs/brand/telegram/bot-avatar-640.png` as a photo (Telegram crops it to a

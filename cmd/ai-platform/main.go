@@ -166,6 +166,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL)                                          // KIN-148 Telegram Login returns to the first origin
 	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
@@ -179,6 +180,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	modules = append(modules, stepUp.HTTP)
+	modules = append(modules, newInsights(inst, tel, logger)) // KIN-158 Overview dashboard
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)
 	channel := newRunnerChannel(inst, apv.Workflow, retention, logger)
 	attachRunnerChannel(gateway, channel)

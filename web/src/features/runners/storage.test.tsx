@@ -61,25 +61,22 @@ const fullOutput: RunnerOutputStorage = {
 const signedIn = (me: Me = owner) => server.use(http.get("/api/auth/me", () => json(me)));
 
 describe("storage overview on the dashboard", () => {
-  it("shows the control plane and every runner with levels, forecasts, stale and disk-heavy markers", async () => {
+  // KIN-158: a compact tile — one line per machine with its fullest volume; forecasts live on the Storage page.
+  it("shows each machine's fullest volume with its level, stale and disk-heavy markers, and links to Storage", async () => {
     signedIn();
     server.use(http.get("/api/storage/overview", () => json(overview)));
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "Storage" });
     const cp = (await within(card).findByRole("heading", { name: "Control Plane" })).closest("li")!;
-    expect(within(cp).getByText("Data directory")).toBeInTheDocument();
-    expect(within(cp).getByText("No forecast needed")).toBeInTheDocument();
+    expect(within(cp).getByText(/Data directory: 50% used/)).toBeInTheDocument();
 
     const wsl = within(card).getByRole("link", { name: "wsl-box" }).closest("li")!;
     expect(within(wsl).getByText("Online")).toBeInTheDocument();
     expect(within(wsl).getByText(/Critical/)).toBeInTheDocument();
-    expect(within(wsl).getByText(/96% used/)).toBeInTheDocument();
-    expect(within(wsl).getByText(/4 GB free of 100 GB/)).toBeInTheDocument();
+    expect(within(wsl).getByText(/Workspaces: 96% used/)).toBeInTheDocument();
     expect(within(wsl).getByText("Disk-heavy steps are paused on this runner")).toBeInTheDocument();
-    expect(within(wsl).getByText("Windows volume (WSL2 disk image)")).toBeInTheDocument();
-    expect(within(wsl).getByText("85% in about 5 days, 90% in about 10 days")).toBeInTheDocument();
-    expect(within(wsl).getAllByText("Not enough data for a forecast")).toHaveLength(1);
-    expect(within(wsl).getByRole("meter", { name: /Workspaces/ })).toHaveAttribute("value", "96");
+    expect(within(wsl).getByRole("meter", { name: "wsl-box, Workspaces: 96% used" })).toHaveAttribute("value", "96");
+    expect(within(wsl).queryByText(/in about 5 days/)).not.toBeInTheDocument(); // forecasts are on the Storage page
 
     const mac = within(card).getByRole("link", { name: "mac-mini" }).closest("li")!;
     expect(within(mac).getByText("Unreachable")).toBeInTheDocument();
@@ -87,6 +84,7 @@ describe("storage overview on the dashboard", () => {
 
     const fresh = within(card).getByRole("link", { name: "new-box" }).closest("li")!;
     expect(within(fresh).getByText("No storage report yet")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open storage details" })).toHaveAttribute("href", "/infrastructure/storage");
     await expectAccessible(container);
   });
 
@@ -123,8 +121,7 @@ describe("storage overview on the dashboard", () => {
     const card = await screen.findByRole("region", { name: "Хранилище" });
     expect(await within(card).findByRole("heading", { name: "Control Plane" })).toBeInTheDocument();
     expect(within(card).getByText("Недоступен")).toBeInTheDocument();
-    expect(within(card).getAllByText("Недостаточно данных для прогноза").length).toBeGreaterThan(0);
-    expect(within(card).getByText("Прогноз не требуется")).toBeInTheDocument();
+    expect(within(card).getByText(/Рабочие каталоги: занято 96%/)).toBeInTheDocument();
     expect(within(card).getByText("Вывод раннеров (БД Control Plane)")).toBeInTheDocument();
     expect(within(card).getByText("Заполнено")).toBeInTheDocument();
     expect(within(card).getByText(/Хранилище вывода заполнено/)).toBeInTheDocument();

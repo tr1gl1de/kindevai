@@ -87,10 +87,11 @@ func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
 type identityModule struct {
 	Modules    []server.Module
 	Middleware func(http.Handler) http.Handler
-	Users      app.AccountRepository // for other contexts, via the adapters below
-	Hasher     *password.Hasher      // shared so the Argon2id concurrency cap is global
-	Telegram   *app.TelegramService  // Mini App sign-in; also links Telegram on invitation acceptance
-	Auth       *httpapi.AuthHandler  // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	Users      app.AccountRepository    // for other contexts, via the adapters below
+	Hasher     *password.Hasher         // shared so the Argon2id concurrency cap is global
+	Telegram   *app.TelegramService     // Mini App sign-in; also links Telegram on invitation acceptance
+	Auth       *httpapi.AuthHandler     // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -162,13 +163,18 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		NewID:    rand.Text,
 		Logger:   logger,
 		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
+		// KIN-148 Telegram Login on the website; PublicOrigin is set from --public-url in main.
+		WebLogins: sqlite.NewTelegramRepository(inst.DB),
+		Passwords: hasher,
 	}
 	return &identityModule{
 		Modules: []server.Module{
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
 			accounts,
-			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
+				AccountLimiter: perMinute(10), Logger: logger},
+			&httpapi.MethodsHandler{Telegram: telegram, Logger: logger},
 			&httpapi.SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB),
 				Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now}, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
@@ -176,6 +182,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		},
 		Telegram:   telegram,
 		Auth:       authn,
+		Accounts:   accounts,
 		Middleware: authn.Middleware,
 		Users:      sqlite.NewUserRepository(inst.DB),
 		Hasher:     hasher,

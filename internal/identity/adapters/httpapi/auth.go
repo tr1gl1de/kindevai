@@ -34,6 +34,10 @@ var publicAPI = map[string]bool{
 	"/api/telegram/login":        true,
 	"/api/telegram/link/preview": true,
 	"/api/telegram/link/confirm": true,
+	// Telegram Login on the website proves identity with a signed tgAuthResult (rate limited); methods feed the
+	// login page.
+	"/api/auth/telegram-web/login": true,
+	"/api/auth/methods":            true,
 	// A new runner has only its one-time enrollment token (runners context; rate limited per client address).
 	"/api/runners/enroll": true,
 	// YouTrack calls the intake webhook with its shared secret (integrations context; rate limited per address).
@@ -65,6 +69,7 @@ type UserView struct {
 	Login              string `json:"login"`
 	Role               string `json:"role"`
 	MustChangePassword bool   `json:"mustChangePassword"`
+	HasPassword        bool   `json:"hasPassword"` // false: the account page offers "set a password" (KIN-170)
 }
 
 // allowedDuringPasswordChange are the protected paths a user with a temporary password may call.
@@ -80,7 +85,8 @@ type LoginResult struct {
 }
 
 func view(u domain.User) UserView {
-	return UserView{ID: u.ID, Login: string(u.Login), Role: string(u.Role), MustChangePassword: u.MustChangePassword}
+	return UserView{ID: u.ID, Login: string(u.Login), Role: string(u.Role), MustChangePassword: u.MustChangePassword,
+		HasPassword: u.HasPassword()}
 }
 
 // Register mounts the routes.
@@ -118,7 +124,7 @@ func (h *AuthHandler) Middleware(next http.Handler) http.Handler {
 			case err == nil:
 				ctx := auth.WithPrincipal(r.Context(), auth.Principal{
 					UserID: u.ID, Login: string(u.Login), Owner: u.Role == domain.RoleOwner,
-					MustChangePassword: u.MustChangePassword,
+					MustChangePassword: u.MustChangePassword, HasPassword: u.HasPassword(),
 				})
 				r = r.WithContext(context.WithValue(ctx, sessionKey{}, domain.HashSessionToken(c.Value)))
 			case errors.Is(err, domain.ErrUnauthenticated):
@@ -234,5 +240,6 @@ func (h *AuthHandler) me(w http.ResponseWriter, r *http.Request) {
 	if p.Owner {
 		role = domain.RoleOwner
 	}
-	httpx.WriteJSON(w, http.StatusOK, UserView{ID: p.UserID, Login: p.Login, Role: string(role), MustChangePassword: p.MustChangePassword})
+	httpx.WriteJSON(w, http.StatusOK, UserView{ID: p.UserID, Login: p.Login, Role: string(role), MustChangePassword: p.MustChangePassword,
+		HasPassword: p.HasPassword})
 }

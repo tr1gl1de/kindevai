@@ -301,7 +301,8 @@ describe("first-run checklist on the overview", () => {
     );
     await renderApp("/");
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
-    await screen.findByText("1 project");
+    const status = await screen.findByRole("list", { name: "Integration status" }); // the installation was read
+    expect(within(status).getByText("GitHub").closest("li")).toHaveTextContent("Connected");
     expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument();
   });
 

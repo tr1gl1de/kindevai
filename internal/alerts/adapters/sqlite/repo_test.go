@@ -130,6 +130,32 @@ func TestListScopes(t *testing.T) {
 	}
 }
 
+func TestCountActiveScopes(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	for _, x := range []struct{ id, project string }{{"plat", ""}, {"one", "p1"}, {"two", "p2"}, {"gone", "p1"}} {
+		a := alert(t, x.id, x.project, "k/"+x.id, t0)
+		if x.id == "gone" {
+			if err := a.Resolve("", t0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		ids      []string
+		platform bool
+		want     int
+	}{{[]string{"p1"}, false, 1}, {[]string{"p1", "p2"}, true, 3}, {nil, true, 1}, {nil, false, 0}} {
+		if n, err := r.CountActive(ctx, c.ids, c.platform); err != nil || n != c.want {
+			t.Errorf("CountActive(%v, %v) = %d, %v; want %d", c.ids, c.platform, n, err, c.want)
+		}
+	}
+}
+
 func TestPreferencesDefaultAndSave(t *testing.T) {
 	t.Parallel()
 	r := sqlite.New(testDB(t))

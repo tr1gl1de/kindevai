@@ -1,42 +1,94 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Card } from "../../ui/Card";
-import { ErrorState, PageHeading } from "../../ui/feedback";
+import type { OverviewPeriod } from "../../api/types";
+import { Button, buttonClass } from "../../ui/Button";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMe } from "../identity/api";
-import { useProjects } from "../projects/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
-import { RunnersCard } from "./RunnersCard";
+import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
+import { useOverview } from "./api";
+import { IntegrationsCard } from "./IntegrationsCard";
+import { KpiRow, KpiSkeleton } from "./KpiRow";
+import "./dashboard.css";
 
-/** Landing page: what is set up and what is still missing (the platform never pretends to be ready). */
+const PERIODS: { id: OverviewPeriod; days: number }[] = [
+  { id: "7d", days: 7 },
+  { id: "30d", days: 30 },
+];
+
+/**
+ * Home dashboard (KIN-158): what the AI delivered in the period against the one before (KPI row with trends), where
+ * the work stands (tasks by state, agent hours per day, recent activity) and, for the Owner, the platform's health
+ * (compact storage, integrations). CLI usage limits join once their snapshots are stored (KIN-142/143).
+ */
 export function OverviewPage() {
   const { t } = useTranslation();
-  const projects = useProjects();
   const me = useMe(false).data; // the signed-in user App already loaded; never refetched here
   const owner = me?.role === "owner";
+  const [period, setPeriod] = useState<OverviewPeriod>("7d");
+  const q = useOverview(period);
+  const firstRun = q.data?.projects === 0;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
       {me && <FirstMergeCard userId={me.id} />}
       {owner && <SetupBanner />}
-      <div className="cards">
-        <Card title={t("overview.projectsTitle")} footer={<Link to="/projects">{t("overview.openProjects")}</Link>}>
-          {projects.isError ? (
-            <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />
+      {q.isError && !q.data ? (
+        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+      ) : firstRun ? (
+        <EmptyState title={t("overview.noProjectsTitle")}>
+          {owner ? (
+            <>
+              <p>{t("overview.noProjectsOwner")}</p>
+              <Link className={buttonClass("secondary")} to="/setup">
+                {t("overview.openSetup")}
+              </Link>
+            </>
           ) : (
-            <p aria-busy={projects.isPending}>
-              {projects.data ? t("overview.projectsCount", { count: projects.data.length }) : t("app.loading")}
-            </p>
+            <p>{t("overview.noProjectsMember")}</p>
           )}
-        </Card>
-        {owner && <RunnersCard />}
-        <Card title={t("overview.integrationsTitle")} tone="warn">
-          <p>{t("overview.integrationsEmpty")}</p>
-        </Card>
-        {owner && <StorageOverviewCard />}
-      </div>
+        </EmptyState>
+      ) : (
+        <>
+          <fieldset className="segmented period-switch">
+            <legend>{t("overview.period")}</legend>
+            {PERIODS.map((p) => (
+              <label key={p.id}>
+                <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
+                {t("overview.days", { count: p.days })}
+              </label>
+            ))}
+          </fieldset>
+          {q.isError && q.data && (
+            <div className="warning overview-stale">
+              <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
+              <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+            </div>
+          )}
+          {q.data ? (
+            <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
+              <KpiRow o={q.data} />
+              <div className="overview-grid">
+                <AgentHoursChart o={q.data} />
+                <TasksByState o={q.data} />
+                <ActivityFeed o={q.data} />
+              </div>
+            </div>
+          ) : (
+            <KpiSkeleton />
+          )}
+        </>
+      )}
+      {owner && (
+        <div className="overview-grid health">
+          <StorageOverviewCard />
+          <IntegrationsCard />
+        </div>
+      )}
     </>
   );
 }

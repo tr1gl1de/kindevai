@@ -64,7 +64,7 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	send(t, c, protocol.TypeHeartbeat, map[string]any{"sentAt": "1999-01-01T00:00:00Z", "futureField": 1,
 		"usage": []protocol.UsageSnapshot{{CLI: "codex", Source: "rollout", Status: "allowed",
 			Windows: []protocol.UsageWindow{{Kind: "five_hour", UsedPercent: 12}}}}})
-	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3,
+	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
 		Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
@@ -74,7 +74,8 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	if s.beats[0] != e.runner {
 		t.Fatalf("heartbeat for %q", s.beats[0])
 	}
-	if got := s.caps[0]; !got.WSL || len(got.Tools) != 2 || !got.ReportedAt.Equal(now) || got.MaxParallelSteps != 3 {
+	if got := s.caps[0]; !got.WSL || len(got.Tools) != 2 || !got.ReportedAt.Equal(now) || got.MaxParallelSteps != 3 ||
+		!got.Terminal {
 		t.Fatalf("capabilities = %+v", got)
 	}
 	if got := s.vols[0][0]; got.AvailableBytes != 40 || !got.ReportedAt.Equal(now) || got.Role != domain.RoleWorkspaces {

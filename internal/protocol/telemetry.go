@@ -48,6 +48,9 @@ type Capabilities struct {
 	// MaxParallelSteps is the runner's parallel-step limit set by its operator (KIN-76): the Control Plane assigns
 	// it no more steps at once. 0 (or absent): no limit.
 	MaxParallelSteps int `json:"maxParallelSteps,omitempty"`
+	// Terminal reports that the runner's operator started it with --allow-terminal (KIN-138). Informational: the
+	// Control Plane shows it read-only and cannot change it.
+	Terminal bool `json:"terminal,omitempty"`
 }
 
 // Volume roles of runner.storage.

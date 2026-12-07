@@ -159,8 +159,17 @@ func TestShareLinkLifecycle(t *testing.T) {
 	if c := s.do("viewer", "GET", s.base, "", nil); c != http.StatusForbidden {
 		t.Fatalf("viewer list %d", c)
 	}
-	if s.log.count(app.KindArtifactShareCreated) != 5 || s.log.count(app.KindArtifactShareUsed) != 3 {
+	// The multi-use link's second use within a minute is counted, not audited again (no log flooding).
+	if s.log.count(app.KindArtifactShareCreated) != 5 || s.log.count(app.KindArtifactShareUsed) != 2 {
 		t.Fatalf("audit %v", s.log.kinds)
+	}
+	s.clock(time.Minute)
+	if resp, _ := s.fetch("POST", s.path(week.URL)); resp.StatusCode != http.StatusOK || s.log.count(app.KindArtifactShareUsed) != 3 {
+		t.Fatalf("use a minute later %d %v", resp.StatusCode, s.log.kinds)
+	}
+	// An outsider learns nothing from a bad TTL.
+	if c, _ := s.create("outsider", `{"ttl":1}`); c != http.StatusNotFound {
+		t.Fatalf("outsider bad ttl %d", c)
 	}
 }
 
@@ -205,7 +214,11 @@ func TestShareLinkDead(t *testing.T) {
 	_, revoked := s.create("member", `{}`)
 	_, byAdmin := s.create("admin", `{}`)
 	_, gone := s.create("owner", `{}`)
-	_, page := s.fetch("GET", "/s/"+strings.Repeat("A", domain.ShareTokenLen))
+	resp, page := s.fetch("GET", "/s/"+strings.Repeat("A", domain.ShareTokenLen))
+	if h := resp.Header; h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" ||
+		h.Get("Cache-Control") != "no-store" || !strings.HasPrefix(h.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("410 headers %v", h)
+	}
 	for _, path := range []string{"/s/nope", "/s/" + strings.Repeat("A", domain.ShareTokenLen)} {
 		if resp, p := s.fetch("POST", path); resp.StatusCode != http.StatusGone || p != page {
 			t.Fatalf("unknown %s %d", path, resp.StatusCode)
@@ -317,15 +330,46 @@ func TestShareLinkRateLimitAndSweep(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	codes := []int{}
+	var last *http.Response
 	for range 3 {
 		resp, err := srv.Client().Get(srv.URL + "/s/nope")
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		codes = append(codes, resp.StatusCode)
+		codes, last = append(codes, resp.StatusCode), resp
 	}
-	if codes[0] != http.StatusGone || codes[2] != http.StatusTooManyRequests {
-		t.Fatalf("codes %v", codes)
+	if codes[0] != http.StatusGone || codes[2] != http.StatusTooManyRequests || last.Header.Get("Cache-Control") != "no-store" ||
+		last.Header.Get("Retry-After") == "" || last.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("codes %v %v", codes, last.Header)
+	}
+}
+
+// AC: behind the server's cross-origin protection (as in serve), a cross-site POST neither downloads nor consumes
+// the link; the landing page's own same-origin form POST downloads without any session.
+func TestShareLinkCrossOrigin(t *testing.T) {
+	t.Parallel()
+	s := shareServer(t)
+	_, out := s.create("owner", `{}`)
+	mux := http.NewServeMux()
+	(&Handler{Service: s.svc}).Register(mux)
+	srv := httptest.NewServer(http.NewCrossOriginProtection().Handler(mux))
+	t.Cleanup(srv.Close)
+	post := func(site string) int {
+		req, _ := http.NewRequestWithContext(t.Context(), "POST", srv.URL+s.path(out.URL), nil)
+		req.Header.Set("Sec-Fetch-Site", site)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := post("cross-site"); c != http.StatusForbidden {
+		t.Fatalf("cross-site %d", c)
+	}
+	if c := post("same-origin"); c != http.StatusOK {
+		t.Fatalf("same-origin after a refused cross-site POST %d", c)
 	}
 }

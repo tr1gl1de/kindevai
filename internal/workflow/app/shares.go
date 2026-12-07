@@ -57,6 +57,9 @@ const (
 // SharePath is where a link is served, below the public origin.
 const SharePath = "/s/"
 
+// shareAuditEvery: repeated uses of a multi-use link within it are counted but not audited again.
+const shareAuditEvery = time.Minute
+
 // maxAuditUserAgent bounds the user agent recorded with a link's use.
 const maxAuditUserAgent = 200
 
@@ -125,10 +128,6 @@ func (s *Service) CreateShare(ctx context.Context, p auth.Principal, taskID, art
 	if s.Shares == nil {
 		return domain.ArtifactShare{}, "", ErrSharesDisabled
 	}
-	ttl, err := domain.ShareTTL(ttlSeconds)
-	if err != nil {
-		return domain.ArtifactShare{}, "", err
-	}
 	src := s.ShareTokens
 	if src == nil {
 		src = rand.Reader
@@ -140,7 +139,7 @@ func (s *Service) CreateShare(ctx context.Context, p auth.Principal, taskID, art
 	token := domain.EncodeShareToken(raw)
 	hash, _ := domain.HashShareToken(token)
 	var sh domain.ArtifactShare
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, a, role, err := s.shareTarget(ctx, p, taskID, artID)
 		if err != nil {
 			return err
@@ -150,6 +149,10 @@ func (s *Service) CreateShare(ctx context.Context, p auth.Principal, taskID, art
 		}
 		if s.ShareLinkBase == "" {
 			return ErrPublicURLRequired
+		}
+		ttl, err := domain.ShareTTL(ttlSeconds) // after the access checks: an outsider learns nothing
+		if err != nil {
+			return err
 		}
 		now := s.now()
 		sh = domain.ArtifactShare{ID: s.NewID(), ArtifactID: a.ID, TaskID: t.ID, TokenHash: hash, CreatedBy: p.UserID,
@@ -339,6 +342,9 @@ func (s *Service) UseShare(ctx context.Context, token string, c ShareClient) (do
 		}
 		if !ok {
 			return ErrShareGone
+		}
+		if !sh.OneTime && !sh.UsedAt.IsZero() && s.now().Sub(sh.UsedAt) < shareAuditEvery {
+			return nil // a multi-use link is audited at most once a minute: its holder cannot flood the log
 		}
 		d := shareDetails(sh, a)
 		d["ip"], d["userAgent"] = c.IP, truncateUTF8(c.UserAgent, maxAuditUserAgent)

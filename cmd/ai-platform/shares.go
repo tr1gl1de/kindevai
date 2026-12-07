@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -67,15 +68,18 @@ func (a shareAccounts) SharePrincipal(ctx context.Context, userID string) (auth.
 
 // wireShares turns on share links (when enabled) and rate limits /s/ on the task API.
 func wireShares(wf *workflowapp.Service, inst *bootstrap.Installation, users identityapp.UserRepository,
-	tasks server.Module, enabled bool, publicURL string) {
-	if h, ok := tasks.(*workflowhttp.Handler); ok {
-		h.ShareLimiter = ratelimit.New(ratelimit.Config{Burst: shareRequestsPerMinute, Every: time.Minute, MaxKeys: 10_000},
-			time.Now)
+	tasks server.Module, enabled bool, publicURL string) error {
+	h, ok := tasks.(*workflowhttp.Handler)
+	if !ok { // never serve /s/ without its per-address limit
+		return fmt.Errorf("share links: the task API is a %T, not the workflow handler", tasks)
 	}
+	h.ShareLimiter = ratelimit.New(ratelimit.Config{Burst: shareRequestsPerMinute, Every: time.Minute, MaxKeys: 10_000},
+		time.Now)
 	if !enabled {
-		return
+		return nil
 	}
 	wf.Shares = workflowdb.New(inst.DB)
 	wf.ShareLinkBase = strings.TrimRight(shareLinkBase(publicURL), "/")
 	wf.ShareAccounts = shareAccounts{users}
+	return nil
 }

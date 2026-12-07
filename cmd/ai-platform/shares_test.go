@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
+	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -92,7 +93,14 @@ func TestShareLinkWired(t *testing.T) {
 		'text/markdown', '2026-12-07T00:00:00.000000000Z')`, task.ID, len(data), hex.EncodeToString(sum[:])); err != nil {
 		t.Fatal(err)
 	}
-	wireShares(cp.wf, cp.inst, identitydb.NewUserRepository(cp.inst.DB), nil, true, "https://cp.example.com,https://b.io")
+	if err := wireShares(cp.wf, cp.inst, identitydb.NewUserRepository(cp.inst.DB), nil, true, "https://b.io"); err == nil {
+		t.Fatal("wired without the task API's rate limit")
+	}
+	tasks := &workflowhttp.Handler{Service: cp.wf}
+	if err := wireShares(cp.wf, cp.inst, identitydb.NewUserRepository(cp.inst.DB), tasks, true,
+		"https://cp.example.com,https://b.io"); err != nil || tasks.ShareLimiter == nil {
+		t.Fatalf("wire %v, limiter %v", err, tasks.ShareLimiter)
+	}
 	_, link, err := cp.wf.CreateShare(ctx, ownerP, task.ID, "a1", 0, true)
 	if err != nil || !strings.HasPrefix(link, "https://cp.example.com/s/") {
 		t.Fatalf("create %q %v", link, err)

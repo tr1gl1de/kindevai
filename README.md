@@ -226,7 +226,9 @@ ai-runner fingerprint                                    # compare with the runn
   revokes). The link `<public-url>/s/<token>` needs no account: it opens a small page with a Download button (link
   previews cannot use up a one-time link); `curl -X POST -OJ <link>` downloads directly. Only the token's SHA-256 is
   stored; expired, used, revoked or deleted links answer a neutral 410. Links need an HTTPS `--public-url` and are
-  turned off with `--artifact-shares=false` / `KINDEV_ARTIFACT_SHARES=false`.
+  turned off with `--artifact-shares=false` / `KINDEV_ARTIFACT_SHARES=false`. A one-time link is used up when its
+  download starts (an interrupted download needs a new link). `/s/` allows 30 requests a minute per client address:
+  behind a reverse proxy set `--trusted-proxies`, or every visitor shares the proxy's budget.
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

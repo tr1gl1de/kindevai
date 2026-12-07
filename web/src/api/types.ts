@@ -1394,6 +1394,24 @@ export interface StepUpView {
   expiresAt: string;
 }
 
+/** An open runner terminal session (KIN-139), on the runner page. */
+export interface TerminalSession {
+  id: string;
+  userId: string;
+  login: string;
+  ip: string;
+  openedAt: string;
+  lastInputAt: string;
+  bytesIn: number;
+  bytesOut: number;
+}
+
+/** Stored terminal recordings of a runner (--terminal-recording, KIN-139). */
+export interface TerminalRecordings {
+  enabled: boolean;
+  recordings: { session: string; size: number; modifiedAt: string }[];
+}
+
 /** GET /api/overview?period=7d|30d (KIN-158): the dashboard of the projects the caller may see. */
 export type OverviewPeriod = "7d" | "30d";
 

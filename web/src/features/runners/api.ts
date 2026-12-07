@@ -6,6 +6,8 @@ import type {
   Runner,
   StorageMachineDetail,
   StorageOverview,
+  TerminalRecordings,
+  TerminalSession,
 } from "../../api/types";
 
 const keys = {
@@ -15,6 +17,34 @@ const keys = {
 };
 
 const path = (id: string) => `/api/runners/${encodeURIComponent(id)}`;
+
+/** Open terminal sessions of a runner (KIN-139), refreshed while the page is open. */
+export function useTerminalSessions(id: string) {
+  return useQuery({
+    queryKey: ["runners", id, "terminal-sessions"],
+    refetchInterval: 10_000,
+    queryFn: ({ signal }) => api<TerminalSession[]>("GET", `${path(id)}/terminal/sessions`, undefined, signal),
+  });
+}
+
+export function useEndTerminalSession(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (session: string) => api<void>("DELETE", `${path(id)}/terminal/sessions/${encodeURIComponent(session)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "terminal-sessions"] }),
+  });
+}
+
+export function useTerminalRecordings(id: string) {
+  return useQuery({
+    queryKey: ["runners", id, "terminal-recordings"],
+    queryFn: ({ signal }) => api<TerminalRecordings>("GET", `${path(id)}/terminal/recordings`, undefined, signal),
+  });
+}
+
+/** Download URL of a terminal recording (Owner only, asciicast v2). */
+export const terminalRecordingURL = (id: string, session: string) =>
+  `${path(id)}/terminal/recordings/${encodeURIComponent(session)}`;
 
 /** The runner list; refetchInterval keeps it live (the Overview card, KIN-55). */
 export function useRunners(refetchInterval?: number) {

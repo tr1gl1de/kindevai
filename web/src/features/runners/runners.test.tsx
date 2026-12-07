@@ -336,3 +336,57 @@ describe("runner terminal capability (KIN-138)", () => {
     expect(screen.getByText("Терминал")).toBeInTheDocument();
   });
 });
+
+describe("runner terminal sessions (KIN-139)", () => {
+  const online: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], terminal: true, reportedAt: "2026-11-24T11:00:00Z" },
+  };
+
+  it("lists open sessions and lets the Owner end one", async () => {
+    let open = [{ id: "S1", userId: "u1", login: "owner", ip: "203.0.113.7", openedAt: "2026-11-24T11:00:00Z",
+      lastInputAt: "2026-11-24T11:01:00Z", bytesIn: 10, bytesOut: 2048 }];
+    let killed = "";
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+      http.get("/api/runners/r1/terminal/sessions", () => json(open)),
+      http.get("/api/runners/r1/terminal/recordings", () =>
+        json({ enabled: true, recordings: [{ session: "S0", size: 4096, modifiedAt: "2026-11-24T09:00:00Z" }] })),
+      http.delete("/api/runners/r1/terminal/sessions/:sid", ({ params }) => {
+        killed = String(params.sid);
+        open = [];
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Terminal sessions" });
+    expect(await within(section).findByText(/owner from 203\.0\.113\.7/)).toBeInTheDocument();
+    const rec = within(section).getByRole("link", { name: /Session of/ });
+    expect(rec).toHaveAttribute("href", "/api/runners/r1/terminal/recordings/S0");
+    expect(within(section).getByText(/typed input is never stored/)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(within(section).getByRole("button", { name: "End session" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "End the terminal session?" });
+    await user.click(within(dialog).getByRole("button", { name: "End session" }));
+    await expectStatus("Terminal session ended");
+    expect(killed).toBe("S1");
+    expect(await within(section).findByText("No terminal session is open on this runner.")).toBeInTheDocument();
+  });
+
+  it("speaks Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+    );
+    await renderApp("/runners/r1", "ru");
+    expect(await screen.findByText("На этом раннере нет открытых сессий терминала.")).toBeInTheDocument();
+    expect(screen.queryByText("Записи")).toBeNull();
+  });
+});

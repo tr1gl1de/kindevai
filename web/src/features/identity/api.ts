@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, isApiError } from "../../api/client";
-import type { LoginRequest, LoginResult, Me, PasskeyLoginBegin, SetupRequest, SetupStatus } from "../../api/types";
-import { getAssertion } from "./webauthn";
+import type { LoginRequest, LoginResult, Me, SetupRequest, SetupStatus } from "../../api/types";
 
 export const keys = {
   setup: ["setup-status"] as const,
@@ -34,26 +33,6 @@ export function useLogin() {
     mutationFn: (req: LoginRequest) => api<LoginResult>("POST", "/api/auth/login", req),
     onSuccess: (res) => {
       // Never show a previous session's data to the user who just signed in.
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
-      qc.setQueryData(keys.me, res.user);
-    },
-  });
-}
-
-/**
- * Passwordless sign-in with a passkey (KIN-150): begin → navigator.credentials.get() → finish. mediation
- * "conditional" waits for the user to pick a passkey from the login field's autofill; otherwise the browser shows its
- * passkey dialog. A closed dialog rejects with a NotAllowedError DOMException.
- */
-export function usePasskeyLogin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ mediation, signal }: { mediation?: "conditional"; signal?: AbortSignal }) => {
-      const begin = await api<PasskeyLoginBegin>("POST", "/api/auth/passkeys/login/begin", {}, signal);
-      const credential = await getAssertion(begin.options, signal, mediation);
-      return api<LoginResult>("POST", "/api/auth/passkeys/login/finish", { challengeId: begin.challengeId, credential });
-    },
-    onSuccess: (res) => {
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
       qc.setQueryData(keys.me, res.user);
     },

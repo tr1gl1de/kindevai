@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { Card } from "../../ui/Card";
 import { ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMe } from "../identity/api";
@@ -16,8 +17,7 @@ export function OverviewPage() {
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
       <div className="cards">
-        <section className="card" aria-labelledby="ov-projects">
-          <h2 id="ov-projects">{t("overview.projectsTitle")}</h2>
+        <Card title={t("overview.projectsTitle")} footer={<Link to="/projects">{t("overview.openProjects")}</Link>}>
           {projects.isError ? (
             <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />
           ) : (
@@ -25,13 +25,11 @@ export function OverviewPage() {
               {projects.data ? t("overview.projectsCount", { count: projects.data.length }) : t("app.loading")}
             </p>
           )}
-          <Link to="/projects">{t("overview.openProjects")}</Link>
-        </section>
+        </Card>
         {owner && <RunnersCard />}
-        <section className="card warn" aria-labelledby="ov-integrations">
-          <h2 id="ov-integrations">{t("overview.integrationsTitle")}</h2>
+        <Card title={t("overview.integrationsTitle")} tone="warn">
           <p>{t("overview.integrationsEmpty")}</p>
-        </section>
+        </Card>
         {owner && <StorageOverviewCard />}
       </div>
     </>

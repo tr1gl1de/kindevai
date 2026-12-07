@@ -151,6 +151,8 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusConflict, "telegram_taken", "this Telegram account is linked to another user")
 	case errors.Is(err, domain.ErrUserHasTelegram):
 		e(http.StatusConflict, "telegram_already_linked", "a Telegram account is already linked")
+	case errors.Is(err, domain.ErrLastSignInMethod):
+		e(http.StatusConflict, "last_sign_in_method", "this is your only way to sign in: add another one first")
 	case errors.Is(err, domain.ErrLinkInvalid):
 		e(http.StatusNotFound, "link_invalid", "invalid link request")
 	case errors.Is(err, domain.ErrLinkExpired):

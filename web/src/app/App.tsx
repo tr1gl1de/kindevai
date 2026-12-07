@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { AcceptInvitePage } from "../features/identity/AcceptInvitePage";
+import { RecoverPage } from "../features/identity/RecoverPage";
 import { LoginPage } from "../features/identity/LoginPage";
 import { SetupWizard } from "../features/identity/SetupWizard";
 import { useMe, useSetupStatus } from "../features/identity/api";
@@ -64,6 +65,8 @@ function Gate() {
   if (location.pathname === "/invite") return <AcceptInvitePage />;
   // Telegram Login returns here (KIN-148); the page signs in or links, then leaves.
   if (location.pathname === "/login/telegram" && !tg) return <TelegramWebLoginPage />;
+  // Owner recovery links (printed by `ai-platform recover-owner`) are for an Owner who cannot sign in.
+  if (location.pathname === "/recover") return <RecoverPage />;
   if (tg && target?.kind === "invite")
     return <AcceptInvitePage telegramToken={target.token} onDone={() => setStartDone(true)} />;
   if (tg && target?.kind === "link") return <LinkConfirmPage initData={tg.initData} onDone={() => setStartDone(true)} />;

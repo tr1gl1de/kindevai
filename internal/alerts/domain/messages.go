@@ -103,6 +103,11 @@ func RenderAlert(l Language, a Alert) string {
 			LangEN: fmt.Sprintf("YouTrack write-back to %s failed (%s).", subject, code),
 			LangRU: fmt.Sprintf("Запись в YouTrack по %s не удалась (%s).", subject, code),
 		}[l]
+	case KindOwnerRecovered:
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
+			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
+		}[l]
 	default:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("New alert: %s (%s).", a.Kind, subject),

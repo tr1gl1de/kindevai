@@ -499,6 +499,29 @@ func TestUnlinkRevokesTelegramSessions(t *testing.T) {
 	e.link(t, "alice", 42, "Ann")
 }
 
+// KIN-149: a passwordless account keeps its last sign-in method — unlinking its only Telegram is refused with
+// 409 last_sign_in_method; a password login for it fails like a wrong password (never a 500).
+func TestUnlinkKeepsTheLastSignInMethod(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 42, "Ann")
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/auth/login",
+		body: `{"login":"alice","password":"correct horse battery"}`}), 401, "invalid_credentials")
+	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+	r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
+	r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	wantError(t, rec, 409, "last_sign_in_method")
+	if countRows(t, e.db, "SELECT count(*) FROM telegram_identities WHERE user_id = 'u-alice'") != 1 {
+		t.Fatal("the last sign-in method was removed")
+	}
+}
+
 // AC: disabling the user revokes Telegram sessions and blocks Mini App sign-in.
 func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	t.Parallel()

@@ -16,3 +16,11 @@
   margin: 0 auto;
   padding: var(--space);
 }
+/* Owner recovery (KIN-149): the passkeys kept or revoked. */
+.recover-passkeys {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--space);
+}

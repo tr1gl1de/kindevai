@@ -6,7 +6,12 @@ interface Common {
   error?: string;
   /** Keep the hint visible next to an error (e.g. where to find a token). */
   keepHint?: boolean;
+  /** Width cap (KIN-156): short (numbers, codes), medium (default), long (text areas), full (URLs, keys). */
+  measure?: Measure;
 }
+
+export type Measure = "short" | "medium" | "long" | "full";
+const fieldClass = (m: Measure) => `field field-${m}`;
 
 /** While an error is shown it carries the guidance, so the hint is hidden unless it helps fix the error. */
 function visibleHint(hint?: string, error?: string, keepHint?: boolean) {
@@ -23,6 +28,7 @@ export function TextField({
   hint: rawHint,
   error,
   keepHint,
+  measure = "medium",
   id,
   ref,
   ...input
@@ -31,7 +37,7 @@ export function TextField({
   const auto = useId();
   const fid = id ?? auto;
   return (
-    <div className="field">
+    <div className={fieldClass(measure)}>
       <label htmlFor={fid}>{label}</label>
       <input
         ref={ref}
@@ -59,6 +65,7 @@ export function SelectField({
   label,
   hint,
   error,
+  measure = "medium",
   id,
   ref,
   children,
@@ -67,7 +74,7 @@ export function SelectField({
   const auto = useId();
   const fid = id ?? auto;
   return (
-    <div className="field">
+    <div className={fieldClass(measure)}>
       <label htmlFor={fid}>{label}</label>
       <select
         ref={ref}
@@ -98,6 +105,7 @@ export function TextAreaField({
   hint: rawHint,
   error,
   keepHint,
+  measure = "long",
   id,
   ref,
   ...area
@@ -106,7 +114,7 @@ export function TextAreaField({
   const auto = useId();
   const fid = id ?? auto;
   return (
-    <div className="field">
+    <div className={fieldClass(measure)}>
       <label htmlFor={fid}>{label}</label>
       <textarea
         ref={ref}

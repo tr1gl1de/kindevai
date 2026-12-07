@@ -24,6 +24,9 @@ var publicAPI = map[string]bool{
 	"/api/setup":        true,
 	"/api/auth/login":   true,
 	"/api/auth/logout":  true,
+	// Owner recovery (KIN-149): the holder of the link printed on the host shell; rate limited per address.
+	"/api/auth/recover/preview": true,
+	"/api/auth/recover":         true,
 	// Invitation holders have no account yet; both endpoints are rate limited per client address.
 	"/api/invitations/preview": true,
 	"/api/invitations/accept":  true,

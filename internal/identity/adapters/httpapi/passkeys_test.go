@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +27,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -173,14 +173,7 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 // passkeyStackWith uses loginBurst for the per-address sign-in limiter shared by password and passkey sign-in.
 func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	hasher := password.New(password.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, MaxConcurrent: 4})
 	users := sqlite.NewUserRepository(d)
 	sessions := sqlite.NewSessionRepository(d)
@@ -227,7 +220,11 @@ func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 		RP: rp, IPLimiter: lim(), LoginLimiter: lim(), TelegramLimiter: lim(), PasskeyLimiter: lim(),
 	}
 	svc.StepUp = stepUp.Service // KIN-171: a step-up grant re-authenticates a passkey registration
+	pk.StepUp = stepUp          // KIN-177: answers step_up_required for a Mini App passkey removal
 	stepUp.Register(mux)
+	// KIN-176: the sessions list shares this stack (Mini App sessions, step-up).
+	(&SessionsHandler{Service: &app.SessionsService{Sessions: sessions, Users: users, StepUp: stepUp.Service, Tx: tx,
+		Audit: audit, Now: e.clock.Now}, StepUp: stepUp}).Register(mux)
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
@@ -683,5 +680,77 @@ func TestPasskeyRPIgnoresHostAndForwardedHeaders(t *testing.T) {
 		body: "{}", headers: map[string]string{"X-Forwarded-Host": "evil.example.org", "X-Forwarded-Proto": "https"}})
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"id":"kindev.example.com"`) || strings.Contains(rec.Body.String(), "evil") {
 		t.Fatalf("begin = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// miniAppSession opens a Telegram Mini App session (via=telegram, as initData sign-in does) for userID.
+func (e *pkEnv) miniAppSession(t *testing.T, userID string) string {
+	t.Helper()
+	token, s, err := domain.NewSession(rand.Reader, userID, e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Via = domain.ViaTelegram
+	if err := sqlite.NewSessionRepository(e.db).Create(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// KIN-177: a Mini App session (Telegram on a phone, possibly borrowed or left open) removes a passkey only with a
+// fresh step-up grant for passkey:revoke, used up by the removal. Website sessions remove passkeys as before.
+func TestPasskeyRevokeFromMiniAppNeedsStepUp(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	first, second := e.register(t, alice, "laptop"), e.register(t, alice, "phone")
+	mini := e.miniAppSession(t, "u-alice")
+
+	rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, mini, nil)
+	wantError(t, rec, 403, "step_up_required")
+	if decode(t, rec)["scope"] != app.ScopePasskeyRevoke {
+		t.Fatalf("step_up_required must name the scope: %s", rec.Body)
+	}
+	// A grant for another action does not count.
+	stepUp := func(scope string) {
+		t.Helper()
+		if rec := e.call(t, "POST", "/api/auth/step-up", mini, map[string]string{"method": "password", "scope": scope,
+			"password": pkPass}); rec.Code != 200 {
+			t.Fatalf("step-up %s = %d %s", scope, rec.Code, rec.Body)
+		}
+	}
+	stepUp("terminal:r1")
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, mini, nil), 403, "step_up_required")
+	stepUp(app.ScopePasskeyRevoke)
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, mini, nil); rec.Code != 204 {
+		t.Fatalf("revoke with a grant = %d %s", rec.Code, rec.Body)
+	}
+	// The grant is used up.
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, mini, nil), 403, "step_up_required")
+	if l := e.list(t, alice); len(l.Passkeys) != 1 {
+		t.Fatalf("passkeys = %+v", l)
+	}
+	// Positive control: the website session needs no step-up.
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil); rec.Code != 204 {
+		t.Fatalf("website revoke = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// KIN-177: a refused removal (last sign-in method) does not use up the Mini App session's step-up grant.
+func TestPasskeyRevokeFromMiniAppKeepsGrantWhenGuardRefuses(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	pk := e.register(t, alice, "laptop")
+	mini := e.miniAppSession(t, "u-alice")
+	if rec := e.call(t, "POST", "/api/auth/step-up", mini, map[string]string{"method": "password",
+		"scope": app.ScopePasskeyRevoke, "password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d %s", rec.Code, rec.Body)
+	}
+	e.guard.refuse = true
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+pk, mini, nil), 409, "last_sign_in_method")
+	e.guard.refuse = false
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+pk, mini, nil); rec.Code != 204 {
+		t.Fatalf("revoke after refusal = %d %s", rec.Code, rec.Body)
 	}
 }

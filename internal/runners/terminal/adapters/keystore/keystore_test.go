@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"crypto/rand"
 	"errors"
-	"path/filepath"
 	"testing"
 
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -35,14 +34,7 @@ func xor(b []byte) []byte {
 // the public key runners receive.
 func TestLoadOrCreateIsStable(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	k1, err := LoadOrCreate(t.Context(), d, xorBox{}, rand.Reader)
 	if err != nil {
 		t.Fatal(err)

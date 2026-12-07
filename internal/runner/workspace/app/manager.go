@@ -187,6 +187,7 @@ type Manager struct {
 	worktrees map[string]chan struct{}
 	once      sync.Once
 	slots     chan struct{}
+	using     map[string]int // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }
 
 // acquire takes a token of sem (a buffered channel used as a lock or semaphore), reporting queued first when it
@@ -227,10 +228,11 @@ func (m *Manager) mirrorSem(locks *map[string]chan struct{}, mirror string) chan
 	if *locks == nil {
 		*locks = map[string]chan struct{}{}
 	}
-	sem, ok := (*locks)[mirror]
+	k := mirrorKey(mirror)
+	sem, ok := (*locks)[k]
 	if !ok {
 		sem = make(chan struct{}, 1)
-		(*locks)[mirror] = sem
+		(*locks)[k] = sem
 	}
 	return sem
 }
@@ -266,6 +268,7 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	}
 	leaf, _ := domain.Leaf(r.Task, r.Step) // valid: WorkBranch checked it
 	mirror, dir := m.Store.MirrorPath(owner, name), m.Store.WorktreePath(owner, name, leaf)
+	defer m.use(mirror)()
 	unlock, err := m.Store.Lock(dir)
 	if err != nil {
 		return Prepared{}, err
@@ -454,6 +457,7 @@ func (m *Manager) Push(ctx context.Context, r PushRequest) (string, error) {
 		return "", err
 	}
 	mirror := m.Store.MirrorPath(owner, name)
+	defer m.use(mirror)()
 	queued := true // nothing to report
 	release, err := acquire(ctx, m.mirrorSem(&m.fetches, mirror), Request{}, &queued)
 	if err != nil {

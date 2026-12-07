@@ -189,6 +189,36 @@ describe("Security page (KIN-151)", () => {
     expect(screen.getByRole("button", { name: "Add a passkey" })).toHaveFocus();
   });
 
+  it("confirms with a step-up before removing a passkey from the Mini App, then removes it", async () => {
+    passkeysServer([laptop, phone]);
+    let deletes = 0;
+    server.use(
+      // KIN-177: a Telegram Mini App session needs a fresh step-up grant to remove a passkey.
+      http.delete("/api/auth/passkeys/:id", () => {
+        deletes++;
+        if (deletes === 1) return json({ error: "step_up_required", message: "x", scope: "passkey:revoke", methods: ["password"] }, 403);
+        return new Response(null, { status: 204 });
+      }),
+      http.get("/api/auth/step-up", () => json({ methods: ["password"] })),
+      http.post("/api/auth/step-up", () =>
+        json({ status: "granted", scope: "passkey:revoke", method: "password", expiresAt: "2026-12-07T10:05:00Z" }),
+      ),
+    );
+    await renderApp("/account/security", "en");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove passkey iPhone" }));
+    await user.click(within(screen.getByRole("alertdialog", { name: "Remove passkey “iPhone”?" })).getByRole("button", { name: "Remove" }));
+
+    const stepUp = await screen.findByRole("alertdialog");
+    expect(stepUp).toHaveTextContent("Removing a passkey from your account");
+    await fill(user, await within(stepUp).findByLabelText(/password/i), "correct horse battery");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
+
+    await expectStatus("Passkey “iPhone” removed.");
+    expect(deletes).toBe(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("explains why the last sign-in method cannot be removed", async () => {
     passkeysServer([laptop]);
     server.use(http.delete("/api/auth/passkeys/:id", () => apiError(409, "last_sign_in_method")));

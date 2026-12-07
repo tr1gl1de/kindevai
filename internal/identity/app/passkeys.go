@@ -47,6 +47,9 @@ type PasskeyRepository interface {
 // ScopePasskeyRegister is the step-up scope that re-authenticates a passkey registration (KIN-171).
 const ScopePasskeyRegister = "passkey:register"
 
+// ScopePasskeyRevoke is the step-up scope a Telegram Mini App session needs to remove a passkey (KIN-177).
+const ScopePasskeyRevoke = "passkey:revoke"
+
 // PasskeyUser is the account as a WebAuthn ceremony sees it.
 type PasskeyUser struct {
 	Handle []byte
@@ -264,14 +267,19 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id, name string) (d
 	return out, err
 }
 
-// Revoke deletes one of the user's own passkeys unless it is their last way to sign in (KIN-149 guard).
-func (s *PasskeyService) Revoke(ctx context.Context, userID, id string) error {
+// Revoke removes one of the user's passkeys unless it is their last way to sign in. A Telegram Mini App session must
+// also present a fresh step-up grant for ScopePasskeyRevoke (KIN-177), used up only when the removal goes ahead;
+// without one Revoke returns domain.ErrStepUpRequired.
+func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash []byte, id string) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
 		u, p, err := s.own(ctx, userID, id)
 		if err != nil {
 			return err
 		}
 		if err := s.guard().CheckRemoval(ctx, userID, domain.MethodPasskey); err != nil {
+			return err
+		}
+		if err := miniAppStepUp(ctx, s.Sessions, s.StepUp, userID, sessionHash, ScopePasskeyRevoke); err != nil {
 			return err
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {

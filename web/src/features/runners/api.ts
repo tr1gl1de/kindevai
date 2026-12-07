@@ -3,8 +3,10 @@ import { api } from "../../api/client";
 import type {
   CreateEnrollmentTokenResult,
   EnrollmentToken,
+  MirrorPrune,
   RefreshUsageResult,
   Runner,
+  RunnerMirrors,
   RunnerUsage,
   StorageMachineDetail,
   StorageOverview,
@@ -76,6 +78,24 @@ export function useRefreshUsage(id: string) {
   return useMutation({
     mutationFn: (cli?: string) => api<RefreshUsageResult>("POST", `${path(id)}/usage/refresh`, cli ? { cli } : {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "usage"] }),
+  });
+}
+
+/** The runner's repository mirrors and its latest prune (KIN-168, Owner); polled while a prune runs. */
+export function useRunnerMirrors(id: string) {
+  return useQuery<RunnerMirrors>({
+    queryKey: ["runners", id, "mirrors"],
+    refetchInterval: (q) => (q.state.data?.prune?.status === "pending" ? 3_000 : 60_000),
+    queryFn: ({ signal }) => api<RunnerMirrors>("GET", `${path(id)}/mirrors`, undefined, signal),
+  });
+}
+
+/** Asks the runner to delete the mirrors of repositories it no longer needs; 403 step_up_required asks for step-up. */
+export function usePruneMirrors(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<MirrorPrune>("POST", `${path(id)}/mirrors/prune`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "mirrors"] }),
   });
 }
 

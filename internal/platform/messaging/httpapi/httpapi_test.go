@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging/httpapi"
 )
@@ -25,14 +24,7 @@ type fixture struct {
 
 func setup(t *testing.T) fixture {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	cfg := messaging.Config{BreakerThreshold: 1}
 	f := fixture{outbox: messaging.NewOutbox(d, cfg), inbox: messaging.NewInbox(d, cfg)}
 	mux := http.NewServeMux()

@@ -564,6 +564,12 @@ func TestSpaceConsumersAreValidatedAndNeverDropped(t *testing.T) {
 	if got, _ := f.trepo.SpaceConsumers(ctx, "r1"); got.Items[0].Bytes != 2 {
 		t.Fatalf("a measurement right after another was dropped: %+v", got)
 	}
+	// KIN-168: the per-mirror breakdown is stored with the measurement, largest first.
+	_ = f.tel.SpaceConsumers(ctx, "r1", "s1", []domain.SpaceConsumer{{Category: domain.ConsumerRepos, Bytes: 9}},
+		domain.Mirror{Repository: "acme/web", Bytes: 1}, domain.Mirror{Repository: "acme/api", Bytes: 8})
+	if got, _ := f.trepo.SpaceConsumers(ctx, "r1"); len(got.Mirrors) != 2 || got.Mirrors[0].Repository != "acme/api" {
+		t.Fatalf("mirrors = %+v", got)
+	}
 }
 
 // KIN-60 AC: storage alerts resolve themselves: one recovery event when the volume falls below the recovery

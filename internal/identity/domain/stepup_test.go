@@ -166,6 +166,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if !strings.Contains(ru.Text, "открыть терминал на раннере r1") || ru.ConfirmLabel != "Подтвердить" {
 		t.Fatalf("ru prompt = %+v", ru)
 	}
+	// KIN-168: pruning a runner's unused repository mirrors deletes data.
+	if p := domain.NewStepUpPrompt("en", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "delete unused repository mirrors on runner r1") {
+		t.Fatalf("mirrors_prune prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на раннере r1") {
+		t.Fatalf("mirrors_prune prompt (ru) = %q", p.Text)
+	}
 	if pw := domain.NewStepUpPrompt("en", "account:password", "owner", "x"); !strings.Contains(pw.Text, "set a password for account owner") {
 		t.Fatalf("account:password prompt = %q", pw.Text)
 	}
@@ -177,6 +184,20 @@ func TestNewStepUpPrompt(t *testing.T) {
 	}
 	if pk := domain.NewStepUpPrompt("ru", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "добавить passkey") {
 		t.Fatalf("passkey:register prompt (ru) = %q", pk.Text)
+	}
+	// KIN-177: a Mini App passkey removal names the action in the Telegram confirmation.
+	if pk := domain.NewStepUpPrompt("en", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "remove a passkey from account owner") {
+		t.Fatalf("passkey:revoke prompt = %q", pk.Text)
+	}
+	if pk := domain.NewStepUpPrompt("ru", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "удалить passkey") {
+		t.Fatalf("passkey:revoke prompt (ru) = %q", pk.Text)
+	}
+	// KIN-176: ending other sessions from the Mini App names the action too.
+	if p := domain.NewStepUpPrompt("en", "sessions:revoke", "owner", "x"); !strings.Contains(p.Text, "sign out other sessions of account owner") {
+		t.Fatalf("sessions:revoke prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "sessions:revoke", "owner", "x"); !strings.Contains(p.Text, "завершить другие сеансы учётной записи owner") {
+		t.Fatalf("sessions:revoke prompt (ru) = %q", p.Text)
 	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)

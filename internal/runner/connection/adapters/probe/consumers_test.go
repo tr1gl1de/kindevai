@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,5 +178,81 @@ func TestSpaceMeterCountsHardLinkedFilesOnce(t *testing.T) {
 	}
 	if ws := got[protocol.ConsumerWorkspaces]; ws.Bytes >= 512<<10 || ws.Entries != 3 {
 		t.Fatalf("workspaces counted the hard link again: %+v", ws)
+	}
+}
+
+func byRepository(ms []protocol.MirrorUsage) map[string]protocol.MirrorUsage {
+	out := map[string]protocol.MirrorUsage{}
+	for _, m := range ms {
+		out[m.Repository] = m
+	}
+	return out
+}
+
+// KIN-168: the repos category is broken down per mirror (owner/name), names only.
+func TestSpaceMeterBreaksReposDownPerMirror(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "repos", "acme", "api.git", "objects", "pack", "p1"), 128<<10)
+	write(t, filepath.Join(dir, "repos", "acme", "api.git", "HEAD"), 10)
+	write(t, filepath.Join(dir, "repos", "acme", "web.git", "objects", "pack", "p1"), 16<<10)
+	write(t, filepath.Join(dir, "repos", "other", "lib.git", "HEAD"), 10)
+	write(t, filepath.Join(dir, "repos", "acme", "notes.txt"), 4<<10)         // not a mirror: repos total only
+	write(t, filepath.Join(dir, "repos", "acme", "bad name.git", "HEAD"), 10) // invalid name: never reported
+	write(t, filepath.Join(dir, "repos", ".prune-x", "junk.git", "HEAD"), 10) // invalid owner
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "repos", "acme", "link.git")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := (&SpaceMeter{DataDir: dir, LookPath: noDocker}).Measure(t.Context())
+	ms := byRepository(got.Mirrors)
+	if len(ms) != 3 {
+		t.Fatalf("mirrors = %+v", got.Mirrors)
+	}
+	api, web := ms["acme/api"], ms["acme/web"]
+	if api.Bytes < 128<<10 || api.Partial || web.Bytes < 16<<10 || web.Bytes >= 128<<10 {
+		t.Fatalf("api = %+v, web = %+v", api, web)
+	}
+	if _, ok := ms["other/lib"]; !ok {
+		t.Fatalf("other/lib missing: %+v", got.Mirrors)
+	}
+	for _, m := range got.Mirrors {
+		if strings.Contains(m.Repository, dir) || strings.Contains(m.Repository, ".git") {
+			t.Fatalf("a mirror leaks a path: %+v", m)
+		}
+	}
+	if got.Mirrors[0].Repository != "acme/api" {
+		t.Fatalf("mirrors not ordered by size: %+v", got.Mirrors)
+	}
+	if r := byCategory(got)[protocol.ConsumerRepos]; r.Bytes < api.Bytes+web.Bytes+4<<10 {
+		t.Fatalf("repos total %d below its mirrors", r.Bytes)
+	}
+}
+
+func TestSpaceMeterMarksMirrorsCutShortAsPartial(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for i := range 30 {
+		write(t, filepath.Join(dir, "repos", "acme", "a.git", strings.Repeat("f", i+1)), 10)
+	}
+	write(t, filepath.Join(dir, "repos", "acme", "b.git", "HEAD"), 10)
+	got := (&SpaceMeter{DataDir: dir, LookPath: noDocker, Limits: Limits{MaxEntries: 10}}).Measure(t.Context())
+	ms := byRepository(got.Mirrors)
+	if !ms["acme/a"].Partial || !ms["acme/b"].Partial || len(ms) != 2 {
+		t.Fatalf("mirrors = %+v", got.Mirrors)
+	}
+}
+
+func TestSpaceMeterBoundsTheMirrorList(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for i := range protocol.MaxMirrors + 5 {
+		if err := os.MkdirAll(filepath.Join(dir, "repos", "o", "r"+strconv.Itoa(i)+".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := (&SpaceMeter{DataDir: dir, LookPath: noDocker}).Measure(t.Context())
+	if len(got.Mirrors) != protocol.MaxMirrors {
+		t.Fatalf("mirrors = %d", len(got.Mirrors))
 	}
 }

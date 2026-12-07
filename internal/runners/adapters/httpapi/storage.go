@@ -237,6 +237,8 @@ type ConsumerView struct {
 type ConsumersView struct {
 	MeasuredAt time.Time      `json:"measuredAt"`
 	Items      []ConsumerView `json:"items"`
+	// Mirrors is the repos category per repository mirror, largest first (KIN-168).
+	Mirrors []MirrorView `json:"mirrors"`
 }
 
 // StorageMachineDetail is GET /api/storage/machines/{id}?days=7|30 (Infrastructure → Storage, KIN-55).
@@ -276,7 +278,8 @@ func (h *Handler) storageMachine(w http.ResponseWriter, r *http.Request) {
 		out.History[role] = vs
 	}
 	if c := m.Consumers; c != nil {
-		out.Consumers = &ConsumersView{MeasuredAt: c.MeasuredAt, Items: make([]ConsumerView, 0, len(c.Items))}
+		out.Consumers = &ConsumersView{MeasuredAt: c.MeasuredAt, Items: make([]ConsumerView, 0, len(c.Items)),
+			Mirrors: mirrorViews(c.Mirrors)}
 		for _, x := range c.Items {
 			out.Consumers.Items = append(out.Consumers.Items, ConsumerView(x))
 		}

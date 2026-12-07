@@ -20,6 +20,7 @@ import { ChangePasswordForm } from "./ChangePasswordForm";
 import { isPasskeyCancel } from "./passkey";
 import { PasskeyIcon } from "./PasskeyIcon";
 import { useAddPasskey, usePasskeys, useRemovePassword, useRenamePasskey, useRevokePasskey } from "./securityApi";
+import { SessionsSection } from "./SessionsSection";
 import { StepUpDialog } from "./StepUpDialog";
 import { webauthnCreateSupported } from "./webauthnCreate";
 import "./security.css";
@@ -30,7 +31,8 @@ const MAX_NAME = 64;
 type SecurityT = TFunction;
 
 /**
- * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password.
+ * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password —
+ * then the active sessions (KIN-176).
  * Removing a method the account cannot do without is refused by the server (409 last_sign_in_method, KIN-149).
  */
 export function SecurityPage() {
@@ -50,6 +52,7 @@ export function SecurityPage() {
       <PasskeysSection />
       <TelegramLinkSection />
       <PasswordSection hasPassword={me?.hasPassword !== false} otherMethods={others} />
+      <SessionsSection />
     </div>
   );
 }
@@ -85,7 +88,10 @@ function PasskeysSection() {
   const [nameError, setNameError] = useState<string>();
   const [dialogError, setDialogError] = useState<string>();
   const [error, setError] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ scope: string; name: string } | null>(null);
+  // A step-up the server asked for before repeating an add (KIN-171) or a removal from the Mini App (KIN-177).
+  const [stepUp, setStepUp] = useState<
+    { kind: "add"; scope: string; name: string } | { kind: "remove"; scope: string; passkey: OwnPasskey } | null
+  >(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const max = list.data?.max ?? 10;
@@ -122,27 +128,35 @@ function PasskeysSection() {
       close();
       // KIN-171: the server wants a fresh confirmation of who you are; after the step-up the request is repeated.
       if (isApiError(err, "reauth_required")) {
-        setStepUp({ scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:register", name: n });
+        setStepUp({ kind: "add", scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:register", name: n });
       } else if (isPasskeyCancel(err)) notify(t("security.passkeys.cancelled"));
       else setError(passkeyAddError(t, tc, err, max));
       addRef.current?.focus();
     }
   }
 
+  async function removePasskey(pk: OwnPasskey) {
+    setError(undefined);
+    try {
+      await revoke.mutateAsync(pk.id);
+      notify(t("security.passkeys.removed", { name: pk.name }));
+    } catch (err) {
+      // KIN-177: a Mini App session confirms who you are first; after the step-up the removal is repeated.
+      if (isApiError(err, "step_up_required")) {
+        setStepUp({ kind: "remove", scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:revoke", passkey: pk });
+        return;
+      }
+      setError(errorMessage(tc, err));
+    }
+    // The row (and its button, the dialog's opener) is gone: continue from the section's main action.
+    addRef.current?.focus();
+  }
+
   async function onConfirm() {
     if (!dialog || add.isPending || rename.isPending || revoke.isPending) return; // a double Enter sends once
     if (dialog.kind === "remove") {
-      const pk = dialog.passkey;
-      try {
-        await revoke.mutateAsync(pk.id);
-        notify(t("security.passkeys.removed", { name: pk.name }));
-      } catch (err) {
-        setError(errorMessage(tc, err));
-      }
       close();
-      // The row (and its button, the dialog's opener) is gone: continue from the section's main action.
-      addRef.current?.focus();
-      return;
+      return void removePasskey(dialog.passkey);
     }
     const n = checkedName();
     if (n === null) return;
@@ -270,12 +284,13 @@ function PasskeysSection() {
       {stepUp && (
         <StepUpDialog
           scope={stepUp.scope}
-          action={t("security.passkeys.confirmAction")}
+          action={t(stepUp.kind === "add" ? "security.passkeys.confirmAction" : "security.passkeys.confirmRemoveAction")}
           onCancel={closeStepUp}
           onGranted={() => {
-            const n = stepUp.name;
+            const s = stepUp;
             setStepUp(null);
-            void create(n);
+            if (s.kind === "add") void create(s.name);
+            else void removePasskey(s.passkey);
           }}
         />
       )}

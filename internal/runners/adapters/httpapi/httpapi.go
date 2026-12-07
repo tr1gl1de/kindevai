@@ -29,6 +29,9 @@ type Handler struct {
 	Telemetry *app.Telemetry
 	// Usage adds CLI usage limits to runner views and serves the usage endpoints (KIN-142).
 	Usage *app.Usage
+	// Mirrors serves the runner's repository mirrors and their prune (KIN-168); StepUp guards the prune (nil: refused).
+	Mirrors *app.Mirrors
+	StepUp  StepUpFunc
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -114,6 +117,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	if h.Usage != nil {
 		mux.HandleFunc("GET /api/runners/{id}/usage", h.runnerUsage)
 		mux.HandleFunc("POST /api/runners/{id}/usage/refresh", h.refreshUsage)
+	}
+	if h.Mirrors != nil {
+		mux.HandleFunc("GET /api/runners/{id}/mirrors", h.runnerMirrors)
+		mux.HandleFunc("POST /api/runners/{id}/mirrors/prune", h.pruneMirrors)
 	}
 	if h.Telemetry != nil {
 		mux.HandleFunc("GET /api/storage/overview", h.storageOverview)

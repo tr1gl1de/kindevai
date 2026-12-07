@@ -211,6 +211,17 @@ func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 	return serve(ctx, []string{"--addr", *addr, "--data-dir", *dataDir}, stderr, ready)
 }
 
+// demoClockFor is the clock of views that summarise "the last N days" (the Overview dashboard): the wall clock, or in
+// demo mode the seed's "now", so the demo's windows always cover the seeded month and its screens stay the same on
+// any day (KIN-155).
+func demoClockFor(d *demoInfo) func() time.Time {
+	if d == nil {
+		return time.Now
+	}
+	at := d.SeededAt
+	return func() time.Time { return at }
+}
+
 // errDemoNotLoopback: the demo listens on this machine only.
 var errDemoNotLoopback = errors.New("the demo listens on a loopback address only (its sign-in is public)")
 

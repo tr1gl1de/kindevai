@@ -245,3 +245,30 @@ func TestDemoListensOnLoopbackOnly(t *testing.T) {
 		}
 	}
 }
+
+// KIN-155: the demo's Overview dashboard reads as of the seed's "now", not the wall clock: the 7- and 30-day windows
+// cover the seeded month on any day the demo is shown (and screenshots of it stay the same).
+func TestDemoOverviewReadsAsOfTheSeed(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	base, stop := startServe(t, dir)
+	defer stop()
+	s := newHTTPSession(t, base)
+	s.must(200, "POST", "/api/auth/login", `{"login":"`+demoLogin+`","password":"`+demoPassword+`"}`)
+	_, body := s.do("GET", "/api/overview?period=7d", "")
+	var o struct {
+		To             time.Time `json:"to"`
+		TasksCompleted struct {
+			Current int `json:"current"`
+		} `json:"tasksCompleted"`
+	}
+	if err := json.Unmarshal([]byte(body), &o); err != nil {
+		t.Fatalf("overview %s: %v", body, err)
+	}
+	if !o.To.Equal(demoEpoch) {
+		t.Errorf("overview window ends %v, want the seed's now %v", o.To, demoEpoch)
+	}
+	if o.TasksCompleted.Current == 0 {
+		t.Errorf("no tasks completed in the seed's last 7 days: %.300s", body)
+	}
+}

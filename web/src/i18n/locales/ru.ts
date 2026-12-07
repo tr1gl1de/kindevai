@@ -3,6 +3,10 @@ import type { Messages } from "./en";
 export const ru: Messages = {
   ui: {
     sortable: "сортируется",
+    sortBy: "Сортировка",
+    sortDefault: "По умолчанию",
+    sortAscending: "{{column}}, по возрастанию",
+    sortDescending: "{{column}}, по убыванию",
   },
   app: {
     title: "Kindevai",

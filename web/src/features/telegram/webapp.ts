@@ -168,17 +168,15 @@ export function signalReady() {
 }
 
 /**
- * Follows the theme the user picks in Telegram (KIN-114): applies the theme_changed event, which mobile and desktop
- * clients deliver by calling window.Telegram.WebView.receiveEvent (older ones TelegramGameProxy) and the web client
- * by postMessage from the parent frame, and asks the client for its current theme. Receivers another script set
- * keep getting every event. Returns a function that removes the listeners.
+ * Listens to events from the Telegram client: mobile and desktop clients call window.Telegram.WebView.receiveEvent
+ * (older ones TelegramGameProxy), the web client posts a message from the parent frame. Receivers another script
+ * set keep getting every event. Returns a function that stops listening.
  */
-export function followTheme(root: HTMLElement = document.documentElement): () => void {
+export function onTelegramEvent(handler: Receive): () => void {
   const host = window as unknown as TelegramHost;
-  const onEvent = (eventType: string, eventData: unknown) => {
-    if (eventType !== "theme_changed" || typeof eventData !== "object" || eventData === null) return;
-    const params = (eventData as { theme_params?: unknown }).theme_params;
-    if (typeof params === "object" && params !== null) applyThemeParams(JSON.stringify(params), root);
+  let active = true;
+  const onEvent: Receive = (eventType, eventData) => {
+    if (active) handler(eventType, eventData);
   };
   const chain = (earlier: Receive | undefined): Receive => (eventType, eventData) => {
     onEvent(eventType, eventData);
@@ -211,15 +209,69 @@ export function followTheme(root: HTMLElement = document.documentElement): () =>
     }
   };
   window.addEventListener("message", onMessage);
-  postEvent("web_app_request_theme", {});
 
-  // Restores a receiver only while ours is still installed, so a wrapper set after ours is not dropped.
+  // Restores a receiver only while ours is still installed, so a wrapper set after ours is not dropped; a wrapper
+  // of ours left inside another script's chain stays silent.
   return () => {
+    active = false;
     window.removeEventListener("message", onMessage);
     if (webView.receiveEvent === ours.webView) webView.receiveEvent = before.webView;
     if (gameProxy.receiveEvent === ours.gameProxy) gameProxy.receiveEvent = before.gameProxy;
     if (host.TelegramGameProxy_receiveEvent === ours.legacy) host.TelegramGameProxy_receiveEvent = before.legacy;
   };
+}
+
+/**
+ * Follows the theme the user picks in Telegram (KIN-114): applies the theme_changed event and asks the client for
+ * its current theme. Returns a function that removes the listeners.
+ */
+export function followTheme(root: HTMLElement = document.documentElement): () => void {
+  const stop = onTelegramEvent((eventType, eventData) => {
+    if (eventType !== "theme_changed" || typeof eventData !== "object" || eventData === null) return;
+    const params = (eventData as { theme_params?: unknown }).theme_params;
+    if (typeof params === "object" && params !== null) applyThemeParams(JSON.stringify(params), root);
+  });
+  postEvent("web_app_request_theme", {});
+  return stop;
+}
+
+const SIDES = ["top", "bottom", "left", "right"] as const;
+
+/**
+ * Follows Telegram's safe areas (KIN-163): the device's (notch, home indicator) and the content one under
+ * Telegram's own controls in full-screen mode, as --tg-safe-area-inset-* and --tg-content-safe-area-inset-* pixel
+ * variables the layout adds to env(safe-area-inset-*). Only finite numbers from 0 to 1000 are taken.
+ */
+export function followSafeArea(root: HTMLElement = document.documentElement): () => void {
+  const prefix: Record<string, string> = {
+    safe_area_changed: "--tg-safe-area-inset-",
+    content_safe_area_changed: "--tg-content-safe-area-inset-",
+  };
+  const stop = onTelegramEvent((eventType, eventData) => {
+    const name = prefix[eventType];
+    if (!name || typeof eventData !== "object" || eventData === null) return;
+    for (const side of SIDES) {
+      const v = (eventData as Record<string, unknown>)[side];
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1000) root.style.setProperty(name + side, `${v}px`);
+    }
+  });
+  postEvent("web_app_request_safe_area", {});
+  postEvent("web_app_request_content_safe_area", {});
+  return stop;
+}
+
+/** Shows or hides Telegram's Back button in the Mini App header (no-op outside Telegram). */
+export function setupBackButton(visible: boolean) {
+  postEvent("web_app_setup_back_button", { is_visible: visible });
+}
+
+export type MainButtonState =
+  | { is_visible: false }
+  | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };
+
+/** Sets up Telegram's Main button at the bottom of the Mini App; its colours follow the Telegram theme. */
+export function setupMainButton(state: MainButtonState) {
+  postEvent("web_app_setup_main_button", state);
 }
 
 /** First Mini App start: use the Telegram language unless the user already picked one. */

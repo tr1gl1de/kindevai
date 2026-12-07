@@ -2,6 +2,10 @@
 export const en = {
   ui: {
     sortable: "sortable",
+    sortBy: "Sort by",
+    sortDefault: "Default order",
+    sortAscending: "{{column}}, ascending",
+    sortDescending: "{{column}}, descending",
   },
   app: {
     title: "Kindevai",

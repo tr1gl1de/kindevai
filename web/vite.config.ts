@@ -4,7 +4,13 @@ import react from "@vitejs/plugin-react";
 // The build lands in dist/app, which the Go package `web` embeds into the Control Plane binary.
 export default defineConfig({
   plugins: [react()],
-  build: { outDir: "dist/app", emptyOutDir: true },
+  build: {
+    outDir: "dist/app",
+    emptyOutDir: true,
+    // KIN-155: never inline fonts as data: URLs — the CSP (default-src 'self', no font-src data:) blocks them, which
+    // the visual suite reports as a console error. Other small assets keep Vite's default inlining.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
   server: {
     proxy: { "/api": `http://127.0.0.1:${process.env.KINDEV_PORT ?? "8080"}` },
   },

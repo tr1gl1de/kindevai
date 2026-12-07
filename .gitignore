@@ -33,6 +33,9 @@ dist/
 build/
 .vite/
 *.tsbuildinfo
+# Playwright visual suite output (KIN-155); baselines in web/e2e/__screenshots__ are committed
+/web/test-results/
+/web/playwright-report/
 npm-debug.log*
 yarn-error.log*
 pnpm-debug.log*

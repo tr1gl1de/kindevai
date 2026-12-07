@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps docker release-snapshot
+.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -62,6 +62,26 @@ else
 endif
 endif
 
+# KIN-155: visual regression + axe suite (Playwright) over a fresh demo seed in data/visual on this worktree's port.
+# Baselines: web/e2e/__screenshots__ (Linux + the Chromium pinned by @playwright/test). PW_ARGS passes Playwright
+# options, e.g. PW_ARGS="--project=desktop-light-en -g overview" or PW_ARGS=--last-failed.
+VISUAL_DIR := data/visual
+PW_ARGS ?=
+
+# PLAYWRIGHT_SKIP_BROWSER_GC: the browser cache is shared by every worktree and other Playwright installs; the
+# default install would delete the browser builds of other Playwright versions.
+visual-browser: web-deps ## install the pinned Chromium headless shell for the visual suite (once per machine)
+	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium $(if $(CI),--with-deps)
+
+test-visual: build visual-browser ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, against make demo data
+	cd web && npx playwright test $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(VISUAL_DIR); exit $$rc
+
+test-visual-update: build visual-browser ## re-record the baselines that changed (commit web/e2e/__screenshots__)
+	cd web && npx playwright test --update-snapshots=changed $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(VISUAL_DIR); exit $$rc
+
+test-visual-pull: ## copy the baselines CI recorded for this branch's last push into web/e2e/__screenshots__
+	scripts/visual-baselines.sh
+
 GOLANGCI_LINT ?= golangci-lint
 GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
@@ -69,7 +89,7 @@ SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
 lint-sh: ## shellcheck the installer and the release script
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh; \
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/visual-baselines.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 
 lint: web-deps lint-sh ## go vet + golangci-lint + shellcheck + oxlint + stylelint + TypeScript typecheck
@@ -111,7 +131,7 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
 clean: ## remove build/test leftovers of this worktree (keeps data/ and .env)
-	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage
+	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) down -v --remove-orphans 2>/dev/null || true
 endif

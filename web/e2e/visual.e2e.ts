@@ -1,0 +1,89 @@
+import { expect, test as base, type Page } from "@playwright/test";
+import { axeViolations, unknownViolations } from "./support/axe";
+import { DEMO_NOW, pinLiveTimestamps, type Ids } from "./support/demo";
+import { telegramTheme, type Variant } from "./support/matrix";
+import { screens, type Screen } from "./support/screens";
+
+// KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
+// baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
+// AA clean. The checks are soft, so one run reports all of them and still records the screenshot.
+
+const LOCALE_KEY = "kindevai.locale"; // src/i18n LOCALE_STORAGE_KEY
+
+// Console errors of the page under test (a fixture, so the listener is attached before the first navigation).
+const test = base.extend<{ errors: string[] }>({
+  errors: async ({ page }, provide) => {
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      // Failed requests are judged by the response listener below (Chromium logs them without the URL).
+      if (m.type() === "error" && !/^Failed to load resource:/.test(m.text())) errors.push(m.text().slice(0, 300));
+    });
+    page.on("response", (r) => {
+      // The one expected failure: the signed-out "who am I" probe answers 401.
+      const path = new URL(r.url()).pathname;
+      if (r.status() >= 400 && !(r.status() === 401 && path === "/api/auth/me")) errors.push(`HTTP ${r.status()} ${path}`);
+    });
+    page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+    await provide(errors);
+  },
+});
+
+function ids(): Ids {
+  return JSON.parse(process.env.VISUAL_IDS ?? "null") as Ids;
+}
+
+function miniAppFragment(v: Variant): string {
+  const user = JSON.stringify({ id: 1001, first_name: "Demo", language_code: v.lang });
+  const initData = new URLSearchParams({ user, auth_date: "1764579600", hash: "0".repeat(64) }).toString();
+  return (
+    "#" +
+    new URLSearchParams({
+      tgWebAppData: initData,
+      tgWebAppVersion: "8.0",
+      tgWebAppPlatform: "ios",
+      tgWebAppThemeParams: JSON.stringify(telegramTheme[v.theme]),
+    }).toString()
+  );
+}
+
+async function prepare(page: Page, v: Variant, s: Screen) {
+  await page.clock.setFixedTime(new Date(DEMO_NOW));
+  await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
+  // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
+  await page.route("**/api/**", async (route) => {
+    if (s.setupRequired && new URL(route.request().url()).pathname === "/api/setup/status") {
+      return route.fulfill({ json: { setupRequired: true } });
+    }
+    const res = await route.fetch();
+    if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, body: pinLiveTimestamps(await res.text()) });
+  });
+}
+
+async function settle(page: Page) {
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+for (const s of screens) {
+  test.describe(s.name, () => {
+    if (!s.signedOut) test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+
+    test(`${s.name} looks right and passes the page checks`, async ({ page, errors }, info) => {
+      const variant = info.project.metadata as Variant;
+      test.skip(variant.miniApp && !!s.noMiniApp, "not a Mini App screen");
+      await prepare(page, variant, s);
+      await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
+      await settle(page);
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect.soft(overflow, "horizontal scroll (px)").toBeLessThanOrEqual(0);
+      expect.soft(unknownViolations(await axeViolations(page), s.name, variant), "axe WCAG 2.2 AA violations").toEqual([]);
+
+      await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
+      expect.soft(errors, "console errors").toEqual([]);
+    });
+  });
+}

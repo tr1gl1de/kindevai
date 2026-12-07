@@ -851,6 +851,8 @@ make dev              # запустить Control Plane на порту это�
 make demo             # вымышленный демо-набор на порту этого worktree (см. «Демо-режим»)
 npm --prefix web run dev   # Vite dev server, проксирует /api в Control Plane
 make test             # Go-тесты (-race -shuffle=on) + unit-тесты web + тесты хуков/скриптов
+make test-visual      # скриншоты ключевых экранов (темы, ширины, EN/RU, Mini App) + axe на демо-данных
+make test-visual-pull # забрать эталоны скриншотов, перезаписанные CI для этой ветки (.claude/rules/testing.md)
 make lint             # go vet + проверка типов TypeScript
 make clean            # удалить артефакты сборки и тестов
 ```

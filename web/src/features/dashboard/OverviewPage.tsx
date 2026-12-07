@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
-import { buttonClass } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMe } from "../identity/api";
@@ -60,6 +60,12 @@ export function OverviewPage() {
               </label>
             ))}
           </fieldset>
+          {q.isError && q.data && (
+            <div className="warning overview-stale">
+              <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
+              <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+            </div>
+          )}
           {q.data ? (
             <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
               <KpiRow o={q.data} />

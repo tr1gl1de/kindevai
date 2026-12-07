@@ -241,3 +241,16 @@
   align-items: center;
   gap: 8px;
 }
+
+/* A failed background refresh: the last numbers stay, with what happened and a retry. */
+.overview-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: var(--space);
+}
+.overview-stale p {
+  margin: 0;
+}

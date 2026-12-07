@@ -45,7 +45,7 @@ func (delivery) Failures(context.Context, []string, time.Time, int) ([]domain.Ac
 type approvals struct{}
 
 func (approvals) Waiting(context.Context, []string) (int, error) { return 1, nil }
-func (approvals) Recent(context.Context, []string, int) ([]domain.Activity, error) {
+func (approvals) Recent(context.Context, []string, time.Time, int) ([]domain.Activity, error) {
 	return nil, nil
 }
 

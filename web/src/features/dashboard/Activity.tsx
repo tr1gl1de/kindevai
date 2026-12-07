@@ -146,7 +146,7 @@ function ActivityItem({ a }: { a: OverviewActivity }) {
         {label}
       </span>
       <span className="activity-subject">
-        {a.kind === "pr_merged" && a.url && (
+        {a.kind === "pr_merged" && a.url && /^https:\/\//.test(a.url) && (
           <>
             <a href={a.url} target="_blank" rel="noreferrer noopener">{t("overview.prLink", { number: a.number ?? 0 })}</a>
             {" · "}

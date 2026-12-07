@@ -1019,6 +1019,7 @@ export const ru: Messages = {
     days_many: "{{count}} дней",
     days_other: "{{count}} дня",
     kpiTitle: "Ключевые показатели",
+    stale: "Данные могут быть устаревшими: {{error}}",
     loadingMetrics: "Загружаем показатели",
     tasksCompleted: "Задач завершено",
     prsMerged: "PR слито",

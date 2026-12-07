@@ -32,8 +32,8 @@ type Delivery interface {
 // Approvals is the approvals context's read side.
 type Approvals interface {
 	Waiting(ctx context.Context, projectIDs []string) (int, error)
-	// Recent lists the newest approval requests and decisions, at most limit.
-	Recent(ctx context.Context, projectIDs []string, limit int) ([]domain.Activity, error)
+	// Recent lists the newest approval requests and decisions since the given time, at most limit.
+	Recent(ctx context.Context, projectIDs []string, since time.Time, limit int) ([]domain.Activity, error)
 }
 
 // Alerts is the alerts context's read side: active (open or acknowledged) alerts of the projects, plus the
@@ -131,7 +131,7 @@ func (s *Service) Overview(ctx context.Context, p auth.Principal, period domain.
 	if err != nil {
 		return View{}, fmt.Errorf("listing failures: %w", err)
 	}
-	approvals, err := s.Approvals.Recent(ctx, ids, MaxActivity)
+	approvals, err := s.Approvals.Recent(ctx, ids, w.From, MaxActivity)
 	if err != nil {
 		return View{}, fmt.Errorf("listing approvals: %w", err)
 	}

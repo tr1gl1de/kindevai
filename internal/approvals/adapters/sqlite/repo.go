@@ -284,3 +284,19 @@ func (r *Repository) CountPending(ctx context.Context, projectIDs []string) (int
 	}
 	return n, nil
 }
+
+// RecentActivity lists the projects' approval requests and decisions since the given time (KIN-158 Overview),
+// newest first by the time they happened (decided_at, else requested_at), at most limit; superseded ones are left out.
+func (r *Repository) RecentActivity(ctx context.Context, projectIDs []string, since time.Time, limit int) ([]domain.Approval, error) {
+	if len(projectIDs) == 0 {
+		return []domain.Approval{}, nil
+	}
+	args := []any{}
+	for _, id := range projectIDs {
+		args = append(args, id)
+	}
+	args = append(args, ts(since), limit)
+	return r.query(ctx, `SELECT `+approvalCols+` FROM approvals WHERE project_id IN (?`+strings.Repeat(", ?", len(projectIDs)-1)+`)
+		AND state <> 'superseded' AND coalesce(decided_at, requested_at) >= ?
+		ORDER BY coalesce(decided_at, requested_at) DESC, rowid DESC LIMIT ?`, args...)
+}

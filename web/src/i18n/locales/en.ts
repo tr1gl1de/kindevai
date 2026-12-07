@@ -1019,6 +1019,7 @@ export const en = {
     days_many: "{{count}} days",
     days_other: "{{count}} days",
     kpiTitle: "Key metrics",
+    stale: "These numbers may be out of date: {{error}}",
     loadingMetrics: "Loading metrics",
     tasksCompleted: "Tasks completed",
     prsMerged: "PRs merged",

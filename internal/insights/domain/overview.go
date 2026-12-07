@@ -43,12 +43,14 @@ func (p Period) Days() int {
 const dayLen = 24 * time.Hour
 
 // Window is the current period — the last Days whole UTC days ending with today (so today counts up) — and the
-// previous one of the same length right before it, which the trends compare with.
+// previous one right before it over the same elapsed time (Days days earlier, up to the same time of day), so a
+// trend never compares part of today with a whole day.
 type Window struct {
 	Period   Period
 	Days     int
 	PrevFrom time.Time // start of the previous period
-	From     time.Time // start of the current period (= end of the previous one)
+	PrevTo   time.Time // end of the previous period: now, Days days earlier
+	From     time.Time // start of the current period
 	To       time.Time // now
 }
 
@@ -58,14 +60,14 @@ func NewWindow(p Period, now time.Time) Window {
 	days := p.Days()
 	today := now.Truncate(dayLen)
 	from := today.AddDate(0, 0, -(days - 1))
-	return Window{Period: p, Days: days, PrevFrom: from.AddDate(0, 0, -days), From: from, To: now}
+	return Window{Period: p, Days: days, PrevFrom: from.AddDate(0, 0, -days), PrevTo: now.AddDate(0, 0, -days), From: from, To: now}
 }
 
 // Current reports whether t falls in the current period.
 func (w Window) Current(t time.Time) bool { return !t.Before(w.From) && !t.After(w.To) }
 
 // Previous reports whether t falls in the previous period.
-func (w Window) Previous(t time.Time) bool { return !t.Before(w.PrevFrom) && t.Before(w.From) }
+func (w Window) Previous(t time.Time) bool { return !t.Before(w.PrevFrom) && !t.After(w.PrevTo) }
 
 // Merge is a pull request of a task merged into the integration branch.
 type Merge struct {
@@ -129,8 +131,9 @@ func Summarize(w Window, f Facts) Summary {
 	var lead, prevLead []time.Duration
 	for _, m := range f.Merges {
 		count(&s.PRsMerged, m.MergedAt, 1)
-		d := max(m.MergedAt.Sub(m.TaskCreatedAt), 0)
+		d := m.MergedAt.Sub(m.TaskCreatedAt)
 		switch {
+		case d < 0: // merged "before" the task existed (clock skew, imported task): no lead time to measure
 		case w.Current(m.MergedAt):
 			lead = append(lead, d)
 		case w.Previous(m.MergedAt):

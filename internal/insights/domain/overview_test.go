@@ -36,6 +36,9 @@ func TestWindowCoversWholeUTCDaysEndingToday(t *testing.T) {
 	if want := day(1, 0).AddDate(0, 0, -7); !w.PrevFrom.Equal(want) {
 		t.Errorf("PrevFrom = %v, want %v", w.PrevFrom, want)
 	}
+	if want := now.AddDate(0, 0, -7); !w.PrevTo.Equal(want) {
+		t.Errorf("PrevTo = %v, want %v (same elapsed time as the current period)", w.PrevTo, want)
+	}
 	if !w.To.Equal(now) || w.Days != 7 {
 		t.Errorf("To = %v, Days = %d", w.To, w.Days)
 	}
@@ -91,6 +94,32 @@ func TestSummarizeSplitsCurrentAndPreviousPeriods(t *testing.T) {
 	}
 	if last := s.AgentTimeByDay[6]; !last.Day.Equal(day(7, 0)) || last.Total != 2*time.Hour {
 		t.Errorf("last day = %+v", last)
+	}
+}
+
+// Review fix: today counts only up to now, so the previous period stops at the same time of day — a steady rate
+// shows no change instead of a drop.
+func TestSteadyRateHasNoTrend(t *testing.T) {
+	t.Parallel()
+	w := domain.NewWindow(domain.Period7d, now) // 15:30
+	var f domain.Facts
+	for d := range 14 {
+		f.Completed = append(f.Completed, day(7, 12).AddDate(0, 0, -d)) // every day at noon
+	}
+	f.Completed = append(f.Completed, day(7, 12).AddDate(0, 0, -7).Add(5*time.Hour)) // after "now" 7 days ago
+	if s := domain.Summarize(w, f); s.TasksCompleted != (domain.Trend{Current: 7, Previous: 7}) {
+		t.Errorf("TasksCompleted = %+v, want 7 vs 7", s.TasksCompleted)
+	}
+}
+
+func TestNegativeLeadTimesAreLeftOut(t *testing.T) {
+	t.Parallel()
+	s := domain.Summarize(domain.NewWindow(domain.Period7d, now), domain.Facts{Merges: []domain.Merge{
+		{TaskCreatedAt: day(6, 10), MergedAt: day(6, 9)},
+		{TaskCreatedAt: day(6, 10), MergedAt: day(6, 14)},
+	}})
+	if s.PRsMerged.Current != 2 || s.LeadTime.Current == nil || *s.LeadTime.Current != 4*time.Hour {
+		t.Errorf("merged %d, lead %v; want 2 and 4h", s.PRsMerged.Current, s.LeadTime.Current)
 	}
 }
 

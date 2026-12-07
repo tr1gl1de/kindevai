@@ -7,7 +7,6 @@ import (
 
 	alertsdb "github.com/tr1gl1de/kindevai/internal/alerts/adapters/sqlite"
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
-	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	approvals "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	insightshttp "github.com/tr1gl1de/kindevai/internal/insights/adapters/httpapi"
 	insightsapp "github.com/tr1gl1de/kindevai/internal/insights/app"
@@ -93,8 +92,8 @@ func (c insightApprovals) Waiting(ctx context.Context, ids []string) (int, error
 	return c.repo.CountPending(ctx, ids)
 }
 
-func (c insightApprovals) Recent(ctx context.Context, ids []string, limit int) ([]insights.Activity, error) {
-	as, err := c.repo.List(ctx, approvalsapp.Filter{ProjectIDs: ids, Limit: limit})
+func (c insightApprovals) Recent(ctx context.Context, ids []string, since time.Time, limit int) ([]insights.Activity, error) {
+	as, err := c.repo.RecentActivity(ctx, ids, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +105,7 @@ func (c insightApprovals) Recent(ctx context.Context, ids []string, limit int) (
 			x.Kind, x.At = insights.ActivityApprovalRequested, a.RequestedAt
 		case (a.State == approvals.StateApproved || a.State == approvals.StateRejected) && a.DecidedAt != nil:
 			x.Kind, x.At, x.Decision = insights.ActivityApprovalDecided, *a.DecidedAt, string(a.State)
-		default: // superseded: nothing happened worth showing
+		default: // superseded (the repository leaves them out)
 			continue
 		}
 		out = append(out, x)

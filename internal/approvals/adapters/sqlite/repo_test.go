@@ -145,6 +145,40 @@ func TestListFiltersByProjectAndState(t *testing.T) {
 	}
 }
 
+func TestRecentActivityOrdersByWhenItHappened(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	old := newApproval(t, "old", "t1", "p1", domain.ScopeExecute, t0) // requested first, decided last
+	for _, a := range []domain.Approval{old,
+		newApproval(t, "new", "t1", "p1", domain.ScopeIntegrateDev, t0.Add(time.Hour)),
+		newApproval(t, "other", "t2", "p2", domain.ScopeExecute, t0.Add(2*time.Hour)),
+	} {
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Decide(domain.Decision{Approver: domain.Approver{ID: "u1", Login: "owner"}, Approve: true, Revision: 1, PlanHash: hash1},
+		t0.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.RecentActivity(ctx, []string{"p1"}, t0, 1)
+	if err != nil || len(got) != 1 || got[0].ID != "old" {
+		t.Fatalf("newest = %+v, %v; want the approval decided last", got, err)
+	}
+	all, _ := repo.RecentActivity(ctx, []string{"p1", "p2"}, t0.Add(90*time.Minute), 10)
+	var ids []string
+	for _, a := range all {
+		ids = append(ids, a.ID)
+	}
+	if !slices.Equal(ids, []string{"old", "other"}) {
+		t.Fatalf("since 1.5h = %v, want old (decided), other", ids)
+	}
+}
+
 func TestCountPendingByProject(t *testing.T) {
 	t.Parallel()
 	repo := sqlite.New(testDB(t))

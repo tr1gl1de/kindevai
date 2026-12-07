@@ -56,7 +56,7 @@ func (d *delivery) Failures(_ context.Context, ids []string, since time.Time, li
 type approvals struct{}
 
 func (approvals) Waiting(context.Context, []string) (int, error) { return 2, nil }
-func (approvals) Recent(context.Context, []string, int) ([]domain.Activity, error) {
+func (approvals) Recent(context.Context, []string, time.Time, int) ([]domain.Activity, error) {
 	return []domain.Activity{{Kind: domain.ActivityApprovalRequested, At: now.Add(-3 * time.Hour), ApprovalID: "a1"}}, nil
 }
 

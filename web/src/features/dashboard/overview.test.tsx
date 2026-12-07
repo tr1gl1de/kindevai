@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -179,6 +179,31 @@ describe("overview dashboard", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await tile("Tasks completed")).toBeInTheDocument();
+  });
+
+  it("keeps the numbers but says so when a refresh fails, with retry", async () => {
+    signedIn();
+    let fail = false;
+    server.use(http.get("/api/overview", () => (fail ? apiError(500, "internal") : json(busy))));
+    const user = userEvent.setup();
+    const { client } = await renderApp("/");
+    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    fail = true;
+    await act(() => client.refetchQueries({ queryKey: ["overview"] })); // the minute's background refresh
+    expect(await screen.findByText(/These numbers may be out of date/)).toBeInTheDocument();
+    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/These numbers may be out of date/)).not.toBeInTheDocument());
+  });
+
+  it("links a merged pull request only when its address is https", async () => {
+    signedIn();
+    serve({ ...busy, activity: [{ ...busy.activity[0]!, url: "javascript:alert(1)" }] });
+    await renderApp("/");
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getByRole("link", { name: "Add login" })).toBeInTheDocument();
+    expect(within(feed).queryByRole("link", { name: "PR #7" })).not.toBeInTheDocument();
   });
 
   it("is in Russian too", async () => {

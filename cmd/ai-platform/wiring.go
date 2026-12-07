@@ -98,8 +98,8 @@ type identityModule struct {
 	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
 	// TelegramHTTP gets step-up from newStepUp (KIN-173 website link without a password).
 	TelegramHTTP *httpapi.TelegramHandler
-	SetupGuide   *app.SetupGuideService
-	Sessions     *httpapi.SessionsHandler // KIN-176 active sessions; step-up is attached by newStepUp // main gives it the --public-url origin (KIN-162)
+	SetupGuide   *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
+	Sessions     *httpapi.SessionsHandler // KIN-176 active sessions; step-up is attached by newStepUp
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.

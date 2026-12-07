@@ -234,7 +234,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, maint)
-	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, logger) // KIN-139
+	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, audiences, logger) // KIN-139/140
 	if err != nil {
 		return err
 	}

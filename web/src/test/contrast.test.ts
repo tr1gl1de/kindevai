@@ -92,6 +92,14 @@ const PAIRS: [string, string[], number][] = [
   ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
   ["--warn-muted", ["--warn-bg"], TEXT], // hints on warning surfaces
   ["--warn-link", ["--warn-bg"], TEXT], // links on warning surfaces, e.g. the maintenance banner
+  // KIN-140: the runner terminal is a dark screen in both themes; xterm draws its text, ANSI colours and cursor on it.
+  ["--terminal-fg", ["--terminal-bg", "--terminal-selection"], TEXT],
+  ["--terminal-red", ["--terminal-bg"], TEXT],
+  ["--terminal-green", ["--terminal-bg"], TEXT],
+  ["--terminal-yellow", ["--terminal-bg"], TEXT],
+  ["--terminal-blue", ["--terminal-bg"], TEXT],
+  ["--terminal-cursor", ["--terminal-bg"], UI],
+  ["--border-strong", ["--terminal-bg"], UI], // the screen's frame
 ];
 
 // Colour tokens with no contrast requirement, and why.

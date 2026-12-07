@@ -59,6 +59,16 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  /* KIN-140: the runner terminal is always the brand's dark screen (Charcoal ground, Cream text, Honey cursor) in
+     both themes, so ANSI colours keep their contrast; red/green/yellow/blue are the dark-theme state colours. */
+  --terminal-bg: #191916;
+  --terminal-fg: #f9f6ec;
+  --terminal-cursor: #ffb928;
+  --terminal-selection: #6b5a2e;
+  --terminal-red: #ff9aa5;
+  --terminal-green: #88d2a5;
+  --terminal-yellow: #ffd16a;
+  --terminal-blue: #98c7ff;
   --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-family: var(--font-ui);
@@ -90,6 +100,14 @@
     --focus: #ffd16a;
     --success: #88d2a5;
     --info: #98c7ff;
+    --terminal-bg: #191916;
+    --terminal-fg: #f9f6ec;
+    --terminal-cursor: #ffb928;
+    --terminal-selection: #6b5a2e;
+    --terminal-red: #ff9aa5;
+    --terminal-green: #88d2a5;
+    --terminal-yellow: #ffd16a;
+    --terminal-blue: #98c7ff;
   }
 }
 
@@ -116,6 +134,14 @@
   --focus: #ffd16a;
   --success: #88d2a5;
   --info: #98c7ff;
+  --terminal-bg: #191916;
+  --terminal-fg: #f9f6ec;
+  --terminal-cursor: #ffb928;
+  --terminal-selection: #6b5a2e;
+  --terminal-red: #ff9aa5;
+  --terminal-green: #88d2a5;
+  --terminal-yellow: #ffd16a;
+  --terminal-blue: #98c7ff;
 }
 
 :root[data-theme="light"] {

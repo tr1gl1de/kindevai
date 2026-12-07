@@ -380,6 +380,15 @@ ai-runner fingerprint                                    # compare with the runn
   (`KINDEV_TERMINAL_RECORDING`, off): asciicast v2 of the **output only** (typed input is never stored) under
   `<data>/artifacts/terminal/<runner>/<session>.cast` (0600, ≤ 32 MiB per session), kept
   `--terminal-recording-retention-days` (30), part of `ai-platform export`, downloadable by the Owner only.
+  The origin check accepts the request's own Host or any `--public-url` origin, so a reverse proxy that rewrites Host
+  still works (KIN-140).
+- Runner terminal in the browser (KIN-140): the runner page's **Runner terminal** card opens an xterm.js terminal
+  (loaded only on demand) after the step-up dialog; a runner without `--allow-terminal` shows why it is off. The card
+  always warns that the shell runs **outside the task sandbox as the runner OS user** and is audited, counts down the
+  idle and maximum time, shows the one-minute warning, and never reconnects on its own (a new session needs a new
+  confirmation). Copy/Paste buttons (Ctrl+Shift+C copies too), End session, resize follows the page, a screen-reader
+  mode, Esc twice leaves the terminal. Phones and the Telegram Mini App get an extra keys row: Esc, Tab, sticky Ctrl
+  and Alt, arrows, `|`, `~`, `/`, `-`.
 - CLI usage limits: a runner reads the AI CLIs' subscription limit windows (Claude Code's 5-hour and weekly windows,
   Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
   only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's

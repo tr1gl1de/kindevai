@@ -120,8 +120,16 @@ describe("phones and the Telegram Mini App", () => {
     expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
     expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
     expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
+    // KIN-155: found by the rendered touch-target check of the visual suite.
+    for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
     // Not every link in a list item: one inside running text must not turn into a 44 px block.
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
+  });
+
+  it("wraps a long column label of the phone card layout instead of running it into the value", () => {
+    const phone = "@media (max-width: 767.98px)";
+    expect(decl('.data-table td[data-label]::before', "hyphens", phone)).toBe("auto");
+    expect(decl('.data-table td[data-label]::before', "min-width", phone)).toBe("0");
   });
 
   it("has no hover-only affordances: nothing is shown only on hover", () => {

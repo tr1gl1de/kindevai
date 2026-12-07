@@ -3,6 +3,7 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import { DEMO_NOW, pinLiveValues, type Ids } from "./support/demo";
 import { telegramTheme, type Variant } from "./support/matrix";
 import { screens, type Screen } from "./support/screens";
+import { smallTouchTargets } from "./support/touch";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
@@ -83,6 +84,8 @@ for (const s of screens) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect.soft(overflow, "horizontal scroll (px)").toBeLessThanOrEqual(0);
       expect.soft(unknownViolations(await axeViolations(page), s.name, variant), "axe WCAG 2.2 AA violations").toEqual([]);
+      // Phones and the Mini App: every tap target is at least 44×44 px (ux.md; KIN-163).
+      if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
 
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       expect.soft(errors, "console errors").toEqual([]);

@@ -178,9 +178,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL)                                          // KIN-148 Telegram Login returns to the first origin
-	identity.SetupGuide.PublicURL = taskLinkBase(*publicURL)                                           // KIN-162: the Telegram Mini App address
-	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
+	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL) // KIN-148 Telegram Login returns to the first origin
+	identity.SetupGuide.PublicURL = taskLinkBase(*publicURL)  // KIN-162: the Telegram Mini App address
+	passkeysHTTP := newPasskeys(inst, identity, audit, passkeyRP, logger)
+	identity.Modules = append(identity.Modules, passkeysHTTP) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
@@ -193,6 +194,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
+	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
 	modules = append(modules, stepUp.HTTP)
 	modules = append(modules, newInsights(inst, tel, logger)) // KIN-158 Overview dashboard
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)

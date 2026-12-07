@@ -255,3 +255,13 @@ table.compact td {
     height: 45vh;
   }
 }
+
+/* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .storage-more a,
+  .machine-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

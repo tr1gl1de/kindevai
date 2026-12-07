@@ -94,6 +94,44 @@ describe("layout", () => {
   });
 });
 
+// KIN-163: phones and the Telegram Mini App.
+const TOUCH = "@media (pointer: coarse), (max-width: 767.98px)";
+
+describe("phones and the Telegram Mini App", () => {
+  it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
+    const html = readFileSync(`${src}/../index.html`, "utf8");
+    expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);
+    for (const side of ["top", "right", "bottom", "left"]) {
+      // The device inset (browser or Telegram full screen) plus the area under Telegram's own controls.
+      expect(decl(":root", `--safe-${side}`)).toBe(
+        `calc(max(env(safe-area-inset-${side}, 0px), var(--tg-safe-area-inset-${side}, 0px)) + var(--tg-content-safe-area-inset-${side}, 0px))`,
+      );
+    }
+    expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
+    expect(decl(".notice", "bottom")).toBe("calc(var(--space) + var(--safe-bottom))");
+    expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
+  });
+
+  it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
+    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".machine-head a", ".setup-checklist a"];
+    expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
+      targets.map((s) => [s, "var(--tap)", "inline-flex"]),
+    );
+    expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
+    expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
+    expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
+    // Not every link in a list item: one inside running text must not turn into a 44 px block.
+    expect(decl("li > a", "display", TOUCH)).toBeUndefined();
+  });
+
+  it("has no hover-only affordances: nothing is shown only on hover", () => {
+    const hoverOnly = all.filter(
+      (r) => /:hover/.test(r.selector) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
+    );
+    expect(hoverOnly.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
+  });
+});
+
 // KIN-136: "business IDE" — a 360 px context panel as a third column from 1440 px, a drawer from 1024 px, and a section
 // after the page below that and in the Telegram Mini App (the shell has no "ide" class there).
 const WIDE = "@media (min-width: 1440px)";

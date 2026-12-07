@@ -209,6 +209,7 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 			Assertions: passkeys.Ceremony{}, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader},
 		RP: rp, IPLimiter: lim(), LoginLimiter: lim(), TelegramLimiter: lim(), PasskeyLimiter: lim(),
 	}
+	svc.StepUp = stepUp.Service // KIN-171: a step-up grant re-authenticates a passkey registration
 	stepUp.Register(mux)
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
@@ -505,6 +506,53 @@ func TestPasskeyRegistrationNeedsRecentSignInOrPassword(t *testing.T) {
 	}
 	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{"password": pkPass}),
 		403, "reauth_failed")
+}
+
+func TestPasskeyRegistrationAcceptsAStepUpGrant(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	e.clock.add(domain.RecentSignInWindow + time.Minute) // the session is no longer fresh
+	stepUp := func(scope string) {
+		t.Helper()
+		rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password", "scope": scope, "password": pkPass})
+		if rec.Code != 200 {
+			t.Fatalf("step-up %s = %d %s", scope, rec.Code, rec.Body)
+		}
+	}
+	rec := e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{})
+	wantError(t, rec, 403, "reauth_required")
+	if decode(t, rec)["scope"] != app.ScopePasskeyRegister {
+		t.Fatalf("reauth_required must name the step-up scope: %s", rec.Body)
+	}
+
+	// A grant for another action does not count, and stays usable for that action.
+	stepUp("terminal:r1")
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
+	if c := e.danger(t, alice, "r1"); c != http.StatusNoContent {
+		t.Fatalf("terminal grant consumed by registration: %d", c)
+	}
+
+	// A fresh grant for passkey registration re-authenticates once.
+	stepUp(app.ScopePasskeyRegister)
+	id, opts := e.begin(t, alice, map[string]string{})
+	if rec := e.finish(t, alice, id, "via step-up", newAuthenticator(t).create(t, opts)); rec.Code != 201 {
+		t.Fatalf("finish = %d %s", rec.Code, rec.Body)
+	}
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
+
+	// An expired grant does not.
+	stepUp(app.ScopePasskeyRegister)
+	e.clock.add(domain.StepUpGrantTTL)
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
+
+	// Another session's grant does not either.
+	other, _ := login(t, e.h, "alice", pkPass)
+	if rec := e.call(t, "POST", "/api/auth/step-up", other, map[string]string{"method": "password", "scope": app.ScopePasskeyRegister,
+		"password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d", rec.Code)
+	}
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
 }
 
 func TestPasskeyRevokeHonoursLastSignInMethodGuard(t *testing.T) {

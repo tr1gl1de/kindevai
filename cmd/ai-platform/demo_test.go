@@ -104,7 +104,7 @@ func TestDemoSeedRefusesANonEmptyDataDir(t *testing.T) {
 // AC (KIN-154): a regular installation is never in demo mode: no marker, no demo flag on /api/health.
 func TestServeWithoutTheMarkerIsNoDemo(t *testing.T) {
 	t.Parallel()
-	base, stop := startServe(t, t.TempDir())
+	base, stop := startServe(t, newDataDir(t))
 	defer stop()
 	if h := newHTTPSession(t, base).must(200, "GET", "/api/health", ""); h["demo"] != nil {
 		t.Fatalf("health = %v, want no demo flag", h)

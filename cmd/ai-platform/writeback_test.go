@@ -36,7 +36,7 @@ func TestTaskLinkBase(t *testing.T) {
 func TestServedWriteBackFollowsDeadAndRetriedMessages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: t.TempDir()})
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

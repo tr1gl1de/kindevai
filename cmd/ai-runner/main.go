@@ -412,7 +412,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	agent.Context = ctx
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
-	ch.Commands = withUsage(usage, withNetwork(agent, ch.Commands))
+	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
+	ch.Commands = withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
@@ -422,7 +423,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, terminal},
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal},
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
 	return conn.Run(ctx, en, id)
 }

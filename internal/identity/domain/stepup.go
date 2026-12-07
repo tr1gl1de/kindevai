@@ -213,6 +213,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "открыть терминал на раннере " + scope.Target()
 	case scope.Action() == "terminal":
 		what = "open a terminal on runner " + scope.Target()
+	case scope.Action() == "mirrors_prune" && ru: // KIN-168
+		what = "удалить неиспользуемые зеркала репозиториев на раннере " + scope.Target()
+	case scope.Action() == "mirrors_prune":
+		what = "delete unused repository mirrors on runner " + scope.Target()
 	case scope.Action() == "account" && scope.Target() == "password" && ru:
 		what = "задать пароль для учётной записи " + login
 	case scope.Action() == "account" && scope.Target() == "password":
@@ -221,6 +225,14 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "добавить passkey для учётной записи " + login
 	case scope.Action() == "passkey" && scope.Target() == "register":
 		what = "add a passkey to account " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke" && ru: // KIN-177
+		what = "удалить passkey учётной записи " + login
+	case scope.Action() == "passkey" && scope.Target() == "revoke":
+		what = "remove a passkey from account " + login
+	case scope.Action() == "sessions" && scope.Target() == "revoke" && ru: // KIN-176
+		what = "завершить другие сеансы учётной записи " + login
+	case scope.Action() == "sessions" && scope.Target() == "revoke":
+		what = "sign out other sessions of account " + login
 	case ru:
 		what = "действие " + string(scope)
 	default:

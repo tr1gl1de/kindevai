@@ -233,6 +233,7 @@ func (s *TelegramService) Login(ctx context.Context, initData, client string) (s
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaTelegram
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.Sessions.Create(ctx, sess); err != nil {

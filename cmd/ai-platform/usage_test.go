@@ -3,11 +3,11 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	routingdb "github.com/tr1gl1de/kindevai/internal/routing/adapters/sqlite"
 	routingapp "github.com/tr1gl1de/kindevai/internal/routing/app"
@@ -21,14 +21,7 @@ import (
 func TestUsedUpCLIUsesRoutingsHoldAndNearLimitRanksLower(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(ctx, "INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x')"); err != nil {
 		t.Fatal(err)
 	}

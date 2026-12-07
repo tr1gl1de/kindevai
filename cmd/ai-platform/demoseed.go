@@ -481,6 +481,7 @@ type demoSeeder struct {
 	sessions  int
 	runnerSvc *runnersapp.Service
 	runnerIDs map[string]string // host → id
+	tasks     []string          // the seeded tasks, in creation order
 }
 
 // seedDemo creates the demo dataset in dataDir (which must be new or empty) and writes the demo marker last.
@@ -561,7 +562,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.L
 		return err
 	}
 	return writeDemo(dataDir, demoInfo{Version: 1, SeededAt: now, Login: demoLogin, Installation: inst.ID,
-		OnlineRunners: s.online})
+		OnlineRunners: s.online, Tasks: s.tasks})
 }
 
 // signUp completes the first-run setup as the demo Owner, like the setup page does.
@@ -749,6 +750,7 @@ func (s *demoSeeder) story(t demoTask) error {
 	if err != nil {
 		return err
 	}
+	s.tasks = append(s.tasks, task.ID)
 	switch t.End {
 	case demoEndCreated:
 		return nil

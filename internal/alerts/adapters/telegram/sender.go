@@ -72,7 +72,10 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // pace reserves the next send slot for chat and waits for it.
-func (s *Sender) pace(ctx context.Context, chat int64) error {
+func (s *Sender) pace(ctx context.Context, chat int64) error { return s.paceN(ctx, chat, 1) }
+
+// paceN reserves the send slot of n messages to chat (an album counts each file) and waits for its start.
+func (s *Sender) paceN(ctx context.Context, chat int64, n int) error {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -96,8 +99,9 @@ func (s *Sender) pace(ctx context.Context, chat int64) error {
 	if c := s.chats[chat]; c.After(at) {
 		at = c
 	}
-	s.next = at.Add(global)
-	s.chats[chat] = at.Add(perChat)
+	n = max(n, 1)
+	s.next = at.Add(global * time.Duration(n))
+	s.chats[chat] = at.Add(perChat * time.Duration(n))
 	if len(s.chats) > 1000 { // forget chats whose slot has passed
 		for id, c := range s.chats {
 			if !c.After(t) {
@@ -194,23 +198,27 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	if err := s.pace(ctx, p.ChatID); err != nil {
 		return err
 	}
-	return s.post(ctx, token, body)
+	return s.send(ctx, token, "sendMessage", bytes.NewReader(body), int64(len(body)), "application/json")
 }
 
-func (s *Sender) post(ctx context.Context, token string, body []byte) error {
+// send calls a Bot API method with a body of length bytes.
+func (s *Sender) send(ctx context.Context, token, method string, body io.Reader, length int64, contentType string) error {
 	base := s.APIBase
 	if base == "" {
 		base = DefaultAPIBase
 	}
 	client := s.Client
-	if client == nil {
+	if client == nil && method == "sendMessage" {
 		client = &http.Client{Timeout: 15 * time.Second}
+	} else if client == nil {
+		client = &http.Client{} // an upload: bounded by the delivery's context
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/sendMessage", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/"+method, body)
 	if err != nil {
 		return errors.New("telegram: building request failed") // the URL holds the token: never echo it
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.ContentLength = length
+	req.Header.Set("Content-Type", contentType)
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

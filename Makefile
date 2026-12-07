@@ -4,8 +4,9 @@
 export
 
 GO_PKGS ?= ./...
-# Per-package limit: internal/identity/adapters/httpapi alone takes 6-8 min under -race on CI runners (KIN-175 speeds it up).
-GO_TEST_TIMEOUT ?= 20m
+# Per-package limit. Tests copy a once-migrated template DB (internal/platform/db/dbtest, KIN-175), so the slowest
+# package (cmd/ai-platform) takes ~110 s under -race on CI runners; a package that needs more than this is a regression.
+GO_TEST_TIMEOUT ?= 5m
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)

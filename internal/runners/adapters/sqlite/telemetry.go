@@ -273,6 +273,15 @@ func (r *Repository) ReplaceSpaceConsumers(ctx context.Context, machineID string
 	if _, err := c.ExecContext(ctx, "DELETE FROM storage_consumers WHERE machine_id = ?", machineID); err != nil {
 		return fmt.Errorf("replacing space consumers: %w", err)
 	}
+	if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ?", machineID); err != nil {
+		return fmt.Errorf("replacing mirrors: %w", err)
+	}
+	for _, x := range m.Mirrors { // KIN-168
+		if _, err := c.ExecContext(ctx, `INSERT INTO storage_mirrors(machine_id, repository, bytes, partial, measured_at)
+			VALUES (?, ?, ?, ?, ?)`, machineID, x.Repository, x.Bytes, x.Partial, ts(m.MeasuredAt)); err != nil {
+			return fmt.Errorf("replacing mirrors: %w", err)
+		}
+	}
 	for _, x := range m.Items {
 		if _, err := c.ExecContext(ctx, `INSERT INTO storage_consumers(machine_id, category, bytes, entries, partial,
 			measured_at) VALUES (?, ?, ?, ?, ?, ?)`, machineID, x.Category, x.Bytes, x.Entries, x.Partial, ts(m.MeasuredAt)); err != nil {
@@ -310,5 +319,41 @@ func (r *Repository) SpaceConsumers(ctx context.Context, machineID string) (*dom
 	if err != nil {
 		return nil, fmt.Errorf("loading space consumers: %w", err)
 	}
+	ms, err := r.mirrors(ctx, machineID)
+	if err == nil {
+		m, err = m.WithMirrors(ms)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("loading mirrors: %w", err)
+	}
 	return &m, nil
+}
+
+func (r *Repository) mirrors(ctx context.Context, machineID string) ([]domain.Mirror, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT repository, bytes, partial FROM storage_mirrors
+		WHERE machine_id = ? ORDER BY bytes DESC, repository LIMIT ?`, machineID, domain.MaxMirrors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Mirror
+	for rows.Next() {
+		var x domain.Mirror
+		if err := rows.Scan(&x.Repository, &x.Bytes, &x.Partial); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// RemoveMirrors implements app.MirrorsRepo (KIN-168).
+func (r *Repository) RemoveMirrors(ctx context.Context, machineID string, repos []string) error {
+	c := db.Conn(ctx, r.db)
+	for _, x := range repos {
+		if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ? AND repository = ? COLLATE NOCASE", machineID, x); err != nil {
+			return fmt.Errorf("removing pruned mirrors: %w", err)
+		}
+	}
+	return nil
 }

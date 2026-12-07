@@ -49,7 +49,9 @@ type messagingModule struct {
 }
 
 func newMessaging(inst *bootstrap.Installation, logger *slog.Logger) *messagingModule {
-	cfg := messaging.Config{Logger: logger}
+	cfg := messaging.Config{Logger: logger,
+		// KIN-134: a returned file (≤ 50 MiB) uploaded to Telegram needs more than the default 30 s on a slow uplink.
+		TopicTimeouts: documentTopicTimeouts()}
 	m := &messagingModule{Outbox: messaging.NewOutbox(inst.DB, cfg), Inbox: messaging.NewInbox(inst.DB, cfg), logger: logger}
 	m.HTTP = &messaginghttp.Handler{Outbox: m.Outbox, Inbox: m.Inbox, Logger: logger}
 	return m
@@ -96,7 +98,8 @@ type identityModule struct {
 	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
 	// TelegramHTTP gets step-up from newStepUp (KIN-173 website link without a password).
 	TelegramHTTP *httpapi.TelegramHandler
-	SetupGuide   *app.SetupGuideService // main gives it the --public-url origin (KIN-162)
+	SetupGuide   *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
+	Sessions     *httpapi.SessionsHandler // KIN-176 active sessions; step-up is attached by newStepUp
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -152,6 +155,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			Rand:     rand.Reader,
 			Now:      time.Now,
 			NewID:    rand.Text,
+			Guard:    signInGuard(inst.DB), // KIN-151: the password is removed only while another method remains
 		},
 		Limiter: perMinute(10),
 		Logger:  logger,
@@ -175,6 +179,9 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
 	telegramHTTP := &httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
 		AccountLimiter: perMinute(10), Logger: logger}
+	sessions := &httpapi.SessionsHandler{Service: &app.SessionsService{Sessions: sqlite.NewSessionRepository(inst.DB),
+		Users: sqlite.NewUserRepository(inst.DB), Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now},
+		Logger: logger}
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
 		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
 	return &identityModule{
@@ -185,6 +192,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			accounts,
 			telegramHTTP,
 			methods,
+			sessions,
 			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},
@@ -195,6 +203,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Outbox:       outbox,
 		Accounts:     accounts,
 		TelegramHTTP: telegramHTTP,
+		Sessions:     sessions,
 		Middleware:   authn.Middleware,
 		Users:        sqlite.NewUserRepository(inst.DB),
 		Hasher:       hasher,

@@ -20,7 +20,8 @@ type TelemetrySink interface {
 	Heartbeat(ctx context.Context, runnerID, session string) error
 	Capabilities(ctx context.Context, runnerID, session string, c domain.Capabilities) error
 	Storage(ctx context.Context, machineID, session string, vs []domain.Volume) error
-	SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer) error
+	// SpaceConsumers stores a measurement with its per-mirror breakdown (KIN-168), already validated here.
+	SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer, mirrors ...domain.Mirror) error
 	// CLIUsage stores the CLI usage snapshots of a heartbeat (KIN-142).
 	CLIUsage(ctx context.Context, runnerID, session string, snaps []domain.UsageSnapshot) error
 }
@@ -119,7 +120,11 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 				logger.Warn("dropping runner space consumers", "runner", s.RunnerID, "err", err)
 				return nil
 			}
-			return stored(s, env.Type, sink.SpaceConsumers(ctx, s.RunnerID, s.ID, cs))
+			ms, err := mirrors(p.Consumers.Mirrors, cs, at)
+			if err != nil { // the categories stay; only the breakdown is dropped
+				logger.Warn("dropping runner mirror sizes", "runner", s.RunnerID, "err", err)
+			}
+			return stored(s, env.Type, sink.SpaceConsumers(ctx, s.RunnerID, s.ID, cs, ms...))
 		},
 	}
 }
@@ -169,6 +174,25 @@ func consumers(items []protocol.SpaceConsumer, at time.Time) ([]domain.SpaceCons
 		return nil, err
 	}
 	return cs, nil
+}
+
+// mirrors validates the per-mirror breakdown of a measurement (KIN-168).
+func mirrors(in []protocol.MirrorUsage, cs []domain.SpaceConsumer, at time.Time) ([]domain.Mirror, error) {
+	if len(in) > domain.MaxMirrors {
+		return nil, &domain.ValidationError{Field: "mirrors", Code: "too_many"}
+	}
+	ms := make([]domain.Mirror, 0, len(in))
+	for _, m := range in {
+		ms = append(ms, domain.Mirror(m))
+	}
+	c, err := domain.NewSpaceConsumers(cs, at)
+	if err == nil {
+		_, err = c.WithMirrors(ms)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ms, nil
 }
 
 // decode accepts a JSON object (or no payload) and ignores unknown fields.

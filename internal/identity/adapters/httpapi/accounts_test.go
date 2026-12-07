@@ -1,11 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,21 +16,15 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
-func accountsStack(t *testing.T) http.Handler {
+func accountsStack(t *testing.T, passkeys ...app.PasskeyCounter) http.Handler {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	hasher := password.New(password.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, MaxConcurrent: 4})
 	users := sqlite.NewUserRepository(d)
 	sessions := sqlite.NewSessionRepository(d)
@@ -48,6 +42,9 @@ func accountsStack(t *testing.T) http.Handler {
 	}
 	accounts := &app.AccountsService{Accounts: users, Sessions: sessions, Hasher: hasher, Rand: rand.Reader, Now: time.Now, NewID: rand.Text,
 		Tx: db.Transactor{DB: d}, Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}}
+	if len(passkeys) > 0 {
+		accounts.Guard = &app.SignInGuard{Users: users, Passkeys: passkeys[0]}
+	}
 	mux := http.NewServeMux()
 	authn.Register(mux)
 	(&AccountsHandler{Service: accounts, Limiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 100}, time.Now)}).Register(mux)
@@ -200,4 +197,59 @@ func TestPasswordChangeLimitsOnlyFailures(t *testing.T) {
 	if !limited {
 		t.Fatal("repeated wrong current passwords were never rate limited")
 	}
+}
+
+type fixedPasskeys int
+
+func (n fixedPasskeys) CountByUser(context.Context, string) (int, error) { return int(n), nil }
+
+// KIN-151: DELETE /api/auth/password removes the password only with the current one and another sign-in method.
+func TestRemovePasswordAPI(t *testing.T) {
+	t.Parallel()
+	only := accountsStack(t, fixedPasskeys(0))
+	owner, _ := login(t, only, "owner", "correct horse battery")
+	rec := doCall(t, only, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"correct horse battery"}`})
+	if rec.Code != 409 || decode(t, rec)["error"] != "last_sign_in_method" {
+		t.Fatalf("last method = %d %s", rec.Code, rec.Body)
+	}
+
+	h := accountsStack(t, fixedPasskeys(1))
+	owner, _ = login(t, h, "owner", "correct horse battery")
+	other, _ := login(t, h, "owner", "correct horse battery")
+	rec = doCall(t, h, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"guess"}`})
+	if rec.Code != 401 || decode(t, rec)["error"] != "invalid_credentials" {
+		t.Fatalf("wrong password = %d %s", rec.Code, rec.Body)
+	}
+	rec = doCall(t, h, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"correct horse battery"}`})
+	if rec.Code != 204 {
+		t.Fatalf("remove = %d %s", rec.Code, rec.Body)
+	}
+	me := doCall(t, h, call{method: "GET", target: "/api/auth/me", cookie: owner})
+	if me.Code != 200 || decode(t, me)["hasPassword"] != false {
+		t.Fatalf("me after removal = %d %s", me.Code, me.Body)
+	}
+	if rec := doCall(t, h, call{method: "GET", target: "/api/auth/me", cookie: other}); rec.Code != 401 {
+		t.Fatalf("other session after removal = %d, want 401", rec.Code)
+	}
+	rec = doCall(t, h, call{method: "POST", target: "/api/auth/login", body: `{"login":"owner","password":"correct horse battery"}`})
+	if rec.Code != 401 {
+		t.Fatalf("sign-in with the removed password = %d", rec.Code)
+	}
+	rec = doCall(t, h, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":""}`})
+	if rec.Code != 409 || decode(t, rec)["error"] != "password_not_set" {
+		t.Fatalf("again = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRemovePasswordLimitsWrongPasswords(t *testing.T) {
+	t.Parallel()
+	h := accountsStack(t, fixedPasskeys(1))
+	owner, _ := login(t, h, "owner", "correct horse battery")
+	for range 12 {
+		rec := doCall(t, h, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"guess"}`})
+		if rec.Code == 429 {
+			return
+		}
+	}
+	t.Fatal("repeated wrong passwords were never rate limited")
 }

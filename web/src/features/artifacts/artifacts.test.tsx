@@ -63,6 +63,21 @@ afterEach(() => {
 });
 
 describe("artifacts panel", () => {
+  it("opens the file named by a Telegram link (#file-<id>) once the list loads (KIN-134)", async () => {
+    page(one(art({}), art({ id: "a2", name: "data.csv", kind: "csv", contentType: "text/csv" })));
+    server.use(http.get("/api/tasks/t1/artifacts/a2", () => new HttpResponse("a,b\n1,2", { headers: { "Content-Type": "text/plain" } })));
+    await renderApp("/tasks/t1#file-a2");
+    const dialog = await screen.findByRole("dialog", { name: "data.csv" });
+    expect(within(dialog).getByRole("link", { name: /Download/ })).toHaveAttribute("href", "/api/tasks/t1/artifacts/a2");
+  });
+
+  it("ignores a #file- link to a file the task does not have (KIN-134)", async () => {
+    page(one(art({})));
+    await renderApp("/tasks/t1#file-zz");
+    await within(await panel()).findByRole("heading", { name: "report.md" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("lists the files of each attempt newest first with size, time and a download link, filters by kind", async () => {
     page({
       groups: [

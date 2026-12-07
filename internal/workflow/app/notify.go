@@ -36,6 +36,7 @@ type TaskEvent struct {
 	Reason       string   // blocked: the reason category (runner, network, cli_limit, ci, approval, agent)
 	Count        int      // artifacts
 	Names        []string // artifacts: file names
+	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
 }
 
@@ -68,8 +69,9 @@ func (s *Service) lifecycle(ctx context.Context, stored, t domain.Task) error {
 const MaxArtifactNames = 20
 
 // ArtifactsReturned announces, in the caller's transaction, that an attempt of the task returned files (KIN-144;
-// called by the artifact upload, KIN-132): only their count and names reach the chat. key identifies the attempt.
-func (s *Service) ArtifactsReturned(ctx context.Context, taskID, key string, names []string) error {
+// called by the artifact upload, KIN-132): only their count and names reach the chat, and their ids (KIN-134) let
+// the Telegram bot send the files to the recipients. key identifies the event; ids are in the order of names.
+func (s *Service) ArtifactsReturned(ctx context.Context, taskID, key string, names, ids []string) error {
 	if s.Notifier == nil || len(names) == 0 {
 		return nil
 	}
@@ -78,7 +80,8 @@ func (s *Service) ArtifactsReturned(ctx context.Context, taskID, key string, nam
 		return err
 	}
 	shown := names[:min(len(names), MaxArtifactNames)]
-	return s.notify(ctx, t, TaskEvent{Kind: EventArtifacts, Seq: key, Count: len(names), Names: shown})
+	return s.notify(ctx, t, TaskEvent{Kind: EventArtifacts, Seq: key, Count: len(names), Names: shown,
+		Artifacts: ids[:min(len(ids), MaxArtifactNames)]})
 }
 
 // ViewerTTL is how long a read of the plan discussion counts as being on its page (the page polls at most every

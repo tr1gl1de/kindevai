@@ -192,6 +192,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if pk := domain.NewStepUpPrompt("ru", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "удалить passkey") {
 		t.Fatalf("passkey:revoke prompt (ru) = %q", pk.Text)
 	}
+	// KIN-176: ending other sessions from the Mini App names the action too.
+	if p := domain.NewStepUpPrompt("en", "sessions:revoke", "owner", "x"); !strings.Contains(p.Text, "sign out other sessions of account owner") {
+		t.Fatalf("sessions:revoke prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "sessions:revoke", "owner", "x"); !strings.Contains(p.Text, "завершить другие сеансы учётной записи owner") {
+		t.Fatalf("sessions:revoke prompt (ru) = %q", p.Text)
+	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)
 	}

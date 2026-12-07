@@ -222,6 +222,9 @@ func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 	svc.StepUp = stepUp.Service // KIN-171: a step-up grant re-authenticates a passkey registration
 	pk.StepUp = stepUp          // KIN-177: answers step_up_required for a Mini App passkey removal
 	stepUp.Register(mux)
+	// KIN-176: the sessions list shares this stack (Mini App sessions, step-up).
+	(&SessionsHandler{Service: &app.SessionsService{Sessions: sessions, Users: users, StepUp: stepUp.Service, Tx: tx,
+		Audit: audit, Now: e.clock.Now}, StepUp: stepUp}).Register(mux)
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)

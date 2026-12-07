@@ -279,7 +279,7 @@ func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash 
 		if err := s.guard().CheckRemoval(ctx, userID, domain.MethodPasskey); err != nil {
 			return err
 		}
-		if err := s.stepUpFromMiniApp(ctx, userID, sessionHash, ScopePasskeyRevoke); err != nil {
+		if err := miniAppStepUp(ctx, s.Sessions, s.StepUp, userID, sessionHash, ScopePasskeyRevoke); err != nil {
 			return err
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {
@@ -287,31 +287,6 @@ func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash 
 		}
 		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRevoked, p, nil))
 	})
-}
-
-// stepUpFromMiniApp consumes the session's step-up grant for scope if the session is a Telegram Mini App session
-// (fail closed: an unknown session or no step-up service counts as one without a grant).
-func (s *PasskeyService) stepUpFromMiniApp(ctx context.Context, userID string, sessionHash []byte, scope string) error {
-	sess, err := s.Sessions.ByTokenHash(ctx, sessionHash)
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return domain.ErrStepUpRequired
-	case err != nil:
-		return fmt.Errorf("loading session: %w", err)
-	case sess.UserID != userID:
-		return domain.ErrStepUpRequired
-	case !sess.MiniApp():
-		return nil
-	case s.StepUp == nil:
-		return domain.ErrStepUpRequired
-	}
-	switch err := s.StepUp.Consume(ctx, sessionHash, scope); {
-	case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
-		return domain.ErrStepUpRequired
-	case err != nil:
-		return fmt.Errorf("consuming step-up grant: %w", err)
-	}
-	return nil
 }
 
 func (s *PasskeyService) guard() SignInMethodGuard {

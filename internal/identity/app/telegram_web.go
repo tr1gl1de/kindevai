@@ -125,6 +125,7 @@ func (s *TelegramService) WebLogin(ctx context.Context, raw, client string) (str
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaTelegramWeb
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.markUsed(ctx, l); err != nil {

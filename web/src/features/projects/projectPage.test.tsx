@@ -186,6 +186,14 @@ describe("project page (KIN-160)", () => {
     expect(screen.getByRole("tab", { name: "Risk policy" })).toHaveAttribute("aria-selected", "true");
     expect(within(section).getByLabelText("Paths: patterns")).toHaveValue("**/auth/**\nbilling/**");
 
+    // The arrow keys ask too; until the change is confirmed focus does not move to a tab that is not selected.
+    screen.getByRole("tab", { name: "Risk policy" }).focus();
+    await user.keyboard("{ArrowRight}");
+    dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("tab", { name: "AI agents" })).not.toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Risk policy" })).toHaveAttribute("aria-selected", "true");
+
     // A link elsewhere in the app (the sidebar) is held back the same way.
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Tasks" }));
     dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });

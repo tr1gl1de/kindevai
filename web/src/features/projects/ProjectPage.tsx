@@ -44,7 +44,8 @@ export function ProjectPage({ me }: { me: Me }) {
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) return <ErrorState message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
   return (
-    <UnsavedChangesGuard>
+    // Keyed by project: following a link to another project starts with fresh forms, not this one's drafts.
+    <UnsavedChangesGuard key={project.data.id}>
       <ProjectView me={me} project={project.data} />
     </UnsavedChangesGuard>
   );

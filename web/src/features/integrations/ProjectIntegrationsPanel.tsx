@@ -112,6 +112,14 @@ export function Repositories({
   const [error, setError] = useState<string>();
   const top = useRef<HTMLDivElement>(null);
   const editingRepo = repositories.find((r) => r.id === editing);
+  // After a removal or a closed editor, focus returns to the list's heading (the section's, when it has none).
+  const focusList = () =>
+    queueMicrotask(() => {
+      const h = heading ? top.current?.querySelector("h3") : top.current?.closest("section")?.querySelector("h2");
+      if (!h) return;
+      h.tabIndex = -1;
+      h.focus();
+    });
 
   async function doRemove(r: ProjectRepository) {
     setError(undefined);
@@ -122,7 +130,7 @@ export function Repositories({
       setError(errorMessage(t, err));
     } finally {
       setConfirm(null);
-      queueMicrotask(() => top.current?.focus());
+      focusList();
     }
   }
 
@@ -157,6 +165,8 @@ export function Repositories({
             size="sm"
             aria-label={t("integrations.changeBranchLabel", { repo: r.fullName })}
             aria-expanded={editing === r.id}
+            // One editor at a time: switching would drop the open editor's draft.
+            disabled={editing !== null && editing !== r.id}
             onClick={() => setEditing(r.id)}
           >
             {t("integrations.changeBranch")}
@@ -171,7 +181,7 @@ export function Repositories({
 
   return (
     <>
-      <div ref={top} tabIndex={-1} className="repo-list">
+      <div ref={top} className="repo-list">
         {heading && <h3>{t("integrations.repositories")}</h3>}
         {heading && <p className="muted">{t("integrations.repositoriesHint")}</p>}
       </div>
@@ -190,7 +200,7 @@ export function Repositories({
           repo={editingRepo}
           onDone={() => {
             setEditing(null);
-            queueMicrotask(() => top.current?.focus());
+            focusList();
           }}
         />
       )}

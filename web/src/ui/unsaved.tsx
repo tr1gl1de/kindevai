@@ -96,9 +96,8 @@ export function UnsavedChangesGuard({ children }: { children: ReactNode }) {
           cancelLabel={t("unsaved.keep")}
           onCancel={() => setPending(null)}
           onConfirm={() => {
+            // Forms that the leave unmounts unmark themselves; one that stays mounted keeps guarding its draft.
             const leave = pending;
-            dirty.current.clear();
-            setAnyDirty(false);
             setPending(null);
             leave();
           }}

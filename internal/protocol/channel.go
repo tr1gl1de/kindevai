@@ -160,6 +160,10 @@ type Assign struct {
 	// AttachmentPath with its Token (added by Channel.Prepare like Credential, never stored) into the attempt's
 	// state directory, outside the worktree, before the CLI starts. Untrusted data: they change nothing else.
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
+	// OutputsToken authorizes uploading the attempt's agent artifacts (KIN-131) to OutputsPath: added by
+	// Channel.Prepare for CLI attempts like Credential, never stored; bound to the runner and the attempt (step, fence)
+	// and accepted only while the attempt is current.
+	OutputsToken string `json:"outputsToken,omitempty"`
 }
 
 // AttachmentRef is one file an attempt's CLI gets (KIN-124).
@@ -184,6 +188,35 @@ const (
 	MaxAttachmentsBytes = 128 << 20
 	MaxAttachmentToken  = 1024
 )
+
+// Agent artifact upload (KIN-131, KB KIN-A-29). The runner POSTs each file of an attempt's outbox to OutputsPath
+// with "Authorization: Bearer <Assign.OutputsToken>", the raw bytes as the body (Content-Length = the file's size)
+// and its manifest in headers: OutputNameHeader (the display name, URL query-escaped UTF-8) and OutputSHA256Header
+// (lowercase hex). 201 answers with OutputStored; a refusal is OutputRefused with a status: 401 invalid_token,
+// 409 stale_fence (nothing stored), 413 file_too_large | attempt_too_large, 422 too_many_files | empty_file |
+// checksum_mismatch | invalid_manifest, 429 upload_busy (retry later), 507 quota_exceeded.
+// The cheap checks (token, manifest, per-file size) answer before the body is read: a runner whose body write
+// fails reads the response before treating the upload as a network failure.
+const (
+	OutputsPath        = "/runner/outputs"
+	OutputNameHeader   = "X-Kindev-Output-Name"
+	OutputSHA256Header = "X-Kindev-Output-Sha256"
+)
+
+// OutputStored is the stored artifact: Name is unique in the attempt (the Control Plane may suffix it).
+type OutputStored struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+}
+
+// OutputRefused is a refused upload: Error the code, Limit the limit reached when there is one.
+type OutputRefused struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Limit   int64  `json:"limit,omitempty"`
+}
 
 // Agent adapters a runner may be assigned: the mock agent and the AI CLIs (KIN-32/KIN-79).
 const (

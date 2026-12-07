@@ -130,6 +130,15 @@ type StorageOverview struct {
 	Thresholds   ThresholdsView    `json:"thresholds"`
 	Machines     []MachineView     `json:"machines"`
 	RunnerOutput *RunnerOutputView `json:"runnerOutput,omitempty"`
+	// AgentArtifacts is the agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota.
+	AgentArtifacts *AgentArtifactsView `json:"agentArtifacts,omitempty"`
+}
+
+// AgentArtifactsView is the stored agent artifacts against their quota.
+type AgentArtifactsView struct {
+	UsedBytes  int64 `json:"usedBytes"`
+	Files      int64 `json:"files"`
+	QuotaBytes int64 `json:"quotaBytes"`
 }
 
 // RunnerOutputView is the runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59).
@@ -190,6 +199,9 @@ func (h *Handler) storageOverview(w http.ResponseWriter, r *http.Request) {
 			CriticalPercent: domain.CriticalPercent, MinHeadroomBytes: domain.MinHeadroomBytes}}
 	for _, m := range ov.Machines {
 		out.Machines = append(out.Machines, machineView(m))
+	}
+	if a := ov.Artifacts; a != nil {
+		out.AgentArtifacts = &AgentArtifactsView{UsedBytes: a.UsedBytes, Files: a.Files, QuotaBytes: a.QuotaBytes}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

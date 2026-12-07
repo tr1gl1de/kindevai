@@ -9,7 +9,7 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { useStorageMachine, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
-import { OutputStorageSection } from "./OutputStorage";
+import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
 import "./runners.css";
 
 type Days = 7 | 30;
@@ -35,6 +35,7 @@ export function StoragePage() {
             <Link to="/runners">{t("storagePage.openRunners")}</Link>
           </EmptyState>
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       ) : (
         <>
@@ -51,6 +52,7 @@ export function StoragePage() {
             <MachineSection key={m.id} m={m} days={days} />
           ))}
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       )}
     </>

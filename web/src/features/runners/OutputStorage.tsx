@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { RunnerOutputStorage, StorageMachine } from "../../api/types";
+import type { AgentArtifactsStorage, RunnerOutputStorage, StorageMachine } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import "./runners.css";
@@ -119,6 +119,29 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
           {t("storageOutput.droppedTotal", { count: o.droppedEvents })}
         </p>
       )}
+    </section>
+  );
+}
+
+/** Infrastructure → Storage: agent artifacts stored on the Control Plane against their quota (KIN-131). */
+export function AgentArtifactsSection({ a }: { a: AgentArtifactsStorage }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const pct = a.quotaBytes > 0 ? Math.min(100, Math.round((a.usedBytes / a.quotaBytes) * 100)) : 0;
+  const used = formatBytes(a.usedBytes, lng);
+  return (
+    <section className="card volume" aria-labelledby="storage-artifacts">
+      <h2 id="storage-artifacts">{t("storageArtifacts.title")}</h2>
+      <p className="muted">{t("storageArtifacts.intro")}</p>
+      {a.quotaBytes > 0 && (
+        <meter min={0} max={100} low={75} high={90} optimum={0} value={pct} aria-label={t("storageArtifacts.meterLabel", { percent: pct })} />
+      )}
+      <p>
+        {a.quotaBytes > 0
+          ? t("storageArtifacts.used", { used, quota: formatBytes(a.quotaBytes, lng), count: a.files })
+          : t("storageArtifacts.noQuota", { used, count: a.files })}{" "}
+        <code className="muted small">--artifacts-quota-mb</code>
+      </p>
     </section>
   );
 }

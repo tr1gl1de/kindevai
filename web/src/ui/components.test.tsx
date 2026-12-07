@@ -369,11 +369,13 @@ describe("Tabs", () => {
   });
 
   it("can be controlled, e.g. by the URL", async () => {
-    const onSelect = vi.fn<(id: string) => void>();
+    const onSelect = vi.fn<(id: string, via: "pointer" | "keyboard") => void>();
     await renderWithI18n(<Tabs label="Project settings" tabs={tabs} selected="runners" onSelect={onSelect} />);
     expect(screen.getByRole("tab", { name: "Runners" })).toHaveAttribute("aria-selected", "true");
     await userEvent.setup().click(screen.getByRole("tab", { name: "Danger zone" }));
-    expect(onSelect).toHaveBeenCalledWith("danger");
+    expect(onSelect).toHaveBeenCalledWith("danger", "pointer");
+    await userEvent.setup().keyboard("{ArrowLeft}");
+    expect(onSelect).toHaveBeenLastCalledWith("general", "keyboard");
   });
 });
 

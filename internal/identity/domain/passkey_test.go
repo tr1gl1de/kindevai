@@ -203,3 +203,12 @@ func TestRelyingPartyConfigFor(t *testing.T) {
 		t.Fatalf("ip RP = %v, want unavailable", err)
 	}
 }
+
+func TestLoginChallengeTTL(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	_, c, err := domain.NewChallenge(bytes.NewReader(bytes.Repeat([]byte{1}, 64)), domain.PurposeLogin, "", nil, "", now)
+	if err != nil || c.ExpiresAt.Sub(now) != 2*time.Minute || c.UserID != "" || c.SessionHash != nil {
+		t.Fatalf("login challenge %+v, %v", c, err)
+	}
+}

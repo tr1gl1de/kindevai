@@ -2,6 +2,7 @@ package passkeys
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -101,6 +102,48 @@ func (c Ceremony) VerifyAssertion(rp domain.RelyingParty, u app.PasskeyUser, cha
 	cred, err := w.ValidateLogin(withCredentials{user: user{u}, creds: lib}, session, parsed)
 	if err != nil {
 		c.logger().Info("passkey assertion rejected", "stage", "verify", "err", detail(err))
+		return domain.PasskeyAssertion{}, domain.ErrPasskeyInvalid
+	}
+	return domain.PasskeyAssertion{CredentialID: cred.ID, SignCount: parsed.Response.AuthenticatorData.Counter,
+		BackupState: cred.Flags.BackupState}, nil
+}
+
+// VerifyDiscoverable verifies a discoverable sign-in response (KIN-150): find resolves the presented credential id
+// and user handle to the stored passkey and its account; then origin, RP ID hash, user presence and verification,
+// backup flags and the signature are checked. Any failure, including find returning domain.ErrNotFound, is
+// domain.ErrPasskeyInvalid; any other error of find (storage) is returned wrapped. The counter is returned unjudged.
+func (c Ceremony) VerifyDiscoverable(rp domain.RelyingParty, challenge, response []byte,
+	find func(credentialID, userHandle []byte) (app.PasskeyUser, domain.Passkey, error)) (domain.PasskeyAssertion, error) {
+	w, err := c.relyingParty(rp)
+	if err != nil {
+		return domain.PasskeyAssertion{}, fmt.Errorf("webauthn config: %w", err)
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
+	if err != nil {
+		c.logger().Info("passkey sign-in rejected", "stage", "parse", "err", detail(err))
+		return domain.PasskeyAssertion{}, domain.ErrPasskeyInvalid
+	}
+	var findErr error
+	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
+		u, p, err := find(rawID, userHandle)
+		if err != nil {
+			findErr = err
+			return nil, err
+		}
+		return withCredentials{user: user{u}, creds: []webauthn.Credential{libraryCredential(p)}}, nil
+	}
+	session := webauthn.SessionData{
+		Challenge:        protocol.URLEncodedBase64(challenge).String(),
+		RelyingPartyID:   rp.ID,
+		UserVerification: protocol.VerificationRequired,
+		Expires:          time.Time{}, // expiry is enforced by the challenge store
+	}
+	cred, err := w.ValidateDiscoverableLogin(handler, session, parsed)
+	if err != nil {
+		if findErr != nil && !errors.Is(findErr, domain.ErrNotFound) { // a storage failure, not a bad credential
+			return domain.PasskeyAssertion{}, fmt.Errorf("looking up the passkey: %w", findErr)
+		}
+		c.logger().Info("passkey sign-in rejected", "stage", "verify", "err", detail(err))
 		return domain.PasskeyAssertion{}, domain.ErrPasskeyInvalid
 	}
 	return domain.PasskeyAssertion{CredentialID: cred.ID, SignCount: parsed.Response.AuthenticatorData.Counter,

@@ -25,6 +25,12 @@ const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePag
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
 const SetupWizard = page(() => import("../features/identity/SetupWizard"), "SetupWizard");
 const ForcedPasswordChange = page(() => import("../features/identity/ForcedPasswordChange"), "ForcedPasswordChange");
+/**
+ * The chunk error boundary resets on a new page; the tabs of one project page (KIN-160, `/projects/:id/<tab>`) are one
+ * page, so switching tabs keeps it mounted (unsaved-changes guard, focus on the section heading).
+ */
+const boundaryKey = (path: string) => path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
+
 const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage");
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
@@ -114,12 +120,13 @@ function Gate() {
 
   return (
     <AppShell me={me.data}>
-      <ChunkErrorBoundary key={location.pathname}>
+      <ChunkErrorBoundary key={boundaryKey(location.pathname)}>
         <Suspense fallback={<Skeleton variant="page" />}>
           <Routes>
             <Route path="/" element={<OverviewPage />} />
             <Route path="/projects" element={<ProjectsPage me={me.data} />} />
             <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
+            <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
             <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />

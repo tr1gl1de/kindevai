@@ -83,6 +83,7 @@ func TestRenderAlertNewSources(t *testing.T) {
 		{domain.KindYouTrackWriteFailed, "KIN-7", map[string]string{"code": "unauthorized"}, "YouTrack write-back", "в YouTrack"},
 		{domain.KindOwnerRecovered, "owner", nil, "recovered from the host shell", "восстановлена из консоли хоста"},
 		{domain.KindTerminalOpened, "r1", map[string]string{"login": "max"}, "Terminal opened on r1 by max", "Открыт терминал на r1 пользователем max"},
+		{domain.KindPasskeyCloneSuspected, "alice", map[string]string{"name": "MacBook"}, `Passkey "MacBook" of alice may be cloned`, "«MacBook» пользователя alice, возможно, скопирован"},
 	}
 	for _, c := range cases {
 		a, err := domain.NewAlert("a", domain.Occurrence{Kind: c.kind, Severity: domain.SeverityWarning, DedupKey: "k",

@@ -900,6 +900,90 @@ h3 {
 .tone-danger .badge-icon {
   color: var(--danger);
 }
+/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. The fill carries the tone (the Badge
+   tones: success → warning → danger; the amber accent would read as a warning) over a lighter track of the same
+   colour (dataviz meter); text keeps the text inks, never the tone. */
+.meter {
+  --meter-fill: var(--success);
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.meter + .meter {
+  margin-block-start: 12px;
+}
+.meter-warning {
+  --meter-fill: var(--warn-border);
+}
+.meter-danger {
+  --meter-fill: var(--danger);
+}
+.meter-muted {
+  --meter-fill: var(--border-strong);
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.meter-label {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meter-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter-track {
+  --meter-track: color-mix(in srgb, var(--meter-fill) 22%, var(--surface));
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--meter-track);
+  color: var(--meter-fill);
+}
+.meter-track::-webkit-progress-bar {
+  background: var(--meter-track);
+}
+.meter-track::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--meter-fill);
+  transition: width var(--motion-base) ease-out;
+}
+.meter-track::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--meter-fill);
+}
+/* Unknown value: the empty track only, no indeterminate animation. */
+.meter-track:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+.meter-detail {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.meter-compact .meter-track {
+  height: 6px;
+}
+.meter-compact + .meter-compact {
+  margin-block-start: 8px;
+}
+.meter-mini {
+  width: 48px;
+  flex: none;
+}
+.meter-mini .meter-track {
+  height: 6px;
+}
 .empty-state {
   text-align: center;
   padding: 32px var(--space);
@@ -1016,6 +1100,38 @@ textarea[aria-invalid="true"] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
+   form it sticks to the bottom of the screen while the form is in view. */
+.form-footer {
+  align-items: center;
+}
+.form-footer.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--space);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.card .form-footer.sticky {
+  background: var(--surface);
+}
+.form-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-border);
 }
 
 /* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for

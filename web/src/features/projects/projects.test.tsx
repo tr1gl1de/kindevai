@@ -84,7 +84,7 @@ describe("projects", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/members");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(await screen.findByRole("cell", { name: "alice" })).toBeInTheDocument();
@@ -141,7 +141,7 @@ it("treats an already removed member as removed", async () => {
       return apiError(404, "membership_not_found");
     }),
   );
-  await renderApp("/projects/p1");
+  await renderApp("/projects/p1/members");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Remove alice" }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));

@@ -245,3 +245,87 @@ func TestDemoListensOnLoopbackOnly(t *testing.T) {
 		}
 	}
 }
+
+// AC (KIN-143): the demo shows CLI limits — the seed stores usage snapshots of the runners (the offline one's are
+// old, so they read as stale), and the served demo keeps the online runners' snapshots fresh with resets ahead.
+func TestDemoSeedReportsCLIUsage(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := queryText(t, d, "SELECT r.hostname, u.cli FROM runner_cli_usage u JOIN runners r ON r.id = u.runner_id ORDER BY 1, 2")
+	d.Close()
+	for _, want := range []string{"anna-macbook claude", "anna-macbook codex", "build-01 claude", "build-01 codex", "win-ws-07 claude"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("seeded usage = %q, want %q", got, want)
+		}
+	}
+
+	base, stop := startServe(t, dir)
+	defer stop()
+	s := newHTTPSession(t, base)
+	s.must(200, "POST", "/api/auth/login", `{"login":"`+demoLogin+`","password":"`+demoPassword+`"}`)
+	_, body := s.do("GET", "/api/runners", "")
+	var list []struct {
+		ID       string `json:"id"`
+		Hostname string `json:"hostname"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("runners %s: %v", body, err)
+	}
+	ids := map[string]string{}
+	for _, r := range list {
+		ids[r.Hostname] = r.ID
+	}
+	type usage struct {
+		Snapshots []struct {
+			CLI     string `json:"cli"`
+			Stale   bool   `json:"stale"`
+			Windows []struct {
+				Kind        string   `json:"kind"`
+				UsedPercent *float64 `json:"usedPercent"`
+				State       string   `json:"state"`
+			} `json:"windows"`
+		} `json:"snapshots"`
+	}
+	read := func(host string) usage {
+		code, out := s.do("GET", "/api/runners/"+ids[host]+"/usage", "")
+		var u usage
+		if code != 200 || json.Unmarshal([]byte(out), &u) != nil {
+			t.Fatalf("usage of %s = %d %.300s", host, code, out)
+		}
+		return u
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		u := read("build-01")
+		fresh := len(u.Snapshots) == 2
+		for _, sn := range u.Snapshots {
+			fresh = fresh && !sn.Stale && len(sn.Windows) > 0 && sn.Windows[0].State != "reset"
+		}
+		if fresh {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("build-01 usage never became fresh: %+v", u)
+		}
+		time.Sleep(100 * time.Millisecond) // polling the served process, bounded by the deadline
+	}
+	// Each online runner reports its own profile (the served demo pairs runner ids and hosts by order).
+	for host, want := range map[string]float64{"build-01": 42, "anna-macbook": 86} {
+		var got *float64
+		for _, sn := range read(host).Snapshots {
+			if sn.CLI == "claude" && len(sn.Windows) > 0 && sn.Windows[0].Kind == "five_hour" {
+				got = sn.Windows[0].UsedPercent
+			}
+		}
+		if got == nil || *got != want {
+			t.Errorf("%s claude five_hour = %v, want %v", host, got, want)
+		}
+	}
+	if u := read("win-ws-07"); len(u.Snapshots) != 1 || !u.Snapshots[0].Stale {
+		t.Errorf("offline runner usage = %+v, want one stale snapshot", u)
+	}
+}

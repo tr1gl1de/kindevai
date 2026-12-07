@@ -36,6 +36,8 @@ type MessageView struct {
 	UpdatedAt    time.Time  `json:"updatedAt"`
 	// Attachments are the files a user message carries (KIN-123).
 	Attachments []AttachmentView `json:"attachments,omitempty"`
+	// Artifacts are the files an answer's turn returned (KIN-131).
+	Artifacts []ArtifactView `json:"artifacts,omitempty"`
 }
 
 // LimitsView is the discussion limits.
@@ -130,6 +132,9 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 		v := messageView(m)
 		if list := th.Attachments[m.ID]; len(list) > 0 {
 			v.Attachments = attachmentViews(list)
+		}
+		if list := th.Artifacts[m.ID]; len(list) > 0 {
+			v.Artifacts = artifactViews(list)
 		}
 		out.Messages = append(out.Messages, v)
 	}

@@ -93,6 +93,8 @@ type Telemetry struct {
 	// OutputPolicy is the retention policy in force.
 	Output       OutputStore
 	OutputPolicy domain.RetentionPolicy
+	// Artifacts, if set, adds the stored agent artifacts against their quota to the Storage Overview (KIN-131).
+	Artifacts func(ctx context.Context) (ArtifactStorage, error)
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message
@@ -339,6 +341,15 @@ type Overview struct {
 	GeneratedAt time.Time
 	Machines    []MachineOverview
 	Output      *domain.OutputStorage // nil when Telemetry.Output is not set
+	Artifacts   *ArtifactStorage      // nil when Telemetry.Artifacts is not set
+}
+
+// ArtifactStorage is the agent artifacts stored on the Control Plane (KIN-131): their bytes and files and the quota
+// (0: no quota).
+type ArtifactStorage struct {
+	UsedBytes  int64
+	Files      int64
+	QuotaBytes int64
 }
 
 // OutputStore reads the stored runner output for the Storage Overview (KIN-59).
@@ -358,14 +369,23 @@ func (t *Telemetry) Overview(ctx context.Context, actor auth.Principal) (Overvie
 		return Overview{}, err
 	}
 	ov, _, err := t.overview(ctx, "")
-	if err != nil || t.Output == nil {
+	if err != nil {
 		return ov, err
 	}
-	o, err := t.outputStorage(ctx, ov.GeneratedAt)
-	if err != nil {
-		return Overview{}, err
+	if t.Output != nil {
+		o, err := t.outputStorage(ctx, ov.GeneratedAt)
+		if err != nil {
+			return Overview{}, err
+		}
+		ov.Output = &o
 	}
-	ov.Output = &o
+	if t.Artifacts != nil {
+		a, err := t.Artifacts(ctx)
+		if err != nil {
+			return Overview{}, err
+		}
+		ov.Artifacts = &a
+	}
 	return ov, nil
 }
 

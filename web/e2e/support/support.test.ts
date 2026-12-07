@@ -17,6 +17,33 @@ describe("pinLiveValues", () => {
     expect(pinLiveValues(json, wall)).toBe(json);
   });
 
+  it("moves a live record's future times (CLI limit resets) along with the record, so they stay as far ahead", () => {
+    const received = wall - 15_000; // the demo refreshed its limits 15 s before the request
+    const json = JSON.stringify({
+      snapshots: [
+        {
+          receivedAt: new Date(received).toISOString(),
+          windows: [
+            { kind: "five_hour", resetsAt: new Date(received + 134 * 60_000).toISOString() },
+            { kind: "seven_day", resetsAt: new Date(received + 77 * 3_600_000).toISOString() },
+          ],
+        },
+      ],
+    });
+    const now = Date.parse(DEMO_NOW);
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({
+      snapshots: [
+        {
+          receivedAt: DEMO_NOW,
+          windows: [
+            { kind: "five_hour", resetsAt: new Date(now + 134 * 60_000).toISOString() },
+            { kind: "seven_day", resetsAt: new Date(now + 77 * 3_600_000).toISOString() },
+          ],
+        },
+      ],
+    });
+  });
+
   it("winds running durations back to the demo's now, to the minute", () => {
     const sinceNow = wall - Date.parse(DEMO_NOW);
     const five = 5 * 3_600_000;

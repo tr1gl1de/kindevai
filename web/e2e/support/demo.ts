@@ -56,6 +56,7 @@ export const CP_DISK = {
  * Live values in API responses, rewritten to read as of the seed's "now" (where the browser clock stands still):
  * - timestamps within a few hours of the wall clock and after the demo's "now" (the seeded online runners heartbeat
  *   at wall-clock time) become the demo's "now"; the seed's own timestamps, future ones included, stay;
+ * - future times of such a live record (the CLI limits' resets the demo refreshes) keep their distance from it;
  * - durations the server runs up to the wall clock (calendar time of a running task, agent time of a running CLI)
  *   lose the time since the demo's "now", rounded to the minute;
  * - the Control Plane's own disk (the data directory of whatever machine runs the suite) reads as CP_DISK.
@@ -63,14 +64,23 @@ export const CP_DISK = {
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
   const shift = (ms: number) => Math.max(0, Math.round((ms - (wallClock - now)) / MINUTE) * MINUTE);
-  const walk = (v: unknown): unknown => {
+  const isLive = (t: number) => t > now && Math.abs(t - wallClock) <= LIVE_WINDOW_MS;
+  // anchor: when the enclosing record was written live (its latest live, not future, timestamp), if any.
+  const walk = (v: unknown, anchor?: number): unknown => {
     if (typeof v === "string" && ISO.test(v)) {
       const t = Date.parse(v);
-      return t > now && Math.abs(t - wallClock) <= LIVE_WINDOW_MS ? DEMO_NOW : v;
+      // A future time of a live record (a CLI limit's reset) keeps its distance from the record.
+      if (anchor !== undefined && t > wallClock) return new Date(now + (t - anchor)).toISOString();
+      return isLive(t) ? DEMO_NOW : v;
     }
-    if (Array.isArray(v)) return v.map(walk);
+    if (Array.isArray(v)) return v.map((x) => walk(x, anchor));
     if (v !== null && typeof v === "object") {
-      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+      const own = Object.values(v)
+        .filter((x): x is string => typeof x === "string" && ISO.test(x))
+        .map((x) => Date.parse(x))
+        .filter((t) => isLive(t) && t <= wallClock);
+      const here = own.length > 0 ? Math.max(...own) : anchor;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, here)]));
       if (o.running === true && typeof o.calendarMs === "number") o.calendarMs = shift(o.calendarMs);
       if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
       if (o.kind === "control_plane" && Array.isArray(o.volumes)) {

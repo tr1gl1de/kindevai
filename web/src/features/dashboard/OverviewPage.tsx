@@ -6,6 +6,7 @@ import { errorMessage } from "../../ui/errors";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
+import { SetupBanner } from "../setup/SetupBanner";
 import { RunnersCard } from "./RunnersCard";
 
 /** Landing page: what is set up and what is still missing (the platform never pretends to be ready). */
@@ -16,6 +17,7 @@ export function OverviewPage() {
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
+      {owner && <SetupBanner />}
       <div className="cards">
         <Card title={t("overview.projectsTitle")} footer={<Link to="/projects">{t("overview.openProjects")}</Link>}>
           {projects.isError ? (

@@ -161,6 +161,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Rand:     rand.Reader,
 		NewID:    rand.Text,
 		Logger:   logger,
+		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
 	}
 	return &identityModule{
 		Modules: []server.Module{
@@ -168,6 +169,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			authn,
 			accounts,
 			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			&httpapi.SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB),
+				Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now}, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},
 		},
@@ -193,6 +196,7 @@ func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVe
 		Rand:       rand.Reader,
 		Now:        time.Now,
 		NewID:      rand.Text,
+		Passkeys:   recoveryPasskeys{sqlite.NewPasskeyRepository(d)}, // KIN-147
 	}
 }
 

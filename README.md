@@ -93,6 +93,13 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
+Right after the Owner is created, the **setup guide** (`/setup`, Owner only) walks through four steps: create a
+project, connect the GitHub App and a repository (with the main/master ruleset reminder), install and approve a
+runner (enrollment token, the `install.sh runner` command, the page waits for the machine to appear), and set up
+the Telegram bot and link your own account (Telegram needs HTTPS: start with `--public-url https://…`). Each step's
+status comes from the real state; every step can be skipped and the guide resumes at the first open one. Until all
+four are done, Overview shows "Finish setup N/4"; "Hide setup guide" removes that reminder for the installation.
+
 ### Signing in
 
 After setup, sign in with the Owner login and password. Sessions are server-side: the browser keeps an HttpOnly,
@@ -322,6 +329,15 @@ ai-runner fingerprint                                    # compare with the runn
   When the attempt ends, uncommitted work is committed to the branch, the changed files against the base and any
   changed instruction file are reported, and the worktree is removed; the branch stays. One writer per workspace;
   a workspace needs `--workspace-min-free-mib` (default 2048) free on the data dir's filesystem.
+- Local seed repositories (runner, optional): by default the runner clones every repository itself (zero
+  configuration). `ai-runner run --repo-seed owner/name=/abs/path` (repeatable; or `KINDEV_RUNNER_REPO_SEEDS`,
+  comma-separated) names a checkout of that repository already on the runner machine: when the repository's mirror is
+  created, its objects are copied from the checkout first (its `origin/*` remote-tracking branches only, never its
+  local branches; all branches of a bare repository), then the base is fetched from GitHub as usual, so a large
+  repository starts fast. The checkout is only read (no hooks, no config executed, nothing written), must have
+  `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
+  it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
+  Control Plane never sends a path, and the runner page lists only the seeded repository names.
 - Storage (Owner): the Overview shows every machine's disk space; **Infrastructure → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,

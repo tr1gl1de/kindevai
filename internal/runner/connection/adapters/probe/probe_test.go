@@ -79,6 +79,19 @@ func TestCapabilitiesReportMaxParallelSteps(t *testing.T) {
 	}
 }
 
+// KIN-167: the runner reports which repositories have a usable local seed (names only).
+func TestCapabilitiesReportSeededRepos(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.SeededRepos != nil {
+		t.Fatalf("default %v", c.SeededRepos)
+	}
+	p.SeededRepos = func(context.Context) []string { return []string{"acme/api"} }
+	if c := p.Capabilities(t.Context()); len(c.SeededRepos) != 1 || c.SeededRepos[0] != "acme/api" {
+		t.Fatalf("seeded %v", c.SeededRepos)
+	}
+}
+
 func TestCapabilitiesListFoundToolsWithSanitizedVersions(t *testing.T) {
 	t.Parallel()
 	c := fakeProbe(true).Capabilities(t.Context())

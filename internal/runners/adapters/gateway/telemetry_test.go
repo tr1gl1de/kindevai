@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,7 +66,7 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		"usage": []protocol.UsageSnapshot{{CLI: "codex", Source: "rollout", Status: "allowed",
 			Windows: []protocol.UsageWindow{{Kind: "five_hour", UsedPercent: 12}}}}})
 	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
-		Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
+		SeededRepos: []string{"acme/web", "acme/api"}, Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
 	waitFor(t, "telemetry", func() bool { b, cp, v := s.count(); return b == 1 && cp == 1 && v == 1 })
@@ -75,6 +76,7 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		t.Fatalf("heartbeat for %q", s.beats[0])
 	}
 	if got := s.caps[0]; !got.WSL || len(got.Tools) != 2 || !got.ReportedAt.Equal(now) || got.MaxParallelSteps != 3 ||
+		!slices.Equal(got.SeededRepos, []string{"acme/api", "acme/web"}) ||
 		!got.Terminal {
 		t.Fatalf("capabilities = %+v", got)
 	}
@@ -142,6 +144,8 @@ func TestInvalidTelemetryClosesTheConnection(t *testing.T) {
 			MaxParallelSteps: -1}},
 		"parallel-step limit above the bound": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
 			MaxParallelSteps: protocol.MaxParallelSteps + 1}},
+		"seeded repository given as a path": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
+			SeededRepos: []string{"/home/dev/api"}}},
 		"long version": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
 			Tools: []protocol.Tool{{Name: "git", Version: strings.Repeat("9", 200)}}}},
 	}

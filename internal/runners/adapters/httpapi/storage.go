@@ -29,6 +29,8 @@ type CapabilitiesView struct {
 	ReportedAt   time.Time  `json:"reportedAt"`
 	// MaxParallelSteps is the runner's --max-parallel-steps (KIN-76); 0 = no limit.
 	MaxParallelSteps int `json:"maxParallelSteps"`
+	// SeededRepos are the repositories with a local seed checkout on the runner (KIN-167); names only.
+	SeededRepos []string `json:"seededRepos"`
 	// Terminal is the runner's --allow-terminal (KIN-138): read-only, set only on the runner host.
 	Terminal bool `json:"terminal"`
 }
@@ -39,7 +41,7 @@ func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
 	}
 	v := &CapabilitiesView{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, ReportedAt: c.ReportedAt,
 		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps,
-		Terminal: c.Terminal}
+		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView(t))
 	}

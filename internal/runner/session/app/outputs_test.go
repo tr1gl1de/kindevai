@@ -171,3 +171,25 @@ func TestOutputsAreReturnedAfterARestart(t *testing.T) {
 		t.Fatalf("returns after the restart %v", c)
 	}
 }
+
+// AC (KIN-132 review): a cancel while the files upload stops the uploads; the end is reported with the files
+// not returned, never held back.
+func TestCancelDuringTheUploadReportsTheEnd(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, _ := newCLIExecutor()
+	out := &fakeOutputs{block: make(chan struct{})}
+	x.Outputs = out
+	a := cliAssignment(domain.AgentClaude)
+	a.OutputsToken = domain.NewSecret("tok")
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "upload started", func() bool { return len(out.calls()) == 1 })
+	x.Cancel(a.Step, a.Fence, "stop")
+	waitFor(t, "end", func() bool { return len(ev.ofKind(protocol.EventCompleted))+len(ev.ofKind(protocol.EventFailed)) == 1 })
+	evs := append(ev.ofKind(protocol.EventCompleted), ev.ofKind(protocol.EventFailed)...)
+	if !strings.Contains(evs[0].body, `"lost":"`) {
+		t.Fatalf("end %s", evs[0].body)
+	}
+}

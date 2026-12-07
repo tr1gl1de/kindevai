@@ -50,7 +50,8 @@ func (c *Client) UploadOutput(ctx context.Context, server domain.ServerURL, toke
 	req.Header.Set(protocol.OutputNameHeader, url.QueryEscape(name))
 	req.Header.Set(protocol.OutputSHA256Header, sha256)
 	hc := c.http(server)
-	hc.Timeout = 0 // bounded by ctx
+	hc.Timeout = 0                  // bounded by ctx
+	defer hc.CloseIdleConnections() // a client per upload: its connections go with it
 	if tr, ok := hc.Transport.(*http.Transport); ok {
 		tr.ExpectContinueTimeout = continueTimeout
 	}

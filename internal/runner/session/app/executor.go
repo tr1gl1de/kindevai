@@ -177,6 +177,8 @@ type Executor struct {
 	// Outputs collects-and-returns the agent artifacts of a CLI attempt with an upload token (KIN-132) and measures
 	// its outbox for the watchdog; nil: no attempt gets an outbox.
 	Outputs Outputs
+	// ReturnTimeout bounds returning an attempt's files (DefaultReturnTimeout when zero).
+	ReturnTimeout time.Duration
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -215,7 +217,9 @@ type run struct {
 	// outbox is the attempt's outbox (KIN-132; "" none) and outputs what became of its files (nil until returned).
 	outbox  string
 	outputs *domain.OutputsResult
-	done    chan struct{}
+	// stopReturn stops the uploads of the attempt's files while they run (a cancel after the process ended).
+	stopReturn context.CancelFunc
+	done       chan struct{}
 	// result is the terminal event kind once the process ended but reporting it failed; the run stays listed
 	// (with the result) and the report is retried.
 	result string
@@ -1345,6 +1349,9 @@ func (x *Executor) terminate(r *run, reason string) {
 		return
 	}
 	r.cancelled = reason
+	if r.stopReturn != nil {
+		r.stopReturn()
+	}
 	k := r.key()
 	x.logger().Info("cancelling attempt", "step", k.step, "fence", k.fence, "reason", reason)
 	if r.proc == nil {

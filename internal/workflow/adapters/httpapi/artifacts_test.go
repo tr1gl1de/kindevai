@@ -397,3 +397,28 @@ func TestArtifactStoredAnnouncesTheFile(t *testing.T) {
 		t.Fatalf("artifact events = %+v", got)
 	}
 }
+
+// AC (KIN-132 review): a re-upload of the same file of the attempt (a retry after a lost response, a runner restart
+// between the upload and its record) answers the stored artifact instead of storing a duplicate.
+func TestArtifactReuploadIsIdempotent(t *testing.T) {
+	t.Parallel()
+	e := artifactServer(t, domain.DefaultArtifactLimits())
+	log := &eventLog{}
+	e.svc.Notifier = log
+	data := []byte("# Report, long enough to type")
+	a, err := e.store(e.attempt(), "report.md", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.store(e.attempt(), "report.md", data)
+	if err != nil || again.ID != a.ID || again.Name != "report.md" {
+		t.Fatalf("re-upload %+v %v", again, err)
+	}
+	other, err := e.store(e.attempt(), "report.md", []byte("# Another report, different bytes"))
+	if err != nil || other.ID == a.ID || other.Name == "report.md" {
+		t.Fatalf("a different file under the same name %+v %v", other, err)
+	}
+	if n := len(log.evs); n != 2 {
+		t.Fatalf("notices %d", n)
+	}
+}

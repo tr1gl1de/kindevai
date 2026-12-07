@@ -184,6 +184,9 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 	if err != nil {
 		return domain.Artifact{}, err
 	}
+	if a, ok := domain.StoredArtifact(stored, m.Name, m.Size, m.SHA256); ok {
+		return a, nil // a re-upload (KIN-132): the body is not read, nothing is stored or announced again
+	}
 	if err := lim.CheckAttempt(stored, m.Size); err != nil {
 		return domain.Artifact{}, err
 	}

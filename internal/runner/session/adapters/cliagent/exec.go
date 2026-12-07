@@ -115,7 +115,7 @@ func ExecMain(args []string, stderr io.Writer) int {
 	if *collect != "" {
 		// Before the CLI's end is recorded (a follower that sees the end finds the outputs collected), unless the
 		// attempt was cancelled (a signal reached this process): its files are not returned.
-		collectOutputs(sigs, *state, *collect, stderr)
+		collectOutputs(sigs, end.TimedOut, *state, *collect, stderr)
 	}
 	if err := writeEnd(*state, end); err != nil {
 		fmt.Fprintln(stderr, "agent-exec: recording the end:", err)
@@ -389,11 +389,14 @@ func ReadTests(state string, n int) (end TestsEnd, output string, ok bool) {
 const collectTimeout = 5 * time.Minute
 
 // collectOutputs collects the outbox into the state directory's domain.CollectedDir (KIN-132), unless a signal
-// (a cancel) reached this process; a failure leaves no manifest, so the runner reports the files lost.
-func collectOutputs(sigs <-chan os.Signal, state, outbox string, stderr io.Writer) {
+// (a cancel) reached this process (after a timeout, the timeout's own signal does not count); a failure leaves no manifest, so the runner reports the files lost.
+func collectOutputs(sigs <-chan os.Signal, timedOut bool, state, outbox string, stderr io.Writer) {
 	select {
 	case <-sigs:
-		return
+		if !timedOut {
+			return
+		}
+		// The timeout's own SIGTERM to the group (execCLI) reached this process too: not a cancel.
 	default:
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), collectTimeout)

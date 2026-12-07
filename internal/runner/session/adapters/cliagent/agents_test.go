@@ -450,3 +450,27 @@ func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
 		t.Fatal("no end recorded")
 	}
 }
+
+// AC (KIN-132 review): a CLI stopped by the attempt's timeout still has its outbox collected (the timeout's own
+// SIGTERM to the group is not a cancel).
+func TestExecCollectsAfterATimeout(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	state := t.TempDir()
+	outbox := filepath.Join(state, domain.OutputsDir)
+	if err := os.Mkdir(outbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outbox, "partial.md"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := runExecWith(t, f, state, 300*time.Millisecond, []string{"--collect", outbox}, "FAKE_MODE=hang")
+	_ = run.Wait()
+	if e, ok := ReadEnd(state); !ok || !e.TimedOut {
+		t.Fatalf("end %+v %v", e, ok)
+	}
+	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
+	if err != nil || !strings.Contains(string(b), "partial.md") {
+		t.Fatalf("manifest %s %v", b, err)
+	}
+}

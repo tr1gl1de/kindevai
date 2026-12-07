@@ -27,6 +27,19 @@ type Outputs interface {
 	Return(ctx context.Context, dir, token string, res domain.OutputsResult, save func(domain.OutputsResult)) domain.OutputsResult
 }
 
+// DefaultReturnTimeout bounds returning an attempt's files (its end is reported after them).
+const DefaultReturnTimeout = 20 * time.Minute
+
+// LostStopped: the uploads were cancelled or ran out of time.
+const LostStopped = "the uploads were stopped (the attempt was cancelled, or they took too long)"
+
+func (x *Executor) returnTimeout() time.Duration {
+	if x.ReturnTimeout > 0 {
+		return x.ReturnTimeout
+	}
+	return DefaultReturnTimeout
+}
+
 // guardOutbox stops the attempt once its outbox is over its on-disk cap (fail-closed, with the reason as the
 // attempt's notice), measured every QuotaEvery while it runs.
 func (x *Executor) guardOutbox(r *run) {
@@ -81,9 +94,25 @@ func (x *Executor) returnOutputs(r *run) bool {
 		}
 	}
 	dir := filepath.Join(filepath.Dir(r.outbox), domain.CollectedDir)
-	res = x.Outputs.Return(x.lifetime(), dir, token, res, save)
-	if !res.Done || x.closed.Load() {
+	// A cancel (or the bound on the whole phase) stops the uploads; the runner stopping leaves them to the next one.
+	ctx, cancel := context.WithTimeout(x.lifetime(), x.returnTimeout())
+	defer cancel()
+	x.mu.Lock()
+	stopped := r.cancelled != ""
+	r.stopReturn = cancel
+	x.mu.Unlock()
+	if !stopped {
+		res = x.Outputs.Return(ctx, dir, token, res, save)
+	}
+	x.mu.Lock()
+	r.stopReturn = nil
+	x.mu.Unlock()
+	if x.closed.Load() {
 		return false
+	}
+	if !res.Done {
+		res.Lost, res.Done = LostStopped, true
+		save(res)
 	}
 	r.outputs = &res
 	if line := outputsLine(res); line != "" {

@@ -402,7 +402,36 @@ export interface StorageMachineDetail extends StorageMachine {
   /** Volume role → hourly samples, oldest first. */
   history: Partial<Record<VolumeRole, StorageSample[]>>;
   /** The runner's last measurement; null when it never measured (it needs ai-runner run --measure-space). */
-  consumers: { measuredAt: string; items: SpaceConsumer[] } | null;
+  consumers: { measuredAt: string; items: SpaceConsumer[]; mirrors?: MirrorUsage[] } | null;
+}
+
+/** One repository mirror on a runner (KIN-168): names only, largest first; partial: bytes is a lower bound. */
+export interface MirrorUsage {
+  repository: string;
+  bytes: number;
+  partial: boolean;
+}
+
+export type MirrorPruneStatus = "pending" | "done" | "failed" | "timed_out";
+
+/** The Owner's "prune unused mirrors" request and the runner's result (KIN-168). */
+export interface MirrorPrune {
+  id: string;
+  status: MirrorPruneStatus;
+  /** Set when failed: busy (another prune runs) or failed. */
+  code?: string;
+  requestedAt: string;
+  completedAt: string | null;
+  removed: MirrorUsage[];
+  skipped: number;
+  freedBytes: number;
+}
+
+/** GET /api/runners/{id}/mirrors; measuredAt null when the runner never measured (ai-runner run --measure-space). */
+export interface RunnerMirrors {
+  measuredAt: string | null;
+  mirrors: MirrorUsage[];
+  prune: MirrorPrune | null;
 }
 
 /** Body of approve and PUT projects: an explicit, non-empty list. */

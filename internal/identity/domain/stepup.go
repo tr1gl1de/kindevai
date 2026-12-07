@@ -213,6 +213,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "открыть терминал на раннере " + scope.Target()
 	case scope.Action() == "terminal":
 		what = "open a terminal on runner " + scope.Target()
+	case scope.Action() == "mirrors_prune" && ru: // KIN-168
+		what = "удалить неиспользуемые зеркала репозиториев на раннере " + scope.Target()
+	case scope.Action() == "mirrors_prune":
+		what = "delete unused repository mirrors on runner " + scope.Target()
 	case scope.Action() == "account" && scope.Target() == "password" && ru:
 		what = "задать пароль для учётной записи " + login
 	case scope.Action() == "account" && scope.Target() == "password":

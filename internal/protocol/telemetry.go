@@ -97,9 +97,23 @@ type SpaceConsumer struct {
 	Partial  bool   `json:"partial,omitempty"`
 }
 
+// MaxMirrors bounds the per-mirror breakdown of a measurement (KIN-168); mirrors beyond it are counted in the repos
+// category only.
+const MaxMirrors = 256
+
+// MirrorUsage is the disk usage of one repository mirror (runner-data/repos/<owner>/<name>.git, KIN-168). Names
+// only: the runner never reports a path. Partial means the walk stopped before it finished this mirror.
+type MirrorUsage struct {
+	Repository string `json:"repository"` // "owner/name"
+	Bytes      int64  `json:"bytes"`
+	Partial    bool   `json:"partial,omitempty"`
+}
+
 // SpaceConsumers is one measurement; the runner attaches it to the first runner.storage after it finished.
+// Mirrors breaks the repos category down per repository mirror (KIN-168); a Control Plane that predates it ignores it.
 type SpaceConsumers struct {
-	Items []SpaceConsumer `json:"items"`
+	Items   []SpaceConsumer `json:"items"`
+	Mirrors []MirrorUsage   `json:"mirrors,omitempty"`
 }
 
 // Storage is the payload of runner.storage. Consumers is optional (KIN-55); a Control Plane that predates it

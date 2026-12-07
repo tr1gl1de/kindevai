@@ -13,12 +13,13 @@ import (
 )
 
 type sink struct {
-	mu    sync.Mutex
-	beats []string
-	caps  []domain.Capabilities
-	vols  [][]domain.Volume
-	cons  [][]domain.SpaceConsumer
-	usage [][]domain.UsageSnapshot
+	mu      sync.Mutex
+	beats   []string
+	caps    []domain.Capabilities
+	vols    [][]domain.Volume
+	cons    [][]domain.SpaceConsumer
+	mirrors [][]domain.Mirror
+	usage   [][]domain.UsageSnapshot
 }
 
 func (s *sink) CLIUsage(_ context.Context, _, _ string, snaps []domain.UsageSnapshot) error {
@@ -28,10 +29,11 @@ func (s *sink) CLIUsage(_ context.Context, _, _ string, snaps []domain.UsageSnap
 	return nil
 }
 
-func (s *sink) SpaceConsumers(_ context.Context, _, _ string, items []domain.SpaceConsumer) error {
+func (s *sink) SpaceConsumers(_ context.Context, _, _ string, items []domain.SpaceConsumer, mirrors ...domain.Mirror) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cons = append(s.cons, items)
+	s.mirrors = append(s.mirrors, mirrors)
 	return nil
 }
 
@@ -157,6 +159,31 @@ func TestInvalidSpaceConsumersAreDroppedKeepingVolumesAndTheConnection(t *testin
 	defer s.mu.Unlock()
 	if len(s.cons) != 0 {
 		t.Fatalf("invalid consumers stored: %+v", s.cons)
+	}
+}
+
+// KIN-168: the per-mirror breakdown rides with the measurement; an invalid one (e.g. a path instead of a name) is
+// dropped without costing the categories.
+func TestStorageReportCarriesMirrorsAndDropsInvalidOnes(t *testing.T) {
+	t.Parallel()
+	s := &sink{}
+	e := newEnv(t, opts{messages: TelemetryMessages(s, time.Now, nil)})
+	e.approve(t)
+	c, _ := e.connect(t)
+	vols := []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces, Path: "/r", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}
+	items := []protocol.SpaceConsumer{{Category: "repos", Bytes: 10}}
+	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: vols, Consumers: &protocol.SpaceConsumers{Items: items,
+		Mirrors: []protocol.MirrorUsage{{Repository: "acme/api", Bytes: 7, Partial: true}}}})
+	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: vols, Consumers: &protocol.SpaceConsumers{Items: items,
+		Mirrors: []protocol.MirrorUsage{{Repository: "/home/u/repos/acme/api.git", Bytes: 7}}}})
+	waitFor(t, "two measurements", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.cons) == 2 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if got := s.mirrors[0]; len(got) != 1 || got[0] != (domain.Mirror{Repository: "acme/api", Bytes: 7, Partial: true}) {
+		t.Fatalf("mirrors = %+v", got)
+	}
+	if len(s.mirrors[1]) != 0 || len(s.cons[1]) != 1 {
+		t.Fatalf("invalid mirrors kept: %+v / %+v", s.mirrors[1], s.cons[1])
 	}
 }
 

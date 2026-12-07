@@ -439,6 +439,14 @@ func (r *Repository) ExecutionsPinnedTo(ctx context.Context, runnerID string) ([
 		WHERE e.state = 'RUNNING' AND s.pinned_runner = ? AND s.pinned_runner != '' ORDER BY e.id`, runnerID)
 }
 
+// RepositoriesInUseBy lists the repositories ("owner/name") of running executions with a step the runner holds,
+// held or pinned (KIN-168): their work branches may live only in that runner's mirrors, so a prune keeps them.
+func (r *Repository) RepositoriesInUseBy(ctx context.Context, runnerID string) ([]string, error) {
+	return r.ids(ctx, "listing repositories in use by a runner", `SELECT DISTINCT s.repository FROM workflow_steps s
+		JOIN executions e ON e.id = s.execution_id
+		WHERE e.state = 'RUNNING' AND (s.runner_id = ? OR s.pinned_runner = ?) ORDER BY 1`, runnerID, runnerID)
+}
+
 // RunnersWithWork implements app.Repo (KIN-118): runners holding a step of a running execution (as HeldSteps
 // counts them) or pinned by one of its unfinished steps.
 func (r *Repository) RunnersWithWork(ctx context.Context) ([]string, error) {

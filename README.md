@@ -372,7 +372,13 @@ ai-runner fingerprint                                    # compare with the runn
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
-  2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is ever deleted.
+  2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is deleted automatically.
+- Repository mirrors (Owner, KIN-168): the same measurement breaks the repos category down per mirror (`owner/name`
+  and size, names only), shown on the runner page and the Storage page. **Prune unused mirrors** on the runner page
+  (online, approved runner; confirmation and step-up) sends the runner only the repositories to keep — those of its
+  projects and of running tasks on it. The runner itself deletes mirrors under its own `repos/` outside that set,
+  never one with a worktree, workspace record, running preparation or push, and never a `--repo-seed` checkout; it
+  reports what it freed (audited: `runner.mirrors_prune_requested`, `runner.mirrors_pruned`).
 - Runner terminal (runner side, KIN-138): **off by default**. Only the runner host's own `ai-runner run --allow-terminal`
   enables it (`--terminal-shell` picks the shell, default `$SHELL`; `--terminal-sessions` 1–3, default 1); the Control
   Plane cannot switch it on and only shows `terminal` read-only on the runner page. The shell runs as the runner's

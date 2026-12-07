@@ -729,6 +729,10 @@ must no longer show the "main/master not protected" warning.
    bot token. The token is stored encrypted.
 4. Each user links their own Telegram account on the **Account** page (a one-time link plus a 6-digit code). Alerts
    reach linked users in Telegram.
+   **Sign in with Telegram on the website:** run `/setdomain` in BotFather → your bot → the public domain of the
+   first `--public-url` origin (e.g. `ai.example.com`). The login page shows the button only when a bot token is set
+   and `--public-url` is HTTPS. Only accounts that already have Telegram linked can sign in this way; on the
+   **Account** page a signed-in user can also link Telegram through this sign-in plus their password.
 5. Optionally give the bot the Kindevai look. BotFather keeps these settings, so the platform never changes them;
    the files are in `docs/brand/telegram/`:
    - `/setuserpic` → your bot → send `docs/brand/telegram/bot-avatar-640.png` as a photo (Telegram crops it to a

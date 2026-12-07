@@ -1,14 +1,17 @@
-import type { ReactNode, Ref } from "react";
+import { lazy, Suspense, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
-import { CliUsageCompact, UsageIndicator } from "../features/runners/CliUsage";
 import { useRunners, useStorageOverview } from "../features/runners/api";
 import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
+
+// CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
+const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
+const UsageIndicator = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.UsageIndicator })));
 
 /** How often the runner card refreshes runner liveness while it is shown. */
 const RUNNER_REFRESH_MS = 30_000;
@@ -114,7 +117,11 @@ function RunnerLimits({ id, cli }: { id: string; cli?: string }) {
   const runners = useRunners(RUNNER_REFRESH_MS);
   const r = runners.data?.find((x) => x.id === id);
   if (!r) return <span className="muted">{t("cliUsage.none")}</span>;
-  return <CliUsageCompact snapshots={r.usage ?? []} cli={cli} />;
+  return (
+    <Suspense fallback={null}>
+      <CliUsageCompact snapshots={r.usage ?? []} cli={cli} />
+    </Suspense>
+  );
 }
 
 const LEVEL_ORDER: StorageLevel[] = ["ok", "warning", "high", "critical"];
@@ -147,7 +154,10 @@ function RunnersOverview() {
         {list.map((r) => (
           <li key={r.id}>
             <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>{" "}
-            <AvailabilityBadge availability={r.availability} /> <UsageIndicator snapshots={r.usage} />
+            <AvailabilityBadge availability={r.availability} />{" "}
+            <Suspense fallback={null}>
+              <UsageIndicator snapshots={r.usage} />
+            </Suspense>
           </li>
         ))}
       </ul>

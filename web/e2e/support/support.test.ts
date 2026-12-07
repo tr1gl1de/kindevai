@@ -1,20 +1,37 @@
 import { unknownViolations, type Violation } from "./axe";
-import { DEMO_NOW, findIds, pinLiveTimestamps } from "./demo";
+import { DEMO_NOW, findIds, pinLiveValues } from "./demo";
 import { matrix } from "./matrix";
 
 // KIN-155: the visual suite's own helpers (run by `make test`, not by Playwright).
 
-describe("pinLiveTimestamps", () => {
+describe("pinLiveValues", () => {
   const wall = Date.parse("2026-12-07T02:02:00Z");
 
   it("pins timestamps written live by the running demo, so heartbeats read as of the seed", () => {
     const json = JSON.stringify({ seen: "2026-12-07T02:01:58.311398009Z", enrolled: "2026-10-28T02:28:00Z", other: "x" });
-    expect(JSON.parse(pinLiveTimestamps(json, wall))).toEqual({ seen: DEMO_NOW, enrolled: "2026-10-28T02:28:00Z", other: "x" });
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({ seen: DEMO_NOW, enrolled: "2026-10-28T02:28:00Z", other: "x" });
   });
 
   it("keeps the seed's own future timestamps", () => {
     const json = JSON.stringify({ expires: "2026-12-08T09:00:00Z" });
-    expect(pinLiveTimestamps(json, wall)).toBe(json);
+    expect(pinLiveValues(json, wall)).toBe(json);
+  });
+
+  it("winds running durations back to the demo's now, to the minute", () => {
+    const sinceNow = wall - Date.parse(DEMO_NOW);
+    const five = 5 * 3_600_000;
+    const json = JSON.stringify({
+      tasks: [
+        { time: { running: true, calendarMs: five + sinceNow + 1_234, agentStatus: "running", agentMs: 60_000 + sinceNow } },
+        { time: { running: false, calendarMs: 1_234, agentStatus: "complete", agentMs: 1_234 } },
+      ],
+    });
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({
+      tasks: [
+        { time: { running: true, calendarMs: five, agentStatus: "running", agentMs: 60_000 } },
+        { time: { running: false, calendarMs: 1_234, agentStatus: "complete", agentMs: 1_234 } },
+      ],
+    });
   });
 });
 

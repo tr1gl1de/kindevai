@@ -14,6 +14,7 @@ export default async function globalSetup(config: FullConfig) {
       if (!r.ok()) throw new Error(`GET ${p}: ${r.status()}`);
       return r.json();
     };
+    process.env.VISUAL_SETUP = JSON.stringify(await get("/api/setup/status"));
     const ids = findIds({
       projects: await get("/api/projects"),
       tasks: await get("/api/tasks"),

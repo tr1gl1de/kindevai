@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { axeViolations, unknownViolations } from "./support/axe";
-import { DEMO_NOW, pinLiveTimestamps, type Ids } from "./support/demo";
+import { DEMO_NOW, pinLiveValues, type Ids } from "./support/demo";
 import { telegramTheme, type Variant } from "./support/matrix";
 import { screens, type Screen } from "./support/screens";
 
@@ -51,12 +51,14 @@ async function prepare(page: Page, v: Variant, s: Screen) {
   await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
   // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
   await page.route("**/api/**", async (route) => {
-    if (s.setupRequired && new URL(route.request().url()).pathname === "/api/setup/status") {
-      return route.fulfill({ json: { setupRequired: true } });
+    // Setup status is rate-limited per client address (1/s), and every page load asks: the suite answers it with the
+    // server's own answer from global-setup (or "setup required" for the wizard screen).
+    if (new URL(route.request().url()).pathname === "/api/setup/status") {
+      return route.fulfill({ json: s.setupRequired ? { setupRequired: true } : JSON.parse(process.env.VISUAL_SETUP ?? "null") });
     }
     const res = await route.fetch();
     if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, body: pinLiveTimestamps(await res.text()) });
+    return route.fulfill({ response: res, body: pinLiveValues(await res.text()) });
   });
 }
 

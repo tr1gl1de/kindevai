@@ -32,8 +32,9 @@ export default defineConfig({
       animations: "disabled",
       caret: "hide",
       scale: "css",
-      // Anti-aliasing noise only; a moved pixel row or a colour change is far above this.
-      maxDiffPixelRatio: 0.002,
+      // Anti-aliasing noise only: a changed word is far above this (a ratio would let a whole word through on a
+      // tall page).
+      maxDiffPixels: 50,
     },
   },
   use: {

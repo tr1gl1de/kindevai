@@ -405,6 +405,9 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 	if err := s.artifactsOn(); err != nil {
 		return 0, err
 	}
+	if _, err := s.SweepShares(ctx); err != nil { // KIN-133: expired and consumed links
+		return 0, err
+	}
 	now := s.now()
 	removed := 0
 	var failed []error

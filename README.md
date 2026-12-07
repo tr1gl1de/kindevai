@@ -220,6 +220,13 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
   (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+- Artifact share links (KIN-133): the Owner or a project admin or member creates an external link to one artifact
+  (`POST /api/tasks/{id}/artifacts/{art}/shares` `{"ttl":<seconds>,"oneTime":true}`; one-time and 24 hours by
+  default, at most 7 days), lists and revokes them (`GET`, `DELETE …/shares/{share}`; the creator or the Owner
+  revokes). The link `<public-url>/s/<token>` needs no account: it opens a small page with a Download button (link
+  previews cannot use up a one-time link); `curl -X POST -OJ <link>` downloads directly. Only the token's SHA-256 is
+  stored; expired, used, revoked or deleted links answer a neutral 410. Links need an HTTPS `--public-url` and are
+  turned off with `--artifact-shares=false` / `KINDEV_ARTIFACT_SHARES=false`.
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

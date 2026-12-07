@@ -4,19 +4,21 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me } from "../../api/types";
 import { TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { slugify, useCreateProject, useProjects } from "./api";
 import { RoleLabel } from "./RoleLabel";
+import { Skeleton } from "../../ui/Skeleton";
 
 export function ProjectsPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
   const isOwner = me.role === "owner";
-  const newButton = useRef<HTMLButtonElement>(null);
+  const empty = projects.data?.length === 0;
+  const newButton = useRef<HTMLButtonElement>(null); // the heading button, or the empty state's while there is no project
   const wasCreating = useRef(false);
   useEffect(() => {
     // When the form closes (created or cancelled), focus returns to the button that opened it.
@@ -28,17 +30,26 @@ export function ProjectsPage({ me }: { me: Me }) {
     <>
       <div className="page-head">
         <PageHeading>{t("projects.title")}</PageHeading>
-        {isOwner && !creating && (
+        {isOwner && !creating && !empty && (
           <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
             {t("projects.new")}
           </button>
         )}
       </div>
       {creating && <NewProjectForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
-      {projects.isPending && <Loading />}
+      {projects.isPending && <Skeleton variant="table" columns={3} />}
       {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
-      {projects.data?.length === 0 && !creating && (
-        <EmptyState title={t("projects.emptyTitle")}>
+      {empty && !creating && (
+        <EmptyState
+          title={t("projects.emptyTitle")}
+          action={
+            isOwner && (
+              <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
+                {t("projects.emptyAction")}
+              </button>
+            )
+          }
+        >
           <p>{isOwner ? t("projects.emptyOwner") : t("projects.emptyMember")}</p>
         </EmptyState>
       )}

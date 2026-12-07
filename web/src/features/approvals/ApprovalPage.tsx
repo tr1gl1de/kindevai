@@ -5,13 +5,14 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
 import { TextAreaField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
 export function ApprovalPage() {
@@ -19,7 +20,7 @@ export function ApprovalPage() {
   const { id = "" } = useParams();
   const q = useApproval(id);
 
-  if (q.isPending) return <Loading />;
+  if (q.isPending) return <Skeleton variant="page" />;
   if (isApiError(q.error, "not_found")) {
     return (
       <>

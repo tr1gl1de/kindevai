@@ -94,6 +94,7 @@ type identityModule struct {
 	Methods    *httpapi.MethodsHandler  // the login page's methods; passkeys plug in after the RP is known (KIN-150)
 	Outbox     app.Outbox               // alerts raised by identity (Owner recovery, suspected passkey clone)
 	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
+	SetupGuide *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -170,7 +171,10 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Passwords: hasher,
 	}
 	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
+	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
+		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
 	return &identityModule{
+		SetupGuide: guide,
 		Modules: []server.Module{
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
@@ -178,8 +182,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
 				AccountLimiter: perMinute(10), Logger: logger},
 			methods,
-			&httpapi.SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB),
-				Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now}, Logger: logger}, // KIN-146
+			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},
 		},

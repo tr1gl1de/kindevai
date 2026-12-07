@@ -110,10 +110,10 @@ export function KpiSkeleton() {
   return (
     <ul className="kpi-row" aria-busy="true" aria-label={t("overview.loadingMetrics")}>
       {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="stat-tile skeleton" aria-hidden="true">
-          <span className="skeleton-line short" />
-          <span className="skeleton-line tall" />
-          <span className="skeleton-line" />
+        <li key={i} className="stat-tile skeleton-tile" aria-hidden="true">
+          <span className="skeleton-block skeleton-line short" />
+          <span className="skeleton-block skeleton-figure" />
+          <span className="skeleton-block skeleton-line" />
         </li>
       ))}
     </ul>

@@ -106,6 +106,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	retFlags := addRetentionFlags(fset, os.Getenv)  // KIN-52
 	attFlags := addAttachmentFlags(fset, os.Getenv) // KIN-123
 	artFlags := addArtifactFlags(fset, os.Getenv)   // KIN-131
+	usageNotice := fset.Bool("cli-usage-high-notice", os.Getenv("KINDEV_CLI_USAGE_HIGH_NOTICE") == "true",
+		"also notify the Owner (info alert) when a runner's AI CLI uses 90% or more of a limit window (KIN-142); "+
+			"the limit-hit alert is always on")
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
@@ -172,6 +175,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL)                                          // KIN-148 Telegram Login returns to the first origin
+	identity.SetupGuide.PublicURL = taskLinkBase(*publicURL)                                           // KIN-162: the Telegram Mini App address
 	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
@@ -216,8 +220,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
 	modules = append(modules, netHTTP)
-	_, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
+	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
+	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
+	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
 	if err != nil {
 		return err
@@ -229,6 +235,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer intake.start(ctx)() // the YouTrack poller stops first
 	}
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
+	defer startCLIUsage(ctx, cliUsage)()                               // KIN-142 usage alerts resolved after the reset
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers

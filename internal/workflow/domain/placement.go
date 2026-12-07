@@ -21,6 +21,9 @@ type RunnerCandidate struct {
 	MaxParallel int
 	// RecentFailures counts the runner's attempts that FAILED or were lost (UNKNOWN) within FailureWindow (KIN-76).
 	RecentFailures int
+	// NearLimit: a fresh usage snapshot shows the CLI being routed at 90% or more of a limit window on this runner
+	// (KIN-142); set by PickRoute per CLI. Such a runner ranks below the others for that CLI.
+	NearLimit bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).
@@ -69,7 +72,7 @@ func AtLimit(cands []RunnerCandidate, caps []string, held map[string]int) bool {
 }
 
 // PickRunner chooses the runner for a step needing caps (KIN-65, KIN-76): among the eligible candidates below their
-// parallel-step limit, a runner that is not failing first, then the one whose disk is least full (ok, warning, high),
+// parallel-step limit, a runner that is not failing first, then one whose CLI is not near its usage limit (KIN-142), then the one whose disk is least full (ok, warning, high),
 // then the one holding the fewest steps (held: CLAIMED, RUNNING or unknown attempts per runner id, including
 // assignments made earlier in the same pass), ties broken by the smallest id. The choice is deterministic and does
 // not depend on the candidates' order; an ineligible or full runner is never picked however idle it is.
@@ -92,6 +95,8 @@ func better(a, b RunnerCandidate, held map[string]int) bool {
 	switch {
 	case a.Failing() != b.Failing():
 		return !a.Failing()
+	case a.NearLimit != b.NearLimit:
+		return !a.NearLimit
 	case a.Disk != b.Disk:
 		return a.Disk < b.Disk
 	case held[a.ID] != held[b.ID]:
@@ -119,11 +124,15 @@ type Cooling struct {
 // (PickRunner: capabilities, disk, least load) has the CLI installed and is not held on it after a usage limit or a
 // logout (cli_limit). When nothing fits, the reason says why: every runner with a CLI of the chain is held
 // (cli_limit: the earliest reset, or the Owner's action when only that lifts them) or no runner has any of them
-// (runner).
+// (runner). nearLimit (nil: none) reports a runner's CLI at 90% or more of a usage window (KIN-142): among the
+// runners for that CLI it ranks below the others, but is never skipped.
 func PickRoute(cands []RunnerCandidate, caps []string, held map[string]int, chain []AgentChoice,
-	cooling func(runnerID, agent string) (Cooling, bool)) (RunnerCandidate, AgentChoice, Reason, bool) {
+	cooling func(runnerID, agent string) (Cooling, bool), nearLimit func(runnerID, agent string) bool) (RunnerCandidate, AgentChoice, Reason, bool) {
 	if cooling == nil {
 		cooling = func(string, string) (Cooling, bool) { return Cooling{}, false }
+	}
+	if nearLimit == nil {
+		nearLimit = func(string, string) bool { return false }
 	}
 	var limited, owner []string
 	var reset time.Time
@@ -146,6 +155,7 @@ func PickRoute(cands []RunnerCandidate, caps []string, held map[string]int, chai
 				}
 				continue
 			}
+			r.NearLimit = nearLimit(r.ID, c.Agent)
 			ok = append(ok, r)
 		}
 		if r, found := PickRunner(ok, caps, held); found {

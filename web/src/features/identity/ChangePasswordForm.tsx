@@ -6,17 +6,30 @@ import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useChangePassword } from "./accountsApi";
+import { StepUpDialog } from "./StepUpDialog";
+import { stepUpRequired, type StepUpMethod } from "./stepUp";
 
 const fields = ["current", "next", "repeat"] as const;
 type F = (typeof fields)[number];
 
-/** Current + new + repeat password form, shared by the forced first-sign-in screen and the account page. */
-export function ChangePasswordForm({ temporary, onDone }: { temporary: boolean; onDone: () => void }) {
+interface Props {
+  temporary: boolean;
+  /** Passwordless account (KIN-170): no current password; the server asks for a step-up instead. */
+  firstPassword?: boolean;
+  onDone: (firstPassword: boolean) => void;
+}
+
+/**
+ * Current + new + repeat password form, shared by the forced first-sign-in screen and the account page. A passwordless
+ * account sets its first password with new + repeat only, confirmed in the step-up dialog (Telegram/passkey).
+ */
+export function ChangePasswordForm({ temporary, firstPassword = false, onDone }: Props) {
   const { t } = useTranslation();
   const change = useChangePassword();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState<Record<F, string>>({ current: "", next: "", repeat: "" });
   const [formError, setFormError] = useState<string>();
+  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const set = (f: F) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
     clear(f);
@@ -30,21 +43,27 @@ export function ChangePasswordForm({ temporary, onDone }: { temporary: boolean; 
     ev.preventDefault();
     setFormError(undefined);
     const e: FieldErrors<F> = {};
-    if (!values.current) e.current = t("form.required");
+    if (!firstPassword && !values.current) e.current = t("form.required");
     const n = [...values.next].length;
     if (n < 12) e.next = t("validation.password_too_short");
     else if (n > 256) e.next = t("validation.password_too_long");
-    else if (values.next === values.current) e.next = t("validation.password_reused");
+    else if (!firstPassword && values.next === values.current) e.next = t("validation.password_reused");
     if (values.repeat !== values.next) e.repeat = t("validation.password_mismatch");
     if (Object.keys(e).length) {
       fieldErrors(e);
       return;
     }
+    await save();
+  }
+
+  async function save() {
     try {
-      await change.mutateAsync({ currentPassword: values.current, newPassword: values.next });
-      onDone();
+      await change.mutateAsync({ currentPassword: firstPassword ? "" : values.current, newPassword: values.next });
+      onDone(firstPassword);
     } catch (err) {
-      if (isApiError(err, "invalid_credentials")) fieldErrors({ current: t("account.wrongCurrent") });
+      const su = stepUpRequired(err);
+      if (su) setStepUp(su);
+      else if (isApiError(err, "invalid_credentials")) fieldErrors({ current: t("account.wrongCurrent") });
       else if (isApiError(err, "validation") && err.field === "newPassword")
         fieldErrors({ next: validationMessage(t, err.detail) ?? t("errors.unknown") });
       else setFormError(errorMessage(t, err));
@@ -55,19 +74,21 @@ export function ChangePasswordForm({ temporary, onDone }: { temporary: boolean; 
     <>
       <FormAlert message={formError} />
       <form noValidate onSubmit={onSubmit} aria-label={t("account.title")}>
-        <TextField
-          ref={register("current")}
-          label={temporary ? t("account.currentTemporary") : t("account.current")}
-          error={errors.current}
-          type="password"
-          autoComplete="current-password"
-          value={values.current}
-          onChange={set("current")}
-        />
+        {!firstPassword && (
+          <TextField
+            ref={register("current")}
+            label={temporary ? t("account.currentTemporary") : t("account.current")}
+            error={errors.current}
+            type="password"
+            autoComplete="current-password"
+            value={values.current}
+            onChange={set("current")}
+          />
+        )}
         <TextField
           ref={register("next")}
           label={t("account.new")}
-          hint={t("account.newHint")}
+          hint={firstPassword ? t("account.firstHint") : t("account.newHint")}
           error={errors.next}
           type="password"
           autoComplete="new-password"
@@ -89,6 +110,18 @@ export function ChangePasswordForm({ temporary, onDone }: { temporary: boolean; 
           </button>
         </div>
       </form>
+      {stepUp && (
+        <StepUpDialog
+          scope={stepUp.scope}
+          action={t("account.firstAction")}
+          methods={stepUp.methods}
+          onCancel={() => setStepUp(undefined)}
+          onGranted={() => {
+            setStepUp(undefined);
+            void save();
+          }}
+        />
+      )}
     </>
   );
 }

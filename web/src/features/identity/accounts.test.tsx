@@ -159,3 +159,59 @@ it("tells the owner when copying is not possible", async () => {
   await user.click(await screen.findByRole("button", { name: "Copy" }));
   await expectStatus(/select the password and copy it manually/i);
 });
+
+describe("first password of a passwordless account (KIN-170)", () => {
+  it("sets a password after a step-up, without a current password", async () => {
+    let me: Me = { ...owner, hasPassword: false };
+    const bodies: unknown[] = [];
+    let granted = false;
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.post("/api/auth/password", async ({ request }) => {
+        bodies.push(await request.json());
+        if (!granted) return json({ error: "step_up_required", message: "confirm", scope: "account:password", methods: ["telegram"] }, 403);
+        me = { ...me, hasPassword: true };
+        return new Response(null, { status: 204 });
+      }),
+      http.post("/api/auth/step-up", () =>
+        json({ status: "pending", id: "c1", scope: "account:password", method: "telegram", expiresAt: new Date(Date.now() + 120_000).toISOString() }, 202),
+      ),
+      http.get("/api/auth/step-up/c1", () => {
+        granted = true;
+        return json({ status: "granted", id: "c1", scope: "account:password", method: "telegram", expiresAt: "2026-12-07T10:05:00Z" });
+      }),
+    );
+    const { container } = await renderApp("/account/password");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { level: 2, name: "Set a password" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+    await expectAccessible(container);
+    await fill(user, screen.getByLabelText("New password"), "my first real phrase");
+    await fill(user, screen.getByLabelText("Repeat new password"), "my first real phrase");
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(dialog).toHaveAccessibleDescription(/Setting a password for your account/);
+    await user.click(within(dialog).getByRole("button", { name: "Send confirmation to Telegram" }));
+    await expectStatus("Password set. Other sessions were signed out.");
+    expect(bodies).toEqual([
+      { currentPassword: "", newPassword: "my first real phrase" },
+      { currentPassword: "", newPassword: "my first real phrase" },
+    ]);
+    expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
+  });
+
+  it("explains when no step-up method is set up", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json({ ...owner, hasPassword: false })),
+      http.post("/api/auth/password", () => json({ error: "step_up_required", message: "none", scope: "account:password", methods: [] }, 403)),
+    );
+    await renderApp("/account/password", "ru");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { level: 2, name: "Задать пароль" })).toBeInTheDocument();
+    await fill(user, screen.getByLabelText("Новый пароль"), "мой первый пароль");
+    await fill(user, screen.getByLabelText("Повторите новый пароль"), "мой первый пароль");
+    await user.click(screen.getByRole("button", { name: "Сохранить пароль" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/Привяжите Telegram/);
+  });
+});

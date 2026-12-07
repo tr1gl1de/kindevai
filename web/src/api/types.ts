@@ -40,6 +40,8 @@ export interface Me {
   role: PlatformRole;
   /** Signed in with a temporary password: only the password change is allowed. */
   mustChangePassword: boolean;
+  /** False for a passwordless account (KIN-170): its first password needs a step-up, not a current password. */
+  hasPassword?: boolean;
 }
 
 /** An account as listed for the Owner. */

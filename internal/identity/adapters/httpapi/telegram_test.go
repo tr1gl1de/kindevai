@@ -158,7 +158,8 @@ func telegramStack(t *testing.T) *tgEnv {
 	authn.Register(mux)
 	(&TelegramHandler{Service: tg, Limiter: lim(), Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
-	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}).Register(mux)
+	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
+	accountsHTTP.Register(mux)
 	e.authn = authn
 	e.asked = &memNotifier{}
 	e.stepUp = &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Telegram: sqlite.NewTelegramRepository(d),
@@ -167,6 +168,7 @@ func telegramStack(t *testing.T) *tgEnv {
 	stepUp := &StepUpHandler{Service: e.stepUp, IPLimiter: authn.IPLimiter, LoginLimiter: authn.LoginLimiter,
 		TelegramLimiter: lim(), Logger: logger}
 	stepUp.Register(mux)
+	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)

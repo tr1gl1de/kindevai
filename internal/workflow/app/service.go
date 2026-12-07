@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"time"
@@ -165,6 +166,14 @@ type Service struct {
 	ArtifactUploads   *ArtifactGate
 	ArtifactLimits    domain.ArtifactLimits
 	ArtifactRetention time.Duration
+	// Shares stores the artifacts' external links (KIN-133; nil: --artifact-shares off), ShareLinkBase is the origin
+	// links are built on ("" refuses new links: public_url_required), ShareAccounts says whether a link's creator may
+	// still share (required with Shares: without it every link is dead) and ShareTokens reads the tokens' random
+	// bytes (crypto/rand when nil).
+	Shares        ArtifactShareRepository
+	ShareLinkBase string
+	ShareAccounts ShareAccounts
+	ShareTokens   io.Reader
 	// ChangeSets stores published branches and their pull requests, PullRequests opens them (KIN-36; with Outbox).
 	// Both are required once a review-loop step publishes: without them its publish cannot be recorded.
 	ChangeSets   ChangeSets

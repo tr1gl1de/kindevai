@@ -1453,6 +1453,13 @@ export interface TerminalSession {
   bytesOut: number;
 }
 
+/** GET /api/runners/{id}/terminal/status (KIN-139): asked before the step-up, so a refusal does not burn a grant. */
+export interface TerminalStatus {
+  available: boolean;
+  error?: "runner_offline" | "terminal_disabled" | "terminal_busy" | "terminal_user_limit";
+  recording: boolean;
+}
+
 /** Stored terminal recordings of a runner (--terminal-recording, KIN-139). */
 export interface TerminalRecordings {
   enabled: boolean;

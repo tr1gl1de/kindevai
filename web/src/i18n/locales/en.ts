@@ -2328,6 +2328,20 @@ export const en = {
       notifications_preferences_updated: "Notification settings changed",
     },
   },
+  terminal: {
+    title: "Runner terminal",
+    unavailable: "Disabled on the runner — start it with --allow-terminal",
+    warning: "Runs outside the task sandbox as the runner OS user. Actions are audited.",
+    open: "Open terminal",
+    checking: "Checking…",
+    stepUpAction: "Open a terminal on runner {{name}}",
+    errors: {
+      runner_offline: "The runner is offline. Start it and try again.",
+      terminal_disabled: "The runner does not allow a terminal: start it with --allow-terminal.",
+      terminal_busy: "Another terminal session is already open on this runner. End it in Terminal sessions or wait.",
+      terminal_user_limit: "You already have the maximum number of terminal sessions open. End one first.",
+    },
+  },
   // KIN-151: the account Security page (outside the core: loads with the rest of the catalogue).
   security: {
     title: "Security",

@@ -115,6 +115,8 @@ func (h *AuthHandler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		public := publicAPI[r.URL.Path]
+		// KIN-176: a sign-in on this request stores the browser and the client's network with the new session.
+		r = r.WithContext(app.WithSessionClient(r.Context(), domain.NewSessionClient(r.UserAgent(), httpx.ClientIP(r))))
 		// The password session wins; the Mini App session is the fallback (see TelegramSessionCookie).
 	cookies:
 		for _, name := range []string{SessionCookie, TelegramSessionCookie} {

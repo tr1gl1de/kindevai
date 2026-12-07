@@ -15,6 +15,7 @@ export const handlers = [
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
   http.get("/api/auth/methods", () => json({ password: true, telegram: null, passkey: false })),
   http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
+  http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176
   http.get("/api/projects", () => json([])),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),

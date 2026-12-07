@@ -3,6 +3,7 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,11 +33,14 @@ var ErrUnauthenticated = errors.New("not authenticated")
 
 // Session is a server-side login session. Only the hash of its bearer token is stored.
 type Session struct {
+	// ID is the session's public name in the sessions list (KIN-176): random, unrelated to the token and its hash.
+	ID         string
 	TokenHash  []byte
 	UserID     string
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	Via        SessionVia
+	Client     SessionClient // the browser that opened the session (KIN-176)
 }
 
 // SessionVia records how a session was opened.
@@ -57,12 +61,13 @@ func (s Session) MiniApp() bool { return s.Via == ViaTelegram }
 
 // NewSession creates a session for userID and returns its plaintext token (for the cookie) and stored form.
 func NewSession(rnd io.Reader, userID string, now time.Time) (string, Session, error) {
-	var b [32]byte
+	var b [32 + 16]byte
 	if _, err := io.ReadFull(rnd, b[:]); err != nil {
 		return "", Session{}, fmt.Errorf("generating session token: %w", err)
 	}
-	plain := base64.RawURLEncoding.EncodeToString(b[:])
-	return plain, Session{TokenHash: HashSessionToken(plain), UserID: userID, CreatedAt: now, LastSeenAt: now, Via: ViaPassword}, nil
+	plain := base64.RawURLEncoding.EncodeToString(b[:32])
+	return plain, Session{ID: hex.EncodeToString(b[32:]), TokenHash: HashSessionToken(plain), UserID: userID,
+		CreatedAt: now, LastSeenAt: now, Via: ViaPassword}, nil
 }
 
 // HashSessionToken is the lookup key for a presented token.

@@ -1594,6 +1594,25 @@ export interface PasskeyRegisterBegin {
   options: unknown;
 }
 
+/** KIN-176: one live session of the signed-in user (no token or hash; `id` is a random public name). */
+export interface AccountSession {
+  id: string;
+  via: "password" | "passkey" | "telegram" | "telegram_web";
+  /** Guessed from the User-Agent; "" when unknown. */
+  browser: string;
+  os: string;
+  /** The client's network (IPv4 /24, IPv6 /48), never the full address; "" when unknown. */
+  network: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+/** GET /api/auth/sessions, most recently active first. */
+export interface AccountSessionList {
+  sessions: AccountSession[];
+}
+
 /** KIN-151: DELETE /api/auth/password — makes the account passwordless (another sign-in method must remain). */
 export interface RemovePasswordRequest {
   currentPassword: string;

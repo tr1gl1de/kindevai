@@ -128,6 +128,7 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaPasskey
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.Repo.RecordUse(ctx, u.ID, p.ID, a.SignCount, a.BackupState, now); err != nil {

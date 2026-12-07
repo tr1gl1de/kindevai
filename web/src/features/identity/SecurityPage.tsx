@@ -20,6 +20,7 @@ import { ChangePasswordForm } from "./ChangePasswordForm";
 import { isPasskeyCancel } from "./passkey";
 import { PasskeyIcon } from "./PasskeyIcon";
 import { useAddPasskey, usePasskeys, useRemovePassword, useRenamePasskey, useRevokePasskey } from "./securityApi";
+import { SessionsSection } from "./SessionsSection";
 import { StepUpDialog } from "./StepUpDialog";
 import { webauthnCreateSupported } from "./webauthnCreate";
 import "./security.css";
@@ -30,7 +31,8 @@ const MAX_NAME = 64;
 type SecurityT = TFunction;
 
 /**
- * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password.
+ * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password —
+ * then the active sessions (KIN-176).
  * Removing a method the account cannot do without is refused by the server (409 last_sign_in_method, KIN-149).
  */
 export function SecurityPage() {
@@ -50,6 +52,7 @@ export function SecurityPage() {
       <PasskeysSection />
       <TelegramLinkSection />
       <PasswordSection hasPassword={me?.hasPassword !== false} otherMethods={others} />
+      <SessionsSection />
     </div>
   );
 }

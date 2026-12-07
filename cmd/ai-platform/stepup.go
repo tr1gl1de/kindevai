@@ -78,6 +78,10 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	if id.Telegram != nil && id.TelegramHTTP != nil {
 		id.Telegram.StepUp, id.TelegramHTTP.StepUp = svc, h
 	}
+	// KIN-176: a Mini App session ends other sessions only after a step-up.
+	if id.Sessions != nil {
+		id.Sessions.Service.StepUp, id.Sessions.StepUp = svc, h
+	}
 	return &stepUpModule{HTTP: h, Service: svc, poller: poller}
 }
 

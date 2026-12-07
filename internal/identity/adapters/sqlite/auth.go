@@ -117,22 +117,22 @@ func NewSessionRepository(d *sql.DB) *SessionRepository { return &SessionReposit
 // Create stores s.
 func (r *SessionRepository) Create(ctx context.Context, s domain.Session) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx,
-		"INSERT INTO user_sessions(token_hash, user_id, created_at, last_seen_at, expires_at, via) VALUES (?, ?, ?, ?, ?, ?)",
+		`INSERT INTO user_sessions(token_hash, user_id, created_at, last_seen_at, expires_at, via, id, user_agent, address_hint)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.TokenHash, s.UserID, s.CreatedAt.UTC().Format(tsFormat), s.LastSeenAt.UTC().Format(tsFormat),
-		s.ExpiresAt(s.LastSeenAt).UTC().Format(tsFormat), string(via(s.Via)))
+		s.ExpiresAt(s.LastSeenAt).UTC().Format(tsFormat), string(via(s.Via)), s.ID, s.Client.UserAgent, s.Client.AddressHint)
 	if err != nil {
 		return fmt.Errorf("creating session: %w", err)
 	}
 	return nil
 }
 
-// ByTokenHash loads a session.
-func (r *SessionRepository) ByTokenHash(ctx context.Context, hash []byte) (domain.Session, error) {
+const sessionCols = "token_hash, user_id, created_at, last_seen_at, via, id, user_agent, address_hint"
+
+func scanSession(row rowScanner) (domain.Session, error) {
 	var s domain.Session
 	var created, seen, v string
-	err := db.Conn(ctx, r.db).QueryRowContext(ctx,
-		"SELECT token_hash, user_id, created_at, last_seen_at, via FROM user_sessions WHERE token_hash = ?", hash).
-		Scan(&s.TokenHash, &s.UserID, &created, &seen, &v)
+	err := row.Scan(&s.TokenHash, &s.UserID, &created, &seen, &v, &s.ID, &s.Client.UserAgent, &s.Client.AddressHint)
 	s.Via = domain.SessionVia(v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Session{}, domain.ErrNotFound
@@ -147,6 +147,42 @@ func (r *SessionRepository) ByTokenHash(ctx context.Context, hash []byte) (domai
 		return domain.Session{}, fmt.Errorf("reading session: %w", err)
 	}
 	return s, nil
+}
+
+// ByTokenHash loads a session.
+func (r *SessionRepository) ByTokenHash(ctx context.Context, hash []byte) (domain.Session, error) {
+	return scanSession(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+sessionCols+" FROM user_sessions WHERE token_hash = ?", hash))
+}
+
+// ByID loads one of userID's sessions by its public id (KIN-176); another user's session is domain.ErrNotFound.
+func (r *SessionRepository) ByID(ctx context.Context, userID, id string) (domain.Session, error) {
+	if id == "" {
+		return domain.Session{}, domain.ErrNotFound
+	}
+	return scanSession(db.Conn(ctx, r.db).QueryRowContext(ctx,
+		"SELECT "+sessionCols+" FROM user_sessions WHERE id = ? AND user_id = ?", id, userID))
+}
+
+// ListByUser returns the user's stored sessions, most recently active first (expired ones may still be among them).
+func (r *SessionRepository) ListByUser(ctx context.Context, userID string) ([]domain.Session, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx,
+		"SELECT "+sessionCols+" FROM user_sessions WHERE user_id = ? ORDER BY last_seen_at DESC, created_at DESC", userID)
+	if err != nil {
+		return nil, fmt.Errorf("listing sessions: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.Session
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing sessions: %w", err)
+	}
+	return out, nil
 }
 
 // Touch records activity and moves the expiry in one statement.

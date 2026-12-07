@@ -87,7 +87,7 @@ func TestWebLoginIsSingleUseAndSessionsStoreTelegramWeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := NewSessionRepository(d)
-	_, s, err := domain.NewSession(strings.NewReader(strings.Repeat("k", 32)), "u1", now)
+	_, s, err := domain.NewSession(strings.NewReader(strings.Repeat("k", 48)), "u1", now)
 	if err != nil {
 		t.Fatal(err)
 	}

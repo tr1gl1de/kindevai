@@ -354,7 +354,7 @@ func TestStepUpPasswordlessAccount(t *testing.T) {
 	// Signing in with a password fails like a wrong password, not with an internal error.
 	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/auth/login", body: `{"login":"owner","password":""}`}),
 		http.StatusUnauthorized, "invalid_credentials")
-	token, sess, err := domain.NewSession(strings.NewReader(strings.Repeat("k", 32)), "u-owner", e.clock.Now())
+	token, sess, err := domain.NewSession(strings.NewReader(strings.Repeat("k", 48)), "u-owner", e.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func (e *tgEnv) passwordlessSession(t *testing.T, seed string) string {
 	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE login = 'owner'"); err != nil {
 		t.Fatal(err)
 	}
-	token, sess, err := domain.NewSession(strings.NewReader(strings.Repeat(seed, 32)), "u-owner", e.clock.Now())
+	token, sess, err := domain.NewSession(strings.NewReader(strings.Repeat(seed, 48)), "u-owner", e.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

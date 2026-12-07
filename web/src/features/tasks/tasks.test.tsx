@@ -164,24 +164,20 @@ describe("task detail", () => {
         return json({ events: [{ seq: 3, kind: "execution.completed", at: "2026-11-24T10:01:40Z" }], next: 3, more: false });
       }),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=plan");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
     expect(screen.getByText("Login API and page")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Revision details" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
+    await user.click(screen.getByRole("tab", { name: "Steps" }));
     expect(screen.getByRole("heading", { name: "Stage 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
-    const time = screen.getByRole("region", { name: "Time" });
-    expect(within(time).getByText("1 min 10 sec")).toBeInTheDocument();
-    expect(within(time).getByText("5 min")).toBeInTheDocument();
-    expect(within(time).getAllByText("Accounting incomplete").length).toBeGreaterThan(0);
     const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
     expect(within(attempts).getAllByRole("link", { name: "runner-abc" })[0]).toHaveAttribute("href", "/runners/runner-abcdef-123");
     expect(within(attempts).getAllByText("mock")).toHaveLength(2);
     expect(within(attempts).getByText("40 sec")).toBeInTheDocument();
     expect(within(attempts).getByText("exit status 1")).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Run the plan, revision 1" })).toHaveAttribute("href", "/approvals/a1");
 
     await user.click(screen.getByText("Output and events of attempt 2"));
     const log = await screen.findByLabelText("Log of attempt 2");
@@ -189,6 +185,13 @@ describe("task detail", () => {
     expect(log).toHaveTextContent("<b>mock agent: done</b>"); // shown as text, never as markup
     expect(log.querySelector("b")).toBeNull();
     await expectAccessible(container);
+
+    await user.click(screen.getByRole("tab", { name: "Details" }));
+    const time = screen.getByRole("region", { name: "Time" });
+    expect(within(time).getByText("1 min 10 sec")).toBeInTheDocument();
+    expect(within(time).getByText("5 min")).toBeInTheDocument();
+    expect(within(time).getAllByText("Accounting incomplete").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("link", { name: "Run the plan, revision 1" })).toHaveAttribute("href", "/approvals/a1");
   });
 
   it("shows the AI CLI's usage, session and version per attempt and in total, and its events in the log", async () => {
@@ -211,7 +214,7 @@ describe("task detail", () => {
           { seq: 2, kind: "execution.agent", at: "2026-11-24T10:00:02Z", reason: "tool_use · Edit · <b>x</b>" }],
           next: 2, more: false })),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=steps");
     const user = userEvent.setup();
     const attempts = await screen.findByRole("table", { name: "Attempts of step backend" });
     expect(within(attempts).getByRole("columnheader", { name: "Usage" })).toBeInTheDocument();
@@ -253,7 +256,7 @@ describe("task detail", () => {
       http.get("/api/tasks/t1", () => json(reviewed)),
       http.get("/api/approvals", () => json([])),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=steps");
     const loop = await screen.findByRole("region", { name: "Implementation and review" });
     expect(within(loop).getByText("Fixing review findings (round 1 of 2)")).toBeInTheDocument();
     expect(within(loop).getByText("Added the <b>endpoint</b>")).toBeInTheDocument(); // untrusted: text, never markup
@@ -293,7 +296,7 @@ describe("task detail", () => {
       http.get("/api/tasks/t1", () => json(published)),
       http.get("/api/approvals", () => json([])),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=steps");
     const prs = await screen.findByRole("region", { name: "Pull requests" });
     const link = within(prs).getByRole("link", { name: "acme/app #7" });
     expect(link).toHaveAttribute("href", "https://github.com/acme/app/pull/7");
@@ -324,7 +327,7 @@ describe("task detail", () => {
       ] }))),
       http.get("/api/approvals", () => json([])),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=steps");
     const prs = await screen.findByRole("region", { name: "Pull requests" });
     expect(within(prs).getByText("CI failed")).toBeInTheDocument();
     expect(within(prs).getByText(/CI fix round 2 of 3/)).toBeInTheDocument();
@@ -345,7 +348,7 @@ describe("task detail", () => {
           mergeError: "head moved", updatedAt: "2026-11-24T10:06:00Z" }] }))),
       http.get("/api/approvals", () => json([])),
     );
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=steps", "ru");
     const prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("CI пройден")).toBeInTheDocument();
     expect(within(prs).getByText("Мерж отклонён")).toBeInTheDocument();
@@ -379,10 +382,14 @@ describe("task detail", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Resume" }));
     await expectStatus("Task resumed: CI is checked again.");
-    await user.click(screen.getByRole("button", { name: "Retry merge" }));
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Retry merge" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Retry the merge?" })).getByRole("button", { name: "Retry merge" }));
     await expectStatus("Merge retried.");
     expect(calls).toEqual(["resume", "retry-merge"]);
-    expect(screen.queryByRole("button", { name: "Retry merge" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Retry merge" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -406,24 +413,29 @@ describe("task detail", () => {
     );
     const { container, unmount } = await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Merge without CI" }));
+    const openMenu = async () => user.click(await screen.findByRole("button", { name: "More actions" }));
+    await openMenu();
+    await user.click(screen.getByRole("menuitem", { name: "Merge without CI" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Merge without CI?" });
     expect(body).toBeUndefined();
     await user.click(within(dialog).getByRole("button", { name: "Keep waiting for CI" }));
     expect(body).toBeUndefined();
-    await user.click(screen.getByRole("button", { name: "Merge without CI" }));
+    await openMenu();
+    await user.click(screen.getByRole("menuitem", { name: "Merge without CI" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Merge without CI" }));
     await expectStatus("Merging without CI: the merge gate runs now.");
     expect(body).toEqual({ confirm: true });
     await expectAccessible(container);
     unmount();
     const ru = await renderApp("/tasks/t1", "ru");
-    expect(await screen.findByRole("button", { name: "Мерж без CI" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Другие действия" }));
+    expect(screen.getByRole("menuitem", { name: "Мерж без CI" })).toBeInTheDocument();
     ru.unmount();
     ci = "failed";
     await renderApp("/tasks/t1");
     await screen.findByRole("button", { name: "Resume" });
-    expect(screen.queryByRole("button", { name: "Merge without CI" })).not.toBeInTheDocument();
+    await openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Merge without CI" })).not.toBeInTheDocument();
   });
 
   it("offers no merge without CI to a project admin (KIN-113)", async () => {
@@ -439,7 +451,8 @@ describe("task detail", () => {
     );
     await renderApp("/tasks/t1");
     await screen.findByRole("button", { name: "Resume" });
-    expect(screen.queryByRole("button", { name: "Merge without CI" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Merge without CI" })).not.toBeInTheDocument();
   });
 
   it("shows a head without CI check runs, in English and Russian (KIN-105)", async () => {
@@ -452,12 +465,12 @@ describe("task detail", () => {
       http.get("/api/tasks/t1", () => json(noCI)),
       http.get("/api/approvals", () => json([])),
     );
-    const { unmount } = await renderApp("/tasks/t1");
+    const { unmount } = await renderApp("/tasks/t1?tab=steps");
     let prs = await screen.findByRole("region", { name: "Pull requests" });
     expect(within(prs).getByText("No CI checks")).toBeInTheDocument();
     expect(within(prs).getByText(/No check run on this commit yet\. Without CI nothing is merged: the task waits for you after 30 minutes\./)).toBeInTheDocument();
     unmount();
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("Нет проверок CI")).toBeInTheDocument();
     expect(within(prs).getByText(/Без CI ничего не мержится: через 30 мин задача ждёт вас\./)).toBeInTheDocument();
@@ -471,7 +484,7 @@ describe("task detail", () => {
         headSha: "bbbbbbbbbbbb", state: "opening", updatedAt: "2026-11-24T10:06:00Z" }] }))),
       http.get("/api/approvals", () => json([])),
     );
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=steps", "ru");
     const prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("Пул-реквест открывается…")).toBeInTheDocument();
   });
@@ -485,7 +498,7 @@ describe("task detail", () => {
         docs: { status: "updated", articles: [{ article: "KIN-A-19", section: "KIN-38" }], rejected: ["KIN-A-12"] } }))),
       http.get("/api/approvals", () => json([])),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=details");
     const details = await screen.findByRole("region", { name: "Details" });
     expect(within(details).getByText(/Awaiting publication to YouTrack \(2\)/)).toBeInTheDocument();
     expect(within(details).getByText(/YouTrack unavailable: http_503/)).toBeInTheDocument();
@@ -505,7 +518,7 @@ describe("task detail", () => {
         docs: { status: "not_applicable", reason: "внутренний рефакторинг", articles: [], rejected: [] } }))),
       http.get("/api/approvals", () => json([])),
     );
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=details", "ru");
     const details = await screen.findByRole("region", { name: "Сведения" });
     expect(within(details).getByText(/Не опубликовано в YouTrack \(1\)/)).toBeInTheDocument();
     expect(within(details).getByText(/статья изменилась во время записи/)).toBeInTheDocument();
@@ -521,13 +534,13 @@ describe("task detail", () => {
         publication: { pending: 0, failed: 0, published: 2, superseded: 1 } }))),
       http.get("/api/approvals", () => json([])),
     );
-    const { unmount, container } = await renderApp("/tasks/t1");
+    const { unmount, container } = await renderApp("/tasks/t1?tab=details");
     const details = await screen.findByRole("region", { name: "Details" });
     expect(within(details).getByText("Published to YouTrack")).toBeInTheDocument();
     expect(within(details).getByText(/Outdated writes skipped: 1 \(newer ones replaced them\)/)).toBeInTheDocument();
     await expectAccessible(container);
     unmount();
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=details", "ru");
     const ru = await screen.findByRole("region", { name: "Сведения" });
     expect(within(ru).getByText(/Пропущено устаревших записей: 1 — их заменили более новые/)).toBeInTheDocument();
   });
@@ -540,11 +553,11 @@ describe("task detail", () => {
         publication: { pending: 0, failed: 1, published: 2, lastError: "dead" } }))),
       http.get("/api/approvals", () => json([])),
     );
-    const { unmount } = await renderApp("/tasks/t1");
+    const { unmount } = await renderApp("/tasks/t1?tab=details");
     const details = await screen.findByRole("region", { name: "Details" });
     expect(within(details).getByText(/delivery stopped by an internal error/)).toBeInTheDocument();
     unmount();
-    await renderApp("/tasks/t1", "ru");
+    await renderApp("/tasks/t1?tab=details", "ru");
     const ru = await screen.findByRole("region", { name: "Сведения" });
     expect(within(ru).getByText(/доставка прервана внутренней ошибкой/)).toBeInTheDocument();
   });
@@ -570,7 +583,8 @@ describe("task detail", () => {
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
     expect(screen.queryByRole("button", { name: "Retry task" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Cancel task" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Cancel task" }));
     const dialog = screen.getByRole("alertdialog", { name: "Cancel “Add login”?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel task" }));
     await expectStatus("Task cancelled.");
@@ -594,9 +608,10 @@ describe("task detail", () => {
     );
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    expect(await screen.findByText("Not run yet.")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Mock scenario"), "flaky");
-    await user.click(screen.getByRole("button", { name: "Plan with the mock planner" }));
+    await user.click(await screen.findByRole("button", { name: "Demo" })); // a developer build
+    const dialog = await screen.findByRole("alertdialog");
+    await user.selectOptions(within(dialog).getByLabelText("Mock scenario"), "flaky");
+    await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
     await expectStatus("Mock plan created; the task starts when a runner is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
@@ -608,9 +623,9 @@ describe("task detail", () => {
       http.get("/api/tasks/t1", () => json(detail({ canManage: false, task: { ...detail().task, state: "RUNNING" } }))),
       http.get("/api/tasks/nope", () => apiError(404, "not_found")),
     );
-    const { unmount } = await renderApp("/tasks/t1");
+    const { unmount } = await renderApp("/tasks/t1?tab=steps");
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Cancel task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
     expect(screen.getAllByText("runner-abc")[0]?.tagName).toBe("CODE"); // runner pages are Owner-only
     unmount();
@@ -676,7 +691,7 @@ describe("Telegram deep link", () => {
     });
   });
 
-  it("focuses the plan when the task has no chat yet", async () => {
+  it("focuses the activity when the task has no chat yet", async () => {
     await withScroll(async () => {
       const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: "task_t1", languageCode: "en" };
       server.use(
@@ -686,7 +701,7 @@ describe("Telegram deep link", () => {
         http.get("/api/tasks/t1", () => json(detail({ revision: null }))),
       );
       await renderApp("/", "en", launch);
-      await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Plan" })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Activity" })).toHaveFocus());
     });
   });
 
@@ -881,6 +896,7 @@ describe("AI planner (KIN-34)", () => {
     await user.click(await screen.findByRole("button", { name: "Plan with AI" }));
     await expectStatus("The AI planner is analysing the task.");
     expect(posted).toBe(1);
+    await user.click(screen.getByRole("tab", { name: "Plan" }));
     const planner = await screen.findByRole("region", { name: "AI planner" });
     expect(within(planner).getByText("Waiting for a runner")).toBeInTheDocument();
     expect(within(planner).getByText(/repository_not_in_project/)).toBeInTheDocument();
@@ -897,7 +913,7 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/approvals", () => json([])),
       http.get("/api/tasks/t1", () => json(planned)),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await renderApp("/tasks/t1?tab=plan");
     const table = await screen.findByRole("table", { name: "Plan steps (up to 2 at once)" });
     expect(within(table).getByText("internal/login/**")).toBeInTheDocument();
     expect(within(table).getByText("Reviewer")).toBeInTheDocument();
@@ -905,8 +921,9 @@ describe("AI planner (KIN-34)", () => {
     expect(screen.getByText("0026 sessions table")).toBeInTheDocument();
     expect(screen.getByText("Plan created")).toBeInTheDocument();
     expect(screen.getByText("The planner's CLI session is kept: the plan discussion continues it.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Replan with AI" })).toBeInTheDocument();
     await expectAccessible(container);
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Replan with AI" })).toBeInTheDocument();
   });
 
   it("is translated to Russian", async () => {
@@ -916,10 +933,11 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/approvals", () => json([])),
       http.get("/api/tasks/t1", () => json(planned)),
     );
-    const { container } = await renderApp("/tasks/t1", "ru");
+    const { container } = await renderApp("/tasks/t1?tab=plan", "ru");
     expect(await screen.findByRole("region", { name: "AI-планировщик" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Шаги плана (одновременно до 2)" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Перепланировать с AI" })).toBeInTheDocument();
     await expectAccessible(container);
+    await userEvent.click(screen.getByRole("button", { name: "Другие действия" }));
+    expect(screen.getByRole("menuitem", { name: "Перепланировать с AI" })).toBeInTheDocument();
   });
 });

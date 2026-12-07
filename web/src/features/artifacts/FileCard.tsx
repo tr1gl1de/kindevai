@@ -7,6 +7,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { artifactUrl, fetchArtifact } from "./api";
+import { DeleteArtifactButton } from "./DeleteArtifact";
 import { KindIcon } from "./kinds";
 import "./artifacts.css";
 
@@ -68,15 +69,17 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
 }
 
 /**
- * One artifact as a card (KIN-135): kind icon, name, size, kind and time, then Preview, Download and — where the device
- * can — Share. The name is untrusted and rendered as text only.
+ * One artifact as a card (KIN-135): kind icon, name, size, kind and time, then Preview, Download, — where the device
+ * can — Share, and the Owner's Delete. The name is untrusted and rendered as text only.
  */
-export function FileCard({ taskId, a, headingLevel = 3, canLink, onPreview }: {
+export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = false, onPreview }: {
   taskId: string;
   a: Artifact;
   headingLevel?: 3 | 4;
   /** The caller may create share links: Share opens the preview at its share section. */
   canLink: boolean;
+  /** The caller is the Owner (the list's canDelete): a Delete with a confirmation (KIN-159). */
+  canDelete?: boolean;
   onPreview: (a: Artifact, opener: HTMLElement, share?: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -106,6 +109,7 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, onPreview }: {
           ) : (
             <ShareButton taskId={taskId} a={a} />
           )}
+          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} />}
         </div>
       </div>
     </div>

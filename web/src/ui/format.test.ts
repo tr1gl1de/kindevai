@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDuration } from "./format";
+import { formatBytes, formatDuration, formatRelative } from "./format";
 
 describe("formatBytes", () => {
   it("picks a unit that never rounds a small size down to zero", () => {
@@ -17,5 +17,18 @@ describe("formatDuration", () => {
     expect(formatDuration(1_500, "en")).toBe("2 sec");
     expect(formatDuration(0, "en")).toBe("0 sec");
     expect(formatDuration(3_600_000, "ru")).toBe("1 ч");
+  });
+});
+
+describe("formatRelative", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  it("says how long ago in the UI language, in the largest whole unit", () => {
+    expect(formatRelative("2026-12-07T11:59:40Z", "en", now)).toBe("now");
+    expect(formatRelative("2026-12-07T11:57:00Z", "en", now)).toBe("3 min. ago");
+    expect(formatRelative("2026-12-07T09:00:00Z", "en", now)).toBe("3 hr. ago");
+    expect(formatRelative("2026-12-06T12:00:00Z", "en", now)).toBe("yesterday");
+    expect(formatRelative("2026-11-20T12:00:00Z", "en", now)).toBe("2 wk. ago");
+    expect(formatRelative("2026-12-07T11:57:00Z", "ru", now)).toBe("3 мин. назад");
+    expect(formatRelative("2026-12-07T12:05:00Z", "en", now)).toBe("in 5 min.");
   });
 });

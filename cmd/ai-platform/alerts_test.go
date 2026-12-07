@@ -55,7 +55,7 @@ func (f *fakeBotAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func TestAlertCenterDrainsDeadEventsIntoAlertsAndTelegram(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: t.TempDir()})
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestAlertCenterDrainsDeadEventsIntoAlertsAndTelegram(t *testing.T) {
 func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: t.TempDir()})
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 // KIN-62: the served workflow announces finished tasks through the outbox.
 func TestServedWorkflowHasTheTaskNotifier(t *testing.T) {
 	t.Parallel()
-	inst, err := bootstrap.Run(t.Context(), bootstrap.Options{DataDir: t.TempDir()})
+	inst, err := bootstrap.Run(t.Context(), bootstrap.Options{DataDir: newDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

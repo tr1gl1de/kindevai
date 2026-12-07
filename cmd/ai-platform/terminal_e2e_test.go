@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 
@@ -25,9 +24,9 @@ import (
 // connection, and both ends are audited.
 func TestRunnerTerminalEndToEnd(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second) // no read may hang the suite
+	ctx, cancel := context.WithTimeout(t.Context(), e2eWait) // no read may hang the suite
 	defer cancel()
-	dataDir := t.TempDir()
+	dataDir := newDataDir(t)
 	base, stop := startServe(t, dataDir)
 	defer stop()
 	tok, _ := os.ReadFile(filepath.Join(dataDir, "secrets", "setup-token"))
@@ -120,11 +119,12 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 		t.Fatalf("status before capabilities: %s", s)
 	}
 	write(protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", Terminal: true})
-	for i := 0; !strings.Contains(status(), `"available":true`); i++ {
-		if i > 500 {
-			t.Fatalf("terminal never available: %s", status())
-		}
-	}
+	// The capabilities frame is handled asynchronously: wait for it by time, not by a count of status requests
+	// (KIN-175: 500 back-to-back requests could finish before a loaded -race run handled the frame).
+	waitFor(t, "the terminal to become available", func() (bool, string) {
+		s := status()
+		return strings.Contains(s, `"available":true`), s
+	})
 
 	wsURL := "ws" + strings.TrimPrefix(base, "http") + "/api/runners/" + reg.RunnerID + "/terminal?cols=90&rows=20"
 	dialTerm := func() (*websocket.Conn, *http.Response, error) {
@@ -183,15 +183,10 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	if _, b := owner("GET", "/api/audit?kind=runner.terminal_opened", ""); !strings.Contains(b, "runner.terminal_opened") {
 		t.Fatalf("audit opened: %s", b)
 	}
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) { // written as the session ends
+	waitFor(t, "the terminal_closed audit event", func() (bool, string) { // written as the session ends
 		_, b := owner("GET", "/api/audit?kind=runner.terminal_closed", "")
-		if strings.Contains(b, "runner.terminal_closed") && strings.Contains(b, `"bytesOut":"9"`) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("audit closed: %s", b)
-		}
-	}
+		return strings.Contains(b, "runner.terminal_closed") && strings.Contains(b, `"bytesOut":"9"`), b
+	})
 	// The runner link survived all of it.
 	write(protocol.TypeHeartbeat, protocol.Heartbeat{})
 }

@@ -70,3 +70,12 @@ func TestRemoteMatches(t *testing.T) {
 		}
 	}
 }
+
+// Review finding: the reported names keep the operator's spelling.
+func TestSeedsKeepTheRepositorySpelling(t *testing.T) {
+	t.Parallel()
+	s, err := ParseSeeds([]string{"Acme/Api=/a"})
+	if err != nil || s.For("acme/api") != "/a" || s.Repositories()[0] != "Acme/Api" {
+		t.Fatalf("%v %v", s, err)
+	}
+}

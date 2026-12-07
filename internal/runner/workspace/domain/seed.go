@@ -42,7 +42,8 @@ func ParseSeed(s string) (Seed, error) {
 	return Seed{Repository: repo, Path: path.Clean(p)}, nil
 }
 
-// Seeds maps a repository (lower case: GitHub names are case-insensitive) to its seed path.
+// Seeds maps a repository, as the operator spelled it, to its seed path. Lookups ignore case (GitHub names are
+// case-insensitive); ParseSeeds refuses two spellings of one repository.
 type Seeds map[string]string
 
 // ParseSeeds parses every value; a repository given twice is refused.
@@ -56,17 +57,26 @@ func ParseSeeds(values []string) (Seeds, error) {
 		if err != nil {
 			return nil, err
 		}
-		k := strings.ToLower(s.Repository)
-		if _, dup := out[k]; dup {
+		if out.For(s.Repository) != "" {
 			return nil, fmt.Errorf("%w: %s is given twice", ErrInvalidSeed, s.Repository)
 		}
-		out[k] = s.Path
+		out[s.Repository] = s.Path
 	}
 	return out, nil
 }
 
 // For returns the seed path of repository ("" when it has none).
-func (s Seeds) For(repository string) string { return s[strings.ToLower(repository)] }
+func (s Seeds) For(repository string) string {
+	if p, ok := s[repository]; ok {
+		return p
+	}
+	for r, p := range s {
+		if strings.EqualFold(r, repository) {
+			return p
+		}
+	}
+	return ""
+}
 
 // Repositories lists the seeded repositories, sorted.
 func (s Seeds) Repositories() []string {
@@ -79,8 +89,10 @@ func (s Seeds) Repositories() []string {
 }
 
 // RemoteMatches reports whether remote (a seed's remote.origin.url: an http(s), ssh or file URL, scp-like
-// user@host:path or a local path) names repository on the host of base (the runner's git base URL). Hosts and
-// paths compare case-insensitively; a trailing ".git" or "/" is ignored.
+// user@host:path or a local path) names repository on the host of base (the runner's git base URL). Only the host
+// and the path are compared (case-insensitively; a trailing ".git" or "/" is ignored), not the scheme or port: a
+// developer's checkout often uses ssh while the runner fetches over https. The check only guards against a
+// misconfigured seed; the base always comes from the real remote.
 func RemoteMatches(remote, base, repository string) bool {
 	owner, name, err := SplitRepository(repository)
 	if err != nil || remote == "" {

@@ -19,7 +19,8 @@ import (
 // objects are copied into the mirror (no objects/info/alternates), so a sandboxed attempt never needs the seed's
 // path. Of a checkout only its remote-tracking refs (refs/remotes/origin/*) are copied, never its local branches;
 // of a bare repository (a `git clone --mirror`/`--bare` of the remote) its branches too. The copied refs are
-// deleted right after the first fetch; anything going wrong only means a normal clone.
+// deleted after every fetch (also after a failed one or a crash); a mirror whose first fetch failed is seeded again.
+// A seed borrowing objects (objects/info/alternates) is refused. Anything going wrong only means a normal clone.
 
 // ErrSeedUnusable: the configured seed is not a git repository of the same repository on the git host.
 var ErrSeedUnusable = errors.New("repository seed is not usable")
@@ -36,14 +37,22 @@ func seedGitDir(p string) (dir string, bare bool, err error) {
 			return "", false, fmt.Errorf("%w: %s/.git is not a directory (a linked worktree or submodule: use the "+
 				"main checkout)", ErrSeedUnusable, p)
 		}
-		return dotGit, false, nil
-	}
-	for _, e := range []string{"HEAD", "objects", "refs", "config"} {
-		if _, err := os.Lstat(filepath.Join(p, e)); err != nil {
-			return "", false, fmt.Errorf("%w: %s is not a git repository", ErrSeedUnusable, p)
+		dir = dotGit
+	} else {
+		for _, e := range []string{"HEAD", "objects", "refs", "config"} {
+			if _, err := os.Lstat(filepath.Join(p, e)); err != nil {
+				return "", false, fmt.Errorf("%w: %s is not a git repository", ErrSeedUnusable, p)
+			}
 		}
+		dir, bare = p, true
 	}
-	return p, true, nil
+	// A repository borrowing objects from another one is refused: upload-pack would run its
+	// core.alternateRefsCommand, and the objects are not all its own.
+	if _, err := os.Lstat(filepath.Join(dir, "objects", "info", "alternates")); err == nil {
+		return "", false, fmt.Errorf("%w: %s borrows objects from another repository (objects/info/alternates)",
+			ErrSeedUnusable, p)
+	}
+	return dir, bare, nil
 }
 
 // CheckSeed validates the seed path of repository: a git repository (a checkout or a bare one) whose
@@ -68,7 +77,18 @@ func (g *Git) checkSeed(ctx context.Context, repository, path string) (gitDir st
 	if !domain.RemoteMatches(strings.TrimSpace(string(out)), g.base.String(), repository) {
 		return "", false, fmt.Errorf("%w: the remote origin of %s is not %s", ErrSeedUnusable, path, g.URL(repository))
 	}
+	// git must be willing to serve it (e.g. a directory owned by another user is refused as "dubious ownership").
+	if _, err := g.run(ctx, nil, []string{"protocol.file.allow=always"}, "ls-remote", "--quiet", "--end-of-options",
+		gitDir, "HEAD"); err != nil {
+		return "", false, fmt.Errorf("%w: git cannot read %s: %w", ErrSeedUnusable, path, err)
+	}
 	return gitDir, bare, nil
+}
+
+// fetched reports whether the mirror completed a fetch of the remote (it holds a remote-tracking ref).
+func (g *Git) fetched(ctx context.Context, mirror string) bool {
+	out, err := g.mirrorRun(ctx, mirror, nil, "for-each-ref", "--count=1", "--format=x", "refs/remotes/origin/")
+	return err == nil && len(bytes.TrimSpace(out)) > 0
 }
 
 // seed copies the objects of repository's seed (if one is configured) into the new mirror; a seed that cannot be

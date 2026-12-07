@@ -44,13 +44,13 @@ const repoSeedsEnv = "KINDEV_RUNNER_REPO_SEEDS"
 // repoSeeds parses the --repo-seed values or, when there are none, the environment's value (KIN-167). Seeds are
 // the runner operator's configuration only: nothing from the Control Plane ever names a local path.
 func repoSeeds(flags []string, env string) (workspacedomain.Seeds, error) {
-	vals := flags
+	vals, source := flags, "--repo-seed"
 	if len(vals) == 0 {
-		vals = splitList(env)
+		vals, source = splitList(env), repoSeedsEnv+" (comma-separated: a path cannot contain a comma)"
 	}
 	s, err := workspacedomain.ParseSeeds(vals)
 	if err != nil {
-		return nil, fmt.Errorf("--repo-seed: %w", err)
+		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	return s, nil
 }

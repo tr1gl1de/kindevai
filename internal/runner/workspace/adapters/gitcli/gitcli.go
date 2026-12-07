@@ -54,9 +54,9 @@ type Git struct {
 	// Seeds are the operator's local repositories used as object sources for a new mirror (KIN-167, seed.go).
 	Seeds domain.Seeds
 	// Warn reports a seed that could not be used (the mirror is then cloned as usual); nil: not reported.
-	Warn func(msg string, args ...any)
-	base    *url.URL
-	helper  []string
+	Warn   func(msg string, args ...any)
+	base   *url.URL
+	helper []string
 }
 
 var _ app.Git = (*Git)(nil)
@@ -208,12 +208,14 @@ func (g *Git) FetchBase(ctx context.Context, mirror, repository, base string, to
 		if _, err := g.run(ctx, nil, nil, "init", "--bare", "--quiet", "--template=", "--end-of-options", mirror); err != nil {
 			return "", err
 		}
+	}
+	// A mirror that never completed a fetch (new, or its first fetch failed) is filled from the repository's seed.
+	if g.Seeds.For(repository) != "" && !g.fetched(ctx, mirror) {
 		g.seed(ctx, mirror, repository)
 	}
-	if g.Seeds.For(repository) != "" {
-		// The seed's refs only steer the first fetch; they never stay (an agent sees the mirror's refs).
-		defer g.dropSeedRefs(context.WithoutCancel(ctx), mirror, repository)
-	}
+	// The seed's refs only steer the first fetch; they never stay, even after a crash (an agent sees the mirror's
+	// refs).
+	defer g.dropSeedRefs(context.WithoutCancel(ctx), mirror, repository)
 	extra, done, err := g.credentials(ctx, tok)
 	if err != nil {
 		return "", err

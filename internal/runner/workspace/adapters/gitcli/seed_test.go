@@ -259,3 +259,77 @@ func TestSeedWorksWithAnHTTPSHost(t *testing.T) {
 		t.Fatal("a local fetch was allowed outside the seed")
 	}
 }
+
+// Review finding: a first base fetch that fails leaves the mirror without any fetched ref; the next attempt seeds
+// it again instead of cloning everything.
+func TestSeedIsRetriedAfterAFailedFirstFetch(t *testing.T) {
+	t.Parallel()
+	e := newSeedEnv(t)
+	e.git.Seeds = domain.Seeds{"acme/api": e.seed}
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "no-such-branch", app.Token{}); err == nil {
+		t.Fatal("fetching a missing base succeeded")
+	}
+	if refs := sh(t, e.mirror, "for-each-ref"); refs != "" {
+		t.Fatalf("refs left after a failed fetch: %s", refs)
+	}
+	sh(t, e.mirror, "gc", "-q", "--prune=now") // the copied objects are gone with their refs
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "dev", app.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.has(t, e.gone) {
+		t.Fatal("the mirror was not seeded on the retry")
+	}
+}
+
+// Review finding: refs a crash left behind are removed even when the seed is no longer configured.
+func TestLeftoverSeedRefsAreAlwaysRemoved(t *testing.T) {
+	t.Parallel()
+	e := newSeedEnv(t)
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "dev", app.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, e.mirror, "update-ref", "refs/kindevai-seed/heads/private", e.base)
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "dev", app.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	if refs := sh(t, e.mirror, "for-each-ref", "--format=%(refname)"); refs != "refs/remotes/origin/dev" {
+		t.Fatalf("refs: %s", refs)
+	}
+}
+
+// Review finding: a seed borrowing objects from elsewhere (objects/info/alternates) is refused: upload-pack could
+// run its core.alternateRefsCommand.
+func TestSeedWithAlternatesIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newSeedEnv(t)
+	write(t, filepath.Join(e.seed, ".git", "objects", "info", "alternates"), filepath.Join(e.remotes, "acme", "api.git", "objects")+"\n")
+	marker := filepath.Join(t.TempDir(), "ran")
+	sh(t, e.seed, "config", "core.alternateRefsCommand", "touch "+marker)
+	if err := e.git.CheckSeed(t.Context(), "acme/api", e.seed); !errors.Is(err, ErrSeedUnusable) {
+		t.Fatalf("check: %v", err)
+	}
+	e.git.Seeds = domain.Seeds{"acme/api": e.seed}
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "dev", app.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the seed's alternateRefsCommand ran")
+	}
+	if len(*e.warns) != 1 {
+		t.Fatalf("warnings: %v", *e.warns)
+	}
+}
+
+// A remote URL carrying credentials never shows up in a warning.
+func TestSeedWarningsNeverCarryTheRemoteURL(t *testing.T) {
+	t.Parallel()
+	e := newSeedEnv(t)
+	sh(t, e.seed, "remote", "set-url", "origin", "https://user:s3cr3t-token@example.com/acme/api.git")
+	e.git.Seeds = domain.Seeds{"acme/api": e.seed}
+	if _, err := e.git.FetchBase(t.Context(), e.mirror, "acme/api", "dev", app.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*e.warns) != 1 || strings.Contains((*e.warns)[0], "s3cr3t") {
+		t.Fatalf("warnings: %v", *e.warns)
+	}
+}

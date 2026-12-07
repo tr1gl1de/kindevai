@@ -27,8 +27,11 @@ func TestRepoSeedsFromFlagsOrEnvironment(t *testing.T) {
 	if s, err := repoSeeds(nil, ""); err != nil || len(s) != 0 {
 		t.Fatalf("none: %v %v", s, err)
 	}
-	if _, err := repoSeeds([]string{"acme/api=src/api"}, ""); err == nil {
-		t.Fatal("a relative path was accepted")
+	if _, err := repoSeeds([]string{"acme/api=src/api"}, ""); err == nil || !strings.Contains(err.Error(), "--repo-seed") {
+		t.Fatalf("a relative path: %v", err)
+	}
+	if _, err := repoSeeds(nil, "acme/api=/a,b"); err == nil || !strings.Contains(err.Error(), "KINDEV_RUNNER_REPO_SEEDS") {
+		t.Fatalf("env: %v", err)
 	}
 }
 

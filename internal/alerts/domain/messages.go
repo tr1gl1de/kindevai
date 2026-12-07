@@ -97,6 +97,8 @@ func RenderAlert(l Language, a Alert) string {
 		}[l]
 	case KindCLIHeld:
 		body = cliHeld(l, a)
+	case KindCLIUsageLimitHit, KindCLIUsageHigh:
+		body = cliUsage(l, a)
 	case KindYouTrackWriteFailed:
 		code := clip(a.Details["code"])
 		body = map[Language]string{
@@ -159,6 +161,27 @@ func cliHeld(l Language, a Alert) string {
 		}
 	}
 	return what + times + "." + stop + " " + do
+}
+
+// cliUsage says which CLI on which runner used up (or nearly used up) which limit window and when it resets
+// (KIN-142). Only validated labels, a number and a time reach the text.
+func cliUsage(l Language, a Alert) string {
+	cli, runner, window := clip(a.Details["cli"]), clip(a.Details["runnerId"]), clip(a.Details["window"])
+	pct, resets := clip(a.Details["usedPercent"]), clip(a.Details["resetsAt"])
+	if a.Kind == KindCLIUsageHigh {
+		if l == LangRU {
+			return fmt.Sprintf("%s на раннере %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этим CLI пойдут сначала на другие раннеры.",
+				cli, runner, pct, window, resets)
+		}
+		return fmt.Sprintf("%s on runner %s has used %s%% of its %s limit window (resets %s). Steps with this CLI now prefer other runners.",
+			cli, runner, pct, window, resets)
+	}
+	if l == LangRU {
+		return fmt.Sprintf("%s на раннере %s исчерпал окно лимита %s до %s. До сброса шаги с этим CLI идут на другие раннеры или CLI.",
+			cli, runner, window, resets)
+	}
+	return fmt.Sprintf("%s on runner %s has used up its %s limit window until %s. Steps with this CLI go to other runners or CLIs until it resets.",
+		cli, runner, window, resets)
 }
 
 // RenderApproval is the text of a pending-approval notification. Deciding is possible only in the Mini App or on

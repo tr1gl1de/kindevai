@@ -375,7 +375,7 @@ func (s *Service) routePlanner(ctx context.Context, projectID string) (Candidate
 	if err != nil {
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, err
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.Chain, r.Cooling)
+	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
 }
 

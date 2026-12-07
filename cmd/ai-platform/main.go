@@ -45,6 +45,7 @@ commands:
   serve     run the Control Plane (default 127.0.0.1:8080, data in ./data)
   health    check a running Control Plane (used by the Docker HEALTHCHECK)
   setup-token  print the one-time first-run setup token (needs access to the data directory)
+  recover-owner  print a one-time link that sets a new Owner password (needs access to the data directory)
   export    write a consistent backup archive of the installation (works while serving)
   import    restore a backup archive into an empty data directory
   version   print the version
@@ -63,6 +64,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, ready cha
 		return setupToken(args[1:], stdout, stderr)
 	case "health":
 		return health(ctx, args[1:], stderr)
+	case "recover-owner":
+		return recoverOwnerCmd(ctx, args[1:], stdout, stderr)
 	case "export":
 		return exportCmd(ctx, args[1:], stdout, stderr)
 	case "import":
@@ -148,11 +151,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 
 	audit := newAudit(inst, logger)
-	identity, err := newIdentity(ctx, inst, audit, logger)
+	msg := newMessaging(inst, logger)
+	identity, err := newIdentity(ctx, inst, audit, msg.Outbox, logger)
 	if err != nil {
 		return err
 	}
-	msg := newMessaging(inst, logger)
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)

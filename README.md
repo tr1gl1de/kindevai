@@ -100,6 +100,24 @@ SameSite=Strict cookie (Secure over HTTPS), and the session ends after 12 hours 
 or on sign-out. Every API endpoint except health, setup, login, invitation acceptance and runner enrollment requires a session; cross-origin state-changing
 requests are rejected, and login attempts are rate-limited per address and per account.
 
+#### Lost access to the Owner account
+
+Whoever can run commands on the host (or in the container) is trusted to recover the Owner. Run, while the
+Control Plane keeps running:
+
+```bash
+ai-platform recover-owner --data-dir ./data --public-url https://kindevai.example.com
+# Docker: docker compose exec cp ai-platform recover-owner --public-url https://kindevai.example.com
+```
+
+It prints a one-time link `<origin>/recover#token=…` and nothing else secret. The link works once, for 15 minutes;
+running the command again cancels the previous link. Opening it lets you set a new Owner password and signs you
+in; every other session of the Owner ends. Passkeys stay registered and are listed on the page with an option to
+revoke them all. The recovery is recorded in the audit log (`auth.owner_recovered`) and raises a critical alert,
+sent to the Owner over Telegram when linked — if you did not do it, treat the host as compromised. With several
+Owners, add `--login <owner>`. A user can never remove their last way to sign in (password, passkey or linked
+Telegram): the API answers `409 last_sign_in_method`.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner
@@ -320,6 +338,10 @@ ai-runner fingerprint                                    # compare with the runn
   proxy credentials or API keys — but the shell can read whatever the runner user can, including its data dir.
   Each session is logged locally (open/close, user, duration, bytes). The Control Plane broker and UI follow in
   KIN-139/KIN-140.
+- CLI usage limits: a runner reads the AI CLIs' subscription limit windows (Claude Code's 5-hour and weekly windows,
+  Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
+  only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's
+  zero-token `claude -p /usage` only on a runner started with `ai-runner run --usage-probe` (off by default).
 
 ### Integrations and external calls
 

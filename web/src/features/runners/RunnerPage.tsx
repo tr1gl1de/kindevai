@@ -4,7 +4,10 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { useProjects } from "../projects/api";
+import { Button, buttonClass } from "../../ui/Button";
+import { Card, Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -83,31 +86,20 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         </section>
       )}
 
-      <section aria-labelledby="details-title" className="page-section">
-        <h2 id="details-title">{t("runners.details")}</h2>
-        <dl className="details">
-          <dt>{t("runners.fingerprint")}</dt>
-          <dd>
-            <code className="fingerprint">{r.fingerprint}</code>
-          </dd>
-          <dt>{t("runners.publicKey")}</dt>
-          <dd>
-            <code className="fingerprint">{r.publicKey}</code>
-          </dd>
-          <dt>{t("runners.platform")}</dt>
-          <dd>{`${r.os}/${r.arch}`}</dd>
-          <dt>{t("runners.version")}</dt>
-          <dd>{r.version || t("runners.unknown")}</dd>
-          <dt>{t("runners.enrolled")}</dt>
-          <dd>{date(r.enrolledAt, "")}</dd>
-          <dt>{t("runners.approvedAt")}</dt>
-          <dd>{date(r.approvedAt, "—")}</dd>
-          <dt>{t("runners.lastSeen")}</dt>
-          <dd>{date(r.lastSeenAt, t("runners.never"))}</dd>
-          <dt>{t("runners.lastHeartbeat")}</dt>
-          <dd>{date(r.lastHeartbeatAt, t("runners.never"))}</dd>
-        </dl>
-      </section>
+      <Card title={t("runners.details")} className="page-section">
+        <DescriptionList
+          items={[
+            { label: t("runners.fingerprint"), value: r.fingerprint, mono: true },
+            { label: t("runners.publicKey"), value: r.publicKey, mono: true },
+            { label: t("runners.platform"), value: `${r.os}/${r.arch}` },
+            { label: t("runners.version"), value: r.version || t("runners.unknown") },
+            { label: t("runners.enrolled"), value: date(r.enrolledAt, "") },
+            { label: t("runners.approvedAt"), value: date(r.approvedAt, "—") },
+            { label: t("runners.lastSeen"), value: date(r.lastSeenAt, t("runners.never")) },
+            { label: t("runners.lastHeartbeat"), value: date(r.lastHeartbeatAt, t("runners.never")) },
+          ]}
+        />
+      </Card>
 
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}
 
@@ -134,19 +126,15 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 
       {r.status !== "revoked" && (
         <div className="form-actions page-section">
-          {r.status === "approved" && (
-            <button type="button" className="button" onClick={() => setConfirm("disable")}>
-              {t("runners.disable")}
-            </button>
-          )}
+          {r.status === "approved" && <Button onClick={() => setConfirm("disable")}>{t("runners.disable")}</Button>}
           {r.status === "disabled" && (
-            <button type="button" className="button" disabled={action.isPending} onClick={() => void run({ kind: "enable" }, "enabled")}>
+            <Button disabled={action.isPending} onClick={() => void run({ kind: "enable" }, "enabled")}>
               {t("runners.enable")}
-            </button>
+            </Button>
           )}
-          <button type="button" className="button danger" onClick={() => setConfirm("revoke")}>
+          <Button variant="danger" onClick={() => setConfirm("revoke")}>
             {t("runners.revoke")}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -179,7 +167,7 @@ function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolea
   if (projects.data.length === 0) {
     return (
       <EmptyState title={t("runners.noProjectsYet")}>
-        <Link className="button" to="/projects">
+        <Link className={buttonClass()} to="/projects">
           {t("runners.toProjects")}
         </Link>
       </EmptyState>
@@ -229,9 +217,9 @@ function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolea
         </p>
       </fieldset>
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? t("form.submitting") : pending ? t("runners.approve") : t("runners.saveProjects")}
-        </button>
+        <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
+          {pending ? t("runners.approve") : t("runners.saveProjects")}
+        </Button>
       </div>
     </form>
   );
@@ -265,28 +253,29 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
   }
 
   return (
-    <section aria-labelledby="parallel-title" className="page-section">
-      <h2 id="parallel-title">{t("runners.parallelTitle")}</h2>
-      <p className="muted">{t("runners.parallelHint")}</p>
-      <dl className="details">
-        <dt>{t("runners.parallelFlag")}</dt>
-        <dd>
-          {flag === undefined ? (
-            t("runners.parallelFlagUnknown")
-          ) : flag > 0 ? (
-            <code>{`--max-parallel-steps ${flag}`}</code>
-          ) : (
-            t("runners.parallelNoLimit")
-          )}
-        </dd>
-        <dt>{t("runners.parallelEffective")}</dt>
-        <dd>{steps(runner.effectiveMaxParallelSteps ?? 0)}</dd>
-      </dl>
+    <Section title={t("runners.parallelTitle")} description={t("runners.parallelHint")}>
+      <DescriptionList
+        items={[
+          {
+            label: t("runners.parallelFlag"),
+            value:
+              flag === undefined ? (
+                t("runners.parallelFlagUnknown")
+              ) : flag > 0 ? (
+                <code>{`--max-parallel-steps ${flag}`}</code>
+              ) : (
+                t("runners.parallelNoLimit")
+              ),
+          },
+          { label: t("runners.parallelEffective"), value: steps(runner.effectiveMaxParallelSteps ?? 0) },
+        ]}
+      />
       <form noValidate onSubmit={(e) => void submit(e)} className="card form-card">
         <TextField
           label={t("runners.parallelLabel")}
           hint={t("runners.parallelFieldHint")}
           error={error}
+          measure="short"
           type="number"
           inputMode="numeric"
           min={1}
@@ -298,12 +287,12 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
           }}
         />
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
-            {busy ? t("form.submitting") : t("runners.parallelSave")}
-          </button>
+          <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
+            {t("runners.parallelSave")}
+          </Button>
         </div>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -312,40 +301,39 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const c = runner.capabilities;
   return (
-    <section aria-labelledby="caps-title" className="page-section">
-      <h2 id="caps-title">{t("runners.capabilities")}</h2>
+    <Card title={t("runners.capabilities")} className="page-section">
       {!c ? (
         <p className="muted">{t("runners.capabilitiesNone")}</p>
       ) : (
         <>
           <p className="muted">{t("runners.capabilitiesHint", { date: formatDateTime(c.reportedAt, i18n.language) })}</p>
-          <dl className="details">
-            <dt>{t("runners.platform")}</dt>
-            <dd>{`${c.os}/${c.arch}`}</dd>
-            <dt>{t("runners.wsl")}</dt>
-            <dd>{t(c.wsl ? "runners.yes" : "runners.no")}</dd>
-            <dt>{t("runners.strictEgress")}</dt>
-            <dd>{t(c.strictEgress ? "runners.supported" : "runners.notSupported")}</dd>
-            <dt>{t("runners.terminal")}</dt>
-            <dd>
-              {t(c.terminal ? "runners.terminalEnabled" : "runners.terminalDisabled")}
-              <span className="muted"> — {t("runners.terminalHint")}</span>
-            </dd>
-            {KNOWN_TOOLS.map((name) => {
-              const tool = c.tools.find((x) => x.name === name);
-              return (
-                <div key={name} className="details-row">
-                  <dt>
-                    <code>{name}</code>
-                  </dt>
-                  <dd>{tool ? tool.version || t("runners.versionUnknown") : <span className="muted">{t("runners.toolMissing")}</span>}</dd>
-                </div>
-              );
-            })}
-          </dl>
+          <DescriptionList
+            items={[
+              { label: t("runners.platform"), value: `${c.os}/${c.arch}` },
+              { label: t("runners.wsl"), value: t(c.wsl ? "runners.yes" : "runners.no") },
+              { label: t("runners.strictEgress"), value: t(c.strictEgress ? "runners.supported" : "runners.notSupported") },
+              {
+                label: t("runners.terminal"),
+                value: (
+                  <>
+                    {t(c.terminal ? "runners.terminalEnabled" : "runners.terminalDisabled")}
+                    <span className="muted"> — {t("runners.terminalHint")}</span>
+                  </>
+                ),
+              },
+              ...KNOWN_TOOLS.map((name) => {
+                const tool = c.tools.find((x) => x.name === name);
+                return {
+                  key: name,
+                  label: <code>{name}</code>,
+                  value: tool ? tool.version || t("runners.versionUnknown") : <span className="muted">{t("runners.toolMissing")}</span>,
+                };
+              }),
+            ]}
+          />
         </>
       )}
-    </section>
+    </Card>
   );
 }
 

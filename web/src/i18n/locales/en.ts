@@ -1,5 +1,8 @@
 // Source of truth for UI strings. Every key added here must also be added to ru.ts (enforced by types and tests).
 export const en = {
+  ui: {
+    sortable: "sortable",
+  },
   app: {
     title: "Kindevai",
     skipToContent: "Skip to content",
@@ -84,6 +87,7 @@ export const en = {
     unauthenticated: "Your session has ended. Sign in again.",
     cross_origin: "The request was blocked because it came from another site. Reload the page and try again.",
     not_found: "It no longer exists. Reload the page.",
+    last_sign_in_method: "This is your only way to sign in. Add another sign-in method first.",
   },
   setup: {
     title: "Set up Kindevai",
@@ -174,6 +178,7 @@ export const en = {
     wrongCurrent: "The current password is wrong.",
   },
   users: {
+    actionsFor: "Actions for {{login}}",
     title: "Users",
     new: "New user",
     login: "Login",
@@ -193,7 +198,6 @@ export const en = {
     disabled: "Disabled",
     mustChange: "Must set password",
     disable: "Disable",
-    disableLabel: "Disable {{login}}",
     enable: "Enable",
     enableLabel: "Enable {{login}}",
     disableTitle: "Disable {{login}}?",
@@ -201,7 +205,6 @@ export const en = {
     disabledDone: "{{login}} is disabled and signed out everywhere.",
     enabledDone: "{{login}} can sign in again.",
     reset: "Reset password",
-    resetLabel: "Reset password for {{login}}",
     resetTitle: "Reset the password of {{login}}?",
     resetText: "A new temporary password is generated and all their sessions end.",
     cancel: "Cancel",
@@ -257,6 +260,23 @@ export const en = {
     invitation_used: "This invitation has already been used. Sign in instead, or ask the owner for a new one.",
     invitation_revoked: "This invitation was revoked. Ask the owner for a new one.",
     invitation_expired: "This invitation has expired. Ask the owner for a new one.",
+  },
+  recover: {
+    title: "Recover owner access",
+    intro: "This one-time link restores the owner account {{login}}. Choose a new password: every session of this account ends and you are signed in here. The link works until {{date}}.",
+    password: "New password",
+    passkeysTitle: "Passkeys",
+    passkeysKept: "These passkeys stay registered. If you are not sure all of them are yours, revoke them and register new ones after signing in.",
+    passkeyAdded: "added {{date}}",
+    revokePasskeys: "Also revoke all passkeys",
+    submit: "Restore access",
+    doneTitle: "Access restored",
+    doneText: "The new password is set and you are signed in. Add another sign-in method (passkey or Telegram) so this does not happen again.",
+    toDashboard: "Open the dashboard",
+    recovery_invalid: "This recovery link is not valid. Run ai-platform recover-owner on the server for a new one.",
+    recovery_used: "This recovery link has already been used. Run ai-platform recover-owner on the server for a new one.",
+    recovery_revoked: "A newer recovery link replaced this one. Use the latest link.",
+    recovery_expired: "This recovery link has expired (links work for 15 minutes). Run ai-platform recover-owner on the server for a new one.",
   },
   telegram: {
     sectionTitle: "Telegram",
@@ -359,6 +379,7 @@ export const en = {
     kind_runner_output_full: "Runner output storage is full: new output is dropped",
     kind_cli_held: "{{agent}} on runner {{runnerId}}: {{cause}}. Fix it on the runner, then mark it ready on the Agents page",
     kind_youtrack_write_failed: "YouTrack write-back to {{subject}} failed ({{code}})",
+    kind_owner_recovered: "Owner account {{subject}} was recovered from the host shell: new password, all sessions ended. If this was not you, the host is compromised",
     kind_other: "{{kind}}: {{subject}}",
     action_acknowledge: "Acknowledge",
     action_resolve: "Resolve",
@@ -1778,6 +1799,8 @@ export const en = {
       auth_login_succeeded: "Signed in",
       auth_login_failed: "Sign-in failed",
       auth_logout: "Signed out",
+      auth_owner_recovery_issued: "Owner recovery link issued (host shell)",
+      auth_owner_recovered: "Owner access recovered",
       setup_completed: "Setup completed",
       runner_token_created: "Runner token created",
       runner_token_revoked: "Runner token revoked",

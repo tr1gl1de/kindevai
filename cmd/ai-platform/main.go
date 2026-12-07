@@ -109,11 +109,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	usageNotice := fset.Bool("cli-usage-high-notice", os.Getenv("KINDEV_CLI_USAGE_HIGH_NOTICE") == "true",
 		"also notify the Owner (info alert) when a runner's AI CLI uses 90% or more of a limit window (KIN-142); "+
 			"the limit-hit alert is always on")
+	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
+		return err
+	}
+	if err := termFlags.validate(); err != nil {
 		return err
 	}
 	attLimits, err := attFlags.limits()
@@ -229,7 +233,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, maint)
-	modules = append(modules, gateway)
+	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, logger) // KIN-139
+	if err != nil {
+		return err
+	}
+	modules = append(modules, term.HTTP, gateway)
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
@@ -239,6 +247,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)()         // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
+	defer term.start(ctx, logger)()                                    // KIN-139 terminal limits, recording retention
 	if demo == nil {
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37

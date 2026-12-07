@@ -73,6 +73,7 @@ const (
 	KindOwnerRecovered         Kind = "owner_recovered"          // KIN-149: an Owner's access was recovered from the host shell
 	KindCLIUsageLimitHit       Kind = "cli_usage_limit_hit"      // KIN-142: a runner's AI CLI used up a limit window
 	KindCLIUsageHigh           Kind = "cli_usage_high"           // KIN-142: optional notice, a window is 90% used or more
+	KindTerminalOpened         Kind = "runner_terminal_opened"   // KIN-139: an Owner opened a shell on a runner
 )
 
 // Limits of stored alert fields.

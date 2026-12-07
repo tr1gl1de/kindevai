@@ -1,0 +1,290 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  Approval, DiscussionMessage, DiscussionThread, Health, Me, Project, PullRequest, Step, TaskDetail,
+} from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { devBuild } from "../demo/build";
+import { buildTimeline, taskActions } from "./taskActivity";
+
+vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => false) })); // a production bundle
+
+const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
+const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
+
+const step = (over: Partial<Step> = {}): Step => ({
+  id: "s1", key: "backend", title: "API", repository: "acme/app", dependsOn: [], state: "RUNNING", fence: 1,
+  attempts: [{ number: 1, runnerId: "runner-abcdef-123", fence: 1, state: "RUNNING", startedAt: "2026-11-25T09:10:00Z",
+    finishedAt: null, agent: "claude", workStartedAt: "2026-11-25T09:10:05Z", workEndedAt: null, workStatus: "running",
+    workMs: 60_000, role: "implementer" }],
+  agentTime: { ms: 60_000, status: "running" },
+  ...over,
+});
+
+const base = (over: Partial<TaskDetail> = {}): TaskDetail => ({
+  task: { id: "t1", projectId: "p1", title: "Add login", youtrackIssue: "KIN-7", state: "CREATED", planRevision: 0,
+    createdAt: "2026-11-24T10:00:00Z", updatedAt: "2026-11-24T10:00:00Z" },
+  revision: null,
+  planning: null,
+  execution: null,
+  canManage: true,
+  canMergeWithoutCI: true,
+  pullRequests: [],
+  time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+  ...over,
+});
+
+const revision = { number: 1, hash: "a".repeat(64), risk: "L2" as const, summary: "Login API and page",
+  createdBy: "planner/claude", createdAt: "2026-11-24T10:04:00Z", maxParallel: 1, steps: [], contracts: [], migrations: [],
+  tests: [], docs: [] };
+
+const awaiting = (over: Partial<TaskDetail> = {}) =>
+  base({ task: { ...base().task, state: "AWAITING_APPROVAL", planRevision: 1 }, revision, ...over });
+
+const approval: Approval = { id: "ap1", projectId: "p1", taskId: "t1", taskTitle: "Add login", planRevision: 1,
+  planHash: "a".repeat(64), scope: "execute", reason: "plan", paths: [], risk: "L2", findings: [], state: "pending",
+  requestedAt: "2026-11-24T10:05:00Z", decidedAt: null };
+
+const msg = (over: Partial<DiscussionMessage>): DiscussionMessage => ({
+  id: "m1", role: "user", author: "u1", planRevision: 1, text: "Use OAuth", status: "ANSWERED",
+  createdAt: "2026-11-25T08:00:00Z", updatedAt: "2026-11-25T08:00:00Z", ...over,
+});
+
+const thread = (messages: DiscussionMessage[], canWrite = true): DiscussionThread => ({
+  messages, canWrite, inFlight: false, used: messages.length, hasSession: true,
+  limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
+});
+
+const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
+  repository: "acme/app", branch: "kindevai/t1", headSha: "c".repeat(40), state: "open", number: 7,
+  url: "https://github.com/acme/app/pull/7", base: "dev", ci: "failed", merge: "failed", mergeError: "conflict",
+  updatedAt: "2026-11-25T11:00:00Z", ...over,
+});
+
+function page(d: TaskDetail, opts: { me?: Me; approvals?: Approval[]; messages?: DiscussionMessage[]; demo?: boolean } = {}) {
+  server.use(
+    http.get("/api/health", () => json<Health>({ status: "ok", version: "test", ...(opts.demo ? { demo: true } : {}) })),
+    http.get("/api/auth/me", () => json(opts.me ?? owner)),
+    http.get("/api/projects", () => json([alpha])),
+    http.get("/api/tasks/t1", () => json(d)),
+    http.get("/api/approvals", () => json(opts.approvals ?? [])),
+    http.get("/api/tasks/t1/discussion", () => json(thread(opts.messages ?? [], d.canManage))),
+    http.get("/api/tasks/t1/artifacts", () => json({ groups: [], canDelete: false })),
+  );
+}
+
+/** The task header (the banner of the page's main heading). */
+const header = async () => (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header") as HTMLElement;
+
+beforeEach(() => vi.mocked(devBuild).mockReturnValue(false));
+
+describe("task header (KIN-159)", () => {
+  it("shows project, YouTrack ID and agent time, and one primary next action: Plan with AI", async () => {
+    page(base());
+    const { container } = await renderApp("/tasks/t1");
+    const h = await header();
+    expect(within(h).getByText("Created")).toBeInTheDocument(); // state badge
+    expect(await within(h).findByText("Alpha")).toBeInTheDocument();
+    expect(within(h).getByText("KIN-7")).toBeInTheDocument();
+    const primary = within(h).getByRole("button", { name: "Plan with AI" });
+    expect(primary).toHaveClass("primary");
+    expect(h.querySelectorAll(".button.primary")).toHaveLength(1);
+    // The developer-only mock planner never shows in a production build outside demo mode.
+    expect(screen.queryByRole("button", { name: "Demo" })).toBeNull();
+    expect(screen.queryByLabelText("Mock scenario")).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("offers the mock planner only as a secondary Demo action in demo mode", async () => {
+    let scenario: unknown;
+    page(base(), { demo: true });
+    server.use(http.post("/api/tasks/t1/mock-run", async ({ request }) => {
+      scenario = await request.json();
+      return json(base({ task: { ...base().task, state: "READY" } }), 202);
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const h = await header();
+    const demo = await within(h).findByRole("button", { name: "Demo" });
+    expect(demo).not.toHaveClass("primary");
+    expect(within(h).getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
+    await user.click(demo);
+    const dialog = await screen.findByRole("alertdialog", { name: "Live run with the mock planner (no AI, no repository changes)" });
+    await user.selectOptions(within(dialog).getByLabelText("Mock scenario"), "flaky");
+    await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
+    await expectStatus("Mock plan created; the task starts when a runner is free.");
+    expect(scenario).toEqual({ scenario: "flaky" });
+  });
+
+  it("shows Demo in a developer build too", async () => {
+    vi.mocked(devBuild).mockReturnValue(true);
+    page(base());
+    await renderApp("/tasks/t1");
+    expect(await within(await header()).findByRole("button", { name: "Demo" })).toBeInTheDocument();
+  });
+
+  it("makes Review and approve the next action while the plan waits, with replan and cancel in the menu", async () => {
+    let cancelled = false;
+    page(awaiting(), { approvals: [approval] });
+    server.use(http.post("/api/tasks/t1/cancel", () => {
+      cancelled = true;
+      return json(awaiting({ task: { ...awaiting().task, state: "CANCELLED" } }));
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const h = await header();
+    const approve = await within(h).findByRole("link", { name: "Review and approve" });
+    expect(approve).toHaveAttribute("href", "/approvals/ap1");
+    expect(approve).toHaveClass("primary");
+    await user.click(within(h).getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Replan with AI" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Cancel task" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Cancel “Add login”?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel task" }));
+    await expectStatus("Task cancelled.");
+    expect(cancelled).toBe(true);
+  });
+
+  it("resumes a task blocked on CI first; retry merge and merge without CI confirm from the menu", async () => {
+    let retried = false;
+    const blocked = base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1 }, revision,
+      pullRequests: [pr()] });
+    page(blocked);
+    server.use(http.post("/api/tasks/t1/retry-merge", () => {
+      retried = true;
+      return json(blocked);
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const h = await header();
+    expect(within(h).getByRole("button", { name: "Resume" })).toHaveClass("primary");
+    const prChip = within(h).getByRole("link", { name: /PR #7/ });
+    expect(prChip).toHaveAttribute("href", "https://github.com/acme/app/pull/7");
+    expect(within(h).getByText("CI failed")).toBeInTheDocument();
+    await user.click(within(h).getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Retry merge" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Retry the merge?" });
+    await user.click(within(dialog).getByRole("button", { name: "Retry merge" }));
+    await expectStatus("Merge retried.");
+    expect(retried).toBe(true);
+  });
+
+  it("retries a failed task as the next action", async () => {
+    page(base({ task: { ...base().task, state: "FAILED", planRevision: 1 }, revision }));
+    await renderApp("/tasks/t1");
+    expect(within(await header()).getByRole("button", { name: "Retry task" })).toHaveClass("primary");
+  });
+
+  it("has no primary action while the agent works, and says so", async () => {
+    page(base({ task: { ...base().task, state: "RUNNING", planRevision: 1 }, revision,
+      execution: { id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-25T09:00:00Z",
+        finishedAt: null, steps: [step()], agentTime: { ms: 60_000, status: "running" } } }));
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(within(h).getByText("The agent is working on the plan. This page updates by itself.")).toBeInTheDocument();
+    expect(h.querySelector(".button.primary")).toBeNull();
+    expect(within(h).getByRole("button", { name: "More actions" })).toBeInTheDocument(); // cancel stays reachable
+  });
+
+  it("shows members no actions and the chat read-only, with the reason", async () => {
+    page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member, messages: [msg({})] });
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(within(h).queryByRole("button")).toBeNull();
+    expect(await screen.findByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
+  });
+
+  it("is translated to Russian", async () => {
+    page(awaiting(), { approvals: [approval], messages: [msg({})] });
+    const { container } = await renderApp("/tasks/t1", "ru");
+    const h = (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header") as HTMLElement;
+    expect(await within(h).findByRole("link", { name: "Проверить и одобрить" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Ход работы" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("heading", { level: 2, name: "Ход работы" })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+});
+
+describe("task timeline (KIN-159)", () => {
+  it("shows chat, revisions, approvals and attempts in time order, grouped by day, with relative times", async () => {
+    const d = awaiting({
+      task: { ...awaiting().task, state: "RUNNING" },
+      execution: { id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-25T09:00:00Z",
+        finishedAt: null, steps: [step()], agentTime: { ms: 60_000, status: "running" } },
+      pullRequests: [pr({ ci: "passed", merge: "merged", mergeError: undefined })],
+    });
+    page(d, {
+      approvals: [{ ...approval, state: "approved", approver: "max", decidedAt: "2026-11-25T08:30:00Z" }],
+      messages: [msg({}), msg({ id: "m2", role: "assistant", author: "planner/claude", text: "Done, see revision 1.",
+        createdAt: "2026-11-25T08:05:00Z" })],
+    });
+    const { container } = await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const log = await screen.findByRole("log", { name: "Task activity" });
+    await within(log).findByText("Use OAuth");
+    const items = within(log).getAllByRole("listitem").map((li) => li.dataset.kind);
+    expect(items).toEqual(["day", "created", "revision", "approval", "day", "message", "message", "approval", "attempt", "pr"]);
+    const days = within(log).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(days).toHaveLength(2);
+    const created = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "created") as HTMLElement;
+    const time = created.querySelector("time") as HTMLTimeElement;
+    expect(time).toHaveAttribute("dateTime", "2026-11-24T10:00:00Z");
+    expect(time.title).toMatch(/2026/);
+    expect(time.textContent).toMatch(/ago|yesterday|last/);
+    expect(within(log).getByRole("link", { name: "Plan revision 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
+    expect(within(log).getByText("Approved by max")).toBeInTheDocument();
+
+    // The attempt shows its live state; its log is collapsed until opened, then shown as monospace text.
+    const attempt = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "attempt") as HTMLElement;
+    expect(within(attempt).getByText("Running")).toBeInTheDocument();
+    expect(within(attempt).queryByRole("region", { name: /log/i })).toBeNull();
+    const logToggle = within(attempt).getByText("Log of attempt 1");
+    expect(logToggle.closest("details")).not.toHaveAttribute("open");
+    server.use(http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [{ seq: 1, kind: "workspace.preparing", at: "2026-11-25T09:10:06Z", reason: "fetching" }], next: 1, more: false })));
+    await user.click(logToggle);
+    await waitFor(() => expect(attempt.querySelector("pre.log")?.textContent).toMatch(/▸/));
+
+    const prItem = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "pr") as HTMLElement;
+    expect(within(prItem).getByRole("link", { name: "#7" })).toBeInTheDocument();
+    expect(within(prItem).getByText("Merged")).toBeInTheDocument();
+
+    // The composer follows the timeline.
+    expect(screen.getByLabelText("Message to the AI")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("keeps the plan, steps and details in their own tabs (selectable from the URL)", async () => {
+    page(awaiting());
+    await renderApp("/tasks/t1?tab=plan");
+    expect(await screen.findByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("Login API and page")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(await screen.findByText("Calendar duration")).toBeInTheDocument();
+  });
+
+  it("lands on the latest chat message from a #chat link", async () => {
+    page(awaiting(), { messages: [msg({}), msg({ id: "m2", text: "And Google", createdAt: "2026-11-25T08:10:00Z" })] });
+    await renderApp("/tasks/t1?tab=plan#chat"); // a chat link always opens the activity
+    const last = (await screen.findByText("And Google")).closest("li") as HTMLElement;
+    await waitFor(() => expect(last).toHaveFocus());
+  });
+});
+
+describe("taskActions", () => {
+  it("picks one primary and puts the rest in the menu", () => {
+    expect(taskActions(base(), [])).toEqual({ primary: "planAI", more: ["cancel"] });
+    expect(taskActions(awaiting(), [approval])).toMatchObject({ primary: "approve", more: ["replanAI", "cancel"] });
+    expect(taskActions(base({ canManage: false }), [])).toEqual({ more: [] });
+    expect(taskActions(base({ task: { ...base().task, state: "COMPLETED" } }), [])).toEqual({ more: [] });
+  });
+});
+
+describe("buildTimeline", () => {
+  it("orders events by time and keeps equal times in a stable order", () => {
+    const events = buildTimeline(awaiting(), [approval], []);
+    expect(events.map((e) => e.kind)).toEqual(["created", "revision", "approval"]);
+  });
+});

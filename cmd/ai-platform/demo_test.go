@@ -76,6 +76,7 @@ func TestDemoSeedListsTheExpectedTasksPerState(t *testing.T) {
 		"/api/approvals?state=pending": "Encrypt card fingerprints at rest",
 		"/api/alerts":                  "runner_unreachable",
 		"/api/audit?limit=200":         "workflow.pull_request_opened",
+		"/api/overview?period=30d":     `"runners":{"online"`, // KIN-158 dashboard wired
 	} {
 		code, out := s.do("GET", path, "")
 		if code != 200 || !strings.Contains(out, want) {

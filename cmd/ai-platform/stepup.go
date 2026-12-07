@@ -58,17 +58,18 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	})
 	svc.Wake = poller.Wake
 	msg.Inbox.Handle(identitytg.TopicStepUpCallback, identitytg.InboxHandler(svc.HandleTelegramCallback))
-	return &stepUpModule{
-		HTTP: &httpapi.StepUpHandler{
-			Service:         svc,
-			IPLimiter:       id.Auth.IPLimiter,
-			LoginLimiter:    id.Auth.LoginLimiter,
-			TelegramLimiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 10_000}, time.Now),
-			Logger:          logger,
-		},
-		Service: svc,
-		poller:  poller,
+	h := &httpapi.StepUpHandler{
+		Service:         svc,
+		IPLimiter:       id.Auth.IPLimiter,
+		LoginLimiter:    id.Auth.LoginLimiter,
+		TelegramLimiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 10_000}, time.Now),
+		Logger:          logger,
 	}
+	// KIN-170: a passwordless account's first password is confirmed by step-up instead of a current password.
+	if id.Accounts != nil {
+		id.Accounts.Service.StepUp, id.Accounts.StepUp = svc, h
+	}
+	return &stepUpModule{HTTP: h, Service: svc, poller: poller}
 }
 
 // start runs the Telegram answer poller until ctx ends; stop waits for it.

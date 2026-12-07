@@ -1,0 +1,431 @@
+// KIN-156: the shared design-system components (Brand System v1.0). Each variant renders the shared classes the
+// stylesheet styles, works with the keyboard and passes axe.
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { expectAccessible, renderWithI18n } from "../test/render";
+import { primaryOverflow } from "../test/hierarchy";
+import { Button, IconButton } from "./Button";
+import { Card, Section } from "./Card";
+import { DataTable, type Column } from "./DataTable";
+import { DescriptionList } from "./DescriptionList";
+import { SelectField, TextAreaField, TextField } from "./Field";
+import { Menu } from "./Menu";
+import { Tabs } from "./Tabs";
+import { Toolbar } from "./Toolbar";
+import { Tooltip } from "./Tooltip";
+
+const Plus = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16">
+    <path d="M8 2v12M2 8h12" stroke="currentColor" />
+  </svg>
+);
+
+describe("Button", () => {
+  it.each([
+    ["primary", ["button", "primary"]],
+    ["secondary", ["button"]],
+    ["ghost", ["button", "ghost"]],
+    ["danger", ["button", "danger"]],
+  ] as const)("renders the %s variant", async (variant, classes) => {
+    const { container } = await renderWithI18n(<Button variant={variant}>Save</Button>);
+    const button = screen.getByRole("button", { name: "Save" });
+    expect(button).toHaveClass(...classes);
+    expect(button).toHaveAttribute("type", "button");
+    await expectAccessible(container);
+  });
+
+  it("defaults to secondary, so a primary is always a deliberate choice", async () => {
+    await renderWithI18n(<Button>Cancel</Button>);
+    expect(screen.getByRole("button", { name: "Cancel" }).className).toBe("button");
+  });
+
+  it("has a small size", async () => {
+    await renderWithI18n(<Button size="sm">Edit</Button>);
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveClass("button-sm");
+  });
+
+  it("shows progress text and stays disabled while loading", async () => {
+    const onClick = vi.fn<() => void>();
+    const { container } = await renderWithI18n(
+      <Button variant="primary" loading loadingText="Saving…" onClick={onClick}>
+        Save
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Saving…" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button.querySelector(".spinner")).toHaveAttribute("aria-hidden", "true");
+    await userEvent.setup().click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    await expectAccessible(container);
+  });
+
+  it("puts a decorative icon before the label", async () => {
+    await renderWithI18n(<Button icon={<Plus />}>Add runner</Button>);
+    const button = screen.getByRole("button", { name: "Add runner" });
+    expect(button.querySelector(".button-icon")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("submits a form when asked to", async () => {
+    await renderWithI18n(<Button type="submit">Create</Button>);
+    expect(screen.getByRole("button", { name: "Create" })).toHaveAttribute("type", "submit");
+  });
+});
+
+describe("IconButton", () => {
+  it("names an icon-only button and keeps the icon decorative", async () => {
+    const onClick = vi.fn<() => void>();
+    const { container } = await renderWithI18n(<IconButton label="Close panel" icon={<Plus />} onClick={onClick} />);
+    const button = screen.getByRole("button", { name: "Close panel" });
+    expect(button).toHaveClass("button", "ghost", "icon-button");
+    expect(button.querySelector("svg")?.closest("[aria-hidden]")).not.toBeNull();
+    await userEvent.setup().click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+    await expectAccessible(container);
+  });
+});
+
+describe("Card and Section", () => {
+  it("names a card region by its header and keeps footer actions apart", async () => {
+    const { container } = await renderWithI18n(
+      <Card title="Runners" actions={<Button size="sm">Refresh</Button>} footer={<Button variant="primary">Open runners</Button>}>
+        <p>2 online</p>
+      </Card>,
+    );
+    const card = screen.getByRole("region", { name: "Runners" });
+    expect(card).toHaveClass("card");
+    expect(within(card).getByRole("heading", { level: 2, name: "Runners" })).toBeInTheDocument();
+    expect(card.querySelector(".card-header .card-actions")).toHaveTextContent("Refresh");
+    expect(card.querySelector(".card-body")).toHaveTextContent("2 online");
+    expect(card.querySelector(".card-footer")).toHaveTextContent("Open runners");
+    await expectAccessible(container);
+  });
+
+  it("marks a card that needs attention with the warning surface", async () => {
+    await renderWithI18n(
+      <Card title="Integrations" tone="warn" headingLevel={3}>
+        <p>Not configured</p>
+      </Card>,
+    );
+    expect(screen.getByRole("region", { name: "Integrations" })).toHaveClass("card", "warn");
+    expect(screen.getByRole("heading", { level: 3, name: "Integrations" })).toBeInTheDocument();
+  });
+
+  it("renders a section with a heading, description and actions", async () => {
+    const { container } = await renderWithI18n(
+      <Section title="Pending tokens" description="Tokens that can still enroll a machine." actions={<Button size="sm">Refresh</Button>}>
+        <p>None</p>
+      </Section>,
+    );
+    const section = screen.getByRole("region", { name: "Pending tokens" });
+    expect(section).toHaveClass("page-section");
+    expect(within(section).getByText("Tokens that can still enroll a machine.")).toHaveClass("muted");
+    expect(section.querySelector(".section-head")).toHaveTextContent("Refresh");
+    await expectAccessible(container);
+  });
+});
+
+describe("DescriptionList", () => {
+  it("pairs labels with values and sets keys and fingerprints in mono", async () => {
+    const { container } = await renderWithI18n(
+      <DescriptionList
+        items={[
+          { label: "Platform", value: "linux/amd64" },
+          { label: "Fingerprint", value: "SHA256:abc", mono: true },
+        ]}
+      />,
+    );
+    const list = container.querySelector("dl")!;
+    expect(list).toHaveClass("details");
+    const terms = within(list).getAllByRole("term");
+    const values = within(list).getAllByRole("definition");
+    expect(terms.map((d) => d.textContent)).toEqual(["Platform", "Fingerprint"]);
+    expect(values[0]).not.toHaveClass("mono-value");
+    expect(values[1]).toHaveClass("mono-value");
+    await expectAccessible(container);
+  });
+});
+
+type Row = { id: string; name: string; size: number };
+const rows: Row[] = [
+  { id: "a", name: "beta", size: 2 },
+  { id: "b", name: "alpha", size: 10 },
+  { id: "c", name: "gamma", size: 1 },
+];
+const columns: Column<Row>[] = [
+  { key: "name", header: "Name", render: (r) => r.name, sortValue: (r) => r.name },
+  { key: "size", header: "Size", render: (r) => `${r.size} GB`, sortValue: (r) => r.size },
+];
+const renderTable = (props: Partial<Parameters<typeof DataTable<Row>>[0]> = {}) =>
+  renderWithI18n(
+    <MemoryRouter>
+      <DataTable caption="Volumes" columns={columns} rows={rows} rowKey={(r) => r.id} {...props} />
+    </MemoryRouter>,
+  );
+const names = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => within(r).getAllByRole("cell")[0]!.textContent);
+
+describe("DataTable", () => {
+  it("renders a captioned table whose cells carry their column label for the phone card layout", async () => {
+    const { container } = await renderTable();
+    const table = screen.getByRole("table", { name: "Volumes" });
+    expect(table).toHaveClass("data-table");
+    expect(table.closest(".table-wrap")).not.toBeNull();
+    expect(within(table).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Size");
+    expect(names()).toEqual(["beta", "alpha", "gamma"]);
+    await expectAccessible(container);
+  });
+
+  it("sorts by a column header, ascending then descending, and says so with aria-sort", async () => {
+    const user = userEvent.setup();
+    const { container } = await renderTable();
+    const header = screen.getByRole("columnheader", { name: /Size/ });
+    expect(header).not.toHaveAttribute("aria-sort");
+    await user.click(within(header).getByRole("button", { name: /Size/ }));
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(names()).toEqual(["gamma", "beta", "alpha"]);
+    await user.click(within(header).getByRole("button", { name: /Size/ }));
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(names()).toEqual(["alpha", "beta", "gamma"]);
+    const name = screen.getByRole("columnheader", { name: /Name/ });
+    await user.click(within(name).getByRole("button"));
+    expect(names()).toEqual(["alpha", "beta", "gamma"]);
+    expect(header).not.toHaveAttribute("aria-sort");
+    await expectAccessible(container);
+  });
+
+  it("starts from a given sort", async () => {
+    await renderTable({ initialSort: { key: "size", dir: "desc" } });
+    expect(names()).toEqual(["alpha", "beta", "gamma"]);
+  });
+
+  it("links the first column of each row and makes the whole row the link's target", async () => {
+    const { container } = await renderTable({ rowHref: (r) => `/volumes/${r.id}` });
+    const link = screen.getByRole("link", { name: "alpha" });
+    expect(link).toHaveAttribute("href", "/volumes/b");
+    expect(link).toHaveClass("row-link");
+    expect(link.closest("tr")).toHaveClass("linked-row");
+    await expectAccessible(container);
+  });
+
+  it("shows the loading slot while rows are unknown", async () => {
+    await renderTable({ rows: undefined });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading…").closest("[aria-busy]")).toBeInTheDocument();
+  });
+
+  it("shows the error slot instead of rows", async () => {
+    await renderTable({ error: <p role="alert">Cannot load volumes.</p> });
+    expect(screen.getByRole("alert")).toHaveTextContent("Cannot load volumes.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty slot for no rows", async () => {
+    await renderTable({ rows: [], empty: <p>No volumes yet.</p> });
+    expect(screen.getByText("No volumes yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
+describe("fields", () => {
+  it("cap their width at a readable measure, wider for text areas, full on request", async () => {
+    await renderWithI18n(
+      <>
+        <TextField label="Login" />
+        <SelectField label="Project">
+          <option>Alpha</option>
+        </SelectField>
+        <TextAreaField label="Rules" />
+        <TextField label="Limit" measure="short" />
+        <TextField label="Webhook URL" measure="full" />
+      </>,
+    );
+    const field = (name: string) => screen.getByLabelText(name).closest(".field");
+    expect(field("Login")).toHaveClass("field-medium");
+    expect(field("Project")).toHaveClass("field-medium");
+    expect(field("Rules")).toHaveClass("field-long");
+    expect(field("Limit")).toHaveClass("field-short");
+    expect(field("Webhook URL")).toHaveClass("field-full");
+  });
+});
+
+describe("Tabs", () => {
+  const tabs = [
+    { id: "general", label: "General", content: <p>General settings</p> },
+    { id: "runners", label: "Runners", content: <p>Runner settings</p> },
+    { id: "danger", label: "Danger zone", content: <p>Delete project</p> },
+  ];
+
+  it("shows one panel at a time and moves with the arrow, Home and End keys", async () => {
+    const user = userEvent.setup();
+    const { container } = await renderWithI18n(<Tabs label="Project settings" tabs={tabs} />);
+    const list = screen.getByRole("tablist", { name: "Project settings" });
+    const [general, runners, danger] = within(list).getAllByRole("tab");
+    expect(general).toHaveAttribute("aria-selected", "true");
+    expect(runners).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("tabpanel", { name: "General" })).toHaveTextContent("General settings");
+    await expectAccessible(container);
+
+    await user.click(general!);
+    await user.keyboard("{ArrowRight}");
+    expect(runners).toHaveFocus();
+    expect(runners).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "Runners" })).toHaveTextContent("Runner settings");
+    expect(screen.queryByText("General settings")).not.toBeInTheDocument();
+    await user.keyboard("{End}");
+    expect(danger).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(general).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(danger).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(general).toHaveAttribute("aria-selected", "true");
+    await expectAccessible(container);
+  });
+
+  it("can be controlled, e.g. by the URL", async () => {
+    const onSelect = vi.fn<(id: string) => void>();
+    await renderWithI18n(<Tabs label="Project settings" tabs={tabs} selected="runners" onSelect={onSelect} />);
+    expect(screen.getByRole("tab", { name: "Runners" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Danger zone" }));
+    expect(onSelect).toHaveBeenCalledWith("danger");
+  });
+});
+
+describe("Toolbar", () => {
+  it("groups related controls under a name", async () => {
+    const { container } = await renderWithI18n(
+      <Toolbar label="Filter alerts">
+        <Button size="sm">Active</Button>
+        <Button size="sm">All</Button>
+      </Toolbar>,
+    );
+    const bar = screen.getByRole("group", { name: "Filter alerts" });
+    expect(bar).toHaveClass("toolbar");
+    expect(within(bar).getAllByRole("button")).toHaveLength(2);
+    await expectAccessible(container);
+  });
+});
+
+describe("Tooltip", () => {
+  it("describes its trigger on hover and focus, and Escape dismisses it", async () => {
+    const user = userEvent.setup();
+    const { container } = await renderWithI18n(
+      <Tooltip content="Agent time counts CLI minutes only">
+        <IconButton label="About agent time" icon={<Plus />} />
+      </Tooltip>,
+    );
+    const trigger = screen.getByRole("button", { name: "About agent time" });
+    expect(trigger).toHaveAccessibleDescription("Agent time counts CLI minutes only");
+    const tip = screen.getByRole("tooltip", { hidden: true });
+    expect(tip).not.toBeVisible();
+    await user.hover(trigger);
+    expect(tip).toBeVisible();
+    await user.unhover(trigger);
+    expect(tip).not.toBeVisible();
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    expect(tip).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(tip).not.toBeVisible();
+    expect(trigger).toHaveFocus();
+    await expectAccessible(container);
+  });
+});
+
+describe("Menu", () => {
+  const setup = async () => {
+    const disable = vi.fn<() => void>();
+    const remove = vi.fn<() => void>();
+    const user = userEvent.setup();
+    const utils = await renderWithI18n(
+      <>
+        <Menu
+          label="Actions for alice"
+          items={[
+            { id: "disable", label: "Disable", onSelect: disable },
+            { id: "reset", label: "Reset password", onSelect: () => {}, disabled: true },
+            { id: "remove", label: "Remove", onSelect: remove, danger: true },
+          ]}
+        />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    return { ...utils, user, disable, remove };
+  };
+
+  it("opens from the overflow button, moves with arrows and closes with Escape back on the button", async () => {
+    const { container, user } = await setup();
+    const trigger = screen.getByRole("button", { name: "Actions for alice" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await expectAccessible(container);
+
+    await user.click(trigger);
+    const menu = screen.getByRole("menu", { name: "Actions for alice" });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const [disable, reset, remove] = within(menu).getAllByRole("menuitem");
+    expect(disable).toHaveFocus();
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveClass("danger");
+    await expectAccessible(container);
+    await user.keyboard("{ArrowDown}");
+    expect(remove).toHaveFocus(); // skips the disabled item
+    await user.keyboard("{ArrowDown}");
+    expect(disable).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(remove).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(disable).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(remove).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("runs the chosen item once, closes and returns focus to the button", async () => {
+    const { user, remove } = await setup();
+    const trigger = screen.getByRole("button", { name: "Actions for alice" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(remove).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("ignores a disabled item and closes on an outside click", async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole("button", { name: "Actions for alice" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
+describe("action hierarchy check", () => {
+  it("flags a section with two primary buttons and accepts one per section", async () => {
+    const { container } = await renderWithI18n(
+      <>
+        <section aria-label="One">
+          <Button variant="primary">Save</Button>
+          <Button>Cancel</Button>
+        </section>
+        <section aria-label="Two">
+          <Button variant="primary">Plan</Button>
+          <Button variant="primary">Plan with AI</Button>
+        </section>
+      </>,
+    );
+    expect(primaryOverflow(container)).toEqual(["Two: Plan, Plan with AI"]);
+  });
+});

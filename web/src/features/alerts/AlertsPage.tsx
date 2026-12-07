@@ -1,7 +1,10 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Alert, AlertAction } from "../../api/types";
+import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -23,14 +26,13 @@ export function AlertsPage() {
     <>
       <PageHeading>{t("alerts.title")}</PageHeading>
       <p className="muted">{t("alerts.intro")}</p>
-      <fieldset className="filter-group">
-        <legend className="muted">{t("alerts.filterLabel")}</legend>
+      <Toolbar label={t("alerts.filterLabel")} className="filter-group">
         {filters.map((f) => (
-          <button key={f} type="button" className="button" aria-pressed={f === filter} onClick={() => setFilter(f)}>
+          <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
             {t(`alerts.filter_${f}`)}
-          </button>
+          </Button>
         ))}
-      </fieldset>
+      </Toolbar>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
@@ -83,6 +85,7 @@ export function useAlertText() {
 }
 
 const actions: AlertAction[] = ["acknowledge", "resolve", "dismiss"];
+const severityRank: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 
 function AlertTable({ items }: { items: Alert[] }) {
   const { t, i18n } = useTranslation();
@@ -103,76 +106,80 @@ function AlertTable({ items }: { items: Alert[] }) {
     }
   }
 
+  const columns: Column<Alert>[] = [
+    {
+      key: "severity",
+      header: t("alerts.colSeverity"),
+      render: (a) => <LevelBadge level={a.severity}>{t(`alerts.severity_${a.severity}`)}</LevelBadge>,
+      sortValue: (a) => severityRank[a.severity],
+    },
+    {
+      key: "alert",
+      header: t("alerts.colAlert"),
+      render: (a) => (
+        <>
+          {text(a)}
+          {a.occurrences > 1 && <div className="muted">{t("alerts.occurrences", { count: a.occurrences })}</div>}
+        </>
+      ),
+    },
+    { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform") },
+    {
+      key: "seen",
+      header: t("alerts.colSeen"),
+      render: (a) => formatDateTime(a.lastSeenAt, i18n.language),
+      sortValue: (a) => a.lastSeenAt,
+    },
+    { key: "state", header: t("alerts.colState"), render: (a) => <span className="badge">{t(`alerts.state_${a.state}`)}</span> },
+    {
+      key: "actions",
+      header: t("alerts.colActions"),
+      render: (a) =>
+        a.canManage || a.canSuggestAnalysis || a.analysisTask ? (
+          <div className="actions">
+            {a.canManage &&
+              actions
+                .filter((x) => x !== "acknowledge" || a.state === "OPEN")
+                .map((x) => (
+                  <Button
+                    key={x}
+                    variant="ghost"
+                    size="sm"
+                    disabled={act.isPending}
+                    aria-label={t(`alerts.action_${x}_label`, { alert: text(a) })}
+                    onClick={() => void run(a, x)}
+                  >
+                    {t(`alerts.action_${x}`)}
+                  </Button>
+                ))}
+            {a.analysisTask && <AnalysisStatus task={a.analysisTask} />}
+            {(!a.analysisTask || a.analysisTask.failure) && a.canSuggestAnalysis && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={t("alerts.action_analysis_label", { alert: text(a) })}
+                onClick={() => setAnalysis(a)}
+              >
+                {t("alerts.action_analysis")}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <span className="muted">—</span>
+        ),
+    },
+  ];
+
   return (
     <>
       <FormAlert message={error} />
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t("alerts.colSeverity")}</th>
-              <th scope="col">{t("alerts.colAlert")}</th>
-              <th scope="col">{t("alerts.colProject")}</th>
-              <th scope="col">{t("alerts.colSeen")}</th>
-              <th scope="col">{t("alerts.colState")}</th>
-              <th scope="col">{t("alerts.colActions")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((a) => (
-              <tr key={a.id} id={`alert-${a.id}`}>
-                <td>
-                  <LevelBadge level={a.severity}>{t(`alerts.severity_${a.severity}`)}</LevelBadge>
-                </td>
-                <td>
-                  {text(a)}
-                  {a.occurrences > 1 && <div className="muted">{t("alerts.occurrences", { count: a.occurrences })}</div>}
-                </td>
-                <td>{a.projectName ?? t("alerts.platform")}</td>
-                <td>{formatDateTime(a.lastSeenAt, i18n.language)}</td>
-                <td>
-                  <span className="badge">{t(`alerts.state_${a.state}`)}</span>
-                </td>
-                <td>
-                  {a.canManage || a.canSuggestAnalysis || a.analysisTask ? (
-                    <div className="actions">
-                      {a.canManage &&
-                        actions
-                          .filter((x) => x !== "acknowledge" || a.state === "OPEN")
-                          .map((x) => (
-                            <button
-                              key={x}
-                              type="button"
-                              className="button subtle"
-                              disabled={act.isPending}
-                              aria-label={t(`alerts.action_${x}_label`, { alert: text(a) })}
-                              onClick={() => void run(a, x)}
-                            >
-                              {t(`alerts.action_${x}`)}
-                            </button>
-                          ))}
-                      {a.analysisTask && <AnalysisStatus task={a.analysisTask} />}
-                      {(!a.analysisTask || a.analysisTask.failure) &&
-                        a.canSuggestAnalysis && (
-                          <button
-                            type="button"
-                            className="button subtle"
-                            aria-label={t("alerts.action_analysis_label", { alert: text(a) })}
-                            onClick={() => setAnalysis(a)}
-                          >
-                            {t("alerts.action_analysis")}
-                          </button>
-                        )}
-                    </div>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        caption={t("alerts.title")}
+        columns={columns}
+        rows={items}
+        rowKey={(a) => a.id}
+        rowId={(a) => `alert-${a.id}`}
+      />
       {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
     </>
   );

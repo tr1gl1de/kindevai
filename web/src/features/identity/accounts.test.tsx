@@ -103,13 +103,17 @@ describe("users page (owner)", () => {
     );
     await renderApp("/users");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Disable carol" }));
+    // KIN-156: secondary and destructive row actions sit in the row's overflow menu.
+    await user.click(await screen.findByRole("button", { name: "Actions for carol" }));
+    await user.click(screen.getByRole("menuitem", { name: "Disable" }));
     const dialog = screen.getByRole("alertdialog", { name: "Disable carol?" });
     await user.click(within(dialog).getByRole("button", { name: "Disable" }));
     await expectStatus("carol is disabled and signed out everywhere.");
     expect(await screen.findByText("Disabled")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enable carol" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Reset password for carol" }));
+    await user.click(screen.getByRole("button", { name: "Actions for carol" }));
+    expect(screen.queryByRole("menuitem", { name: "Disable" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset password" }));
     expect(await screen.findByText("Reset2pass3word4")).toBeInTheDocument();
   });

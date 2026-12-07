@@ -31,6 +31,10 @@
   --radius-lg: 16px;
   --space: 16px;
   --tap: 44px;
+  /* KIN-156: width caps of form fields, so a select does not stretch across a 1440 px page. */
+  --measure-short: 16rem;
+  --measure: 32rem;
+  --measure-long: 48rem;
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
@@ -740,8 +744,14 @@ textarea[aria-invalid="true"] {
   gap: 8px;
 }
 
+/* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
+   quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
 .button {
   font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: var(--tap);
   min-width: var(--tap);
   padding: 8px 16px;
@@ -749,10 +759,14 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--motion-fast) ease-out,
     border-color var(--motion-fast) ease-out;
+}
+.button:hover:not(:disabled) {
+  border-color: var(--text);
 }
 .button.primary {
   background: var(--primary);
@@ -765,16 +779,318 @@ textarea[aria-invalid="true"] {
   border-color: var(--primary-hover);
 }
 .button.danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+  font-weight: 600;
+}
+.button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.dialog-actions .button.danger {
   background: var(--danger);
   color: var(--danger-text);
   border-color: var(--danger);
 }
+.button.ghost,
 .button.subtle {
   background: transparent;
+}
+.button.ghost:hover:not(:disabled),
+.button.subtle:hover:not(:disabled) {
+  background: var(--surface);
 }
 .button:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+.button-sm {
+  padding: 4px 12px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* Small buttons shrink only for a mouse on a wide screen; touch keeps 44 px targets. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .button-sm {
+    min-height: 32px;
+    min-width: 32px;
+  }
+}
+.button-icon {
+  display: inline-flex;
+  flex: none;
+}
+.button-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.icon-button {
+  padding: 8px;
+}
+.button.ghost.icon-button {
+  border-color: transparent;
+}
+.button-spinner {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+/* Cards, sections, description lists, toolbars (KIN-156, web/src/ui/Card.tsx, DescriptionList.tsx, Toolbar.tsx) */
+.card-header,
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.card-header h2,
+.card-header h3 {
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.card-header + .card-body {
+  margin-top: 12px;
+}
+.card-body > :first-child {
+  margin-top: 0;
+}
+.card-body > :last-child {
+  margin-bottom: 0;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space);
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.section-head h2 {
+  margin: 0;
+}
+.section-head {
+  margin-bottom: 8px;
+}
+.details-row {
+  display: contents;
+}
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: var(--space) 0;
+}
+
+/* Field widths (KIN-156): a readable measure instead of the whole content width. */
+.field-short {
+  max-width: var(--measure-short);
+}
+.field-medium {
+  max-width: var(--measure);
+}
+.field-long {
+  max-width: var(--measure-long);
+}
+
+/* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
+.table-caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding: 8px 0;
+}
+.sort-button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sort-icon {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.linked-row {
+  position: relative;
+}
+.linked-row:hover {
+  background: var(--surface);
+}
+.row-link {
+  font-weight: 600;
+}
+/* The whole row is the link's click target; other controls in the row stay above it. */
+.row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.linked-row button,
+.linked-row a:not(.row-link) {
+  position: relative;
+  z-index: 1;
+}
+/* Below 768 px each row is a card and each cell shows its column label. */
+@media (max-width: 767.98px) {
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+  }
+  .data-table tr {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 8px 12px;
+    margin-bottom: 12px;
+  }
+  .data-table td {
+    border: 0;
+    padding: 6px 0;
+  }
+  .data-table td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .cell-value {
+    min-width: 0;
+  }
+  .data-table td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--muted);
+  }
+}
+
+/* Tabs (KIN-156, web/src/ui/Tabs.tsx) */
+.tab-list {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 8px 16px;
+  min-height: var(--tap);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
+}
+.tab-panel {
+  padding-top: var(--space);
+}
+
+/* Tooltip (KIN-156, web/src/ui/Tooltip.tsx) */
+.tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: 16rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+.menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 12rem;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.menu-item {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--bg);
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 /* Feedback */

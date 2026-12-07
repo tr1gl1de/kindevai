@@ -1,6 +1,9 @@
 import type { Messages } from "./en";
 
 export const ru: Messages = {
+  ui: {
+    sortable: "сортируется",
+  },
   app: {
     title: "Kindevai",
     skipToContent: "Перейти к содержимому",
@@ -174,6 +177,7 @@ export const ru: Messages = {
     wrongCurrent: "Текущий пароль неверный.",
   },
   users: {
+    actionsFor: "Действия с {{login}}",
     title: "Пользователи",
     new: "Новый пользователь",
     login: "Логин",
@@ -193,7 +197,6 @@ export const ru: Messages = {
     disabled: "Отключён",
     mustChange: "Должен задать пароль",
     disable: "Отключить",
-    disableLabel: "Отключить {{login}}",
     enable: "Включить",
     enableLabel: "Включить {{login}}",
     disableTitle: "Отключить {{login}}?",
@@ -201,7 +204,6 @@ export const ru: Messages = {
     disabledDone: "{{login}} отключён, все сессии завершены.",
     enabledDone: "{{login}} снова может входить.",
     reset: "Сбросить пароль",
-    resetLabel: "Сбросить пароль для {{login}}",
     resetTitle: "Сбросить пароль {{login}}?",
     resetText: "Будет создан новый временный пароль, все сессии пользователя завершатся.",
     cancel: "Отмена",

@@ -1,5 +1,8 @@
 // Source of truth for UI strings. Every key added here must also be added to ru.ts (enforced by types and tests).
 export const en = {
+  ui: {
+    sortable: "sortable",
+  },
   app: {
     title: "Kindevai",
     skipToContent: "Skip to content",
@@ -174,6 +177,7 @@ export const en = {
     wrongCurrent: "The current password is wrong.",
   },
   users: {
+    actionsFor: "Actions for {{login}}",
     title: "Users",
     new: "New user",
     login: "Login",
@@ -193,7 +197,6 @@ export const en = {
     disabled: "Disabled",
     mustChange: "Must set password",
     disable: "Disable",
-    disableLabel: "Disable {{login}}",
     enable: "Enable",
     enableLabel: "Enable {{login}}",
     disableTitle: "Disable {{login}}?",
@@ -201,7 +204,6 @@ export const en = {
     disabledDone: "{{login}} is disabled and signed out everywhere.",
     enabledDone: "{{login}} can sign in again.",
     reset: "Reset password",
-    resetLabel: "Reset password for {{login}}",
     resetTitle: "Reset the password of {{login}}?",
     resetText: "A new temporary password is generated and all their sessions end.",
     cancel: "Cancel",

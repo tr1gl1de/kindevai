@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Me, Overview } from "../../api/types";
+import type { CLIUsageSnapshot, Me, Overview, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 
@@ -264,5 +264,72 @@ describe("first merged change (KIN-162)", () => {
     const card = await screen.findByRole("region", { name: "Первое изменение влито" });
     expect(within(card).getByRole("link", { name: "Открыть задачу" })).toHaveAttribute("href", "/tasks/t1");
     window.localStorage.clear();
+  });
+});
+
+const snapshot = (cli: string, used: number | null, extra: Partial<CLIUsageSnapshot> = {}): CLIUsageSnapshot => ({
+  cli, account: "", status: "allowed", source: "probe", observedAt: "2026-12-07T14:00:00Z", receivedAt: "2026-12-07T14:00:00Z",
+  ageSeconds: 60, stale: false, nearLimit: false, heldUntil: null,
+  windows: [{ kind: "five_hour", usedPercent: used, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "ok" }],
+  ...extra,
+});
+
+const runner = (id: string, usage: CLIUsageSnapshot[], status: Runner["status"] = "approved"): Runner => ({
+  id, status, availability: "online", fingerprint: "SHA256:x", publicKey: "k", hostname: id, os: "linux", arch: "amd64",
+  version: "0.1.0", enrolledAt: "2026-11-24T10:00:00Z", approvedAt: null, disabledAt: null, revokedAt: null, lastSeenAt: null,
+  projects: [], lastHeartbeatAt: null, capabilities: null, usage,
+});
+
+describe("CLI usage limits on the overview (KIN-172)", () => {
+  it("shows each CLI's fullest window across runners with its reset time, as text and a meter", async () => {
+    signedIn();
+    serve();
+    server.use(
+      http.get("/api/runners", () =>
+        json([
+          runner("build-01", [snapshot("claude", 42), snapshot("codex", 10)]),
+          runner("mac-mini", [
+            snapshot("claude", 96, { nearLimit: true, windows: [{ kind: "weekly", usedPercent: 96, resetsAt: "2026-12-09T00:00:00Z",
+              windowMinutes: 10080, state: "high" }] }),
+          ]),
+          runner("old-box", [snapshot("codex", 99, { stale: true })]), // stale: never shown as current
+          runner("gone", [snapshot("gemini", 100)], "revoked"),
+        ]),
+      ),
+    );
+    const { container } = await renderApp("/");
+    const card = await screen.findByRole("region", { name: "CLI usage limits" });
+    const list = await within(card).findByRole("list", { name: "CLI usage limits" });
+    const claude = within(list).getByText("claude").closest("li")!;
+    expect(within(claude).getByRole("meter", { name: "claude: 96% used" })).toHaveAttribute("value", "96");
+    expect(claude).toHaveTextContent(/96% used on mac-mini/);
+    expect(claude).toHaveTextContent(/resets/);
+    expect(within(claude).getByText("Near the limit")).toBeInTheDocument();
+    const codex = within(list).getByText("codex").closest("li")!;
+    expect(within(codex).getByRole("meter", { name: "codex: 10% used" })).toHaveAttribute("value", "10");
+    expect(within(list).queryByText("gemini")).not.toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
+    await expectAccessible(container);
+  });
+
+  it("is hidden while no runner reported its CLI usage", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/runners", () => json([runner("build-01", [])])));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeInTheDocument();
+    await screen.findByRole("region", { name: "Integrations" });
+    expect(screen.queryByRole("region", { name: "CLI usage limits" })).not.toBeInTheDocument();
+  });
+
+  it("is in Russian too", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 100, { windows: [{ kind: "five_hour",
+      usedPercent: 100, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" }] })])])));
+    await renderApp("/", "ru");
+    const card = await screen.findByRole("region", { name: "Лимиты AI CLI" });
+    expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
+    expect(within(card).getByRole("meter", { name: "claude: занято 100%" })).toBeInTheDocument();
   });
 });

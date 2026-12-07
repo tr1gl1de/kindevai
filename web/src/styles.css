@@ -788,6 +788,12 @@ h3 {
   box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
   font-weight: 600;
 }
+/* The shared Meter (ui/Meter.tsx): a full-width bar; the value is always also printed next to it. */
+.meter {
+  display: block;
+  width: 100%;
+  height: 12px;
+}
 /* Hover tooltip of a chart (storage history, agent hours). */
 .chart-tooltip {
   position: absolute;

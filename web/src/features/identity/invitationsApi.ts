@@ -59,3 +59,6 @@ export function useAcceptInvitation() {
 export function invitationLink(token: string, origin = window.location.origin): string {
   return `${origin}/invite#token=${encodeURIComponent(token)}`;
 }
+
+/** The Invitations section's id: the Users page's "Invite a teammate" moves focus into its form (KIN-162). */
+export const INVITATIONS_ID = "invitations";

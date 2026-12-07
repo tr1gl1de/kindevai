@@ -38,3 +38,14 @@ export function useFieldErrors<F extends string>(order: readonly F[]) {
   const count = Object.values(errors).filter(Boolean).length;
   return { errors, show, clear, register, count };
 }
+
+/**
+ * Moves focus to the first field inside the element with this id, e.g. a form an empty state points to (KIN-162);
+ * without a field (the form is not available yet), to its first link or button, which says what comes first.
+ */
+export function focusFirstField(id: string) {
+  const root = document.getElementById(id);
+  const target =
+    root?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea") ?? root?.querySelector<HTMLElement>("a[href], button");
+  target?.focus();
+}

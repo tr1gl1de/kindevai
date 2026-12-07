@@ -5,7 +5,7 @@ import { isApiError } from "../../api/client";
 import type { Me, Project, ProjectRole } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SelectField, TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -89,7 +89,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
       <FormAlert message={removeError} />
       {members.isPending && <Loading />}
       {members.isError && <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} />}
-      {members.data?.length === 0 && <p className="muted">{t("members.empty")}</p>}
+      {members.data?.length === 0 && <EmptyState title={t("members.empty")} mood="none" level={3} />}
       {members.data && members.data.length > 0 && (
         <div className="table-wrap">
           <table>

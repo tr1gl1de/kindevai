@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Runner, RunnerAvailability, RunnerStatus } from "../../api/types";
@@ -71,5 +72,52 @@ describe("runners card on the overview", () => {
     await renderApp("/");
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Runners" })).not.toBeInTheDocument();
+  });
+});
+
+describe("first merged change (KIN-162)", () => {
+  const done = (id: string, updatedAt: string) => ({
+    id, projectId: "p1", title: `Task ${id}`, state: "COMPLETED", planRevision: 1, createdAt: updatedAt, updatedAt,
+    time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: true },
+  });
+
+  it("celebrates once with Kibi, links to the first merged task and stays dismissed", async () => {
+    window.localStorage.clear();
+    signedIn();
+    let asked = "";
+    server.use(
+      http.get("/api/tasks", ({ request }) => {
+        asked = new URL(request.url).searchParams.get("state") ?? "";
+        return json({ tasks: [done("t2", "2026-12-03T10:00:00Z"), done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } });
+      }),
+    );
+    const { container, unmount } = await renderApp("/");
+    const card = await screen.findByRole("region", { name: "Your first change is merged" });
+    expect(asked).toBe("COMPLETED");
+    expect(card.querySelector("svg.kibi")).toHaveAttribute("data-mood", "success");
+    expect(within(card).getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/tasks/t1");
+    await expectAccessible(container);
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
+    unmount();
+    await renderApp("/");
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    await screen.findByText("0 projects");
+    expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
+    window.localStorage.clear();
+  });
+
+  it("stays away until something is merged, and is in Russian too", async () => {
+    window.localStorage.clear();
+    signedIn();
+    server.use(http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })));
+    await renderApp("/");
+    await screen.findByText("0 projects");
+    expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
+    server.use(http.get("/api/tasks", () => json({ tasks: [done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } })));
+    cleanup();
+    await renderApp("/", "ru");
+    expect(await screen.findByRole("region", { name: "Первое изменение влито" })).toBeInTheDocument();
+    window.localStorage.clear();
   });
 });

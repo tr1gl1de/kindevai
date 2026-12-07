@@ -41,7 +41,9 @@ export function AlertsPage() {
         <EmptyState
           title={t(filter === "active" ? "alerts.emptyActive" : "alerts.emptyAll")}
           mood={filter === "active" ? "success" : "idle"}
-        />
+        >
+          {filter === "active" && <p>{t("alerts.emptyActiveText")}</p>}
+        </EmptyState>
       ) : (
         <AlertTable items={list.data} />
       )}

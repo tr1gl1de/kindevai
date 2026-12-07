@@ -23,6 +23,10 @@ export interface SetupStatus {
 export interface SetupGuide {
   dismissed: boolean;
   dismissedAt: string | null;
+  /** Some project, however many there are, has a registered repository (KIN-162). */
+  hasRepository: boolean;
+  /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
+  publicUrl: string;
 }
 
 export interface SetupRequest {

@@ -34,9 +34,9 @@ function signedIn(me: Me = owner) {
 }
 
 /** A guide that was not dismissed and an installation with the given projects / runners / GitHub. */
-function installation({ projects = [] as Project[], runners = [] as Runner[], github = false, repos = false } = {}) {
+function installation({ projects = [] as Project[], runners = [] as Runner[], github = false, repos = false, publicUrl = "" } = {}) {
   server.use(
-    http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null })),
+    http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: repos, publicUrl })),
     http.get("/api/projects", () => json(projects)),
     http.get("/api/runners", () => json(runners)),
     http.get("/api/integrations", () => json({ youtrack: null, github: github ? githubApp : null })),
@@ -61,7 +61,7 @@ describe("setup guide", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Step 2. Repository" })).toBeInTheDocument();
     // No GitHub App yet: its form is part of the step, the repository form follows.
     expect(screen.getByRole("form", { name: /GitHub App/i })).toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "Add repository" })).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "Add repository" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -179,6 +179,45 @@ describe("setup guide", () => {
     expect(screen.getByLabelText("Bot token")).toHaveAttribute("type", "password");
   });
 
+  it("shows the Mini App address from --public-url, not the browser address", async () => {
+    signedIn();
+    installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")], publicUrl: "https://kindevai.example.com" });
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 4. Telegram bot" })).toBeInTheDocument();
+    expect(screen.getByText("https://kindevai.example.com/")).toBeInTheDocument();
+    expect(screen.queryByText(/localhost/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("shows no Mini App address without an HTTPS --public-url", async () => {
+    signedIn();
+    installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 4. Telegram bot" })).toBeInTheDocument();
+    expect(screen.queryByText(/Mini App address for @BotFather/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy Mini App address" })).not.toBeInTheDocument();
+  });
+
+  it("marks the repository step from the server's check, however many projects there are", async () => {
+    signedIn();
+    const many = Array.from({ length: 30 }, (_, i): Project => ({ ...project, id: `p${i}`, slug: `p${i}`, name: `P${i}` }));
+    let perProject = 0;
+    installation({ projects: many, github: true, repos: true });
+    server.use(http.get("/api/projects/:id/integrations", ({ params }) => ((perProject++), json(noRepos(params.id as string)))));
+    await renderApp("/setup");
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 3. Runner" })).toBeInTheDocument();
+    expect(stepButton(/Repository/)).toHaveTextContent("Done");
+    expect(perProject).toBe(0);
+  });
+
+  it("opens the step named in the address", async () => {
+    signedIn();
+    installation({ projects: [project] });
+    await renderApp("/setup?step=telegram");
+    expect(await screen.findByRole("heading", { level: 2, name: "Step 4. Telegram bot" })).toBeInTheDocument();
+    expect(stepButton(/Telegram/)).toHaveAttribute("aria-current", "step");
+  });
+
   it("celebrates when every step is done", async () => {
     signedIn();
     installation({ projects: [project], github: true, repos: true, runners: [runner("box", "approved")] });
@@ -189,6 +228,8 @@ describe("setup guide", () => {
     await renderApp("/setup");
     expect(await screen.findByRole("heading", { level: 2, name: "All set!" })).toBeInTheDocument();
     expect(screen.getByText("4 of 4 done")).toBeInTheDocument();
+    // Kibi's success moment (KIN-162).
+    expect(document.querySelector("svg.kibi")).toHaveAttribute("data-mood", "success");
   });
 
   it("is in Russian too", async () => {
@@ -208,16 +249,37 @@ describe("setup guide", () => {
   });
 });
 
-describe("finish setup banner", () => {
+describe("first-run checklist on the overview", () => {
+  it("lists the four steps from the real state, each linking to its wizard step", async () => {
+    signedIn();
+    installation({ projects: [project], runners: [runner("box", "approved")] });
+    const { container } = await renderApp("/");
+    const banner = await screen.findByRole("region", { name: "Finish setup 2/4" });
+    const list = within(banner).getByRole("list", { name: "Setup checklist" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["ProjectDone", "RepositoryTo do", "RunnerDone", "Telegram botTo do"]);
+    expect(within(list).getByRole("link", { name: "Repository" })).toHaveAttribute("href", "/setup?step=repository");
+    expect(within(list).getByRole("link", { name: "Telegram bot" })).toHaveAttribute("href", "/setup?step=telegram");
+    await expectAccessible(container);
+  });
+
+  it("is in Russian too", async () => {
+    signedIn();
+    installation();
+    await renderApp("/", "ru");
+    const banner = await screen.findByRole("region", { name: "Завершите настройку 0/4" });
+    expect(within(banner).getByRole("link", { name: "Проект" })).toHaveAttribute("href", "/setup?step=project");
+  });
+
   it("shows progress on the overview, opens the guide and can be dismissed for good", async () => {
     signedIn();
     let dismissed = false;
     installation({ projects: [project] });
     server.use(
-      http.get("/api/setup/guide", () => json({ dismissed, dismissedAt: null })),
+      http.get("/api/setup/guide", () => json({ dismissed, dismissedAt: null, hasRepository: false, publicUrl: "" })),
       http.post("/api/setup/guide/dismiss", () => {
         dismissed = true;
-        return json({ dismissed: true, dismissedAt: "2026-12-07T10:00:00Z" });
+        return json({ dismissed: true, dismissedAt: "2026-12-07T10:00:00Z", hasRepository: false, publicUrl: "" });
       }),
     );
     const { container } = await renderApp("/");

@@ -7,16 +7,19 @@ import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { SetupBanner } from "../setup/SetupBanner";
+import { FirstMergeCard } from "./FirstMergeCard";
 import { RunnersCard } from "./RunnersCard";
 
 /** Landing page: what is set up and what is still missing (the platform never pretends to be ready). */
 export function OverviewPage() {
   const { t } = useTranslation();
   const projects = useProjects();
-  const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded; never refetched here
+  const me = useMe(false).data; // the signed-in user App already loaded; never refetched here
+  const owner = me?.role === "owner";
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
+      {me && <FirstMergeCard userId={me.id} />}
       {owner && <SetupBanner />}
       <div className="cards">
         <Card title={t("overview.projectsTitle")} footer={<Link to="/projects">{t("overview.openProjects")}</Link>}>

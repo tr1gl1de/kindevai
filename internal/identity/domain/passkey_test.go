@@ -178,3 +178,34 @@ func TestRelyingPartyConfigFor(t *testing.T) {
 		t.Fatalf("ip RP = %v, want unavailable", err)
 	}
 }
+
+// KIN-150: a counter that does not advance means a cloned authenticator; synced passkeys always send 0.
+func TestCheckSignCount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		stored, received uint32
+		clone            bool
+	}{
+		{0, 0, false}, // synced passkey
+		{0, 5, false}, // first counter
+		{5, 0, false}, // authenticator stopped counting (synced): accepted
+		{5, 6, false}, // advanced
+		{5, 5, true},  // replayed counter
+		{5, 4, true},  // went back
+		{9, 1, true},
+	} {
+		err := domain.CheckSignCount(tc.stored, tc.received)
+		if tc.clone != errors.Is(err, domain.ErrPasskeyCloneSuspected) || (!tc.clone && err != nil) {
+			t.Errorf("CheckSignCount(%d, %d) = %v", tc.stored, tc.received, err)
+		}
+	}
+}
+
+func TestLoginChallengeTTL(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	_, c, err := domain.NewChallenge(bytes.NewReader(bytes.Repeat([]byte{1}, 64)), domain.PurposeLogin, "", nil, "", now)
+	if err != nil || c.ExpiresAt.Sub(now) != 2*time.Minute || c.UserID != "" || c.SessionHash != nil {
+		t.Fatalf("login challenge %+v, %v", c, err)
+	}
+}

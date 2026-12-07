@@ -108,6 +108,12 @@ func RenderAlert(l Language, a Alert) string {
 			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
 			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
 		}[l]
+	case KindPasskeyCloneSuspected:
+		name := clip(a.Details["name"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Passkey \"%s\" of %s may be cloned: its signature counter went backwards at sign-in. It was blocked; the user should revoke it and register a new one.", name, subject),
+			LangRU: fmt.Sprintf("Ключ входа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
+		}[l]
 	default:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("New alert: %s (%s).", a.Kind, subject),

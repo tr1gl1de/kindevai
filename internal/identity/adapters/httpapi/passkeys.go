@@ -14,13 +14,17 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
-// PasskeysHandler serves passkey registration and management for the signed-in user (KIN-147).
+// PasskeysHandler serves passkey registration and management for the signed-in user (KIN-147) and passwordless
+// sign-in with a passkey (KIN-150).
 type PasskeysHandler struct {
 	Service *app.PasskeyService
 	// RP comes only from --public-url (domain.NewRelyingParty); request headers never choose the RP ID.
 	RP      domain.RelyingPartyConfig
 	Limiter *ratelimit.Limiter // wrong re-entered passwords per user
-	Logger  *slog.Logger
+	// LoginLimiter is the per-address sign-in limiter shared with POST /api/auth/login (AuthHandler.IPLimiter):
+	// every login/begin and every failed login/finish counts.
+	LoginLimiter *ratelimit.Limiter
+	Logger       *slog.Logger
 }
 
 // OwnPasskeyView is one passkey in API responses; no key material.
@@ -32,6 +36,8 @@ type OwnPasskeyView struct {
 	BackedUp   bool       `json:"backedUp"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	// SuspectedClone: sign-in saw a signature counter that did not advance; this passkey no longer signs in.
+	SuspectedClone bool `json:"suspectedClone"`
 }
 
 // PasskeyList is the response of GET /api/auth/passkeys. Available/UnavailableReason say whether this page may
@@ -63,6 +69,20 @@ type RegisterFinishRequest struct {
 	Credential  json.RawMessage `json:"credential"`
 }
 
+// LoginBeginResponse carries the opaque challenge id and the options for navigator.credentials.get() (the same for
+// the "Sign in with a passkey" button and for conditional mediation, the login field's autofill).
+type LoginBeginResponse struct {
+	ChallengeID string          `json:"challengeId"`
+	Options     json.RawMessage `json:"options"`
+}
+
+// LoginFinishRequest is the body of POST /api/auth/passkeys/login/finish; Credential is the PublicKeyCredential
+// JSON (toJSON()) from navigator.credentials.get().
+type LoginFinishRequest struct {
+	ChallengeID string          `json:"challengeId"`
+	Credential  json.RawMessage `json:"credential"`
+}
+
 // RenamePasskeyRequest is the body of PATCH /api/auth/passkeys/{id}.
 type RenamePasskeyRequest struct {
 	Name string `json:"name"`
@@ -81,6 +101,14 @@ func (h *PasskeysHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", h.finish)
 	mux.HandleFunc("PATCH /api/auth/passkeys/{id}", h.rename)
 	mux.HandleFunc("DELETE /api/auth/passkeys/{id}", h.revoke)
+	mux.HandleFunc("POST /api/auth/passkeys/login/begin", h.loginBegin)
+	mux.HandleFunc("POST /api/auth/passkeys/login/finish", h.loginFinish)
+}
+
+// Available reports whether passkeys may be used on the page that sent r (GET /api/auth/methods).
+func (h *PasskeysHandler) Available(r *http.Request) bool {
+	_, err := h.relyingParty(r)
+	return err == nil
 }
 
 func (h *PasskeysHandler) logger() *slog.Logger {
@@ -105,7 +133,7 @@ func loopbackPeer(r *http.Request) bool {
 
 func ownPasskeyView(p domain.Passkey) OwnPasskeyView {
 	v := OwnPasskeyView{ID: p.ID, Name: string(p.Name), AAGUID: p.AAGUIDString(), Transports: p.Transports,
-		BackedUp: p.BackupState, CreatedAt: p.CreatedAt}
+		BackedUp: p.BackupState, CreatedAt: p.CreatedAt, SuspectedClone: !p.SuspectedCloneAt.IsZero()}
 	if v.Transports == nil {
 		v.Transports = []string{}
 	}
@@ -188,6 +216,75 @@ func (h *PasskeysHandler) finish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, ownPasskeyView(pk))
+}
+
+// loginBegin starts a passwordless sign-in (public). Every call counts against the client address, shared with
+// password sign-in, which also bounds the sign-in challenges one address can create.
+func (h *PasskeysHandler) loginBegin(w http.ResponseWriter, r *http.Request) {
+	client := httpx.ClientIP(r)
+	if !h.LoginLimiter.Allow(client) {
+		h.logger().Warn("passkey sign-in rate limited", "client", client)
+		rateLimited(w)
+		return
+	}
+	var in struct{}
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	rp, err := h.relyingParty(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	si, err := h.Service.BeginLogin(r.Context(), rp)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, LoginBeginResponse{ChallengeID: si.ChallengeID, Options: si.Options})
+}
+
+// loginFinish completes a passwordless sign-in (public). Failures count against the client address and all look
+// alike: 401 passkey_invalid. Success opens an ordinary kd_session (SameSite=Strict) replacing the browser's
+// previous one.
+func (h *PasskeysHandler) loginFinish(w http.ResponseWriter, r *http.Request) {
+	client := httpx.ClientIP(r)
+	if !h.LoginLimiter.Peek(client) {
+		h.logger().Warn("passkey sign-in rate limited", "client", client)
+		rateLimited(w)
+		return
+	}
+	var in LoginFinishRequest
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	rp, err := h.relyingParty(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	token, u, err := h.Service.FinishLogin(r.Context(), rp, in.ChallengeID, in.Credential, client)
+	if errors.Is(err, domain.ErrPasskeyInvalid) {
+		h.LoginLimiter.Allow(client)
+		h.logger().Warn("failed passkey sign-in", "client", client)
+		httpx.WriteError(w, http.StatusUnauthorized, "passkey_invalid", "the passkey could not be verified")
+		return
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+		if err := h.Service.RevokeSession(r.Context(), c.Value); err != nil {
+			h.logger().Warn("revoking previous session", "err", err)
+		}
+	}
+	//nolint:gosec // G124: Secure is set whenever the request is HTTPS; plain HTTP is the trusted-local profile.
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: httpx.ExternalHTTPS(r), MaxAge: int(domain.SessionMaxAge.Seconds()),
+	})
+	httpx.WriteJSON(w, http.StatusOK, LoginResult{User: view(u)})
 }
 
 func (h *PasskeysHandler) rename(w http.ResponseWriter, r *http.Request) {

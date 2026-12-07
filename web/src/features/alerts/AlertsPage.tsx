@@ -80,6 +80,8 @@ export function useAlertText() {
         return t("alerts.kind_youtrack_write_failed", { subject: a.subject, code: a.details.code ?? "?" });
       case "owner_recovered":
         return t("alerts.kind_owner_recovered", { subject: a.subject });
+      case "passkey_clone_suspected":
+        return t("alerts.kind_passkey_clone_suspected", { subject: a.subject, name: a.details.name ?? "?" });
       default:
         return t("alerts.kind_other", { kind: a.kind, subject: a.subject });
     }

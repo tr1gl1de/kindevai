@@ -1,25 +1,99 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { TextField } from "../../ui/Field";
 import { FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
-import { useLogin } from "./api";
+import { Button } from "../../ui/Button";
+import { useLogin, usePasskeyLogin } from "./api";
+import { conditionalMediationAvailable, isPasskeyCancel, passkeysSupported } from "./passkey";
 import { useAuthMethods } from "../telegram/api";
 import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
 
 const fields = ["login", "password"] as const;
 
+/** A sign-in challenge lives 2 minutes; the waiting autofill request is renewed before it expires. */
+const CONDITIONAL_RENEW_MS = 100_000;
+
+function PasskeyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+      <circle cx="9" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M2 20c0-3.3 3.1-6 7-6 1.3 0 2.5.3 3.5.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="18" cy="14" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M18 16.5V22m0-2.5h2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function LoginPage() {
   const { t } = useTranslation();
   const login = useLogin();
   const methods = useAuthMethods();
   const telegramUrl = methods.data?.telegram?.authUrl;
+  const passkeyEnabled = !!methods.data?.passkey && passkeysSupported();
+  const passkey = usePasskeyLogin(); // the "Sign in with a passkey" button
+  const autofill = usePasskeyLogin(); // conditional mediation: passkeys offered in the login field's autofill
+  const autofillRef = useRef(autofill.mutateAsync);
+  autofillRef.current = autofill.mutateAsync;
+  const conditional = useRef<AbortController | null>(null);
+  const [autofillRound, setAutofillRound] = useState(0);
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState({ login: "", password: "" });
   const [formError, setFormError] = useState<string>();
+
+  function passkeyError(err: unknown): string {
+    if (isApiError(err, "passkey_invalid")) return t("login.passkeyInvalid");
+    if (isApiError(err, "passkeys_unavailable")) return t("login.passkeyUnavailable");
+    return errorMessage(t, err);
+  }
+
+  // Conditional UI: one waiting request at a time, renewed before its challenge expires and after each attempt.
+  useEffect(() => {
+    if (!passkeyEnabled) return;
+    let stopped = false;
+    const ctl = new AbortController();
+    let renew: ReturnType<typeof setTimeout> | undefined;
+    void conditionalMediationAvailable().then((ok) => {
+      if (!ok || stopped) return;
+      conditional.current = ctl;
+      renew = setTimeout(() => {
+        ctl.abort();
+        setAutofillRound((n) => n + 1);
+      }, CONDITIONAL_RENEW_MS);
+      autofillRef.current({ mediation: "conditional", signal: ctl.signal }).then(
+        () => undefined,
+        (err: unknown) => {
+          if (stopped || ctl.signal.aborted) return;
+          if (!isPasskeyCancel(err)) setFormError(passkeyError(err));
+          clearTimeout(renew);
+          setAutofillRound((n) => n + 1);
+        },
+      );
+    });
+    return () => {
+      stopped = true;
+      clearTimeout(renew);
+      ctl.abort();
+      if (conditional.current === ctl) conditional.current = null;
+    };
+    // passkeyError only reads t; a language switch need not restart the waiting request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passkeyEnabled, autofillRound]);
+
+  async function onPasskey() {
+    setFormError(undefined);
+    conditional.current?.abort(); // the browser allows one WebAuthn request at a time
+    try {
+      await passkey.mutateAsync({});
+    } catch (err) {
+      if (!isPasskeyCancel(err)) setFormError(passkeyError(err));
+    } finally {
+      setAutofillRound((n) => n + 1);
+    }
+  }
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault();
@@ -46,7 +120,7 @@ export function LoginPage() {
           ref={register("login")}
           label={t("login.login")}
           error={errors.login}
-          autoComplete="username"
+          autoComplete={passkeyEnabled ? "username webauthn" : "username"}
           autoCapitalize="none"
           spellCheck={false}
           value={values.login}
@@ -71,7 +145,21 @@ export function LoginPage() {
           {login.isPending ? t("form.submitting") : t("login.submit")}
         </button>
       </form>
-      {telegramUrl && <TelegramLoginButton authUrl={telegramUrl} intent="login" divider />}
+      {passkeyEnabled && (
+        <>
+          <p className="login-divider">{t("login.or")}</p>
+          <Button
+            className="passkey-login"
+            icon={<PasskeyIcon />}
+            onClick={() => void onPasskey()}
+            loading={passkey.isPending}
+            loadingText={t("form.submitting")}
+          >
+            {t("login.passkey")}
+          </Button>
+        </>
+      )}
+      {telegramUrl && <TelegramLoginButton authUrl={telegramUrl} intent="login" divider={!passkeyEnabled} />}
     </AuthLayout>
   );
 }

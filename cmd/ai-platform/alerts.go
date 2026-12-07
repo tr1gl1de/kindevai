@@ -88,6 +88,7 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackWriteFailed, ev.YouTrackWriteFailed)       // KIN-107
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackWritePublished, ev.YouTrackWritePublished) // KIN-107
 	msg.Outbox.Handle(identityapp.TopicOwnerRecovered, ev.OwnerRecovered)                     // KIN-149
+	msg.Outbox.Handle(identityapp.TopicPasskeyCloneSuspected, ev.PasskeyCloneSuspected)       // KIN-150
 	bot := alertBot{
 		vault:    botTokenVault{&integrationsapp.Vault{Store: integrationsdb.New(inst.DB), Cipher: inst.Box, Now: time.Now}},
 		settings: tgRepo,

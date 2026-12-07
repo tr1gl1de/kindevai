@@ -17,7 +17,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 )
 
-// Ceremony runs WebAuthn registration with the platform's fixed policy: attestation none, discoverable
+// Ceremony runs WebAuthn registration and sign-in with the platform's fixed policy: attestation none, discoverable
 // credential (residentKey required), user verification required, algorithms ES256, EdDSA, RS256.
 type Ceremony struct {
 	DisplayName string       // RP name shown by the authenticator; "Kindevai" when empty
@@ -45,17 +45,98 @@ func (c Ceremony) relyingParty(rp domain.RelyingParty) (*webauthn.WebAuthn, erro
 			ResidentKey:        protocol.ResidentKeyRequirementRequired,
 			UserVerification:   protocol.VerificationRequired,
 		},
-		Timeouts: webauthn.TimeoutsConfig{Registration: webauthn.TimeoutConfig{Timeout: domain.RegisterChallengeTTL}},
+		Timeouts: webauthn.TimeoutsConfig{
+			Registration: webauthn.TimeoutConfig{Timeout: domain.RegisterChallengeTTL},
+			Login:        webauthn.TimeoutConfig{Timeout: domain.LoginChallengeTTL, TimeoutUVD: domain.LoginChallengeTTL},
+		},
 	})
 }
 
-// user is the account as the library sees it.
-type user struct{ app.PasskeyUser }
+// user is the account as the library sees it; creds is the one credential being asserted at sign-in.
+type user struct {
+	app.PasskeyUser
+	creds []webauthn.Credential
+}
 
 func (u user) WebAuthnID() []byte                         { return u.Handle }
 func (u user) WebAuthnName() string                       { return u.Name }
 func (u user) WebAuthnDisplayName() string                { return u.Name }
-func (u user) WebAuthnCredentials() []webauthn.Credential { return nil }
+func (u user) WebAuthnCredentials() []webauthn.Credential { return u.creds }
+
+// credential is a stored passkey as the library verifies an assertion with it.
+func credential(p domain.Passkey) webauthn.Credential {
+	c := webauthn.Credential{
+		ID:              p.CredentialID,
+		PublicKey:       p.PublicKey,
+		AttestationType: p.AttestationType,
+		Flags: webauthn.CredentialFlags{UserPresent: true, UserVerified: p.UserVerified,
+			BackupEligible: p.BackupEligible, BackupState: p.BackupState},
+		Authenticator: webauthn.Authenticator{AAGUID: p.AAGUID, SignCount: p.SignCount,
+			Attachment: protocol.AuthenticatorAttachment(p.Attachment)},
+	}
+	for _, t := range p.Transports {
+		c.Transport = append(c.Transport, protocol.AuthenticatorTransport(t))
+	}
+	return c
+}
+
+// AssertionOptions returns {"publicKey": PublicKeyCredentialRequestOptions} for navigator.credentials.get() of a
+// discoverable sign-in: no allowCredentials (the authenticator offers its passkeys for the RP), user verification
+// required. The same options serve the button and conditional mediation (autofill); the browser picks the mode.
+func (c Ceremony) AssertionOptions(rp domain.RelyingParty, challenge []byte) (json.RawMessage, error) {
+	w, err := c.relyingParty(rp)
+	if err != nil {
+		return nil, fmt.Errorf("webauthn config: %w", err)
+	}
+	withChallenge := func(o *protocol.PublicKeyCredentialRequestOptions) error {
+		o.Challenge = challenge
+		return nil
+	}
+	assertion, _, err := w.BeginDiscoverableLogin(withChallenge)
+	if err != nil {
+		return nil, fmt.Errorf("begin login: %w", err)
+	}
+	return json.Marshal(struct {
+		PublicKey protocol.PublicKeyCredentialRequestOptions `json:"publicKey"`
+	}{assertion.Response})
+}
+
+// VerifyAssertion verifies a sign-in response (the PublicKeyCredential JSON from navigator.credentials.get()):
+// find resolves the presented credential id and user handle to the stored passkey and its account; then origin,
+// RP ID hash, user presence and verification, backup flags and the signature are checked. Any failure, including
+// find's, is domain.ErrPasskeyInvalid. The signature counter is returned unjudged: the caller applies the clone rule.
+func (c Ceremony) VerifyAssertion(rp domain.RelyingParty, challenge, response []byte,
+	find func(credentialID, userHandle []byte) (app.PasskeyUser, domain.Passkey, error)) (app.PasskeyAssertion, error) {
+	w, err := c.relyingParty(rp)
+	if err != nil {
+		return app.PasskeyAssertion{}, fmt.Errorf("webauthn config: %w", err)
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
+	if err != nil {
+		c.logger().Info("passkey sign-in rejected", "stage", "parse", "err", detail(err))
+		return app.PasskeyAssertion{}, domain.ErrPasskeyInvalid
+	}
+	var found domain.Passkey
+	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
+		u, p, err := find(rawID, userHandle)
+		if err != nil {
+			return nil, err
+		}
+		found = p
+		return user{PasskeyUser: u, creds: []webauthn.Credential{credential(p)}}, nil
+	}
+	session := webauthn.SessionData{
+		Challenge:        protocol.URLEncodedBase64(challenge).String(),
+		RelyingPartyID:   rp.ID,
+		UserVerification: protocol.VerificationRequired,
+		Expires:          time.Time{}, // expiry is enforced by the challenge store
+	}
+	if _, err := w.ValidateDiscoverableLogin(handler, session, parsed); err != nil {
+		c.logger().Info("passkey sign-in rejected", "stage", "verify", "err", detail(err))
+		return app.PasskeyAssertion{}, domain.ErrPasskeyInvalid
+	}
+	return app.PasskeyAssertion{Passkey: found, SignCount: parsed.Response.AuthenticatorData.Counter}, nil
+}
 
 // CreationOptions returns {"publicKey": PublicKeyCredentialCreationOptions} for navigator.credentials.create().
 func (c Ceremony) CreationOptions(rp domain.RelyingParty, u app.PasskeyUser, challenge []byte,
@@ -76,7 +157,7 @@ func (c Ceremony) CreationOptions(rp domain.RelyingParty, u app.PasskeyUser, cha
 		o.Challenge = challenge // the server-stored challenge, not one the library would make up
 		return nil
 	}
-	creation, _, err := w.BeginRegistration(user{u}, webauthn.WithCredentialParameters(credentialParams),
+	creation, _, err := w.BeginRegistration(user{PasskeyUser: u}, webauthn.WithCredentialParameters(credentialParams),
 		webauthn.WithExclusions(excl), withChallenge)
 	if err != nil {
 		return nil, fmt.Errorf("begin registration: %w", err)
@@ -104,7 +185,7 @@ func (c Ceremony) VerifyCreation(rp domain.RelyingParty, u app.PasskeyUser, chal
 		CredParams:       credentialParams,
 		Expires:          time.Time{}, // expiry is enforced by the challenge store
 	}
-	cred, err := w.CreateCredential(user{u}, session, parsed)
+	cred, err := w.CreateCredential(user{PasskeyUser: u}, session, parsed)
 	if err != nil {
 		c.logger().Info("passkey registration rejected", "stage", "verify", "err", detail(err))
 		return domain.Passkey{}, domain.ErrPasskeyInvalid

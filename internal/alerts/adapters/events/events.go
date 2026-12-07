@@ -529,3 +529,26 @@ func (h Handlers) OwnerRecovered(ctx context.Context, d messaging.Delivery) erro
 		Severity: domain.SeverityCritical, DedupKey: OwnerRecoveredDedupKey(p.RecoveryID), Subject: p.Login,
 		Details: map[string]string{"userId": p.UserID, "login": p.Login}}))
 }
+
+// PasskeyCloneDedupKey identifies one suspected cloned passkey (it is blocked after the first, so one alert each).
+func PasskeyCloneDedupKey(passkeyID string) string { return "passkey-clone/" + passkeyID }
+
+// PasskeyCloneSuspected handles alerts.passkey_clone_suspected {userId, login, passkeyId, name, at} (KIN-150): a
+// critical platform alert for the Owners. It is closed by a person, never by a monitor.
+func (h Handlers) PasskeyCloneSuspected(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		UserID    string `json:"userId"`
+		Login     string `json:"login"`
+		PasskeyID string `json:"passkeyId"`
+		Name      string `json:"name"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.UserID == "" || p.PasskeyID == "" {
+		return messaging.Permanent(errors.New("passkey_clone_suspected: no userId or passkeyId"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindPasskeyCloneSuspected,
+		Severity: domain.SeverityCritical, DedupKey: PasskeyCloneDedupKey(p.PasskeyID), Subject: p.Login,
+		Details: map[string]string{"userId": p.UserID, "login": p.Login, "passkeyId": p.PasskeyID, "name": p.Name}}))
+}

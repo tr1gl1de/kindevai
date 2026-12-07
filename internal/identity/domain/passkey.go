@@ -47,6 +47,9 @@ var (
 	ErrReauthRequired = errors.New("recent sign-in required")
 	// ErrReauthFailed means the re-entered password was wrong (or the account has none).
 	ErrReauthFailed = errors.New("re-authentication failed")
+	// ErrPasskeyCloneSuspected means the authenticator's signature counter did not advance (KIN-150): the
+	// credential's private key is probably in two places.
+	ErrPasskeyCloneSuspected = errors.New("passkey clone suspected")
 	// ErrPasskeysUnavailable means this installation's address does not allow WebAuthn.
 	ErrPasskeysUnavailable = errors.New("passkeys unavailable")
 )
@@ -97,6 +100,19 @@ type Passkey struct {
 	Name            PasskeyName
 	CreatedAt       time.Time
 	LastUsedAt      time.Time // zero until the first sign-in (KIN-150)
+	// SuspectedCloneAt is when sign-in saw a signature counter that did not advance; such a passkey never signs
+	// in again (the user revokes it and registers a new one). Zero when never suspected.
+	SuspectedCloneAt time.Time
+}
+
+// CheckSignCount applies the WebAuthn signature-counter rule (KIN-150): when both the stored and the received
+// counter are non-zero, the received one must be greater, otherwise ErrPasskeyCloneSuspected. Synced passkeys
+// always report 0 and are accepted.
+func CheckSignCount(stored, received uint32) error {
+	if stored != 0 && received != 0 && received <= stored {
+		return ErrPasskeyCloneSuspected
+	}
+	return nil
 }
 
 // AAGUIDString formats the authenticator model id as a UUID ("" when absent).

@@ -169,3 +169,43 @@ func TestChallengeIsSingleUseAndBound(t *testing.T) {
 		t.Fatalf("challenges after sweep = %d, %v", n, err)
 	}
 }
+
+// KIN-150: the counter update is conditional, so a sign-in that lost a race to a newer counter is a clone too; a
+// suspected clone never records a sign-in again.
+func TestPasskeySignInCounterAndCloneMark(t *testing.T) {
+	t.Parallel()
+	r, _ := passkeyFixture(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	if err := r.Create(ctx, domain.Passkey{ID: "pk1", UserID: "u1", CredentialID: []byte("cred-1"), PublicKey: []byte("cose"),
+		Name: "Mac", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ByCredentialID(ctx, []byte("nope")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown credential = %v", err)
+	}
+	for _, step := range []struct {
+		count uint32
+		err   error
+	}{{0, nil}, {4, nil}, {4, domain.ErrPasskeyCloneSuspected}, {3, domain.ErrPasskeyCloneSuspected}, {0, nil}, {5, nil}} {
+		if err := r.RecordSignIn(ctx, "pk1", step.count, now); !errors.Is(err, step.err) {
+			t.Fatalf("RecordSignIn(%d) = %v, want %v", step.count, err, step.err)
+		}
+	}
+	p, err := r.ByCredentialID(ctx, []byte("cred-1"))
+	if err != nil || p.SignCount != 5 || !p.LastUsedAt.Equal(now) || !p.SuspectedCloneAt.IsZero() {
+		t.Fatalf("after sign-ins %+v, %v", p, err)
+	}
+	if marked, err := r.MarkSuspectedClone(ctx, "pk1", now); !marked || err != nil {
+		t.Fatalf("mark = %v, %v", marked, err)
+	}
+	if marked, err := r.MarkSuspectedClone(ctx, "pk1", now); marked || err != nil {
+		t.Fatalf("second mark = %v, %v", marked, err)
+	}
+	if err := r.RecordSignIn(ctx, "pk1", 9, now); !errors.Is(err, domain.ErrPasskeyCloneSuspected) {
+		t.Fatalf("sign-in of a suspected clone = %v", err)
+	}
+	if p, _ := r.ByCredentialID(ctx, []byte("cred-1")); !p.SuspectedCloneAt.Equal(now) {
+		t.Fatalf("suspected clone at = %v", p.SuspectedCloneAt)
+	}
+}

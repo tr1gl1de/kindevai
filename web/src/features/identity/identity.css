@@ -24,3 +24,27 @@
   padding: 0;
   margin: 0 0 var(--space);
 }
+
+/* KIN-150: "or" between the password form and the other ways to sign in; the passkey button spans the sign-in
+   card like the Telegram one (full redesign: KIN-151). */
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: var(--space) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.passkey-login {
+  width: 100%;
+}
+.passkey-login + .tg-login {
+  margin-top: var(--space);
+}

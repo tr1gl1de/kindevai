@@ -38,6 +38,9 @@ var publicAPI = map[string]bool{
 	// login page.
 	"/api/auth/telegram-web/login": true,
 	"/api/auth/methods":            true,
+	// Passkey sign-in (KIN-150) proves identity with a WebAuthn assertion; rate limited per address with password login.
+	"/api/auth/passkeys/login/begin":  true,
+	"/api/auth/passkeys/login/finish": true,
 	// A new runner has only its one-time enrollment token (runners context; rate limited per client address).
 	"/api/runners/enroll": true,
 	// YouTrack calls the intake webhook with its shared secret (integrations context; rate limited per address).

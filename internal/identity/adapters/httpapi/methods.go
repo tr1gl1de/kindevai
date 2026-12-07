@@ -13,9 +13,15 @@ type TelegramWebLoginSource interface {
 	WebLoginURL(ctx context.Context) (string, error)
 }
 
+// PasskeyAvailability tells whether the page that sent a request may use passkeys (*PasskeysHandler).
+type PasskeyAvailability interface {
+	Available(r *http.Request) bool
+}
+
 // MethodsHandler serves GET /api/auth/methods (public): the sign-in methods the login page offers.
 type MethodsHandler struct {
 	Telegram TelegramWebLoginSource
+	Passkeys PasskeyAvailability // nil: no passkey sign-in
 	Logger   *slog.Logger
 }
 
@@ -28,6 +34,7 @@ type TelegramMethodView struct {
 type AuthMethodsView struct {
 	Password bool                `json:"password"`
 	Telegram *TelegramMethodView `json:"telegram"`
+	Passkey  bool                `json:"passkey"` // KIN-150: passkey sign-in works on this page
 }
 
 // Register mounts the route.
@@ -36,7 +43,7 @@ func (h *MethodsHandler) Register(mux *http.ServeMux) {
 }
 
 func (h *MethodsHandler) methods(w http.ResponseWriter, r *http.Request) {
-	out := AuthMethodsView{Password: true}
+	out := AuthMethodsView{Password: true, Passkey: h.Passkeys != nil && h.Passkeys.Available(r)}
 	if h.Telegram != nil {
 		u, err := h.Telegram.WebLoginURL(r.Context())
 		if err != nil { // the login page still offers the other methods

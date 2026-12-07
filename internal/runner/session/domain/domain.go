@@ -72,6 +72,9 @@ type Assignment struct {
 	Base string
 	// Token is the short-lived git credential for Repository (KIN-28/KIN-29), held in memory only.
 	Token Secret
+	// OutputsToken authorizes uploading the attempt's agent artifacts (KIN-132); kept in the attempt's journal record
+	// so a restarted runner still returns them.
+	OutputsToken Secret
 	// The AI CLI run (KIN-79; Adapter AgentClaude or AgentCodex): the model, the role the step runs as, the
 	// prompt/context package, the native session id to resume, the permission bypass request and the run's timeout
 	// (0: DefaultAgentTimeout).
@@ -301,6 +304,11 @@ type Record struct {
 	// Sandbox is the strict egress sandbox the attempt runs in (KIN-81; nil: none): a restarted runner serves its
 	// proxy adapter again at Endpoint, with the profile of (Project, Role), or stops the attempt.
 	Sandbox *SandboxRef `json:"sandbox,omitempty"`
+	// OutputsToken is the attempt's artifact upload token (KIN-132; "" none: the attempt has no outbox), kept so a
+	// restarted runner still returns its files (the journal is the runner's own, 0600); Outputs is how far they were
+	// returned.
+	OutputsToken string         `json:"outputsToken,omitempty"`
+	Outputs      *OutputsResult `json:"outputs,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.

@@ -141,3 +141,26 @@ func TestUploadOutputs(t *testing.T) {
 		t.Fatalf("quota %d %v", c, m)
 	}
 }
+
+// AC (KIN-132, KIN-131 follow-up): a signer made from the installation's stored key accepts the tokens its
+// predecessor (before a Control Plane restart) issued; another key does not.
+func TestSignerFromKeyAcceptsTokensAcrossRestart(t *testing.T) {
+	t.Parallel()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	before, err := NewSignerKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := before.SignOutputs("r1", "step-1", 2)
+	after, _ := NewSignerKey(append([]byte{}, key...))
+	if g, err := after.VerifyOutputs(tok); err != nil || g.Step != "step-1" {
+		t.Fatalf("token from before the restart refused: %v", err)
+	}
+	other, _ := NewSignerKey([]byte("fedcba9876543210fedcba9876543210"))
+	if _, err := other.VerifyOutputs(tok); !errors.Is(err, ErrToken) {
+		t.Fatal("token accepted under another key")
+	}
+	if _, err := NewSignerKey([]byte("short")); err == nil {
+		t.Fatal("a short key was accepted")
+	}
+}

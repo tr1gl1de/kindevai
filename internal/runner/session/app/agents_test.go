@@ -41,7 +41,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	}
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
-	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile,
+	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
 		Timeout: req.Timeout}, nil
 }
 

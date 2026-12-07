@@ -66,7 +66,7 @@ func TestPickRoute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r, c, reason, ok := PickRoute(tt.cands, nil, tt.held, tt.chain, tt.cooling)
+			r, c, reason, ok := PickRoute(tt.cands, nil, tt.held, tt.chain, tt.cooling, nil)
 			if ok != (tt.wantRunner != "") || r.ID != tt.wantRunner || c.Agent != tt.wantAgent {
 				t.Fatalf("PickRoute = %s/%s ok=%v, want %s/%s", r.ID, c.Agent, ok, tt.wantRunner, tt.wantAgent)
 			}

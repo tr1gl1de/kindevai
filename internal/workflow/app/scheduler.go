@@ -39,6 +39,9 @@ type AgentRoute struct {
 	Blocked string
 	// Cooling reports a runner's CLI held after cli_limit (until a reset, or until the Owner acts); nil: none.
 	Cooling func(runnerID, agent string) (domain.Cooling, bool)
+	// NearLimit reports a runner's CLI at 90% or more of a fresh usage window (KIN-142): it ranks below the others
+	// for that CLI; nil: none.
+	NearLimit func(runnerID, agent string) bool
 }
 
 // AgentMock is the agent of mock plans (the mock adapter, no AI): they are never routed.
@@ -344,7 +347,7 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		}
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitAgent, Detail: detail}, false, nil
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling)
+	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
 }
 

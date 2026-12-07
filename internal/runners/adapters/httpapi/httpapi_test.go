@@ -45,6 +45,9 @@ type env struct {
 	db  *sql.DB
 	now atomic.Pointer[time.Time]
 	tel *app.Telemetry
+	// KIN-142: the CLI usage service and the cli.usage_refresh commands it queued.
+	usage *app.Usage
+	cmds  *cmdLog
 }
 
 // newEnv serves the runners API; X-Test-User stands in for the identity middleware.
@@ -83,6 +86,11 @@ func newEnv(t *testing.T, burst int) *env {
 			Output: sqlite.New(d), OutputPolicy: domain.RetentionPolicy{Output: 3 * domain.Day, Events: 7 * domain.Day, MaxOutputBytes: 100 << 20}},
 	}
 	e.tel = h.Telemetry
+	e.cmds = &cmdLog{}
+	h.Usage = &app.Usage{Repo: sqlite.New(d), Runners: sqlite.New(d), Tx: db.Transactor{DB: d},
+		Outbox: messaging.NewOutbox(d, messaging.Config{}), Audit: h.Service.Audit, Commands: e.cmds, Now: clock,
+		NewID: func() string { return "u" + string(rune('a'+n.Add(1))) }}
+	e.usage = h.Usage
 	mux := http.NewServeMux()
 	h.Register(mux)
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

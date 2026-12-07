@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Me } from "../../api/types";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
@@ -29,12 +29,12 @@ function fakeCredential() {
   };
 }
 
-let get: ReturnType<typeof vi.fn>;
+let get: Mock<(opts: CredentialRequestOptions) => Promise<unknown>>;
 let conditional = false;
 
 beforeEach(() => {
   conditional = false;
-  get = vi.fn();
+  get = vi.fn<(opts: CredentialRequestOptions) => Promise<unknown>>();
   vi.stubGlobal(
     "PublicKeyCredential",
     Object.assign(function PublicKeyCredential() {}, { isConditionalMediationAvailable: () => Promise.resolve(conditional) }),
@@ -89,7 +89,7 @@ describe("passkey sign-in (KIN-150)", () => {
     await expectAccessible(container);
     await userEvent.setup().click(button);
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
-    const opts = get.mock.calls[0]![0] as CredentialRequestOptions;
+    const opts = get.mock.calls[0]![0];
     expect(opts.mediation).toBeUndefined();
     expect(bufferToBase64url(opts.publicKey!.challenge as ArrayBuffer)).toBe(CHALLENGE);
     expect(opts.publicKey!.allowCredentials).toEqual([]);
@@ -114,7 +114,7 @@ describe("passkey sign-in (KIN-150)", () => {
     get.mockResolvedValue(fakeCredential());
     await renderApp("/", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Обзор" })).toBeInTheDocument();
-    expect((get.mock.calls[0]![0] as CredentialRequestOptions).mediation).toBe("conditional");
+    expect(get.mock.calls[0]![0].mediation).toBe("conditional");
     expect(finished).toHaveLength(1);
   });
 
@@ -131,5 +131,22 @@ describe("passkey sign-in (KIN-150)", () => {
     await user.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("does not retry the autofill request after a refusal it cannot fix (no loop against the rate limit)", async () => {
+    conditional = true;
+    passkeyServer();
+    let begins = 0;
+    server.use(
+      http.post("/api/auth/passkeys/login/begin", () => {
+        begins++;
+        return apiError(429, "rate_limited");
+      }),
+    );
+    await renderApp("/", "en");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300)); // a loop would have called begin again by now
+    expect(begins).toBe(1);
+    expect(get).not.toHaveBeenCalled();
   });
 });

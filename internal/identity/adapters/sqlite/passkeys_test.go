@@ -187,7 +187,8 @@ func TestPasskeySignInCounterAndCloneMark(t *testing.T) {
 	for _, step := range []struct {
 		count uint32
 		err   error
-	}{{0, nil}, {4, nil}, {4, domain.ErrPasskeyCloneSuspected}, {3, domain.ErrPasskeyCloneSuspected}, {0, nil}, {5, nil}} {
+	}{{0, nil}, {4, nil}, {4, domain.ErrPasskeyCloneSuspected}, {3, domain.ErrPasskeyCloneSuspected}, {0, nil},
+		{4, domain.ErrPasskeyCloneSuspected}, {5, nil}} { // a received 0 never lowers the stored counter
 		if err := r.RecordSignIn(ctx, "pk1", step.count, now); !errors.Is(err, step.err) {
 			t.Fatalf("RecordSignIn(%d) = %v, want %v", step.count, err, step.err)
 		}

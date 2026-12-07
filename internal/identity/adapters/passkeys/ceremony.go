@@ -5,6 +5,7 @@ package passkeys
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -104,7 +105,7 @@ func (c Ceremony) AssertionOptions(rp domain.RelyingParty, challenge []byte) (js
 // VerifyAssertion verifies a sign-in response (the PublicKeyCredential JSON from navigator.credentials.get()):
 // find resolves the presented credential id and user handle to the stored passkey and its account; then origin,
 // RP ID hash, user presence and verification, backup flags and the signature are checked. Any failure, including
-// find's, is domain.ErrPasskeyInvalid. The signature counter is returned unjudged: the caller applies the clone rule.
+// find returning domain.ErrNotFound, is domain.ErrPasskeyInvalid; any other error of find is returned wrapped. The signature counter is returned unjudged: the caller applies the clone rule.
 func (c Ceremony) VerifyAssertion(rp domain.RelyingParty, challenge, response []byte,
 	find func(credentialID, userHandle []byte) (app.PasskeyUser, domain.Passkey, error)) (app.PasskeyAssertion, error) {
 	w, err := c.relyingParty(rp)
@@ -117,9 +118,11 @@ func (c Ceremony) VerifyAssertion(rp domain.RelyingParty, challenge, response []
 		return app.PasskeyAssertion{}, domain.ErrPasskeyInvalid
 	}
 	var found domain.Passkey
+	var findErr error
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
 		u, p, err := find(rawID, userHandle)
 		if err != nil {
+			findErr = err
 			return nil, err
 		}
 		found = p
@@ -132,6 +135,9 @@ func (c Ceremony) VerifyAssertion(rp domain.RelyingParty, challenge, response []
 		Expires:          time.Time{}, // expiry is enforced by the challenge store
 	}
 	if _, err := w.ValidateDiscoverableLogin(handler, session, parsed); err != nil {
+		if findErr != nil && !errors.Is(findErr, domain.ErrNotFound) { // a storage failure, not a bad credential
+			return app.PasskeyAssertion{}, fmt.Errorf("looking up the passkey: %w", findErr)
+		}
 		c.logger().Info("passkey sign-in rejected", "stage", "verify", "err", detail(err))
 		return app.PasskeyAssertion{}, domain.ErrPasskeyInvalid
 	}

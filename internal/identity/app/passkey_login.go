@@ -89,6 +89,7 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 		}
 		handle, err := s.Repo.UserHandle(ctx, p.UserID)
 		if err != nil {
+			unknown = errors.Is(err, domain.ErrNotFound)
 			return PasskeyUser{}, domain.Passkey{}, err
 		}
 		if subtle.ConstantTimeCompare(handle, userHandle) != 1 { // the credential belongs to another account
@@ -96,6 +97,7 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, rp domain.RelyingParty
 			return PasskeyUser{}, domain.Passkey{}, domain.ErrNotFound
 		}
 		if u, err = s.Users.ByID(ctx, p.UserID); err != nil {
+			unknown = errors.Is(err, domain.ErrNotFound)
 			return PasskeyUser{}, domain.Passkey{}, err
 		}
 		return PasskeyUser{Handle: handle, Name: string(u.Login)}, p, nil
@@ -154,6 +156,9 @@ func (s *PasskeyService) cloneSuspected(ctx context.Context, u domain.User, p do
 		marked, err := s.Repo.MarkSuspectedClone(ctx, p.ID, now)
 		if err != nil || !marked {
 			return err
+		}
+		if cur, err := s.Repo.ByCredentialID(ctx, p.CredentialID); err == nil { // the counter a concurrent sign-in stored
+			p.SignCount = cur.SignCount
 		}
 		if s.Outbox != nil {
 			b, err := json.Marshal(PasskeyCloneSuspectedEvent{UserID: u.ID, Login: string(u.Login), PasskeyID: p.ID,

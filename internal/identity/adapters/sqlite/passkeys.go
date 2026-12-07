@@ -139,9 +139,10 @@ func (r *PasskeyRepository) ByCredentialID(ctx context.Context, credentialID []b
 }
 
 // RecordSignIn stores the new signature counter and last use unless the passkey is a suspected clone or its stored
-// counter moved on concurrently so that signCount no longer advances it: then domain.ErrPasskeyCloneSuspected.
+// counter moved on concurrently so that signCount no longer advances it: then domain.ErrPasskeyCloneSuspected. A
+// received 0 (synced passkey) never lowers a stored counter, so a clone reporting 0 cannot reset the clone check.
 func (r *PasskeyRepository) RecordSignIn(ctx context.Context, id string, signCount uint32, at time.Time) error {
-	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE webauthn_credentials SET sign_count = ?1, last_used_at = ?2
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE webauthn_credentials SET sign_count = max(sign_count, ?1), last_used_at = ?2
 		WHERE id = ?3 AND suspected_clone_at IS NULL AND (sign_count = 0 OR ?1 = 0 OR sign_count < ?1)`,
 		int64(signCount), at.UTC().Format(tsFormat), id)
 	if err != nil {

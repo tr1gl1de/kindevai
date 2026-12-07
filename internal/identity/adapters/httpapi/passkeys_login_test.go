@@ -381,3 +381,17 @@ func TestAuthMethodsReportPasskeyAvailability(t *testing.T) {
 		}
 	}
 }
+
+// A storage failure while looking up the credential is a 500, not a refused passkey charged to the client.
+func TestPasskeySignInStorageFailureIsNotACredentialFailure(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	a := e.withPasskey(t)
+	id, opts := e.loginBegin(t)
+	if _, err := e.db.ExecContext(t.Context(), "DROP TABLE webauthn_user_handles"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.loginFinish(t, id, a.get(t, opts)); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("finish with a broken store = %d %s", rec.Code, rec.Body)
+	}
+}

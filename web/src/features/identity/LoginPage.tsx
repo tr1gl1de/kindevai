@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { isApiError } from "../../api/client";
 import { TextField } from "../../ui/Field";
 import { FormAlert, PageHeading } from "../../ui/feedback";
@@ -16,6 +17,14 @@ const fields = ["login", "password"] as const;
 
 /** A sign-in challenge lives 2 minutes; the waiting autofill request is renewed before it expires. */
 const CONDITIONAL_RENEW_MS = 100_000;
+/** Autofill requests per page view (about 50 minutes of renewals): an idle login page stops spending sign-in attempts. */
+const MAX_AUTOFILL_ROUNDS = 30;
+
+function passkeyError(t: TFunction, err: unknown): string {
+  if (isApiError(err, "passkey_invalid")) return t("login.passkeyInvalid");
+  if (isApiError(err, "passkeys_unavailable")) return t("login.passkeyUnavailable");
+  return errorMessage(t, err);
+}
 
 function PasskeyIcon() {
   return (
@@ -35,24 +44,19 @@ export function LoginPage() {
   const telegramUrl = methods.data?.telegram?.authUrl;
   const passkeyEnabled = !!methods.data?.passkey && passkeysSupported();
   const passkey = usePasskeyLogin(); // the "Sign in with a passkey" button
-  const autofill = usePasskeyLogin(); // conditional mediation: passkeys offered in the login field's autofill
-  const autofillRef = useRef(autofill.mutateAsync);
-  autofillRef.current = autofill.mutateAsync;
+  // Conditional mediation: passkeys offered in the login field's autofill. mutateAsync is stable across renders.
+  const { mutateAsync: autofillLogin } = usePasskeyLogin();
   const conditional = useRef<AbortController | null>(null);
   const [autofillRound, setAutofillRound] = useState(0);
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState({ login: "", password: "" });
   const [formError, setFormError] = useState<string>();
 
-  function passkeyError(err: unknown): string {
-    if (isApiError(err, "passkey_invalid")) return t("login.passkeyInvalid");
-    if (isApiError(err, "passkeys_unavailable")) return t("login.passkeyUnavailable");
-    return errorMessage(t, err);
-  }
-
-  // Conditional UI: one waiting request at a time, renewed before its challenge expires and after each attempt.
+  // Conditional UI: one waiting request at a time, renewed before its challenge expires and after a refused passkey.
+  // Any other failure (rate limit, unavailable, network, a browser refusing conditional requests) stops it for this
+  // page view: renewing at once would loop, and every begin counts against the sign-in limit shared with passwords.
   useEffect(() => {
-    if (!passkeyEnabled) return;
+    if (!passkeyEnabled || autofillRound >= MAX_AUTOFILL_ROUNDS) return;
     let stopped = false;
     const ctl = new AbortController();
     let renew: ReturnType<typeof setTimeout> | undefined;
@@ -63,13 +67,13 @@ export function LoginPage() {
         ctl.abort();
         setAutofillRound((n) => n + 1);
       }, CONDITIONAL_RENEW_MS);
-      autofillRef.current({ mediation: "conditional", signal: ctl.signal }).then(
+      autofillLogin({ mediation: "conditional", signal: ctl.signal }).then(
         () => undefined,
         (err: unknown) => {
           if (stopped || ctl.signal.aborted) return;
-          if (!isPasskeyCancel(err)) setFormError(passkeyError(err));
           clearTimeout(renew);
-          setAutofillRound((n) => n + 1);
+          if (!isPasskeyCancel(err)) setFormError(passkeyError(t, err));
+          if (isApiError(err, "passkey_invalid")) setAutofillRound((n) => n + 1);
         },
       );
     });
@@ -79,9 +83,7 @@ export function LoginPage() {
       ctl.abort();
       if (conditional.current === ctl) conditional.current = null;
     };
-    // passkeyError only reads t; a language switch need not restart the waiting request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [passkeyEnabled, autofillRound]);
+  }, [passkeyEnabled, autofillRound, autofillLogin, t]);
 
   async function onPasskey() {
     setFormError(undefined);
@@ -89,7 +91,7 @@ export function LoginPage() {
     try {
       await passkey.mutateAsync({});
     } catch (err) {
-      if (!isPasskeyCancel(err)) setFormError(passkeyError(err));
+      if (!isPasskeyCancel(err)) setFormError(passkeyError(t, err));
     } finally {
       setAutofillRound((n) => n + 1);
     }

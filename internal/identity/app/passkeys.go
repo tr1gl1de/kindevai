@@ -61,7 +61,8 @@ type PasskeyCeremony interface {
 	// AssertionOptions returns the JSON for navigator.credentials.get() of a discoverable sign-in (KIN-150).
 	AssertionOptions(rp domain.RelyingParty, challenge []byte) (json.RawMessage, error)
 	// VerifyAssertion checks a sign-in response against the challenge, RP ID and origins with the passkey find
-	// returns for the presented credential id and user handle; any failure is domain.ErrPasskeyInvalid.
+	// returns for the presented credential id and user handle; any failure is domain.ErrPasskeyInvalid, except
+	// that find's own errors other than domain.ErrNotFound (storage failures) are returned as they are.
 	VerifyAssertion(rp domain.RelyingParty, challenge, response []byte,
 		find func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error)) (PasskeyAssertion, error)
 }

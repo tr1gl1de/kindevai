@@ -12,18 +12,44 @@ import (
 
 type fakeNotifier struct {
 	mu       sync.Mutex
-	finished []string // id:state
+	finished []string // id:state of completed/failed/merged events
+	events   []TaskEvent
 	fail     error
 }
 
-func (f *fakeNotifier) TaskFinished(_ context.Context, t domain.Task) error {
+func (f *fakeNotifier) TaskEvent(_ context.Context, t domain.Task, e TaskEvent) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {
 		return f.fail
 	}
-	f.finished = append(f.finished, t.ID+":"+string(t.State))
+	f.events = append(f.events, e)
+	if e.Kind == EventCompleted || e.Kind == EventFailed || e.Kind == EventMerged {
+		f.finished = append(f.finished, t.ID+":"+string(t.State))
+	}
 	return nil
+}
+
+func (f *fakeNotifier) kinds() []TaskEventKind {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []TaskEventKind
+	for _, e := range f.events {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+func (f *fakeNotifier) of(k TaskEventKind) []TaskEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []TaskEvent
+	for _, e := range f.events {
+		if e.Kind == k {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // failTask runs the task's first step into a final failure (all attempts fail).
@@ -77,6 +103,10 @@ func TestCompletedTaskNotifiesButOtherTransitionsDoNot(t *testing.T) {
 	if len(n.finished) != 0 {
 		t.Fatalf("finished after block/resume = %v", n.finished)
 	}
+	// KIN-144: entering BLOCKED is its own event, with the reason category only.
+	if b := n.of(EventBlocked); len(b) != 1 || b[0].Reason != "runner" || b[0].Seq == "" {
+		t.Fatalf("blocked events = %+v", b)
+	}
 	// VERIFYING -> COMPLETED goes through updateTask, the path every task use case shares.
 	for _, to := range []domain.TaskState{domain.TaskRunning, domain.TaskVerifying, domain.TaskCompleted} {
 		if _, err := e.svc.updateTask(ctx, task.ID, func(_ context.Context, tk *domain.Task, now time.Time) error {
@@ -112,5 +142,63 @@ func TestNotifierFailureFailsTheTransition(t *testing.T) {
 	task := e.readyTask(t)
 	if err := e.failTask(t, task); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want the notifier's error", err)
+	}
+}
+
+// KIN-144 AC: a plan revision that waits for review is announced once per revision (entering AWAITING_APPROVAL).
+func TestAwaitingApprovalIsAnnouncedPerRevision(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	n := &fakeNotifier{}
+	e.svc.Notifier = n
+	task := e.analyzingTask(t)
+	e.policy.raise = domain.RiskL3
+	if _, err := e.svc.SubmitPlan(t.Context(), task.ID, plan(domain.RiskL0), "planner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SubmitPlan(t.Context(), task.ID, plan(domain.RiskL0), "planner"); err != nil {
+		t.Fatal(err)
+	}
+	evs := n.of(EventAwaitingApproval)
+	if len(evs) != 2 || evs[0].Revision != 1 || evs[1].Revision != 2 || evs[0].Seq == evs[1].Seq {
+		t.Fatalf("awaiting approval events = %+v (all %v)", evs, n.kinds())
+	}
+}
+
+// KIN-144: the artifact upload announces the count and at most MaxArtifactNames names.
+func TestArtifactsReturnedAnnouncesNamesOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	n := &fakeNotifier{}
+	e.svc.Notifier = n
+	task := e.readyTask(t)
+	names := make([]string, MaxArtifactNames+5)
+	for i := range names {
+		names[i] = "f.txt"
+	}
+	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att1", names); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att2", nil); err != nil {
+		t.Fatal(err)
+	}
+	a := n.of(EventArtifacts)
+	if len(a) != 1 || a[0].Count != len(names) || len(a[0].Names) != MaxArtifactNames || a[0].Seq != "att1" {
+		t.Fatalf("artifact events = %+v", a)
+	}
+}
+
+func TestViewersExpire(t *testing.T) {
+	t.Parallel()
+	var v *Viewers
+	v.Seen("u", "t", time.Now()) // nil: no-op
+	if v.Present("u", "t", time.Now()) {
+		t.Fatal("nil viewers present")
+	}
+	v = &Viewers{}
+	t0 := time.Now()
+	v.Seen("u", "t", t0)
+	if !v.Present("u", "t", t0.Add(ViewerTTL)) || v.Present("u", "t", t0.Add(ViewerTTL+time.Second)) || v.Present("x", "t", t0) {
+		t.Fatal("presence window")
 	}
 }

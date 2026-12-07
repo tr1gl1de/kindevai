@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -157,7 +158,8 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 		return fmt.Errorf("reading bot token: %w", err)
 	}
 	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
-	if len(p.Actions) > 0 {
+	var rows [][]button
+	if len(p.Actions) > 0 { // KIN-137: callback buttons, e.g. step-up Confirm / Deny
 		row := make([]button, 0, len(p.Actions))
 		for _, a := range p.Actions {
 			if a.Text == "" || a.Data == "" || len(a.Data) > 64 {
@@ -165,19 +167,25 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 			}
 			row = append(row, button{Text: a.Text, CallbackData: a.Data})
 		}
-		msg.ReplyMarkup = &struct {
-			InlineKeyboard [][]button `json:"inline_keyboard"`
-		}{InlineKeyboard: [][]button{row}}
-	} else if p.StartParam != "" && p.Button != "" {
+		rows = append(rows, row)
+	}
+	if p.StartParam != "" && p.Button != "" {
 		link, ok, err := s.Bot.MiniAppLink(ctx, p.StartParam)
 		if err != nil {
 			return fmt.Errorf("building Mini App link: %w", err)
 		}
 		if ok {
-			msg.ReplyMarkup = &struct {
-				InlineKeyboard [][]button `json:"inline_keyboard"`
-			}{InlineKeyboard: [][]button{{{Text: p.Button, URL: link}}}}
+			rows = append(rows, []button{{Text: p.Button, URL: link}})
 		}
+	}
+	// KIN-144: the same page in the browser, only over HTTPS (the public URL the platform was given).
+	if strings.HasPrefix(p.WebURL, "https://") && p.WebButton != "" {
+		rows = append(rows, []button{{Text: p.WebButton, URL: p.WebURL}})
+	}
+	if len(rows) > 0 {
+		msg.ReplyMarkup = &struct {
+			InlineKeyboard [][]button `json:"inline_keyboard"`
+		}{InlineKeyboard: rows}
 	}
 	body, err := json.Marshal(msg)
 	if err != nil {

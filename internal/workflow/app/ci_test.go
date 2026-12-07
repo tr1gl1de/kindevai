@@ -556,3 +556,25 @@ func TestEnteringVerifyingIsAnnounced(t *testing.T) {
 		t.Fatalf("announced again %v", got)
 	}
 }
+
+// KIN-144 AC: opening the task's pull request is announced once (with its number), and the merge that completes
+// the task is announced as "merged" instead of "completed".
+func TestPullRequestOpenedAndMergedAreAnnounced(t *testing.T) {
+	t.Parallel()
+	e := newCIEnv()
+	n := &fakeNotifier{}
+	e.svc.Notifier = n
+	task, a := e.opened(t)
+	prs := n.of(EventPROpened)
+	if len(prs) != 1 || prs[0].PullRequest != a.PRNumber || prs[0].Seq == "" {
+		t.Fatalf("pr events = %+v (all %v)", prs, n.kinds())
+	}
+	e.ci.set("h1", CIStatus{State: domain.CIPassed})
+	e.ciEvent(t, a, "d1")
+	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
+		t.Fatalf("task = %s", tk.State)
+	}
+	if len(n.of(EventMerged)) != 1 || len(n.of(EventCompleted)) != 0 {
+		t.Fatalf("events = %v", n.kinds())
+	}
+}

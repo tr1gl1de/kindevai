@@ -46,6 +46,7 @@ type authenticator struct {
 	origin string // clientDataJSON origin
 	rpID   string // whose SHA-256 goes into authenticatorData
 	flags  byte
+	handle []byte // user handle from the creation options (returned in assertions, as discoverable sign-in needs)
 	count  uint32 // signature counter put into assertions (0 = an authenticator that does not count)
 }
 
@@ -69,11 +70,15 @@ func (a *authenticator) create(t *testing.T, options json.RawMessage) json.RawMe
 	var opts struct {
 		PublicKey struct {
 			Challenge string `json:"challenge"`
+			User      struct {
+				ID string `json:"id"`
+			} `json:"user"`
 		} `json:"publicKey"`
 	}
 	if err := json.Unmarshal(options, &opts); err != nil || opts.PublicKey.Challenge == "" {
 		t.Fatalf("options %s: %v", options, err)
 	}
+	a.handle, _ = b64.DecodeString(opts.PublicKey.User.ID)
 	clientData, _ := json.Marshal(map[string]any{"type": "webauthn.create", "challenge": opts.PublicKey.Challenge,
 		"origin": a.origin, "crossOrigin": false})
 	x, y := a.key.X.FillBytes(make([]byte, 32)), a.key.Y.FillBytes(make([]byte, 32))
@@ -132,17 +137,19 @@ func (a *authenticator) assert(t *testing.T, options json.RawMessage) json.RawMe
 		"id": b64.EncodeToString(a.credID), "rawId": b64.EncodeToString(a.credID), "type": "public-key",
 		"authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
 		"response": map[string]any{"clientDataJSON": b64.EncodeToString(clientData),
-			"authenticatorData": b64.EncodeToString(auth.Bytes()), "signature": b64.EncodeToString(sig)},
+			"authenticatorData": b64.EncodeToString(auth.Bytes()), "signature": b64.EncodeToString(sig),
+			"userHandle": b64.EncodeToString(a.handle)},
 	})
 	return out
 }
 
 type pkEnv struct {
-	h     http.Handler
-	db    *sql.DB
-	clock *clock
-	users *sqlite.UserRepository
-	guard *refuseGuard
+	h      http.Handler
+	db     *sql.DB
+	clock  *clock
+	users  *sqlite.UserRepository
+	guard  *refuseGuard
+	outbox *memOutbox
 }
 
 // refuseGuard wraps KIN-149's real guard; refuse forces a refusal to test the hook itself.
@@ -159,6 +166,12 @@ func (g *refuseGuard) CheckRemoval(ctx context.Context, userID string, k domain.
 }
 
 func passkeyStack(t *testing.T, publicURL string) *pkEnv {
+	t.Helper()
+	return passkeyStackWith(t, publicURL, 1000)
+}
+
+// passkeyStackWith uses loginBurst for the per-address sign-in limiter shared by password and passkey sign-in.
+func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -185,24 +198,28 @@ func passkeyStack(t *testing.T, publicURL string) *pkEnv {
 		t.Fatal(err)
 	}
 	pkRepo := sqlite.NewPasskeyRepository(d)
-	e := &pkEnv{db: d, clock: newClock(), users: users, guard: &refuseGuard{inner: &app.SignInGuard{Users: users,
+	e := &pkEnv{db: d, clock: newClock(), users: users, outbox: &memOutbox{}, guard: &refuseGuard{inner: &app.SignInGuard{Users: users,
 		Telegram: sqlite.NewTelegramRepository(d), Passkeys: pkRepo}}}
 	audit := &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}
 	tx := db.Transactor{DB: d}
 	lim := func() *ratelimit.Limiter {
 		return ratelimit.New(ratelimit.Config{Burst: 1000, Every: time.Minute, MaxKeys: 100}, time.Now)
 	}
+	ipLimiter := ratelimit.New(ratelimit.Config{Burst: loginBurst, Every: time.Minute, MaxKeys: 100}, time.Now)
 	authn := &AuthHandler{
 		Service: &app.AuthService{Users: users, Sessions: sessions, Passwords: hasher, Now: e.clock.Now, Rand: rand.Reader,
 			Tx: tx, Audit: audit},
-		IPLimiter: lim(), LoginLimiter: lim(),
+		IPLimiter: ipLimiter, LoginLimiter: lim(),
 	}
 	svc := &app.PasskeyService{Repo: pkRepo, Ceremony: passkeys.Ceremony{}, Users: users,
-		Sessions: sessions, Passwords: hasher, Guard: e.guard, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader,
-		NewID: rand.Text}
+		Sessions: sessions, Passwords: hasher, Guard: e.guard, Tx: tx, Audit: audit, Outbox: e.outbox, Now: e.clock.Now,
+		Rand: rand.Reader, NewID: rand.Text}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&PasskeysHandler{Service: svc, RP: rp, Limiter: lim(), Logger: slog.New(slog.DiscardHandler)}).Register(mux)
+	pk := &PasskeysHandler{Service: svc, RP: rp, Limiter: lim(), LoginLimiter: ipLimiter,
+		Logger: slog.New(slog.DiscardHandler)}
+	pk.Register(mux)
+	(&MethodsHandler{Passkeys: pk}).Register(mux)
 	// Step-up with passkeys (KIN-152) guards a test action, as the runner terminal does.
 	stepUp := &StepUpHandler{
 		Service: &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Passwords: hasher, Passkeys: pkRepo,
@@ -250,12 +267,7 @@ func (e *pkEnv) finish(t *testing.T, cookie, challengeID, name string, cred json
 // register runs a full registration with a new authenticator and returns the passkey's API id.
 func (e *pkEnv) register(t *testing.T, cookie, name string) string {
 	t.Helper()
-	id, opts := e.begin(t, cookie, map[string]string{})
-	rec := e.finish(t, cookie, id, name, newAuthenticator(t).create(t, opts))
-	if rec.Code != 201 {
-		t.Fatalf("finish = %d %s", rec.Code, rec.Body)
-	}
-	return decode(t, rec)["id"].(string)
+	return e.registerWith(t, cookie, name, newAuthenticator(t))
 }
 
 func (e *pkEnv) list(t *testing.T, cookie string) PasskeyList {

@@ -23,6 +23,7 @@ import {
   type RunnerAction,
 } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
+import { CliUsageSection } from "./CliUsage";
 import { StatusBadge } from "./StatusBadge";
 import { TerminalSection } from "./terminal/TerminalSection";
 import "./runners.css";
@@ -111,6 +112,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         />
       </Card>
 
+      {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}
       {r.status === "approved" && <TerminalSection runner={r} />}
       {r.status !== "pending" && <TerminalSessionsSection runner={r} />}

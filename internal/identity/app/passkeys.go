@@ -20,6 +20,8 @@ const (
 	KindPasskeyRegistered = "auth.passkey_registered"
 	KindPasskeyRenamed    = "auth.passkey_renamed"
 	KindPasskeyRevoked    = "auth.passkey_revoked"
+	// KindPasskeyCloneSuspected: sign-in saw a signature counter that did not advance (KIN-150).
+	KindPasskeyCloneSuspected = "auth.passkey_clone_suspected"
 )
 
 // PasskeyRepository stores user handles, credentials and challenges.
@@ -36,6 +38,10 @@ type PasskeyRepository interface {
 	ConsumeChallenge(ctx context.Context, idHash []byte, userID string, sessionHash []byte,
 		purpose domain.ChallengePurpose, now time.Time) (domain.Challenge, error)
 	DeleteExpiredChallenges(ctx context.Context, now time.Time) error
+	// Sign-in (KIN-150).
+	ByCredentialID(ctx context.Context, credentialID []byte) (domain.Passkey, error)
+	RecordUse(ctx context.Context, userID, id string, signCount uint32, backupState bool, at time.Time) error
+	MarkSuspectedClone(ctx context.Context, id string, at time.Time) (bool, error)
 }
 
 // ScopePasskeyRegister is the step-up scope that re-authenticates a passkey registration (KIN-171).
@@ -55,6 +61,14 @@ type PasskeyCeremony interface {
 	// VerifyCreation checks an attestation response against the challenge, RP ID and origins; any failure is
 	// domain.ErrPasskeyInvalid. The returned passkey has only the credential fields set.
 	VerifyCreation(rp domain.RelyingParty, u PasskeyUser, challenge []byte, response []byte) (domain.Passkey, error)
+	// RequestOptions returns the JSON for navigator.credentials.get(); no allowed passkeys = a discoverable
+	// sign-in (KIN-150).
+	RequestOptions(rp domain.RelyingParty, challenge []byte, allow []domain.Passkey) (json.RawMessage, error)
+	// VerifyDiscoverable checks a sign-in response against the challenge, RP ID and origins with the passkey find
+	// returns for the presented credential id and user handle; any failure is domain.ErrPasskeyInvalid, except
+	// that find's own errors other than domain.ErrNotFound (storage failures) are returned as they are.
+	VerifyDiscoverable(rp domain.RelyingParty, challenge, response []byte,
+		find func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error)) (domain.PasskeyAssertion, error)
 }
 
 // SignInMethodGuard keeps a user with at least one way to sign in (*SignInGuard, KIN-149); it runs inside the
@@ -63,7 +77,7 @@ type SignInMethodGuard interface {
 	CheckRemoval(ctx context.Context, userID string, k domain.SignInMethod) error
 }
 
-// PasskeyService registers and manages a signed-in user's passkeys. Sign-in with them is KIN-150.
+// PasskeyService registers and manages a signed-in user's passkeys (KIN-147) and signs in with them (KIN-150).
 type PasskeyService struct {
 	Repo      PasskeyRepository
 	Ceremony  PasskeyCeremony
@@ -75,6 +89,7 @@ type PasskeyService struct {
 	Guard  SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
 	Tx     TxRunner
 	Audit  AuditLog
+	Outbox Outbox // optional: no suspected-clone alert without it (KIN-150)
 	Now    func() time.Time
 	Rand   io.Reader
 	NewID  func() string

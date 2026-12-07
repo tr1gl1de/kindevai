@@ -1367,6 +1367,22 @@ export interface AuthMethods {
   password: boolean;
   /** Telegram Login: the oauth.telegram.org address the button opens. */
   telegram: { authUrl: string } | null;
+  /** KIN-150: passkey sign-in works on this page (its address allows WebAuthn). */
+  passkey: boolean;
+}
+
+/** POST /api/auth/passkeys/login/begin: the opaque challenge id and {"publicKey": request options} (base64url). */
+export interface PasskeyLoginBegin {
+  challengeId: string;
+  options: {
+    publicKey: {
+      challenge: string;
+      timeout?: number;
+      rpId?: string;
+      allowCredentials?: { type: "public-key"; id: string; transports?: AuthenticatorTransport[] }[];
+      userVerification?: UserVerificationRequirement;
+    };
+  };
 }
 
 /** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */

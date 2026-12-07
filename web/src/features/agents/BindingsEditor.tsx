@@ -12,6 +12,8 @@ import { SelectField, TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
+import { Button } from "../../ui/Button";
+import { FormFooter } from "../../ui/FormFooter";
 import { useResetBinding, useSaveBinding, type AgentScope } from "./api";
 import "./agents.css";
 
@@ -193,29 +195,26 @@ function BindingForm({
           <option value="ordered">{t("agents.strategy_ordered")}</option>
         </SelectField>
       )}
-      <div className="form-actions">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
-          {save.isPending
-            ? t("form.submitting")
-            : t("agents.saveBinding", { role })}
-        </button>
+      <FormFooter
+        dirty={
+          JSON.stringify(chain) !== JSON.stringify([binding.primary, ...binding.fallback]) ||
+          strategy !== binding.strategy
+        }
+        saving={save.isPending}
+        label={t("agents.saveBinding", { role })}
+      >
         {own && (
-          <button
-            type="button"
-            className="button subtle"
+          <Button
+            variant="ghost"
             disabled={reset.isPending}
             onClick={() => void doReset()}
           >
             {scope.projectId === undefined
               ? t("agents.resetDefault")
               : t("agents.resetInherit")}
-          </button>
+          </Button>
         )}
-      </div>
+      </FormFooter>
     </form>
   );
 }

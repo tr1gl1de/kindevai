@@ -87,9 +87,10 @@ export function useDisconnectGitHub() {
   });
 }
 
-export function useProjectIntegrations(id: string) {
+export function useProjectIntegrations(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.project(id),
+    enabled,
     queryFn: ({ signal }) => api<ProjectIntegrations>("GET", `${projectPath(id)}/integrations`, undefined, signal),
     // Reads from GitHub run in the background (outbox); poll until they have a result.
     refetchInterval: (q) => (q.state.data?.repositories.some((r) => r.github?.sync.status === "pending") ? CHECK_POLL_MS : false),

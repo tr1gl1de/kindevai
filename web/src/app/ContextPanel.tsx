@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { lazy, Suspense, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
@@ -8,6 +8,10 @@ import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
+
+// CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
+const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
+const UsageIndicator = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.UsageIndicator })));
 
 /** How often the runner card refreshes runner liveness while it is shown. */
 const RUNNER_REFRESH_MS = 30_000;
@@ -83,6 +87,10 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
           <dd>
             <DiskLevel runnerId={run.runnerId} />
           </dd>
+          <dt>{t("cliUsage.panelLabel")}</dt>
+          <dd>
+            <RunnerLimits id={run.runnerId} cli={run.agent} />
+          </dd>
         </>
       )}
     </dl>
@@ -100,6 +108,19 @@ function OwnerRunner({ id }: { id: string }) {
     <span className="runner-name">
       <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link> <AvailabilityBadge availability={r.availability} />
     </span>
+  );
+}
+
+/** The runner's CLI limits (KIN-143), from the Owner-only runner list the card already polls. */
+function RunnerLimits({ id, cli }: { id: string; cli?: string }) {
+  const { t } = useTranslation();
+  const runners = useRunners(RUNNER_REFRESH_MS);
+  const r = runners.data?.find((x) => x.id === id);
+  if (!r) return <span className="muted">{t("cliUsage.none")}</span>;
+  return (
+    <Suspense fallback={null}>
+      <CliUsageCompact snapshots={r.usage ?? []} cli={cli} />
+    </Suspense>
   );
 }
 
@@ -133,7 +154,10 @@ function RunnersOverview() {
         {list.map((r) => (
           <li key={r.id}>
             <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>{" "}
-            <AvailabilityBadge availability={r.availability} />
+            <AvailabilityBadge availability={r.availability} />{" "}
+            <Suspense fallback={null}>
+              <UsageIndicator snapshots={r.usage} />
+            </Suspense>
           </li>
         ))}
       </ul>

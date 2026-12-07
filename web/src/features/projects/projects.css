@@ -1,0 +1,48 @@
+/* Project page (KIN-160): the header's counters and the overview's indicators as tiles. */
+.project-slug {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.project-stats .details,
+.project-kpis .details {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 12px;
+  margin: var(--space) 0;
+}
+.project-stats .details-row,
+.project-kpis .details-row {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.project-stats dt,
+.project-kpis dt {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.project-stats dd,
+.project-kpis dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+  font-variant-numeric: tabular-nums;
+}
+.project-tabs {
+  margin-top: var(--space);
+}
+/* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}

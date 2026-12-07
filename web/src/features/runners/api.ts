@@ -3,7 +3,9 @@ import { api } from "../../api/client";
 import type {
   CreateEnrollmentTokenResult,
   EnrollmentToken,
+  RefreshUsageResult,
   Runner,
+  RunnerUsage,
   StorageMachineDetail,
   StorageOverview,
   TerminalRecordings,
@@ -63,6 +65,24 @@ export function useRunners(refetchInterval?: number) {
 
 export function useRunner(id: string) {
   return useQuery({ queryKey: keys.runner(id), queryFn: ({ signal }) => api<Runner>("GET", path(id), undefined, signal) });
+}
+
+/** The runner's CLI usage limits (KIN-142/143, Owner), refreshed while shown. */
+export function useRunnerUsage(id: string) {
+  return useQuery({
+    queryKey: ["runners", id, "usage"],
+    refetchInterval: 30_000,
+    queryFn: ({ signal }) => api<RunnerUsage>("GET", `${path(id)}/usage`, undefined, signal),
+  });
+}
+
+/** Asks the runner for fresh usage numbers (all CLIs when cli is omitted); 429 refresh_too_soon carries retryAfterSec. */
+export function useRefreshUsage(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cli?: string) => api<RefreshUsageResult>("POST", `${path(id)}/usage/refresh`, cli ? { cli } : {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "usage"] }),
+  });
 }
 
 export function useEnrollmentTokens() {

@@ -261,3 +261,27 @@ func TestOwnerRecoveryIsRateLimited(t *testing.T) {
 	}
 	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/auth/recover/preview", body: `{"token":"guess"}`}), 429, "rate_limited")
 }
+
+// AC (single use): of two concurrent completions with one link exactly one succeeds.
+func TestOwnerRecoveryConcurrentUseSucceedsOnce(t *testing.T) {
+	t.Parallel()
+	e := recoveryStack(t, 100)
+	tok := e.issue(t)
+	codes := make(chan int, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { codes <- e.complete(t, tok, newOwnerPassword, false).Code })
+	}
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[200] != 1 || got[410] != 1 {
+		t.Fatalf("codes = %v, want one 200 and one 410", got)
+	}
+	if len(e.outbox.msgs) != 1 {
+		t.Fatalf("alerts = %d", len(e.outbox.msgs))
+	}
+}

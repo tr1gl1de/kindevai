@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { Card } from "../../ui/Card";
 import { ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { Skeleton } from "../../ui/Skeleton";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
@@ -23,9 +24,7 @@ export function OverviewPage() {
           {projects.isError ? (
             <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />
           ) : (
-            <p aria-busy={projects.isPending}>
-              {projects.data ? t("overview.projectsCount", { count: projects.data.length }) : t("app.loading")}
-            </p>
+            projects.data ? <p>{t("overview.projectsCount", { count: projects.data.length })}</p> : <Skeleton lines={1} />
           )}
         </Card>
         {owner && <RunnersCard />}

@@ -1,10 +1,22 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { bundleBudget } from "./tooling/bundleBudget.ts";
 
 // The build lands in dist/app, which the Go package `web` embeds into the Control Plane binary.
 export default defineConfig({
-  plugins: [react()],
-  build: { outDir: "dist/app", emptyOutDir: true },
+  plugins: [
+    react(),
+    // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 521 kB
+    // (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the issue's 300 kB target
+    // needs a lighter framework (KB KIN-A-25, KIN-161 section). Raise only with a reason in the PR.
+    bundleBudget({ limit: 540_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts"] }),
+  ],
+  build: {
+    outDir: "dist/app",
+    emptyOutDir: true,
+    // The CSP (default-src 'self') blocks data: fonts: tiny font subsets ship as files like the rest (KIN-161).
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+  },
   server: {
     proxy: { "/api": `http://127.0.0.1:${process.env.KINDEV_PORT ?? "8080"}` },
   },

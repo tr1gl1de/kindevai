@@ -9,6 +9,7 @@ import { useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { OutputStorageSummary } from "./OutputStorage";
 import "./runners.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Dashboard card (KIN-20, KB KIN-A-26): disk space of the Control Plane and every runner with a fill-up forecast. */
 export function StorageOverviewCard() {
@@ -21,7 +22,7 @@ export function StorageOverviewCard() {
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
-        <p aria-busy="true">{t("app.loading")}</p>
+        <Skeleton lines={2} />
       ) : (
         <>
           {!machines.some((m) => m.volumes.length > 0) ? (

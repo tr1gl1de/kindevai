@@ -5,6 +5,7 @@ import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useRunners } from "../runners/api";
 import "./dashboard.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Overview card (KIN-55): live runner counts — online, unreachable, waiting for approval — refreshed every 30 s. */
 export function RunnersCard() {
@@ -26,7 +27,7 @@ export function RunnersCard() {
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
-        <p aria-busy="true">{t("app.loading")}</p>
+        <Skeleton lines={2} />
       ) : rs.length === 0 ? (
         <p>{t("overview.runnersNone")}</p>
       ) : (

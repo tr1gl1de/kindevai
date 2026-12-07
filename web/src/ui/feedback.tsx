@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Kibi, type KibiMood } from "./Kibi";
+import { Skeleton } from "./Skeleton";
 
 /** Page heading that receives focus on mount, so route changes are announced and keyboard focus resets. */
 export function PageHeading({ children }: { children: ReactNode }) {
@@ -13,12 +14,17 @@ export function PageHeading({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Waiting for data. Without a label it is a text skeleton (KIN-161; pages pass a layout-matching Skeleton where they
+ * can); with a label it is a short spinner line for a process the user waits on ("Signing in…").
+ */
 export function Loading({ label }: { label?: string }) {
   const { t } = useTranslation();
+  if (label === undefined) return <Skeleton />;
   return (
     <div className="loading" aria-busy="true">
       <span className="spinner" aria-hidden="true" />
-      <span>{label ?? t("app.loading")}</span>
+      <span>{label || t("app.loading")}</span>
     </div>
   );
 }

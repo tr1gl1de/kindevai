@@ -4,12 +4,13 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me } from "../../api/types";
 import { TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { slugify, useCreateProject, useProjects } from "./api";
 import { RoleLabel } from "./RoleLabel";
+import { Skeleton } from "../../ui/Skeleton";
 
 export function ProjectsPage({ me }: { me: Me }) {
   const { t } = useTranslation();
@@ -35,7 +36,7 @@ export function ProjectsPage({ me }: { me: Me }) {
         )}
       </div>
       {creating && <NewProjectForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
-      {projects.isPending && <Loading />}
+      {projects.isPending && <Skeleton variant="table" columns={3} />}
       {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
       {projects.data?.length === 0 && !creating && (
         <EmptyState title={t("projects.emptyTitle")}>

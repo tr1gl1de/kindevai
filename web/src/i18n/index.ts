@@ -1,17 +1,33 @@
-import { createInstance, type i18n as I18n } from "i18next";
+import { createInstance, type BackendModule, type i18n as I18n } from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
-import { en } from "./locales/en";
-import { ru } from "./locales/ru";
 
-export const resources = {
-  en: { translation: en },
-  ru: { translation: ru },
-} as const;
-
-export type Locale = keyof typeof resources;
+export type Locale = "en" | "ru";
 export const LOCALES: readonly Locale[] = ["en", "ru"];
 export const LOCALE_STORAGE_KEY = "kindevai.locale";
+
+/** KIN-161: each catalogue is its own chunk, loaded when its language is used (one of them at start-up). */
+const catalogues: Record<Locale, () => Promise<object>> = {
+  en: () => import("./locales/en").then((m) => m.en),
+  ru: () => import("./locales/ru").then((m) => m.ru),
+};
+
+const lazyCatalogues: BackendModule = {
+  type: "backend",
+  init() {},
+  read(lng, _ns, done) {
+    const load = catalogues[lng as Locale];
+    if (!load) return done(null, {});
+    load().then(
+      (c) => done(null, c as Record<string, unknown>),
+      (e: unknown) => done(e instanceof Error ? e : new Error(String(e)), false),
+    );
+  },
+};
+
+/** English backs up every language but Russian, whose catalogue is complete (i18n.test.tsx): Russian users never
+ *  download the English one. */
+const fallback = (code?: string) => (code?.toLowerCase().startsWith("ru") ? ["ru"] : ["en"]);
 
 /**
  * Creates an isolated i18next instance. Language order: explicit `lng` (tests), the user's saved choice,
@@ -23,12 +39,12 @@ export async function createI18n(opts: { lng?: string } = {}): Promise<I18n> {
     document.documentElement.lang = instance.resolvedLanguage ?? lng;
   });
   await instance
+    .use(lazyCatalogues)
     .use(LanguageDetector)
     .use(initReactI18next)
     .init({
-      resources,
       lng: opts.lng,
-      fallbackLng: "en",
+      fallbackLng: fallback,
       supportedLngs: LOCALES,
       nonExplicitSupportedLngs: true,
       load: "languageOnly",

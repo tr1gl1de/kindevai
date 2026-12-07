@@ -1,41 +1,59 @@
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
-import { AcceptInvitePage } from "../features/identity/AcceptInvitePage";
-import { RecoverPage } from "../features/identity/RecoverPage";
 import { LoginPage } from "../features/identity/LoginPage";
-import { SetupWizard } from "../features/identity/SetupWizard";
 import { useMe, useSetupStatus } from "../features/identity/api";
-import { OverviewPage } from "../features/dashboard/OverviewPage";
-import { ProjectPage } from "../features/projects/ProjectPage";
-import { ProjectsPage } from "../features/projects/ProjectsPage";
-import { AccountPage } from "../features/identity/AccountPage";
-import { ForcedPasswordChange } from "../features/identity/ForcedPasswordChange";
-import { UsersPage } from "../features/identity/UsersPage";
-import { AuditPage } from "../features/audit/AuditPage";
-import { RunnerPage } from "../features/runners/RunnerPage";
-import { ApprovalPage } from "../features/approvals/ApprovalPage";
-import { ApprovalsPage } from "../features/approvals/ApprovalsPage";
-import { TaskPage } from "../features/tasks/TaskPage";
-import { RevisionPage } from "../features/tasks/RevisionPage";
-import { TasksPage } from "../features/tasks/TasksPage";
-import { AlertsPage } from "../features/alerts/AlertsPage";
-import { RunnersPage } from "../features/runners/RunnersPage";
-import { NetworkPage } from "../features/network/NetworkPage";
-import { AgentsPage } from "../features/agents/AgentsPage";
-import { StoragePage } from "../features/runners/StoragePage";
-import { IntegrationsPage } from "../features/integrations/IntegrationsPage";
-import { MaintenancePage } from "../features/maintenance/MaintenancePage";
-import { SetupGuidePage } from "../features/setup/SetupGuidePage";
-import { PageNotFound } from "./PageNotFound";
-import { ErrorState, Loading } from "../ui/feedback";
+import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
+import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
-import { LinkConfirmPage } from "../features/telegram/LinkConfirmPage";
-import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
-import { TelegramSettingsPage } from "../features/telegram/TelegramSettingsPage";
 import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
-import { useEffect, useState } from "react";
+
+/**
+ * KIN-161: every page but sign-in is its own chunk, fetched when its route is first opened, so the first load carries
+ * only the shell, sign-in and the Overview; admin pages (and later the terminal, KIN-140) load on demand.
+ */
+// oxlint-disable-next-line typescript/no-explicit-any -- React.lazy's own bound; each page's props stay checked at its route
+function page<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
+  return lazy(() => load().then((m) => ({ default: m[name] })));
+}
+
+const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
+const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
+const SetupWizard = page(() => import("../features/identity/SetupWizard"), "SetupWizard");
+const ForcedPasswordChange = page(() => import("../features/identity/ForcedPasswordChange"), "ForcedPasswordChange");
+const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage");
+const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
+const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
+const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");
+const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
+const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
+const RunnerPage = page(() => import("../features/runners/RunnerPage"), "RunnerPage");
+const ApprovalPage = page(() => import("../features/approvals/ApprovalPage"), "ApprovalPage");
+const ApprovalsPage = page(() => import("../features/approvals/ApprovalsPage"), "ApprovalsPage");
+const TaskPage = page(() => import("../features/tasks/TaskPage"), "TaskPage");
+const RevisionPage = page(() => import("../features/tasks/RevisionPage"), "RevisionPage");
+const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
+const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
+const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
+const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
+const AgentsPage = page(() => import("../features/agents/AgentsPage"), "AgentsPage");
+const StoragePage = page(() => import("../features/runners/StoragePage"), "StoragePage");
+const IntegrationsPage = page(() => import("../features/integrations/IntegrationsPage"), "IntegrationsPage");
+const MaintenancePage = page(() => import("../features/maintenance/MaintenancePage"), "MaintenancePage");
+const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
+const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
+const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
+const MiniAppSignIn = page(() => import("../features/telegram/MiniAppSignIn"), "MiniAppSignIn");
+const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
+
+/** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
+const Waiting = () => (
+  <main id="main" className="center">
+    <Skeleton variant="page" />
+  </main>
+);
 
 /**
  * Gate: setup wizard → sign-in → application, with loading and error states for each step. Inside the Telegram
@@ -46,7 +64,9 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
-        <Gate />
+        <Suspense fallback={<Waiting />}>
+          <Gate />
+        </Suspense>
       </NotifyProvider>
     </TelegramContext.Provider>
   );
@@ -70,11 +90,7 @@ function Gate() {
   if (tg && target?.kind === "link") return <LinkConfirmPage initData={tg.initData} onDone={() => setStartDone(true)} />;
 
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
-    return (
-      <main id="main" className="center">
-        <Loading />
-      </main>
-    );
+    return <Waiting />;
   }
   const failed = setup.isError ? setup : me.isError ? me : null;
   if (failed) {
@@ -92,6 +108,7 @@ function Gate() {
 
   return (
     <AppShell me={me.data}>
+      <Suspense fallback={<Skeleton variant="page" />}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/projects" element={<ProjectsPage me={me.data} />} />
@@ -116,6 +133,7 @@ function Gate() {
           {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
           <Route path="*" element={<PageNotFound />} />
         </Routes>
+      </Suspense>
     </AppShell>
   );
 }

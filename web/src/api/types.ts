@@ -4,6 +4,8 @@
 export interface Health {
   status: "ok";
   version: string;
+  /** KIN-154: the Control Plane serves the fake demo dataset (`make demo`); absent otherwise. */
+  demo?: boolean;
 }
 
 /** Every API error. `field` is set for validation errors. */
@@ -15,6 +17,12 @@ export interface ApiErrorBody {
 
 export interface SetupStatus {
   setupRequired: boolean;
+}
+
+/** GET /api/setup/guide (Owner only, KIN-146): the "Finish setup" guide was dismissed for the installation. */
+export interface SetupGuide {
+  dismissed: boolean;
+  dismissedAt: string | null;
 }
 
 export interface SetupRequest {
@@ -237,6 +245,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
+  seededRepos?: string[];
   /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
   terminal?: boolean;
 }
@@ -741,13 +751,24 @@ export interface AlertAnalysisPreview {
   task: AlertAnalysisTask | null;
 }
 
-export type NotificationType = "approval_requested" | "alert_raised" | "task_finished";
+export type NotificationType =
+  | "approval_requested"
+  | "alert_raised"
+  | "task_finished"
+  // Task lifecycle events (KIN-144).
+  | "task_pr_opened"
+  | "task_merged"
+  | "task_needs_input"
+  | "task_blocked"
+  | "artifact_returned";
 
 export interface NotificationPreferences {
   language: "en" | "ru";
   disabled: NotificationType[];
   types?: NotificationType[];
   telegramLinked?: boolean;
+  /** Projects whose task events (and non-critical alerts) are muted (KIN-144); omitted in a PUT keeps the stored list. */
+  mutedProjects?: string[];
 }
 
 // Tasks & Executions (KIN-23 API, KIN-25 UI with agent time accounting)

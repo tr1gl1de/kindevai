@@ -23,7 +23,7 @@ describe("Telegram launch data", () => {
   });
 
   it("maps notification deep links to their pages, a finished task to its task page (KIN-62)", () => {
-    expect(startPath({ kind: "task", token: "T1" })).toBe("/tasks/T1");
+    expect(startPath({ kind: "task", token: "T1" })).toBe("/tasks/T1#chat"); // KIN-145: opens the plan chat
     expect(startPath({ kind: "approval", token: "AP1" })).toBe("/approvals/AP1");
     expect(startPath({ kind: "alert", token: "A1" })).toBe("/alerts");
     expect(startPath({ kind: "link", token: "x" })).toBeNull();

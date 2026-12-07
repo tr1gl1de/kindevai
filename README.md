@@ -93,6 +93,13 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
+Right after the Owner is created, the **setup guide** (`/setup`, Owner only) walks through four steps: create a
+project, connect the GitHub App and a repository (with the main/master ruleset reminder), install and approve a
+runner (enrollment token, the `install.sh runner` command, the page waits for the machine to appear), and set up
+the Telegram bot and link your own account (Telegram needs HTTPS: start with `--public-url https://…`). Each step's
+status comes from the real state; every step can be skipped and the guide resumes at the first open one. Until all
+four are done, Overview shows "Finish setup N/4"; "Hide setup guide" removes that reminder for the installation.
+
 ### Signing in
 
 After setup, sign in with the Owner login and password. Sessions are server-side: the browser keeps an HttpOnly,
@@ -315,6 +322,15 @@ ai-runner fingerprint                                    # compare with the runn
   When the attempt ends, uncommitted work is committed to the branch, the changed files against the base and any
   changed instruction file are reported, and the worktree is removed; the branch stays. One writer per workspace;
   a workspace needs `--workspace-min-free-mib` (default 2048) free on the data dir's filesystem.
+- Local seed repositories (runner, optional): by default the runner clones every repository itself (zero
+  configuration). `ai-runner run --repo-seed owner/name=/abs/path` (repeatable; or `KINDEV_RUNNER_REPO_SEEDS`,
+  comma-separated) names a checkout of that repository already on the runner machine: when the repository's mirror is
+  created, its objects are copied from the checkout first (its `origin/*` remote-tracking branches only, never its
+  local branches; all branches of a bare repository), then the base is fetched from GitHub as usual, so a large
+  repository starts fast. The checkout is only read (no hooks, no config executed, nothing written), must have
+  `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
+  it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
+  Control Plane never sends a path, and the runner page lists only the seeded repository names.
 - Storage (Owner): the Overview shows every machine's disk space; **Infrastructure → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
@@ -826,6 +842,7 @@ pinned by digest. Without `DOMAIN` the https profile serves `https://localhost` 
 ```bash
 make help             # list targets
 make dev              # run the Control Plane on this worktree's port
+make demo             # fake demo dataset on this worktree's port (see "Demo mode")
 npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
 make lint             # go vet + TypeScript typecheck
@@ -833,6 +850,26 @@ make clean            # remove build and test leftovers
 ```
 
 Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev`. `main` is owner-only.
+
+### Demo mode (`make demo`)
+
+`make demo` builds the binary and serves a reproducible fake dataset, without GitHub, YouTrack or Telegram
+credentials and without any outbound call: three projects (Acme Payments, Atlas Mobile, Nimbus Data) with members
+and repositories, 25 tasks in every state with plans, review rounds, pull requests, CI and merges, agent time over
+30 days, a plan discussion with an attachment, two online runners, an offline one and one waiting for approval,
+pending approvals, open and resolved alerts and the audit log. It prints the URL (this worktree's port) and the
+sign-in: `demo` / `kindevai-demo`.
+
+- The data lives in `data/demo`, recreated on every run; `make demo-clean` removes it. The seed refuses any data
+  directory that is not empty, and `--reset`/`--remove` delete only a directory with the demo marker
+  (`demo.json`) naming the installation inside, so a real installation can never be seeded, switched to demo mode
+  or deleted by it (a copied marker is refused). The demo listens on a loopback address only: its sign-in is public.
+- The header shows a **Demo data** badge. Demo mode comes from the data directory only (no flag turns it on).
+- The clock and IDs are fixed (the 30 days before 2026-12-01 09:00 UTC), so screenshots are stable;
+  `make demo DEMO_NOW=2027-03-01T09:00:00Z` moves the dataset to another date.
+- The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
+  For a live run, open a CREATED task and use **Demo → Plan with the mock planner** (plan, risk and approval live).
+  These mock controls show only in demo mode and in developer builds.
 
 ## CI and releases
 

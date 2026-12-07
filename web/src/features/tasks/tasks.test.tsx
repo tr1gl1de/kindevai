@@ -631,6 +631,102 @@ describe("Telegram deep link", () => {
     await renderApp("/", "en", launch);
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });
+
+  // KIN-145: the notification opens the task with its plan chat, scrolled to the latest message, which gets focus.
+  const chat = {
+    messages: [
+      { id: "m1", role: "user", author: "u1", planRevision: 1, text: "Split the API step", status: "ANSWERED",
+        createdAt: "2026-11-24T10:01:00Z", updatedAt: "2026-11-24T10:01:00Z" },
+      { id: "m2", role: "assistant", author: "", planRevision: 1, text: "Done: two steps now.", status: "ANSWERED",
+        createdAt: "2026-11-24T10:02:00Z", updatedAt: "2026-11-24T10:02:00Z" },
+    ],
+    limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
+    canWrite: true, inFlight: false, used: 1, hasSession: true,
+  };
+
+  async function withScroll(run: (scrolled: Element[]) => Promise<void>) {
+    const scrolled: Element[] = [];
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      await run(scrolled);
+    } finally {
+      if (before) Object.defineProperty(Element.prototype, "scrollIntoView", before);
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  }
+
+  it("focuses the plan chat's latest message after the Mini App sign-in", async () => {
+    await withScroll(async (scrolled) => {
+      const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: "task_t1", languageCode: "en" };
+      server.use(
+        http.get("/api/auth/me", () => json(owner)),
+        http.get("/api/projects", () => json([alpha])),
+        http.get("/api/approvals", () => json([])),
+        http.get("/api/tasks/t1", () => json(detail())),
+        http.get("/api/tasks/t1/discussion", () => json(chat)),
+      );
+      const { container } = await renderApp("/", "en", launch);
+      const latest = (await screen.findByText("Done: two steps now.")).closest("li")!;
+      await waitFor(() => expect(latest).toHaveFocus());
+      expect(scrolled).toContain(latest);
+      await expectAccessible(container);
+    });
+  });
+
+  it("focuses the plan when the task has no chat yet", async () => {
+    await withScroll(async () => {
+      const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: "task_t1", languageCode: "en" };
+      server.use(
+        http.get("/api/auth/me", () => json(owner)),
+        http.get("/api/projects", () => json([alpha])),
+        http.get("/api/approvals", () => json([])),
+        http.get("/api/tasks/t1", () => json(detail({ revision: null }))),
+      );
+      await renderApp("/", "en", launch);
+      await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Plan" })).toHaveFocus());
+    });
+  });
+
+  it("shows a friendly not-found page for an unknown or foreign task", async () => {
+    for (const [id, res] of [["nope", () => apiError(404, "not_found")], ["theirs", () => apiError(403, "forbidden")]] as const) {
+      const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: `task_${id}`, languageCode: "en" };
+      server.use(http.get("/api/auth/me", () => json(member)), http.get(`/api/tasks/${id}`, res));
+      const { container, unmount } = await renderApp("/", "en", launch);
+      expect(await screen.findByRole("heading", { level: 1, name: "Task not found" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open the task list" })).toHaveAttribute("href", "/tasks");
+      await expectAccessible(container);
+      unmount();
+    }
+  });
+
+  it("opens the same view from the web link after signing in (return-to kept)", async () => {
+    await withScroll(async () => {
+      let signedIn = false;
+      server.use(
+        http.post("/api/auth/login", () => {
+          signedIn = true;
+          return json({ user: owner });
+        }),
+        http.get("/api/auth/me", () => (signedIn ? json(owner) : apiError(401, "unauthenticated"))),
+        http.get("/api/projects", () => json([alpha])),
+        http.get("/api/approvals", () => json([])),
+        http.get("/api/tasks/t1", () => json(detail())),
+        http.get("/api/tasks/t1/discussion", () => json(chat)),
+      );
+      await renderApp("/tasks/t1#chat");
+      const user = userEvent.setup();
+      expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+      await fill(user, screen.getByLabelText("Login"), "owner");
+      await fill(user, screen.getByLabelText("Password"), "correct horse battery");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
+      const latest = (await screen.findByText("Done: two steps now.")).closest("li")!;
+      await waitFor(() => expect(latest).toHaveFocus());
+    });
+  });
 });
 
 describe("stages", () => {

@@ -14,6 +14,7 @@ import { ProjectIntegrationsPanel } from "../integrations/ProjectIntegrationsPan
 import { ProjectYouTrackPanel } from "../integrations/ProjectYouTrackPanel";
 import { RiskPolicyPanel } from "../approvals/RiskPolicyPanel";
 import { ProjectAgentsPanel } from "../agents/ProjectAgentsPanel";
+import { MuteProjectSwitch } from "../alerts/MuteProjectSwitch";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
 
@@ -39,6 +40,7 @@ export function ProjectPage({ me }: { me: Me }) {
       <p>
         <Link to={`/tasks?projectId=${encodeURIComponent(p.id)}`}>{t("tasks.projectLink")}</Link>
       </p>
+      <MuteProjectSwitch projectId={p.id} projectName={p.name} />
       <Members project={p} canManage={me.role === "owner"} />
       <ProjectYouTrackPanel project={p} isOwner={me.role === "owner"} />
       {me.role === "owner" && <ProjectIntegrationsPanel project={p} />}

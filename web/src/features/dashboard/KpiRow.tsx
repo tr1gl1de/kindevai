@@ -1,0 +1,121 @@
+import { useId, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import type { Overview, OverviewTrend } from "../../api/types";
+import { formatDuration } from "../../ui/format";
+import { formatCount, formatHours, signed } from "./format";
+
+/** good: up is better; bad: up is worse; neutral: the direction carries no judgement. */
+type Polarity = "good" | "bad" | "neutral";
+
+/**
+ * A stat tile (dataviz: label, value, delta vs a named period). The delta is always text with its sign or words, so
+ * the colour only repeats what the text says; text keeps the text inks, the arrow alone wears the status colour.
+ */
+function StatTile({ label, value, delta, tone, footer }: {
+  label: string;
+  value: string;
+  delta?: { text: string; dir: -1 | 0 | 1; tone: "good" | "bad" | "neutral" };
+  tone?: "warn";
+  footer?: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <li className={["stat-tile", tone].filter(Boolean).join(" ")}>
+      <article aria-labelledby={id}>
+        <p id={id} className="stat-label">{label}</p>
+        <p className="stat-value">{value}</p>
+        {delta && (
+          <p className={`stat-delta delta-${delta.tone}`}>
+            <span className="delta-arrow" aria-hidden="true">{delta.dir > 0 ? "▲" : delta.dir < 0 ? "▼" : "–"}</span>
+            <span>{delta.text}</span>
+          </p>
+        )}
+        {footer && <p className="stat-footer">{footer}</p>}
+      </article>
+    </li>
+  );
+}
+
+function useDelta(days: number) {
+  const { t } = useTranslation();
+  return (tr: OverviewTrend, polarity: Polarity, fmt: (n: number) => string) => {
+    const diff = tr.current - tr.previous;
+    const dir = Math.sign(diff) as -1 | 0 | 1;
+    const tone = polarity === "neutral" || dir === 0 ? "neutral" : (dir > 0) === (polarity === "good") ? "good" : "bad";
+    const text = dir === 0 ? t("overview.deltaSame", { days }) : t("overview.delta", { diff: signed(diff, fmt(Math.abs(diff))), days });
+    return { text, dir, tone } as const;
+  };
+}
+
+/** The KPI row: what was delivered in the period, and what needs attention now. */
+export function KpiRow({ o }: { o: Overview }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const days = o.agentSecondsByDay.length;
+  const delta = useDelta(days);
+  const count = (n: number) => formatCount(n, lng);
+  const hours = (s: number) => formatHours(s, lng);
+  const duration = (s: number) => formatDuration(s * 1000, lng);
+  const lead = o.leadTimeSeconds;
+  let leadDelta: Parameters<typeof StatTile>[0]["delta"];
+  if (lead.current !== null && lead.previous !== null && lead.current !== lead.previous) {
+    const faster = lead.current < lead.previous;
+    leadDelta = {
+      text: t(faster ? "overview.leadFaster" : "overview.leadSlower", { diff: duration(Math.abs(lead.current - lead.previous)), days }),
+      dir: faster ? -1 : 1,
+      tone: faster ? "good" : "bad",
+    };
+  }
+  return (
+    <section className="kpi-section" aria-labelledby="kpi-title">
+      <h2 id="kpi-title" className="visually-hidden">{t("overview.kpiTitle")}</h2>
+      <ul className="kpi-row">
+        <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
+        <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
+        <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />
+        <StatTile
+          label={t("overview.leadTime")}
+          value={lead.current === null ? t("overview.leadNone") : duration(lead.current)}
+          delta={leadDelta}
+        />
+        {o.runners && (
+          <StatTile
+            label={t("overview.runnersOnline")}
+            value={`${o.runners.online} / ${o.runners.total}`}
+            tone={o.runners.online === 0 ? "warn" : undefined}
+            footer={<Link to="/runners">{t("overview.openRunners")}</Link>}
+          />
+        )}
+        <StatTile
+          label={t("overview.approvalsWaiting")}
+          value={count(o.approvalsWaiting)}
+          tone={o.approvalsWaiting > 0 ? "warn" : undefined}
+          footer={<Link to="/approvals">{t("overview.reviewApprovals")}</Link>}
+        />
+        <StatTile
+          label={t("overview.openAlerts")}
+          value={count(o.openAlerts)}
+          tone={o.openAlerts > 0 ? "warn" : undefined}
+          footer={<Link to="/alerts">{t("overview.openAlertsLink")}</Link>}
+        />
+      </ul>
+    </section>
+  );
+}
+
+/** Placeholder tiles while the first response is on its way. */
+export function KpiSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <ul className="kpi-row" aria-busy="true" aria-label={t("overview.loadingMetrics")}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <li key={i} className="stat-tile skeleton" aria-hidden="true">
+          <span className="skeleton-line short" />
+          <span className="skeleton-line tall" />
+          <span className="skeleton-line" />
+        </li>
+      ))}
+    </ul>
+  );
+}

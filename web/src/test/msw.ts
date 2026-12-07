@@ -40,6 +40,12 @@ export const handlers = [
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
   ),
+  http.get("/api/overview", () =>
+    json({ period: "7d", from: "2026-12-01T00:00:00Z", to: "2026-12-07T12:00:00Z", projects: 0,
+      tasksCompleted: { current: 0, previous: 0 }, prsMerged: { current: 0, previous: 0 }, agentSeconds: { current: 0, previous: 0 },
+      leadTimeSeconds: { current: null, previous: null }, approvalsWaiting: 0, openAlerts: 0, runners: null, tasksByState: [],
+      agentSecondsByDay: [], activity: [] }),
+  ),
   http.get("/api/storage/overview", () =>
     json({ generatedAt: "2026-11-24T12:00:00Z", machines: [],
       thresholds: { warningPercent: 75, highPercent: 85, criticalPercent: 95, minHeadroomBytes: 2147483648 } }),

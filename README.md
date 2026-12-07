@@ -228,6 +228,10 @@ ai-runner fingerprint                                    # compare with the runn
   resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
+  In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
+  task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
+  CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download
+  only. Share appears only where the device can share files (Web Share API).
 - Mock execution (no AI yet): `POST /api/tasks` creates a manual task, `POST /api/tasks/{id}/mock-run`
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows

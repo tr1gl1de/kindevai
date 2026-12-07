@@ -12,6 +12,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { StateBadge } from "../approvals/badges";
 import { useProjects } from "../projects/api";
+import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { PlanSection } from "./PlanSection";
@@ -120,6 +121,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <StepsSection d={d} isOwner={isOwner} />
 
       {d.canManage && <TaskApprovals taskId={task.id} />}
+
+      <TaskArtifactsPanel taskId={task.id} />
     </>
   );
 }

@@ -302,6 +302,10 @@ ai-runner fingerprint                                    # compare with the runn
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
   2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is ever deleted.
+- CLI usage limits: a runner reads the AI CLIs' subscription limit windows (Claude Code's 5-hour and weekly windows,
+  Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
+  only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's
+  zero-token `claude -p /usage` only on a runner started with `ai-runner run --usage-probe` (off by default).
 
 ### Integrations and external calls
 

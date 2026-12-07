@@ -327,6 +327,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	cliHomeFlag := cliHomeFlag(fs)
 	measureSpace := fs.Bool("measure-space", false,
 		"allow measuring what takes space in the data dir and docker (I/O-limited, every 6 h; KIN-55)")
+	usageProbe := fs.Bool("usage-probe", false,
+		"refresh Claude Code's usage limits with its zero-token `claude -p /usage` (KIN-141); off: passive only")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
 	if err := fs.Parse(args); err != nil {
@@ -373,6 +375,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	agents := cliAgents(home, exec.LookPath, logger) // KIN-79 CLI agents
 	logCLILogins(agents, logger, time.Now())
+	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
+	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
 	wireAgents(x, d, agents, strict)                  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
@@ -383,12 +387,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	agent.Context = ctx
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
-	ch.Commands = withNetwork(agent, ch.Commands)
+	ch.Commands = withUsage(usage, withNetwork(agent, ch.Commands))
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
-	rep := &app.Reporter{Probe: pr} // KIN-20 heartbeat, capabilities, storage
-	if *measureSpace {              // KIN-55: only with the operator's explicit permission
+	rep := &app.Reporter{Probe: pr, Usage: usage.Report} // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
+	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
 	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}},

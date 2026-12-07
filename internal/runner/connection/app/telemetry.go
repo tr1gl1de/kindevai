@@ -32,6 +32,9 @@ type Reporter struct {
 	// most every MeterEvery (default 6 h) across reconnects, and its result rides on the next runner.storage.
 	Meter      func(ctx context.Context) protocol.SpaceConsumers
 	MeterEvery time.Duration
+	// Usage is the AI CLIs' limit windows and their version (KIN-141): sent on the link's first heartbeat and
+	// whenever the version changed. Nil: never sent.
+	Usage func() ([]protocol.UsageSnapshot, uint64)
 
 	mu      sync.Mutex
 	nextAt  time.Time // when the meter may run next; zero: at once
@@ -57,10 +60,23 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var sentUsage uint64 // the usage version this link has
 	beat := func() error {
-		if err := s.Send(ctx, protocol.TypeHeartbeat, protocol.Heartbeat{SentAt: now().UTC().Format(time.RFC3339)}); err != nil && ctx.Err() == nil {
-			return err
+		hb := protocol.Heartbeat{SentAt: now().UTC().Format(time.RFC3339)}
+		var version uint64
+		if r.Usage != nil {
+			var u []protocol.UsageSnapshot
+			if u, version = r.Usage(); version != sentUsage {
+				hb.Usage = u
+			}
 		}
+		if err := s.Send(ctx, protocol.TypeHeartbeat, hb); err != nil {
+			if ctx.Err() == nil {
+				return err
+			}
+			return nil
+		}
+		sentUsage = version
 		return nil
 	}
 	if err := beat(); err != nil { // liveness first, before any probe

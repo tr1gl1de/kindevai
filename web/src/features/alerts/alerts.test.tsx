@@ -177,7 +177,8 @@ describe("notification preferences", () => {
     await user.selectOptions(within(section).getByLabelText("Notification language"), "ru");
     await user.click(within(section).getByRole("button", { name: "Save notifications" }));
     await expectStatus("Notification settings saved.");
-    expect(saved).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: [] });
+    // The muted list was not touched: it is left out, so the server keeps it (a mute from another tab survives).
+    expect(saved).toEqual({ language: "ru", disabled: ["alert_raised"] });
     await expectAccessible(container);
   });
 

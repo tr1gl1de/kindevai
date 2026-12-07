@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FormAlert } from "../../ui/feedback";
+import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useMuteProject, useNotificationPreferences } from "./api";
@@ -29,6 +29,15 @@ export function MuteProjectSwitch({ projectId, projectName }: { projectId: strin
     } catch (err) {
       setError(errorMessage(t, err));
     }
+  }
+
+  // Without the stored settings the switch would show "off" for a muted project: offer a retry instead.
+  if (prefs.isError) {
+    return (
+      <div className="mute-project">
+        <ErrorState message={errorMessage(t, prefs.error)} onRetry={() => void prefs.refetch()} />
+      </div>
+    );
   }
 
   return (

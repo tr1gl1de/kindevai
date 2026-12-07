@@ -67,7 +67,8 @@ export function useSaveNotificationPreferences() {
       api<NotificationPreferences>("PUT", "/api/notifications/preferences", {
         language: p.language,
         disabled: p.disabled,
-        mutedProjects: p.mutedProjects ?? [],
+        // Omitted unless changed: the server then keeps the stored list (KIN-144).
+        ...(p.mutedProjects ? { mutedProjects: p.mutedProjects } : {}),
       }),
     onSuccess: (p) => qc.setQueryData(keys.prefs, p),
   });

@@ -33,11 +33,9 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveNotificationPreferences();
-  const [draft, setDraft] = useState<NotificationPreferences>({
-    language: initial.language,
-    disabled: initial.disabled,
-    mutedProjects: initial.mutedProjects ?? [],
-  });
+  // mutedProjects stays undefined until the user changes the list: an untouched form then leaves the stored list as
+  // it is, so a project muted meanwhile (another tab, the project page) is not unmuted by saving a language change.
+  const [draft, setDraft] = useState<NotificationPreferences>({ language: initial.language, disabled: initial.disabled });
   const [error, setError] = useState<string>();
   // Known types only: a type a newer server adds has no label here yet.
   const types = (initial.types ?? allTypes).filter((x) => allTypes.includes(x));
@@ -50,7 +48,7 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
 
   function mute(id: string, on: boolean) {
     setDraft((d) => {
-      const rest = (d.mutedProjects ?? []).filter((x) => x !== id);
+      const rest = (d.mutedProjects ?? listed).filter((x) => x !== id);
       return { ...d, mutedProjects: on ? [...rest, id] : rest };
     });
   }
@@ -89,7 +87,7 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
             </div>
           ))}
         </fieldset>
-        <MutedProjects listed={listed} muted={draft.mutedProjects ?? []} onChange={mute} />
+        <MutedProjects listed={listed} muted={draft.mutedProjects ?? listed} onChange={mute} />
         <div className="field">
           <label htmlFor="notifications-language">{t("notifications.language")}</label>
           <select
@@ -113,7 +111,8 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
 function MutedProjects({ listed, muted, onChange }: { listed: string[]; muted: string[]; onChange: (id: string, on: boolean) => void }) {
   const { t } = useTranslation();
   const projects = useProjects();
-  const name = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? id;
+  // A project the user has left is shown by its id; while the names load, an ellipsis instead of an opaque id.
+  const name = (id: string) => (projects.data ? (projects.data.find((p) => p.id === id)?.name ?? id) : "…");
   return (
     <fieldset className="checkbox-list" aria-describedby="muted-projects-hint">
       <legend>{t("notifications.mutedLegend")}</legend>

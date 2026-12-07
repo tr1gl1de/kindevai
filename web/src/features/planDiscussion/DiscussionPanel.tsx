@@ -73,6 +73,8 @@ function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
   useEffect(() => {
     if (!ready || done.current || !root.current) return;
     done.current = true;
+    // The user is already typing or choosing something (the thread loaded late): leave their focus alone.
+    if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
     const target =
       root.current.querySelector<HTMLElement>(".discussion-list > li:last-child") ??
       root.current.querySelector<HTMLElement>("h2, h3");

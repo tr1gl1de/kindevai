@@ -206,3 +206,15 @@ it("keeps the switch as it was and says why when muting fails", async () => {
   expect(await within(sw.closest(".mute-project") as HTMLElement).findByRole("alert")).toBeInTheDocument();
   expect(sw).not.toBeChecked();
 });
+
+it("offers a retry instead of a wrong switch state when the settings cannot be read", async () => {
+  as(owner);
+  server.use(
+    http.get("/api/projects/p1", () => json(web)),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.get("/api/notifications/preferences", () => apiError(500, "internal")),
+  );
+  await renderApp("/projects/p1");
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+});

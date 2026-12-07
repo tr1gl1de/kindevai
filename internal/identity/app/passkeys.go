@@ -267,7 +267,6 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id, name string) (d
 	return out, err
 }
 
-// Revoke deletes one of the user's own passkeys unless it is their last way to sign in (KIN-149 guard).
 // Revoke removes one of the user's passkeys unless it is their last way to sign in. A Telegram Mini App session must
 // also present a fresh step-up grant for ScopePasskeyRevoke (KIN-177), used up only when the removal goes ahead;
 // without one Revoke returns domain.ErrStepUpRequired.

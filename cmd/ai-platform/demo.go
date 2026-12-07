@@ -1,0 +1,328 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// Demo mode (KIN-154): `ai-platform demo` seeds a new, empty data directory with a reproducible fake dataset and
+// serves it. Demo mode is a property of the data directory, never a flag: only the seed writes the marker file, and
+// the seed refuses any directory that is not empty, so a real installation cannot be switched to demo mode (or be
+// seeded) by accident. A Control Plane serving a demo directory says so on /api/health (the web UI shows a "Demo
+// data" banner), makes no outbound GitHub calls (an in-process fake answers pull requests, CI and merges) and keeps
+// the dataset still: no scheduler, the seeded online runners are kept online by in-process heartbeats.
+
+// demoMarker is the marker file at the root of a demo data directory.
+const demoMarker = "demo.json"
+
+// Demo sign-in. Fake by design: the demo directory holds nothing worth protecting and lives on the presenter's machine.
+const (
+	demoLogin    = "demo"
+	demoPassword = "kindevai-demo"
+)
+
+// demoEpoch is the seed's fixed "now" (the dataset spreads over the 30 days before it), so screenshots are stable.
+var demoEpoch = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// demoHeartbeatEvery keeps the seeded online runners online (domain.UnreachableAfter is several heartbeats).
+const demoHeartbeatEvery = 20 * time.Second
+
+// demoInfo is the marker's content.
+type demoInfo struct {
+	Version  int       `json:"version"`
+	SeededAt time.Time `json:"seededAt"`
+	Login    string    `json:"login"`
+	// Installation is the ID of the installation the seed created: a marker counts only in that installation's
+	// directory, so a demo.json copied into a real data directory neither switches it to demo mode nor lets
+	// `demo --remove` delete it. Empty only while the seed has not bootstrapped yet.
+	Installation  string   `json:"installation"`
+	OnlineRunners []string `json:"onlineRunners"`
+}
+
+// readDemo returns the demo marker of a data directory, or nil for a regular installation.
+func readDemo(dataDir string) (*demoInfo, error) {
+	b, err := os.ReadFile(filepath.Join(dataDir, demoMarker))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the demo marker: %w", err)
+	}
+	var d demoInfo
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, fmt.Errorf("the demo marker %s is not valid: %w", filepath.Join(dataDir, demoMarker), err)
+	}
+	if d.Version != 1 {
+		return nil, fmt.Errorf("the demo marker %s has version %d, want 1", filepath.Join(dataDir, demoMarker), d.Version)
+	}
+	return &d, nil
+}
+
+func writeDemo(dataDir string, d demoInfo) error {
+	b, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dataDir, demoMarker), append(b, '\n'), 0o600)
+}
+
+// errDemoDirNotEmpty: the seed only ever writes into a new, empty directory.
+var errDemoDirNotEmpty = errors.New("the demo seeds only a new, empty data directory")
+
+// checkDemoDir refuses a data directory that exists and is not empty.
+func checkDemoDir(dataDir string) error {
+	entries, err := os.ReadDir(dataDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("demo: %w", err)
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("demo: %s is not empty: %w (make demo recreates data/demo)", dataDir, errDemoDirNotEmpty)
+	}
+	return nil
+}
+
+// errDemoMarkerForeign: the marker names another installation than the directory's database.
+var errDemoMarkerForeign = errors.New("the demo marker does not belong to this installation")
+
+// checkDemoMarker returns the directory's demo marker if it belongs to installation id (nil: no marker).
+func checkDemoMarker(dataDir, id string) (*demoInfo, error) {
+	d, err := readDemo(dataDir)
+	if err != nil || d == nil {
+		return d, err
+	}
+	if d.Installation == "" || d.Installation != id {
+		return nil, fmt.Errorf("%s: %w; remove the file to serve this installation normally", filepath.Join(dataDir, demoMarker),
+			errDemoMarkerForeign)
+	}
+	return d, nil
+}
+
+// removeDemoDir deletes a demo data directory: one that does not exist, or whose root holds the demo marker of the
+// installation in it (taking its lock first, so a running demo is not deleted under it). A seed that failed before
+// bootstrapping left only its marker and is removed too. Any other directory is refused, so a mistyped --data-dir
+// or a copied marker never deletes a real installation.
+func removeDemoDir(ctx context.Context, dataDir string) error {
+	if _, err := os.Stat(dataDir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	d, err := readDemo(dataDir)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return fmt.Errorf("demo: %s has no %s: %w", dataDir, demoMarker, errNotDemoDir)
+	}
+	if d.Installation == "" {
+		entries, err := os.ReadDir(dataDir)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 1 {
+			return fmt.Errorf("demo: %s holds more than an unfinished seed's marker: %w", dataDir, errNotDemoDir)
+		}
+		return os.RemoveAll(dataDir)
+	}
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: dataDir})
+	if err != nil {
+		return fmt.Errorf("demo: %w", err)
+	}
+	id := inst.ID
+	if err := inst.Close(); err != nil {
+		return err
+	}
+	if id != d.Installation {
+		return fmt.Errorf("demo: %s: %w: %w", dataDir, errDemoMarkerForeign, errNotDemoDir)
+	}
+	return os.RemoveAll(dataDir)
+}
+
+// errNotDemoDir: only a directory the seed made is ever removed.
+var errNotDemoDir = errors.New("not a demo data directory, refusing to remove it")
+
+// demoCmd seeds a new demo data directory and serves it.
+func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready chan<- net.Addr) error {
+	fset := flag.NewFlagSet("demo", flag.ContinueOnError)
+	fset.SetOutput(stderr)
+	addr := fset.String("addr", "127.0.0.1:8080", "listen address")
+	dataDir := fset.String("data-dir", filepath.Join("data", "demo"), "new, empty data directory for the demo dataset")
+	nowFlag := fset.String("now", "", "the seed's \"now\" (RFC 3339, default "+demoEpoch.Format(time.RFC3339)+
+		"); the dataset covers the 30 days before it")
+	seedOnly := fset.Bool("seed-only", false, "seed the directory and exit without serving")
+	reset := fset.Bool("reset", false, "first remove the data directory if it is a demo directory (never anything else)")
+	remove := fset.Bool("remove", false, "remove the data directory if it is a demo directory, then exit")
+	if err := fset.Parse(args); err != nil {
+		return err
+	}
+	if *remove {
+		return removeDemoDir(ctx, *dataDir)
+	}
+	now := demoEpoch
+	if *nowFlag != "" {
+		t, err := time.Parse(time.RFC3339, *nowFlag)
+		if err != nil {
+			return fmt.Errorf("--now: %w", err)
+		}
+		now = t.UTC()
+	}
+	if !*seedOnly && !loopback(*addr) {
+		// The demo Owner's password is public: never offer it to the network.
+		return fmt.Errorf("demo: --addr %s: %w", *addr, errDemoNotLoopback)
+	}
+	if *reset {
+		if err := removeDemoDir(ctx, *dataDir); err != nil {
+			return err
+		}
+	}
+	if err := checkDemoDir(*dataDir); err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	if err := seedDemo(ctx, *dataDir, now, logger); err != nil {
+		return fmt.Errorf("demo seed: %w", err)
+	}
+	if *seedOnly {
+		fmt.Fprintf(stdout, "Demo data seeded in %s\n", *dataDir)
+		return nil
+	}
+	fmt.Fprintf(stdout, "Kindevai demo: http://%s  sign in as %q, password %q (fake data, no secrets)\n",
+		displayAddr(*addr), demoLogin, demoPassword)
+	return serve(ctx, []string{"--addr", *addr, "--data-dir", *dataDir}, stderr, ready)
+}
+
+// errDemoNotLoopback: the demo listens on this machine only.
+var errDemoNotLoopback = errors.New("the demo listens on a loopback address only (its sign-in is public)")
+
+// loopback reports a listen address on a loopback IP or localhost.
+func loopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// displayAddr is the address to open in a browser: a wildcard host becomes 127.0.0.1.
+func displayAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// demoGitHub is the in-process GitHub of the demo: pull requests get numbers per repository, CI is what the seed
+// set for a head (pending otherwise) and merges succeed unless the seed refused the head. Nothing leaves the process.
+type demoGitHub struct {
+	mu      sync.Mutex
+	numbers map[string]int
+	ci      map[string]workflowapp.CIStatus
+	refuse  map[string]string // head → why the merge is refused
+}
+
+func newDemoGitHub() *demoGitHub {
+	return &demoGitHub{numbers: map[string]int{}, ci: map[string]workflowapp.CIStatus{}, refuse: map[string]string{}}
+}
+
+var (
+	_ workflowapp.PullRequests = (*demoGitHub)(nil)
+	_ workflowapp.CIChecks     = (*demoGitHub)(nil)
+)
+
+func (g *demoGitHub) OpenPullRequest(_ context.Context, r workflowapp.PullRequestRequest) (workflowapp.PullRequest, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.numbers[r.Repository] == 0 {
+		g.numbers[r.Repository] = 100 + 37*len(g.numbers) // plausible, distinct numbers per repository
+	}
+	g.numbers[r.Repository]++
+	n := g.numbers[r.Repository]
+	return workflowapp.PullRequest{Number: n, URL: "https://github.com/" + r.Repository + "/pull/" + strconv.Itoa(n), Base: "dev"}, nil
+}
+
+func (g *demoGitHub) setCI(head string, st workflowapp.CIStatus) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.ci[head] = st
+}
+
+func (g *demoGitHub) refuseMerge(head, why string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refuse[head] = why
+}
+
+func (g *demoGitHub) CIStatus(_ context.Context, _, _, head string) (workflowapp.CIStatus, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if st, ok := g.ci[head]; ok {
+		return st, nil
+	}
+	return workflowapp.CIStatus{State: workflow.CIPending}, nil
+}
+
+func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequest) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if why, ok := g.refuse[r.HeadSHA]; ok {
+		return "", messaging.Permanent(errors.New(why))
+	}
+	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
+}
+
+// keepDemoRunnersOnline sends the seeded online runners' heartbeats until ctx ends; the returned stop waits.
+func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids []string, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		t := time.NewTicker(demoHeartbeatEvery)
+		defer t.Stop()
+		for {
+			for _, id := range ids {
+				if err := tel.Heartbeat(ctx, id, "demo"); err != nil && ctx.Err() == nil {
+					logger.Warn("demo runner heartbeat", "runner", id, "err", err)
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	})
+	return func() { cancel(); wg.Wait() }
+}
+
+// demoDescription is the line logged when a demo directory is served.
+func demoDescription(d *demoInfo) string {
+	return "demo mode: fake dataset seeded for " + d.SeededAt.Format(time.DateOnly) + "; sign in as " +
+		strings.TrimSpace(d.Login)
+}

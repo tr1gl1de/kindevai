@@ -8,7 +8,10 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev clean web-deps docker release-snapshot
+.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps docker release-snapshot
+
+# KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
+DEMO_DIR := data/demo
 
 # Installs web dependencies once per worktree (fresh worktrees have no node_modules).
 web-deps:
@@ -99,6 +102,13 @@ cover: ## coverage report to coverage.out
 
 dev: ## run control plane on this worktree's port (web: npm --prefix web run dev in another shell)
 	go run ./cmd/ai-platform serve --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $${KINDEV_DATA_DIR:-./data}
+
+demo: build ## fake demo dataset, no secrets: recreates data/demo, serves it on this worktree's port (DEMO_NOW=<RFC 3339>)
+	bin/ai-platform demo --reset --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $(DEMO_DIR) $(if $(DEMO_NOW),--now $(DEMO_NOW))
+
+demo-clean: ## remove the demo data directory (only one the demo seeded)
+	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
+	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
 clean: ## remove build/test leftovers of this worktree (keeps data/ and .env)
 	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage

@@ -756,6 +756,8 @@ export const en = {
     scenario: "Mock scenario",
     scenarioHint: "Until real CLI agents are connected, the mock planner creates a one-step plan the runner executes with the mock agent.",
     mockRun: "Plan with the mock planner",
+    demoLabel: "Demo",
+    demoRunTitle: "Live run with the mock planner (no AI, no repository changes)",
     mockRunning: "Planning…",
     mockRunDone: "Mock plan created; the task starts when a runner is free.",
     cancel: "Cancel task",
@@ -1572,6 +1574,10 @@ export const en = {
     v_name_taken: "A profile with this name exists.",
     v_test_pending: "There is already a test running on this runner; wait for its result.",
     v_runner_inactive: "The runner is not approved.",
+  },
+  demo: {
+    badge: "Demo data",
+    hint: "Fake demo dataset: no real repositories, runners or secrets",
   },
   maintenance: {
     title: "Maintenance mode",

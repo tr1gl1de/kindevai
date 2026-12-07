@@ -4,6 +4,8 @@
 export interface Health {
   status: "ok";
   version: string;
+  /** KIN-154: the Control Plane serves the fake demo dataset (`make demo`); absent otherwise. */
+  demo?: boolean;
 }
 
 /** Every API error. `field` is set for validation errors. */

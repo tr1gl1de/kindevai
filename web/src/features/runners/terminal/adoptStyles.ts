@@ -8,32 +8,46 @@ export function adoptInlineStyles(root: HTMLElement, doc: Document = root.ownerD
   if (!("adoptedStyleSheets" in doc) || typeof CSSStyleSheet === "undefined" || !("replaceSync" in CSSStyleSheet.prototype)) {
     return () => {};
   }
-  const sheets = new Map<HTMLStyleElement, CSSStyleSheet>();
-  const owned = () => new Set(sheets.values());
+  const sheets = new Map<HTMLStyleElement, { sheet: CSSStyleSheet; text: string }>();
+  const mine = () => new Set([...sheets.values()].map((v) => v.sheet));
   const sync = () => {
-    const before = owned();
+    const before = mine();
+    let changed = false;
     for (const el of root.querySelectorAll("style")) {
-      let sheet = sheets.get(el);
-      if (!sheet) {
-        sheet = new CSSStyleSheet();
-        sheets.set(el, sheet);
-      }
+      const text = el.textContent ?? "";
+      const known = sheets.get(el);
+      if (known?.text === text) continue;
+      const sheet = known?.sheet ?? new CSSStyleSheet();
       try {
-        sheet.replaceSync(el.textContent ?? "");
+        sheet.replaceSync(text);
       } catch {
         // an unparsable rule set: keep the previous one
       }
+      sheets.set(el, { sheet, text });
+      changed ||= !known;
     }
-    for (const el of sheets.keys()) if (!root.contains(el)) sheets.delete(el);
-    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets.filter((s) => !before.has(s)), ...sheets.values()];
+    for (const el of [...sheets.keys()]) {
+      if (!root.contains(el)) {
+        sheets.delete(el);
+        changed = true;
+      }
+    }
+    if (changed) doc.adoptedStyleSheets = [...doc.adoptedStyleSheets.filter((x) => !before.has(x)), ...mine()];
   };
-  const observer = new MutationObserver(sync);
+  // Output rewrites the rows constantly: only mutations that touch a <style> matter.
+  const isStyle = (n: Node | null | undefined) => n?.nodeName === "STYLE";
+  const observer = new MutationObserver((records) => {
+    const relevant = records.some(
+      (r) => isStyle(r.target) || isStyle(r.target.parentNode) || [...r.addedNodes, ...r.removedNodes].some(isStyle),
+    );
+    if (relevant) sync();
+  });
   observer.observe(root, { subtree: true, childList: true, characterData: true });
   sync();
   return () => {
     observer.disconnect();
-    const mine = owned();
-    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => !mine.has(s));
+    const owned = mine();
+    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => !owned.has(x));
     sheets.clear();
   };
 }

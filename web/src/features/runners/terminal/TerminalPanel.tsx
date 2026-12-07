@@ -63,6 +63,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
   const sockRef = useRef<TerminalSocket | null>(null);
   const modsRef = useRef({ ctrl: false, alt: false });
   const lastInputRef = useRef(0);
+  const pastingRef = useRef(false);
   const [mods, setMods] = useState({ ctrl: false, alt: false });
   const [state, setState] = useState<Phase>({ phase: "connecting" });
   const [warning, setWarning] = useState<WarningFrame | null>(null);
@@ -78,8 +79,10 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
   /** Everything typed goes through here: latched modifiers apply once, the idle clock restarts. */
   const send = useCallback(
     (data: string) => {
-      const out = applyModifiers(data, modsRef.current);
-      if (modsRef.current.ctrl || modsRef.current.alt) clearMods();
+      // Pasted text never takes a latched modifier (a pasted "c" must not become Ctrl+C); a key the modifier does not
+      // change (Ctrl+1) leaves the latch for the next one.
+      const out = pastingRef.current ? data : applyModifiers(data, modsRef.current);
+      if (out !== data) clearMods();
       lastInputRef.current = Date.now();
       setWarning((w) => (w?.reason === "idle_timeout" ? null : w));
       sockRef.current?.input(out);
@@ -104,7 +107,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
     const unadopt = adoptInlineStyles(screen);
     term.open(screen);
     termRef.current = term;
-    let lastEsc = 0;
+    let lastEsc = -Infinity;
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -140,24 +143,30 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
     // The brand mono font changes the cell size once it has loaded.
     void document.fonts?.ready.then(fitNow);
 
-    const sock = new TerminalSocket(terminalURL(runnerId, term.cols, term.rows), {
-      opened: (opened) => {
-        lastInputRef.current = Date.now();
-        setState({ phase: "open", opened, at: Date.now() });
-        term.focus();
-      },
-      output: (data) => term.write(data),
-      warning: setWarning,
-      ended: (exit) => {
-        setWarning(null);
-        setState({ phase: "ended", exit });
-        term.options.disableStdin = true;
-        term.blur();
-      },
-    });
-    sockRef.current = sock;
+    // Connect one tick later: React's StrictMode (dev) mounts effects twice, and a socket opened by the first mount
+    // would use up the one-time step-up grant before the second one connects.
+    let sock: TerminalSocket | null = null;
+    const connect = setTimeout(() => {
+      sock = new TerminalSocket(terminalURL(runnerId, term.cols, term.rows), {
+        opened: (opened) => {
+          lastInputRef.current = Date.now();
+          setState({ phase: "open", opened, at: Date.now() });
+          term.focus();
+        },
+        output: (data) => term.write(data),
+        warning: setWarning,
+        ended: (exit) => {
+          setWarning(null);
+          setState({ phase: "ended", exit });
+          term.options.disableStdin = true;
+          term.blur();
+        },
+      });
+      sockRef.current = sock;
+    }, 0);
     return () => {
-      sock.dispose();
+      clearTimeout(connect);
+      sock?.dispose();
       sockRef.current = null;
       ro?.disconnect();
       subs.forEach((s) => s.dispose());
@@ -204,7 +213,14 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
   async function paste() {
     try {
       const text = await navigator.clipboard.readText();
-      if (text) termRef.current?.paste(text); // bracketed paste when the shell asked for it; goes out via onData
+      if (text && termRef.current) {
+        pastingRef.current = true; // xterm emits the paste through onData synchronously
+        try {
+          termRef.current.paste(text); // bracketed paste when the shell asked for it
+        } finally {
+          pastingRef.current = false;
+        }
+      }
     } catch {
       notify(t("terminal.clipboardUnavailable"));
     }

@@ -230,7 +230,7 @@ describe("runner terminal (KIN-140)", () => {
     const write = vi.fn<(s: string) => Promise<void>>().mockResolvedValue();
     await renderApp("/runners/r1");
     const user = userEvent.setup(); // installs its own clipboard stub: replace it after
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write, readText: () => Promise.resolve("pwd\r") } });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write, readText: () => Promise.resolve("c") } });
     const card = await openTerminal(user);
     act(() => conn.send!(JSON.stringify({ type: "warning", reason: "max_duration", secondsLeft: 60 })));
     expect(await within(card).findByRole("alert")).toHaveTextContent("The session reaches its time limit in 60 s.");
@@ -240,8 +240,10 @@ describe("runner terminal (KIN-140)", () => {
     await user.click(within(card).getByRole("button", { name: "Copy" }));
     expect(write).toHaveBeenCalledWith("uid=1000");
     await expectStatus("Copied to the clipboard");
+    await user.click(within(card).getByRole("button", { name: /^Control/ }));
     await user.click(within(card).getByRole("button", { name: "Paste" }));
-    await waitFor(() => expect(sent).toContain("pwd\r"));
+    await waitFor(() => expect(sent).toContain("c")); // a latched Ctrl never turns pasted text into Ctrl+C
+    expect(sent).not.toContain("\x03");
 
     act(() => term.focus());
     const k1 = new KeyboardEvent("keydown", { key: "Escape" });

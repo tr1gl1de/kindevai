@@ -1299,6 +1299,27 @@ export interface DiscussionLimitError extends ApiErrorBody {
   retryAfterSec?: number;
 }
 
+// Sign-in methods and Telegram Login on the website (KIN-148: internal/identity/adapters/httpapi/methods.go,
+// telegram_web.go).
+
+/** GET /api/auth/methods: what the login page offers; a disabled method is false or null. */
+export interface AuthMethods {
+  password: boolean;
+  /** Telegram Login: the oauth.telegram.org address the button opens. */
+  telegram: { authUrl: string } | null;
+}
+
+/** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */
+export interface TelegramWebLoginRequest {
+  tgAuthResult: string;
+}
+
+/** POST /api/telegram/link/web: link Telegram from the website, confirmed with the account password. */
+export interface TelegramWebLinkRequest {
+  tgAuthResult: string;
+  password: string;
+}
+
 /** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
 export type StepUpMethod = "password" | "telegram" | (string & {});
 

@@ -329,6 +329,21 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
                   value: tool ? tool.version || t("runners.versionUnknown") : <span className="muted">{t("runners.toolMissing")}</span>,
                 };
               }),
+              {
+                key: "seededRepos",
+                label: t("runners.seededRepos"),
+                value: c.seededRepos?.length ? (
+                  <ul aria-label={t("runners.seededRepos")} className="seed-list">
+                    {c.seededRepos.map((r) => (
+                      <li key={r}>
+                        <code>{r}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="muted">{t("runners.seededReposNone")}</span>
+                ),
+              },
             ]}
           />
         </>

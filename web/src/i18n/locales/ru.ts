@@ -1127,6 +1127,8 @@ export const ru: Messages = {
     terminalHint: "меняется только флагом --allow-terminal на самом раннере; оболочка работает вне sandbox задачи",
     toolMissing: "Не найден",
     versionUnknown: "Найден, версия неизвестна",
+    seededRepos: "Локальные копии репозиториев",
+    seededReposNone: "Нет: репозитории клонируются с GitHub. Чтобы большой репозиторий стартовал из локальной копии, задайте ai-runner run --repo-seed owner/name=/путь.",
   },
   storage: {
     title: "Хранилище",

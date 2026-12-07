@@ -1127,6 +1127,8 @@ export const en = {
     terminalHint: "only the runner's own --allow-terminal flag changes this; the shell runs outside the task sandbox",
     toolMissing: "Not found",
     versionUnknown: "Found, version unknown",
+    seededRepos: "Local seed repositories",
+    seededReposNone: "None: repositories are cloned from GitHub. Set ai-runner run --repo-seed owner/name=/path to start a large repository from a local checkout.",
   },
   storage: {
     title: "Storage",

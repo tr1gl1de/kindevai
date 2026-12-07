@@ -239,6 +239,8 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
+  seededRepos?: string[];
   /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
   terminal?: boolean;
 }

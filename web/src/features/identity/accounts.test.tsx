@@ -134,7 +134,8 @@ describe("change password from the menu", () => {
     );
     await renderApp("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Account" }));
+    await user.click(await screen.findByRole("button", { name: "User menu: owner" }));
+    await user.click(screen.getByRole("link", { name: "Account" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
     await fill(user, screen.getByLabelText("Current password"), "correct horse battery");
     await fill(user, screen.getByLabelText("New password"), "an even better phrase");

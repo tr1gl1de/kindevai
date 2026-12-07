@@ -76,6 +76,13 @@ describe("layout", () => {
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
+  // KIN-157: language, theme and sign-out live in the user menu, so the header is one 64 px row on phones too.
+  it("keeps the header in one row at every width", () => {
+    expect(decl(".topbar", "flex-wrap")).toBe("nowrap");
+    expect(decl(".topbar", "flex-wrap", "@media (max-width: 600px)")).toBeUndefined();
+    expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
+  });
+
   it("hides the navigation drawer below 1024 px until the Menu button opens it", () => {
     expect(decl(".sidebar", "display", "@media (max-width: 1023.98px)")).toBe("none");
     expect(decl('.shell[data-nav="open"] .sidebar', "display", "@media (max-width: 1023.98px)")).toBe("flex");

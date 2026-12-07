@@ -13,6 +13,13 @@ export const ru: Messages = {
     signedInAs: "Вы вошли как",
   },
   nav: {
+    groupWork: "Работа",
+    groupInfrastructure: "Инфраструктура",
+    groupAdministration: "Администрирование",
+    approvalsWaiting_one: "{{count}} ждёт решения",
+    approvalsWaiting_few: "{{count}} ждут решения",
+    approvalsWaiting_many: "{{count}} ждут решения",
+    approvalsWaiting_other: "{{count}} ждут решения",
     maintenance: "Обслуживание",
     network: "Сеть",
     agents: "Агенты",
@@ -37,6 +44,14 @@ export const ru: Messages = {
     notFound: "Страница не найдена",
     notFoundText: "По этому адресу ничего нет.",
     home: "Перейти к обзору",
+  },
+  userMenu: {
+    label: "Меню пользователя",
+    named: "Меню пользователя: {{login}}",
+    theme: "Тема",
+    theme_system: "Как в системе",
+    theme_light: "Светлая",
+    theme_dark: "Тёмная",
   },
   workspace: {
     treeLabel: "Проекты и задачи",

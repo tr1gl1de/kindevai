@@ -209,7 +209,7 @@ h3 {
 .topbar {
   grid-area: header;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* KIN-157: one row at every width; the user menu holds language, theme and sign-out */
   align-items: center;
   gap: 8px 16px;
   min-height: var(--header);
@@ -249,6 +249,7 @@ h3 {
 .sidebar a {
   display: flex;
   align-items: center;
+  gap: 12px;
   min-height: var(--tap);
   padding: 0 12px;
   border-radius: var(--radius);
@@ -264,8 +265,178 @@ h3 {
   font-weight: 700;
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.nav-account {
-  margin-top: 8px;
+/* KIN-157: labelled groups (Work, Infrastructure, Administration), an icon per page, counters as badges. */
+.nav-group + .nav-group {
+  margin-top: var(--space);
+}
+.nav-group-label {
+  display: block;
+  padding: 0 12px 4px;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.sidebar a[aria-current="page"] .nav-icon {
+  color: var(--accent);
+}
+.nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar .nav-count {
+  margin-inline-start: auto;
+}
+/* The user menu (KIN-157): avatar initials and login open a panel with the account, language, theme and sign-out. */
+.user-menu {
+  position: relative;
+}
+.user-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 8px 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.user-menu-button:hover,
+.user-menu-button[aria-expanded="true"] {
+  background: var(--bg);
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-login {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.user-menu-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform var(--motion-base) ease-out;
+}
+.user-menu-button[aria-expanded="true"] .user-menu-chevron {
+  transform: rotate(180deg);
+}
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(20rem, calc(100vw - 24px));
+  padding: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.user-menu-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.user-menu-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.user-menu-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.user-menu-role {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.user-menu-item:hover {
+  background: var(--bg);
+}
+.user-menu-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+  margin: 4px 0;
+  border-block: 1px solid var(--border);
+}
+.menu-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.menu-field select {
+  width: 10rem;
 }
 .user-area {
   display: flex;
@@ -1207,11 +1378,18 @@ textarea[aria-invalid="true"] {
   .user-area {
     gap: 4px;
   }
-  .user-area .user {
-    display: none; /* the login is shown on wider screens; sign-out stays reachable */
+  /* The avatar names the user on phones; the menu button keeps its icon (its name stays "Menu"). */
+  .user-menu-login,
+  .menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-  /* Keep the label for screen readers, save the width on phones. */
-  .language-switcher label {
+  /* Keep the label for screen readers, save the width on phones (sign-in page; the user menu has room for it). */
+  .language-switcher:not(.menu-field) label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1415,10 +1593,11 @@ textarea {
   gap: 8px;
 }
 .nav-count {
-  display: inline-block;
+  flex: none;
+  justify-content: center;
   min-width: 1.5em;
   margin-inline-start: 6px;
-  padding: 0 6px;
+  padding: 0 8px 0 6px;
   border-radius: 999px;
   background: var(--warn-bg);
   color: var(--warn-text);

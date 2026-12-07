@@ -44,6 +44,8 @@ const (
 	ViaTelegram SessionVia = "telegram" // Mini App initData; revoked when Telegram is unlinked
 	// ViaTelegramWeb is Telegram Login on the website (cookie kd_session); also revoked when Telegram is unlinked.
 	ViaTelegramWeb SessionVia = "telegram_web"
+	// ViaPasskey is a passwordless sign-in with a passkey (KIN-150, cookie kd_session).
+	ViaPasskey SessionVia = "passkey"
 )
 
 // NewSession creates a session for userID and returns its plaintext token (for the cookie) and stored form.

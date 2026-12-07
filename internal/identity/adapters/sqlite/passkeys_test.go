@@ -169,3 +169,35 @@ func TestChallengeIsSingleUseAndBound(t *testing.T) {
 		t.Fatalf("challenges after sweep = %d, %v", n, err)
 	}
 }
+
+// KIN-150: sign-in finds a passkey by credential id; a passkey marked as a suspected clone is marked once and never
+// records a use again.
+func TestPasskeyByCredentialIDAndCloneMark(t *testing.T) {
+	t.Parallel()
+	r, _ := passkeyFixture(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	if err := r.Create(ctx, domain.Passkey{ID: "pk1", UserID: "u1", CredentialID: []byte("cred-1"), PublicKey: []byte("cose"),
+		Name: "Mac", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ByCredentialID(ctx, []byte("nope")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown credential = %v", err)
+	}
+	if err := r.RecordUse(ctx, "u1", "pk1", 4, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if marked, err := r.MarkSuspectedClone(ctx, "pk1", now); !marked || err != nil {
+		t.Fatalf("mark = %v, %v", marked, err)
+	}
+	if marked, err := r.MarkSuspectedClone(ctx, "pk1", now); marked || err != nil {
+		t.Fatalf("second mark = %v, %v", marked, err)
+	}
+	if err := r.RecordUse(ctx, "u1", "pk1", 9, false, now); !errors.Is(err, domain.ErrPasskeyCloned) {
+		t.Fatalf("use of a suspected clone = %v", err)
+	}
+	p, err := r.ByCredentialID(ctx, []byte("cred-1"))
+	if err != nil || p.SignCount != 4 || !p.SuspectedCloneAt.Equal(now) {
+		t.Fatalf("after mark %+v, %v", p, err)
+	}
+}

@@ -254,7 +254,7 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 			return err
 		}
 		// KIN-132/KIN-144: the "artifact returned" notice, once per stored file (the notifier groups a task's events).
-		return s.ArtifactsReturned(ctx, t.ID, a.ID, []string{a.Name})
+		return s.ArtifactsReturned(ctx, t.ID, a.ID, []string{a.Name}, []string{a.ID})
 	})
 	if err != nil {
 		_ = s.ArtifactFiles.Remove(taskID, a.ID)

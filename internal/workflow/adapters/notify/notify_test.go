@@ -29,7 +29,7 @@ func TestTaskEventEnqueuesOneKeyedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := app.TaskEvent{Kind: app.EventArtifacts, Seq: "att1", Count: 2, Names: []string{"a.md", "b.zip"},
-		Participants: []string{"u2"}}
+		Artifacts: []string{"A1", "A2"}, Participants: []string{"u2"}}
 	if err := (Notifier{Outbox: ob}).TaskEvent(t.Context(), task, ev); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestTaskEventEnqueuesOneKeyedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Payload{TaskID: "t1", ProjectID: "p1", Title: "Fix login", CreatedBy: "u1",
-		Event: Event{Kind: "artifacts", Count: 2, Names: []string{"a.md", "b.zip"}}, Participants: []string{"u2"}}
+		Event: Event{Kind: "artifacts", Count: 2, Names: []string{"a.md", "b.zip"}, Artifacts: []string{"A1", "A2"}}, Participants: []string{"u2"}}
 	if !reflect.DeepEqual(p, want) {
 		t.Fatalf("payload = %+v, want %+v", p, want)
 	}

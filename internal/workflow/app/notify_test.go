@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -165,7 +167,8 @@ func TestAwaitingApprovalIsAnnouncedPerRevision(t *testing.T) {
 	}
 }
 
-// KIN-144: the artifact upload announces the count and at most MaxArtifactNames names.
+// KIN-144: the artifact upload announces the count and at most MaxArtifactNames names; KIN-134: and the artifact
+// ids, so the Telegram bot can send the files themselves.
 func TestArtifactsReturnedAnnouncesNamesOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
@@ -173,17 +176,19 @@ func TestArtifactsReturnedAnnouncesNamesOnly(t *testing.T) {
 	e.svc.Notifier = n
 	task := e.readyTask(t)
 	names := make([]string, MaxArtifactNames+5)
+	ids := make([]string, len(names))
 	for i := range names {
-		names[i] = "f.txt"
+		names[i], ids[i] = "f.txt", "A"+strconv.Itoa(i)
 	}
-	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att1", names); err != nil {
+	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att1", names, ids); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att2", nil); err != nil {
+	if err := e.svc.ArtifactsReturned(t.Context(), task.ID, "att2", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	a := n.of(EventArtifacts)
-	if len(a) != 1 || a[0].Count != len(names) || len(a[0].Names) != MaxArtifactNames || a[0].Seq != "att1" {
+	if len(a) != 1 || a[0].Count != len(names) || len(a[0].Names) != MaxArtifactNames || a[0].Seq != "att1" ||
+		!slices.Equal(a[0].Artifacts, ids[:MaxArtifactNames]) {
 		t.Fatalf("artifact events = %+v", a)
 	}
 }

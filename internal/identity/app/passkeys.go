@@ -38,6 +38,9 @@ type PasskeyRepository interface {
 	DeleteExpiredChallenges(ctx context.Context, now time.Time) error
 }
 
+// ScopePasskeyRegister is the step-up scope that re-authenticates a passkey registration (KIN-171).
+const ScopePasskeyRegister = "passkey:register"
+
 // PasskeyUser is the account as a WebAuthn ceremony sees it.
 type PasskeyUser struct {
 	Handle []byte
@@ -67,13 +70,15 @@ type PasskeyService struct {
 	Users     UserRepository
 	Sessions  SessionRepository
 	Passwords PasswordVerifier
-	Guard     SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
-	Tx        TxRunner
-	Audit     AuditLog
-	Now       func() time.Time
-	Rand      io.Reader
-	NewID     func() string
-	Logger    *slog.Logger // optional
+	// StepUp, if set, lets a fresh step-up grant for ScopePasskeyRegister re-authenticate a registration (KIN-171).
+	StepUp StepUpConsumer
+	Guard  SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
+	Tx     TxRunner
+	Audit  AuditLog
+	Now    func() time.Time
+	Rand   io.Reader
+	NewID  func() string
+	Logger *slog.Logger // optional
 }
 
 // Registration is what BeginRegistration hands the browser: the opaque challenge id and creation options.
@@ -88,22 +93,23 @@ func (s *PasskeyService) List(ctx context.Context, userID string) ([]domain.Pass
 }
 
 // BeginRegistration issues a register challenge bound to the user and session. Adding a sign-in method needs
-// proof of identity: the re-entered password, or — since an account may have no password — a session opened
-// within domain.RecentSignInWindow.
+// proof of identity: the re-entered password, a session opened within domain.RecentSignInWindow (an account may
+// have no password), or the session's fresh step-up grant for ScopePasskeyRegister (KIN-171, used up here).
 func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.RelyingParty, userID string, sessionHash []byte,
 	password string) (Registration, error) {
 	u, err := s.Users.ByID(ctx, userID)
 	if err != nil {
 		return Registration{}, fmt.Errorf("loading user: %w", err)
 	}
-	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
-		return Registration{}, err
-	}
 	existing, err := s.Repo.ListByUser(ctx, userID)
 	if err != nil {
 		return Registration{}, err
 	}
+	// The limit is checked first so that a full account does not use up a step-up grant (KIN-171).
 	if err := domain.CheckPasskeyLimit(len(existing)); err != nil {
+		return Registration{}, err
+	}
+	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
 		return Registration{}, err
 	}
 	now := s.Now()
@@ -154,8 +160,20 @@ func (s *PasskeyService) reauthenticate(ctx context.Context, u domain.User, sess
 	if err != nil {
 		return fmt.Errorf("loading session: %w", err)
 	}
-	if sess.UserID != u.ID || !sess.RecentSignIn(s.Now()) {
+	if sess.UserID != u.ID {
 		return domain.ErrReauthRequired
+	}
+	if sess.RecentSignIn(s.Now()) {
+		return nil
+	}
+	if s.StepUp == nil {
+		return domain.ErrReauthRequired
+	}
+	switch err := s.StepUp.Consume(ctx, sessionHash, ScopePasskeyRegister); {
+	case errors.Is(err, domain.ErrStepUpRequired):
+		return domain.ErrReauthRequired
+	case err != nil:
+		return fmt.Errorf("consuming step-up grant: %w", err)
 	}
 	return nil
 }

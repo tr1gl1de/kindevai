@@ -362,7 +362,36 @@ type AgentReport struct {
 	Version string      `json:"version,omitempty"`
 	Usage   *AgentUsage `json:"usage,omitempty"`
 	Result  string      `json:"result,omitempty"`
+	// Outputs is what became of the files the agent left in its outbox (KIN-132); nil when the attempt had none.
+	Outputs *OutputsReport `json:"outputs,omitempty"`
 }
+
+// OutputsReport is the attempt's agent artifacts (KIN-132, KB KIN-A-29): the files uploaded (their manifest), the
+// entries skipped with the reason (at most MaxOutputSkips, MoreSkipped counts the rest), and Lost, why the files
+// were not returned at all ("" when they were handled).
+type OutputsReport struct {
+	Returned    []ReturnedOutput `json:"returned,omitempty"`
+	Skipped     []SkippedOutput  `json:"skipped,omitempty"`
+	MoreSkipped int              `json:"moreSkipped,omitempty"`
+	Lost        string           `json:"lost,omitempty"`
+}
+
+// ReturnedOutput is one uploaded artifact: ID and Name as the Control Plane stored it.
+type ReturnedOutput struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// SkippedOutput is an outbox entry that was not returned and why (a runner reason or a Control Plane code).
+type SkippedOutput struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// MaxOutputSkips bounds OutputsReport.Skipped.
+const MaxOutputSkips = 50
 
 // MaxAgentResult bounds AgentReport.Result (bytes).
 const MaxAgentResult = 24 << 10

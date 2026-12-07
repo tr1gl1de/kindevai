@@ -95,7 +95,7 @@ describe("plan chat attachments", () => {
     await expectStatus("Message sent. The AI will answer here.");
     expect(posted).toEqual({ text: "", attachments: ["a1"] });
     expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
-    const log = await screen.findByRole("log", { name: "Messages" });
+    const log = await screen.findByRole("log", { name: "Task activity" });
     const link = await within(log).findByRole("link", { name: "notes.md" });
     expect(link).toHaveAttribute("href", "/api/tasks/t1/discussion/attachments/a1");
   });
@@ -106,7 +106,7 @@ describe("plan chat attachments", () => {
     page(() => base({ messages: [m], used: 1, drafts: [att({ id: "d1", name: "draft.zip", kind: "archive", size: 100 })],
       attachmentLimits: { maxFileBytes: 20 << 20, maxMessageBytes: 50 << 20, maxFiles: 10 } }));
     const { container } = await renderApp("/tasks/t1", "ru");
-    const log = await screen.findByRole("log", { name: "Сообщения" });
+    const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
     expect(await within(log).findByRole("img", { name: "shot.png" })).toHaveAttribute("src", "/api/tasks/t1/discussion/attachments/a1");
     expect(within(log).getByText(/картинка/)).toBeInTheDocument();
     const drafts = screen.getByRole("list", { name: "Файлы к отправке" });

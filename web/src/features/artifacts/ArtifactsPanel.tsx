@@ -9,7 +9,7 @@ import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
 import { fileHash } from "../telegram/webapp";
-import { useArtifacts, useCanLink } from "./api";
+import { useArtifacts, useCanDelete, useCanLink } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { FileCard } from "./FileCard";
 import "./artifacts.css";
@@ -29,16 +29,17 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
   const { t } = useTranslation();
   const p = usePreview();
   const canLink = useCanLink(taskId, files[0]?.id);
+  const canDelete = useCanDelete(taskId);
   return (
     <>
       <ul className="file-cards" aria-label={t("artifacts.answerFiles")}>
         {files.map((a) => (
           <li key={a.id}>
-            <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} onPreview={p.show} />
+            <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
           </li>
         ))}
       </ul>
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} onClose={p.close} />}
+      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
     </>
   );
 }
@@ -60,6 +61,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   const p = usePreview();
   const groups = q.data?.groups ?? [];
   const canLink = useCanLink(taskId, groups[0]?.artifacts[0]?.id);
+  const canDelete = q.data?.canDelete === true;
   const kinds = [...new Set(groups.flatMap((g) => g.artifacts.map((a) => a.kind)))];
   // KIN-134: a Telegram link to a file (#file-<id>) opens its preview once, when the list has it.
   const hash = useLocation().hash;
@@ -108,7 +110,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
             <ul className="file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
-                  <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} onPreview={p.show} />
+                  <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
                 </li>
               ))}
             </ul>
@@ -120,7 +122,7 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   return (
     <Card title={t("artifacts.title")} className="artifacts-panel">
       {body}
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} onClose={p.close} />}
+      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
     </Card>
   );
 }

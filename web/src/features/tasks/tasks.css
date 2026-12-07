@@ -243,3 +243,107 @@ td.ws-path {
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
+
+/* Task page (KIN-159): header with the next action, activity timeline. Brand tokens only. */
+.task-header {
+  display: grid;
+  gap: 12px;
+  margin-bottom: var(--space);
+}
+.task-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.task-title-row h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-chips {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.task-chip-label {
+  color: var(--muted);
+}
+.task-status {
+  margin: 0;
+  max-width: var(--measure-long);
+}
+.task-actions-bar {
+  display: grid;
+  gap: 8px;
+}
+.task-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-action-hint {
+  margin: 0;
+  max-width: var(--measure-long);
+}
+
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space);
+  display: grid;
+  gap: 12px;
+}
+.timeline-day h3 {
+  margin: 12px 0 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.timeline-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding-left: 16px;
+  border-left: 2px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.timeline-item p {
+  margin: 0;
+}
+.timeline-time {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.timeline-summary {
+  display: block;
+  color: var(--muted);
+}
+.timeline-attempt .log {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.timeline-composer {
+  margin-top: var(--space);
+}

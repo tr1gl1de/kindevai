@@ -309,4 +309,68 @@ describe("share links (KIN-133)", () => {
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     expect(within(dialog).queryByRole("button", { name: /Share/ })).toBeNull();
   });
+
+  it("lets only the Owner delete a file, from its card or the preview, after confirming (KIN-159)", async () => {
+    let deleted: string[] = [];
+    let list: ArtifactList = { ...one(art({}), art({ id: "a2", name: "data.csv", kind: "csv", contentType: "text/csv" })), canDelete: true };
+    page(list);
+    server.use(
+      http.get("/api/tasks/t1/artifacts", () => json(list)),
+      http.get("/api/tasks/t1/artifacts/a2", () => new HttpResponse("a,b")),
+      http.delete("/api/tasks/t1/artifacts/:art", ({ params }) => {
+        deleted.push(String(params.art));
+        list = { ...list, groups: list.groups.map((g) => ({ ...g, artifacts: g.artifacts.filter((a) => a.id !== params.art) })) };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const p = await panel();
+    await user.click(await within(p).findByRole("button", { name: "Delete report.md" }));
+    let confirm = await screen.findByRole("alertdialog", { name: "Delete “report.md”?" });
+    expect(within(confirm).getByText(/cannot be undone/)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Keep the file" }));
+    expect(deleted).toEqual([]);
+    await user.click(within(p).getByRole("button", { name: "Delete report.md" }));
+    confirm = await screen.findByRole("alertdialog", { name: "Delete “report.md”?" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete file" }));
+    await waitFor(() => expect(within(p).queryByRole("heading", { name: "report.md" })).toBeNull());
+    expect(deleted).toEqual(["a1"]);
+    expect(await screen.findByText("File “report.md” deleted.")).toBeInTheDocument();
+    await waitFor(() => expect(within(p).getByRole("heading", { name: "Files" })).toHaveFocus()); // not lost on <body>
+
+    await user.click(within(p).getByRole("button", { name: "Preview data.csv" }));
+    const dialog = await screen.findByRole("dialog", { name: "data.csv" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete data.csv" }));
+    confirm = await screen.findByRole("alertdialog", { name: "Delete “data.csv”?" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete file" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "data.csv" })).toBeNull());
+    expect(deleted).toEqual(["a1", "a2"]);
+    await waitFor(() => expect(within(p).getByRole("heading", { name: "Files" })).toHaveFocus());
+    await expectAccessible(container);
+  });
+
+  it("shows no Delete to anyone but the Owner and explains a refused delete", async () => {
+    page(one(art({})));
+    server.use(http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")));
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    await within(p).findByRole("heading", { name: "report.md" });
+    expect(within(p).queryByRole("button", { name: "Delete report.md" })).toBeNull();
+    await userEvent.click(within(p).getByRole("button", { name: "Preview report.md" }));
+    const dialog = await screen.findByRole("dialog", { name: "report.md" });
+    expect(within(dialog).queryByRole("button", { name: /Delete/ })).toBeNull();
+  });
+
+  it("keeps the file and says why when the delete fails, in Russian", async () => {
+    page({ ...one(art({})), canDelete: true });
+    server.use(http.delete("/api/tasks/t1/artifacts/a1", () => apiError(403, "forbidden")));
+    await renderApp("/tasks/t1", "ru");
+    const p = await screen.findByRole("region", { name: "Файлы" });
+    await userEvent.click(await within(p).findByRole("button", { name: "Удалить report.md" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить «report.md»?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Удалить файл" }));
+    expect(await within(confirm).findByRole("alert")).toBeInTheDocument();
+    expect(within(p).getByRole("heading", { name: "report.md" })).toBeInTheDocument();
+  });
 });

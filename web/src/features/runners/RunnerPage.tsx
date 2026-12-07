@@ -26,6 +26,7 @@ import { AvailabilityBadge } from "./AvailabilityBadge";
 import { CliUsageSection } from "./CliUsage";
 import { MirrorsSection } from "./Mirrors";
 import { StatusBadge } from "./StatusBadge";
+import { TerminalSection } from "./terminal/TerminalSection";
 import "./runners.css";
 import { Skeleton } from "../../ui/Skeleton";
 
@@ -114,6 +115,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 
       {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}
+      {r.status === "approved" && <TerminalSection runner={r} />}
       {(r.status === "approved" || r.status === "disabled") && <MirrorsSection runner={r} />}
       {r.status !== "pending" && <TerminalSessionsSection runner={r} />}
 

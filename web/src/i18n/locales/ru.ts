@@ -2322,6 +2322,20 @@ export const ru: Messages = {
       notifications_preferences_updated: "Изменены настройки уведомлений",
     },
   },
+  terminal: {
+    title: "Терминал раннера",
+    unavailable: "Выключен на раннере — запустите его с --allow-terminal",
+    warning: "Работает вне sandbox задачи от имени пользователя ОС раннера. Действия записываются в аудит.",
+    open: "Открыть терминал",
+    checking: "Проверяем…",
+    stepUpAction: "Открыть терминал на раннере {{name}}",
+    errors: {
+      runner_offline: "Раннер не в сети. Запустите его и попробуйте снова.",
+      terminal_disabled: "Раннер не разрешает терминал: запустите его с --allow-terminal.",
+      terminal_busy: "На этом раннере уже открыта сессия терминала. Завершите её в «Сессиях терминала» или подождите.",
+      terminal_user_limit: "У вас уже открыто максимальное число сессий терминала. Сначала завершите одну.",
+    },
+  },
   // KIN-151: the account Security page (outside the core: loads with the rest of the catalogue).
   security: {
     title: "Безопасность",

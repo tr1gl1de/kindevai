@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,9 @@ type Handler struct {
 	// StepUp is required: without it every terminal request is refused with 403 step_up_required (fail closed).
 	StepUp     StepUpFunc
 	Recordings *recording.Store // nil: recording is off
+	// PublicOrigins are the --public-url origins (normalised by protocol.Audience). Behind a reverse proxy that
+	// rewrites Host the page's origin is one of these rather than the request's Host; either is accepted (KIN-140).
+	PublicOrigins []string
 	// WriteTimeout bounds each write to the browser (default 10s); a browser that does not read loses its session.
 	WriteTimeout time.Duration
 	Logger       *slog.Logger
@@ -144,7 +148,8 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 
 // sameOrigin refuses cross-site WebSocket hijacking: a browser always sends Origin on a WebSocket handshake, and it
 // must be this very origin (cookies alone would let any site open the Owner's terminal; GET skips the CSRF check).
-func sameOrigin(r *http.Request) bool {
+// "This origin" is the request's own Host or one of the configured public origins (a proxy may rewrite Host).
+func (h *Handler) sameOrigin(r *http.Request) bool {
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 		return false
 	}
@@ -153,7 +158,13 @@ func sameOrigin(r *http.Request) bool {
 		return false
 	}
 	u, err := url.Parse(o)
-	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	return slices.Contains(h.PublicOrigins, protocol.Audience(u.Scheme == "https", u.Host))
 }
 
 func size(r *http.Request) (int, int, bool) {
@@ -179,7 +190,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !sameOrigin(r) {
+	if !h.sameOrigin(r) {
 		httpx.WriteError(w, http.StatusForbidden, "cross_origin", "the terminal opens only from this site")
 		return
 	}
@@ -233,8 +244,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, p auth.Principal
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
-	// coder/websocket checks Origin against Host again (no OriginPatterns): same-origin only.
-	c, err := websocket.Accept(hijackable{w}, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	// connect has checked Origin (Host or a public origin) before the step-up; coder/websocket would compare it with
+	// Host alone and refuse a public origin behind a Host-rewriting proxy, so its own check is skipped here.
+	c, err := websocket.Accept(hijackable{w}, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled,
+		InsecureSkipVerify: true})
 	if err != nil {
 		h.logger().Warn("terminal websocket upgrade failed", "runner", runnerID, "err", err)
 		return

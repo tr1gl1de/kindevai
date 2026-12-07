@@ -73,9 +73,11 @@ type terminalModule struct {
 }
 
 // newTerminal wires the broker into the runner gateway: the terminal key in runner.authorized, the runner's
-// terminal.output/terminal.exit, its capabilities.terminal and its link. stepUp guards opening a session.
+// terminal.output/terminal.exit, its capabilities.terminal and its link. stepUp guards opening a session;
+// publicOrigins (--public-url, normalised) are accepted as the page's origin besides the request's Host (KIN-140).
 func newTerminal(ctx context.Context, inst *bootstrap.Installation, msg *messagingModule, audit *auditModule,
-	gw *runnersgw.Handler, stepUp terminalhttp.StepUpFunc, flags terminalFlags, logger *slog.Logger) (*terminalModule, error) {
+	gw *runnersgw.Handler, stepUp terminalhttp.StepUpFunc, flags terminalFlags, publicOrigins []string,
+	logger *slog.Logger) (*terminalModule, error) {
 	key, err := keystore.LoadOrCreate(ctx, inst.DB, inst.Box, rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("terminal signing key: %w", err)
@@ -97,7 +99,8 @@ func newTerminal(ctx context.Context, inst *bootstrap.Installation, msg *messagi
 	if m.recordings != nil {
 		m.broker.Recorder = m.recordings
 	}
-	m.HTTP = &terminalhttp.Handler{Broker: m.broker, StepUp: stepUp, Recordings: m.recordings, Logger: logger}
+	m.HTTP = &terminalhttp.Handler{Broker: m.broker, StepUp: stepUp, Recordings: m.recordings,
+		PublicOrigins: publicOrigins, Logger: logger}
 	if err := attachTerminal(gw, m.broker, keystore.PublicKey(key)); err != nil {
 		return nil, err
 	}

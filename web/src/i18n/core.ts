@@ -35,4 +35,5 @@ export const CORE_KEYS = [
   "integrations.notConnected",
   "intake.not_bound",
   "approvals.err_",
+  "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
 ] as const;

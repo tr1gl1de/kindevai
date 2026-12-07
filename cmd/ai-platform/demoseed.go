@@ -699,20 +699,26 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 			return err
 		}
 	}
-	if r.Total > 0 {
-		v, err := runners.NewVolume("/", runners.RoleWorkspaces, "/var/lib/kindevai-runner", r.Total, r.Avail, r.Avail+2*gib, s.clk.Now())
-		if err != nil {
-			return err
-		}
-		if err := tel.Storage(s.ctx, id, session, []runners.Volume{v}); err != nil {
-			return err
-		}
+	if err := reportDemoStorage(s.ctx, tel, id, session, r, s.clk.Now()); err != nil {
+		return err
 	}
 	snaps, err := demoUsage(id, r, s.clk.Now(), 2*time.Minute)
 	if err != nil {
 		return err
 	}
 	return tel.CLIUsage(s.ctx, id, session, snaps)
+}
+
+// reportDemoStorage reports a demo runner's workspaces disk as measured at at (none without a disk).
+func reportDemoStorage(ctx context.Context, tel *runnersapp.Telemetry, id, session string, r demoRunner, at time.Time) error {
+	if r.Total == 0 {
+		return nil
+	}
+	v, err := runners.NewVolume("/", runners.RoleWorkspaces, "/var/lib/kindevai-runner", r.Total, r.Avail, r.Avail+2*gib, at)
+	if err != nil {
+		return err
+	}
+	return tel.Storage(ctx, id, session, []runners.Volume{v})
 }
 
 // stories plays every task: the finished ones in the order they happened, then the ones still in flight in an

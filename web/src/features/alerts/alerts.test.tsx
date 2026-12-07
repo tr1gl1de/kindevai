@@ -76,6 +76,28 @@ describe("alert center", () => {
       /^claude на раннере r1 исчерпал окно лимита five_hour до .+; шаги идут на другие раннеры или CLI$/)).toBeInTheDocument();
   });
 
+  // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
+  it("names runners and tasks instead of their IDs, in English and Russian", async () => {
+    const named: Alert[] = [
+      { ...runner, names: { r1: "build-01" } },
+      { ...disk, details: { machineId: "m1", role: "workspaces", usedPercent: "91" }, subject: "m1/workspaces", names: { m1: "anna-macbook" } },
+      { ...runner, id: "A3", kind: "task_blocked", subject: "T1", details: { reason: "ci" }, names: { T1: "Fix login" } },
+      { ...runner, id: "A4", kind: "cli_held", subject: "claude @ r1", details: { runnerId: "r1", agent: "claude", cause: "auth" }, names: { r1: "build-01" } },
+      { ...runner, id: "A5", subject: "r9", names: {} },
+    ];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json(named)));
+    const { unmount } = await renderApp("/alerts");
+    expect(await screen.findByText("Runner build-01 is unreachable (no heartbeats)")).toBeInTheDocument();
+    expect(screen.getByText("Disk anna-macbook/workspaces is 91% full")).toBeInTheDocument();
+    expect(screen.getByText("Task “Fix login” is blocked (ci)")).toBeInTheDocument();
+    expect(screen.getByText(/^claude on runner build-01: Logged out/)).toBeInTheDocument();
+    expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
+    unmount();
+    await renderApp("/alerts", "ru");
+    expect(await screen.findByText("Раннер build-01 недоступен (нет сигналов связи)")).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login» заблокирована (ci)")).toBeInTheDocument();
+  });
+
   it("lists active alerts with severity and acknowledges one", async () => {
     let action = "";
     server.use(
@@ -141,7 +163,7 @@ describe("alert center", () => {
     expect(await screen.findByText("Runner r1: egress check failed (egress_ip_mismatch)")).toBeInTheDocument();
     expect(screen.getByText("CI failed on acme/shop#7 (failure)")).toBeInTheDocument();
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task t9 is blocked (runner)")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9” is blocked (runner)")).toBeInTheDocument();
     expect(screen.getByText("YouTrack write-back to KIN-7 failed (unauthorized)")).toBeInTheDocument();
   });
 

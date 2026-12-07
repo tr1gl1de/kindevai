@@ -110,6 +110,22 @@ describe("overview dashboard", () => {
     await expectAccessible(container);
   });
 
+  // KIN-179: an L2 plan asks for two approvals at once; each entry names its scope, so the feed shows no look-alikes.
+  it("names the scope of each approval request in the feed, in English and Russian", async () => {
+    signedIn();
+    const at = "2026-12-07T13:00:00Z";
+    const ask = { kind: "approval_requested" as const, at, projectId: "p1", taskId: "t2", taskTitle: "Encrypt card data" };
+    serve({ ...busy, activity: [{ ...ask, approvalId: "a1", scope: "integrate_dev" }, { ...ask, approvalId: "a2", scope: "execute" }] });
+    const { unmount } = await renderApp("/");
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getByText("Approval requested · Merge into dev")).toBeInTheDocument();
+    expect(within(feed).getByText("Approval requested · Run the plan")).toBeInTheDocument();
+    unmount();
+    await renderApp("/", "ru");
+    const ru = await screen.findByRole("region", { name: "Последние события" });
+    expect(within(ru).getByText("Запрошено одобрение · Слияние в dev")).toBeInTheDocument();
+  });
+
   it("shows the integrations' real status with a link to the setup guide", async () => {
     signedIn();
     serve();

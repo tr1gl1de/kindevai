@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -174,6 +175,26 @@ func NewAlert(id string, o Occurrence, now time.Time) (Alert, error) {
 	}
 	return Alert{ID: id, ProjectID: o.ProjectID, Kind: o.Kind, Severity: o.Severity, DedupKey: o.DedupKey,
 		Subject: o.Subject, Details: o.details(), State: StateOpen, Occurrences: 1, FirstSeenAt: now, LastSeenAt: now}, nil
+}
+
+// ControlPlaneMachine is the machine id of the Control Plane's own disks in storage alerts.
+const ControlPlaneMachine = "control-plane"
+
+// Refs lists the runner and task ids the alert's text names (KIN-179), so a list can show their names instead.
+func (a Alert) Refs() (runners, tasks []string) {
+	switch a.Kind {
+	case KindRunnerUnreachable, KindEgressCheckFailed, KindTerminalOpened:
+		runners = []string{a.Subject}
+	case KindStorageLevel:
+		if m := a.Details["machineId"]; m != ControlPlaneMachine {
+			runners = []string{m}
+		}
+	case KindCLIHeld, KindCLIUsageLimitHit, KindCLIUsageHigh:
+		runners = []string{a.Details["runnerId"]}
+	case KindTaskBlocked:
+		tasks = []string{a.Subject}
+	}
+	return slices.DeleteFunc(runners, func(s string) bool { return s == "" }), tasks
 }
 
 // Active reports whether the alert still groups repeats (OPEN or ACKNOWLEDGED).

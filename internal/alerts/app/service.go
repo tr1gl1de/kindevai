@@ -90,6 +90,13 @@ type People interface {
 	TelegramChat(ctx context.Context, userID string) (int64, bool, error)
 }
 
+// Names resolves the runners and tasks alerts refer to (KIN-179): runner id → hostname, task id → title. Unknown
+// ids are left out of the maps.
+type Names interface {
+	RunnerNames(ctx context.Context, ids []string) (map[string]string, error)
+	TaskTitles(ctx context.Context, ids []string) (map[string]string, error)
+}
+
 // Approvals is the approvals context as the notifier needs it.
 type Approvals interface {
 	Pending(ctx context.Context, approvalID string) (bool, error) // false for unknown or decided approvals
@@ -126,8 +133,10 @@ type Service struct {
 	PublicURL string
 	// Artifacts lets the flusher send the files an "artifacts" event announced (KIN-134); nil sends none.
 	Artifacts ArtifactCatalog
-	Now       func() time.Time
-	NewID     func() string
+	// Names lets the list name the runners and tasks of its alerts (KIN-179); nil names none.
+	Names Names
+	Now   func() time.Time
+	NewID func() string
 }
 
 // SendPayload is the outbox payload of TopicTelegramSend. It holds no secrets: the adapter reads the bot token
@@ -250,6 +259,7 @@ type View struct {
 	CanManage   bool
 	CanSuggest  bool                 // may suggest an analysis task (Owner / Project Admin), whatever the state
 	Analysis    *domain.AnalysisTask // the alert's analysis task, nil if none was requested
+	Names       map[string]string    // KIN-179: names of the runners and tasks the alert refers to, by id
 }
 
 // access is what a principal may see: every project for the Owner, else the visible projects with their role.
@@ -319,7 +329,48 @@ func (s *Service) List(ctx context.Context, p auth.Principal, activeOnly bool) (
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return out, s.name(ctx, out)
+}
+
+// name fills in the names of the runners and tasks the views refer to: one lookup of each kind for the whole list.
+func (s *Service) name(ctx context.Context, vs []View) error {
+	if s.Names == nil {
+		return nil
+	}
+	var runnerIDs, taskIDs []string
+	for _, v := range vs {
+		r, t := v.Alert.Refs()
+		runnerIDs, taskIDs = append(runnerIDs, r...), append(taskIDs, t...)
+	}
+	slices.Sort(runnerIDs)
+	slices.Sort(taskIDs)
+	runners, tasks := map[string]string{}, map[string]string{}
+	var err error
+	if runnerIDs = slices.Compact(runnerIDs); len(runnerIDs) > 0 {
+		if runners, err = s.Names.RunnerNames(ctx, runnerIDs); err != nil {
+			return fmt.Errorf("naming runners: %w", err)
+		}
+	}
+	if taskIDs = slices.Compact(taskIDs); len(taskIDs) > 0 {
+		if tasks, err = s.Names.TaskTitles(ctx, taskIDs); err != nil {
+			return fmt.Errorf("naming tasks: %w", err)
+		}
+	}
+	for i := range vs {
+		r, t := vs[i].Alert.Refs()
+		vs[i].Names = map[string]string{}
+		for _, id := range r {
+			if n, ok := runners[id]; ok {
+				vs[i].Names[id] = n
+			}
+		}
+		for _, id := range t {
+			if n, ok := tasks[id]; ok {
+				vs[i].Names[id] = n
+			}
+		}
+	}
+	return nil
 }
 
 // Action is a user's change of an alert's state.

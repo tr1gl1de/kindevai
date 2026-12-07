@@ -811,6 +811,8 @@ export interface Alert {
   // KIN-61: analysis task in YouTrack.
   canSuggestAnalysis?: boolean;
   analysisTask?: AlertAnalysisTask | null;
+  /** KIN-179: names of the runners (hostname) and tasks (title) the alert refers to, by id. */
+  names?: Record<string, string> | null;
 }
 
 export interface AlertAnalysisTask {
@@ -1488,6 +1490,8 @@ export interface OverviewActivity {
   number?: number;
   repository?: string;
   approvalId?: string;
+  /** KIN-179: the approval's scope; one plan may ask for both at once. */
+  scope?: ApprovalScope;
   decision?: "approved" | "rejected";
 }
 

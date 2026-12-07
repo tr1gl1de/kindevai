@@ -99,7 +99,8 @@ func (c insightApprovals) Recent(ctx context.Context, ids []string, since time.T
 	}
 	out := make([]insights.Activity, 0, len(as))
 	for _, a := range as {
-		x := insights.Activity{ProjectID: a.ProjectID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, ApprovalID: a.ID}
+		x := insights.Activity{ProjectID: a.ProjectID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, ApprovalID: a.ID,
+			Scope: string(a.Scope)}
 		switch {
 		case a.State == approvals.StatePending:
 			x.Kind, x.At = insights.ActivityApprovalRequested, a.RequestedAt

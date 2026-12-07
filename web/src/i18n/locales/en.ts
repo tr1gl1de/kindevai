@@ -440,7 +440,7 @@ export const en = {
     kind_egress_check_failed: "Runner {{subject}}: egress check failed ({{code}})",
     kind_ci_failed: "CI failed on {{subject}} ({{conclusion}})",
     kind_integration_circuit_open: "Integration {{subject}} is failing: calls suspended",
-    kind_task_blocked: "Task {{subject}} is blocked ({{reason}})",
+    kind_task_blocked: "Task “{{subject}}” is blocked ({{reason}})",
     kind_runner_output_full: "Runner output storage is full: new output is dropped",
     kind_cli_held: "{{agent}} on runner {{runnerId}}: {{cause}}. Fix it on the runner, then mark it ready on the Agents page",
     kind_youtrack_write_failed: "YouTrack write-back to {{subject}} failed ({{code}})",

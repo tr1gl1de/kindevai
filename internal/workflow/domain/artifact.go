@@ -203,6 +203,18 @@ func textArtifact(lower string, head []byte, complete bool) (string, ArtifactKin
 	return "text/plain; charset=utf-8", ArtifactText, nil
 }
 
+// StoredArtifact finds the attempt's artifact a re-upload of the file (raw name, size, sha256) would duplicate (KIN-132:
+// the runner retries after a lost response and resumes after a restart; the upload is idempotent).
+func StoredArtifact(stored []Artifact, raw string, size int64, sha256 string) (Artifact, bool) {
+	name := AttachmentName(raw)
+	for _, o := range stored {
+		if o.Name == name && o.Size == size && o.SHA256 == sha256 {
+			return o, true
+		}
+	}
+	return Artifact{}, false
+}
+
 // UniqueArtifactName makes raw a display name (AttachmentName: base name, no control characters, ≤ 255 bytes) not
 // in taken: "report.md", "report (2).md", … (a double extension such as .tar.gz is kept whole).
 func UniqueArtifactName(raw string, taken map[string]bool) string {

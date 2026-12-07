@@ -132,6 +132,9 @@ type Service struct {
 	NewID       func() string
 	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
 	MaxAttempts int           // DefaultMaxAttempts when zero
+	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
+	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
+	MockReviewLoop bool
 	// Presence tells which runners are offline and since when (KIN-118); nil: an offline runner keeps its steps
 	// until the Owner disables or revokes it. OfflineRunnerGrace is DefaultOfflineRunnerGrace when zero.
 	Presence           RunnerPresence

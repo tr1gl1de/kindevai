@@ -56,6 +56,10 @@ func (f attachmentFlags) limits() (workflow.AttachmentLimits, error) {
 	return l, l.Validate()
 }
 
+// RunnerTokenKey names the installation's key that signs runner attachment and upload tokens (KIN-132): stored
+// sealed with the master key, so an attempt started before a restart can still upload its artifacts.
+const RunnerTokenKey = "runner_token_key"
+
 // wireAttachments turns on plan chat attachments (with wirePlanner's discussion) and their delivery to runners
 // (KIN-124): the download endpoint and the tokens execution.assign gets right before it is sent.
 func wireAttachments(wf *workflowapp.Service, inst *bootstrap.Installation, lim workflow.AttachmentLimits,
@@ -64,7 +68,11 @@ func wireAttachments(wf *workflowapp.Service, inst *bootstrap.Installation, lim 
 	wf.AttachmentFiles = attachfs.Store{Root: inst.Dir.Join(attachfs.Dir)}
 	wf.AttachmentLimits = lim
 	wf.Uploads = workflowapp.NewUploadGate()
-	signer, err := runnerfiles.NewSigner()
+	key, err := inst.SealedKey(context.Background(), RunnerTokenKey)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := runnerfiles.NewSignerKey(key)
 	if err != nil {
 		return nil, err
 	}

@@ -1,23 +1,70 @@
+import { useId, type ReactNode } from "react";
+
+/** Fill colour of a meter: ok (success), warning, danger, or muted (unknown or stale data) — the Badge tones. */
+export type MeterTone = "ok" | "warning" | "danger" | "muted";
+
+/** Default thresholds (KIN-143): warning from 80%, danger from 95%. */
+export const METER_WARNING = 80;
+export const METER_DANGER = 95;
+
+/** The tone of a percentage against the thresholds; null (unknown) is muted. */
+export function meterTone(percent: number | null, { warning = METER_WARNING, danger = METER_DANGER } = {}): MeterTone {
+  if (percent === null) return "muted";
+  if (percent >= danger) return "danger";
+  if (percent >= warning) return "warning";
+  return "ok";
+}
+
 /**
- * A ratio against a limit (dataviz "meter"): the native <meter>, so its value and level are exposed to assistive tech;
- * the fill is the accent below `low`, the warning colour from `low`, danger from `high` (brand tokens in styles.css), and the caller always prints the value in text too.
- * Shared by the Overview CLI limits tile (KIN-172) and the runner usage meters (KIN-143).
+ * One ratio against a limit (dataviz "meter"; KIN-143, shared with the Overview of KIN-158): a label and its figure
+ * on one row, the bar under them so a narrow column keeps its width. The bar is a native `progress` (role
+ * progressbar) named by the label with the figure as its value text — unknown is an empty bar whose value text says so; the fill carries the tone over a lighter track of the same colour. Colour is
+ * never the only signal — pair a warning or danger tone with a Badge or text. "mini" draws only the bar (still named), for
+ * table cells. `children` is a detail line under the bar (e.g. when the window resets).
  */
-export function Meter({ value, label, high = 90, low = 75, className }: {
-  /** Percent used, 0–100. */
-  value: number;
-  /** The accessible name, including the value ("Claude: 42% used"). */
+export function Meter({
+  label,
+  value,
+  valueText,
+  tone,
+  size = "default",
+  className,
+  children,
+}: {
   label: string;
-  /** Percent from which the fill shows the warning level. */
-  low?: number;
-  /** Percent from which the fill shows the high level. */
-  high?: number;
+  /** Percent 0..100; null when unknown. */
+  value: number | null;
+  valueText: string;
+  tone: MeterTone;
+  size?: "default" | "compact" | "mini";
   className?: string;
+  children?: ReactNode;
 }) {
-  const v = Math.min(100, Math.max(0, Math.round(value)));
-  // <meter> counts a value equal to `high` as the middle region; KIN-142 calls "high" anything at or above it.
+  const id = useId();
+  const width = value === null ? 0 : Math.min(100, Math.max(0, value));
+  const classes = ["meter", `meter-${tone}`, size !== "default" && `meter-${size}`, className].filter(Boolean).join(" ");
   return (
-    <meter className={["meter", className].filter(Boolean).join(" ")} min={0} max={100} low={low} high={high - 0.5} optimum={0} value={v}
-      aria-label={label} />
+    <div className={classes}>
+      {size !== "mini" && (
+        <div className="meter-head">
+          <span id={id} className="meter-label">
+            {label}
+          </span>
+          <span className="meter-value" aria-hidden="true">
+            {valueText}
+          </span>
+        </div>
+      )}
+      <progress
+        className="meter-track"
+        aria-labelledby={size !== "mini" ? id : undefined}
+        aria-label={size === "mini" ? label : undefined}
+        max={100}
+        // Unknown is an empty determinate bar (an indeterminate one would be announced as busy); the text says so.
+        value={value === null ? 0 : width}
+        aria-valuetext={valueText}
+      />
+      {children && <div className="meter-detail">{children}</div>}
+    </div>
   );
 }

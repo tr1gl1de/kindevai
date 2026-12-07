@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -33,11 +33,8 @@ func openDB(t *testing.T, path string) *sql.DB {
 
 func testDB(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "test.db")
+	path := dbtest.Path(t)
 	d := openDB(t, path)
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -530,6 +527,15 @@ func TestSchedulingAndListingQueries(t *testing.T) {
 	}
 	if ids, _ := repo.ExecutionsHeldBy(ctx, "r9"); len(ids) != 0 {
 		t.Fatalf("a pin is no hold %v", ids)
+	}
+	// KIN-168: the repositories a runner's mirrors still hold work for — held or pinned steps of running executions.
+	for _, r := range []string{"r1", "r9"} {
+		if repos, err := repo.RepositoriesInUseBy(ctx, r); err != nil || !slices.Equal(repos, []string{e.StepByKey("backend").Repository}) {
+			t.Fatalf("repositories in use by %s: %v %v", r, repos, err)
+		}
+	}
+	if repos, err := repo.RepositoriesInUseBy(ctx, "r5"); err != nil || len(repos) != 0 {
+		t.Fatalf("idle runner: %v %v", repos, err)
 	}
 	// KIN-118: the runners an offline release may concern — holding a step, or pinned by an unfinished one.
 	if ids, err := repo.RunnersWithWork(ctx); err != nil || !slices.Equal(ids, []string{"r1", "r9"}) {

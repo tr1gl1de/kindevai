@@ -184,6 +184,9 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 	if err != nil {
 		return domain.Artifact{}, err
 	}
+	if a, ok := domain.StoredArtifact(stored, m.Name, m.Size, m.SHA256); ok {
+		return a, nil // a re-upload (KIN-132): the body is not read, nothing is stored or announced again
+	}
 	if err := lim.CheckAttempt(stored, m.Size); err != nil {
 		return domain.Artifact{}, err
 	}
@@ -246,8 +249,12 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 		if err != nil {
 			return err
 		}
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(at.Runner, at.Runner), Kind: KindArtifactStored,
-			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: artifactDetails(a)})
+		if err := s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(at.Runner, at.Runner), Kind: KindArtifactStored,
+			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: artifactDetails(a)}); err != nil {
+			return err
+		}
+		// KIN-132/KIN-144: the "artifact returned" notice, once per stored file (the notifier groups a task's events).
+		return s.ArtifactsReturned(ctx, t.ID, a.ID, []string{a.Name}, []string{a.ID})
 	})
 	if err != nil {
 		_ = s.ArtifactFiles.Remove(taskID, a.ID)

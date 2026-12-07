@@ -10,6 +10,7 @@ import { useStorageMachine, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
 import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
+import { MirrorTable } from "./Mirrors";
 import "./runners.css";
 
 type Days = 7 | 30;
@@ -207,6 +208,17 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
         </table>
       </div>
       {items.some((x) => x.partial) && <p className="muted small">{t("storagePage.partialNote")}</p>}
+      {c.mirrors && c.mirrors.length > 0 && (
+        <MirrorTable
+          mirrors={c.mirrors}
+          caption={
+            <>
+              <h3>{t("mirrors.title")}</h3>
+              <span className="muted small">{t("mirrors.storageHint")}</span>
+            </>
+          }
+        />
+      )}
     </div>
   );
 }

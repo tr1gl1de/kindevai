@@ -3,6 +3,7 @@ package probe
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,12 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	workspace "github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
 
 // Space consumers (KIN-55, KB KIN-A-26): the runner measures what takes space in runner-data and in the container
@@ -113,8 +116,17 @@ func (m *SpaceMeter) Measure(ctx context.Context) protocol.SpaceConsumers {
 		if err != nil || !fi.IsDir() {
 			continue
 		}
+		var mt *mirrorTally
+		if c.category == protocol.ConsumerRepos {
+			mt = newMirrorTally(root)
+			w.onEntry = mt.add
+		}
 		bytes, entries, complete := w.walk(root, fi)
+		w.onEntry = nil
 		out.Items = append(out.Items, protocol.SpaceConsumer{Category: c.category, Bytes: bytes, Entries: entries, Partial: !complete})
+		if mt != nil {
+			out.Mirrors = mt.result(complete)
+		}
 	}
 	if c, ok := m.containerCache(ctx); ok {
 		out.Items = append(out.Items, c)
@@ -130,7 +142,8 @@ type walker struct {
 	batch      int
 	seen       int64 // entries of every category so far
 	sincePause int
-	inodes     map[[2]uint64]struct{} // hard-linked files already counted (git object stores, worktrees)
+	inodes     map[[2]uint64]struct{}         // hard-linked files already counted (git object stores, worktrees)
+	onEntry    func(path string, bytes int64) // per-entry hook (the repos category's per-mirror tally)
 }
 
 // maxInodes bounds the hard-link set; beyond it further links are counted again (the result is approximate).
@@ -161,8 +174,13 @@ func (w *walker) walk(root string, rootInfo fs.FileInfo) (total, entries int64, 
 			}
 		}
 		entries++
+		var n int64
 		if !w.counted(fi) {
-			total += usage(fi)
+			n = usage(fi)
+			total += n
+		}
+		if w.onEntry != nil {
+			w.onEntry(path, n)
 		}
 		return nil
 	})
@@ -221,6 +239,78 @@ func usage(fi fs.FileInfo) int64 {
 		return fi.Size()
 	}
 	return 0
+}
+
+// mirrorTally attributes the repos walk to the mirrors repos/<owner>/<name>.git (KIN-168). Only directories with
+// a valid owner/name are mirrors (symlinks never are); at most protocol.MaxMirrors, the rest count in the total only.
+type mirrorTally struct {
+	root    string
+	index   map[string]int // mirror directory → position in items
+	items   []protocol.MirrorUsage
+	visited []bool
+	last    int // the mirror the walk was in last (-1: none)
+}
+
+func newMirrorTally(root string) *mirrorTally {
+	t := &mirrorTally{root: root, index: map[string]int{}, last: -1}
+	owners, _ := os.ReadDir(root) // sorted by name
+	for _, o := range owners {
+		if !o.IsDir() {
+			continue
+		}
+		names, _ := os.ReadDir(filepath.Join(root, o.Name()))
+		for _, n := range names {
+			name, ok := strings.CutSuffix(n.Name(), ".git")
+			repo := o.Name() + "/" + name
+			if !ok || !n.IsDir() || workspace.ValidRepository(repo) != nil {
+				continue
+			}
+			if len(t.items) == protocol.MaxMirrors {
+				return t
+			}
+			t.index[filepath.Join(root, o.Name(), n.Name())] = len(t.items)
+			t.items = append(t.items, protocol.MirrorUsage{Repository: repo})
+			t.visited = append(t.visited, false)
+		}
+	}
+	return t
+}
+
+// add counts one walked entry for the mirror holding it.
+func (t *mirrorTally) add(path string, bytes int64) {
+	rel, err := filepath.Rel(t.root, path)
+	if err != nil {
+		return
+	}
+	parts := strings.SplitN(rel, string(filepath.Separator), 3)
+	if len(parts) < 2 {
+		return
+	}
+	i, ok := t.index[filepath.Join(t.root, parts[0], parts[1])]
+	if !ok {
+		return
+	}
+	t.items[i].Bytes += bytes
+	t.visited[i], t.last = true, i
+}
+
+// result orders the mirrors by size; when the walk stopped early, the mirror it was in and those it never reached
+// are partial.
+func (t *mirrorTally) result(complete bool) []protocol.MirrorUsage {
+	if !complete {
+		for i := range t.items {
+			if !t.visited[i] || i == t.last {
+				t.items[i].Partial = true
+			}
+		}
+	}
+	slices.SortStableFunc(t.items, func(a, b protocol.MirrorUsage) int {
+		if c := cmp.Compare(b.Bytes, a.Bytes); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Repository, b.Repository)
+	})
+	return t.items
 }
 
 // containerCache sums every row of `docker system df` (images, containers, local volumes, build cache).

@@ -42,15 +42,15 @@ func (r *PasskeyRepository) EnsureUserHandle(ctx context.Context, userID string,
 
 //nolint:gosec // G101: column names, not a credential
 const passkeyCols = `id, user_id, credential_id, public_key, attestation_type, sign_count, aaguid, transports, attachment,
-	user_verified, backup_eligible, backup_state, name, created_at, last_used_at`
+	user_verified, backup_eligible, backup_state, name, created_at, last_used_at, suspected_clone_at`
 
 func scanPasskey(row rowScanner) (domain.Passkey, error) {
 	var p domain.Passkey
 	var transports, name, created string
-	var lastUsed sql.NullString
+	var lastUsed, clone sql.NullString
 	var signCount int64
 	err := row.Scan(&p.ID, &p.UserID, &p.CredentialID, &p.PublicKey, &p.AttestationType, &signCount, &p.AAGUID,
-		&transports, &p.Attachment, &p.UserVerified, &p.BackupEligible, &p.BackupState, &name, &created, &lastUsed)
+		&transports, &p.Attachment, &p.UserVerified, &p.BackupEligible, &p.BackupState, &name, &created, &lastUsed, &clone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Passkey{}, domain.ErrNotFound
 	}
@@ -66,6 +66,11 @@ func scanPasskey(row rowScanner) (domain.Passkey, error) {
 	}
 	if lastUsed.Valid {
 		if p.LastUsedAt, err = time.Parse(time.RFC3339Nano, lastUsed.String); err != nil {
+			return domain.Passkey{}, fmt.Errorf("reading passkey: %w", err)
+		}
+	}
+	if clone.Valid {
+		if p.SuspectedCloneAt, err = time.Parse(time.RFC3339Nano, clone.String); err != nil {
 			return domain.Passkey{}, fmt.Errorf("reading passkey: %w", err)
 		}
 	}
@@ -125,6 +130,27 @@ func (r *PasskeyRepository) CountByUser(ctx context.Context, userID string) (int
 func (r *PasskeyRepository) ByID(ctx context.Context, userID, id string) (domain.Passkey, error) {
 	return scanPasskey(db.Conn(ctx, r.db).QueryRowContext(ctx,
 		"SELECT "+passkeyCols+" FROM webauthn_credentials WHERE id = ? AND user_id = ?", id, userID))
+}
+
+// ByCredentialID loads a passkey by its WebAuthn credential id (sign-in, KIN-150); domain.ErrNotFound if unknown.
+func (r *PasskeyRepository) ByCredentialID(ctx context.Context, credentialID []byte) (domain.Passkey, error) {
+	return scanPasskey(db.Conn(ctx, r.db).QueryRowContext(ctx,
+		"SELECT "+passkeyCols+" FROM webauthn_credentials WHERE credential_id = ?", credentialID))
+}
+
+// MarkSuspectedClone flags the passkey as a suspected clone; false when it already was (or is gone).
+func (r *PasskeyRepository) MarkSuspectedClone(ctx context.Context, id string, at time.Time) (bool, error) {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx,
+		"UPDATE webauthn_credentials SET suspected_clone_at = ? WHERE id = ? AND suspected_clone_at IS NULL",
+		at.UTC().Format(tsFormat), id)
+	if err != nil {
+		return false, fmt.Errorf("marking passkey as suspected clone: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("marking passkey as suspected clone: %w", err)
+	}
+	return n == 1, nil
 }
 
 func (r *PasskeyRepository) change(ctx context.Context, q string, args ...any) error {

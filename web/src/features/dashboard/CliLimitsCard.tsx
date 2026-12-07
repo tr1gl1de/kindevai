@@ -3,9 +3,10 @@ import { Link } from "react-router";
 import type { CLIUsageWindowState, Runner } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
-import { Meter } from "../../ui/Meter";
+import { Meter, meterTone } from "../../ui/Meter";
 import { formatDateTime } from "../../ui/format";
 import { useRunners } from "../runners/api";
+import { formatPercent } from "../runners/usage";
 
 interface Row {
   cli: string;
@@ -59,17 +60,13 @@ export function CliLimitsCard() {
           const percent = Math.round(r.percent);
           return (
             <li key={r.cli}>
-              <div className="cli-limit-head">
-                <span className="cli-name">{r.cli}</span>
-                {(r.state === "full" || r.state === "high") && (
-                  <Badge tone={r.state === "full" ? "danger" : "warning"}>{t(`overview.limit_${r.state}`)}</Badge>
-                )}
-              </div>
-              <Meter value={percent} label={t("overview.limitMeter", { cli: r.cli, percent })} />
-              <p className="muted">
+              {/* The shared Meter (KIN-143): name and percent on one row, the bar, then the runner and reset in text. */}
+              <Meter label={r.cli} value={percent} valueText={formatPercent(t, percent, i18n.language)}
+                tone={r.state === "full" ? "danger" : meterTone(percent)} className="cli-limit">
+                {(r.state === "full" || r.state === "high") && <Badge tone={r.state === "full" ? "danger" : "warning"}>{t(`overview.limit_${r.state}`)}</Badge>}{" "}
                 {t("overview.limitUsed", { percent, runner: r.runner })}
                 {r.resetsAt && <> · {t("overview.limitResets", { date: formatDateTime(r.resetsAt, i18n.language) })}</>}
-              </p>
+              </Meter>
             </li>
           );
         })}

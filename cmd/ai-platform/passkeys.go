@@ -15,7 +15,6 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
-	"github.com/tr1gl1de/kindevai/internal/server"
 )
 
 // signInGuard counts every sign-in method: password, passkeys and a linked Telegram account (KIN-149).
@@ -43,14 +42,15 @@ func (r recoveryPasskeys) DeleteByUser(ctx context.Context, userID string) (int,
 	return r.repo.DeleteByUser(ctx, userID)
 }
 
-// newPasskeys wires passkey registration and management (KIN-147). The relying party comes only from
-// --public-url; main refuses to start when its origins cannot share one RP ID.
+// newPasskeys wires passkey registration and management (KIN-147) and passkey sign-in (KIN-150), which shares the
+// per-address sign-in limiter with password sign-in and is offered by GET /api/auth/methods. The relying party
+// comes only from --public-url; main refuses to start when its origins cannot share one RP ID.
 func newPasskeys(inst *bootstrap.Installation, id *identityModule, audit *auditModule, rp identity.RelyingPartyConfig,
-	logger *slog.Logger) server.Module {
+	logger *slog.Logger) *httpapi.PasskeysHandler {
 	if rp.Unavailable != "" {
 		logger.Warn("passkeys unavailable at the public URL", "reason", rp.Unavailable)
 	}
-	return &httpapi.PasskeysHandler{
+	h := &httpapi.PasskeysHandler{
 		Service: &app.PasskeyService{
 			Repo:      sqlite.NewPasskeyRepository(inst.DB),
 			Ceremony:  passkeys.Ceremony{Logger: logger},
@@ -60,13 +60,17 @@ func newPasskeys(inst *bootstrap.Installation, id *identityModule, audit *auditM
 			Guard:     signInGuard(inst.DB), // KIN-149: never remove the last way to sign in
 			Tx:        db.Transactor{DB: inst.DB},
 			Audit:     audit.Service,
+			Outbox:    id.Outbox, // KIN-150 suspected-clone alert
 			Now:       time.Now,
 			Rand:      rand.Reader,
 			NewID:     rand.Text,
 			Logger:    logger,
 		},
-		RP:      rp,
-		Limiter: ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
-		Logger:  logger,
+		RP:           rp,
+		Limiter:      ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
+		LoginLimiter: id.Auth.IPLimiter,
+		Logger:       logger,
 	}
+	id.Methods.Passkeys = h
+	return h
 }

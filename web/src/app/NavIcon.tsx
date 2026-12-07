@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export type NavPage =
   | "overview" | "projects" | "tasks" | "approvals" | "alerts"
   | "runners" | "agents" | "network" | "storage"
-  | "users" | "integrations" | "telegram" | "maintenance" | "audit" | "account";
+  | "users" | "integrations" | "telegram" | "maintenance" | "audit" | "account" | "security";
 
 const PATHS: Record<NavPage, ReactNode> = {
   overview: (
@@ -72,6 +72,7 @@ const PATHS: Record<NavPage, ReactNode> = {
       <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
     </>
   ),
+  security: <path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6Zm-3 8.5 2.2 2.2L15.5 10" />,
 };
 
 /** A page's icon: decorative (the link text names the page), drawn in the text colour. */

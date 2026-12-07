@@ -3,7 +3,11 @@ import { api } from "../../api/client";
 import type {
   CreateEnrollmentTokenResult,
   EnrollmentToken,
+  MirrorPrune,
+  RefreshUsageResult,
   Runner,
+  RunnerMirrors,
+  RunnerUsage,
   StorageMachineDetail,
   StorageOverview,
   TerminalRecordings,
@@ -57,6 +61,42 @@ export function useRunners(refetchInterval?: number) {
 
 export function useRunner(id: string) {
   return useQuery({ queryKey: keys.runner(id), queryFn: ({ signal }) => api<Runner>("GET", path(id), undefined, signal) });
+}
+
+/** The runner's CLI usage limits (KIN-142/143, Owner), refreshed while shown. */
+export function useRunnerUsage(id: string) {
+  return useQuery({
+    queryKey: ["runners", id, "usage"],
+    refetchInterval: 30_000,
+    queryFn: ({ signal }) => api<RunnerUsage>("GET", `${path(id)}/usage`, undefined, signal),
+  });
+}
+
+/** Asks the runner for fresh usage numbers (all CLIs when cli is omitted); 429 refresh_too_soon carries retryAfterSec. */
+export function useRefreshUsage(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cli?: string) => api<RefreshUsageResult>("POST", `${path(id)}/usage/refresh`, cli ? { cli } : {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "usage"] }),
+  });
+}
+
+/** The runner's repository mirrors and its latest prune (KIN-168, Owner); polled while a prune runs. */
+export function useRunnerMirrors(id: string) {
+  return useQuery<RunnerMirrors>({
+    queryKey: ["runners", id, "mirrors"],
+    refetchInterval: (q) => (q.state.data?.prune?.status === "pending" ? 3_000 : 60_000),
+    queryFn: ({ signal }) => api<RunnerMirrors>("GET", `${path(id)}/mirrors`, undefined, signal),
+  });
+}
+
+/** Asks the runner to delete the mirrors of repositories it no longer needs; 403 step_up_required asks for step-up. */
+export function usePruneMirrors(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<MirrorPrune>("POST", `${path(id)}/mirrors/prune`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "mirrors"] }),
+  });
 }
 
 export function useEnrollmentTokens() {

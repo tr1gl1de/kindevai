@@ -56,6 +56,9 @@ type demoInfo struct {
 	// `demo --remove` delete it. Empty only while the seed has not bootstrapped yet.
 	Installation  string   `json:"installation"`
 	OnlineRunners []string `json:"onlineRunners"`
+	// Tasks are the seeded tasks (KIN-169): the demo runner never plays them, so they stay exactly as seeded. A
+	// marker from before KIN-169 has none; then a task created up to SeededAt counts as seeded.
+	Tasks []string `json:"tasks,omitempty"`
 }
 
 // readDemo returns the demo marker of a data directory, or nil for a regular installation.
@@ -305,10 +308,22 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 	wg.Go(func() {
 		t := time.NewTicker(demoHeartbeatEvery)
 		defer t.Stop()
+		hosts := demoOnlineHosts()
 		for {
-			for _, id := range ids {
+			for i, id := range ids {
 				if err := tel.Heartbeat(ctx, id, "demo"); err != nil && ctx.Err() == nil {
 					logger.Warn("demo runner heartbeat", "runner", id, "err", err)
+				}
+				if i >= len(hosts) {
+					continue
+				}
+				// KIN-143: the CLI limits stay fresh, their resets always ahead.
+				snaps, err := demoUsage(id, hosts[i], time.Now(), 2*time.Minute)
+				if err == nil {
+					err = tel.CLIUsage(ctx, id, "demo", snaps)
+				}
+				if err != nil && ctx.Err() == nil {
+					logger.Warn("demo runner usage", "runner", id, "err", err)
 				}
 			}
 			select {

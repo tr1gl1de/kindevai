@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 )
@@ -14,10 +15,11 @@ type TelegramWebLoginRequest struct {
 	TgAuthResult string `json:"tgAuthResult"`
 }
 
-// TelegramWebLinkRequest is the body of POST /api/telegram/link/web.
+// TelegramWebLinkRequest is the body of POST /api/telegram/link/web. Without a password the link is confirmed by
+// the session's step-up grant for telegram:link (KIN-173).
 type TelegramWebLinkRequest struct {
 	TgAuthResult string `json:"tgAuthResult"`
-	Password     string `json:"password"`
+	Password     string `json:"password,omitempty"`
 }
 
 // webLogin is Telegram Login on the website (public, rate limited per address). The session is an ordinary
@@ -56,8 +58,9 @@ func (h *TelegramHandler) webLogin(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, LoginResult{User: view(u)})
 }
 
-// linkWeb links Telegram from the website with a Telegram Login result, confirmed with the account password.
-// Wrong passwords count against the account (guessing with a stolen session).
+// linkWeb links Telegram from the website with a Telegram Login result, confirmed with the account password or a
+// step-up grant (403 step_up_required without one). Wrong passwords count against the account (guessing with a
+// stolen session).
 func (h *TelegramHandler) linkWeb(w http.ResponseWriter, r *http.Request) {
 	p, ok := principal(w, r)
 	if !ok {
@@ -72,7 +75,15 @@ func (h *TelegramHandler) linkWeb(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	id, err := h.Service.LinkWeb(r.Context(), p, in.TgAuthResult, in.Password)
+	id, err := h.Service.LinkWeb(r.Context(), p, sessionHash(r), in.TgAuthResult, in.Password)
+	if errors.Is(err, domain.ErrStepUpRequired) {
+		if h.StepUp == nil {
+			httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm this action first")
+			return
+		}
+		h.StepUp.WriteRequired(w, r, p, app.ScopeTelegramLink)
+		return
+	}
 	if err != nil {
 		if errors.Is(err, domain.ErrConfirmPasswordWrong) && h.AccountLimiter != nil {
 			h.AccountLimiter.Allow(p.UserID)

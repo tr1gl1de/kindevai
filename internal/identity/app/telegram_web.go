@@ -125,6 +125,7 @@ func (s *TelegramService) WebLogin(ctx context.Context, raw, client string) (str
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaTelegramWeb
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.markUsed(ctx, l); err != nil {
@@ -159,25 +160,37 @@ func (s *TelegramService) RevokeSession(ctx context.Context, plain string) error
 	return s.Sessions.Delete(ctx, domain.HashSessionToken(plain))
 }
 
-// LinkWeb links the Telegram user of a signed Telegram Login result to the signed-in actor, confirmed with the
-// actor's password: the website alternative to the Mini App code flow, with the same uniqueness rules
-// (domain.ErrTelegramTaken / ErrUserHasTelegram) and audit event. A passwordless account gets
-// domain.ErrConfirmPasswordUnavailable, a wrong password domain.ErrConfirmPasswordWrong; the result is checked only
-// after the password and used up only by a successful link.
-func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, raw, password string) (domain.TelegramIdentity, error) {
+// ScopeTelegramLink is the step-up scope that confirms linking Telegram on the website without a password (KIN-173).
+const ScopeTelegramLink = "telegram:link"
+
+// LinkWeb links the Telegram user of a signed Telegram Login result to the signed-in actor: the website alternative
+// to the Mini App code flow, with the same uniqueness rules (domain.ErrTelegramTaken / ErrUserHasTelegram) and audit
+// event. It is confirmed with the actor's password or, for an account without one (password empty), with the
+// session's fresh step-up grant for ScopeTelegramLink (KIN-173: passwordless accounts confirm with a passkey). A password on a passwordless
+// account is domain.ErrConfirmPasswordUnavailable, a wrong one domain.ErrConfirmPasswordWrong, a missing grant
+// domain.ErrStepUpRequired. The result is checked only after the password; the result and the grant are used up only
+// by a successful link.
+func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, sessionHash []byte, raw, password string) (domain.TelegramIdentity, error) {
 	u, err := s.Users.ByID(ctx, actor.UserID)
 	if err != nil {
 		return domain.TelegramIdentity{}, fmt.Errorf("loading user: %w", err)
 	}
-	if u.PasswordHash == "" || s.Passwords == nil {
+	confirmedBy := "password"
+	switch {
+	case u.PasswordHash == "" && password == "" && s.StepUp != nil:
+		// Only a passwordless account: with a password, a grant never replaces it. The grant is consumed inside
+		// the link transaction below.
+		confirmedBy = "step_up"
+	case u.PasswordHash == "" || s.Passwords == nil:
 		return domain.TelegramIdentity{}, domain.ErrConfirmPasswordUnavailable
-	}
-	ok, err := s.Passwords.Verify(ctx, u.PasswordHash, password)
-	if err != nil {
-		return domain.TelegramIdentity{}, fmt.Errorf("verifying password: %w", err)
-	}
-	if !ok {
-		return domain.TelegramIdentity{}, domain.ErrConfirmPasswordWrong
+	default:
+		ok, err := s.Passwords.Verify(ctx, u.PasswordHash, password)
+		if err != nil {
+			return domain.TelegramIdentity{}, fmt.Errorf("verifying password: %w", err)
+		}
+		if !ok {
+			return domain.TelegramIdentity{}, domain.ErrConfirmPasswordWrong
+		}
 	}
 	l, err := s.validateWeb(ctx, raw)
 	if err != nil {
@@ -185,6 +198,11 @@ func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, raw
 	}
 	id := domain.TelegramIdentity{UserID: actor.UserID, TelegramID: l.User.ID, Username: l.User.Username, LinkedAt: s.Now()}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if confirmedBy == "step_up" {
+			if err := s.StepUp.Consume(ctx, sessionHash, ScopeTelegramLink); err != nil {
+				return err
+			}
+		}
 		if err := s.markUsed(ctx, l); err != nil {
 			return err
 		}
@@ -206,7 +224,8 @@ func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, raw
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramLinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{
-				"telegramId": strconv.FormatInt(id.TelegramID, 10), "telegramUsername": id.Username, "via": methodTelegramWeb}})
+				"telegramId": strconv.FormatInt(id.TelegramID, 10), "telegramUsername": id.Username, "via": methodTelegramWeb,
+				"confirmedBy": confirmedBy}})
 	})
 	if err != nil {
 		return domain.TelegramIdentity{}, err

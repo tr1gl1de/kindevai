@@ -96,6 +96,7 @@ func (s *AuthService) Login(ctx context.Context, login, password, client string)
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)

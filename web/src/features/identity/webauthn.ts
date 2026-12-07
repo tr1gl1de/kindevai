@@ -13,7 +13,8 @@ export function webauthnSupported(): boolean {
   );
 }
 
-function fromB64url(s: string): ArrayBuffer {
+
+export function fromB64url(s: string): ArrayBuffer {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -21,9 +22,10 @@ function fromB64url(s: string): ArrayBuffer {
   return out.buffer;
 }
 
-function toB64url(b: ArrayBuffer | ArrayBufferView | null | undefined): string | undefined {
+export function toB64url(b: ArrayBuffer | ArrayBufferView | null | undefined): string | undefined {
   if (!b) return undefined;
-  const bytes = b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  // isView rather than instanceof ArrayBuffer: buffers may come from another realm (iframes, test environments).
+  const bytes = ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
   let bin = "";
   for (const x of bytes) bin += String.fromCharCode(x);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -83,9 +85,12 @@ export function assertionToJSON(c: AssertionLike): unknown {
   };
 }
 
-/** Asks the authenticator for an assertion; rejects with the browser's DOMException (NotAllowedError = closed). */
-export async function getAssertion(options: unknown, signal?: AbortSignal): Promise<unknown> {
-  const cred = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options), signal });
+/**
+ * Asks the authenticator for an assertion; rejects with the browser's DOMException (NotAllowedError = closed).
+ * mediation "conditional" (KIN-150 sign-in) waits for the user to pick a passkey from the login field's autofill.
+ */
+export async function getAssertion(options: unknown, signal?: AbortSignal, mediation?: CredentialMediationRequirement): Promise<unknown> {
+  const cred = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options), signal, mediation });
   if (!cred) throw new DOMException("no credential", "NotAllowedError");
   return assertionToJSON(cred as unknown as AssertionLike);
 }

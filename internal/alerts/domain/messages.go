@@ -116,6 +116,18 @@ func RenderAlert(l Language, a Alert) string {
 			LangEN: fmt.Sprintf("Terminal opened on %s by %s.", subject, login),
 			LangRU: fmt.Sprintf("Открыт терминал на %s пользователем %s.", subject, login),
 		}[l]
+	case KindPasskeyCloneSuspected:
+		name := clip(a.Details["name"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Passkey \"%s\" of %s may be cloned: its signature counter went backwards at sign-in. It was blocked; the user should revoke it and register a new one.", name, subject),
+			LangRU: fmt.Sprintf("Ключ входа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
+		}[l]
+	case KindArtifactTelegramFailed:
+		files := clip(a.Details["files"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Telegram did not deliver %s returned files of task \"%s\"; the recipient got a link into the app.", files, subject),
+			LangRU: fmt.Sprintf("Telegram не доставил файлы задачи «%s» (%s); получателю отправлена ссылка в приложение.", subject, files),
+		}[l]
 	default:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("New alert: %s (%s).", a.Kind, subject),

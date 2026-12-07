@@ -55,9 +55,15 @@ describe("shared components", () => {
     const base = strip(readFileSync(join(src, "styles.css"), "utf8"));
     const phone = base.slice(base.indexOf("@media (max-width: 767.98px)"));
     expect(phone).toMatch(/\.data-table tr \{[^}]*display: block|\.data-table tr,?[^{]*\{[^}]*display: block/);
-    expect(phone).toMatch(/\.data-table td\[data-label\]::before \{[^}]*content: attr\(data-label\);/);
-    // Hidden, not clipped: the sort buttons must leave the Tab order with the header row.
-    expect(phone).toMatch(/\.data-table thead \{\s*display: none;/);
+    expect(phone).toMatch(/\.cell-value \{[^}]*overflow-wrap: anywhere;/);
+    // The label is drawn for sighted users only: screen readers already hear the column header (KIN-163).
+    expect(phone).toMatch(/\.data-table td\[data-label\]::before \{[^}]*content: attr\(data-label\) \/ "";/);
+    // Clipped, not display: none — screen readers keep the column headers; DataTable renders them without sort
+    // buttons there, and a "Sort by" select sorts instead (KIN-163).
+    expect(phone).not.toMatch(/\.data-table thead \{[^}]*display: none/);
+    expect(phone).toMatch(/\.data-table thead \{[^}]*clip-path: inset\(50%\);/);
+    expect(base).toMatch(/\n\.table-sort \{[^}]*display: none;/);
+    expect(phone).toMatch(/\.table-sort \{[^}]*display: flex;/);
   });
 
   it("defines no .btn class anywhere", () => {
@@ -75,6 +81,9 @@ describe("shared components", () => {
     "features/approvals/ApprovalsPage.tsx",
     "features/alerts/AlertsPage.tsx",
     "features/identity/UsersPage.tsx",
+    "features/projects/ProjectPage.tsx",
+    "features/integrations/ProjectIntegrationsPanel.tsx",
+    "features/audit/AuditPage.tsx",
   ])("%s renders buttons with <Button> and tables with <DataTable>", (file) => {
     const code = readFileSync(join(src, file), "utf8");
     expect(code).not.toMatch(/<button[\s>]/);

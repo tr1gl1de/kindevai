@@ -20,6 +20,8 @@ const (
 	KindPasskeyRegistered = "auth.passkey_registered"
 	KindPasskeyRenamed    = "auth.passkey_renamed"
 	KindPasskeyRevoked    = "auth.passkey_revoked"
+	// KindPasskeyCloneSuspected: sign-in saw a signature counter that did not advance (KIN-150).
+	KindPasskeyCloneSuspected = "auth.passkey_clone_suspected"
 )
 
 // PasskeyRepository stores user handles, credentials and challenges.
@@ -36,7 +38,17 @@ type PasskeyRepository interface {
 	ConsumeChallenge(ctx context.Context, idHash []byte, userID string, sessionHash []byte,
 		purpose domain.ChallengePurpose, now time.Time) (domain.Challenge, error)
 	DeleteExpiredChallenges(ctx context.Context, now time.Time) error
+	// Sign-in (KIN-150).
+	ByCredentialID(ctx context.Context, credentialID []byte) (domain.Passkey, error)
+	RecordUse(ctx context.Context, userID, id string, signCount uint32, backupState bool, at time.Time) error
+	MarkSuspectedClone(ctx context.Context, id string, at time.Time) (bool, error)
 }
+
+// ScopePasskeyRegister is the step-up scope that re-authenticates a passkey registration (KIN-171).
+const ScopePasskeyRegister = "passkey:register"
+
+// ScopePasskeyRevoke is the step-up scope a Telegram Mini App session needs to remove a passkey (KIN-177).
+const ScopePasskeyRevoke = "passkey:revoke"
 
 // PasskeyUser is the account as a WebAuthn ceremony sees it.
 type PasskeyUser struct {
@@ -52,6 +64,14 @@ type PasskeyCeremony interface {
 	// VerifyCreation checks an attestation response against the challenge, RP ID and origins; any failure is
 	// domain.ErrPasskeyInvalid. The returned passkey has only the credential fields set.
 	VerifyCreation(rp domain.RelyingParty, u PasskeyUser, challenge []byte, response []byte) (domain.Passkey, error)
+	// RequestOptions returns the JSON for navigator.credentials.get(); no allowed passkeys = a discoverable
+	// sign-in (KIN-150).
+	RequestOptions(rp domain.RelyingParty, challenge []byte, allow []domain.Passkey) (json.RawMessage, error)
+	// VerifyDiscoverable checks a sign-in response against the challenge, RP ID and origins with the passkey find
+	// returns for the presented credential id and user handle; any failure is domain.ErrPasskeyInvalid, except
+	// that find's own errors other than domain.ErrNotFound (storage failures) are returned as they are.
+	VerifyDiscoverable(rp domain.RelyingParty, challenge, response []byte,
+		find func(credentialID, userHandle []byte) (PasskeyUser, domain.Passkey, error)) (domain.PasskeyAssertion, error)
 }
 
 // SignInMethodGuard keeps a user with at least one way to sign in (*SignInGuard, KIN-149); it runs inside the
@@ -60,20 +80,23 @@ type SignInMethodGuard interface {
 	CheckRemoval(ctx context.Context, userID string, k domain.SignInMethod) error
 }
 
-// PasskeyService registers and manages a signed-in user's passkeys. Sign-in with them is KIN-150.
+// PasskeyService registers and manages a signed-in user's passkeys (KIN-147) and signs in with them (KIN-150).
 type PasskeyService struct {
 	Repo      PasskeyRepository
 	Ceremony  PasskeyCeremony
 	Users     UserRepository
 	Sessions  SessionRepository
 	Passwords PasswordVerifier
-	Guard     SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
-	Tx        TxRunner
-	Audit     AuditLog
-	Now       func() time.Time
-	Rand      io.Reader
-	NewID     func() string
-	Logger    *slog.Logger // optional
+	// StepUp, if set, lets a fresh step-up grant for ScopePasskeyRegister re-authenticate a registration (KIN-171).
+	StepUp StepUpConsumer
+	Guard  SignInMethodGuard // nil: password and passkeys are counted, a Telegram link is not (refuses more, never less)
+	Tx     TxRunner
+	Audit  AuditLog
+	Outbox Outbox // optional: no suspected-clone alert without it (KIN-150)
+	Now    func() time.Time
+	Rand   io.Reader
+	NewID  func() string
+	Logger *slog.Logger // optional
 }
 
 // Registration is what BeginRegistration hands the browser: the opaque challenge id and creation options.
@@ -88,22 +111,23 @@ func (s *PasskeyService) List(ctx context.Context, userID string) ([]domain.Pass
 }
 
 // BeginRegistration issues a register challenge bound to the user and session. Adding a sign-in method needs
-// proof of identity: the re-entered password, or — since an account may have no password — a session opened
-// within domain.RecentSignInWindow.
+// proof of identity: the re-entered password, a session opened within domain.RecentSignInWindow (an account may
+// have no password), or the session's fresh step-up grant for ScopePasskeyRegister (KIN-171, used up here).
 func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.RelyingParty, userID string, sessionHash []byte,
 	password string) (Registration, error) {
 	u, err := s.Users.ByID(ctx, userID)
 	if err != nil {
 		return Registration{}, fmt.Errorf("loading user: %w", err)
 	}
-	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
-		return Registration{}, err
-	}
 	existing, err := s.Repo.ListByUser(ctx, userID)
 	if err != nil {
 		return Registration{}, err
 	}
+	// The limit is checked first so that a full account does not use up a step-up grant (KIN-171).
 	if err := domain.CheckPasskeyLimit(len(existing)); err != nil {
+		return Registration{}, err
+	}
+	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
 		return Registration{}, err
 	}
 	now := s.Now()
@@ -154,8 +178,20 @@ func (s *PasskeyService) reauthenticate(ctx context.Context, u domain.User, sess
 	if err != nil {
 		return fmt.Errorf("loading session: %w", err)
 	}
-	if sess.UserID != u.ID || !sess.RecentSignIn(s.Now()) {
+	if sess.UserID != u.ID {
 		return domain.ErrReauthRequired
+	}
+	if sess.RecentSignIn(s.Now()) {
+		return nil
+	}
+	if s.StepUp == nil {
+		return domain.ErrReauthRequired
+	}
+	switch err := s.StepUp.Consume(ctx, sessionHash, ScopePasskeyRegister); {
+	case errors.Is(err, domain.ErrStepUpRequired):
+		return domain.ErrReauthRequired
+	case err != nil:
+		return fmt.Errorf("consuming step-up grant: %w", err)
 	}
 	return nil
 }
@@ -231,14 +267,19 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id, name string) (d
 	return out, err
 }
 
-// Revoke deletes one of the user's own passkeys unless it is their last way to sign in (KIN-149 guard).
-func (s *PasskeyService) Revoke(ctx context.Context, userID, id string) error {
+// Revoke removes one of the user's passkeys unless it is their last way to sign in. A Telegram Mini App session must
+// also present a fresh step-up grant for ScopePasskeyRevoke (KIN-177), used up only when the removal goes ahead;
+// without one Revoke returns domain.ErrStepUpRequired.
+func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash []byte, id string) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
 		u, p, err := s.own(ctx, userID, id)
 		if err != nil {
 			return err
 		}
 		if err := s.guard().CheckRemoval(ctx, userID, domain.MethodPasskey); err != nil {
+			return err
+		}
+		if err := miniAppStepUp(ctx, s.Sessions, s.StepUp, userID, sessionHash, ScopePasskeyRevoke); err != nil {
 			return err
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -40,14 +40,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')"); err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +198,25 @@ func TestTerminalOpenedRaisesAnInfoAlert(t *testing.T) {
 	}
 }
 
+// KIN-150: a suspected cloned passkey raises a critical alert for the Owners.
+func TestPasskeyCloneSuspectedRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"userId": "u1",
+		"login": "alice", "passkeyId": "p1", "name": "MacBook", "at": "2026-12-07T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.PasskeyCloneDedupKey("p1"))
+	if !ok || a.Kind != domain.KindPasskeyCloneSuspected || a.Severity != domain.SeverityCritical || a.Subject != "alice" ||
+		a.Details["name"] != "MacBook" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"login": "alice"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // Malformed events can never succeed: they are permanent failures, not retried.
 func TestSourcesRejectIncompleteEvents(t *testing.T) {
 	t.Parallel()
@@ -223,14 +235,7 @@ func TestSourcesRejectIncompleteEvents(t *testing.T) {
 // KIN-59: a full runner output storage is one grouped Control Plane alert; output stored again resolves it.
 func TestRunnerOutputFullGroupsAndResolves(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	repo := alertsdb.New(d)
 	n := 0
 	svc := &app.Service{Repo: repo, People: nobody{}, Tx: db.Transactor{DB: d},

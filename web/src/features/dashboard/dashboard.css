@@ -260,7 +260,7 @@
   margin-block-start: 0;
 }
 
-/* CLI usage limits: one row per CLI — name and state, the meter, then percent, runner and reset time in text. */
+/* CLI usage limits: one shared Meter per CLI (name, percent, bar), then state, runner and reset time in text. */
 .cli-limits {
   list-style: none;
   margin: 0;
@@ -268,19 +268,15 @@
   display: grid;
   gap: 12px;
 }
-.cli-limits p {
-  margin: 4px 0 0;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-.cli-limit-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.cli-name {
+.cli-limit .meter-label {
   font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
+}
+
+/* KIN-163: the tile's link is a 44 px touch target on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .stat-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
 }

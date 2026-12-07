@@ -28,6 +28,10 @@ describe("Telegram launch data", () => {
     expect(startPath({ kind: "alert", token: "A1" })).toBe("/alerts");
     expect(startPath({ kind: "link", token: "x" })).toBeNull();
     expect(startTarget("task_T1")).toEqual({ kind: "task", token: "T1" });
+    // KIN-134: a file too large for Telegram opens its task with that file's preview.
+    expect(startTarget("artifact_T1_A2")).toEqual({ kind: "artifact", token: "T1_A2" });
+    expect(startPath({ kind: "artifact", token: "T1_A2" })).toBe("/tasks/T1#file-A2");
+    expect(startPath({ kind: "artifact", token: "T1" })).toBeNull();
     // KIN-144: the digest of folded task updates opens the task list.
     expect(startTarget("tasks_all")).toEqual({ kind: "tasks", token: "all" });
     expect(startPath({ kind: "tasks", token: "all" })).toBe("/tasks");

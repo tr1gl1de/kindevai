@@ -47,9 +47,15 @@ type ChangePasswordRequest struct {
 	NewPassword     string `json:"newPassword"`
 }
 
+// RemovePasswordRequest is the body of DELETE /api/auth/password (KIN-151).
+type RemovePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+}
+
 // Register mounts the routes.
 func (h *AccountsHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/password", h.changePassword)
+	mux.HandleFunc("DELETE /api/auth/password", h.removePassword)
 	mux.HandleFunc("GET /api/users", h.list)
 	mux.HandleFunc("POST /api/users", h.create)
 	mux.HandleFunc("POST /api/users/{id}/disable", h.setDisabled(true))
@@ -135,6 +141,42 @@ func (h *AccountsHandler) changePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.logger().Info("password changed", "user", p.Login)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removePassword makes the account passwordless (KIN-151): the current password proves it is the user, and the
+// sign-in guard keeps a passkey or a linked Telegram account. Wrong passwords count against the same limiter as
+// password changes.
+func (h *AccountsHandler) removePassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if !h.Limiter.Peek(p.UserID) {
+		h.logger().Warn("password removal rate limited", "user", p.Login)
+		rateLimited(w)
+		return
+	}
+	var in RemovePasswordRequest
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	err := h.Service.RemovePassword(r.Context(), p, in.CurrentPassword, sessionHash(r))
+	switch {
+	case errors.Is(err, domain.ErrLastSignInMethod):
+		httpx.WriteError(w, http.StatusConflict, "last_sign_in_method", "this is the account's last way to sign in")
+		return
+	case errors.Is(err, domain.ErrPasswordNotSet):
+		httpx.WriteError(w, http.StatusConflict, "password_not_set", "the account has no password")
+		return
+	case err != nil:
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			h.Limiter.Allow(p.UserID)
+		}
+		h.fail(w, err, "")
+		return
+	}
+	h.logger().Info("password removed", "user", p.Login)
 	w.WriteHeader(http.StatusNoContent)
 }
 

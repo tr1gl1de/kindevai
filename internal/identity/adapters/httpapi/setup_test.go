@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
@@ -43,14 +42,7 @@ func setupStack(t *testing.T, burst int) (http.Handler, *memChannel) {
 // setupStackWith is setupStack with its database; log replaces the real audit log when not nil.
 func setupStackWith(t *testing.T, burst int, log func(*sql.DB) app.AuditLog) (http.Handler, *memChannel, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	ch := &memChannel{}
 	var audit app.AuditLog = &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}
 	if log != nil {

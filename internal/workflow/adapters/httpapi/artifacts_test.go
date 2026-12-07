@@ -357,3 +357,69 @@ func TestArtifactsAudit(t *testing.T) {
 		t.Fatalf("retention not audited: %v", log.kinds)
 	}
 }
+
+// eventLog records the task events told to the notifier.
+type eventLog struct {
+	mu  sync.Mutex
+	evs []app.TaskEvent
+}
+
+func (l *eventLog) TaskEvent(_ context.Context, _ domain.Task, e app.TaskEvent) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.evs = append(l.evs, e)
+	return nil
+}
+
+// AC (KIN-132, KIN-144 follow-up): a stored upload announces the returned file in its own transaction (the
+// Telegram "artifact returned" notice); a refused one announces nothing.
+func TestArtifactStoredAnnouncesTheFile(t *testing.T) {
+	t.Parallel()
+	e := artifactServer(t, domain.DefaultArtifactLimits())
+	log := &eventLog{}
+	e.svc.Notifier = log
+	a, err := e.store(e.attempt(), "report.md", []byte("# Report, long enough to type"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := e.attempt()
+	stale.Fence++
+	if _, err := e.store(stale, "other.md", []byte("# not current")); err == nil {
+		t.Fatal("a stale attempt stored a file")
+	}
+	var got []app.TaskEvent
+	for _, ev := range log.evs {
+		if ev.Kind == app.EventArtifacts {
+			got = append(got, ev)
+		}
+	}
+	if len(got) != 1 || got[0].Count != 1 || len(got[0].Names) != 1 || got[0].Names[0] != a.Name || got[0].Seq != a.ID ||
+		len(got[0].Artifacts) != 1 || got[0].Artifacts[0] != a.ID { // KIN-134: the bot sends the file by its id
+		t.Fatalf("artifact events = %+v", got)
+	}
+}
+
+// AC (KIN-132 review): a re-upload of the same file of the attempt (a retry after a lost response, a runner restart
+// between the upload and its record) answers the stored artifact instead of storing a duplicate.
+func TestArtifactReuploadIsIdempotent(t *testing.T) {
+	t.Parallel()
+	e := artifactServer(t, domain.DefaultArtifactLimits())
+	log := &eventLog{}
+	e.svc.Notifier = log
+	data := []byte("# Report, long enough to type")
+	a, err := e.store(e.attempt(), "report.md", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.store(e.attempt(), "report.md", data)
+	if err != nil || again.ID != a.ID || again.Name != "report.md" {
+		t.Fatalf("re-upload %+v %v", again, err)
+	}
+	other, err := e.store(e.attempt(), "report.md", []byte("# Another report, different bytes"))
+	if err != nil || other.ID == a.ID || other.Name == "report.md" {
+		t.Fatalf("a different file under the same name %+v %v", other, err)
+	}
+	if n := len(log.evs); n != 2 {
+		t.Fatalf("notices %d", n)
+	}
+}

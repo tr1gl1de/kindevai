@@ -186,6 +186,19 @@ describe("Infrastructure → Storage page", () => {
     expect(seen).toContain("r1?30");
   });
 
+  it("breaks the repos category down per repository mirror (KIN-168)", async () => {
+    signedIn();
+    serveStorage();
+    const d = detail("r1", 7);
+    const mirrors = [{ repository: "acme/old", bytes: 300e6, partial: true }, { repository: "acme/api", bytes: 100e6, partial: false }];
+    server.use(http.get("/api/storage/machines/r1", () => json({ ...d, consumers: { ...d.consumers!, mirrors } })));
+    await renderApp("/infrastructure/storage");
+    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const table = await within(wsl).findByRole("table", { name: /Repository mirrors/ });
+    expect(within(table).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["acme/old", "acme/api"]);
+    expect(within(table).getByText("at least 300 MB")).toBeInTheDocument();
+  });
+
   it("explains how to allow measuring space consumers on a runner that never measured", async () => {
     signedIn();
     serveStorage();

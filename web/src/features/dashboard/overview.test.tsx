@@ -301,12 +301,12 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
     const list = await within(card).findByRole("list", { name: "CLI usage limits" });
     const claude = within(list).getByText("claude").closest("li")!;
-    expect(within(claude).getByRole("meter", { name: "claude: 96% used" })).toHaveAttribute("value", "96");
+    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "96");
     expect(claude).toHaveTextContent(/96% used on mac-mini/);
     expect(claude).toHaveTextContent(/resets/);
     expect(within(claude).getByText("Near the limit")).toBeInTheDocument();
     const codex = within(list).getByText("codex").closest("li")!;
-    expect(within(codex).getByRole("meter", { name: "codex: 10% used" })).toHaveAttribute("value", "10");
+    expect(within(codex).getByRole("progressbar", { name: "codex" })).toHaveAttribute("value", "10");
     expect(within(list).queryByText("gemini")).not.toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
     await expectAccessible(container);
@@ -329,7 +329,7 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
     const claude = (await within(card).findByText("claude")).closest("li")!;
     expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
-    expect(within(claude).getByRole("meter", { name: "claude: 60% used" })).toBeInTheDocument();
+    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "60");
   });
 
   it("says there is no fresh data when every snapshot is stale", async () => {
@@ -339,7 +339,7 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     await renderApp("/");
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
     expect(within(card).getByText(/No fresh usage data/)).toBeInTheDocument();
-    expect(within(card).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("is hidden while no runner reported its CLI usage", async () => {
@@ -360,6 +360,6 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     await renderApp("/", "ru");
     const card = await screen.findByRole("region", { name: "Лимиты AI CLI" });
     expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
-    expect(within(card).getByRole("meter", { name: "claude: занято 100%" })).toBeInTheDocument();
+    expect(within(card).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "100");
   });
 });

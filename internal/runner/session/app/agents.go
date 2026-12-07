@@ -25,6 +25,8 @@ type AgentCommand struct {
 	Timeout    time.Duration
 	// Unpack are the archives agent-exec unpacks before the CLI, only inside a sandbox (KIN-124).
 	Unpack []string
+	// Collect is the outbox agent-exec collects after the CLI (KIN-132; "" none).
+	Collect string
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration

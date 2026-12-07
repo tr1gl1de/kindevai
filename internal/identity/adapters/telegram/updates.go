@@ -3,6 +3,10 @@
 // without a public webhook URL. It polls only while a challenge is pending, stores each step-up callback in the
 // durable inbox (dedup by callback id) and only then confirms the update and answers the callback. The bot token
 // is read per poll and never reaches errors or logs.
+//
+// Single consumer: Telegram delivers each update to one getUpdates caller and refuses getUpdates (409) while a
+// webhook is set. This poller is the only reader of the bot's updates and skips (confirms) callbacks that are not
+// step-up answers; a later feature with its own inline buttons must be routed through here, not a second reader.
 package telegram
 
 import (

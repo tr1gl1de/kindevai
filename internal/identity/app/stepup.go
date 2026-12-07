@@ -285,15 +285,19 @@ func (s *StepUpService) HandleTelegramCallback(ctx context.Context, from int64, 
 		if err != nil {
 			return fmt.Errorf("loading user: %w", err)
 		}
-		// The Telegram account must still be the one linked to the user.
+		now := s.Now()
+		if c.State(now) != domain.ChallengePending {
+			return nil // decided or expired: a late press (by anyone) changes and records nothing
+		}
+		// The Telegram account must still be the one linked to the user; otherwise nobody may decide any more.
+		decider := from
 		if cur, err := s.Telegram.IdentityByUser(ctx, c.UserID); err != nil || cur.TelegramID != c.TelegramID {
 			if err != nil && !errors.Is(err, domain.ErrNotFound) {
 				return fmt.Errorf("loading Telegram identity: %w", err)
 			}
-			from = 0 // nobody may decide it any more
+			decider = 0
 		}
-		now := s.Now()
-		err = c.Decide(from, confirm, now)
+		err = c.Decide(decider, confirm, now)
 		switch {
 		case errors.Is(err, domain.ErrStepUpForeignUser):
 			return s.recordDenied(ctx, auditapp.Anonymous(), c.UserID, domain.StepUpTelegram, c.Scope, denyForeignTelegram,

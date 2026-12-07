@@ -384,3 +384,54 @@ func TestStepUpPasswordlessAccount(t *testing.T) {
 }
 
 func sqliteTelegram(e *tgEnv) *sqlite.TelegramRepository { return sqlite.NewTelegramRepository(e.db) }
+
+func TestStepUpTelegramCallbackAfterLogoutIsNoop(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	web, id := e.startTelegram(t)
+	if rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/logout", cookie: web}); rec.Code != http.StatusNoContent {
+		t.Fatalf("logout = %d", rec.Code)
+	}
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), 501, domain.StepUpCallbackData(id, true)); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants"); n != 0 {
+		t.Fatalf("callback after logout created %d grants", n)
+	}
+}
+
+func TestStepUpTelegramCallbackAfterUnlinkIsRefused(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	web, id := e.startTelegram(t)
+	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code >= 300 {
+		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
+	}
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), 501, domain.StepUpCallbackData(id, true)); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.challengeStatus(t, web, id); s != "pending" {
+		t.Fatalf("status after unlink = %s, want pending (undecidable)", s)
+	}
+	if r := e.danger(t, web, "r1"); r.StatusCode != http.StatusForbidden {
+		t.Fatal("callback after unlink granted the action")
+	}
+	var details string
+	_ = e.db.QueryRowContext(t.Context(), "SELECT details FROM audit_events WHERE kind = 'auth.step_up_denied'").Scan(&details)
+	if !strings.Contains(details, "501") {
+		t.Fatalf("denied audit details = %q, want the real presser id", details)
+	}
+}
+
+func TestStepUpForeignPressOnClosedChallengeNotAudited(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	_, id := e.startTelegram(t)
+	e.clock.add(domain.StepUpChallengeTTL)
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), 999, domain.StepUpCallbackData(id, true)); err != nil {
+		t.Fatal(err)
+	}
+	if n := auditCount(t, e, "auth.step_up_denied"); n != 0 {
+		t.Fatalf("late foreign press audited %d times", n)
+	}
+}

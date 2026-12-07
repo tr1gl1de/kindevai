@@ -100,11 +100,6 @@ func (h *StepUpHandler) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := httpx.ClientIP(r)
-	if !h.IPLimiter.Allow(client) {
-		h.logger().Warn("step-up rate limited", "client", client, "by", "address")
-		rateLimited(w)
-		return
-	}
 	var in StepUpRequest
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
@@ -123,7 +118,15 @@ func (h *StepUpHandler) start(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// password applies the sign-in limits (KIN-137 AC: "uses the login rate limiter and lockout"). Accepted trade-off:
+// someone holding a stolen session can fail step-up on purpose to lock the password sign-in of that account for
+// the lockout window — exactly as they could on the login form without any session.
 func (h *StepUpHandler) password(w http.ResponseWriter, r *http.Request, p auth.Principal, in StepUpRequest, client string) {
+	if !h.IPLimiter.Allow(client) {
+		h.logger().Warn("step-up rate limited", "client", client, "by", "address")
+		rateLimited(w)
+		return
+	}
 	account := p.Login // the same per-account key as the sign-in form: failures here count towards its lockout
 	if !h.LoginLimiter.Peek(account) {
 		h.logger().Warn("step-up rate limited", "client", client, "by", "account")
@@ -202,8 +205,8 @@ func (h *StepUpHandler) status(w http.ResponseWriter, r *http.Request) {
 // RequireStepUp guards a dangerous action: scope derives the action scope from the request (e.g.
 // "terminal:"+r.PathValue("id")). The session's grant for that scope is consumed (single use) before next runs;
 // without one the answer is 403 step_up_required with the scope and the caller's methods, which the UI turns into
-// the step-up dialog. Run it after the handler's own authorisation checks so a refused request does not use up the
-// grant.
+// the step-up dialog. Run it after the handler's own authorisation and precondition checks (Owner, runner online…)
+// so a refused request does not use up the grant; a grant consumed by an action that then fails is not refunded.
 func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.FromContext(r.Context())

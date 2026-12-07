@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Loading } from "./feedback";
+import { Skeleton } from "./Skeleton";
 
 export interface Column<T> {
   key: string;
@@ -73,7 +73,7 @@ export function DataTable<T>({
   }, [rows, columns, sort]);
 
   if (error) return <>{error}</>;
-  if (!sorted) return <>{loading ?? <Loading />}</>;
+  if (!sorted) return <>{loading ?? <Skeleton variant="table" columns={columns.length} />}</>;
   if (sorted.length === 0 && empty) return <>{empty}</>;
 
   const content = (c: Column<T>, row: T, i: number) =>

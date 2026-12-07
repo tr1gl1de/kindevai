@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Alert, AlertAction, AlertAnalysisPreview, NotificationPreferences } from "../../api/types";
+import type { Alert, AlertAction, AlertAnalysisPreview, AlertState, NotificationPreferences } from "../../api/types";
 
 export type AlertFilter = "active" | "all";
 
@@ -19,11 +19,33 @@ export function useAlerts(filter: AlertFilter) {
   });
 }
 
+const after: Record<AlertAction, AlertState> = { acknowledge: "ACKNOWLEDGED", resolve: "RESOLVED", dismiss: "DISMISSED" };
+
+/**
+ * A quick alert action (KIN-161: optimistic). Every cached alert list shows the new state at once; if the server
+ * refuses, the lists are put back as they were and the caller reports the error. The lists refetch either way.
+ */
 export function useAlertAction() {
   const qc = useQueryClient();
+  const lists = { queryKey: [...keys.all, "list"] };
+  const setState = (id: string, state: AlertState) =>
+    qc.setQueriesData<Alert[]>(lists, (l) => l?.map((a) => (a.id === id ? { ...a, state } : a)));
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: AlertAction }) =>
       api<Alert>("POST", `/api/alerts/${encodeURIComponent(id)}/${action}`),
+    onMutate: async ({ id, action }) => {
+      await qc.cancelQueries(lists);
+      const was = qc
+        .getQueriesData<Alert[]>(lists)
+        .flatMap(([, l]) => l ?? [])
+        .find((a) => a.id === id)?.state;
+      setState(id, after[action]);
+      return { was };
+    },
+    // Only this alert goes back, so another action still in flight keeps its own optimistic state.
+    onError: (_err, { id }, ctx) => {
+      if (ctx?.was) setState(id, ctx.was);
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
@@ -90,6 +112,23 @@ export function useMuteProject(projectId: string) {
         mutedProjects: muted ? [...others, projectId] : others,
       });
     },
+    // KIN-161: the switch flips at once; a refused save puts the stored settings back.
+    onMutate: async (muted) => {
+      await qc.cancelQueries({ queryKey: keys.prefs });
+      const before = qc.getQueryData<NotificationPreferences>(keys.prefs);
+      if (before) {
+        const others = (before.mutedProjects ?? []).filter((id) => id !== projectId);
+        qc.setQueryData<NotificationPreferences>(keys.prefs, { ...before, mutedProjects: muted ? [...others, projectId] : others });
+      }
+    },
+    // Put back only this project's mute; the refetch below settles anything else that changed meanwhile.
+    onError: (_err, muted) => {
+      const cur = qc.getQueryData<NotificationPreferences>(keys.prefs);
+      if (!cur) return;
+      const others = (cur.mutedProjects ?? []).filter((id) => id !== projectId);
+      qc.setQueryData<NotificationPreferences>(keys.prefs, { ...cur, mutedProjects: muted ? others : [...others, projectId] });
+    },
     onSuccess: (p) => qc.setQueryData(keys.prefs, p),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.prefs }),
   });
 }

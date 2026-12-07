@@ -6,7 +6,8 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
@@ -65,7 +66,7 @@ export function TasksPage() {
         </SelectField>
       </div>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (

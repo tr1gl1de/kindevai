@@ -17,13 +17,14 @@ import { ProjectAgentsPanel } from "../agents/ProjectAgentsPanel";
 import { MuteProjectSwitch } from "../alerts/MuteProjectSwitch";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
+import { Skeleton } from "../../ui/Skeleton";
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const project = useProject(id);
 
-  if (project.isPending) return <Loading />;
+  if (project.isPending) return <Skeleton variant="page" />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) return <ErrorState message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
   const p = project.data;

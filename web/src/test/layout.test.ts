@@ -194,6 +194,26 @@ describe("motion", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("times every animation with a motion token (KIN-161: spinner aside)", () => {
+    const offenders = all
+      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner")
+      .filter((r) => !/var\(--motion-(fast|base|slow)\)/.test(r.decls.animation!))
+      .map((r) => `${r.file} ${r.selector} { animation: ${r.decls.animation} }`);
+    expect(offenders).toEqual([]);
+  });
+
+  it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
+    expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
+    expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
+    expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
+    expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
+    expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
+    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
+    expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
+    expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
+    expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
+  });
+
   it("turns motion off when the user prefers reduced motion", () => {
     const reduced = all.filter((r) => r.media === "@media (prefers-reduced-motion: reduce)" && r.selector === "*");
     expect(reduced.map((r) => r.decls.transition)).toContain("none !important");

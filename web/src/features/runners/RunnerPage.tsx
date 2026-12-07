@@ -17,6 +17,7 @@ import { useRunner, useRunnerAction, type RunnerAction } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Owner-only runner card: identity to verify, project permissions and lifecycle actions. */
 export function RunnerPage() {
@@ -24,7 +25,7 @@ export function RunnerPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
 
-  if (runner.isPending) return <Loading />;
+  if (runner.isPending) return <Skeleton variant="page" />;
   if (isApiError(runner.error, "not_found")) {
     return (
       <>

@@ -9,6 +9,8 @@ export const en = {
     loading: "Loading…",
     unreachable: "Cannot reach the control plane. Check that it is running and try again.",
     retry: "Try again",
+    loadFailed: "This page could not be loaded. The app may have been updated: reload to continue.",
+    reload: "Reload",
     signedInAs: "Signed in as",
   },
   nav: {

@@ -87,6 +87,52 @@ describe("layout", () => {
   });
 });
 
+// KIN-136: "business IDE" — a 360 px context panel as a third column from 1440 px, a drawer from 1024 px, and a section
+// after the page below that and in the Telegram Mini App (the shell has no "ide" class there).
+const WIDE = "@media (min-width: 1440px)";
+const MID = "@media (min-width: 1024px) and (max-width: 1439.98px)";
+
+describe("business IDE layout", () => {
+  it("declares the context panel width as a token near 360 px", () => {
+    expect(decl(":root", "--context-panel")).toBe("360px");
+  });
+
+  it("adds the context panel as a third column from 1440 px and drops it when collapsed", () => {
+    expect(decl(".shell.ide", "grid-template-columns", WIDE)).toBe("var(--sidebar) minmax(0, 1fr) var(--context-panel)");
+    expect(decl(".shell.ide", "grid-template-areas", WIDE)).toBe('"header header header" "sidebar main panel"');
+    expect(decl('.shell.ide[data-panel="collapsed"]', "grid-template-columns", WIDE)).toBe("var(--sidebar) minmax(0, 1fr)");
+    // The panel scrolls on its own under the sticky header.
+    expect(decl(".shell.ide .context-panel", "position", WIDE)).toBe("sticky");
+    expect(decl(".shell.ide .context-panel", "top", WIDE)).toBe("var(--header)");
+    expect(decl(".shell.ide .context-panel", "max-height", WIDE)).toBe("calc(100vh - var(--header))");
+    expect(decl(".shell.ide .context-panel", "overflow-y", WIDE)).toBe("auto");
+  });
+
+  it("opens the context panel as a drawer over the page between 1024 and 1439 px, animated with a motion token", () => {
+    expect(decl(".shell.ide .context-panel", "position", MID)).toBe("fixed");
+    expect(decl(".shell.ide .context-panel", "width", MID)).toBe("var(--context-panel)");
+    expect(decl(".shell.ide .context-panel", "overflow-y", MID)).toBe("auto");
+    expect(decl(".shell.ide .context-panel", "animation", MID)).toMatch(/var\(--motion-slow\)/);
+  });
+
+  it("places the context panel after the page everywhere else (phones, tablets, Telegram)", () => {
+    expect(decl(".shell", "grid-template-areas")).toBe('"header" "sidebar" "main" "panel"');
+    expect(decl(".shell", "grid-template-areas", DESKTOP)).toBe('"header header" "sidebar main" "sidebar panel"');
+    expect(decl(".context-panel", "grid-area")).toBe("panel");
+  });
+
+  it("styles the tree and the panel with tokens only", () => {
+    const own = all.filter((r) => /context-panel|project-tree|tree-|runner-status|runner-facts|panel-toggle/.test(r.selector));
+    expect(own.length).toBeGreaterThan(0);
+    const literal = own.flatMap((r) =>
+      Object.entries(r.decls)
+        .filter(([p, v]) => /colou?r|background|border|outline|shadow/.test(p) && /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(v))
+        .map(([p, v]) => `${r.selector} { ${p}: ${v} }`),
+    );
+    expect(literal).toEqual([]);
+  });
+});
+
 // Brandbook §04: h1 32/40, h2 24/32, h3 20/28, body 16/24, compact 14/20, caption 12/18, code 13/21.
 const SCALE: Record<string, [string, string]> = {
   h1: ["32px", "40px"],

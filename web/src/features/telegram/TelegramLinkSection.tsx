@@ -9,7 +9,8 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useCancelLink, useCompleteLink, useStartLink, useTelegramLink, useUnlink } from "./api";
+import { useAuthMethods, useCancelLink, useCompleteLink, useStartLink, useTelegramLink, useUnlink } from "./api";
+import { TelegramLoginButton } from "./TelegramLoginButton";
 
 const fields = ["code"] as const;
 
@@ -22,6 +23,8 @@ export function TelegramLinkSection() {
   const cancel = useCancelLink();
   const complete = useCompleteLink();
   const unlink = useUnlink();
+  const methods = useAuthMethods();
+  const telegramUrl = methods.data?.telegram?.authUrl;
   const [url, setUrl] = useState<string>();
   const [code, setCode] = useState("");
   const [formError, setFormError] = useState<string>();
@@ -168,6 +171,13 @@ export function TelegramLinkSection() {
               {start.isPending ? t("form.submitting") : t("telegram.startLink")}
             </button>
           </div>
+          {telegramUrl && (
+            <>
+              <p className="tg-login-divider">{t("telegramWeb.or")}</p>
+              <p className="muted">{t("telegramWeb.linkHint")}</p>
+              <TelegramLoginButton authUrl={telegramUrl} intent="link" label={t("telegramWeb.linkWithLogin")} />
+            </>
+          )}
         </>
       )}
     </section>

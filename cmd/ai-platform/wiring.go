@@ -163,6 +163,9 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		NewID:    rand.Text,
 		Logger:   logger,
 		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
+		// KIN-148 Telegram Login on the website; PublicOrigin is set from --public-url in main.
+		WebLogins: sqlite.NewTelegramRepository(inst.DB),
+		Passwords: hasher,
 	}
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
 		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
@@ -172,7 +175,9 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
 			accounts,
-			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
+				AccountLimiter: perMinute(10), Logger: logger},
+			&httpapi.MethodsHandler{Telegram: telegram, Logger: logger},
 			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
 			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
 				Limiter: perMinute(10), Logger: logger},

@@ -166,6 +166,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	identity.Telegram.PublicOrigin = taskLinkBase(*publicURL)                                          // KIN-148 Telegram Login returns to the first origin
 	identity.SetupGuide.PublicURL = taskLinkBase(*publicURL)                                           // KIN-162: the Telegram Mini App address
 	identity.Modules = append(identity.Modules, newPasskeys(inst, identity, audit, passkeyRP, logger)) // KIN-147
 	hub := runnersapp.NewHub()

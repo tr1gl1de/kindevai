@@ -62,6 +62,20 @@ describe("alert center", () => {
       "claude на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
   });
 
+  // KIN-142: a used-up CLI window names the CLI, the runner, the window and its reset (in the user's locale).
+  it("describes a CLI usage limit alert in English and Russian", async () => {
+    const hit: Alert = { ...runner, id: "A7", kind: "cli_usage_limit_hit", subject: "claude @ r1",
+      details: { runnerId: "r1", cli: "claude", window: "five_hour", resetsAt: "2026-12-07T17:00:00Z", usedPercent: "100" } };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([hit])));
+    const { unmount } = await renderApp("/alerts");
+    expect(await screen.findByText(
+      /^claude on runner r1 used up its five_hour limit window until .+; steps go to other runners or CLIs$/)).toBeInTheDocument();
+    unmount();
+    await renderApp("/alerts", "ru");
+    expect(await screen.findByText(
+      /^claude на раннере r1 исчерпал окно лимита five_hour до .+; шаги идут на другие раннеры или CLI$/)).toBeInTheDocument();
+  });
+
   it("lists active alerts with severity and acknowledges one", async () => {
     let action = "";
     server.use(

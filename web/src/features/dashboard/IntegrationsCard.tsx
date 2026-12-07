@@ -7,6 +7,7 @@ import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useIntegrations } from "../integrations/api";
 import { useTelegramSettings } from "../telegram/api";
+import { Skeleton } from "../../ui/Skeleton";
 
 type Status = "connected" | "failed" | "missing";
 
@@ -42,7 +43,7 @@ export function IntegrationsCard() {
       {failed ? (
         <ErrorState message={errorMessage(t, failed.error)} onRetry={() => [integ, tg].forEach((q) => q.isError && void q.refetch())} />
       ) : rows.length === 0 ? (
-        <p aria-busy="true">{t("app.loading")}</p>
+        <Skeleton lines={2} />
       ) : (
         <ul className="integration-status" aria-label={t("overview.integrationStatus")}>
           {rows.map((r) => (

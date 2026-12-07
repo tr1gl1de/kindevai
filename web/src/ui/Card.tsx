@@ -15,6 +15,7 @@ export function Card({
   footer,
   tone,
   className,
+  id: anchor,
   children,
 }: {
   title?: ReactNode;
@@ -23,6 +24,8 @@ export function Card({
   footer?: ReactNode;
   tone?: "warn";
   className?: string;
+  /** Element id, for in-page links and focus moves (KIN-162). */
+  id?: string;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -44,11 +47,13 @@ export function Card({
     </>
   );
   return title ? (
-    <section className={classes} aria-labelledby={id}>
+    <section className={classes} aria-labelledby={id} id={anchor}>
       {body}
     </section>
   ) : (
-    <div className={classes}>{body}</div>
+    <div className={classes} id={anchor}>
+      {body}
+    </div>
   );
 }
 

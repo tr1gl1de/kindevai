@@ -5,12 +5,13 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { PlanChange, PlanRevision, PlanStep, RevisionDiff } from "../../api/types";
 import { SelectField } from "../../ui/Field";
-import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -36,7 +37,7 @@ export function RevisionPage() {
       </>
     );
   }
-  if (q.isPending) return <Loading />;
+  if (q.isPending) return <Skeleton variant="page" />;
   if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   return (
     <RevisionView

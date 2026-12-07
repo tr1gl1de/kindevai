@@ -362,6 +362,13 @@ ai-runner fingerprint                                    # compare with the runn
   Codex's primary/secondary) from every attempt's output and reports them on its heartbeat, numbers and reset times
   only. Quota is never spent to poll: a refresh reads Codex's newest local session file, and Claude Code's
   zero-token `claude -p /usage` only on a runner started with `ai-runner run --usage-probe` (off by default).
+  The Control Plane keeps the latest snapshot per runner and CLI (`GET /api/runners/{id}/usage`, also in the runner
+  list; Owner only) and marks it stale after 30 minutes. The Owner can ask for a refresh
+  (`POST /api/runners/{id}/usage/refresh`, once per 5 minutes per CLI). A runner whose CLI is at 90% or more of a
+  window ranks below the others for that CLI; a used-up window (100% or `rejected` with a known reset) holds the CLI
+  there until the reset with the usual usage-limit hold, and raises a `cli_usage_limit_hit` alert (Telegram to the
+  Owner) that resolves itself after the reset. Stale data never holds anything. `--cli-usage-high-notice` /
+  `KINDEV_CLI_USAGE_HIGH_NOTICE=true` also sends an info notice at 90% (off by default).
 
 ### Integrations and external calls
 

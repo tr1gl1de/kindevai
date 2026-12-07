@@ -125,3 +125,23 @@
   width: 100%;
   accent-color: var(--primary);
 }
+/* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */
+.setup-checklist {
+  list-style: none;
+  margin: var(--space) 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.setup-checklist li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}

@@ -70,10 +70,17 @@ describe("layout", () => {
     expect(decl(":root", "--header")).toBe("64px");
     expect(decl(".topbar", "min-height")).toBe("var(--header)");
     expect(decl(".sidebar", "display", DESKTOP)).toBe("flex");
-    expect(decl(".menu-button", "display", DESKTOP)).toBe("none");
+    expect(decl(".button.menu-button", "display", DESKTOP)).toBe("none");
     expect(decl(".sidebar", "align-self", DESKTOP)).toBe("start");
     // Sticky header: focus and anchors land below it (WCAG 2.4.11).
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
+  });
+
+  // KIN-157: language, theme and sign-out live in the user menu, so the header is one 64 px row on phones too.
+  it("keeps the header in one row at every width", () => {
+    expect(decl(".topbar", "flex-wrap")).toBe("nowrap");
+    expect(decl(".topbar", "flex-wrap", "@media (max-width: 600px)")).toBeUndefined();
+    expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
   });
 
   it("hides the navigation drawer below 1024 px until the Menu button opens it", () => {
@@ -192,6 +199,26 @@ describe("motion", () => {
       .filter((r) => /\d(m?s)\b/.test(r.decls.transition!) || !/var\(--motion-(fast|base|slow)\)/.test(r.decls.transition!))
       .map((r) => `${r.file} ${r.selector} { transition: ${r.decls.transition} }`);
     expect(offenders).toEqual([]);
+  });
+
+  it("times every animation with a motion token (KIN-161: spinner aside)", () => {
+    const offenders = all
+      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner")
+      .filter((r) => !/var\(--motion-(fast|base|slow)\)/.test(r.decls.animation!))
+      .map((r) => `${r.file} ${r.selector} { animation: ${r.decls.animation} }`);
+    expect(offenders).toEqual([]);
+  });
+
+  it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
+    expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
+    expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
+    expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
+    expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
+    expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
+    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
+    expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
+    expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
+    expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
   });
 
   it("turns motion off when the user prefers reduced motion", () => {

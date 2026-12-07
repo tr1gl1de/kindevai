@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { Project, TaskListItem, TaskState } from "../../api/types";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
-import { useFieldErrors } from "../../ui/form";
+import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { isApiError } from "../../api/client";
+import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useCreateTask, useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
@@ -30,6 +32,7 @@ export function TasksPage() {
   const projects = useProjects();
   const list = useTasks({ projectId, state });
   const names = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
+  const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
   const manageable = (projects.data ?? []).filter((p) => p.myRole === "owner" || p.myRole === "project_admin");
 
   const setFilter = (key: "projectId" | "state", value: string) => {
@@ -63,7 +66,7 @@ export function TasksPage() {
         </SelectField>
       </div>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
@@ -76,8 +79,11 @@ export function TasksPage() {
             {list.data.total.status === "incomplete" && <p>{t("tasks.incompleteHint")}</p>}
           </Card>
           {list.data.tasks.length === 0 ? (
-            <EmptyState title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}>
-              <p>{t(filtered ? "tasks.emptyFilteredText" : "tasks.emptyAllText")}</p>
+            <EmptyState
+              title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
+              action={!filtered && <NoTasksActions canCreate={manageable.length > 0} owner={owner} />}
+            >
+              <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
             </EmptyState>
           ) : (
             <TaskTable items={list.data.tasks} names={names} />
@@ -146,6 +152,32 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
 
 const fields = ["title"] as const;
 
+/** The empty task list's next steps (KIN-162): create a task here, connect YouTrack, or first create a project. */
+function NoTasksActions({ canCreate, owner }: { canCreate: boolean; owner: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {canCreate && (
+        <Button variant="primary" onClick={() => focusFirstField(CREATE_TASK_ID)}>
+          {t("tasks.emptyNew")}
+        </Button>
+      )}
+      {owner && !canCreate && (
+        <Link className={buttonClass("primary")} to="/projects">
+          {t("tasks.emptyCreateProject")}
+        </Link>
+      )}
+      {owner && canCreate && (
+        <Link className={buttonClass()} to="/integrations">
+          {t("tasks.emptyYouTrack")}
+        </Link>
+      )}
+    </>
+  );
+}
+
+const CREATE_TASK_ID = "create-task";
+
 /** Manual task in a project the user manages (Owner or project admin). */
 function CreateTask({ projects, preselect }: { projects: Project[]; preselect: string }) {
   const { t } = useTranslation();
@@ -180,7 +212,7 @@ function CreateTask({ projects, preselect }: { projects: Project[]; preselect: s
   };
 
   return (
-    <Card title={t("tasks.createTitle")} className="form-card section">
+    <Card title={t("tasks.createTitle")} className="form-card section" id={CREATE_TASK_ID}>
       <form onSubmit={submit} noValidate>
         <FormAlert message={formError} />
         <TextField

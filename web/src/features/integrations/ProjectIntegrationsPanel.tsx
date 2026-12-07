@@ -4,7 +4,7 @@ import { isApiError } from "../../api/client";
 import type { Project, ProjectRepository } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -114,7 +114,7 @@ export function Repositories({ project, repositories }: { project: Project; repo
       <p className="muted">{t("integrations.repositoriesHint")}</p>
       <FormAlert message={error} />
       {repositories.length === 0 ? (
-        <p className="muted">{t("integrations.noRepositories")}</p>
+        <EmptyState title={t("integrations.noRepositories")} mood="none" level={4} />
       ) : (
         <div className="table-wrap">
           <table>

@@ -138,12 +138,14 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
-    expect(screen.getByText("owner")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByText("owner")).toBeInTheDocument();
     // Nothing is set up yet: the overview says so instead of pretending to be ready.
     expect(await screen.findByRole("region", { name: "No projects yet" })).toBeInTheDocument();
     expect(await screen.findByText("GitHub")).toBeInTheDocument(); // integrations show their real (missing) status
     await expectAccessible(container);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "User menu: owner" }));
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
   });
 
@@ -191,6 +193,7 @@ describe("session handling", () => {
     await renderApp("/projects");
     const user = userEvent.setup();
     expect(await screen.findByRole("link", { name: "Secret Web" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "User menu: owner" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await fill(user, await screen.findByLabelText("Login"), "bob");
     await fill(user, screen.getByLabelText("Password"), "bob-password-1");

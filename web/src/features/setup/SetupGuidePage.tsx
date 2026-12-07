@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Project, Runner } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { CopyButton } from "../../ui/CopyButton";
@@ -20,8 +20,8 @@ import { ProjectsForm } from "../runners/RunnerPage";
 import { useTelegramSettings } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
 import { SettingsForm as TelegramSettingsForm } from "../telegram/TelegramSettingsPage";
-import { RUNNER_POLL_MS, useDismissSetupGuide, useSetupProgress } from "./api";
-import { doneCount, firstIncomplete, nextAfter, stepIds, stepStatus, type Step, type StepId, type StepStatus } from "./steps";
+import { RUNNER_POLL_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
+import { doneCount, firstIncomplete, nextAfter, stepFromQuery, stepIds, stepStatus, type Step, type StepId, type StepStatus } from "./steps";
 
 const doneKey = (steps: Step[]) => steps.map((s) => (s.done ? "1" : "0")).join("");
 import "./setup.css";
@@ -33,9 +33,18 @@ export function installRunnerCommand(origin = window.location.origin): string {
   return `curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server ${origin}`;
 }
 
-/** Telegram opens Mini Apps only over HTTPS: a plain-HTTP address cannot serve one. */
-export function telegramNeedsHttps(origin = window.location.origin): boolean {
-  return new URL(origin).protocol !== "https:";
+/**
+ * The Mini App address for @BotFather: the --public-url origin, never the address this browser happens to use
+ * (KIN-162). Telegram opens Mini Apps only over HTTPS, so without an HTTPS public URL there is none.
+ */
+export function miniAppAddress(publicUrl: string): string | null {
+  if (!publicUrl) return null;
+  try {
+    const u = new URL(publicUrl);
+    return u.protocol === "https:" ? `${u.origin}/` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -44,6 +53,7 @@ export function telegramNeedsHttps(origin = window.location.origin): boolean {
  */
 export function SetupGuidePage() {
   const { t } = useTranslation();
+  const [params] = useSearchParams();
   const [current, setCurrent] = useState<number | null>(null);
   const [visited, setVisited] = useState<Set<number>>(() => new Set());
   const [moved, setMoved] = useState(false); // the Owner chose a step: focus follows it (not on page load)
@@ -58,7 +68,8 @@ export function SetupGuidePage() {
 
   // Resume where the Owner left off: the first step that is not done (fixed once the state has loaded, so finishing
   // a step shows its result instead of jumping away). Setting state while rendering is React's "adjust on change".
-  if (steps && current === null) setCurrent(firstIncomplete(steps));
+  // A checklist link (/setup?step=<id>, KIN-162) opens that step instead.
+  if (steps && current === null) setCurrent(stepFromQuery(params.get("step")) ?? firstIncomplete(steps));
 
   if (progress.error && !steps) return <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} />;
   if (!steps || current === null) return <Loading />;
@@ -329,19 +340,24 @@ function PendingRunner({ runner }: { runner: Runner }) {
 function TelegramStep() {
   const { t } = useTranslation();
   const settings = useTelegramSettings();
-  const miniAppUrl = `${window.location.origin}/`;
+  const guide = useSetupGuide(); // loaded by the page's progress already
+  const miniAppUrl = guide.data ? miniAppAddress(guide.data.publicUrl) : null;
   return (
     <>
-      {telegramNeedsHttps() && (
+      {guide.data && !miniAppUrl && (
         <p className="warning" role="note">
           {t("setupGuide.telegramHttps")}
         </p>
       )}
       <h3>{t("setupGuide.botTitle")}</h3>
-      <p>
-        {t("setupGuide.miniAppUrl")} <code>{miniAppUrl}</code>
-      </p>
-      <CopyButton text={miniAppUrl} label={t("setupGuide.copyMiniAppUrl")} failedHint={t("runners.copyFailed")} />
+      {miniAppUrl && (
+        <>
+          <p>
+            {t("setupGuide.miniAppUrl")} <code>{miniAppUrl}</code>
+          </p>
+          <CopyButton text={miniAppUrl} label={t("setupGuide.copyMiniAppUrl")} failedHint={t("runners.copyFailed")} />
+        </>
+      )}
       {settings.isPending && <Loading />}
       {settings.data && <TelegramSettingsForm loaded={settings.data} />}
       {settings.data?.configured && <TelegramLinkSection />}

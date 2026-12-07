@@ -230,3 +230,23 @@ func TestTokenEncryptedAtRestWithAuditInSameTx(t *testing.T) {
 		t.Fatalf("settings: %v", err)
 	}
 }
+
+// KIN-162: the setup guide asks whether any repository is registered, whatever the number of projects.
+func TestAnyRepository(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if ok, err := r.AnyRepository(ctx); err != nil || ok {
+		t.Fatalf("empty = %v %v", ok, err)
+	}
+	repo, err := domain.NewRepository("r1", "p2", "acme", "web", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateRepository(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.AnyRepository(ctx); err != nil || !ok {
+		t.Fatalf("with one = %v %v", ok, err)
+	}
+}

@@ -5,12 +5,13 @@ import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { AnalysisDialog, AnalysisStatus } from "./AnalysisDialog";
 import { useAlertAction, useAlerts, type AlertFilter } from "./api";
+import { Skeleton } from "../../ui/Skeleton";
 
 const filters: AlertFilter[] = ["active", "all"];
 
@@ -34,14 +35,16 @@ export function AlertsPage() {
         ))}
       </Toolbar>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
         <EmptyState
           title={t(filter === "active" ? "alerts.emptyActive" : "alerts.emptyAll")}
           mood={filter === "active" ? "success" : "idle"}
-        />
+        >
+          {filter === "active" && <p>{t("alerts.emptyActiveText")}</p>}
+        </EmptyState>
       ) : (
         <AlertTable items={list.data} />
       )}
@@ -51,7 +54,7 @@ export function AlertsPage() {
 
 /** Human description of an alert, from its kind and the fields its monitor recorded. */
 export function useAlertText() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (a: Alert) => {
     switch (a.kind) {
       case "runner_unreachable":
@@ -78,6 +81,15 @@ export function useAlertText() {
         });
       case "youtrack_write_failed":
         return t("alerts.kind_youtrack_write_failed", { subject: a.subject, code: a.details.code ?? "?" });
+      case "cli_usage_limit_hit":
+      case "cli_usage_high":
+        return t(`alerts.kind_${a.kind}`, {
+          cli: a.details.cli ?? "?",
+          runnerId: a.details.runnerId ?? "?",
+          window: a.details.window ?? "?",
+          usedPercent: a.details.usedPercent ?? "?",
+          resetsAt: a.details.resetsAt ? new Date(a.details.resetsAt).toLocaleString(i18n.language) : "?",
+        });
       case "owner_recovered":
         return t("alerts.kind_owner_recovered", { subject: a.subject });
       default:

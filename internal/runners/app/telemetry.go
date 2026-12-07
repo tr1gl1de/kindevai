@@ -95,6 +95,8 @@ type Telemetry struct {
 	OutputPolicy domain.RetentionPolicy
 	// Artifacts, if set, adds the stored agent artifacts against their quota to the Storage Overview (KIN-131).
 	Artifacts func(ctx context.Context) (ArtifactStorage, error)
+	// Usage stores the CLI usage snapshots a heartbeat carries (KIN-142); nil: they are dropped.
+	Usage *Usage
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message
@@ -177,6 +179,16 @@ func (t *Telemetry) heartbeat(ctx context.Context, runnerID string, now time.Tim
 		}
 		return t.alert(ctx, TopicRunnerRecovered, "runner/"+runnerID+"/recovered/"+unixNano(*since),
 			map[string]any{"runnerId": runnerID, "unreachableSince": since.UTC(), "recoveredAt": now.UTC()})
+	})
+}
+
+// CLIUsage stores the CLI usage snapshots of a heartbeat (KIN-142), throttled per connection like heartbeats.
+func (t *Telemetry) CLIUsage(ctx context.Context, runnerID, session string, snaps []domain.UsageSnapshot) error {
+	if t.Usage == nil || len(snaps) == 0 {
+		return nil
+	}
+	return t.guarded("usage", runnerID, session, minHeartbeatGap, t.Now(), func() error {
+		return t.Usage.Record(ctx, runnerID, snaps)
 	})
 }
 

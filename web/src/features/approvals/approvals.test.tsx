@@ -1,7 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
@@ -85,7 +85,7 @@ describe("approval center (owner)", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Approvals" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Approvals\b/ })).toBeInTheDocument();
     const rows = await screen.findAllByRole("link", { name: "Add billing tables" });
     expect(rows).toHaveLength(2);
     const execRow = rows[0]!.closest("tr")!;
@@ -111,6 +111,41 @@ describe("approval center (owner)", () => {
     expect(body).toEqual({ planRevision: 2, planHash: H2, comment: "migration reviewed" });
     expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+  });
+
+  // KIN-163: in the Telegram Mini App approving is also Telegram's Main button.
+  it("approves from Telegram's Main button in the Mini App", async () => {
+    const host = window as unknown as {
+      Telegram?: { WebView?: { receiveEvent?(type: string, data: unknown): void } };
+      TelegramGameProxy?: unknown;
+      TelegramWebviewProxy?: { postEvent(type: string, data: string): void };
+    };
+    const postEvent = vi.fn<(type: string, data: string) => void>();
+    host.TelegramWebviewProxy = { postEvent };
+    let approved = false;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals", () => json([exec, integ])),
+      http.get("/api/approvals/a2", () => json(detail(exec, true))),
+      http.post("/api/approvals/a2/approve", () => {
+        approved = true;
+        return json({ approval: { ...exec, state: "approved" } });
+      }),
+    );
+    try {
+      await renderApp("/approvals/a2", "en", { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" });
+      await screen.findByRole("heading", { level: 2, name: "Your decision" });
+      const main = () =>
+        postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
+      await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve revision 2" }));
+      expect(postEvent.mock.calls.filter(([t]) => t === "web_app_setup_back_button").at(-1)?.[1]).toBe('{"is_visible":true}');
+      act(() => host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {}));
+      await waitFor(() => expect(approved).toBe(true));
+    } finally {
+      delete host.Telegram;
+      delete host.TelegramGameProxy;
+      delete host.TelegramWebviewProxy;
+    }
   });
 
   it("needs a comment to reject and explains a stale revision", async () => {

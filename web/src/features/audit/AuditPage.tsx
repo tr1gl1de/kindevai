@@ -3,6 +3,8 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -52,7 +54,7 @@ function toFilter(d: Draft): AuditFilter {
 
 /** Owner-only, read-only view of the append-only audit log with filters and "load more" pagination. */
 export function AuditPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const applied = useMemo(() => readDraft(params), [params]);
   const filter = useMemo(() => toFilter(applied), [applied]);
@@ -62,6 +64,7 @@ export function AuditPage() {
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p.name])), [projects.data]);
   const rows = events.data?.pages.flatMap((p) => p.events) ?? [];
+  const columns = useMemo(() => eventColumns(t, i18n.language, projectNames), [t, i18n.language, projectNames]);
 
   return (
     <>
@@ -86,32 +89,15 @@ export function AuditPage() {
       )}
       {rows.length > 0 && (
         <>
-          <div className="table-wrap">
-            <table aria-label={t("audit.title")}>
-              <thead>
-                <tr>
-                  <th scope="col">{t("audit.time")}</th>
-                  <th scope="col">{t("audit.actor")}</th>
-                  <th scope="col">{t("audit.kind")}</th>
-                  <th scope="col">{t("audit.project")}</th>
-                  <th scope="col">{t("audit.details")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((e) => (
-                  <EventRow key={e.id} event={e} projectName={e.projectId ? projectNames.get(e.projectId) : undefined} />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable caption={t("audit.title")} columns={columns} rows={rows} rowKey={(e) => String(e.id)} />
           <div className="list-footer">
             <p className="muted">
               {t("audit.shown", { count: rows.length })}
             </p>
             {events.hasNextPage && (
-              <button type="button" className="button" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-                {events.isFetchingNextPage ? t("audit.loadingMore") : t("audit.loadMore")}
-              </button>
+              <Button loading={events.isFetchingNextPage} loadingText={t("audit.loadingMore")} onClick={() => void events.fetchNextPage()}>
+                {t("audit.loadMore")}
+              </Button>
             )}
           </div>
           {events.isFetchNextPageError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.fetchNextPage()} />}
@@ -192,17 +178,13 @@ function Filters({
       <TextField label={t("audit.from")} type="date" value={draft.from} max={draft.to || undefined} onChange={set("from")} />
       <TextField ref={toRef} label={t("audit.to")} type="date" value={draft.to} min={draft.from || undefined} error={toError} onChange={set("to")} />
       <div className="form-actions">
-        <button type="submit" className="button primary">
+        <Button type="submit" variant="primary">
           {t("audit.apply")}
-        </button>
+        </Button>
         {onReset && (
-          <button
-            type="button"
-            className="button subtle"
-            onClick={onReset}
-          >
+          <Button variant="ghost" onClick={onReset}>
             {t("audit.reset")}
-          </button>
+          </Button>
         )}
       </div>
     </form>
@@ -229,38 +211,50 @@ function actorLabel(t: T, e: AuditEvent): string {
   }
 }
 
-function EventRow({ event: e, projectName }: { event: AuditEvent; projectName?: string }) {
-  const { t, i18n } = useTranslation();
+/** The log's columns; on phones each event is a card (DataTable, KIN-163). */
+function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Column<AuditEvent>[] {
+  return [
+    { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e) },
+    {
+      key: "kind",
+      header: t("audit.kind"),
+      render: (e) => (
+        <>
+          {kindLabel(t, e.kind)}
+          {isKnownKind(e.kind) && (
+            <>
+              {" "}
+              <code className="muted">{e.kind}</code>
+            </>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "project",
+      header: t("audit.project"),
+      render: (e) => (e.projectId ? (projectNames.get(e.projectId) ?? t("audit.deletedProject")) : t("audit.platform")),
+    },
+    { key: "details", header: t("audit.details"), render: (e) => <EventDetails event={e} /> },
+  ];
+}
+
+function EventDetails({ event: e }: { event: AuditEvent }) {
   const details = Object.entries(e.details ?? {}).sort(([a], [b]) => a.localeCompare(b));
   return (
-    <tr>
-      <td>
-        <time dateTime={e.at}>{formatDateTime(e.at, i18n.language)}</time>
-      </td>
-      <td>{actorLabel(t, e)}</td>
-      <td>
-        {kindLabel(t, e.kind)}
-        {isKnownKind(e.kind) && (
-          <>
-            {" "}
-            <code className="muted">{e.kind}</code>
-          </>
-        )}
-      </td>
-      <td>{e.projectId ? (projectName ?? t("audit.deletedProject")) : t("audit.platform")}</td>
-      <td>
-        {e.subject && <code>{e.subject}</code>}
-        {details.length > 0 && (
-          <dl className="audit-details">
-            {details.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </td>
-    </tr>
+    <>
+      {e.subject && <code>{e.subject}</code>}
+      {details.length > 0 && (
+        <dl className="audit-details">
+          {details.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
   );
 }

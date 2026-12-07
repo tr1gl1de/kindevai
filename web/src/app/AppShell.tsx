@@ -7,6 +7,7 @@ import { useAlerts } from "../features/alerts/api";
 import { useApprovals } from "../features/approvals/api";
 import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
 import { DemoBadge } from "../features/demo/DemoBadge";
+import { useTelegramBackButton } from "../features/telegram/buttons";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { useTask } from "../features/tasks/api";
 import { Badge } from "../ui/Badge";
@@ -29,6 +30,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const waiting = useApprovals("pending").data?.length ?? 0;
   const drawer = useDrawer();
   const telegram = useTelegramLaunch() !== null;
+  useTelegramBackButton();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const wide = useMediaQuery("(min-width: 1440px)");
   const mode: PanelMode = telegram || !desktop ? "inline" : wide ? "column" : "drawer";

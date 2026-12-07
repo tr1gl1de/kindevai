@@ -25,8 +25,26 @@
   margin: 0 0 var(--space);
 }
 
-/* KIN-150: "or" between the password form and the other ways to sign in; the passkey button spans the sign-in
-   card like the Telegram one (full redesign: KIN-151). */
+/* KIN-151: the branded sign-in page — Kibi, heading and tagline, then the ways to sign in in order: passkey (Honey
+   primary), Telegram, and login + password behind a disclosure while another way exists. Buttons span the card. */
+.login-hero {
+  text-align: center;
+  margin-bottom: var(--space);
+}
+.login-hero .kibi {
+  width: 72px;
+}
+.login-tagline {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.login-methods {
+  display: grid;
+  gap: 12px;
+}
+.login-method-placeholder {
+  min-height: var(--tap);
+}
 .login-divider {
   display: flex;
   align-items: center;
@@ -42,9 +60,11 @@
   flex: 1;
   border-top: 1px solid var(--border);
 }
-.passkey-login {
+.passkey-login,
+.login-password-toggle,
+.login-submit {
   width: 100%;
 }
-.passkey-login + .tg-login {
+.login-password {
   margin-top: var(--space);
 }

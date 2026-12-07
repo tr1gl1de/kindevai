@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
@@ -28,6 +28,7 @@ const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "O
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
 const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");
+const SecurityPage = page(() => import("../features/identity/SecurityPage"), "SecurityPage");
 const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
 const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
 const RunnerPage = page(() => import("../features/runners/RunnerPage"), "RunnerPage");
@@ -126,7 +127,9 @@ function Gate() {
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/approvals/:id" element={<ApprovalPage />} />
             <Route path="/alerts" element={<AlertsPage />} />
-            <Route path="/account/password" element={<AccountPage />} />
+            <Route path="/account/security" element={<SecurityPage />} />
+            <Route path="/account/notifications" element={<AccountPage />} />
+            <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
             {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
             {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
             {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}

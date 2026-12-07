@@ -88,9 +88,13 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
               <span className="user-menu-role">{t(`users.role_${me.role}`)}</span>
             </span>
           </div>
-          <Link to="/account/password" className="user-menu-item" onClick={() => setOpenOn(null)}>
-            <NavIcon page="account" />
-            {t("nav.changePassword")}
+          <Link to="/account/security" className="user-menu-item" onClick={() => setOpenOn(null)}>
+            <NavIcon page="security" />
+            {t("nav.security")}
+          </Link>
+          <Link to="/account/notifications" className="user-menu-item" onClick={() => setOpenOn(null)}>
+            <NavIcon page="alerts" />
+            {t("nav.notifications")}
           </Link>
           <div className="user-menu-fields">
             <LanguageSwitcher className="menu-field" />

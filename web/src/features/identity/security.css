@@ -1,0 +1,81 @@
+/* KIN-151: account Security page — passkeys, Telegram and password as cards in sign-in order (brand tokens only). */
+.security-intro {
+  color: var(--muted);
+  margin: 0 0 var(--space);
+}
+.security-page > .card + .card {
+  margin-top: var(--space);
+}
+.passkey-list {
+  list-style: none;
+  margin: var(--space) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.passkey-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.passkey-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.passkey-main {
+  min-width: 0;
+}
+.passkey-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.passkey-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.passkey-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.passkey-warning {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.passkey-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.security-remove {
+  margin-top: var(--space);
+  padding-top: var(--space);
+  border-top: 1px solid var(--border);
+}
+/* Phones: the actions move under the passkey, full width of the row. */
+@media (max-width: 560px) {
+  .passkey-item {
+    grid-template-columns: auto 1fr;
+  }
+  .passkey-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

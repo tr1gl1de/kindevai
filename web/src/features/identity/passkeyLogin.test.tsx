@@ -77,6 +77,7 @@ describe("passkey sign-in (KIN-150)", () => {
     get.mockResolvedValue(fakeCredential());
     const { container } = await renderApp("/", "en");
     const button = await screen.findByRole("button", { name: "Sign in with a passkey" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Use login and password" }));
     expect(screen.getByLabelText("Login")).toHaveAttribute("autocomplete", "username webauthn");
     await expectAccessible(container);
     await userEvent.setup().click(button);

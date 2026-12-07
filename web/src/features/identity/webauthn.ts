@@ -13,7 +13,8 @@ export function webauthnSupported(): boolean {
   );
 }
 
-function fromB64url(s: string): ArrayBuffer {
+
+export function fromB64url(s: string): ArrayBuffer {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -21,7 +22,7 @@ function fromB64url(s: string): ArrayBuffer {
   return out.buffer;
 }
 
-function toB64url(b: ArrayBuffer | ArrayBufferView | null | undefined): string | undefined {
+export function toB64url(b: ArrayBuffer | ArrayBufferView | null | undefined): string | undefined {
   if (!b) return undefined;
   // isView rather than instanceof ArrayBuffer: buffers may come from another realm (iframes, test environments).
   const bytes = ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);

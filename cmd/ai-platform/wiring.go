@@ -154,6 +154,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			Rand:     rand.Reader,
 			Now:      time.Now,
 			NewID:    rand.Text,
+			Guard:    signInGuard(inst.DB), // KIN-151: the password is removed only while another method remains
 		},
 		Limiter: perMinute(10),
 		Logger:  logger,

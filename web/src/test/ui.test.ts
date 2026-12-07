@@ -55,6 +55,7 @@ describe("shared components", () => {
     const base = strip(readFileSync(join(src, "styles.css"), "utf8"));
     const phone = base.slice(base.indexOf("@media (max-width: 767.98px)"));
     expect(phone).toMatch(/\.data-table tr \{[^}]*display: block|\.data-table tr,?[^{]*\{[^}]*display: block/);
+    expect(phone).toMatch(/\.cell-value \{[^}]*overflow-wrap: anywhere;/);
     // The label is drawn for sighted users only: screen readers already hear the column header (KIN-163).
     expect(phone).toMatch(/\.data-table td\[data-label\]::before \{[^}]*content: attr\(data-label\) \/ "";/);
     // Clipped, not display: none — screen readers keep the column headers; DataTable renders them without sort

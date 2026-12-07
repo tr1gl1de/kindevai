@@ -1293,8 +1293,10 @@ textarea[aria-invalid="true"] {
     grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
     gap: 8px;
   }
+  /* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
   .cell-value {
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* Sighted users only (alt text ""): screen readers already announce the column header. */
   .data-table td[data-label]::before {

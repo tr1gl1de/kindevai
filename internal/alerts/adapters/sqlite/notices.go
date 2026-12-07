@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -53,14 +54,24 @@ func (r *Repository) taskNotices(ctx context.Context, state string, limit int) (
 	if err != nil {
 		return nil, fmt.Errorf("listing task notices: %w", err)
 	}
-	var out []domain.TaskNotice
-	var bad []int64
+	out, bad, err := scanTaskNotices(rows) // closes rows before the drop below writes on the same connection
+	if err != nil {
+		return nil, err
+	}
+	if err := r.MarkTaskNotices(ctx, bad, app.NoticeDropped, "", time.Now()); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// scanTaskNotices reads the notices; bad are the ids whose stored event or time no longer parses.
+func scanTaskNotices(rows *sql.Rows) (out []domain.TaskNotice, bad []int64, err error) {
+	defer rows.Close()
 	for rows.Next() {
 		var n domain.TaskNotice
 		var ev, at string
 		if err := rows.Scan(&n.ID, &n.Key, &n.UserID, &n.TaskID, &n.ProjectID, &n.Title, &ev, &at); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("reading task notice: %w", err)
+			return nil, nil, fmt.Errorf("reading task notice: %w", err)
 		}
 		var perr error
 		if perr = json.Unmarshal([]byte(ev), &n.Event); perr == nil {
@@ -72,15 +83,10 @@ func (r *Repository) taskNotices(ctx context.Context, state string, limit int) (
 		}
 		out = append(out, n)
 	}
-	err = rows.Err()
-	_ = rows.Close()
-	if err != nil {
-		return nil, fmt.Errorf("reading task notices: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("reading task notices: %w", err)
 	}
-	if err := r.MarkTaskNotices(ctx, bad, app.NoticeDropped, "", time.Now()); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, bad, nil
 }
 
 // TaskMessagesSince counts the distinct messages sent to the user since `since`.

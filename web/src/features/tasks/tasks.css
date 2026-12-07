@@ -347,3 +347,15 @@ td.ws-path {
 .timeline-composer {
   margin-top: var(--space);
 }
+
+/* KIN-155: a chip's link (project, YouTrack issue) is a 44 px touch target; the chip drops its own padding for it. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .task-chip a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  .task-chip:has(a) {
+    padding-block: 0;
+  }
+}

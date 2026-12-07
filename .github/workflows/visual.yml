@@ -1,0 +1,82 @@
+name: Visual
+# KIN-155: screenshot regression + page checks (no horizontal scroll, no console errors, axe WCAG 2.2 AA) of the key
+# screens over the demo dataset, on Linux with the Chromium pinned by @playwright/test. Separate from ci.yml so it never
+# slows `make test`. When it fails it re-records the changed screenshots here and uploads them ("visual-baselines")
+# next to the HTML report with the diffs ("visual-report"); `make test-visual-pull` copies them into the branch.
+# Workflow: .claude/rules/testing.md.
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "web/**"
+      - "cmd/**" # the demo seed and the API the screens show
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/visual-baselines.sh"
+      - "Makefile"
+      - ".github/workflows/visual.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "web/**"
+      - "cmd/**" # the demo seed and the API the screens show
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/visual-baselines.sh"
+      - "Makefile"
+      - ".github/workflows/visual.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - name: Visual suite
+        id: visual
+        run: make test-visual
+      - name: Upload the report with the diffs
+        if: failure() && steps.visual.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: visual-report
+          path: web/playwright-report
+          retention-days: 14
+      # Only when Playwright ran (a failed build or server start leaves no .last-run.json, and --last-failed would
+      # then re-record everything). The step may fail on console/axe/scroll checks; the screenshots are still written.
+      - name: Did Playwright run?
+        id: ran
+        if: failure() && steps.visual.outcome == 'failure'
+        run: test -f web/test-results/.last-run.json
+      - name: Re-record the changed screenshots
+        id: rerecord
+        if: failure() && steps.ran.outcome == 'success'
+        continue-on-error: true
+        run: make test-visual-update PW_ARGS=--last-failed
+      - name: Upload the re-recorded baselines
+        if: failure() && steps.rerecord.conclusion == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: visual-baselines
+          path: web/e2e/__screenshots__
+          if-no-files-found: error
+          retention-days: 14

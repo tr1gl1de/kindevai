@@ -14,3 +14,5 @@ paths:
 - Features are organised by domain area (`web/src/features/<context>/`), mirroring the backend bounded contexts.
 - Prefer established libraries (i18next, Testing Library, MSW) over custom helpers; justify new dependencies.
 - Run the package's typecheck and tests for touched files before finishing.
+- Visible UI changes move the screenshot baselines (`make test-visual`, KIN-155): refresh them in the same PR from the
+  CI artifact (`make test-visual-pull`) — workflow in `.claude/rules/testing.md`, "Visual regression suite".

@@ -28,6 +28,9 @@ describe("Telegram launch data", () => {
     expect(startPath({ kind: "alert", token: "A1" })).toBe("/alerts");
     expect(startPath({ kind: "link", token: "x" })).toBeNull();
     expect(startTarget("task_T1")).toEqual({ kind: "task", token: "T1" });
+    // KIN-144: the digest of folded task updates opens the task list.
+    expect(startTarget("tasks_all")).toEqual({ kind: "tasks", token: "all" });
+    expect(startPath({ kind: "tasks", token: "all" })).toBe("/tasks");
   });
 
   it("applies only colour theme params as --tg-theme-* variables", () => {

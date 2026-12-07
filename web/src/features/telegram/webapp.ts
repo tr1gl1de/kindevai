@@ -233,14 +233,14 @@ export function seedLocale(launch: TelegramLaunch | null, storageKey: string) {
   }
 }
 
-export type StartKind = "link" | "invite" | "approval" | "alert" | "task";
+export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks";
 
 /**
- * Splits a start parameter into its kind and token: link/invite flows before sign-in, approval/alert/task deep
- * links from Telegram notifications (KIN-40, KIN-62) after it.
+ * Splits a start parameter into its kind and token: link/invite flows before sign-in, approval/alert/task/tasks deep
+ * links from Telegram notifications (KIN-40, KIN-62, KIN-144) after it.
  */
 export function startTarget(startParam: string): { kind: StartKind; token: string } | null {
-  const m = /^(link|invite|approval|alert|task)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
+  const m = /^(link|invite|approval|alert|tasks|task)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
   return m ? { kind: m[1] as StartKind, token: m[2]! } : null;
 }
 
@@ -253,6 +253,8 @@ export function startPath(target: { kind: StartKind; token: string }): string | 
       return "/alerts";
     case "task":
       return `/tasks/${target.token}`; // task page: KIN-25
+    case "tasks":
+      return "/tasks"; // the digest of folded task updates (KIN-144)
     default:
       return null;
   }

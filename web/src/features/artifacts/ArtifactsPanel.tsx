@@ -1,12 +1,14 @@
 import type { TFunction } from "i18next";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import type { Artifact, ArtifactGroup, ArtifactKind } from "../../api/types";
 import { Card } from "../../ui/Card";
 import { ContextPanelContent } from "../../ui/ContextPanelSlot";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
+import { fileHash } from "../telegram/webapp";
 import { useArtifacts, useCanLink } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { FileCard } from "./FileCard";
@@ -16,8 +18,8 @@ const PLANNING = "planner_";
 
 /** The file being previewed and the button that opened it (focus goes back there). */
 export function usePreview() {
-  const [open, setOpen] = useState<{ a: Artifact; opener: HTMLElement; share?: boolean } | null>(null);
-  const show = useCallback((a: Artifact, opener: HTMLElement, share?: boolean) => setOpen({ a, opener, share }), []);
+  const [open, setOpen] = useState<{ a: Artifact; opener: HTMLElement | null; share?: boolean } | null>(null);
+  const show = useCallback((a: Artifact, opener: HTMLElement | null, share?: boolean) => setOpen({ a, opener, share }), []);
   const close = useCallback(() => setOpen(null), []);
   return { open, show, close };
 }
@@ -59,6 +61,18 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   const groups = q.data?.groups ?? [];
   const canLink = useCanLink(taskId, groups[0]?.artifacts[0]?.id);
   const kinds = [...new Set(groups.flatMap((g) => g.artifacts.map((a) => a.kind)))];
+  // KIN-134: a Telegram link to a file (#file-<id>) opens its preview once, when the list has it.
+  const hash = useLocation().hash;
+  const linked = useRef(false);
+  const { show } = p;
+  const data = q.data;
+  useEffect(() => {
+    if (linked.current || !data || !hash.startsWith(fileHash(""))) return;
+    const a = data.groups.flatMap((g) => g.artifacts).find((x) => fileHash(x.id) === hash);
+    if (!a) return;
+    linked.current = true;
+    show(a, null);
+  }, [hash, data, show]);
   const shown = groups
     .map((g) => ({ ...g, artifacts: kind ? g.artifacts.filter((a) => a.kind === kind) : g.artifacts }))
     .filter((g) => g.artifacts.length > 0);

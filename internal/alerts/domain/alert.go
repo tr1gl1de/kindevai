@@ -76,6 +76,8 @@ const (
 	KindTerminalOpened         Kind = "runner_terminal_opened"   // KIN-139: an Owner opened a shell on a runner
 	// KIN-150: a passkey's signature counter did not advance.
 	KindPasskeyCloneSuspected Kind = "passkey_clone_suspected" //nolint:gosec // G101: an alert kind, not a credential
+	// KIN-134: Telegram gave up on returned files sent to a user (they got a link into the app instead).
+	KindArtifactTelegramFailed Kind = "artifact_telegram_failed"
 )
 
 // Limits of stored alert fields.

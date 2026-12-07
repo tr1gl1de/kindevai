@@ -66,7 +66,9 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		Logger:          logger,
 	}
 	// KIN-170: a passwordless account's first password is confirmed by step-up instead of a current password.
-	id.Accounts.Service.StepUp, id.Accounts.StepUp = svc, h
+	if id.Accounts != nil {
+		id.Accounts.Service.StepUp, id.Accounts.StepUp = svc, h
+	}
 	return &stepUpModule{HTTP: h, Service: svc, poller: poller}
 }
 

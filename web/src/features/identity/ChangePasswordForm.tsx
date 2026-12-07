@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
+import { keys as identityKeys } from "./api";
 import { useChangePassword } from "./accountsApi";
 import { StepUpDialog } from "./StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "./stepUp";
@@ -26,6 +28,7 @@ interface Props {
 export function ChangePasswordForm({ temporary, firstPassword = false, onDone }: Props) {
   const { t } = useTranslation();
   const change = useChangePassword();
+  const qc = useQueryClient();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState<Record<F, string>>({ current: "", next: "", repeat: "" });
   const [formError, setFormError] = useState<string>();
@@ -63,6 +66,11 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
     } catch (err) {
       const su = stepUpRequired(err);
       if (su) setStepUp(su);
+      else if (isApiError(err, "password_already_set")) {
+        // Set meanwhile from another session: reload the account so the form asks for the current password.
+        setFormError(t("account.alreadySet"));
+        void qc.invalidateQueries({ queryKey: identityKeys.me });
+      }
       else if (isApiError(err, "invalid_credentials")) fieldErrors({ current: t("account.wrongCurrent") });
       else if (isApiError(err, "validation") && err.field === "newPassword")
         fieldErrors({ next: validationMessage(t, err.detail) ?? t("errors.unknown") });

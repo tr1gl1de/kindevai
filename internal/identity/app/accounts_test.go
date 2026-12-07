@@ -21,6 +21,7 @@ import (
 type memAccounts struct {
 	mu    sync.Mutex
 	users map[string]domain.User
+	reads int // racingAccounts
 }
 
 func (m *memAccounts) ByLogin(_ context.Context, l domain.Login) (domain.User, error) {
@@ -461,4 +462,33 @@ func TestPasswordChangeWithPasswordIgnoresStepUp(t *testing.T) {
 	if e := audit.last(); e.Details["method"] != "current_password" {
 		t.Fatalf("audit = %+v", e)
 	}
+}
+
+// A password set meanwhile by another session is reported as such, not as a wrong current password.
+func TestFirstPasswordRaceReportsAlreadySet(t *testing.T) {
+	t.Parallel()
+	s, repo, _ := accountsFixture()
+	repo.users["u-bob"] = func() domain.User { u := repo.users["u-bob"]; u.PasswordHash = ""; return u }()
+	su := &memStepUp{granted: map[string]int{ScopeAccountPassword: 1}}
+	s.StepUp = su
+	s.Accounts = racingAccounts{repo} // the in-transaction re-read sees a password
+	if err := s.ChangePassword(t.Context(), bobP, "", "new password 123", []byte("cur")); !errors.Is(err, domain.ErrPasswordAlreadySet) {
+		t.Fatalf("race = %v, want ErrPasswordAlreadySet", err)
+	}
+	if su.granted[ScopeAccountPassword] != 1 {
+		t.Fatal("the grant was used by a refused change")
+	}
+}
+
+// racingAccounts returns the user passwordless on the first read and with a password on later reads.
+type racingAccounts struct{ *memAccounts }
+
+func (r racingAccounts) ByID(ctx context.Context, id string) (domain.User, error) {
+	u, err := r.memAccounts.ByID(ctx, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reads++; r.reads > 1 {
+		u.PasswordHash = "h:someone else"
+	}
+	return u, err
 }

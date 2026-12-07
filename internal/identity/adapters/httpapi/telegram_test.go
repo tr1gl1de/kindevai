@@ -79,6 +79,8 @@ type tgEnv struct {
 	stepUp *app.StepUpService
 	asked  *memNotifier
 	authn  *AuthHandler
+	// accounts is the password-change handler (KIN-170 first password)
+	accounts *AccountsHandler
 }
 
 // initData signs Mini App launch data like Telegram does (HMAC-SHA256 with key HMAC("WebAppData", bot token)).
@@ -160,6 +162,7 @@ func telegramStack(t *testing.T) *tgEnv {
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
 	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
 	accountsHTTP.Register(mux)
+	e.accounts = accountsHTTP
 	e.authn = authn
 	e.asked = &memNotifier{}
 	e.stepUp = &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Telegram: sqlite.NewTelegramRepository(d),

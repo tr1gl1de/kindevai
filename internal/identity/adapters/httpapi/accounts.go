@@ -116,11 +116,16 @@ func (h *AccountsHandler) changePassword(w http.ResponseWriter, r *http.Request)
 	// The caller's session stays signed in; a passwordless account's step-up grant is bound to it too.
 	err := h.Service.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword, sessionHash(r))
 	switch {
-	case errors.Is(err, domain.ErrStepUpRequired) && h.StepUp != nil:
+	case errors.Is(err, domain.ErrStepUpRequired):
+		h.Limiter.Allow(p.UserID) // each attempt without a grant costs an Argon2id hash
+		if h.StepUp == nil {
+			httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm this action first")
+			return
+		}
 		h.StepUp.WriteRequired(w, r, p, app.ScopeAccountPassword)
 		return
-	case errors.Is(err, domain.ErrStepUpRequired):
-		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm this action first")
+	case errors.Is(err, domain.ErrPasswordAlreadySet):
+		httpx.WriteError(w, http.StatusConflict, "password_already_set", "the account already has a password")
 		return
 	case err != nil:
 		if errors.Is(err, domain.ErrInvalidCredentials) {

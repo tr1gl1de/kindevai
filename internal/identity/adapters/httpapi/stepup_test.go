@@ -503,3 +503,21 @@ func TestFirstPasswordForPasswordlessAccount(t *testing.T) {
 	}
 	login(t, e.h, "owner", "another password 2")
 }
+
+// Attempts without a grant count on the password-change limiter (each one costs an Argon2id hash).
+func TestFirstPasswordWithoutGrantIsRateLimited(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.accounts.Limiter = ratelimit.New(ratelimit.Config{Burst: 3, Every: time.Minute, MaxKeys: 10}, time.Now)
+	token := e.passwordlessSession(t, "h")
+	for range 4 {
+		rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/password", cookie: token, body: `{"newPassword":"brand new password 1"}`})
+		if rec.Code == http.StatusTooManyRequests {
+			return
+		}
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("attempt = %d %s", rec.Code, rec.Body)
+		}
+	}
+	t.Fatal("attempts without a step-up grant were never rate limited")
+}

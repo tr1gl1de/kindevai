@@ -231,7 +231,7 @@ func (s *AccountsService) setFirstPassword(ctx context.Context, actor auth.Princ
 			return err
 		}
 		if cur.HasPassword() {
-			return domain.ErrInvalidCredentials
+			return domain.ErrPasswordAlreadySet
 		}
 		if err := s.StepUp.Consume(ctx, keepSession, ScopeAccountPassword); err != nil {
 			return err

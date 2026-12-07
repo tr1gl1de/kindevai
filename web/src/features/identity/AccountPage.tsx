@@ -18,7 +18,7 @@ export function AccountPage() {
       <h2>{first ? t("account.firstTitle") : t("account.title")}</h2>
       {first && <p>{t("account.firstIntro")}</p>}
       <ChangePasswordForm
-        key={`${round}-${first}`}
+        key={round}
         temporary={false}
         firstPassword={first}
         onDone={(wasFirst) => {

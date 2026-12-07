@@ -214,4 +214,22 @@ describe("first password of a passwordless account (KIN-170)", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(/Привяжите Telegram/);
   });
+
+  it("switches to the current-password form when a password was set meanwhile", async () => {
+    let me: Me = { ...owner, hasPassword: false };
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.post("/api/auth/password", () => {
+        me = { ...me, hasPassword: true };
+        return apiError(409, "password_already_set");
+      }),
+    );
+    await renderApp("/account/password");
+    const user = userEvent.setup();
+    await fill(user, await screen.findByLabelText("New password"), "my first real phrase");
+    await fill(user, screen.getByLabelText("Repeat new password"), "my first real phrase");
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+    expect(await screen.findByText(/already has a password/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
+  });
 });

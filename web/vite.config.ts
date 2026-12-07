@@ -6,10 +6,10 @@ import { bundleBudget } from "./tooling/bundleBudget.ts";
 export default defineConfig({
   plugins: [
     react(),
-    // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 521 kB
-    // (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the issue's 300 kB target
-    // needs a lighter framework (KB KIN-A-25, KIN-161 section). Raise only with a reason in the PR.
-    bundleBudget({ limit: 540_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts"] }),
+    // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
+    // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
+    // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.
+    bundleBudget({ limit: 560_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts"] }),
   ],
   build: {
     outDir: "dist/app",

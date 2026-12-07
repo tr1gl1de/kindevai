@@ -130,6 +130,15 @@ type SendPayload struct {
 	Text       string `json:"text"`
 	Button     string `json:"button,omitempty"`
 	StartParam string `json:"startParam,omitempty"` // Mini App start parameter of the button, e.g. "approval_<id>"
+	// Actions are inline buttons answered with a callback (e.g. step-up Confirm/Deny, KIN-137); they take the
+	// place of the Mini App button. Data is at most 64 bytes and carries no secrets.
+	Actions []CallbackAction `json:"actions,omitempty"`
+}
+
+// CallbackAction is an inline button whose press Telegram reports as a callback_query with Data.
+type CallbackAction struct {
+	Text string `json:"text"`
+	Data string `json:"data"`
 }
 
 // Raise records a monitor's occurrence (event identifies it, for redeliveries): a new alert, or a repeat grouped

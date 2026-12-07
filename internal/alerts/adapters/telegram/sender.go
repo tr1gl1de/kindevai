@@ -116,8 +116,9 @@ func (s *Sender) pace(ctx context.Context, chat int64) error {
 }
 
 type button struct {
-	Text string `json:"text"`
-	URL  string `json:"url"`
+	Text         string `json:"text"`
+	URL          string `json:"url,omitempty"`
+	CallbackData string `json:"callback_data,omitempty"`
 }
 
 type sendMessage struct {
@@ -156,7 +157,18 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 		return fmt.Errorf("reading bot token: %w", err)
 	}
 	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
-	if p.StartParam != "" && p.Button != "" {
+	if len(p.Actions) > 0 {
+		row := make([]button, 0, len(p.Actions))
+		for _, a := range p.Actions {
+			if a.Text == "" || a.Data == "" || len(a.Data) > 64 {
+				return messaging.Permanent(errors.New("telegram.send: bad callback button"))
+			}
+			row = append(row, button{Text: a.Text, CallbackData: a.Data})
+		}
+		msg.ReplyMarkup = &struct {
+			InlineKeyboard [][]button `json:"inline_keyboard"`
+		}{InlineKeyboard: [][]button{row}}
+	} else if p.StartParam != "" && p.Button != "" {
 		link, ok, err := s.Bot.MiniAppLink(ctx, p.StartParam)
 		if err != nil {
 			return fmt.Errorf("building Mini App link: %w", err)

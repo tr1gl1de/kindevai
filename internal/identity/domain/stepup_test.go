@@ -1,0 +1,169 @@
+package domain_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/identity/domain"
+)
+
+func TestNewStepUpScope(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"terminal:r1", "terminal:Runner_01.a-b", "secrets:all"} {
+		if _, err := domain.NewStepUpScope(ok); err != nil {
+			t.Errorf("NewStepUpScope(%q) = %v, want ok", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "terminal", "terminal:", ":r1", "Terminal:r1", "terminal:r 1", "terminal:r1\n",
+		"terminal:" + strings.Repeat("a", 129), "a:b:c"} {
+		if _, err := domain.NewStepUpScope(bad); !errors.Is(err, domain.ErrStepUpScope) {
+			t.Errorf("NewStepUpScope(%q) = %v, want ErrStepUpScope", bad, err)
+		}
+	}
+}
+
+func TestStepUpScopeParts(t *testing.T) {
+	t.Parallel()
+	s, err := domain.NewStepUpScope("terminal:r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Action() != "terminal" || s.Target() != "r1" {
+		t.Fatalf("parts = %q %q", s.Action(), s.Target())
+	}
+}
+
+func TestStepUpMethods(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		available []domain.StepUpMethod
+		want      []domain.StepUpMethod
+	}{
+		{[]domain.StepUpMethod{domain.StepUpTelegram, domain.StepUpPassword}, []domain.StepUpMethod{domain.StepUpPassword, domain.StepUpTelegram}},
+		{[]domain.StepUpMethod{domain.StepUpPassword}, []domain.StepUpMethod{domain.StepUpPassword}},
+		{[]domain.StepUpMethod{domain.StepUpTelegram}, []domain.StepUpMethod{domain.StepUpTelegram}}, // password-less accounts
+		{nil, []domain.StepUpMethod{}},
+		{[]domain.StepUpMethod{"carrier-pigeon", domain.StepUpTelegram, domain.StepUpTelegram}, []domain.StepUpMethod{domain.StepUpTelegram}},
+	}
+	for _, c := range cases {
+		if got := domain.StepUpMethods(c.available...); !slices.Equal(got, c.want) {
+			t.Errorf("StepUpMethods(%v) = %v, want %v", c.available, got, c.want)
+		}
+	}
+	if !domain.StepUpPassword.Known() || domain.StepUpMethod("passkey").Known() {
+		t.Error("Known() wrong")
+	}
+}
+
+func TestStepUpGrantUsable(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	scope, _ := domain.NewStepUpScope("terminal:r1")
+	g := domain.NewStepUpGrant("g1", []byte("session"), "u1", scope, domain.StepUpPassword, now)
+	if !g.ExpiresAt.Equal(now.Add(5 * time.Minute)) {
+		t.Fatalf("ExpiresAt = %v, want now+5m", g.ExpiresAt)
+	}
+	if !g.Usable(now.Add(4 * time.Minute)) {
+		t.Fatal("fresh grant not usable")
+	}
+	if g.Usable(now.Add(5 * time.Minute)) {
+		t.Fatal("expired grant usable")
+	}
+	used := now.Add(time.Minute)
+	g.UsedAt = &used
+	if g.Usable(now.Add(2 * time.Minute)) {
+		t.Fatal("used grant usable")
+	}
+}
+
+func TestStepUpChallengeDecide(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	scope, _ := domain.NewStepUpScope("terminal:r1")
+	fresh := func() domain.StepUpChallenge {
+		return domain.NewStepUpChallenge("c1", []byte("session"), "u1", scope, 42, now)
+	}
+	if c := fresh(); c.State(now) != domain.ChallengePending || !c.ExpiresAt.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("new challenge = %v until %v", c.State(now), c.ExpiresAt)
+	}
+
+	c := fresh()
+	if err := c.Decide(43, true, now); !errors.Is(err, domain.ErrStepUpForeignUser) {
+		t.Fatalf("other Telegram user: %v, want ErrStepUpForeignUser", err)
+	}
+	if c.State(now) != domain.ChallengePending {
+		t.Fatal("a foreign callback changed the challenge")
+	}
+	if err := c.Decide(42, true, now.Add(time.Minute)); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	if c.State(now) != domain.ChallengeGranted {
+		t.Fatalf("state = %v, want granted", c.State(now))
+	}
+	if err := c.Decide(42, true, now.Add(time.Minute)); !errors.Is(err, domain.ErrStepUpChallengeClosed) {
+		t.Fatalf("replayed confirm: %v, want ErrStepUpChallengeClosed", err)
+	}
+
+	c = fresh()
+	if err := c.Decide(42, false, now); err != nil || c.State(now) != domain.ChallengeDenied {
+		t.Fatalf("deny: %v %v", err, c.State(now))
+	}
+
+	c = fresh()
+	if c.State(now.Add(2*time.Minute)) != domain.ChallengeExpired {
+		t.Fatal("challenge not expired after 2 minutes")
+	}
+	if err := c.Decide(42, true, now.Add(2*time.Minute)); !errors.Is(err, domain.ErrStepUpChallengeClosed) {
+		t.Fatalf("late confirm: %v, want ErrStepUpChallengeClosed", err)
+	}
+}
+
+func TestStepUpCallbackData(t *testing.T) {
+	t.Parallel()
+	id := strings.Repeat("ab", 16)
+	for _, confirm := range []bool{true, false} {
+		data := domain.StepUpCallbackData(id, confirm)
+		if len(data) > 64 { // Telegram's callback_data limit
+			t.Fatalf("callback data %q longer than 64 bytes", data)
+		}
+		gotID, gotConfirm, ok := domain.ParseStepUpCallbackData(data)
+		if !ok || gotID != id || gotConfirm != confirm {
+			t.Fatalf("round trip of %q = %q %v %v", data, gotID, gotConfirm, ok)
+		}
+	}
+	for _, bad := range []string{"", "su:", "su:" + id, "su:" + id + ":x", "xx:" + id + ":y", "su:ZZ:y", "su:" + id + ":y:z"} {
+		if _, _, ok := domain.ParseStepUpCallbackData(bad); ok {
+			t.Errorf("ParseStepUpCallbackData(%q) accepted", bad)
+		}
+	}
+}
+
+func TestNewStepUpChallengeID(t *testing.T) {
+	t.Parallel()
+	id, err := domain.NewStepUpID(strings.NewReader(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(id) != 32 || strings.ToLower(id) != id {
+		t.Fatalf("id = %q, want 32 lowercase hex chars", id)
+	}
+}
+
+func TestNewStepUpPrompt(t *testing.T) {
+	t.Parallel()
+	en := domain.NewStepUpPrompt("en", "terminal:r1", "owner", "10.0.0.1")
+	if !strings.Contains(en.Text, "open a terminal on runner r1") || !strings.Contains(en.Text, "owner from 10.0.0.1") ||
+		en.ConfirmLabel != "Confirm" || en.DenyLabel != "Deny" {
+		t.Fatalf("en prompt = %+v", en)
+	}
+	ru := domain.NewStepUpPrompt("ru", "terminal:r1", "owner", "10.0.0.1")
+	if !strings.Contains(ru.Text, "открыть терминал на раннере r1") || ru.ConfirmLabel != "Подтвердить" {
+		t.Fatalf("ru prompt = %+v", ru)
+	}
+	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
+		t.Fatalf("fallback prompt = %+v", other)
+	}
+}

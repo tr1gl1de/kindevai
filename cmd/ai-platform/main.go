@@ -156,6 +156,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
 	modules = append(modules, newAlerts(inst, msg, audit, identity.Users, "", logger)) // KIN-40
+	stepUp := newStepUp(inst, msg, audit, identity, "", logger)                        // KIN-137
+	modules = append(modules, stepUp.HTTP)
 	gateway := newRunnerGateway(inst, hub, tel, localPeers, audiences, logger)
 	channel := newRunnerChannel(inst, apv.Workflow, retention, logger)
 	attachRunnerChannel(gateway, channel)
@@ -194,6 +196,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startRetention(ctx, inst, apv.Workflow, retention, logger)() // KIN-52
 	defer startAlertMonitors(ctx, inst, msg, logger)()                 // KIN-60
+	defer stepUp.start(ctx)()                                          // KIN-137 Telegram step-up answers
 	defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 	defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()        // KIN-37
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123

@@ -1,0 +1,231 @@
+package domain
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Step-up confirmation (KIN-137): a dangerous Owner action (e.g. opening a runner terminal) needs a fresh proof of
+// presence on top of the session — the account password typed again, or a button pressed in the user's linked
+// Telegram chat. A successful proof becomes a grant bound to the session and one action scope, valid for
+// StepUpGrantTTL and usable once. Mini App initData alone is never a step-up.
+const (
+	StepUpGrantTTL     = 5 * time.Minute
+	StepUpChallengeTTL = 2 * time.Minute
+)
+
+// Step-up errors.
+var (
+	ErrStepUpScope            = errors.New("invalid step-up scope")
+	ErrStepUpRequired         = errors.New("step-up confirmation required")
+	ErrStepUpMethodNotAllowed = errors.New("step-up method not available for this account")
+	ErrStepUpForeignUser      = errors.New("callback from another Telegram user")
+	ErrStepUpChallengeClosed  = errors.New("step-up challenge is no longer pending")
+)
+
+// StepUpMethod is how the user proves presence. The set is open: a new method (e.g. a passkey) is a new constant
+// in stepUpMethodOrder plus its availability check and its confirm endpoint branch; grants store the method as
+// plain text, so no schema change is needed.
+type StepUpMethod string
+
+const (
+	StepUpPassword StepUpMethod = "password"
+	StepUpTelegram StepUpMethod = "telegram"
+)
+
+// stepUpMethodOrder is the order methods are offered in (strongest/most convenient first is the UI's choice).
+var stepUpMethodOrder = []StepUpMethod{StepUpPassword, StepUpTelegram}
+
+// Known reports whether m is a step-up method this version implements.
+func (m StepUpMethod) Known() bool { return slices.Contains(stepUpMethodOrder, m) }
+
+// StepUpMethods returns the known methods among available in their canonical order, without duplicates. The app
+// decides availability per account: password when it has one, telegram when a Telegram account is linked and the
+// bot can reach it — so password-less accounts have Telegram only.
+func StepUpMethods(available ...StepUpMethod) []StepUpMethod {
+	m := []StepUpMethod{}
+	for _, x := range stepUpMethodOrder {
+		if slices.Contains(available, x) {
+			m = append(m, x)
+		}
+	}
+	return m
+}
+
+// StepUpScope names the action a grant allows: "<action>:<target>", e.g. "terminal:<runner id>".
+type StepUpScope string
+
+var scopeRe = regexp.MustCompile(`^[a-z][a-z_]{0,31}:[A-Za-z0-9._-]{1,128}$`)
+
+// NewStepUpScope validates a scope.
+func NewStepUpScope(s string) (StepUpScope, error) {
+	if !scopeRe.MatchString(s) {
+		return "", ErrStepUpScope
+	}
+	return StepUpScope(s), nil
+}
+
+// Action is the part before the colon.
+func (s StepUpScope) Action() string { a, _, _ := strings.Cut(string(s), ":"); return a }
+
+// Target is the part after the colon.
+func (s StepUpScope) Target() string { _, t, _ := strings.Cut(string(s), ":"); return t }
+
+// NewStepUpID returns a random 128-bit id as lowercase hex (it travels in Telegram callback data, which must stay
+// short and is stored in the inbox, whose redaction leaves single-case hex alone).
+func NewStepUpID(rnd io.Reader) (string, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(rnd, b[:]); err != nil {
+		return "", fmt.Errorf("generating step-up id: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// StepUpGrant allows one dangerous action of Scope from the session with token hash SessionHash.
+type StepUpGrant struct {
+	ID          string
+	SessionHash []byte
+	UserID      string
+	Scope       StepUpScope
+	Method      StepUpMethod
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	UsedAt      *time.Time
+}
+
+// NewStepUpGrant creates a grant valid for StepUpGrantTTL from now.
+func NewStepUpGrant(id string, sessionHash []byte, userID string, scope StepUpScope, m StepUpMethod, now time.Time) StepUpGrant {
+	return StepUpGrant{ID: id, SessionHash: sessionHash, UserID: userID, Scope: scope, Method: m, CreatedAt: now,
+		ExpiresAt: now.Add(StepUpGrantTTL)}
+}
+
+// Usable reports whether the grant is unused and not expired at now.
+func (g StepUpGrant) Usable(now time.Time) bool { return g.UsedAt == nil && now.Before(g.ExpiresAt) }
+
+// ChallengeState is the state of a Telegram step-up challenge.
+type ChallengeState string
+
+const (
+	ChallengePending ChallengeState = "pending"
+	ChallengeGranted ChallengeState = "granted"
+	ChallengeDenied  ChallengeState = "denied"
+	ChallengeExpired ChallengeState = "expired"
+)
+
+// StepUpChallenge is a pending Telegram confirmation: only a callback from TelegramID decides it.
+type StepUpChallenge struct {
+	ID          string
+	SessionHash []byte
+	UserID      string
+	Scope       StepUpScope
+	TelegramID  int64
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	Decision    ChallengeState // pending until Decide; then granted or denied
+	DecidedAt   *time.Time
+}
+
+// NewStepUpChallenge creates a challenge valid for StepUpChallengeTTL from now.
+func NewStepUpChallenge(id string, sessionHash []byte, userID string, scope StepUpScope, telegramID int64, now time.Time) StepUpChallenge {
+	return StepUpChallenge{ID: id, SessionHash: sessionHash, UserID: userID, Scope: scope, TelegramID: telegramID,
+		CreatedAt: now, ExpiresAt: now.Add(StepUpChallengeTTL), Decision: ChallengePending}
+}
+
+// State is the challenge's state at now.
+func (c StepUpChallenge) State(now time.Time) ChallengeState {
+	if c.Decision == ChallengePending && !now.Before(c.ExpiresAt) {
+		return ChallengeExpired
+	}
+	return c.Decision
+}
+
+// Decide records the answer of Telegram user from. A callback from anyone but the challenged user is refused and
+// leaves the challenge pending; a decided or expired challenge cannot be decided again (no replay).
+func (c *StepUpChallenge) Decide(from int64, confirm bool, now time.Time) error {
+	if from != c.TelegramID {
+		return ErrStepUpForeignUser
+	}
+	if c.State(now) != ChallengePending {
+		return ErrStepUpChallengeClosed
+	}
+	c.Decision = ChallengeDenied
+	if confirm {
+		c.Decision = ChallengeGranted
+	}
+	c.DecidedAt = &now
+	return nil
+}
+
+const callbackPrefix = "su:"
+
+var stepUpIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// StepUpCallbackData is the Telegram inline button payload for challenge id: "su:<id>:y" or "su:<id>:n".
+func StepUpCallbackData(id string, confirm bool) string {
+	if confirm {
+		return callbackPrefix + id + ":y"
+	}
+	return callbackPrefix + id + ":n"
+}
+
+// ParseStepUpCallbackData reverses StepUpCallbackData; ok is false for any other payload.
+func ParseStepUpCallbackData(data string) (id string, confirm, ok bool) {
+	rest, found := strings.CutPrefix(data, callbackPrefix)
+	if !found {
+		return "", false, false
+	}
+	id, answer, found := strings.Cut(rest, ":")
+	if !found || !stepUpIDRe.MatchString(id) {
+		return "", false, false
+	}
+	switch answer {
+	case "y":
+		return id, true, true
+	case "n":
+		return id, false, true
+	}
+	return "", false, false
+}
+
+// IsStepUpCallbackData reports whether data is meant for step-up (cheap filter for the Telegram update poller).
+func IsStepUpCallbackData(data string) bool { return strings.HasPrefix(data, callbackPrefix) }
+
+// StepUpPrompt is the Telegram confirmation message of a challenge.
+type StepUpPrompt struct {
+	Text, ConfirmLabel, DenyLabel string
+}
+
+// NewStepUpPrompt words the confirmation for scope in lang ("ru" or English), naming who asked and from where so
+// that a request the user did not make stands out.
+func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepUpPrompt {
+	ru := lang == "ru"
+	var what string
+	switch {
+	case scope.Action() == "terminal" && ru:
+		what = "открыть терминал на раннере " + scope.Target()
+	case scope.Action() == "terminal":
+		what = "open a terminal on runner " + scope.Target()
+	case ru:
+		what = "действие " + string(scope)
+	default:
+		what = "action " + string(scope)
+	}
+	if ru {
+		return StepUpPrompt{
+			Text: "Подтвердите: " + what + "?\nЗапрос от " + login + " с адреса " + client + ". Действует 2 минуты. " +
+				"Если это были не вы, нажмите «Отклонить» и смените пароль.",
+			ConfirmLabel: "Подтвердить", DenyLabel: "Отклонить",
+		}
+	}
+	return StepUpPrompt{
+		Text: "Confirm: " + what + "?\nRequested by " + login + " from " + client + ". Valid for 2 minutes. " +
+			"If this was not you, press Deny and change your password.",
+		ConfirmLabel: "Confirm", DenyLabel: "Deny",
+	}
+}

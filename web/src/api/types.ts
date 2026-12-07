@@ -1262,3 +1262,17 @@ export interface DiscussionLimitError extends ApiErrorBody {
   limit?: number;
   retryAfterSec?: number;
 }
+
+/** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
+export type StepUpMethod = "password" | "telegram" | (string & {});
+
+export type StepUpStatus = "pending" | "granted" | "denied" | "expired";
+
+/** POST /api/auth/step-up and GET /api/auth/step-up/{id}. */
+export interface StepUpView {
+  status: StepUpStatus;
+  id?: string;
+  scope: string;
+  method: StepUpMethod;
+  expiresAt: string;
+}

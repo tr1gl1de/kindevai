@@ -42,7 +42,9 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
     const outside = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false);
     };
-    const dismiss = () => setOpen(false);
+    const dismiss = (e: Event) => {
+      if (!(e.target instanceof Node && list.current?.contains(e.target))) setOpen(false);
+    };
     document.addEventListener("mousedown", outside);
     window.addEventListener("resize", dismiss);
     window.addEventListener("scroll", dismiss, true);
@@ -71,7 +73,11 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
     else if (e.key === "Escape") {
       e.preventDefault();
       close();
-    } else if (e.key === "Tab") setOpen(false);
+    } else if (e.key === "Tab") {
+      // Back on the button first, so the browser's Tab moves on from there instead of from a removed item.
+      trigger.current?.focus();
+      setOpen(false);
+    }
   };
 
   return (
@@ -83,6 +89,9 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && open) setOpen(false);
+        }}
         onClick={() => {
           const r = trigger.current?.getBoundingClientRect();
           const right = Math.max(8, window.innerWidth - (r?.right ?? 0));

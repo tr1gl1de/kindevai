@@ -199,6 +199,16 @@ describe("DataTable", () => {
     await expectAccessible(container);
   });
 
+  it("keeps tied rows in their original order in both directions", async () => {
+    const tied: Row[] = [
+      { id: "a", name: "first", size: 1 },
+      { id: "b", name: "second", size: 1 },
+      { id: "c", name: "big", size: 5 },
+    ];
+    await renderTable({ rows: tied, initialSort: { key: "size", dir: "desc" } });
+    expect(names()).toEqual(["big", "first", "second"]);
+  });
+
   it("starts from a given sort", async () => {
     await renderTable({ initialSort: { key: "size", dir: "desc" } });
     expect(names()).toEqual(["alpha", "beta", "gamma"]);
@@ -385,6 +395,25 @@ describe("Menu", () => {
     expect(disable).toHaveFocus();
     await user.keyboard("{End}");
     expect(remove).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("closes on Tab with focus back on the button, so Tab moves on from there", async () => {
+    const { user } = await setup();
+    const trigger = screen.getByRole("button", { name: "Actions for alice" });
+    await user.click(trigger);
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+
+  it("closes with Escape while focus is on the open menu's button", async () => {
+    const { user } = await setup();
+    const trigger = screen.getByRole("button", { name: "Actions for alice" });
+    await user.click(trigger);
+    trigger.focus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();

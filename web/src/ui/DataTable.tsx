@@ -33,6 +33,7 @@ interface Props<T> {
   loading?: ReactNode;
   /** Shown instead of the table, e.g. an ErrorState with retry. */
   error?: ReactNode;
+  /** Shown instead of an empty table; without it an empty list renders the header only. */
   empty?: ReactNode;
   className?: string;
 }
@@ -42,7 +43,9 @@ const compare = (a: string | number, b: string | number) =>
 
 /**
  * A list of records (KIN-156): sortable headers (aria-sort), an optional row link, loading/error/empty slots, and
- * below 768 px every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet).
+ * below 768 px every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet) and
+ * the header row is hidden (its sort buttons leave the Tab order).
+ * In a linked row only links, buttons, form controls and tooltips stay clickable above the stretched row link.
  */
 export function DataTable<T>({
   caption,
@@ -65,8 +68,8 @@ export function DataTable<T>({
     const col = columns.find((c) => c.key === sort.key);
     if (!col?.sortValue) return rows;
     const by = col.sortValue;
-    const out = [...rows].sort((a, b) => compare(by(a), by(b)));
-    return sort.dir === "desc" ? out.reverse() : out;
+    const sign = sort.dir === "desc" ? -1 : 1;
+    return [...rows].sort((a, b) => sign * compare(by(a), by(b))); // stable: ties keep the server order both ways
   }, [rows, columns, sort]);
 
   if (error) return <>{error}</>;

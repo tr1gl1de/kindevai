@@ -56,6 +56,8 @@ describe("shared components", () => {
     const phone = base.slice(base.indexOf("@media (max-width: 767.98px)"));
     expect(phone).toMatch(/\.data-table tr \{[^}]*display: block|\.data-table tr,?[^{]*\{[^}]*display: block/);
     expect(phone).toMatch(/\.data-table td\[data-label\]::before \{[^}]*content: attr\(data-label\);/);
+    // Hidden, not clipped: the sort buttons must leave the Tab order with the header row.
+    expect(phone).toMatch(/\.data-table thead \{\s*display: none;/);
   });
 
   it("defines no .btn class anywhere", () => {

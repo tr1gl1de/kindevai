@@ -938,7 +938,8 @@ textarea[aria-invalid="true"] {
 .linked-row {
   position: relative;
 }
-.linked-row:hover {
+.linked-row:hover,
+.linked-row:focus-within {
   background: var(--surface);
 }
 .row-link {
@@ -951,19 +952,20 @@ textarea[aria-invalid="true"] {
   inset: 0;
 }
 .linked-row button,
-.linked-row a:not(.row-link) {
+.linked-row a:not(.row-link),
+.linked-row input,
+.linked-row select,
+.linked-row textarea,
+.linked-row label,
+.linked-row .tooltip-wrap {
   position: relative;
   z-index: 1;
 }
 /* Below 768 px each row is a card and each cell shows its column label. */
 @media (max-width: 767.98px) {
+  /* Hidden, not clipped: its sort buttons must not stay in the Tab order invisibly. Cells name their column. */
   .data-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
   .data-table,
   .data-table tbody,
@@ -1050,6 +1052,15 @@ textarea[aria-invalid="true"] {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+/* Bridges the gap to the trigger, so the pointer can move onto the tooltip without closing it (WCAG 1.4.13). */
+.tooltip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+}
 
 /* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
 .menu-wrap {
@@ -1060,6 +1071,8 @@ textarea[aria-invalid="true"] {
   position: fixed;
   z-index: 20;
   min-width: 12rem;
+  max-height: 45vh;
+  overflow-y: auto;
   margin: 0;
   padding: 4px;
   list-style: none;

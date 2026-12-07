@@ -186,3 +186,12 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+
+/* KIN-155: a downloadable attachment's name is a 44 px touch target on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  a.attachment-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

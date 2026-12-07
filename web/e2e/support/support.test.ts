@@ -1,0 +1,113 @@
+import { unknownViolations, type Violation } from "./axe";
+import { CP_DISK, DEMO_NOW, findIds, pinLiveValues } from "./demo";
+import { matrix } from "./matrix";
+
+// KIN-155: the visual suite's own helpers (run by `make test`, not by Playwright).
+
+describe("pinLiveValues", () => {
+  const wall = Date.parse("2026-12-07T02:02:00Z");
+
+  it("pins timestamps written live by the running demo, so heartbeats read as of the seed", () => {
+    const json = JSON.stringify({ seen: "2026-12-07T02:01:58.311398009Z", enrolled: "2026-10-28T02:28:00Z", other: "x" });
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({ seen: DEMO_NOW, enrolled: "2026-10-28T02:28:00Z", other: "x" });
+  });
+
+  it("keeps the seed's own future timestamps", () => {
+    const json = JSON.stringify({ expires: "2026-12-08T09:00:00Z" });
+    expect(pinLiveValues(json, wall)).toBe(json);
+  });
+
+  it("moves a live record's future times (CLI limit resets) along with the record, so they stay as far ahead", () => {
+    const received = wall - 15_000; // the demo refreshed its limits 15 s before the request
+    const json = JSON.stringify({
+      snapshots: [
+        {
+          receivedAt: new Date(received).toISOString(),
+          windows: [
+            { kind: "five_hour", resetsAt: new Date(received + 134 * 60_000).toISOString() },
+            { kind: "seven_day", resetsAt: new Date(received + 77 * 3_600_000).toISOString() },
+          ],
+        },
+      ],
+    });
+    const now = Date.parse(DEMO_NOW);
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({
+      snapshots: [
+        {
+          receivedAt: DEMO_NOW,
+          windows: [
+            { kind: "five_hour", resetsAt: new Date(now + 134 * 60_000).toISOString() },
+            { kind: "seven_day", resetsAt: new Date(now + 77 * 3_600_000).toISOString() },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("winds running durations back to the demo's now, to the minute", () => {
+    const sinceNow = wall - Date.parse(DEMO_NOW);
+    const five = 5 * 3_600_000;
+    const json = JSON.stringify({
+      tasks: [
+        { time: { running: true, calendarMs: five + sinceNow + 1_234, agentStatus: "running", agentMs: 60_000 + sinceNow } },
+        { time: { running: false, calendarMs: 1_234, agentStatus: "complete", agentMs: 1_234 } },
+      ],
+    });
+    expect(JSON.parse(pinLiveValues(json, wall))).toEqual({
+      tasks: [
+        { time: { running: true, calendarMs: five, agentStatus: "running", agentMs: 60_000 } },
+        { time: { running: false, calendarMs: 1_234, agentStatus: "complete", agentMs: 1_234 } },
+      ],
+    });
+  });
+});
+
+describe("pinLiveValues on storage", () => {
+  it("replaces the Control Plane's host disk, not the runners' seeded ones", () => {
+    const vol = { role: "data", totalBytes: 7, availableBytes: 3, freeBytes: 3, usedPercent: 57, level: "ok", stale: false };
+    const json = JSON.stringify({
+      machines: [
+        { kind: "control_plane", volumes: [vol] },
+        { kind: "runner", volumes: [vol] },
+      ],
+    });
+    const out = JSON.parse(pinLiveValues(json, Date.parse("2026-12-07T00:00:00Z")));
+    expect(out.machines[0].volumes[0]).toEqual({ ...vol, ...CP_DISK });
+    expect(out.machines[1].volumes[0]).toEqual(vol);
+  });
+});
+
+describe("findIds", () => {
+  it("names the seed record that is missing", () => {
+    expect(() => findIds({ projects: [], tasks: { tasks: [] }, runners: [] })).toThrow(/Acme Payments/);
+  });
+});
+
+describe("matrix", () => {
+  it("covers light and dark at desktop, tablet, mobile and the Mini App, and RU at desktop and mobile", () => {
+    const names = matrix.map((m) => m.name).sort();
+    for (const theme of ["light", "dark"]) {
+      for (const n of ["desktop", "tablet", "mobile", "miniapp"]) expect(names).toContain(`${n}-${theme}-en`);
+      for (const n of ["desktop", "mobile"]) expect(names).toContain(`${n}-${theme}-ru`);
+    }
+    expect(new Set(names).size).toBe(names.length);
+    expect(matrix.find((m) => m.miniApp)?.viewport).toEqual({ width: 390, height: 720 });
+  });
+});
+
+describe("unknownViolations", () => {
+  const desktop = matrix.find((m) => m.name === "desktop-light-en")!;
+  const miniApp = matrix.find((m) => m.name === "miniapp-dark-en")!;
+  const contrast: Violation = { id: "color-contrast", impact: "serious", help: "", targets: [".demo-badge"] };
+
+  it("hides a known issue only where it is known", () => {
+    expect(unknownViolations([contrast], "overview", miniApp)).toEqual([]);
+    expect(unknownViolations([contrast], "overview", desktop)).toEqual([contrast]);
+  });
+
+  it("keeps the other nodes of a violation with a known node", () => {
+    const v: Violation = { id: "scrollable-region-focusable", impact: "serious", help: "", targets: [".table-wrap", ".log"] };
+    expect(unknownViolations([v], "task-chat", desktop)).toEqual([{ ...v, targets: [".log"] }]);
+    expect(unknownViolations([v], "tasks", desktop)).toEqual([v]);
+  });
+});

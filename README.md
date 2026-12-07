@@ -914,6 +914,8 @@ make dev              # run the Control Plane on this worktree's port
 make demo             # fake demo dataset on this worktree's port (see "Demo mode")
 npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
+make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe over the demo data
+make test-visual-pull # copy the screenshot baselines CI re-recorded for this branch (.claude/rules/testing.md)
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
 ```

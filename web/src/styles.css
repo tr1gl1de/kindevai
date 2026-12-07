@@ -1445,6 +1445,10 @@ textarea[aria-invalid="true"] {
     content: attr(data-label) / "";
     font-weight: 600;
     color: var(--muted);
+    /* A long label ("Зарегистрирован") wraps in its column instead of running into the value (KIN-155). */
+    min-width: 0;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
 }
 

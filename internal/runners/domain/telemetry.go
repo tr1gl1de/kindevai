@@ -56,7 +56,10 @@ type Capabilities struct {
 	// MaxParallelSteps is the parallel-step limit the runner declared (KIN-76): it only ever restricts the runner
 	// itself; 0 = none.
 	MaxParallelSteps int
-	ReportedAt       time.Time
+	// Terminal: the runner's operator enabled the admin terminal (ai-runner run --allow-terminal, KIN-138). Shown
+	// read-only; nothing on the Control Plane can change it.
+	Terminal   bool
+	ReportedAt time.Time
 }
 
 // MaxParallelSteps bounds a declared parallel-step limit.

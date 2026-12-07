@@ -1,0 +1,297 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Artifact, ArtifactList, ArtifactShare, DiscussionMessage, DiscussionThread, Project, TaskDetail } from "../../api/types";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, renderApp } from "../../test/render";
+
+const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
+const detail: TaskDetail = {
+  task: { id: "t1", projectId: "p1", title: "Add login", state: "AWAITING_APPROVAL", planRevision: 1,
+    createdAt: "2026-11-24T10:00:00Z", updatedAt: "2026-11-24T10:05:00Z" },
+  revision: { number: 1, hash: "a".repeat(64), risk: "L2", summary: "Login", createdBy: "planner/claude",
+    createdAt: "2026-11-24T10:04:00Z", maxParallel: 1, steps: [], contracts: [], migrations: [], tests: [], docs: [] },
+  planning: null,
+  execution: null,
+  canManage: true,
+  time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+};
+
+const art = (over: Partial<Artifact>): Artifact => ({
+  id: "a1", name: "report.md", size: 2048, kind: "markdown", contentType: "text/markdown", sha256: "b".repeat(64),
+  stepId: "s1", fence: 1, inline: true, createdAt: "2026-11-24T10:06:00Z", ...over,
+});
+
+const thread = (messages: DiscussionMessage[] = []): DiscussionThread => ({
+  messages,
+  limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
+  canWrite: false, inFlight: false, used: 0, hasSession: true,
+});
+
+function page(list: ArtifactList, messages: DiscussionMessage[] = []) {
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/projects", () => json([alpha])),
+    http.get("/api/tasks/t1", () => json(detail)),
+    http.get("/api/approvals", () => json([])),
+    http.get("/api/tasks/t1/discussion", () => json(thread(messages))),
+    http.get("/api/tasks/t1/artifacts", () => json(list)),
+  );
+}
+
+const one = (...artifacts: Artifact[]): ArtifactList => ({ groups: [{ stepId: "s1", fence: 1, artifacts }], canDelete: false });
+
+/** The artifacts panel (a region named "Files"). */
+const panel = async () => screen.findByRole("region", { name: "Files" });
+
+let blobs: Blob[] = [];
+beforeEach(() => {
+  blobs = [];
+  vi.stubGlobal("URL", Object.assign(URL, {
+    createObjectURL: vi.fn<(b: Blob) => string>((b) => {
+      blobs.push(b);
+      return `blob:test/${blobs.length}`;
+    }),
+    revokeObjectURL: vi.fn<(url: string) => void>(),
+  }));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "canShare");
+  Reflect.deleteProperty(navigator, "share");
+});
+
+describe("artifacts panel", () => {
+  it("lists the files of each attempt newest first with size, time and a download link, filters by kind", async () => {
+    page({
+      groups: [
+        { stepId: "s2", fence: 2, artifacts: [art({ id: "a3", name: "shot.png", kind: "image", contentType: "image/png" })] },
+        { stepId: "s1", fence: 1, artifacts: [art({}), art({ id: "a2", name: "data.csv", kind: "csv", contentType: "text/csv" })] },
+      ],
+      canDelete: false,
+    });
+    const { container } = await renderApp("/tasks/t1");
+    const p = await panel();
+    const items = await within(p).findAllByRole("listitem");
+    expect(items.map((i) => within(i).getByRole("heading").textContent)).toEqual(["shot.png", "report.md", "data.csv"]);
+    expect(within(items[1]!).getByText(/2 kB/)).toBeInTheDocument();
+    const dl = within(items[1]!).getByRole("link", { name: "Download report.md" });
+    expect(dl).toHaveAttribute("href", "/api/tasks/t1/artifacts/a1");
+    expect(dl).toHaveAttribute("download", "report.md");
+
+    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Type" }), "image");
+    expect(within(p).getAllByRole("listitem")).toHaveLength(1);
+    await expectAccessible(container);
+  });
+
+  it("shows Kibi's empty state when the task has no files and an error with retry when the list fails", async () => {
+    page({ groups: [], canDelete: false });
+    await renderApp("/tasks/t1");
+    expect(await within(await panel()).findByText("No files yet")).toBeInTheDocument();
+  });
+
+  it("shows an error with retry when the list fails", async () => {
+    page({ groups: [], canDelete: false });
+    server.use(http.get("/api/tasks/t1/artifacts", () => apiError(500, "internal")));
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    expect(await within(p).findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("speaks Russian", async () => {
+    page(one(art({})));
+    await renderApp("/tasks/t1", "ru");
+    const p = await screen.findByRole("region", { name: "Файлы" });
+    expect(await within(p).findByRole("link", { name: "Скачать report.md" })).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "Просмотр report.md" })).toBeInTheDocument();
+  });
+});
+
+describe("file cards in the plan chat", () => {
+  it("shows the files of an AI answer as cards that open the preview", async () => {
+    const answer: DiscussionMessage = { id: "m2", role: "assistant", author: "planner/claude", planRevision: 1, text: "Here.",
+      status: "ANSWERED", createdAt: "2026-11-24T10:06:00Z", updatedAt: "2026-11-24T10:06:00Z",
+      artifacts: [art({ id: "a9", name: "notes.txt", kind: "text", contentType: "text/plain" })] };
+    page({ groups: [], canDelete: false }, [answer]);
+    server.use(http.get("/api/tasks/t1/artifacts/a9", () => new HttpResponse("hello from the agent", { headers: { "Content-Type": "text/plain" } })));
+    await renderApp("/tasks/t1");
+    const log = await screen.findByRole("log");
+    await userEvent.click(await within(log).findByRole("button", { name: "Preview notes.txt" }));
+    const dialog = await screen.findByRole("dialog", { name: "notes.txt" });
+    expect(await within(dialog).findByText("hello from the agent")).toBeInTheDocument();
+  });
+});
+
+describe("previews", () => {
+  async function open(a: Artifact) {
+    page(one(a));
+    const r = await renderApp("/tasks/t1");
+    await userEvent.click(await within(await panel()).findByRole("button", { name: `Preview ${a.name}` }));
+    return { ...r, dialog: await screen.findByRole("dialog", { name: a.name }) };
+  }
+
+  it("renders markdown without raw HTML, fetching only the first 1 MiB inline", async () => {
+    let range: string | null = null;
+    let inline: string | null = null;
+    server.use(http.get("/api/tasks/t1/artifacts/a1", ({ request }) => {
+      range = request.headers.get("Range");
+      inline = new URL(request.url).searchParams.get("inline");
+      return new HttpResponse("# Report\n\n<script>window.pwned=1</script>", { headers: { "Content-Type": "text/plain" } });
+    }));
+    const { dialog } = await open(art({}));
+    expect(await within(dialog).findByRole("heading", { name: "Report" })).toBeInTheDocument();
+    expect(dialog.querySelector("script")).toBeNull();
+    expect(within(dialog).getByText("<script>window.pwned=1</script>")).toBeInTheDocument();
+    expect(range).toBe("bytes=0-1048575");
+    expect(inline).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(await panel()).getByRole("button", { name: "Preview report.md" })).toHaveFocus();
+  });
+
+  it("shows a CSV as a table capped at 1,000 rows", async () => {
+    const csv = ["id,name", ...Array.from({ length: 1200 }, (_, i) => `${i},n${i}`)].join("\n");
+    server.use(http.get("/api/tasks/t1/artifacts/a2", () => new HttpResponse(csv)));
+    const { dialog } = await open(art({ id: "a2", name: "data.csv", kind: "csv", contentType: "text/csv" }));
+    const table = await within(dialog).findByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "name" })).toBeInTheDocument();
+    expect(within(table).getAllByRole("row")).toHaveLength(1000);
+    expect(within(dialog).getByText("Showing 999 of 1,200 rows.")).toBeInTheDocument();
+  });
+
+  it("says a large text file is cut at 1 MiB", async () => {
+    server.use(http.get("/api/tasks/t1/artifacts/a4", () => new HttpResponse('{"a":1}')));
+    const { dialog } = await open(art({ id: "a4", name: "big.json", kind: "json", contentType: "application/json", size: 3 << 20 }));
+    expect(await within(dialog).findByText('{"a":1}')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Only the first 1 MiB is shown/)).toBeInTheDocument();
+  });
+
+  it("shows an image through a blob URL", async () => {
+    server.use(http.get("/api/tasks/t1/artifacts/a3", () => new HttpResponse(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } })));
+    const { dialog } = await open(art({ id: "a3", name: "shot.png", kind: "image", contentType: "image/png" }));
+    const img = await within(dialog).findByRole("img", { name: "shot.png" });
+    expect(img.getAttribute("src")).toMatch(/^blob:/);
+    expect(document.querySelector("#root, body > div:not(.dialog-backdrop)")).toHaveAttribute("inert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(img.getAttribute("src")));
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("does not preview an image over 25 MiB", async () => {
+    const { dialog } = await open(art({ id: "a7", name: "huge.png", kind: "image", contentType: "image/png", size: 30 << 20 }));
+    expect(within(dialog).getByText(/too large to preview/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("img")).toBeNull();
+  });
+
+  it("reads no more than 1 MiB even when the server ignores the Range", async () => {
+    server.use(http.get("/api/tasks/t1/artifacts/a8", () => new HttpResponse(`a${"é".repeat(1 << 20)}`)));
+    const { dialog } = await open(art({ id: "a8", name: "huge.txt", kind: "text", contentType: "text/plain", size: 2 << 20 }));
+    const pre = await within(dialog).findByLabelText("File contents");
+    expect(pre.textContent).toHaveLength(1 << 19);
+    expect(pre.textContent).not.toContain("\uFFFD");
+  });
+
+  it("frames a PDF from its inline URL and always offers a new tab and download", async () => {
+    const { dialog } = await open(art({ id: "a5", name: "spec.pdf", kind: "pdf", contentType: "application/pdf" }));
+    expect(within(dialog).getByTitle("spec.pdf")).toHaveAttribute("src", "/api/tasks/t1/artifacts/a5?inline=1");
+    expect(within(dialog).getByRole("link", { name: /Open in a new tab/ })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(dialog).getByRole("link", { name: "Download spec.pdf" })).toBeInTheDocument();
+  });
+
+  it("offers only details and download for archives and binaries", async () => {
+    const { dialog } = await open(art({ id: "a6", name: "out.zip", kind: "archive", contentType: "application/zip", inline: false }));
+    expect(within(dialog).getByText(/No preview for this type/)).toBeInTheDocument();
+    expect(within(dialog).getByText("b".repeat(64))).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Download out.zip" })).toBeInTheDocument();
+  });
+
+  it("explains a failed preview and still offers the download", async () => {
+    server.use(http.get("/api/tasks/t1/artifacts/a1", () => apiError(404, "not_found")));
+    const { dialog } = await open(art({}));
+    expect(await within(dialog).findByText(/Could not load the preview/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Download report.md" })).toBeInTheDocument();
+  });
+});
+
+describe("share", () => {
+  it("is hidden where the device cannot share files", async () => {
+    page(one(art({})));
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    await within(p).findByRole("button", { name: "Preview report.md" });
+    expect(within(p).queryByRole("button", { name: /Share/ })).toBeNull();
+  });
+
+  it("shares the file itself through the device's share sheet where supported", async () => {
+    const share = vi.fn<(d: ShareData) => Promise<void>>(() => Promise.resolve());
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+    Object.defineProperty(navigator, "share", { configurable: true, value: share });
+    page(one(art({})));
+    server.use(http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")));
+    await renderApp("/tasks/t1");
+    await userEvent.click(await within(await panel()).findByRole("button", { name: "Share report.md" }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const arg = share.mock.calls[0]?.[0];
+    expect(arg?.files?.[0]?.name).toBe("report.md");
+  });
+});
+
+describe("share links (KIN-133)", () => {
+  const share = (over: Partial<ArtifactShare> = {}): ArtifactShare => ({ id: "sh1", artifactId: "a1", oneTime: true, createdBy: "owner",
+    createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-08T10:00:00Z", uses: 0, canRevoke: true, ...over });
+
+  it("creates a one-time link with a TTL, shows it once with copy, lists and revokes live links", async () => {
+    let shares: ArtifactShare[] = [];
+    let posted: unknown;
+    const revoked: string[] = [];
+    page(one(art({})));
+    server.use(
+      http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")),
+      http.get("/api/tasks/t1/artifacts/:art/shares", () => json({ shares, canShare: true })),
+      http.post("/api/tasks/t1/artifacts/a1/shares", async ({ request }) => {
+        posted = await request.json();
+        const s = share({ id: "sh2", oneTime: false, expiresAt: "2026-12-14T10:00:00Z" });
+        shares = [s, ...shares];
+        return json({ url: "https://kin.example/s/tok123", share: s }, 201);
+      }),
+      http.delete("/api/tasks/t1/artifacts/a1/shares/:id", ({ params }) => {
+        revoked.push(String(params.id));
+        shares = shares.filter((s) => s.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    shares = [share()];
+    const { container } = await renderApp("/tasks/t1");
+    await userEvent.click(await within(await panel()).findByRole("button", { name: "Share report.md" }));
+    const dialog = await screen.findByRole("dialog", { name: "report.md" });
+    const region = await within(dialog).findByRole("region", { name: "Share link" });
+    expect(await within(region).findByText(/One-time/)).toBeInTheDocument();
+    await userEvent.selectOptions(within(region).getByRole("combobox", { name: "Link works for" }), "604800");
+    await userEvent.click(within(region).getByRole("checkbox", { name: /Works once/ }));
+    await userEvent.click(within(region).getByRole("button", { name: "Create link" }));
+    expect(await within(region).findByDisplayValue("https://kin.example/s/tok123")).toBeInTheDocument();
+    expect(posted).toEqual({ ttl: 604800, oneTime: false });
+    expect(within(region).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    await expectAccessible(container);
+    const items = await within(region).findAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    await userEvent.click(within(items[1]!).getByRole("button", { name: /Revoke/ }));
+    await waitFor(() => expect(revoked).toEqual(["sh1"]));
+    await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
+  });
+
+  it("explains why links are unavailable inside the preview and hides the card's Share button", async () => {
+    page(one(art({})));
+    server.use(
+      http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")),
+      http.get("/api/tasks/t1/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "public_url_required" })),
+    );
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    await userEvent.click(await within(p).findByRole("button", { name: "Preview report.md" }));
+    expect(within(p).queryByRole("button", { name: "Share report.md" })).toBeNull();
+    const dialog = await screen.findByRole("dialog", { name: "report.md" });
+    expect(within(dialog).queryByRole("button", { name: /Share/ })).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
@@ -7,7 +7,6 @@ import { useRunners, useStorageOverview } from "../features/runners/api";
 import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
-import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { Loading } from "../ui/feedback";
 
 /** How often the runner card refreshes runner liveness while it is shown. */
@@ -17,20 +16,19 @@ const RUNNER_REFRESH_MS = 30_000;
  * The context panel (KIN-136): what the page puts there (ContextPanelContent) and, always, the runner status of the
  * current task — or an overview of the runners when no task is open. The shell decides where it shows.
  */
-export function ContextPanel({ taskId, isOwner, children, ref }: {
+export function ContextPanel({ taskId, isOwner, children, ref, slotRef }: {
   taskId: string | null;
   isOwner: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLElement>;
+  /** Receives the slot element; the shell provides it to the page (ContextPanelSlotContext) so pages can portal in. */
+  slotRef?: Ref<HTMLDivElement>;
 }) {
     const { t } = useTranslation();
-    const [slot, setSlot] = useState<HTMLDivElement | null>(null);
     return (
       <aside ref={ref} id="context-panel" className="context-panel" aria-label={t("workspace.panel")} tabIndex={-1}>
-        <ContextPanelSlotContext.Provider value={slot}>
-          {children}
-          <div ref={setSlot} className="context-slot" />
-        </ContextPanelSlotContext.Provider>
+        {children}
+        <div ref={slotRef} className="context-slot" />
         <RunnerStatusCard taskId={taskId} isOwner={isOwner} />
       </aside>
     );

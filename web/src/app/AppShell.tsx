@@ -10,6 +10,7 @@ import { DemoBadge } from "../features/demo/DemoBadge";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { useTask } from "../features/tasks/api";
 import { Badge } from "../ui/Badge";
+import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ContextPanel } from "./ContextPanel";
 import { NavIcon, type NavPage } from "./NavIcon";
@@ -33,6 +34,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const wide = useMediaQuery("(min-width: 1440px)");
   const mode: PanelMode = telegram || !desktop ? "inline" : wide ? "column" : "drawer";
   const panel = useContextPanel(me.id, mode);
+  // The panel's slot: the page is not inside the panel, so the shell hands the slot to it (ContextPanelContent).
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const task = useTask(taskId ?? "", taskId !== null && mode === "column");
   const openAlerts = open > 0 && <NavCount count={open} text={t("nav.alertsOpen", { count: open })} />;
@@ -114,9 +117,9 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       </nav>
       <main id="main" className="content" tabIndex={-1} inert={panel.drawer || undefined}>
         <MaintenanceBanner owner={me.role === "owner"} />
-        {children}
+        <ContextPanelSlotContext.Provider value={panel.shown ? slot : null}>{children}</ContextPanelSlotContext.Provider>
       </main>
-      {panel.shown && <ContextPanel ref={panel.panelRef} taskId={taskId} isOwner={me.role === "owner"} />}
+      {panel.shown && <ContextPanel ref={panel.panelRef} slotRef={setSlot} taskId={taskId} isOwner={me.role === "owner"} />}
     </div>
   );
 }

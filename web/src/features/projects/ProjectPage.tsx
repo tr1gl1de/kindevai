@@ -11,7 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -199,7 +199,7 @@ function Overview({ project }: { project: Project }) {
           rowKey={(x) => x.id}
           rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
           error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
-          empty={<p className="muted">{t("projectPage.noTasks")}</p>}
+          empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={4} />}
         />
       </Card>
     </Section>
@@ -267,7 +267,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
         rows={members.data}
         rowKey={(m) => m.userId}
         error={members.isError ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
-        empty={<p className="muted">{t("members.empty")}</p>}
+        empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
       />
       {canManage && <AddMember project={project} />}
       {confirm && (

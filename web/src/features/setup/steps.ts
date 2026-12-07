@@ -7,8 +7,8 @@ export interface SetupFacts {
   projects: number;
   /** The GitHub App is configured. */
   githubApp: boolean;
-  /** Repositories registered in the Owner's projects. */
-  repositories: number;
+  /** A repository is registered in some project (checked by the server, KIN-162). */
+  hasRepository: boolean;
   runnersApproved: number;
   /** Bot token and Mini App settings saved. */
   telegramConfigured: boolean;
@@ -26,11 +26,17 @@ export type StepStatus = "done" | "skipped" | "current" | "todo";
 export function deriveSteps(f: SetupFacts): Step[] {
   const done: Record<StepId, boolean> = {
     project: f.projects > 0,
-    repository: f.githubApp && f.repositories > 0,
+    repository: f.githubApp && f.hasRepository,
     runner: f.runnersApproved > 0,
     telegram: f.telegramConfigured && f.telegramLinked,
   };
   return stepIds.map((id) => ({ id, done: done[id] }));
+}
+
+/** The step a /setup?step=<id> link opens, or null for an unknown or missing id. */
+export function stepFromQuery(value: string | null): number | null {
+  const i = stepIds.indexOf(value as StepId);
+  return i === -1 ? null : i;
 }
 
 /** Index of the first step still open, or -1 when all are done: where the guide resumes. */

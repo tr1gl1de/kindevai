@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { FormFooter } from "../../ui/FormFooter";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -191,7 +191,7 @@ export function Repositories({
         columns={columns}
         rows={repositories}
         rowKey={(r) => r.id}
-        empty={<p className="muted">{t("integrations.noRepositories")}</p>}
+        empty={<EmptyState title={t("integrations.noRepositories")} mood="none" level={heading ? 4 : 3} />}
       />
       {editingRepo && (
         <BranchEditor

@@ -186,7 +186,7 @@ describe("project integrations (owner)", () => {
     const user = userEvent.setup();
     const youtrack = await screen.findByRole("region", { name: "YouTrack" });
     const section = await screen.findByRole("region", { name: "Repositories" });
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
     await expectAccessible(container);
 
     await fill(user, await within(youtrack).findByLabelText("YouTrack project"), "kin");
@@ -227,7 +227,7 @@ describe("project integrations (owner)", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Remove acme/web from Alpha?" });
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await expectStatus("acme/web removed.");
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
   });
 });
 

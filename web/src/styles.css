@@ -690,13 +690,26 @@ h3 {
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
 }
-.empty-state h2 {
+/* KIN-162: room from whatever precedes it (a table, a form). */
+* + .empty-state {
+  margin-block-start: var(--space);
+}
+.empty-state :is(h2, h3, h4) {
   margin: 8px 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
 .empty-state p {
   margin-inline: auto;
+  max-inline-size: 40rem;
+}
+/* KIN-162: the next action under the one-line why; wraps on narrow screens. */
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: var(--space);
 }
 /* Kibi (KIN-120): decorative, sized to sit above the empty state's heading. */
 .kibi {

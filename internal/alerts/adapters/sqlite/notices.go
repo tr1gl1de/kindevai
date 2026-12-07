@@ -48,23 +48,32 @@ func (r *Repository) FoldedTaskNotices(ctx context.Context) (map[string][]domain
 }
 
 func (r *Repository) taskNotices(ctx context.Context, state string, limit int) ([]domain.TaskNotice, error) {
+	out, bad, err := r.readTaskNotices(ctx, state, limit)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.MarkTaskNotices(ctx, bad, app.NoticeDropped, "", time.Now()); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// readTaskNotices reads the notices in state; bad lists the unreadable rows.
+func (r *Repository) readTaskNotices(ctx context.Context, state string, limit int) (out []domain.TaskNotice, bad []int64, err error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT id, key, user_id, task_id, project_id, title, event_json, created_at
 		FROM task_notices WHERE state = ? ORDER BY id LIMIT ?`, state, limit)
 	if err != nil {
-		return nil, fmt.Errorf("listing task notices: %w", err)
+		return nil, nil, fmt.Errorf("listing task notices: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // closed explicitly below before marking dropped notices; Close is idempotent
-	var out []domain.TaskNotice
-	var bad []int64
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var n domain.TaskNotice
 		var ev, at string
 		if err := rows.Scan(&n.ID, &n.Key, &n.UserID, &n.TaskID, &n.ProjectID, &n.Title, &ev, &at); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("reading task notice: %w", err)
+			return nil, nil, fmt.Errorf("reading task notice: %w", err)
 		}
-		var perr error
-		if perr = json.Unmarshal([]byte(ev), &n.Event); perr == nil {
+		perr := json.Unmarshal([]byte(ev), &n.Event)
+		if perr == nil {
 			n.CreatedAt, perr = parseTS(at)
 		}
 		if perr != nil {
@@ -73,15 +82,10 @@ func (r *Repository) taskNotices(ctx context.Context, state string, limit int) (
 		}
 		out = append(out, n)
 	}
-	err = rows.Err()
-	_ = rows.Close()
-	if err != nil {
-		return nil, fmt.Errorf("reading task notices: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("reading task notices: %w", err)
 	}
-	if err := r.MarkTaskNotices(ctx, bad, app.NoticeDropped, "", time.Now()); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, bad, nil
 }
 
 // TaskMessagesSince counts the distinct messages sent to the user since `since`.

@@ -1,0 +1,829 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+)
+
+// KIN-153: the security acceptance matrix of every sign-in method, end to end through the served Control Plane
+// (real wiring, limiters, middleware and SQLite). Handler-level edge cases stay with the identity package tests;
+// these tests prove the same refusals hold in the assembled server and across methods.
+
+const (
+	secPublicURL = "https://cp.example.com" // the only RP ID / origin; the tests talk to 127.0.0.1 instead
+	secRPID      = "cp.example.com"
+	secBotToken  = "123456789:TEST_token-for-e2e-tests_only_0000"
+	secOwnerPass = "correct horse battery"
+	secUserPass  = "carol staple battery horse"
+)
+
+// secClient is one browser: its own cookie jar and request headers (e.g. the X-Forwarded-For a trusted proxy adds).
+type secClient struct {
+	t    *testing.T
+	base string
+	c    *http.Client
+	hdr  map[string]string
+	host string // Host header override ("" = the listener's)
+}
+
+func newSecClient(t *testing.T, base string, hdr map[string]string) *secClient {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	return &secClient{t: t, base: base, c: &http.Client{Jar: jar}, hdr: hdr}
+}
+
+// secIP hands out distinct client addresses, so behind the trusted proxy every browser has its own rate limits.
+var secIP atomic.Uint32
+
+func viaProxy(t *testing.T, base string) *secClient {
+	t.Helper()
+	n := secIP.Add(1)
+	return newSecClient(t, base, map[string]string{"X-Forwarded-For": fmt.Sprintf("198.18.%d.%d", n/250, n%250+1)})
+}
+
+type secResp struct {
+	code    int
+	body    map[string]any
+	raw     string
+	cookies []*http.Cookie
+}
+
+func (c *secClient) call(method, path string, body any) secResp {
+	c.t.Helper()
+	var r io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		r = strings.NewReader(b)
+	default:
+		j, _ := json.Marshal(b)
+		r = bytes.NewReader(j)
+	}
+	req, _ := http.NewRequestWithContext(c.t.Context(), method, c.base+path, r)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range c.hdr {
+		req.Header.Set(k, v)
+	}
+	if c.host != "" {
+		req.Host = c.host
+	}
+	resp, err := c.c.Do(req)
+	if err != nil {
+		c.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	out := secResp{code: resp.StatusCode, raw: string(raw), cookies: resp.Cookies()}
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+func (c *secClient) must(want int, method, path string, body any) secResp {
+	c.t.Helper()
+	r := c.call(method, path, body)
+	if r.code != want {
+		c.t.Fatalf("%s %s = %d %s, want %d", method, path, r.code, r.raw, want)
+	}
+	return r
+}
+
+// refused asserts an error answer with code and that it opened no session.
+func (r secResp) refused(t *testing.T, what string, status int, code string) {
+	t.Helper()
+	if r.code != status || r.body["error"] != code {
+		t.Fatalf("%s = %d %s, want %d %s", what, r.code, r.raw, status, code)
+	}
+	for _, c := range r.cookies {
+		if c.Value != "" {
+			t.Fatalf("%s set cookie %s", what, c.Name)
+		}
+	}
+}
+
+// sessionCookie returns the named cookie of r and checks the attributes every session cookie must have over plain
+// HTTP: HttpOnly, SameSite=Strict, path /.
+func (r secResp) sessionCookie(t *testing.T, name string) *http.Cookie {
+	t.Helper()
+	var found *http.Cookie
+	for _, c := range r.cookies {
+		if c.Value == "" {
+			continue
+		}
+		if c.Name != name {
+			t.Fatalf("unexpected cookie %s (want only %s)", c.Name, name)
+		}
+		found = c
+	}
+	if found == nil || !found.HttpOnly || found.SameSite != http.SameSiteStrictMode || found.Path != "/" {
+		t.Fatalf("cookie %s = %+v, want HttpOnly SameSite=Strict", name, found)
+	}
+	return found
+}
+
+// secServer is a served Control Plane with an Owner signed in.
+type secServer struct {
+	dir, base string
+	owner     *secClient
+	proxied   bool
+}
+
+func startSecServer(t *testing.T, proxied bool, extra ...string) *secServer {
+	t.Helper()
+	dir := t.TempDir()
+	args := append([]string{"--public-url", secPublicURL}, extra...)
+	if proxied {
+		args = append(args, "--trusted-proxies", "127.0.0.1/32,::1/128")
+	}
+	base, stop := startServe(t, dir, args...)
+	t.Cleanup(stop)
+	tok, err := os.ReadFile(filepath.Join(dir, "secrets", "setup-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &secServer{dir: dir, base: base, proxied: proxied}
+	s.owner = s.client(t)
+	s.owner.must(201, "POST", "/api/setup", map[string]string{"token": strings.TrimSpace(string(tok)), "login": "owner",
+		"password": secOwnerPass, "platformName": "Acme"})
+	s.owner.must(200, "POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass})
+	return s
+}
+
+func (s *secServer) client(t *testing.T) *secClient {
+	if s.proxied {
+		return viaProxy(t, s.base)
+	}
+	return newSecClient(t, s.base, nil)
+}
+
+// user creates a member account with its own password and returns its id and a signed-in browser.
+func (s *secServer) user(t *testing.T, login string) (string, *secClient) {
+	t.Helper()
+	r := s.owner.must(201, "POST", "/api/users", map[string]string{"login": login})
+	id, _ := r.body["user"].(map[string]any)["id"].(string)
+	c := s.client(t)
+	c.must(200, "POST", "/api/auth/login", map[string]string{"login": login, "password": r.body["temporaryPassword"].(string)})
+	if r := c.call("POST", "/api/auth/password", map[string]string{"currentPassword": r.body["temporaryPassword"].(string),
+		"newPassword": secUserPass}); r.code/100 != 2 {
+		t.Fatalf("password change = %d %s", r.code, r.raw)
+	}
+	return id, c
+}
+
+// ---- software passkey ----
+
+// softKey is a software platform authenticator ("none" attestation, ES256). Fields break one thing at a time.
+type softKey struct {
+	key    *ecdsa.PrivateKey
+	credID []byte
+	origin string // clientDataJSON origin
+	rpID   string // hashed into authenticatorData
+	flags  byte
+	handle []byte // user handle from the creation options
+	count  uint32
+}
+
+var b64url = base64.RawURLEncoding
+
+func newSoftKey(t *testing.T) *softKey {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := make([]byte, 32)
+	_, _ = rand.Read(id)
+	return &softKey{key: k, credID: id, origin: secPublicURL, rpID: secRPID, flags: 0x01 | 0x04 | 0x08 | 0x10 | 0x40}
+}
+
+func challengeOf(t *testing.T, options json.RawMessage) (challenge, rpID, userID string) {
+	t.Helper()
+	var o struct {
+		PublicKey struct {
+			Challenge string `json:"challenge"`
+			RPID      string `json:"rpId"`
+			RP        struct {
+				ID string `json:"id"`
+			} `json:"rp"`
+			User struct {
+				ID string `json:"id"`
+			} `json:"user"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(options, &o); err != nil || o.PublicKey.Challenge == "" {
+		t.Fatalf("options %s: %v", options, err)
+	}
+	return o.PublicKey.Challenge, o.PublicKey.RPID + o.PublicKey.RP.ID, o.PublicKey.User.ID
+}
+
+func (a *softKey) create(t *testing.T, options json.RawMessage) json.RawMessage {
+	t.Helper()
+	ch, _, user := challengeOf(t, options)
+	a.handle, _ = b64url.DecodeString(user)
+	clientData, _ := json.Marshal(map[string]any{"type": "webauthn.create", "challenge": ch, "origin": a.origin, "crossOrigin": false})
+	x, y := a.key.X.FillBytes(make([]byte, 32)), a.key.Y.FillBytes(make([]byte, 32))
+	cose, err := webauthncbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: x, -3: y})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpHash := sha256.Sum256([]byte(a.rpID))
+	var auth bytes.Buffer
+	auth.Write(rpHash[:])
+	auth.WriteByte(a.flags)
+	_ = binary.Write(&auth, binary.BigEndian, a.count)
+	auth.Write(bytes.Repeat([]byte{0xAD}, 16))
+	_ = binary.Write(&auth, binary.BigEndian, uint16(len(a.credID)))
+	auth.Write(a.credID)
+	auth.Write(cose)
+	att, err := webauthncbor.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": auth.Bytes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(map[string]any{"id": b64url.EncodeToString(a.credID), "rawId": b64url.EncodeToString(a.credID),
+		"type": "public-key", "authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
+		"response": map[string]any{"clientDataJSON": b64url.EncodeToString(clientData),
+			"attestationObject": b64url.EncodeToString(att), "transports": []string{"internal"}}})
+	return out
+}
+
+func (a *softKey) assert(t *testing.T, options json.RawMessage) json.RawMessage {
+	t.Helper()
+	ch, _, _ := challengeOf(t, options)
+	clientData, _ := json.Marshal(map[string]any{"type": "webauthn.get", "challenge": ch, "origin": a.origin, "crossOrigin": false})
+	rpHash := sha256.Sum256([]byte(a.rpID))
+	var auth bytes.Buffer
+	auth.Write(rpHash[:])
+	auth.WriteByte(a.flags &^ 0x40)
+	_ = binary.Write(&auth, binary.BigEndian, a.count)
+	cd := sha256.Sum256(clientData)
+	digest := sha256.Sum256(append(auth.Bytes(), cd[:]...))
+	sig, err := ecdsa.SignASN1(rand.Reader, a.key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(map[string]any{"id": b64url.EncodeToString(a.credID), "rawId": b64url.EncodeToString(a.credID),
+		"type": "public-key", "authenticatorAttachment": "platform", "clientExtensionResults": map[string]any{},
+		"response": map[string]any{"clientDataJSON": b64url.EncodeToString(clientData),
+			"authenticatorData": b64url.EncodeToString(auth.Bytes()), "signature": b64url.EncodeToString(sig),
+			"userHandle": b64url.EncodeToString(a.handle)}})
+	return out
+}
+
+// register adds a passkey to c's account (a fresh sign-in needs no re-entered password) and returns its id.
+func register(t *testing.T, c *secClient, a *softKey) string {
+	t.Helper()
+	b := c.must(200, "POST", "/api/auth/passkeys/register/begin", map[string]string{})
+	opts, _ := json.Marshal(b.body["options"])
+	r := c.must(201, "POST", "/api/auth/passkeys/register/finish", map[string]any{"challengeId": b.body["challengeId"],
+		"name": "Laptop", "credential": a.create(t, opts)})
+	return r.body["id"].(string)
+}
+
+// loginBegin returns a passkey sign-in challenge id and its request options.
+func loginBegin(t *testing.T, c *secClient) (string, json.RawMessage) {
+	t.Helper()
+	b := c.must(200, "POST", "/api/auth/passkeys/login/begin", map[string]string{})
+	opts, _ := json.Marshal(b.body["options"])
+	return b.body["challengeId"].(string), opts
+}
+
+func loginFinish(c *secClient, id string, cred json.RawMessage) secResp {
+	c.t.Helper()
+	return c.call("POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": cred})
+}
+
+func stepUpBegin(t *testing.T, c *secClient, scope string) (string, json.RawMessage) {
+	t.Helper()
+	b := c.must(200, "POST", "/api/auth/step-up", map[string]string{"method": "passkey", "scope": scope})
+	opts, _ := json.Marshal(b.body["options"])
+	return b.body["id"].(string), opts
+}
+
+func stepUpFinish(c *secClient, scope, id string, cred json.RawMessage) secResp {
+	c.t.Helper()
+	return c.call("POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": scope, "challengeId": id, "credential": cred})
+}
+
+// AC (KIN-153): passkey sign-in through the served Control Plane refuses replayed assertions and challenges, the
+// wrong origin (including the address the browser actually used) and RP ID hash, a missing UV flag, challenges of
+// another purpose (registration, step-up), another user's key and an unknown key — all with the same 401
+// passkey_invalid body and no cookie; success opens only kd_session (HttpOnly, SameSite=Strict); a counter that does
+// not advance is refused and flags the passkey; Host and X-Forwarded-* never change the RP ID.
+func TestSignInSecurityPasskeyMatrix(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	_, carol := s.user(t, "carol")
+	_, bob := s.user(t, "bob")
+	carolKey, bobKey := newSoftKey(t), newSoftKey(t)
+	register(t, carol, carolKey)
+	register(t, bob, bobKey)
+
+	// Spoofed host headers (Host, X-Forwarded-Host/Proto) do not move the RP ID away from --public-url.
+	spoof := s.client(t)
+	spoof.host = "evil.example"
+	spoof.hdr["X-Forwarded-Host"], spoof.hdr["X-Forwarded-Proto"] = "evil.example", "https"
+	if _, opts := loginBegin(t, spoof); !strings.Contains(string(opts), `"rpId":"`+secRPID+`"`) {
+		t.Fatalf("RP ID followed request headers: %s", opts)
+	}
+
+	browser := s.client(t)
+	var firstBody string
+	for _, c := range []struct {
+		name string
+		cred func(t *testing.T) (string, json.RawMessage)
+	}{
+		{"wrong origin", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *carolKey
+			k.origin = "https://evil.example"
+			return id, k.assert(t, opts)
+		}},
+		{"origin of the address actually used", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *carolKey
+			k.origin = s.base
+			return id, k.assert(t, opts)
+		}},
+		{"wrong RP ID hash", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *carolKey
+			k.rpID = "evil.example"
+			return id, k.assert(t, opts)
+		}},
+		{"parent domain RP ID hash", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *carolKey
+			k.rpID = "example.com"
+			return id, k.assert(t, opts)
+		}},
+		{"no user verification", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *carolKey
+			k.flags &^= 0x04
+			return id, k.assert(t, opts)
+		}},
+		{"assertion for another challenge", func(t *testing.T) (string, json.RawMessage) {
+			_, old := loginBegin(t, browser)
+			id, _ := loginBegin(t, browser)
+			return id, carolKey.assert(t, old)
+		}},
+		{"registration challenge", func(t *testing.T) (string, json.RawMessage) {
+			b := carol.must(200, "POST", "/api/auth/passkeys/register/begin", map[string]string{})
+			opts, _ := json.Marshal(b.body["options"])
+			return b.body["challengeId"].(string), carolKey.assert(t, opts)
+		}},
+		{"step-up challenge", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := stepUpBegin(t, carol, "passkey:register")
+			return id, carolKey.assert(t, opts)
+		}},
+		{"another user's key with this user's handle", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := *bobKey
+			k.handle = carolKey.handle
+			return id, k.assert(t, opts)
+		}},
+		{"unknown key", func(t *testing.T) (string, json.RawMessage) {
+			id, opts := loginBegin(t, browser)
+			k := newSoftKey(t)
+			k.handle = carolKey.handle
+			return id, k.assert(t, opts)
+		}},
+		{"unknown challenge", func(t *testing.T) (string, json.RawMessage) {
+			_, opts := loginBegin(t, browser)
+			return "not-a-challenge", carolKey.assert(t, opts)
+		}},
+	} {
+		// One server, so the cases run in turn; each from its own address, as together they exceed one address's
+		// sign-in budget.
+		browser = s.client(t)
+		id, cred := c.cred(t)
+		r := loginFinish(browser, id, cred)
+		r.refused(t, "passkey sign-in, "+c.name, 401, "passkey_invalid")
+		if firstBody == "" {
+			firstBody = r.raw
+		} else if r.raw != firstBody {
+			t.Fatalf("%s: failure answers differ: %s vs %s", c.name, r.raw, firstBody)
+		}
+	}
+	if code := browser.call("GET", "/api/auth/me", nil).code; code != 401 {
+		t.Fatalf("refused sign-ins left a session: %d", code)
+	}
+
+	// Success, then replay of the same challenge and assertion.
+	id, opts := loginBegin(t, browser)
+	cred := carolKey.assert(t, opts)
+	r := browser.must(200, "POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": cred})
+	r.sessionCookie(t, "kd_session")
+	if me := browser.must(200, "GET", "/api/auth/me", nil); me.body["login"] != "carol" {
+		t.Fatalf("me = %s", me.raw)
+	}
+	loginFinish(s.client(t), id, cred).refused(t, "replayed assertion", 401, "passkey_invalid")
+
+	// Cloned key: bob's counter goes 5 → 5; the second use is refused and the passkey flagged.
+	bobKey.count = 5
+	id, opts = loginBegin(t, browser)
+	browser.must(200, "POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": bobKey.assert(t, opts)})
+	clone := s.client(t)
+	id, opts = loginBegin(t, clone)
+	loginFinish(clone, id, bobKey.assert(t, opts)).refused(t, "cloned key", 401, "passkey_invalid")
+	list := bob.must(200, "GET", "/api/auth/passkeys", nil)
+	if !strings.Contains(list.raw, `"suspectedClone":true`) {
+		t.Fatalf("passkey not flagged: %s", list.raw)
+	}
+}
+
+// AC (KIN-153): a passkey step-up grant is bound to the scope it was asked for, to the session that asked, and is
+// used once — checked through a real consumer (setting the first password of a passwordless account,
+// account:password). The last-sign-in-method guard keeps one method under concurrent removals.
+func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	_, carol := s.user(t, "carol")
+	key := newSoftKey(t)
+	pk := register(t, carol, key)
+	if r := carol.call("DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass}); r.code != 204 {
+		t.Fatalf("remove password = %d %s", r.code, r.raw)
+	}
+	// A second session of the same (now passwordless) account.
+	other := s.client(t)
+	id, opts := loginBegin(t, other)
+	other.must(200, "POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": key.assert(t, opts)})
+	setPassword := func(c *secClient) secResp {
+		return c.call("POST", "/api/auth/password", map[string]string{"newPassword": secUserPass})
+	}
+
+	// Challenge of another session.
+	id, opts = stepUpBegin(t, carol, "account:password")
+	stepUpFinish(other, "account:password", id, key.assert(t, opts)).refused(t, "foreign session's challenge", 403, "step_up_required")
+	// Assertion for one scope offered for another.
+	id, opts = stepUpBegin(t, carol, "passkey:register")
+	stepUpFinish(carol, "account:password", id, key.assert(t, opts)).refused(t, "other scope", 403, "step_up_required")
+	// A sign-in challenge is no step-up challenge.
+	id, opts = loginBegin(t, carol)
+	stepUpFinish(carol, "account:password", id, key.assert(t, opts)).refused(t, "sign-in challenge", 403, "step_up_required")
+	// A grant for another scope does not unlock account:password.
+	id, opts = stepUpBegin(t, carol, "passkey:register")
+	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "passkey:register",
+		"challengeId": id, "credential": key.assert(t, opts)})
+	setPassword(carol).refused(t, "grant of another scope", 403, "step_up_required")
+	// The right grant, replayed, and used from another session.
+	id, opts = stepUpBegin(t, carol, "account:password")
+	cred := key.assert(t, opts)
+	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "account:password",
+		"challengeId": id, "credential": cred})
+	stepUpFinish(carol, "account:password", id, cred).refused(t, "replayed step-up", 403, "step_up_required")
+	setPassword(other).refused(t, "grant of another session", 403, "step_up_required")
+	if r := setPassword(carol); r.code/100 != 2 {
+		t.Fatalf("set password with grant = %d %s", r.code, r.raw)
+	}
+	carol.must(204, "DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass})
+	setPassword(carol).refused(t, "used grant", 403, "step_up_required")
+
+	// Password + one passkey, both removed at once from the same session: exactly one removal wins.
+	id, opts = stepUpBegin(t, carol, "account:password")
+	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "account:password",
+		"challengeId": id, "credential": key.assert(t, opts)})
+	if r := setPassword(carol); r.code/100 != 2 {
+		t.Fatalf("set password = %d %s", r.code, r.raw)
+	}
+	var wg sync.WaitGroup
+	var pw, pkr secResp
+	start := make(chan struct{})
+	wg.Go(func() {
+		<-start
+		pw = carol.call("DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass})
+	})
+	wg.Go(func() { <-start; pkr = carol.call("DELETE", "/api/auth/passkeys/"+pk, nil) })
+	close(start)
+	wg.Wait()
+	ok := 0
+	for _, r := range []secResp{pw, pkr} {
+		switch {
+		case r.code == 204:
+			ok++
+		case r.code == 409 && r.body["error"] == "last_sign_in_method":
+		default:
+			t.Fatalf("concurrent removal = %d %s", r.code, r.raw)
+		}
+	}
+	me := carol.must(200, "GET", "/api/auth/me", nil)
+	keys := carol.must(200, "GET", "/api/auth/passkeys", nil)
+	if ok != 1 || (me.body["hasPassword"] != true && !strings.Contains(keys.raw, pk)) {
+		t.Fatalf("removals succeeded %d; me %s; passkeys %s", ok, me.raw, keys.raw)
+	}
+}
+
+func recoverOwner(t *testing.T, dir string) string {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	if err := run(t.Context(), []string{"recover-owner", "--data", dir, "--public-url", secPublicURL}, &out, &errOut, nil); err != nil {
+		t.Fatalf("recover-owner: %v (%s)", err, errOut.String())
+	}
+	m := recoveryLink.FindStringSubmatch(out.String())
+	if m == nil {
+		t.Fatalf("no link in %q", out.String())
+	}
+	return m[1]
+}
+
+// AC (KIN-153): an Owner recovery link works once; an older link is revoked by a newer one and an expired link is
+// refused, each without a session; success opens only kd_session. A disabled account cannot sign in with a password
+// or a passkey, its sessions end, and the refusal looks like a wrong password; the Owner cannot be disabled.
+func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	bobID, bob := s.user(t, "bob")
+	key := newSoftKey(t)
+	register(t, bob, key)
+
+	wrong := s.client(t).call("POST", "/api/auth/login", map[string]string{"login": "bob", "password": "not the password at all"})
+	s.owner.must(204, "POST", "/api/users/"+bobID+"/disable", nil)
+	if code := bob.call("GET", "/api/auth/me", nil).code; code != 401 {
+		t.Fatalf("disabled user's session = %d", code)
+	}
+	r := s.client(t).call("POST", "/api/auth/login", map[string]string{"login": "bob", "password": secUserPass})
+	r.refused(t, "disabled password sign-in", 401, "invalid_credentials")
+	if r.raw != wrong.raw {
+		t.Fatalf("disabled answer %s differs from a wrong password %s", r.raw, wrong.raw)
+	}
+	c := s.client(t)
+	id, opts := loginBegin(t, c)
+	loginFinish(c, id, key.assert(t, opts)).refused(t, "disabled passkey sign-in", 401, "passkey_invalid")
+	me := s.owner.must(200, "GET", "/api/auth/me", nil)
+	if r := s.owner.call("POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.code/100 == 2 {
+		t.Fatalf("the Owner disabled itself: %d", r.code)
+	}
+
+	// Recovery: link 1 revoked by link 2, link 2 single-use, link 3 expired.
+	first, second := recoverOwner(t, s.dir), recoverOwner(t, s.dir)
+	redeem := func(tok string) secResp {
+		return s.client(t).call("POST", "/api/auth/recover", map[string]any{"token": tok, "password": "a brand new owner secret"})
+	}
+	redeem(first).refused(t, "revoked link", 410, "recovery_revoked")
+	ok := redeem(second)
+	if ok.code != 200 {
+		t.Fatalf("recover = %d %s", ok.code, ok.raw)
+	}
+	ok.sessionCookie(t, "kd_session")
+	redeem(second).refused(t, "used link", 410, "recovery_used")
+	s.client(t).call("POST", "/api/auth/recover/preview", map[string]string{"token": second}).refused(t, "used link preview", 410, "recovery_used")
+	third := recoverOwner(t, s.dir)
+	d, err := db.Open(t.Context(), bootstrap.DBPath(s.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	// Expiry without waiting 15 minutes: move the pending link's expiry to its creation time.
+	if _, err := d.ExecContext(t.Context(), "UPDATE owner_recovery_tokens SET expires_at = created_at WHERE consumed_at IS NULL AND revoked_at IS NULL"); err != nil {
+		t.Fatal(err)
+	}
+	redeem(third).refused(t, "expired link", 410, "recovery_expired")
+	redeem("A"+third[1:]).refused(t, "unknown link", 404, "recovery_invalid")
+}
+
+// ---- Telegram ----
+
+// tgWebAuth builds a tgAuthResult like oauth.telegram.org (HMAC-SHA256 keyed with SHA-256 of the bot token).
+func tgWebAuth(token string, tgID int64, at time.Time) string {
+	members := [][2]string{{"id", strconv.FormatInt(tgID, 10)}, {"first_name", `"Ann"`}, {"auth_date", strconv.FormatInt(at.Unix(), 10)}}
+	lines, parts := []string{}, []string{}
+	for _, m := range members {
+		lines = append(lines, m[0]+"="+strings.Trim(m[1], `"`))
+		parts = append(parts, `"`+m[0]+`":`+m[1])
+	}
+	sort.Strings(lines)
+	key := sha256.Sum256([]byte(token))
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte(strings.Join(lines, "\n")))
+	parts = append(parts, `"hash":"`+hex.EncodeToString(mac.Sum(nil))+`"`)
+	return base64.RawURLEncoding.EncodeToString([]byte("{" + strings.Join(parts, ",") + "}"))
+}
+
+// tamperedID changes the Telegram user id of a signed tgAuthResult and keeps its hash.
+func tamperedID(t *testing.T, raw string, id int64) string {
+	t.Helper()
+	js, err := b64url.DecodeString(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(js, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["id"] = id
+	out, _ := json.Marshal(m)
+	return b64url.EncodeToString(out)
+}
+
+// tgInitData signs Mini App launch data like Telegram (key HMAC("WebAppData", bot token)).
+func tgInitData(token string, tgID int64, at time.Time) string {
+	fields := map[string]string{"auth_date": strconv.FormatInt(at.Unix(), 10), "query_id": "AAQ",
+		"user": `{"id":` + strconv.FormatInt(tgID, 10) + `,"first_name":"Ann"}`}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	lines := make([]string, len(keys))
+	v := url.Values{}
+	for i, k := range keys {
+		lines[i] = k + "=" + fields[k]
+		v.Set(k, fields[k])
+	}
+	sk := hmac.New(sha256.New, []byte("WebAppData"))
+	sk.Write([]byte(token))
+	m := hmac.New(sha256.New, sk.Sum(nil))
+	m.Write([]byte(strings.Join(lines, "\n")))
+	v.Set("hash", hex.EncodeToString(m.Sum(nil)))
+	return v.Encode()
+}
+
+// AC (KIN-153): Telegram Login on the website and in the Mini App sign in only an already linked, enabled account:
+// a replayed result (also the one used to link), a stale or future auth_date, a forged signature and an unlinked
+// Telegram id are refused without a session, and nothing creates an account or a link. The website opens only
+// kd_session, the Mini App only kd_tg_session (both HttpOnly, SameSite=Strict over HTTP). Disabling the account ends
+// both sessions and refuses both methods. (Same-tab binding of /login/telegram is a browser-side check:
+// web/src/features/telegram/telegramWeb.test.tsx "never posts a result this tab did not ask for".)
+func TestSignInSecurityTelegramMatrix(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	s.owner.must(200, "PUT", "/api/telegram/settings", map[string]string{"botUsername": "kindev_test_bot",
+		"appShortName": "app", "botToken": secBotToken})
+	carolID, carol := s.user(t, "carol")
+	now := time.Now()
+	linkWith := tgWebAuth(secBotToken, 4242, now)
+	carol.must(200, "POST", "/api/telegram/link/web", map[string]string{"tgAuthResult": linkWith, "password": secUserPass})
+	users := len(s.owner.must(200, "GET", "/api/users", nil).raw)
+
+	web := func(c *secClient, raw string) secResp {
+		return c.call("POST", "/api/auth/telegram-web/login", map[string]string{"tgAuthResult": raw})
+	}
+	mini := func(c *secClient, raw string) secResp {
+		return c.call("POST", "/api/telegram/login", map[string]string{"initData": raw})
+	}
+	for _, c := range []struct {
+		name, raw, code string
+		status          int
+	}{
+		{"result already used to link", linkWith, "telegram_auth_used", 401},
+		{"stale auth_date", tgWebAuth(secBotToken, 4242, now.Add(-11*time.Minute)), "telegram_auth_expired", 401},
+		{"future auth_date", tgWebAuth(secBotToken, 4242, now.Add(3*time.Minute)), "telegram_auth_expired", 401},
+		{"signed with another bot token", tgWebAuth("987654321:ANOTHER_token-for-e2e-tests_only_00", 4242, now), "telegram_auth_invalid", 401},
+		{"tampered user id", tamperedID(t, tgWebAuth(secBotToken, 4242, now.Add(-5*time.Second)), 1), "telegram_auth_invalid", 401},
+		{"unlinked Telegram id", tgWebAuth(secBotToken, 999, now), "telegram_not_linked", 401},
+	} {
+		// Sequential on purpose: the cases share one server.
+		t.Run(c.name, func(t *testing.T) {
+			web(s.client(t), c.raw).refused(t, "website sign-in", c.status, c.code)
+		})
+	}
+	mini(s.client(t), tgInitData(secBotToken, 999, now)).refused(t, "Mini App unlinked", 401, "telegram_not_linked")
+	mini(s.client(t), tgInitData(secBotToken, 4242, now.Add(-2*time.Hour))).refused(t, "Mini App stale", 401, "telegram_auth_expired")
+	if n := len(s.owner.must(200, "GET", "/api/users", nil).raw); n != users {
+		t.Fatal("a Telegram sign-in changed the accounts")
+	}
+	if r := web(s.client(t), tgWebAuth(secBotToken, 999, now.Add(-time.Second))); r.body["error"] != "telegram_not_linked" {
+		t.Fatalf("an unlinked id became linked: %s", r.raw)
+	}
+
+	// Website: kd_session only; the same result again is a replay.
+	wb := s.client(t)
+	fresh := tgWebAuth(secBotToken, 4242, now.Add(-time.Second))
+	web(wb, fresh).sessionCookie(t, "kd_session")
+	web(s.client(t), fresh).refused(t, "replayed result", 401, "telegram_auth_used")
+	// Mini App: kd_tg_session only.
+	mb := s.client(t)
+	r := mini(mb, tgInitData(secBotToken, 4242, now))
+	if r.code != 200 {
+		t.Fatalf("Mini App sign-in = %d %s", r.code, r.raw)
+	}
+	r.sessionCookie(t, "kd_tg_session")
+	for _, b := range []*secClient{wb, mb} {
+		if me := b.must(200, "GET", "/api/auth/me", nil); me.body["login"] != "carol" {
+			t.Fatalf("me = %s", me.raw)
+		}
+	}
+
+	s.owner.must(204, "POST", "/api/users/"+carolID+"/disable", nil)
+	for name, b := range map[string]*secClient{"website": wb, "Mini App": mb, "password": carol} {
+		if code := b.call("GET", "/api/auth/me", nil).code; code != 401 {
+			t.Fatalf("%s session of a disabled account = %d", name, code)
+		}
+	}
+	web(s.client(t), tgWebAuth(secBotToken, 4242, now.Add(-2*time.Second))).refused(t, "disabled website", 403, "account_disabled")
+	mini(s.client(t), tgInitData(secBotToken, 4242, now.Add(-2*time.Second))).refused(t, "disabled Mini App", 403, "account_disabled")
+}
+
+// ---- rate limits and proxy headers ----
+
+// AC (KIN-153, KIN-129): without --trusted-proxies, X-Forwarded-For/Forwarded/X-Real-IP from the peer are ignored:
+// password and passkey sign-in share one 20/min budget per address, Telegram website and Mini App sign-in have 20/min
+// each and Owner recovery 10/min; a spoofed X-Forwarded-Proto does not make cookies Secure and a spoofed host does
+// not move the RP ID.
+func TestSignInSecurityRateLimitsIgnoreSpoofedForwardedHeaders(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, false) // one password sign-in of the Owner already counted against 127.0.0.1
+	n := 0
+	spoofed := func() *secClient {
+		n++
+		ip := fmt.Sprintf("203.0.113.%d", n)
+		c := newSecClient(t, s.base, map[string]string{"X-Forwarded-For": ip, "X-Real-IP": ip, "Forwarded": "for=" + ip,
+			"X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example"})
+		c.host = "evil.example"
+		return c
+	}
+	r := spoofed().must(200, "POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass})
+	if c := r.sessionCookie(t, "kd_session"); c.Secure {
+		t.Fatal("a spoofed X-Forwarded-Proto made the cookie Secure")
+	}
+	if _, opts := loginBegin(t, spoofed()); !strings.Contains(string(opts), `"rpId":"`+secRPID+`"`) {
+		t.Fatalf("RP ID followed spoofed headers: %s", opts)
+	}
+	for used := 3; used < 20; used++ { // setup login + the two above
+		if c := spoofed().call("POST", "/api/auth/login", "{}").code; c == 429 {
+			t.Fatalf("limited after %d attempts", used)
+		}
+	}
+	spoofed().call("POST", "/api/auth/login", "{}").refused(t, "21st password attempt", 429, "rate_limited")
+	spoofed().call("POST", "/api/auth/passkeys/login/begin", "{}").refused(t, "passkey after password budget", 429, "rate_limited")
+	spoofed().call("POST", "/api/auth/passkeys/login/finish", "{}").refused(t, "passkey finish after budget", 429, "rate_limited")
+
+	for _, c := range []struct {
+		path  string
+		limit int
+	}{{"/api/auth/telegram-web/login", 20}, {"/api/telegram/login", 20}, {"/api/auth/recover/preview", 10}} {
+		for i := range c.limit {
+			if code := spoofed().call("POST", c.path, "{}").code; code == 429 {
+				t.Fatalf("%s limited after %d attempts", c.path, i)
+			}
+		}
+		spoofed().call("POST", c.path, "{}").refused(t, c.path+" over the limit", 429, "rate_limited")
+	}
+}
+
+// AC (KIN-153, KIN-129): behind a trusted reverse proxy the forwarded client address keys the limits (one client's
+// exhausted budget leaves another's intact, and an address the client prepends itself is not believed), the
+// proxy's X-Forwarded-Proto: https makes the cookie Secure, and the RP ID still comes only from --public-url.
+// Cross-site posts to every sign-in endpoint are refused (login CSRF).
+func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	from := func(xff string) *secClient {
+		return newSecClient(t, s.base, map[string]string{"X-Forwarded-For": xff, "X-Forwarded-Proto": "https",
+			"X-Forwarded-Host": "evil.example"})
+	}
+	r := from("192.0.2.1").must(200, "POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass})
+	if c := r.sessionCookie(t, "kd_session"); !c.Secure {
+		t.Fatal("cookie not Secure behind an HTTPS proxy")
+	}
+	if _, opts := loginBegin(t, from("192.0.2.2")); !strings.Contains(string(opts), `"rpId":"`+secRPID+`"`) {
+		t.Fatalf("RP ID followed forwarded headers: %s", opts)
+	}
+	for range 20 {
+		from("192.0.2.7").call("POST", "/api/auth/login", "{}")
+	}
+	from("192.0.2.7").call("POST", "/api/auth/login", "{}").refused(t, "exhausted client", 429, "rate_limited")
+	from("192.0.2.7").call("POST", "/api/auth/passkeys/login/begin", "{}").refused(t, "exhausted client's passkey", 429, "rate_limited")
+	// The client prepends a fresh address; the proxy appends the real one, which is what counts.
+	from("192.0.2.99, 192.0.2.7").call("POST", "/api/auth/login", "{}").refused(t, "prepended address", 429, "rate_limited")
+	if c := from("192.0.2.8").call("POST", "/api/auth/login", "{}").code; c == 429 {
+		t.Fatal("another client was limited by the first one's attempts")
+	}
+
+	// Login CSRF: a cross-site page cannot post a sign-in (e.g. an attacker's Telegram result or recovery link) into
+	// the victim's browser through any method.
+	for _, path := range []string{"/api/auth/login", "/api/auth/passkeys/login/finish", "/api/auth/telegram-web/login",
+		"/api/telegram/login", "/api/auth/recover"} {
+		c := from("192.0.2.9")
+		c.hdr["Sec-Fetch-Site"], c.hdr["Origin"] = "cross-site", "https://evil.example"
+		c.call("POST", path, "{}").refused(t, "cross-site "+path, 403, "cross_origin")
+	}
+}

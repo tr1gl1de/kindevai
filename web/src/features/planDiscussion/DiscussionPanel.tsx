@@ -12,6 +12,7 @@ import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
@@ -197,6 +198,7 @@ function MessageItem({ level, m, mine, taskId, retryable, currentRevision, appro
       </div>
       {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} />}
+      {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>

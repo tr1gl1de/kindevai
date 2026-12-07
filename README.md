@@ -220,6 +220,18 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
   (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+  On the runner (KIN-132) every writing CLI attempt gets an outbox, `$KINDEV_OUTPUTS` = `<state dir>/outputs`
+  (outside the worktree; Claude `--add-dir`, Codex writable root; named in the prompt). After the CLI exits
+  `agent-exec` collects it (inside the sandbox when there is one): top-level files as they are, top-level
+  directories as deterministic zips (≤ 10,000 entries, depth ≤ 32); symlinks, hardlinks, devices, FIFOs and sockets
+  are skipped with a reason, never followed. The runner uploads the result (retried while the attempt is current,
+  resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
+  Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
+  Plane restart; each stored file sends the "artifact returned" Telegram notice.
+  In the UI (KIN-135) they show as file cards under the AI answer in the plan chat and in the "Files" panel of the
+  task (the context column; after the page on phones and in Telegram) with a preview: markdown rendered without HTML,
+  CSV as a table (first 1,000 rows), text/JSON (first 1 MiB), images, PDF (with "open in a new tab"), others download
+  only. Share appears only where the device can share files (Web Share API).
 - Artifact share links (KIN-133): the Owner or a project admin or member creates an external link to one artifact
   (`POST /api/tasks/{id}/artifacts/{art}/shares` `{"ttl":<seconds>,"oneTime":true}`; one-time and 24 hours by
   default, at most 7 days), lists and revokes them (`GET`, `DELETE …/shares/{share}`; the creator or the Owner

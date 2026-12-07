@@ -79,6 +79,8 @@ type TelegramService struct {
 	WebLogins    WebLoginMarks
 	PublicOrigin string           // first --public-url origin; Telegram Login needs it to be HTTPS
 	Passwords    PasswordVerifier // confirms linking from the website
+	// StepUp confirms linking from the website without a password (KIN-173); nil leaves only the password.
+	StepUp StepUpConsumer
 }
 
 func (s *TelegramService) guard() *SignInGuard {

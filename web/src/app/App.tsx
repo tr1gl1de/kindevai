@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentProps, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
+import { catalogueKey, loadFullCatalogue } from "../i18n";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
@@ -17,8 +18,22 @@ import { startPath, startTarget, type TelegramLaunch } from "../features/telegra
  * only the shell, sign-in and the Overview; admin pages (and later the terminal, KIN-140) load on demand.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- React.lazy's own bound; each page's props stay checked at its route
-function page<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
-  return lazy(() => load().then((m) => ({ default: m[name] })));
+function page<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K, { core = false } = {}) {
+  const pick = (m: M) => ({ default: m[name] });
+  if (core) return lazy(() => load().then(pick));
+  // KIN-174: a page loads together with the rest of the catalogue (its chunk and the strings download in parallel).
+  // One lazy component per i18n instance, so a later visit to the page renders at once.
+  const perCatalogue = new WeakMap<object, ReturnType<typeof lazy<M[K]>>>();
+  return function Page(props: ComponentProps<M[K]>) {
+    const { i18n } = useTranslation();
+    const key = catalogueKey(i18n);
+    let Lazy = perCatalogue.get(key);
+    if (!Lazy) {
+      Lazy = lazy(() => Promise.all([load(), loadFullCatalogue(i18n)]).then(([m]) => pick(m)));
+      perCatalogue.set(key, Lazy);
+    }
+    return <Lazy {...props} />;
+  };
 }
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
@@ -31,7 +46,8 @@ const ForcedPasswordChange = page(() => import("../features/identity/ForcedPassw
  */
 const boundaryKey = (path: string) => path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
 
-const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage");
+// The start page: its strings are in the core catalogue (src/i18n/core.ts), so it does not wait for the rest.
+const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
 const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");

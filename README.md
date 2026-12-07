@@ -338,7 +338,11 @@ ai-runner fingerprint                                    # compare with the runn
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
   Control Plane never sends a path, and the runner page lists only the seeded repository names.
-- Storage (Owner): the Overview shows every machine's disk space; **Infrastructure → Storage** (`/infrastructure/storage`)
+- Overview (KIN-158, `GET /api/overview?period=7d|30d`): what the agents delivered in the last 7 or 30 days against
+  the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
+  runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
+  and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
+- Storage (Owner): the Overview shows each machine's fullest disk; **Infrastructure → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to

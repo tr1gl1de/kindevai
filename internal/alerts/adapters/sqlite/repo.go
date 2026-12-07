@@ -394,3 +394,29 @@ func (r *Repository) SaveAnalysis(ctx context.Context, t domain.AnalysisTask) er
 	}
 	return nil
 }
+
+// CountActive counts the open and acknowledged alerts of the projects, plus the platform alerts when platform is
+// set (KIN-158 Overview).
+func (r *Repository) CountActive(ctx context.Context, projectIDs []string, platform bool) (int, error) {
+	var scope []string
+	var args []any
+	if platform {
+		scope = append(scope, "project_id IS NULL")
+	}
+	if len(projectIDs) > 0 {
+		scope = append(scope, "project_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(projectIDs)), ",")+")")
+		for _, id := range projectIDs {
+			args = append(args, id)
+		}
+	}
+	if len(scope) == 0 {
+		return 0, nil
+	}
+	var n int
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT COUNT(*) FROM alerts WHERE state IN ('OPEN', 'ACKNOWLEDGED') AND (`+
+		strings.Join(scope, " OR ")+`)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting active alerts: %w", err)
+	}
+	return n, nil
+}

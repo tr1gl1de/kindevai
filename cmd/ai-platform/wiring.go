@@ -49,7 +49,9 @@ type messagingModule struct {
 }
 
 func newMessaging(inst *bootstrap.Installation, logger *slog.Logger) *messagingModule {
-	cfg := messaging.Config{Logger: logger}
+	cfg := messaging.Config{Logger: logger,
+		// KIN-134: a returned file (≤ 50 MiB) uploaded to Telegram needs more than the default 30 s on a slow uplink.
+		TopicTimeouts: documentTopicTimeouts()}
 	m := &messagingModule{Outbox: messaging.NewOutbox(inst.DB, cfg), Inbox: messaging.NewInbox(inst.DB, cfg), logger: logger}
 	m.HTTP = &messaginghttp.Handler{Outbox: m.Outbox, Inbox: m.Inbox, Logger: logger}
 	return m

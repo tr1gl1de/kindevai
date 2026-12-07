@@ -132,9 +132,11 @@ export function AgentHoursChart({ o }: { o: Overview }) {
 
 function ActivityItem({ a }: { a: OverviewActivity }) {
   const { t, i18n } = useTranslation();
-  const label =
+  const kind =
     a.kind === "approval_decided" ? t(a.decision === "rejected" ? "overview.kind_approval_rejected" : "overview.kind_approval_approved")
     : t(`overview.kind_${a.kind}`);
+  // KIN-179: one plan may ask for both scopes at once; naming the scope keeps the two entries apart.
+  const label = a.scope && a.kind.startsWith("approval_") ? `${kind} · ${t(`approvals.scope_${a.scope}`)}` : kind;
   const subject =
     a.kind === "approval_requested" || a.kind === "approval_decided"
       ? <Link to={`/approvals/${encodeURIComponent(a.approvalId ?? "")}`}>{a.taskTitle}</Link>

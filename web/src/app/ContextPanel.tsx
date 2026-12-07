@@ -152,12 +152,15 @@ function RunnersOverview() {
       <p className="small">{t("workspace.runnersOnline", { online, total: list.length })}</p>
       <ul className="runner-list">
         {list.map((r) => (
+          // KIN-179: name and status on one line, CLI limits under them, aligned from row to row.
           <li key={r.id}>
-            <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>{" "}
-            <AvailabilityBadge availability={r.availability} />{" "}
-            <Suspense fallback={null}>
-              <UsageIndicator snapshots={r.usage} />
-            </Suspense>
+            <Link className="runner-name" to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>
+            <AvailabilityBadge availability={r.availability} />
+            <span className="runner-usage">
+              <Suspense fallback={null}>
+                <UsageIndicator snapshots={r.usage} spellNone />
+              </Suspense>
+            </span>
           </li>
         ))}
       </ul>

@@ -179,3 +179,37 @@ func TestPreferencesMutedProjectsAPI(t *testing.T) {
 		t.Fatalf("unmute = %d %+v", code, v)
 	}
 }
+
+type names map[string]string
+
+func (n names) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if v, ok := n[id]; ok {
+			out[id] = v
+		}
+	}
+	return out, nil
+}
+
+func (n names) TaskTitles(context.Context, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+// AC (KIN-179): the list carries the names of the runners and tasks an alert refers to.
+func TestAlertsAPINames(t *testing.T) {
+	t.Parallel()
+	h, svc := setup(t)
+	svc.Names = names{"r1": "build-01"}
+	if err := svc.Raise(t.Context(), "e1", domain.Occurrence{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning,
+		DedupKey: "runner/r1/unreachable", Subject: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	code, body := do(t, h, "owner", "GET", "/api/alerts", nil)
+	var list []struct {
+		Names map[string]string `json:"names"`
+	}
+	if err := json.Unmarshal(body, &list); code != 200 || err != nil || len(list) != 1 || list[0].Names["r1"] != "build-01" {
+		t.Fatalf("list %d %s", code, body)
+	}
+}

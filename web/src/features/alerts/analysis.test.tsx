@@ -120,7 +120,7 @@ describe("analysis task from an alert (KIN-61)", () => {
       name: "Создать задачу анализа в YouTrack?",
     });
     expect(
-      await within(dialog).findByText("YouTrack не подключён. Owner подключает его на странице «Интеграции»."),
+      await within(dialog).findByText("YouTrack не подключён. Владелец подключает его на странице «Интеграции»."),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Создать задачу" })).toBeDisabled();
   });

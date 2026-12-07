@@ -8,20 +8,48 @@
 }
 
 /* KPI row: tiles wrap from one column (320 px) to a full row on wide screens. */
+/* KIN-179: the tiles split evenly by the column's width (next to the context panel a wide screen leaves a medium
+   column): two per row on phones, half the tiles (6 → 3 + 3, 7 → 4 + 3) in a medium column, all in one row when wide. */
+.kpi-section {
+  container: kpi / inline-size;
+}
 .kpi-row {
   list-style: none;
   margin: 0 0 var(--space);
   padding: 0;
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container kpi (min-width: 540px) {
+  .kpi-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kpi-row[data-tiles="7"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container kpi (min-width: 1040px) {
+  .kpi-row[data-tiles="6"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .kpi-row[data-tiles="7"] {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
 }
 .stat-tile {
+  container-type: inline-size; /* the value's size follows the tile's width */
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 12px var(--space);
   min-width: 0;
+}
+@container (max-width: 150px) {
+  .stat-value {
+    font-size: var(--size-h3);
+    line-height: var(--leading-h3);
+  }
 }
 .stat-tile.warn {
   border-color: var(--warn-border);
@@ -35,12 +63,15 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+/* KIN-179: a value stays on one line ("2 hr 11 min"): h2, or h3 in a narrow tile. */
 .stat-value {
   font-size: var(--size-h2);
   line-height: var(--leading-h2);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .stat-delta,
 .stat-footer {
@@ -94,17 +125,20 @@
 }
 
 /* Tasks by state: name, bar on one scale, count — the count is text, the bar repeats it. */
+/* KIN-179: the rows share their columns (subgrid), so a long state name moves every bar alike: the bars line up. */
 .state-bars {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   gap: 8px;
 }
 .state-bars li {
   display: grid;
-  grid-template-columns: minmax(7rem, auto) 1fr auto;
-  gap: 8px;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(7rem, auto) 1fr auto; /* where subgrid is missing */
+  grid-template-columns: subgrid;
   align-items: center;
 }
 .state-name,

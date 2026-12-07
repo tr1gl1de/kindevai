@@ -259,7 +259,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await renderApp("/runners/r1", "ru");
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
-    expect(within(section).getByRole("spinbutton", { name: "Лимит Owner'а" })).toBeInTheDocument();
+    expect(within(section).getByRole("spinbutton", { name: "Лимит владельца" })).toBeInTheDocument();
   });
 });
 

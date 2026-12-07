@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -56,50 +56,55 @@ export function AlertsPage() {
 export function useAlertText() {
   const { t, i18n } = useTranslation();
   return (a: Alert) => {
+    // KIN-179: runners and tasks by name (the list names them); an id the server could not name stays as it is.
+    const name = (id: string) => a.names?.[id] || id;
+    const machine = a.details.machineId;
+    const subject =
+      a.kind === "storage_level" && machine && a.details.role ? `${name(machine)}/${a.details.role}` : name(a.subject);
     switch (a.kind) {
       case "runner_unreachable":
-        return t("alerts.kind_runner_unreachable", { subject: a.subject });
+        return t("alerts.kind_runner_unreachable", { subject });
       case "storage_level":
-        return t("alerts.kind_storage_level", { subject: a.subject, usedPercent: a.details.usedPercent ?? "?" });
+        return t("alerts.kind_storage_level", { subject, usedPercent: a.details.usedPercent ?? "?" });
       case "egress_check_failed":
-        return t("alerts.kind_egress_check_failed", { subject: a.subject, code: a.details.code ?? "?" });
+        return t("alerts.kind_egress_check_failed", { subject, code: a.details.code ?? "?" });
       case "ci_failed":
-        return t("alerts.kind_ci_failed", { subject: a.subject, conclusion: a.details.conclusion ?? "?" });
+        return t("alerts.kind_ci_failed", { subject, conclusion: a.details.conclusion ?? "?" });
       case "integration_circuit_open":
-        return t("alerts.kind_integration_circuit_open", { subject: a.subject });
+        return t("alerts.kind_integration_circuit_open", { subject });
       case "task_blocked":
-        return t("alerts.kind_task_blocked", { subject: a.subject, reason: a.details.reason ?? "?" });
+        return t("alerts.kind_task_blocked", { subject, reason: a.details.reason ?? "?" });
       case "runner_output_full":
         return t("alerts.kind_runner_output_full");
       case "cli_held":
         return t("alerts.kind_cli_held", {
           agent: a.details.agent ?? "?",
-          runnerId: a.details.runnerId ?? "?",
+          runnerId: a.details.runnerId ? name(a.details.runnerId) : "?",
           cause: t(`agents.cause_${a.details.cause ?? "rate_limit"}`, {
             defaultValue: a.details.cause ?? "?",
           }),
         });
       case "youtrack_write_failed":
-        return t("alerts.kind_youtrack_write_failed", { subject: a.subject, code: a.details.code ?? "?" });
+        return t("alerts.kind_youtrack_write_failed", { subject, code: a.details.code ?? "?" });
       case "cli_usage_limit_hit":
       case "cli_usage_high":
         return t(`alerts.kind_${a.kind}`, {
           cli: a.details.cli ?? "?",
-          runnerId: a.details.runnerId ?? "?",
+          runnerId: a.details.runnerId ? name(a.details.runnerId) : "?",
           window: a.details.window ?? "?",
           usedPercent: a.details.usedPercent ?? "?",
           resetsAt: a.details.resetsAt ? new Date(a.details.resetsAt).toLocaleString(i18n.language) : "?",
         });
       case "owner_recovered":
-        return t("alerts.kind_owner_recovered", { subject: a.subject });
+        return t("alerts.kind_owner_recovered", { subject });
       case "runner_terminal_opened":
-        return t("alerts.kind_runner_terminal_opened", { subject: a.subject, login: a.details.login ?? "?" });
+        return t("alerts.kind_runner_terminal_opened", { subject, login: a.details.login ?? "?" });
       case "passkey_clone_suspected":
-        return t("alerts.kind_passkey_clone_suspected", { subject: a.subject, name: a.details.name ?? "?" });
+        return t("alerts.kind_passkey_clone_suspected", { subject, name: a.details.name ?? "?" });
       case "artifact_telegram_failed":
-        return t("alerts.kind_artifact_telegram_failed", { subject: a.subject, files: a.details.files ?? "?" });
+        return t("alerts.kind_artifact_telegram_failed", { subject, files: a.details.files ?? "?" });
       default:
-        return t("alerts.kind_other", { kind: a.kind, subject: a.subject });
+        return t("alerts.kind_other", { kind: a.kind, subject });
     }
   };
 }
@@ -199,6 +204,7 @@ function AlertTable({ items }: { items: Alert[] }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
+        cardsBelow={WIDE_TABLE}
       />
       {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
     </>

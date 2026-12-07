@@ -61,6 +61,7 @@ type ActivityView struct {
 	Number     int       `json:"number,omitempty"`
 	Repository string    `json:"repository,omitempty"`
 	ApprovalID string    `json:"approvalId,omitempty"`
+	Scope      string    `json:"scope,omitempty"`
 	Decision   string    `json:"decision,omitempty"`
 }
 
@@ -148,7 +149,7 @@ func view(v app.View) OverviewView {
 	for _, a := range v.Activity {
 		out.Activity = append(out.Activity, ActivityView{Kind: string(a.Kind), At: a.At, ProjectID: a.ProjectID,
 			TaskID: a.TaskID, TaskTitle: a.TaskTitle, URL: a.URL, Number: a.Number, Repository: a.Repository,
-			ApprovalID: a.ApprovalID, Decision: a.Decision})
+			ApprovalID: a.ApprovalID, Scope: a.Scope, Decision: a.Decision})
 	}
 	return out
 }

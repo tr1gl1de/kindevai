@@ -70,7 +70,7 @@ export function KpiRow({ o }: { o: Overview }) {
   return (
     <section className="kpi-section" aria-labelledby="kpi-title">
       <h2 id="kpi-title" className="visually-hidden">{t("overview.kpiTitle")}</h2>
-      <ul className="kpi-row">
+      <ul className="kpi-row" data-tiles={o.runners ? 7 : 6}>
         <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
         <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
         <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { Meter } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
 import { doneCount } from "./steps";
@@ -30,11 +31,20 @@ function Progress() {
   if (!steps) return null;
   const done = doneCount(steps);
   if (done === steps.length) return null;
+  const title = t("setupGuide.bannerTitle", { done, total: steps.length });
   return (
     <section className="card setup-banner" aria-labelledby="setup-banner-title">
-      <h2 id="setup-banner-title">{t("setupGuide.bannerTitle", { done, total: steps.length })}</h2>
+      <h2 id="setup-banner-title">{title}</h2>
       <p>{t("setupGuide.bannerText")}</p>
-      <progress max={steps.length} value={done} aria-labelledby="setup-banner-title" />
+      {/* KIN-185: the shared Meter, so the track and fill are the brand meter tokens in every theme. */}
+      <Meter
+        size="mini"
+        className="setup-meter"
+        label={title}
+        value={(100 * done) / steps.length}
+        valueText={t("setupGuide.bannerProgress", { done, total: steps.length })}
+        tone="ok"
+      />
       <ol className="setup-checklist" aria-label={t("setupGuide.checklistLabel")}>
         {steps.map((s) => (
           <li key={s.id}>

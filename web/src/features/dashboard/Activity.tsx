@@ -1,10 +1,12 @@
-import { useState, type PointerEvent } from "react";
+import { useId, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useMediaQuery } from "../../ui/useMediaQuery";
 
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
@@ -161,16 +163,35 @@ function ActivityItem({ a }: { a: OverviewActivity }) {
   );
 }
 
+/** How many events the feed shows before "Show all" (KIN-185: keeps the overview short), fewer on a phone. */
+const PREVIEW = 5;
+const PREVIEW_PHONE = 3;
+
 /** The newest merges, approval requests and decisions, and failures of the period, with links. */
 export function ActivityFeed({ o }: { o: Overview }) {
   const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const listId = useId();
+  const preview = useMediaQuery("(max-width: 767.98px)") ? PREVIEW_PHONE : PREVIEW;
+  const shown = all ? o.activity : o.activity.slice(0, preview);
+  const more = o.activity.length > preview;
   return (
-    <Card title={t("overview.activityTitle")} className="activity-card">
+    <Card
+      title={t("overview.activityTitle")}
+      className="activity-card"
+      actions={
+        more && (
+          <Button variant="ghost" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
+            {all ? t("overview.activityFewer") : t("overview.activityAll", { count: o.activity.length })}
+          </Button>
+        )
+      }
+    >
       {o.activity.length === 0 ? (
         <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
       ) : (
-        <ol className="activity-list">
-          {o.activity.map((a, i) => (
+        <ol className="activity-list" id={listId}>
+          {shown.map((a, i) => (
             <ActivityItem key={`${a.kind}-${a.taskId}-${a.approvalId ?? ""}-${i}`} a={a} />
           ))}
         </ol>

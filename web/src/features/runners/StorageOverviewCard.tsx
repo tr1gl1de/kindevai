@@ -58,8 +58,8 @@ function MachineRow({ m }: { m: StorageMachine }) {
         <h3>{runner ? <Link to={`/runners/${encodeURIComponent(m.id)}`}>{m.name}</Link> : name}</h3>
         {runner && <AvailabilityBadge availability={m.availability} />}
       </div>
-      {runner && !m.diskHeavyAllowed && <p className="warning">{t("storage.diskHeavyPaused")}</p>}
       {v ? <VolumeRow v={v} machine={name} /> : <p className="muted">{t("storage.noReport")}</p>}
+      {runner && !m.diskHeavyAllowed && <p className="warning">{t("storage.diskHeavyPaused")}</p>}
     </li>
   );
 }

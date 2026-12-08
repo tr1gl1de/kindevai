@@ -284,6 +284,10 @@ describe("first-run checklist on the overview", () => {
     );
     const { container } = await renderApp("/");
     const banner = await screen.findByRole("region", { name: "Finish setup 1/4" });
+    // KIN-185: the shared Meter (brand track and fill), with the count as its value text.
+    const bar = within(banner).getByRole("progressbar", { name: "Finish setup 1/4" });
+    expect(bar).toHaveAttribute("aria-valuetext", "1 of 4 steps done");
+    expect(bar).toHaveClass("meter-track");
     expect(within(banner).getByRole("link", { name: "Continue setup" })).toHaveAttribute("href", "/setup");
     await expectAccessible(container);
     await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide setup guide" }));

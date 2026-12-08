@@ -3,6 +3,7 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import { DEMO_NOW, pinLiveValues, type Ids } from "./support/demo";
 import { telegramTheme, type Variant } from "./support/matrix";
 import { screens, type Screen } from "./support/screens";
+import { measureOverview } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
@@ -86,6 +87,14 @@ for (const s of screens) {
       expect.soft(unknownViolations(await axeViolations(page), s.name, variant), "axe WCAG 2.2 AA violations").toEqual([]);
       // Phones and the Mini App: every tap target is at least 44×44 px (ux.md; KIN-163).
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
+
+      if (s.name === "overview") {
+        // KIN-185: one-line deltas, full KPI rows of equal height, and a short page (~2000 px wide, ~3500 px on phones).
+        const o = await measureOverview(page);
+        expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
+        expect.soft(o.rows, "KPI rows with unequal tiles or an empty cell").toEqual([]);
+        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 2000 : 3500);
+      }
 
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       expect.soft(errors, "console errors").toEqual([]);

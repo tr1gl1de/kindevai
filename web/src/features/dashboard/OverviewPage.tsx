@@ -5,6 +5,7 @@ import type { OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { SetupBanner } from "../setup/SetupBanner";
@@ -15,6 +16,9 @@ import { CliLimitsCard } from "./CliLimitsCard";
 import { IntegrationsCard } from "./IntegrationsCard";
 import { KpiRow, KpiSkeleton } from "./KpiRow";
 import "./dashboard.css";
+
+/** Phones (ux.md breakpoints): the KPI row before the notices. */
+const PHONE = "(max-width: 767.98px)";
 
 const PERIODS: { id: OverviewPeriod; days: number }[] = [
   { id: "7d", days: 7 },
@@ -33,11 +37,19 @@ export function OverviewPage() {
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
   const q = useOverview(period);
   const firstRun = q.data?.projects === 0;
+  // KIN-185: on a phone the metrics come first once there are any; the success card and the setup checklist follow.
+  const phone = useMediaQuery(PHONE);
+  const notices = (
+    <>
+      {me && <FirstMergeCard userId={me.id} />}
+      {owner && <SetupBanner />}
+    </>
+  );
+  const noticesAfterKpi = phone && !!q.data && !firstRun;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
-      {me && <FirstMergeCard userId={me.id} />}
-      {owner && <SetupBanner />}
+      {!noticesAfterKpi && notices}
       {q.isError && !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : firstRun ? (
@@ -55,15 +67,19 @@ export function OverviewPage() {
         </EmptyState>
       ) : (
         <>
-          <fieldset className="segmented period-switch">
-            <legend>{t("overview.period")}</legend>
-            {PERIODS.map((p) => (
-              <label key={p.id}>
-                <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
-                {t("overview.days", { count: p.days })}
-              </label>
-            ))}
-          </fieldset>
+          <div className="overview-toolbar">
+            <fieldset className="segmented period-switch">
+              <legend className="visually-hidden">{t("overview.period")}</legend>
+              {PERIODS.map((p) => (
+                <label key={p.id}>
+                  <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
+                  {t("overview.days", { count: p.days })}
+                </label>
+              ))}
+            </fieldset>
+            {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}
+            <p className="trend-note muted">{t("overview.trendNote", { days: PERIODS.find((p) => p.id === period)!.days })}</p>
+          </div>
           {q.isError && q.data && (
             <div className="warning overview-stale">
               <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
@@ -73,6 +89,7 @@ export function OverviewPage() {
           {q.data ? (
             <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
               <KpiRow o={q.data} />
+              {noticesAfterKpi && notices}
               <div className="overview-grid">
                 <AgentHoursChart o={q.data} />
                 <TasksByState o={q.data} />
@@ -86,9 +103,10 @@ export function OverviewPage() {
       )}
       {owner && (
         <div className="overview-grid health">
+          {/* KIN-185: limits and integrations pair up in one row; storage, a line per machine, spans the row under them. */}
           <CliLimitsCard />
-          <StorageOverviewCard />
           <IntegrationsCard />
+          <StorageOverviewCard />
         </div>
       )}
     </>

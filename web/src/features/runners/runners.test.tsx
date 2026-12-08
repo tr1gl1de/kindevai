@@ -434,4 +434,20 @@ describe("runner page layout (KIN-181)", () => {
     expect(parallel).toHaveClass("card");
     expect(parallel.querySelector(".card")).toBeNull(); // no card nested in the card
   });
+
+  // KIN-186: the project choice is headed like the cards above it, and Disable/Revoke sit in their own card.
+  it("heads the projects card like the others and keeps Disable and Revoke in a card", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    await renderApp("/runners/r1");
+    expect(await screen.findByRole("heading", { level: 2, name: "Projects this runner may work on" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Projects this runner may work on" })).toBeInTheDocument();
+    const access = screen.getByRole("region", { name: "Runner access" });
+    expect(access).toHaveClass("card");
+    expect(within(access).getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+  });
 });

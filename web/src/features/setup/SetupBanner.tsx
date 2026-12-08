@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
@@ -14,15 +14,23 @@ import "./setup.css";
  * Overview: the "Finish setup N/4" checklist for the Owner while setup is incomplete and the guide was not dismissed
  * (KIN-146, KIN-162): each step from the real state, linking into its wizard step.
  */
-export function SetupBanner() {
+export function SetupBanner({ onSettled }: { onSettled?: () => void }) {
   const guide = useSetupGuide();
+  // KIN-187 (onSettled must be a stable callback): the Overview reveals its content once it knows whether the banner shows, so nothing moves under it.
+  const hidden = guide.isError || guide.data?.dismissed === true;
+  useEffect(() => {
+    if (hidden) onSettled?.();
+  }, [hidden, onSettled]);
   if (!guide.data || guide.data.dismissed) return null;
-  return <Progress />;
+  return <Progress onSettled={onSettled} />;
 }
 
-function Progress() {
+function Progress({ onSettled }: { onSettled?: () => void }) {
   const { t } = useTranslation();
   const progress = useSetupProgress();
+  useEffect(() => {
+    if (!progress.pending) onSettled?.();
+  }, [progress.pending, onSettled]);
   const dismiss = useDismissSetupGuide();
   const notify = useNotify();
   const [error, setError] = useState<string>();

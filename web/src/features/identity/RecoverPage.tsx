@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
+import { linkError } from "./signInError";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -78,13 +79,13 @@ export function RecoverPage() {
     clear(f);
   };
   const passkeys = preview.data?.passkeys ?? [];
+  const toSignIn = { to: "/", label: t("login.backToSignIn") };
 
   return (
-    <AuthLayout>
-      <PageHeading>{t("recover.title")}</PageHeading>
-      {!token && <ErrorState message={t("recover.recovery_invalid")} />}
+    <AuthLayout title={t("recover.title")} mark={!token || (preview.isError && !done) ? "none" : "kibi"}>
+      {!token && <ErrorState title={t("login.linkInvalidTitle")} message={t("recover.recovery_invalid")} back={toSignIn} />}
       {token && preview.isPending && <Loading />}
-      {token && preview.isError && !done && <ErrorState message={errorMessage(t, preview.error)} />}
+      {token && preview.isError && !done && <ErrorState title={linkError(preview.error, "recovery_") ? t("login.linkInvalidTitle") : undefined} message={errorMessage(t, preview.error)} back={toSignIn} />}
       {done && (
         <section className="card secret" aria-labelledby="recover-done">
           <h2 id="recover-done" ref={doneHeading} tabIndex={-1}>

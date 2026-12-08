@@ -1,7 +1,8 @@
 import { Fragment } from "react";
 
-// A command-line flag inside a sentence: "--allow-terminal", "--max-parallel-steps".
-const FLAG = /(--[a-z](?:[a-z0-9-]*[a-z0-9])?)/;
+// A command-line flag inside a sentence: "--allow-terminal", "--max-parallel-steps"; or a platform command with a
+// hyphenated subcommand: "ai-platform recover-owner" (KIN-187).
+const FLAG = /(--[a-z](?:[a-z0-9-]*[a-z0-9])?|\bai-platform [a-z]+(?:-[a-z]+)+)/;
 
 /**
  * A translated sentence with every CLI flag in it set as code that never breaks at its own hyphens (KIN-181): the line
@@ -18,6 +19,39 @@ export function CliText({ children }: { children: string }) {
         ) : (
           <Fragment key={i}>{part}</Fragment>
         ),
+      )}
+    </>
+  );
+}
+
+/**
+ * A machine, repository or path name ("anna-macbook/workspaces", "atlas-mobile/atlas-app") that breaks only after a
+ * "/", never at its own hyphens (KIN-186): each part up to a slash is unbreakable, with a break chance after the slash.
+ */
+export function Name({ children }: { children: string }) {
+  const parts = children.split(/(?<=\/)/);
+  return (
+    <span className="name-text">
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          <span className="name-part">{p}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+// A hyphenated or slashed name inside a sentence: "win-ws-07", "anna-macbook/workspaces", "src/booking". A trailing
+// dot or hyphen stays outside (end of the sentence).
+const NAME = /([A-Za-z0-9_][\w.]*(?:[-/][\w.]*[A-Za-z0-9_])+)/;
+
+/** A translated sentence with every machine, repository or path name in it set as a Name (KIN-186). */
+export function NameText({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(NAME).map((part, i) =>
+        i % 2 === 1 ? <Name key={i}>{part}</Name> : <Fragment key={i}>{part}</Fragment>,
       )}
     </>
   );

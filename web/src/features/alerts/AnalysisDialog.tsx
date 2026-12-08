@@ -18,7 +18,7 @@ export function AnalysisStatus({ task }: { task: AlertAnalysisTask }) {
     );
   }
   if (task.failure) {
-    return <span className="muted">{t("alerts.analysisFailed", { project: task.youtrackProject, code: task.failure })}</span>;
+    return <span className="muted">{t("alerts.analysisFailed", { project: task.youtrackProject, code: task.failure.replaceAll("_", " ") })}</span>;
   }
   return <span className="muted">{t("alerts.analysisPending", { project: task.youtrackProject })}</span>;
 }

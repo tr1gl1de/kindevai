@@ -245,6 +245,19 @@ describe("business IDE layout", () => {
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
   });
 
+  it("draws skeleton rows, not a Loading line, while the tree's projects load (KIN-187)", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    server.use(http.get("/api/projects", () => new Promise<Response>(() => {})));
+    await renderApp("/");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(nav.querySelector(".tree-skeleton")).not.toBeNull());
+    const placeholder = nav.querySelector(".tree-skeleton")!;
+    expect(placeholder).toHaveAttribute("aria-busy", "true");
+    expect(placeholder.querySelectorAll(".tree-skeleton-row").length).toBeGreaterThanOrEqual(3);
+    expect(within(nav).queryByText("Loading…", { selector: ":not(.visually-hidden)" })).toBeNull();
+  });
+
   it("moves through the tree with the keyboard and loads a project's tasks when it opens", async () => {
     restore = stubViewport(1440);
     ideServer();

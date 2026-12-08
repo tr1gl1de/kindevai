@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { AuthLayout } from "../identity/AuthLayout";
 import { LoginPage } from "../identity/LoginPage";
@@ -22,8 +22,7 @@ export function MiniAppSignIn({ initData }: { initData: string }) {
   if (withPassword) return <LoginPage />;
   const notLinked = isApiError(login.error, "telegram_not_linked");
   return (
-    <AuthLayout>
-      <PageHeading>{notLinked ? t("telegram.notLinkedTitle") : t("telegram.signInTitle")}</PageHeading>
+    <AuthLayout title={notLinked ? t("telegram.notLinkedTitle") : t("telegram.signInTitle")} mark={login.isError && !notLinked ? "none" : "kibi"}>
       {(login.isPending || login.isIdle) && <Loading label={t("telegram.signingIn")} />}
       {notLinked && (
         <>

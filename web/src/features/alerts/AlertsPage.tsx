@@ -13,6 +13,9 @@ import { useAlertAction, useAlerts, type AlertFilter } from "./api";
 import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
+import { NameText } from "../../ui/CliText";
+import { Menu } from "../../ui/Menu";
+import type { TFunction } from "i18next";
 
 const filters: AlertFilter[] = ["active", "all"];
 
@@ -68,13 +71,13 @@ export function useAlertText() {
       case "storage_level":
         return t("alerts.kind_storage_level", { subject, usedPercent: a.details.usedPercent ?? "?" });
       case "egress_check_failed":
-        return t("alerts.kind_egress_check_failed", { subject, code: a.details.code ?? "?" });
+        return t("alerts.kind_egress_check_failed", { subject, code: codeLabel(t, "network.r_", a.details.code) });
       case "ci_failed":
-        return t("alerts.kind_ci_failed", { subject, conclusion: a.details.conclusion ?? "?" });
+        return t("alerts.kind_ci_failed", { subject, conclusion: codeLabel(t, "alerts.conclusion_", a.details.conclusion) });
       case "integration_circuit_open":
         return t("alerts.kind_integration_circuit_open", { subject });
       case "task_blocked":
-        return t("alerts.kind_task_blocked", { subject, reason: a.details.reason ?? "?" });
+        return t("alerts.kind_task_blocked", { subject, reason: lowerFirst(codeLabel(t, "tasks.block_", a.details.reason)) });
       case "runner_output_full":
         return t("alerts.kind_runner_output_full");
       case "cli_held":
@@ -86,7 +89,7 @@ export function useAlertText() {
           }),
         });
       case "youtrack_write_failed":
-        return t("alerts.kind_youtrack_write_failed", { subject, code: a.details.code ?? "?" });
+        return t("alerts.kind_youtrack_write_failed", { subject, code: codeLabel(t, "tasks.publicationError_", a.details.code) });
       case "cli_usage_limit_hit":
       case "cli_usage_high":
         return t(`alerts.kind_${a.kind}`, {
@@ -109,6 +112,19 @@ export function useAlertText() {
     }
   };
 }
+
+/**
+ * KIN-186: a code the server recorded (a block reason, a CI conclusion, an egress or YouTrack error) as its label; one
+ * without a label reads as words ("project not found"), never as a raw code.
+ */
+export function codeLabel(t: TFunction, prefix: string, code: string | undefined): string {
+  if (!code) return "?";
+  const words = code.replaceAll("_", " ");
+  // A server code is data: only a plain identifier may name a key (no "." or ":" reaching i18next's separators).
+  if (!/^[a-z0-9_]+$/i.test(code)) return words;
+  return t(`${prefix}${code}` as "alerts.title", { defaultValue: words });
+}
+const lowerFirst = (s: string) => s.charAt(0).toLocaleLowerCase() + s.slice(1);
 
 const actions: AlertAction[] = ["acknowledge", "resolve", "dismiss"];
 const severityRank: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
@@ -144,7 +160,9 @@ function AlertTable({ items }: { items: Alert[] }) {
       header: t("alerts.colAlert"),
       render: (a) => (
         <>
-          {text(a)}
+          <span>
+            <NameText>{text(a)}</NameText>
+          </span>
           {a.occurrences > 1 && <div className="muted">{t("alerts.occurrences", { count: a.occurrences })}</div>}
         </>
       ),
@@ -166,39 +184,40 @@ function AlertTable({ items }: { items: Alert[] }) {
     {
       key: "actions",
       header: t("alerts.colActions"),
-      render: (a) =>
-        a.canManage || a.canSuggestAnalysis || a.analysisTask ? (
+      // KIN-186: one visible action, the next step of the alert's lifecycle; the others in its "…" menu.
+      render: (a) => {
+        const all: { id: string; label: string; aria: string; run: () => void }[] = [
+          ...(a.canManage ? actions.filter((x) => x !== "acknowledge" || a.state === "OPEN") : []).map((x) => ({
+            id: x,
+            label: t(`alerts.action_${x}`),
+            aria: t(`alerts.action_${x}_label`, { alert: text(a) }),
+            run: () => void run(a, x),
+          })),
+          ...((!a.analysisTask || a.analysisTask.failure) && a.canSuggestAnalysis
+            ? [{ id: "analysis", label: t("alerts.action_analysis"), aria: t("alerts.action_analysis_label", { alert: text(a) }), run: () => setAnalysis(a) }]
+            : []),
+        ];
+        const [main, ...more] = all;
+        if (!main && !a.analysisTask) return <span className="muted">—</span>;
+        return (
           <div className="actions">
-            {a.canManage &&
-              actions
-                .filter((x) => x !== "acknowledge" || a.state === "OPEN")
-                .map((x) => (
-                  <Button
-                    key={x}
-                    variant="ghost"
-                    size="sm"
-                    disabled={act.isPending}
-                    aria-label={t(`alerts.action_${x}_label`, { alert: text(a) })}
-                    onClick={() => void run(a, x)}
-                  >
-                    {t(`alerts.action_${x}`)}
-                  </Button>
-                ))}
             {a.analysisTask && <AnalysisStatus task={a.analysisTask} />}
-            {(!a.analysisTask || a.analysisTask.failure) && a.canSuggestAnalysis && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={t("alerts.action_analysis_label", { alert: text(a) })}
-                onClick={() => setAnalysis(a)}
-              >
-                {t("alerts.action_analysis")}
-              </Button>
+            {main && (
+              <div className="alert-actions">
+                <Button variant="secondary" size="sm" disabled={act.isPending && main.id !== "analysis"} aria-label={main.aria} onClick={main.run}>
+                  {main.label}
+                </Button>
+                {more.length > 0 && (
+                  <Menu
+                    label={t("alerts.moreActions_label", { alert: text(a) })}
+                    items={more.map((m) => ({ id: m.id, label: m.label, onSelect: m.run, disabled: act.isPending && m.id !== "analysis" }))}
+                  />
+                )}
+              </div>
             )}
           </div>
-        ) : (
-          <span className="muted">—</span>
-        ),
+        );
+      },
     },
   ];
 

@@ -8,6 +8,9 @@ export const ru: Messages = {
     sortAscending: "{{column}}, по возрастанию",
     sortDescending: "{{column}}, по убыванию",
     learnMore: "Подробнее",
+    timeAgo: "{{duration}} назад",
+    timeIn: "через {{duration}}",
+    timeNow: "только что",
   },
   app: {
     title: "Kindevai",
@@ -15,6 +18,7 @@ export const ru: Messages = {
     loading: "Загрузка…",
     unreachable: "Нет связи с сервером Kindevai. Проверьте, что он запущен, и попробуйте снова.",
     retry: "Повторить",
+    errorTitle: "Не удалось загрузить",
     loadFailed: "Не удалось загрузить страницу. Возможно, приложение обновилось: перезагрузите, чтобы продолжить.",
     reload: "Перезагрузить",
     signedInAs: "Вы вошли как",
@@ -51,7 +55,7 @@ export const ru: Messages = {
     alertsOpen_other: "{{count}} открытого алерта",
     notFound: "Страница не найдена",
     notFoundText: "По этому адресу ничего нет.",
-    home: "Перейти к обзору",
+    notFoundNext: "Куда перейти",
   },
   userMenu: {
     label: "Меню пользователя",
@@ -114,9 +118,14 @@ export const ru: Messages = {
   },
   setup: {
     title: "Настройка Kindevai",
-    intro: "Создайте учётную запись владельца. Одноразовый токен настройки лежит на сервере в каталоге данных, в файле «secrets/setup-token».",
+    intro: "Создайте учётную запись владельца. Для этого нужен одноразовый токен настройки с сервера.",
+    tokenRun: "Выведите токен на сервере:",
+    tokenDocker: "В Docker:",
+    tokenFile: "Он также лежит в этом файле в каталоге данных:",
+    copyCommand: "Скопировать команду",
+    copyFailed: "В этом браузере копирование недоступно. Выделите команду и скопируйте её.",
     token: "Токен настройки",
-    tokenHint: "На сервере выполните «ai-platform setup-token» (в Docker: «docker compose exec cp ai-platform setup-token»). Действует один час.",
+    tokenHint: "Действует один час.",
     login: "Логин владельца",
     loginHint: "3–64 символа: латинские буквы, цифры, точка, дефис, подчёркивание.",
     password: "Пароль",
@@ -444,7 +453,7 @@ export const ru: Messages = {
     kind_egress_check_failed: "Раннер {{subject}}: проверка исходящего трафика не прошла ({{code}})",
     kind_ci_failed: "CI упал на {{subject}} ({{conclusion}})",
     kind_integration_circuit_open: "Интеграция {{subject}} не отвечает: вызовы приостановлены",
-    kind_task_blocked: "Задача «{{subject}}» заблокирована ({{reason}})",
+    kind_task_blocked: "Задача «{{subject}}» заблокирована: {{reason}}",
     kind_runner_output_full: "Хранилище вывода раннеров заполнено: новый вывод отбрасывается",
     kind_cli_held: "{{agent}} на раннере {{runnerId}}: {{cause}}. Исправьте на раннере и отметьте готовым на странице «Агенты»",
     kind_youtrack_write_failed: "Запись в YouTrack по {{subject}} не удалась ({{code}})",
@@ -467,6 +476,13 @@ export const ru: Messages = {
     // KIN-61: задача на анализ в YouTrack, создаётся только после подтверждения.
     action_analysis: "Предложить задачу анализа",
     action_analysis_label: "Предложить задачу анализа в YouTrack: {{alert}}",
+    moreActions_label: "Другие действия: {{alert}}",
+    conclusion_failure: "проверки не прошли",
+    conclusion_timed_out: "проверки не уложились во время",
+    conclusion_cancelled: "проверки отменены",
+    conclusion_action_required: "проверки ждут действия",
+    conclusion_startup_failure: "проверки не запустились",
+    conclusion_stale: "проверки устарели",
     analysisTitle: "Создать задачу анализа в YouTrack?",
     analysisText: "Задача ниже создаётся в YouTrack только после вашего подтверждения. Секреты скрыты.",
     analysisLoading: "Готовим черновик…",
@@ -518,6 +534,7 @@ export const ru: Messages = {
   },
   approvals: {
     title: "Согласования",
+    detailTitle: "Согласование", // KIN-187: the heading of its page while the data is missing
     intro: "Здесь владелец решает по планам уровня L2/L3 и по шагам, вышедшим за согласованную область изменений.",
     introMore: "Каждое решение относится к одной ревизии плана.",
     filterLabel: "Показать",
@@ -631,6 +648,7 @@ export const ru: Messages = {
   },
   tasks: {
     title: "Задачи",
+    detailTitle: "Задача", // KIN-187: the heading of its page while the data is missing
     projectLink: "Задачи проекта",
     intro: "Задачи ваших проектов: состояние, исполняемый план и время, которое на них потратили ИИ-агенты.",
     filterProject: "Проект",
@@ -1092,6 +1110,8 @@ export const ru: Messages = {
     err_disabled_globally: "Владелец выключил этот CLI глобально; в проекте его включить нельзя.",
   },
   login: {
+    linkInvalidTitle: "Ссылка не работает", // KIN-187: an invalid, used or expired recovery or invitation link
+    backToSignIn: "Вернуться ко входу", // KIN-187: the way back from an invalid recovery or invitation link
     title: "Вход",
     login: "Логин",
     password: "Пароль",
@@ -1235,6 +1255,7 @@ export const ru: Messages = {
   },
   projects: {
     title: "Проекты",
+    detailTitle: "Проект", // KIN-187: the heading of its page while the data is missing
     new: "Новый проект",
     cancel: "Отмена",
     name: "Название",
@@ -1295,6 +1316,7 @@ export const ru: Messages = {
   },
   runners: {
     title: "Раннеры",
+    detailTitle: "Раннер", // KIN-187: the heading of its page while the data is missing
     intro: "Машины, на которых CLI агентов работают над вашими проектами.",
     introMore: "Новая машина регистрируется одноразовым токеном и ждёт, пока вы сверите её отпечаток и одобрите её.",
     add: "Добавить раннер",
@@ -1357,6 +1379,8 @@ export const ru: Messages = {
     revoke: "Отозвать",
     approved: "{{name}} одобрен.",
     projectsSaved: "Проекты {{name}} сохранены.",
+    accessTitle: "Доступ раннера",
+    accessHint: "«Отключить» приостанавливает раннер до включения; «Отозвать» навсегда отклоняет его ключ.",
     parallelTitle: "Параллельные шаги",
     parallelHint: "Планировщик даёт этому раннеру не больше меньшего из вашего лимита и флага раннера --max-parallel-steps. Ваш лимит может только понизить флаг раннера, но не поднять.",
     parallelFlag: "Флаг раннера",
@@ -1439,7 +1463,6 @@ export const ru: Messages = {
     source_probe: "Запрошено у CLI",
     updated: "Обновлено {{ago}}",
     stale: "Устарело — последние данные {{ago}}",
-    justNow: "только что",
     heldUntil: "Новая работа для этого CLI ждёт до {{at}}.",
     account: "Подписка: {{account}}",
     refresh: "Обновить",
@@ -2017,6 +2040,7 @@ export const ru: Messages = {
     groupAttempt: "Попытка шага {{attempt}}",
     answerFiles: "Файлы этого ответа",
     preview: "Просмотр",
+    moreActions: "Другие действия с {{name}}",
     previewName: "Просмотр {{name}}",
     download: "Скачать",
     downloadName: "Скачать {{name}}",

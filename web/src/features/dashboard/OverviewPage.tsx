@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
@@ -37,85 +37,110 @@ export function OverviewPage() {
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
   const q = useOverview(period);
   const firstRun = q.data?.projects === 0;
-  // KIN-185: on a phone the metrics come first once there are any; the success card and the setup checklist follow.
+  // KIN-187: the content shows in one step, once the metrics and the cards above them (first merge, setup banner)
+  // are known; until then a skeleton of the whole page holds the place, so nothing moves while it loads.
+  const [firstMergeSettled, setFirstMergeSettled] = useState(!me);
+  const [setupSettled, setSetupSettled] = useState(!owner);
+  const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
+  const onSetup = useCallback(() => setSetupSettled(true), []);
+  // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
+  const [revealed, setRevealed] = useState(false);
+  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled))) setRevealed(true);
+  const ready = revealed;
+  // KIN-185: on a phone the metrics come first; the success card and the setup checklist follow the KPI row. The
+  // content is revealed in one step (above), so the order never changes in front of the user.
   const phone = useMediaQuery(PHONE);
+  const noticesAfterKpi = phone && !firstRun;
   const notices = (
     <>
-      {me && <FirstMergeCard userId={me.id} />}
-      {owner && <SetupBanner />}
+      {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
+      {owner && <SetupBanner onSettled={onSetup} />}
     </>
   );
-  // Decided by the viewport alone (not by whether data arrived), so the cards never jump from above to below.
-  const noticesAfterKpi = phone && !firstRun;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
-      {!noticesAfterKpi && notices}
-      {q.isError && !q.data ? (
-        <>
-          <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-          {noticesAfterKpi && notices}
-        </>
-      ) : firstRun ? (
-        <EmptyState title={t("overview.noProjectsTitle")}>
-          {owner ? (
-            <>
-              <p>{t("overview.noProjectsOwner")}</p>
-              <Link className={buttonClass("secondary")} to="/setup">
-                {t("overview.openSetup")}
-              </Link>
-            </>
-          ) : (
-            <p>{t("overview.noProjectsMember")}</p>
-          )}
-        </EmptyState>
-      ) : (
-        <>
-          <div className="overview-toolbar">
-            <fieldset className="segmented period-switch">
-              <legend className="visually-hidden">{t("overview.period")}</legend>
-              {PERIODS.map((p) => (
-                <label key={p.id}>
-                  <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
-                  {t("overview.days", { count: p.days })}
-                </label>
-              ))}
-            </fieldset>
-            {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}
-            <p className="trend-note muted">{t("overview.trendNote", { days: PERIODS.find((p) => p.id === period)!.days })}</p>
-          </div>
-          {q.isError && q.data && (
-            <div className="warning overview-stale">
-              <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
-              <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+      {!ready && <OverviewSkeleton tiles={owner ? 7 : 6} />}
+      <div hidden={!ready}>
+        {!noticesAfterKpi && notices}
+        {q.isError && !q.data ? (
+          <>
+            <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+            {noticesAfterKpi && notices}
+          </>
+        ) : firstRun ? (
+          <EmptyState title={t("overview.noProjectsTitle")}>
+            {owner ? (
+              <>
+                <p>{t("overview.noProjectsOwner")}</p>
+                <Link className={buttonClass("secondary")} to="/setup">
+                  {t("overview.openSetup")}
+                </Link>
+              </>
+            ) : (
+              <p>{t("overview.noProjectsMember")}</p>
+            )}
+          </EmptyState>
+        ) : (
+          <>
+            <div className="overview-toolbar">
+              <fieldset className="segmented period-switch">
+                <legend className="visually-hidden">{t("overview.period")}</legend>
+                {PERIODS.map((p) => (
+                  <label key={p.id}>
+                    <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
+                    {t("overview.days", { count: p.days })}
+                  </label>
+                ))}
+              </fieldset>
+              {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}
+              <p className="trend-note muted">{t("overview.trendNote", { days: PERIODS.find((p) => p.id === period)!.days })}</p>
             </div>
-          )}
-          {q.data ? (
-            <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
-              <KpiRow o={q.data} />
-              {noticesAfterKpi && notices}
-              <div className="overview-grid">
-                <AgentHoursChart o={q.data} />
-                <TasksByState o={q.data} />
-                <ActivityFeed o={q.data} />
+            {q.isError && q.data && (
+              <div className="warning overview-stale">
+                <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
+                <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
               </div>
-            </div>
-          ) : (
-            <>
-              <KpiSkeleton />
-              {noticesAfterKpi && notices}
-            </>
-          )}
-        </>
-      )}
-      {owner && (
-        <div className="overview-grid health">
-          {/* KIN-185: limits and integrations pair up in one row; storage, a line per machine, spans the row under them. */}
-          <CliLimitsCard />
-          <IntegrationsCard />
-          <StorageOverviewCard />
-        </div>
-      )}
+            )}
+            {q.data ? (
+              <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
+                <KpiRow o={q.data} />
+                {noticesAfterKpi && notices}
+                <div className="overview-grid">
+                  <AgentHoursChart o={q.data} />
+                  <TasksByState o={q.data} />
+                  <ActivityFeed o={q.data} />
+                </div>
+              </div>
+            ) : (
+              noticesAfterKpi && notices
+            )}
+          </>
+        )}
+        {owner && (
+          <div className="overview-grid health">
+            {/* KIN-185: limits and integrations pair up in one row; storage, a line per machine, spans the row under them. */}
+            <CliLimitsCard />
+            <IntegrationsCard />
+            <StorageOverviewCard />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The period switch, the KPI row and the three activity cards, in their real places and columns. */
+function OverviewSkeleton({ tiles }: { tiles: 6 | 7 }) {
+  return (
+    <>
+      <div className="period-switch-skeleton skeleton-block" aria-hidden="true" />
+      <KpiSkeleton tiles={tiles} />
+      <div className="overview-grid" aria-hidden="true">
+        <div className="card skeleton-card overview-chart-skeleton" />
+        <div className="card skeleton-card overview-chart-skeleton" />
+        <div className="card skeleton-card activity-card overview-activity-skeleton" />
+      </div>
     </>
   );
 }

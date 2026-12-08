@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
 import { TextAreaField } from "../../ui/Field";
-import { ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -13,8 +13,9 @@ import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { useTelegramMainButton } from "../telegram/buttons";
 import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
-import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Card } from "../../ui/Card";
+import { TaskStateBadge } from "../tasks/badges";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
 export function ApprovalPage() {
@@ -22,7 +23,8 @@ export function ApprovalPage() {
   const { id = "" } = useParams();
   const q = useApproval(id);
 
-  if (q.isPending) return <Skeleton variant="page" />;
+  const back = { to: "/approvals", label: t("approvals.back") };
+  if (q.isPending) return <PageSkeleton back={back} title={t("approvals.detailTitle")} />;
   if (isApiError(q.error, "not_found")) {
     return (
       <>
@@ -32,7 +34,9 @@ export function ApprovalPage() {
       </>
     );
   }
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError) {
+    return <PageError title={t("approvals.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return <ApprovalCard d={q.data} />;
 }
 
@@ -55,8 +59,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
         <StateBadge state={a.state} />
       </div>
 
-      <section aria-labelledby="approval-details" className="page-section">
-        <h2 id="approval-details">{t("approvals.details")}</h2>
+      <Card title={t("approvals.details")} className="page-section">
         <dl className="details">
           <dt>{t("approvals.project")}</dt>
           <dd>{a.projectName}</dd>
@@ -66,7 +69,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
           <dd>{t(`approvals.reason_${a.reason}`)}</dd>
           <dt>{t("approvals.taskState")}</dt>
           <dd>
-            <code>{d.task.state}</code>
+            <TaskStateBadge state={d.task.state} />
           </dd>
           <dt>{t("approvals.revision")}</dt>
           <dd>
@@ -100,7 +103,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
             </>
           )}
         </dl>
-      </section>
+      </Card>
 
       {a.reason === "scope_exceeded" && (
         <section aria-labelledby="approval-scope" className="card warn page-section">
@@ -117,8 +120,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
       )}
 
       {a.findings.length > 0 && (
-        <section aria-labelledby="approval-findings" className="page-section">
-          <h2 id="approval-findings">{t("approvals.findingsTitle")}</h2>
+        <Card title={t("approvals.findingsTitle")} className="page-section">
           <div className="table-wrap">
             <table>
               <thead>
@@ -147,7 +149,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       )}
 
       <Decision d={d} waitsForVerification={waitsForVerification} />
@@ -160,14 +162,13 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
       )}
 
       {others.length > 0 && (
-        <section aria-labelledby="approval-related" className="page-section">
-          <h2 id="approval-related">{t("approvals.relatedTitle")}</h2>
+        <Card title={t("approvals.relatedTitle")} className="page-section">
           <ul className="project-list">
             {others.map((r) => (
               <Related key={r.id} a={r} />
             ))}
           </ul>
-        </section>
+        </Card>
       )}
     </>
   );
@@ -305,8 +306,7 @@ function Diff({ previous, changes }: { previous: PlanRevision; changes: PlanChan
   const { t } = useTranslation();
   const title = t("approvals.diffTitle", { number: previous.number });
   return (
-    <section aria-label={title} className="page-section">
-      <h2>{title}</h2>
+    <Card title={title} className="page-section">
       {changes.length === 0 ? (
         <p className="muted">{t("approvals.diffEmpty")}</p>
       ) : (
@@ -333,15 +333,14 @@ function Diff({ previous, changes }: { previous: PlanRevision; changes: PlanChan
           </table>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
 function Plan({ revision: r }: { revision: PlanRevision }) {
   const { t } = useTranslation();
   return (
-    <section aria-labelledby="approval-plan" className="page-section">
-      <h2 id="approval-plan">{t("approvals.planTitle", { number: r.number })}</h2>
+    <Card title={t("approvals.planTitle", { number: r.number })} className="page-section">
       <p>{r.plan.summary}</p>
       <div className="table-wrap">
         <table>
@@ -381,6 +380,6 @@ function Plan({ revision: r }: { revision: PlanRevision }) {
           </tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }

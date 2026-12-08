@@ -44,9 +44,9 @@ describe("CLI usage formatting (KIN-143)", () => {
   });
 
   it("counts long waits in days and hours", () => {
-    expect(formatWait(30 * 3_600_000, "en")).toBe("1 day 6 hours");
+    expect(formatWait(30 * 3_600_000, "en")).toBe("1 day 6 hr");
     expect(formatWait(5 * 86_400_000, "en")).toBe("5 days");
-    expect(formatWait(30 * 3_600_000, "ru")).toBe("1 день 6 часов");
+    expect(formatWait(30 * 3_600_000, "ru")).toBe("1 дн. 6 ч");
   });
 
   it("formats percent and age", async () => {
@@ -55,7 +55,7 @@ describe("CLI usage formatting (KIN-143)", () => {
     expect(formatPercent(en, 68.4, "en")).toBe("68%");
     expect(formatPercent(en, null, "en")).toBe("Unknown");
     expect(formatAgo(en, 30, "en")).toBe("just now");
-    expect(formatAgo(en, 3 * 3600 + 600, "en")).toBe("3 hr. ago");
+    expect(formatAgo(en, 3 * 3600 + 600, "en")).toBe("3 hr ago");
     expect(formatAgo(ru, 3 * 3600, "ru")).toBe("3 ч назад");
     expect(formatAgo(en, 5 * 86_400, "en")).toBe("5 days ago");
   });

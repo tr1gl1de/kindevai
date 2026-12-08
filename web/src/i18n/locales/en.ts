@@ -7,6 +7,10 @@ export const en = {
     sortAscending: "{{column}}, ascending",
     sortDescending: "{{column}}, descending",
     learnMore: "Learn more",
+    // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
+    timeAgo: "{{duration}} ago",
+    timeIn: "in {{duration}}",
+    timeNow: "just now",
   },
   app: {
     title: "Kindevai",
@@ -14,6 +18,7 @@ export const en = {
     loading: "Loading…",
     unreachable: "Cannot reach the Kindevai server. Check that it is running and try again.",
     retry: "Try again",
+    errorTitle: "This could not be loaded",
     loadFailed: "This page could not be loaded. The app may have been updated: reload to continue.",
     reload: "Reload",
     signedInAs: "Signed in as",
@@ -50,7 +55,7 @@ export const en = {
     alertsOpen_other: "{{count}} open alerts",
     notFound: "Page not found",
     notFoundText: "There is nothing at this address.",
-    home: "Go to the overview",
+    notFoundNext: "Where to go next",
   },
   userMenu: {
     label: "User menu",
@@ -114,9 +119,14 @@ export const en = {
   },
   setup: {
     title: "Set up Kindevai",
-    intro: "Create the Owner account. The one-time setup token is in the file secrets/setup-token in the data directory on the server.",
+    intro: "Create the Owner account. You need the one-time setup token from the server.",
+    tokenRun: "On the server, print the token:",
+    tokenDocker: "With Docker:",
+    tokenFile: "It is also in this file in the data directory:",
+    copyCommand: "Copy command",
+    copyFailed: "Copying is not available in this browser. Select the command and copy it.",
     token: "Setup token",
-    tokenHint: "On the server run: ai-platform setup-token (Docker: docker compose exec cp ai-platform setup-token). Valid for one hour.",
+    tokenHint: "Valid for one hour.",
     login: "Owner login",
     loginHint: "3–64 characters: letters a–z, digits, dot, dash, underscore.",
     password: "Password",
@@ -444,7 +454,7 @@ export const en = {
     kind_egress_check_failed: "Runner {{subject}}: egress check failed ({{code}})",
     kind_ci_failed: "CI failed on {{subject}} ({{conclusion}})",
     kind_integration_circuit_open: "Integration {{subject}} is failing: calls suspended",
-    kind_task_blocked: "Task “{{subject}}” is blocked ({{reason}})",
+    kind_task_blocked: "Task “{{subject}}” is blocked: {{reason}}",
     kind_runner_output_full: "Runner output storage is full: new output is dropped",
     kind_cli_held: "{{agent}} on runner {{runnerId}}: {{cause}}. Fix it on the runner, then mark it ready on the Agents page",
     kind_youtrack_write_failed: "YouTrack write-back to {{subject}} failed ({{code}})",
@@ -467,6 +477,14 @@ export const en = {
     // KIN-61: analysis task in YouTrack, created only after confirmation.
     action_analysis: "Suggest analysis task",
     action_analysis_label: "Suggest analysis task in YouTrack: {{alert}}",
+    moreActions_label: "More actions: {{alert}}",
+    // KIN-186: GitHub's check conclusions in alert text
+    conclusion_failure: "checks failed",
+    conclusion_timed_out: "checks timed out",
+    conclusion_cancelled: "checks cancelled",
+    conclusion_action_required: "checks need action",
+    conclusion_startup_failure: "checks could not start",
+    conclusion_stale: "checks are stale",
     analysisTitle: "Create an analysis task in YouTrack?",
     analysisText: "The issue below is created in YouTrack only when you confirm. Secrets are masked.",
     analysisLoading: "Preparing the draft…",
@@ -518,6 +536,7 @@ export const en = {
   },
   approvals: {
     title: "Approvals",
+    detailTitle: "Approval", // KIN-187: the heading of its page while the data is missing
     intro: "Plans rated L2/L3 and steps that went beyond their approved scope wait here for the Owner.",
     introMore: "Every decision applies to one plan revision.",
     filterLabel: "Show",
@@ -631,6 +650,7 @@ export const en = {
   },
   tasks: {
     title: "Tasks",
+    detailTitle: "Task", // KIN-187: the heading of its page while the data is missing
     projectLink: "Tasks of this project",
     intro: "Tasks of your projects: their state, the plan they run, and the time AI agents spent on them.",
     filterProject: "Project",
@@ -1092,6 +1112,8 @@ export const en = {
     err_disabled_globally: "The Owner disabled this CLI globally; it cannot be enabled in a project.",
   },
   login: {
+    linkInvalidTitle: "This link does not work", // KIN-187: an invalid, used or expired recovery or invitation link
+    backToSignIn: "Back to sign in", // KIN-187: the way back from an invalid recovery or invitation link
     title: "Sign in",
     login: "Login",
     password: "Password",
@@ -1235,6 +1257,7 @@ export const en = {
   },
   projects: {
     title: "Projects",
+    detailTitle: "Project", // KIN-187: the heading of its page while the data is missing
     new: "New project",
     cancel: "Cancel",
     name: "Name",
@@ -1295,6 +1318,7 @@ export const en = {
   },
   runners: {
     title: "Runners",
+    detailTitle: "Runner", // KIN-187: the heading of its page while the data is missing
     intro: "Machines that run AI CLIs for your projects.",
     introMore: "A new machine enrolls with a one-time token and waits until you verify its fingerprint and approve it.",
     add: "Add runner",
@@ -1357,6 +1381,8 @@ export const en = {
     revoke: "Revoke",
     approved: "{{name}} is approved.",
     projectsSaved: "Projects of {{name}} are saved.",
+    accessTitle: "Runner access",
+    accessHint: "Disable pauses the runner until you enable it again; Revoke rejects its key for good.",
     parallelTitle: "Parallel steps",
     parallelHint: "The scheduler gives this runner at most the lower of your limit and the runner's own --max-parallel-steps. Your limit can only lower the runner's flag, never raise it.",
     parallelFlag: "Runner's flag",
@@ -1439,7 +1465,6 @@ export const en = {
     source_probe: "Requested from the CLI",
     updated: "Updated {{ago}}",
     stale: "Stale — last seen {{ago}}",
-    justNow: "just now",
     heldUntil: "New work for this CLI waits until {{at}}.",
     account: "Subscription: {{account}}",
     refresh: "Refresh",
@@ -2017,6 +2042,7 @@ export const en = {
     groupAttempt: "Step attempt {{attempt}}",
     answerFiles: "Files of this answer",
     preview: "Preview",
+    moreActions: "More actions for {{name}}",
     previewName: "Preview {{name}}",
     download: "Download",
     downloadName: "Download {{name}}",

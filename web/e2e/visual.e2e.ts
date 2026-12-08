@@ -48,16 +48,21 @@ function miniAppFragment(v: Variant): string {
   );
 }
 
-async function prepare(page: Page, v: Variant, s: Screen) {
+async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
   await page.clock.setFixedTime(new Date(DEMO_NOW));
   await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
   // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
   await page.route("**/api/**", async (route) => {
     // Setup status is rate-limited per client address (1/s), and every page load asks: the suite answers it with the
     // server's own answer from global-setup (or "setup required" for the wizard screen).
-    if (new URL(route.request().url()).pathname === "/api/setup/status") {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/setup/status") {
       return route.fulfill({ json: s.setupRequired ? { setupRequired: true } : JSON.parse(process.env.VISUAL_SETUP ?? "null") });
     }
+    if (s.fail?.test(path)) {
+      return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
+    }
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     const res = await route.fetch();
     if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
     return route.fulfill({ response: res, body: pinLiveValues(await res.text()) });
@@ -97,7 +102,38 @@ for (const s of screens) {
       }
 
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
-      expect.soft(errors, "console errors").toEqual([]);
+      // The failures the screen asks for are expected; anything else is a bug.
+      const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
+      expect.soft(errors.filter((e) => !expected(e)), "console errors").toEqual([]);
+    });
+  });
+}
+
+// KIN-187: loading → loaded does not move the page: every API answer is held back so the skeletons show first, and the
+// layout shifts recorded until the page settles stay under 0.05 (the "good" CLS threshold is 0.1). Desktop, light, EN.
+const clsScreens: Screen[] = [
+  { name: "overview", path: () => "/" },
+  { name: "task-chat", path: (i) => `/tasks/${i.chatTask}` },
+];
+for (const s of clsScreens) {
+  test.describe(`${s.name} layout shift`, () => {
+    test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+    test(`${s.name} keeps its layout while it loads`, async ({ page }, info) => {
+      test.skip(info.project.name !== "desktop-light-en", "measured once, on the desktop");
+      await page.addInitScript(() => {
+        const w = window as unknown as { kindevaiCls: number };
+        w.kindevaiCls = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) {
+            if (!e.hadRecentInput) w.kindevaiCls += e.value;
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+      });
+      await prepare(page, info.project.metadata as Variant, s, 700);
+      await page.goto(s.path(ids()));
+      await settle(page);
+      const cls = await page.evaluate(() => (window as unknown as { kindevaiCls: number }).kindevaiCls);
+      expect(cls, "cumulative layout shift").toBeLessThan(0.05);
     });
   });
 }

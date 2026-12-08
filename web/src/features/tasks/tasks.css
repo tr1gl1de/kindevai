@@ -56,11 +56,41 @@
 .attempt-details {
   margin-top: 8px;
 }
-.attempt-details summary {
+/* KIN-186: a flex summary has no disclosure triangle, so it draws a chevron that turns when open, in the link colour
+   with an underline on hover, so "Log of attempt N" reads as a control. */
+.attempt-details summary,
+.review-loop details summary {
   min-height: var(--tap);
   display: flex;
   align-items: center;
+  gap: 8px;
+  width: fit-content;
+  color: var(--link);
   cursor: pointer;
+  list-style: none;
+}
+.attempt-details summary::-webkit-details-marker,
+.review-loop details summary::-webkit-details-marker {
+  display: none;
+}
+.attempt-details summary::before,
+.review-loop details summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-fast);
+}
+.attempt-details[open] > summary::before,
+.review-loop details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.attempt-details summary:hover,
+.review-loop details summary:hover {
+  text-decoration: underline;
 }
 .log:focus-visible {
   border-radius: 4px; /* the base focus ring's radius */
@@ -168,12 +198,6 @@ td.ws-path {
 .review-loop .list-title {
   margin: 8px 0 0;
   font-weight: 600;
-}
-.review-loop details summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
 }
 .tests-failed,
 .tests-missing,

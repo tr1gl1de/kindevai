@@ -26,8 +26,8 @@ export function formatBytes(bytes: number, lng: string): string {
   if (!found) {
     return new Intl.NumberFormat(lng, { style: "unit", unit: "byte", unitDisplay: "long", maximumFractionDigits: 0 }).format(bytes);
   }
-  const [unit, size] = found;
-  return new Intl.NumberFormat(lng, { style: "unit", unit, maximumFractionDigits: 1 }).format(bytes / size);
+  const [name, size] = found;
+  return new Intl.NumberFormat(lng, { style: "unit", unit: name, maximumFractionDigits: 1 }).format(bytes / size);
 }
 
 type TimeUnit = "year" | "month" | "week" | "day" | "hour" | "minute" | "second";

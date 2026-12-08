@@ -200,15 +200,17 @@ function AlertTable({ items }: { items: Alert[] }) {
           <div className="actions">
             {a.analysisTask && <AnalysisStatus task={a.analysisTask} />}
             {main && (
-              <Button variant="secondary" size="sm" disabled={act.isPending && main.id !== "analysis"} aria-label={main.aria} onClick={main.run}>
-                {main.label}
-              </Button>
-            )}
-            {more.length > 0 && (
-              <Menu
-                label={t("alerts.moreActions_label", { alert: text(a) })}
-                items={more.map((m) => ({ id: m.id, label: m.label, onSelect: m.run, disabled: act.isPending && m.id !== "analysis" }))}
-              />
+              <div className="alert-actions">
+                <Button variant="secondary" size="sm" disabled={act.isPending && main.id !== "analysis"} aria-label={main.aria} onClick={main.run}>
+                  {main.label}
+                </Button>
+                {more.length > 0 && (
+                  <Menu
+                    label={t("alerts.moreActions_label", { alert: text(a) })}
+                    items={more.map((m) => ({ id: m.id, label: m.label, onSelect: m.run, disabled: act.isPending && m.id !== "analysis" }))}
+                  />
+                )}
+              </div>
             )}
           </div>
         );

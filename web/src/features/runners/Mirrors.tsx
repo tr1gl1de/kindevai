@@ -32,7 +32,7 @@ export function MirrorTable({ mirrors, caption }: { mirrors: MirrorUsage[]; capt
           {mirrors.map((m) => (
             <tr key={m.repository}>
               <th scope="row">
-                <code><Name>{m.repository}</Name></code>
+                <code>{m.repository}</code>
               </th>
               <td>{size(m)}</td>
             </tr>

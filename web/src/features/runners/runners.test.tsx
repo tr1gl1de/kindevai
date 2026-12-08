@@ -319,7 +319,9 @@ describe("runner terminal capability (KIN-138)", () => {
     const section = await screen.findByRole("region", { name: "Capabilities" });
     expect(within(section).getByText("Terminal")).toBeInTheDocument();
     expect(within(section).getByText("Allowed on the runner host")).toBeInTheDocument();
-    expect(within(section).getByText(/only the runner's own --allow-terminal flag/)).toBeInTheDocument();
+    expect(within(section).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
+      "only the runner's own --allow-terminal flag changes this",
+    );
     expect(within(section).queryByRole("button")).toBeNull();
     expect(within(section).queryByRole("checkbox")).toBeNull();
     await expectAccessible(container);
@@ -388,5 +390,48 @@ describe("runner terminal sessions (KIN-139)", () => {
     await renderApp("/runners/r1", "ru");
     expect(await screen.findByText("На этом раннере нет открытых сессий терминала.")).toBeInTheDocument();
     expect(screen.queryByText("Записи")).toBeNull();
+  });
+});
+
+describe("runner page layout (KIN-181)", () => {
+  const runner: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    projects: [{ id: "p1", name: "Alpha" }],
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z",
+      terminal: false, seededRepos: [], maxParallelSteps: 0 },
+    effectiveMaxParallelSteps: 0,
+  };
+  const flagsIn = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll("code.cli-flag")).map((c) => c.textContent);
+
+  it("keeps every CLI flag of the page whole, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    const { container } = await renderApp("/runners/r1", "ru");
+    const caps = await screen.findByRole("region", { name: "Возможности" });
+    expect(flagsIn(caps)).toEqual(["--allow-terminal", "--repo-seed"]);
+    expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самом раннере");
+    const parallel = screen.getByRole("region", { name: "Параллельные шаги" });
+    expect(flagsIn(parallel)).toEqual(["--max-parallel-steps"]);
+    expect(flagsIn(screen.getByRole("region", { name: "Терминал раннера" }))).toEqual(["--allow-terminal"]);
+    await expectAccessible(container);
+  });
+
+  it("puts the parallel-step limit in a card like every other section", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    await renderApp("/runners/r1");
+    const parallel = await screen.findByRole("region", { name: "Parallel steps" });
+    expect(parallel).toHaveClass("card");
+    expect(parallel.querySelector(".card")).toBeNull(); // no card nested in the card
   });
 });

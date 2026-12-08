@@ -5,7 +5,8 @@ import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { useProjects } from "../projects/api";
 import { Button, buttonClass } from "../../ui/Button";
-import { Card, Section } from "../../ui/Card";
+import { Card } from "../../ui/Card";
+import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
@@ -75,7 +76,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
       <p className="breadcrumbs">
         <Link to="/runners">{t("runners.back")}</Link>
       </p>
-      <div className="page-head">
+      <div className="page-head page-head-badges">
         <PageHeading>{r.hostname}</PageHeading>
         <StatusBadge status={r.status} />
         {r.status !== "pending" && r.status !== "revoked" && <AvailabilityBadge availability={r.availability} />}
@@ -269,7 +270,10 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
   }
 
   return (
-    <Section title={t("runners.parallelTitle")} description={t("runners.parallelHint")}>
+    <Card title={t("runners.parallelTitle")} className="page-section">
+      <p className="muted">
+        <CliText>{t("runners.parallelHint")}</CliText>
+      </p>
       <DescriptionList
         items={[
           {
@@ -278,7 +282,7 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
               flag === undefined ? (
                 t("runners.parallelFlagUnknown")
               ) : flag > 0 ? (
-                <code>{`--max-parallel-steps ${flag}`}</code>
+                <code className="cli-flag">{`--max-parallel-steps ${flag}`}</code>
               ) : (
                 t("runners.parallelNoLimit")
               ),
@@ -286,7 +290,7 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
           { label: t("runners.parallelEffective"), value: steps(runner.effectiveMaxParallelSteps ?? 0) },
         ]}
       />
-      <form noValidate onSubmit={(e) => void submit(e)} className="card form-card">
+      <form noValidate onSubmit={(e) => void submit(e)} className="parallel-form">
         <TextField
           label={t("runners.parallelLabel")}
           hint={t("runners.parallelFieldHint")}
@@ -308,7 +312,7 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
           </Button>
         </div>
       </form>
-    </Section>
+    </Card>
   );
 }
 
@@ -333,7 +337,10 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
                 value: (
                   <>
                     {t(c.terminal ? "runners.terminalEnabled" : "runners.terminalDisabled")}
-                    <span className="muted"> — {t("runners.terminalHint")}</span>
+                    <span className="muted">
+                      {" — "}
+                      <CliText>{t("runners.terminalHint")}</CliText>
+                    </span>
                   </>
                 ),
               },
@@ -357,7 +364,9 @@ function CapabilitiesSection({ runner }: { runner: Runner }) {
                     ))}
                   </ul>
                 ) : (
-                  <span className="muted">{t("runners.seededReposNone")}</span>
+                  <span className="muted">
+                    <CliText>{t("runners.seededReposNone")}</CliText>
+                  </span>
                 ),
               },
             ]}

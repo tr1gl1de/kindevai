@@ -145,7 +145,9 @@ describe("runner terminal (KIN-140)", () => {
     serve({ ...runner, capabilities: { ...runner.capabilities!, terminal: false } });
     const { container } = await renderApp("/runners/r1");
     const card = await screen.findByRole("region", { name: "Runner terminal" });
-    expect(within(card).getByText("Disabled on the runner — start it with --allow-terminal")).toBeInTheDocument();
+    expect(within(card).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
+      "Disabled on the runner — start it with --allow-terminal",
+    );
     expect(within(card).queryByRole("button", { name: "Open terminal" })).toBeNull();
     await expectAccessible(container);
   });

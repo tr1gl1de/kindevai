@@ -801,3 +801,9 @@ func (r *Repository) artifacts(ctx context.Context, q string, args ...any) ([]do
 	}
 	return out, rows.Err()
 }
+
+// TaskTitles maps task ids to their titles in one query per batch (the alert list's names, KIN-181); unknown ids are
+// left out.
+func (r *Repository) TaskTitles(ctx context.Context, ids []string) (map[string]string, error) {
+	return db.Lookup(ctx, db.Conn(ctx, r.db), "tasks", "id", "title", ids)
+}

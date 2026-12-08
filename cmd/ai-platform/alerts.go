@@ -33,14 +33,12 @@ import (
 	routingapp "github.com/tr1gl1de/kindevai/internal/routing/app"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
-	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	terminalapp "github.com/tr1gl1de/kindevai/internal/runners/terminal/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
-	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // newAlerts wires the Alert Center (KIN-40): the monitors' and approvals' outbox events become alerts and
@@ -139,43 +137,22 @@ func startAlertMonitors(ctx context.Context, inst *bootstrap.Installation, msg *
 	return func() { cancel(); wg.Wait() }
 }
 
-// alertProjects gives the alerts context the projects context's app API.
-// alertNames names the runners (hostname) and tasks (title) of the alert list (KIN-179); a removed one stays unnamed.
+// alertNames names the runners (hostname) and tasks (title) of the alert list (KIN-179) with one batched query
+// each (KIN-181); a removed one stays unnamed. Only the Owner's list asks for runner names (alerts app, KIN-14).
 type alertNames struct {
 	runners *runnersdb.Repository
 	tasks   *workflowdb.Repository
 }
 
 func (n alertNames) RunnerNames(ctx context.Context, ids []string) (map[string]string, error) {
-	out := make(map[string]string, len(ids))
-	for _, id := range ids {
-		r, err := n.runners.Runner(ctx, id)
-		switch {
-		case errors.Is(err, runners.ErrNotFound):
-		case err != nil:
-			return nil, err
-		case r.Metadata.Hostname != "":
-			out[id] = r.Metadata.Hostname
-		}
-	}
-	return out, nil
+	return n.runners.Hostnames(ctx, ids)
 }
 
 func (n alertNames) TaskTitles(ctx context.Context, ids []string) (map[string]string, error) {
-	out := make(map[string]string, len(ids))
-	for _, id := range ids {
-		t, err := n.tasks.Task(ctx, id)
-		switch {
-		case errors.Is(err, workflow.ErrNotFound):
-		case err != nil:
-			return nil, err
-		default:
-			out[id] = t.Title
-		}
-	}
-	return out, nil
+	return n.tasks.TaskTitles(ctx, ids)
 }
 
+// alertProjects gives the alerts context the projects context's app API.
 type alertProjects struct{ svc *projectsapp.Service }
 
 func (c alertProjects) Visible(ctx context.Context, p auth.Principal) ([]alertsapp.ProjectRef, error) {

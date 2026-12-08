@@ -123,7 +123,6 @@
 }
 .setup-banner progress {
   width: 100%;
-  accent-color: var(--primary);
 }
 /* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */
 .setup-checklist {

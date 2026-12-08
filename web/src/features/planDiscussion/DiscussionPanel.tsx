@@ -171,7 +171,7 @@ export function retryableId(th: DiscussionThread): string | undefined {
   return th.canWrite && last?.status === "FAILED" ? last.id : undefined;
 }
 
-export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals }: {
+export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly }: {
   level: 2 | 3;
   m: DiscussionMessage;
   mine: boolean;
@@ -179,6 +179,8 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
   retryable: boolean;
   currentRevision: number;
   approvals?: Approval[];
+  /** Under a day header (the task timeline): the clock time only (KIN-186). */
+  timeOnly?: boolean;
 }) {
   const { t } = useTranslation();
   if (m.role === "system") {
@@ -186,7 +188,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       return (
         <li data-kind="message" className="discussion-msg discussion-system">
           <RevisionCard level={level} taskId={taskId} revision={m.revision} currentRevision={currentRevision} approvals={approvals}
-            at={m.createdAt} />
+            at={m.createdAt} timeOnly={timeOnly} />
         </li>
       );
     }
@@ -206,7 +208,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
     <li data-kind="message" className={`discussion-msg discussion-${m.role}`}>
       <div className="discussion-meta">
         <strong>{author}</strong>
-        <RelativeTime iso={m.createdAt} className="muted" />
+        <RelativeTime iso={m.createdAt} className="muted" timeOnly={timeOnly} />
         <span className="badge">{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
         {m.role === "user" && (
           <span className={`badge discussion-status status-${m.status}`}>
@@ -241,7 +243,7 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
 }
 
 /** The revision an answer created: what it means for the approval, and a link to its diff page (KIN-97). */
-function RevisionCard({ level, taskId, revision, currentRevision, approvals, at }: {
+function RevisionCard({ level, taskId, revision, currentRevision, approvals, at, timeOnly }: {
   level: 2 | 3;
   taskId: string;
   revision: number;
@@ -249,6 +251,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at 
   approvals?: Approval[];
   /** When the revision was created (ISO). */
   at: string;
+  timeOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -270,7 +273,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at 
         <Link to={revisionPath(taskId, revision)}>
           {revision > 1 ? t("planDiscussion.diffLink", { n: revision - 1 }) : t("planDiscussion.planLink", { n: revision })}
         </Link>
-        <RelativeTime iso={at} className="muted" />
+        <RelativeTime iso={at} className="muted" timeOnly={timeOnly} />
       </p>
     </article>
   );

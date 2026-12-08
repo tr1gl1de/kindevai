@@ -125,7 +125,8 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 			"SELECT id, project_id, title, state, created_at, updated_at FROM tasks ORDER BY id",
 			"SELECT id, login FROM users ORDER BY id",
 			"SELECT id, hostname, status FROM runners ORDER BY id",
-			"SELECT id, kind, state, first_seen_at FROM alerts ORDER BY id",
+			// KIN-189: with the subject and state, so an alert ID that changes hands between seeds shows up.
+			"SELECT id, kind, subject, state, first_seen_at FROM alerts ORDER BY id",
 		} {
 			b.WriteString(queryText(t, d, q))
 		}
@@ -135,6 +136,31 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 	if a != b || !strings.Contains(a, demoEpoch.Add(-29*24*time.Hour).Format("2006-01-02")) {
 		t.Fatalf("two seeds differ or miss the fixed clock:\n%s\n---\n%s", a, b)
 	}
+}
+
+// KIN-189: the seed always leaves the same alerts open (the visual suite's alerts screen showed one storage alert
+// or the other, depending on which of two concurrently delivered outbox events took the next ID first).
+func TestDemoSeedLeavesTheSameAlertsOpen(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got := queryText(t, d, `SELECT a.kind, coalesce(r.hostname, a.subject) FROM alerts a
+		LEFT JOIN runners r ON a.subject IN (r.id, r.id || '/workspaces')
+		WHERE a.state = 'OPEN' ORDER BY a.kind, 2`)
+	want := "runner_unreachable win-ws-07\nstorage_level anna-macbook\ntask_blocked " + taskBlockedSubject(t, d) + "\n"
+	if got != want {
+		t.Fatalf("open alerts:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// taskBlockedSubject is the seeded blocked task's ID.
+func taskBlockedSubject(t *testing.T, d *sql.DB) string {
+	t.Helper()
+	return strings.TrimSpace(queryText(t, d, "SELECT id FROM tasks WHERE state = 'BLOCKED'"))
 }
 
 // AC (KIN-154): make demo recreates and make demo-clean removes only a directory the seed made.

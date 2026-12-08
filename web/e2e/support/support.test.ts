@@ -75,6 +75,18 @@ describe("pinLiveValues on storage", () => {
     expect(out.machines[0].volumes[0]).toEqual({ ...vol, ...CP_DISK });
     expect(out.machines[1].volumes[0]).toEqual(vol);
   });
+
+  // KIN-189: the storage chart plots the Control Plane's history too; its points came from the suite's own disk.
+  it("replaces the Control Plane's host disk in its history samples, not the runners'", () => {
+    const sample = { at: "2026-11-30T09:00:00Z", totalBytes: 7, usedBytes: 4 };
+    const json = JSON.stringify({ kind: "control_plane", history: { data: [sample] } });
+    const runner = JSON.stringify({ kind: "runner", history: { workspaces: [sample] } });
+    const wall = Date.parse("2026-12-07T00:00:00Z");
+    expect(JSON.parse(pinLiveValues(json, wall)).history.data).toEqual([
+      { ...sample, totalBytes: CP_DISK.totalBytes, usedBytes: CP_DISK.totalBytes - CP_DISK.availableBytes },
+    ]);
+    expect(JSON.parse(pinLiveValues(runner, wall)).history.workspaces).toEqual([sample]);
+  });
 });
 
 describe("findIds", () => {

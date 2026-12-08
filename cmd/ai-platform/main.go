@@ -238,6 +238,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
 	demoGH := wireDemoMode(demo, apv.Workflow)
+	wireDemoWriteBack(demo, apv.Workflow) // KIN-195: the write-back goes to the demo's YouTrack, a no-op
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)

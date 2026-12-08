@@ -24,9 +24,14 @@ export function CliText({ children }: { children: string }) {
   );
 }
 
+// A run of hyphens and the character after it (if any): the line never breaks right after a hyphen of a name.
+const HYPHEN = /(-+[^-]?)/u;
+
 /**
- * A machine, repository or path name ("anna-macbook/workspaces", "atlas-mobile/atlas-app") that breaks only after a
- * "/", never at its own hyphens (KIN-186): each part up to a slash is unbreakable, with a break chance after the slash.
+ * A machine, repository or path name ("anna-macbook/workspaces", "atlas-mobile/atlas-app") that breaks after a "/",
+ * never at its own hyphens (KIN-186): a break chance after each slash, each hyphen glued to the character after it.
+ * KIN-195: a part longer than its whole line still wraps, anywhere, as a last resort (styles.css .name-text), so a
+ * long hostname without a hyphen or a slash never overflows a narrow screen.
  */
 export function Name({ children }: { children: string }) {
   const parts = children.split(/(?<=\/)/);
@@ -35,7 +40,17 @@ export function Name({ children }: { children: string }) {
       {parts.map((p, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
-          <span className="name-part">{p}</span>
+          <span className="name-part">
+            {p.split(HYPHEN).map((s, j) =>
+              j % 2 === 1 ? (
+                <span key={j} className="name-glue">
+                  {s}
+                </span>
+              ) : (
+                <Fragment key={j}>{s}</Fragment>
+              ),
+            )}
+          </span>
         </Fragment>
       ))}
     </span>

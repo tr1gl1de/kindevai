@@ -148,7 +148,7 @@ describe("business IDE layout", () => {
 
     const panel = screen.getByRole("complementary", { name: "Context" });
     const card = within(panel).getByRole("region", { name: "Runner status" });
-    expect(await within(card).findByText("wsl-box")).toBeInTheDocument();
+    expect(await within(card).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
     expect(within(card).getByText("Online")).toBeInTheDocument();
     expect(within(card).getByText(/Attempt 2/)).toBeInTheDocument();
     expect(within(card).getByText(/claude/)).toBeInTheDocument();

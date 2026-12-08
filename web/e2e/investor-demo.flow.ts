@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
 // KIN-183/KIN-184: the investor demo path, as a presenter clicks it on `make demo` (playwright.demo.config.ts).
+// In order, one after the other: the last test checks what the whole run left behind (KIN-195).
+test.describe.configure({ mode: "serial" });
 
 test("the investor demo runs from sign-in to a merged change with a downloadable artifact", async ({ page }) => {
   // A virtual platform authenticator stands in for the presenter's (Chromium DevTools WebAuthn domain).
@@ -73,9 +75,12 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   await page.goto("/");
   const overview = page.getByRole("heading", { level: 1, name: "Overview" });
   const passkey = page.getByRole("button", { name: "Sign in with a passkey" });
-  await expect(overview.or(passkey)).toBeVisible();
-  if (await passkey.isVisible()) await passkey.click();
-  await expect(overview).toBeVisible();
+  // The autofill may sign in at any moment, also between seeing the button and clicking it (the button is then
+  // gone and a plain click waits for it until the test times out, KIN-193): click it only while it is there.
+  await expect(async () => {
+    if (await passkey.isVisible()) await passkey.click({ timeout: 1_000 }).catch(() => {});
+    await expect(overview).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await page.goto("/account/security");
   await expect(page.getByText(/last used/)).toBeVisible();
 });
@@ -107,4 +112,23 @@ test("an approved seeded plan runs to a merged change", async ({ page }) => {
   const header = page.getByRole("heading", { level: 1, name: title }).locator("xpath=ancestor::header[1]");
   await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(header.getByText("Merged", { exact: true })).toBeVisible();
+});
+
+// KIN-195: the demo's integrations are demo fakes: the write-backs the run sends to YouTrack (a seeded task linked to an
+// issue completes) succeed without a call, so nothing goes dead and no write-back alert is raised.
+test("the demo run leaves no dead outbox message and no write-back alert", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use login and password" }).click();
+  await page.getByLabel("Login").fill(DEMO_LOGIN);
+  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+
+  const dead = await page.request.get("/api/messaging/outbox/dead?limit=200");
+  expect(dead.ok()).toBe(true);
+  expect((await dead.json() as { topic: string; lastError: string }[]).map((m) => `${m.topic}: ${m.lastError}`)).toEqual([]);
+  const alerts = await page.request.get("/api/alerts?state=all");
+  expect(alerts.ok()).toBe(true);
+  const kinds = (await alerts.json() as { kind: string }[]).map((a) => a.kind);
+  expect(kinds.filter((k) => k === "youtrack_write_failed")).toEqual([]);
 });

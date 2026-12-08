@@ -15,7 +15,7 @@ type Polarity = "good" | "bad" | "neutral";
 function StatTile({ label, value, delta, tone, footer }: {
   label: string;
   value: string;
-  delta?: { text: string; dir: -1 | 0 | 1; tone: "good" | "bad" | "neutral" };
+  delta?: Delta;
   tone?: "warn";
   footer?: ReactNode;
 }) {
@@ -28,7 +28,11 @@ function StatTile({ label, value, delta, tone, footer }: {
         {delta && (
           <p className={`stat-delta delta-${delta.tone}`}>
             <span className="delta-arrow" aria-hidden="true">{delta.dir > 0 ? "▲" : delta.dir < 0 ? "▼" : "–"}</span>
-            <span>{delta.text}</span>
+            <span>
+              {delta.text}
+              {/* KIN-185: the period is named once over the row; screen readers hear it with every delta. */}
+              <span className="visually-hidden"> {delta.vs}</span>
+            </span>
           </p>
         )}
         {footer && <p className="stat-footer">{footer}</p>}
@@ -37,16 +41,27 @@ function StatTile({ label, value, delta, tone, footer }: {
   );
 }
 
+/** A short delta ("+3", "No change") that fits one line of a tile, and the comparison it makes, in words. */
+interface Delta {
+  text: string;
+  vs: string;
+  dir: -1 | 0 | 1;
+  tone: "good" | "bad" | "neutral";
+}
+
 function useDelta(days: number) {
   const { t } = useTranslation();
-  return (tr: OverviewTrend, polarity: Polarity, fmt: (n: number) => string) => {
+  return (tr: OverviewTrend, polarity: Polarity, fmt: (n: number) => string): Delta => {
     const diff = tr.current - tr.previous;
     const dir = Math.sign(diff) as -1 | 0 | 1;
     const tone = polarity === "neutral" || dir === 0 ? "neutral" : (dir > 0) === (polarity === "good") ? "good" : "bad";
-    const text = dir === 0 ? t("overview.deltaSame", { days }) : t("overview.delta", { diff: signed(diff, fmt(Math.abs(diff))), days });
-    return { text, dir, tone } as const;
+    const text = dir === 0 ? t("overview.deltaSame") : signed(diff, fmt(Math.abs(diff)));
+    return { text, vs: t("overview.deltaVs", { days }), dir, tone };
   };
 }
+
+/** A lead-time change in whole minutes once it is a minute or more ("+57 min", not "+56 min 30 s"). */
+const roundedSeconds = (s: number) => (s >= 60 ? Math.round(s / 60) * 60 : s);
 
 /** The KPI row: what was delivered in the period, and what needs attention now. */
 export function KpiRow({ o }: { o: Overview }) {
@@ -58,11 +73,12 @@ export function KpiRow({ o }: { o: Overview }) {
   const hours = (s: number) => formatHours(s, lng);
   const duration = (s: number) => formatDuration(s * 1000, lng);
   const lead = o.leadTimeSeconds;
-  let leadDelta: Parameters<typeof StatTile>[0]["delta"];
+  let leadDelta: Delta | undefined;
   if (lead.current !== null && lead.previous !== null && lead.current !== lead.previous) {
     const faster = lead.current < lead.previous;
     leadDelta = {
-      text: t(faster ? "overview.leadFaster" : "overview.leadSlower", { diff: duration(Math.abs(lead.current - lead.previous)), days }),
+      text: signed(faster ? -1 : 1, duration(roundedSeconds(Math.abs(lead.current - lead.previous)))),
+      vs: t(faster ? "overview.leadFaster" : "overview.leadSlower", { days }),
       dir: faster ? -1 : 1,
       tone: faster ? "good" : "bad",
     };

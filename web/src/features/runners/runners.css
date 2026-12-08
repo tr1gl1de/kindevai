@@ -1,6 +1,109 @@
 /* Storage Overview (KIN-20) */
 .storage-card {
   grid-column: 1 / -1;
+  container: storage / inline-size;
+}
+/* KIN-185: on the Overview one line per machine — name and availability, then its fullest volume (bar, level, use);
+   warnings (stale report, disk-heavy paused) take their own line under it. Stacks in a narrow card. */
+.storage-card .machine-list {
+  gap: 8px;
+}
+.storage-card .machine + .machine {
+  padding-top: 8px;
+}
+.storage-card .volume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+.storage-card .volume p {
+  margin: 0;
+}
+.storage-card .volume meter {
+  flex: 0 0 96px;
+  width: 96px;
+  height: 8px;
+}
+.storage-card .volume .warning,
+.storage-card .volume-head {
+  flex-basis: 100%;
+}
+/* Narrow: the bar sits on the machine's name line; the level and use take the line under it. */
+.storage-card .machine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 4px 12px;
+}
+.storage-card .machine > :not(.machine-head):not(.volume),
+.storage-card .machine .volume > :not(meter) {
+  grid-column: 1 / -1;
+}
+.storage-card .machine .volume {
+  display: contents;
+}
+.storage-card .machine .volume meter {
+  grid-column: 2;
+  grid-row: 1;
+  width: 72px;
+}
+.storage-card .machine p,
+.storage-card .output-storage p {
+  margin: 0;
+}
+.storage-card .output-storage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.storage-card .output-storage > :not(meter):not(.volume-head) {
+  grid-column: 1 / -1;
+}
+.storage-card .output-storage meter {
+  width: 72px;
+}
+@container storage (min-width: 560px) {
+  .storage-card .machine {
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    gap: 4px 16px;
+  }
+  .storage-card .machine > :not(.machine-head):not(.volume) {
+    grid-column: 2;
+  }
+  .storage-card .machine .volume {
+    display: flex;
+    margin-top: 0;
+  }
+  .storage-card .machine .volume > :not(meter) {
+    grid-column: auto;
+  }
+  .storage-card .machine .volume meter {
+    grid-row: auto;
+    flex: 0 0 96px;
+    width: 96px;
+  }
+  .storage-card .output-storage {
+    grid-template-columns: minmax(0, 15rem) 96px minmax(0, 1fr);
+  }
+  .storage-card .output-storage > p:not(.volume-head):not(.warning):not(.muted) {
+    grid-column: auto;
+  }
+  .storage-card .output-storage meter {
+    width: 96px;
+  }
+  .storage-card .output-storage .volume-head {
+    margin: 0;
+  }
+  .storage-card .output-storage > .warning,
+  .storage-card .output-storage > .muted {
+    grid-column: 1 / -1;
+  }
 }
 .machine-list {
   list-style: none;

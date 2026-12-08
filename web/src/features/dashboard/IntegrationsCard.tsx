@@ -40,6 +40,7 @@ export function IntegrationsCard() {
   return (
     <Card
       title={t("overview.integrationsTitle")}
+      className="integrations-card"
       tone={allSet || rows.length === 0 ? undefined : "warn"}
       footer={
         rows.length > 0 &&

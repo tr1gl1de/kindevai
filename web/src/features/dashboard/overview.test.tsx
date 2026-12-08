@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { CLIUsageSnapshot, Me, Overview, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
+import { stubViewport } from "../../test/viewport";
 
 const days = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, "0")}`, seconds: i === n - 1 ? 3 * 3600 : 0 }));
@@ -37,6 +38,8 @@ const busy: Overview = {
 };
 
 const signedIn = (me: Me = owner) => server.use(http.get("/api/auth/me", () => json(me)));
+const setupPending = () =>
+  server.use(http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: false, publicUrl: "" })));
 
 /** Serves the overview and records the periods asked for. */
 function serve(o: Overview = busy) {
@@ -52,6 +55,7 @@ function serve(o: Overview = busy) {
 }
 
 const tile = (name: string) => screen.findByRole("article", { name });
+const delta = (t: HTMLElement) => t.querySelector(".stat-delta");
 
 describe("overview dashboard", () => {
   it("shows the key metrics with trends against the previous period", async () => {
@@ -60,14 +64,18 @@ describe("overview dashboard", () => {
     const { container } = await renderApp("/");
     const done = await tile("Tasks completed");
     expect(within(done).getByText("12")).toBeInTheDocument();
-    expect(within(done).getByText("+3 vs previous 7 days")).toBeInTheDocument();
+    // KIN-185: the tile shows the short delta (one line); the period is named once over the row and, for screen
+    // readers, in each delta.
+    expect(screen.getByText("Changes vs the previous 7 days")).toBeInTheDocument();
+    expect(delta(done)).toHaveTextContent(/^▲\+3 vs the previous 7 days$/);
+    expect(within(done).getByText("+3")).toBeVisible();
     const prs = await tile("PRs merged");
     expect(within(prs).getByText("4")).toBeInTheDocument();
-    expect(within(prs).getByText("−2 vs previous 7 days")).toBeInTheDocument();
+    expect(delta(prs)).toHaveTextContent(/^▼−2 vs the previous 7 days$/);
     expect(within(await tile("Agent hours")).getByText("12.5 hr")).toBeInTheDocument();
     const lead = await tile("Median lead time");
     expect(within(lead).getByText("3 hr 20 min")).toBeInTheDocument();
-    expect(within(lead).getByText("1 hr 40 min faster than previous 7 days")).toBeInTheDocument();
+    expect(delta(lead)).toHaveTextContent(/^▼−1 hr 40 min faster than the previous 7 days$/);
     const runners = await tile("Runners online");
     expect(within(runners).getByText("2 / 3")).toBeInTheDocument();
     expect(within(runners).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
@@ -87,7 +95,8 @@ describe("overview dashboard", () => {
     expect(screen.getByRole("radio", { name: "7 days" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "30 days" }));
     expect(await within(await tile("Tasks completed")).findByText("40")).toBeInTheDocument();
-    expect(within(await tile("Tasks completed")).getByText("+9 vs previous 30 days")).toBeInTheDocument();
+    expect(delta(await tile("Tasks completed"))).toHaveTextContent("+9 vs the previous 30 days");
+    expect(screen.getByText("Changes vs the previous 30 days")).toBeInTheDocument();
     expect(periods).toEqual(["7d", "30d"]);
   });
 
@@ -110,6 +119,49 @@ describe("overview dashboard", () => {
     expect(within(feed).getByRole("link", { name: "Fix VAT export" })).toHaveAttribute("href", "/tasks/t3");
     expect(within(feed).getByText(/Task failed/)).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  // KIN-185: the five newest events keep the page short; the rest of the period's events are one click away.
+  it("shows the five newest events and the rest on demand, in English and Russian", async () => {
+    signedIn();
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      kind: "task_failed" as const, at: `2026-12-07T${String(14 - i).padStart(2, "0")}:00:00Z`, projectId: "p1", taskId: `t${i}`, taskTitle: `Task ${i}`,
+    }));
+    serve({ ...busy, activity: many });
+    const user = userEvent.setup();
+    const { unmount } = await renderApp("/");
+    const feed = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(feed).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(feed).queryByRole("link", { name: "Task 5" })).not.toBeInTheDocument();
+    const more = within(feed).getByRole("button", { name: "Show all 8" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(within(feed).getAllByRole("listitem")).toHaveLength(8);
+    expect(within(feed).getByText("Showing all 8 events")).toHaveAttribute("aria-live", "polite");
+    expect(within(feed).getByRole("link", { name: "Task 7" })).toHaveAttribute("href", "/tasks/t7");
+    await user.click(within(feed).getByRole("button", { name: "Show fewer" }));
+    expect(within(feed).getAllByRole("listitem")).toHaveLength(5);
+    unmount();
+    await renderApp("/", "ru");
+    const ru = await screen.findByRole("region", { name: "Последние события" });
+    expect(within(ru).getByRole("button", { name: "Показать все 8" })).toBeInTheDocument();
+  });
+
+  it("shows the three newest events on a phone", async () => {
+    const restore = stubViewport(390);
+    try {
+      signedIn();
+      const many = Array.from({ length: 6 }, (_, i) => ({
+        kind: "task_failed" as const, at: `2026-12-07T1${i}:00:00Z`, projectId: "p1", taskId: `t${i}`, taskTitle: `Task ${i}`,
+      }));
+      serve({ ...busy, activity: many });
+      await renderApp("/");
+      const feed = await screen.findByRole("region", { name: "Recent activity" });
+      expect(within(feed).getAllByRole("listitem")).toHaveLength(3);
+      expect(within(feed).getByRole("button", { name: "Show all 6" })).toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 
   // KIN-179: an L2 plan asks for two approvals at once; each entry names its scope, so the feed shows no look-alikes.
@@ -271,12 +323,48 @@ describe("overview dashboard", () => {
     expect(within(feed).queryByRole("link", { name: "PR #7" })).not.toBeInTheDocument();
   });
 
+  // KIN-185: a lead time that changed by minutes and seconds reads in whole minutes, so the delta stays one line.
+  it("rounds the lead time change to whole minutes and says when nothing changed", async () => {
+    signedIn();
+    serve({ ...busy, prsMerged: { current: 3, previous: 3 }, leadTimeSeconds: { current: 2 * 3600 + 11 * 60, previous: 2 * 3600 + 11 * 60 - 3390 } });
+    await renderApp("/");
+    expect(delta(await tile("Median lead time"))).toHaveTextContent(/^▲\+57 min slower than the previous 7 days$/);
+    expect(delta(await tile("PRs merged"))).toHaveTextContent(/^–No change vs the previous 7 days$/);
+  });
+
+  // KIN-185: on a phone the metrics come first; the setup checklist and the first-merge card follow the KPI row.
+  it("puts the KPI row before the setup checklist on phones", async () => {
+    const restore = stubViewport(390);
+    try {
+      signedIn();
+      setupPending();
+      serve();
+      await renderApp("/");
+      const banner = await screen.findByRole("region", { name: /Finish setup/ });
+      const kpi = await screen.findByRole("region", { name: "Key metrics" });
+      expect(kpi.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it("keeps the setup checklist first on wide screens", async () => {
+    signedIn();
+    setupPending();
+    serve();
+    await renderApp("/");
+    const banner = await screen.findByRole("region", { name: /Finish setup/ });
+    const kpi = await screen.findByRole("region", { name: "Key metrics" });
+    expect(kpi.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
   it("is in Russian too", async () => {
     signedIn();
     serve();
     await renderApp("/", "ru");
     const done = await tile("Задач завершено");
-    expect(within(done).getByText("+3 по сравнению с прошлым периодом (7 дн.)")).toBeInTheDocument();
+    expect(delta(done)).toHaveTextContent(/^▲\+3 по сравнению с предыдущими 7 дн\.$/);
+    expect(screen.getByText("Изменения — к предыдущим 7 дн.")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Последние события" })).toBeInTheDocument();

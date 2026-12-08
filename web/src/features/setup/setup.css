@@ -121,7 +121,8 @@
   border-width: 2px;
   margin-bottom: var(--space);
 }
-.setup-banner progress {
+/* KIN-185: the shared Meter (ui/Meter) across the banner's width: brand meter track and fill in every theme. */
+.setup-banner .setup-meter {
   width: 100%;
 }
 /* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */

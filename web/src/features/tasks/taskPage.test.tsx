@@ -7,6 +7,7 @@ import type {
 } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { formatTime } from "../../ui/format";
 import { devBuild } from "../demo/build";
 import { buildTimeline, taskActions } from "./taskActivity";
 
@@ -294,9 +295,8 @@ describe("task timeline (KIN-159)", () => {
     const time = created.querySelector("time") as HTMLTimeElement;
     expect(time).toHaveAttribute("dateTime", "2026-11-24T10:00:00Z");
     expect(time.title).toMatch(/2026/);
-    // Relative within a week, the absolute time beyond it (KIN-165): these fixtures are older than a week.
-    const recent = Date.now() - Date.parse("2026-11-24T10:00:00Z") < 7 * 86_400_000;
-    expect(time.textContent).toMatch(recent ? /ago|yesterday|last/ : /2026/);
+    // KIN-186: under its day header an item shows the clock time only, never the date again.
+    expect(time.textContent).toBe(formatTime("2026-11-24T10:00:00Z", "en"));
     expect(within(log).getByRole("link", { name: "Plan revision 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
     expect(within(log).getByText("Approved by max")).toBeInTheDocument();
 
@@ -307,6 +307,12 @@ describe("task timeline (KIN-159)", () => {
     const logToggle = within(attempt).getByText("Log of attempt 1");
     expect(logToggle.closest("details")).not.toHaveAttribute("open");
     server.use(http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [{ seq: 1, kind: "workspace.preparing", at: "2026-11-25T09:10:06Z", reason: "fetching" }], next: 1, more: false })));
+    // KIN-186: the disclosure is the details' own summary, so it is in the tab order and the browser toggles it with
+    // Enter and Space (jsdom does not synthesise that activation; the smoke run checks it in Chromium).
+    expect(logToggle.tagName).toBe("SUMMARY");
+    expect(logToggle.parentElement?.firstElementChild).toBe(logToggle);
+    logToggle.focus();
+    expect(logToggle).toHaveFocus();
     await user.click(logToggle);
     await waitFor(() => expect(attempt.querySelector("pre.log")?.textContent).toMatch(/▸/));
 

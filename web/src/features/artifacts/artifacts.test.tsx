@@ -29,11 +29,11 @@ const thread = (messages: DiscussionMessage[] = []): DiscussionThread => ({
   canWrite: false, inFlight: false, used: 0, hasSession: true,
 });
 
-function page(list: ArtifactList, messages: DiscussionMessage[] = []) {
+function page(list: ArtifactList, messages: DiscussionMessage[] = [], task: TaskDetail = detail) {
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects", () => json([alpha])),
-    http.get("/api/tasks/t1", () => json(detail)),
+    http.get("/api/tasks/t1", () => json(task)),
     http.get("/api/approvals", () => json([])),
     http.get("/api/tasks/t1/discussion", () => json(thread(messages))),
     http.get("/api/tasks/t1/artifacts", () => json(list)),
@@ -41,6 +41,12 @@ function page(list: ArtifactList, messages: DiscussionMessage[] = []) {
 }
 
 const one = (...artifacts: Artifact[]): ArtifactList => ({ groups: [{ stepId: "s1", fence: 1, artifacts }], canDelete: false });
+
+/** KIN-186: a file card's secondary actions sit in its "…" menu. */
+async function fromMenu(within_: HTMLElement, file: string, item: string, more = "More actions for") {
+  await userEvent.click(await within(within_).findByRole("button", { name: `${more} ${file}` }));
+  await userEvent.click(screen.getByRole("menuitem", { name: item }));
+}
 
 /** The artifacts panel (a region named "Files"). */
 const panel = async () => screen.findByRole("region", { name: "Files" });
@@ -129,6 +135,36 @@ describe("artifacts panel", () => {
     await renderApp("/tasks/t1");
     const p = await panel();
     expect(await within(p).findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  // KIN-186: an attempt's files are headed by its step's title, never by the step's ULID.
+  it("names each group by its step title and attempt, without IDs, in EN and RU", async () => {
+    const step = "01JD2ISCDQ7ZW8X4K5M3N2P1ZW";
+    const running = { ...detail, execution: {
+      id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-24T10:05:00Z", finishedAt: null,
+      agentTime: { ms: 0, status: "none" },
+      steps: [{ id: step, key: "api", title: "Login API and page", repository: "acme/app", dependsOn: [], state: "SUCCEEDED",
+        fence: 2, attempts: [], agentTime: { ms: 0, status: "none" } }],
+    } } as unknown as TaskDetail;
+    page({
+      groups: [
+        { stepId: step, fence: 2, artifacts: [art({ stepId: step, fence: 2 })] },
+        { stepId: "01JD2OLDSTEPNOTINEXECUTION", fence: 1, artifacts: [art({ id: "a2", stepId: "01JD2OLDSTEPNOTINEXECUTION" })] },
+      ],
+      canDelete: false,
+    }, [], running);
+    const { unmount } = await renderApp("/tasks/t1");
+    const p = await panel();
+    const headings = (await within(p).findAllByRole("heading", { level: 3 })).map((h) => h.textContent);
+    expect(headings).toEqual(["Login API and page · attempt 2", "Step attempt 1"]);
+    expect(p.textContent).not.toMatch(/01JD2/);
+    unmount();
+    await renderApp("/tasks/t1", "ru");
+    const ru = await screen.findByRole("region", { name: "Файлы" });
+    expect((await within(ru).findAllByRole("heading", { level: 3 })).map((h) => h.textContent)).toEqual([
+      "Login API and page · попытка 2",
+      "Попытка шага 1",
+    ]);
   });
 
   it("speaks Russian", async () => {
@@ -247,6 +283,21 @@ describe("previews", () => {
 });
 
 describe("share", () => {
+  // KIN-186: Download is the card's one visible action; the name opens the preview; the rest is in the "…" menu.
+  it("shows one visible action per file card and the rest in its menu", async () => {
+    page({ ...one(art({})), canDelete: true });
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    const card = (await within(p).findByRole("link", { name: "Download report.md" })).closest(".file-card") as HTMLElement;
+    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Preview report.md",
+      "More actions for report.md",
+    ]);
+    expect(card.querySelector(".button.danger")).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "More actions for report.md" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Delete"]);
+  });
+
   it("is hidden where the device cannot share files", async () => {
     page(one(art({})));
     await renderApp("/tasks/t1");
@@ -262,7 +313,7 @@ describe("share", () => {
     page(one(art({})));
     server.use(http.get("/api/tasks/t1/artifacts/a1", () => new HttpResponse("# hi")));
     await renderApp("/tasks/t1");
-    await userEvent.click(await within(await panel()).findByRole("button", { name: "Share report.md" }));
+    await fromMenu(await panel(), "report.md", "Share");
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     const arg = share.mock.calls[0]?.[0];
     expect(arg?.files?.[0]?.name).toBe("report.md");
@@ -295,7 +346,7 @@ describe("share links (KIN-133)", () => {
     );
     shares = [share()];
     const { container } = await renderApp("/tasks/t1");
-    await userEvent.click(await within(await panel()).findByRole("button", { name: "Share report.md" }));
+    await fromMenu(await panel(), "report.md", "Share");
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     const region = await within(dialog).findByRole("region", { name: "Share link" });
     expect(await within(region).findByText(/One-time/)).toBeInTheDocument();
@@ -322,7 +373,7 @@ describe("share links (KIN-133)", () => {
     await renderApp("/tasks/t1");
     const p = await panel();
     await userEvent.click(await within(p).findByRole("button", { name: "Preview report.md" }));
-    expect(within(p).queryByRole("button", { name: "Share report.md" })).toBeNull();
+    expect(within(p).queryByRole("button", { name: "More actions for report.md" })).toBeNull(); // no Share, no Delete
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     expect(within(dialog).queryByRole("button", { name: /Share/ })).toBeNull();
   });
@@ -343,12 +394,12 @@ describe("share links (KIN-133)", () => {
     const { container } = await renderApp("/tasks/t1");
     const user = userEvent.setup();
     const p = await panel();
-    await user.click(await within(p).findByRole("button", { name: "Delete report.md" }));
+    await fromMenu(p, "report.md", "Delete");
     let confirm = await screen.findByRole("alertdialog", { name: "Delete “report.md”?" });
     expect(within(confirm).getByText(/cannot be undone/)).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Keep the file" }));
     expect(deleted).toEqual([]);
-    await user.click(within(p).getByRole("button", { name: "Delete report.md" }));
+    await fromMenu(p, "report.md", "Delete");
     confirm = await screen.findByRole("alertdialog", { name: "Delete “report.md”?" });
     await user.click(within(confirm).getByRole("button", { name: "Delete file" }));
     await waitFor(() => expect(within(p).queryByRole("heading", { name: "report.md" })).toBeNull());
@@ -373,7 +424,7 @@ describe("share links (KIN-133)", () => {
     await renderApp("/tasks/t1");
     const p = await panel();
     await within(p).findByRole("heading", { name: "report.md" });
-    expect(within(p).queryByRole("button", { name: "Delete report.md" })).toBeNull();
+    expect(within(p).queryByRole("button", { name: "More actions for report.md" })).toBeNull();
     await userEvent.click(within(p).getByRole("button", { name: "Preview report.md" }));
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     expect(within(dialog).queryByRole("button", { name: /Delete/ })).toBeNull();
@@ -384,7 +435,7 @@ describe("share links (KIN-133)", () => {
     server.use(http.delete("/api/tasks/t1/artifacts/a1", () => apiError(403, "forbidden")));
     await renderApp("/tasks/t1", "ru");
     const p = await screen.findByRole("region", { name: "Файлы" });
-    await userEvent.click(await within(p).findByRole("button", { name: "Удалить report.md" }));
+    await fromMenu(p, "report.md", "Удалить", "Другие действия с");
     const confirm = await screen.findByRole("alertdialog", { name: "Удалить «report.md»?" });
     await userEvent.click(within(confirm).getByRole("button", { name: "Удалить файл" }));
     expect(await within(confirm).findByRole("alert")).toBeInTheDocument();

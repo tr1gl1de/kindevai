@@ -67,3 +67,12 @@ export async function expectStatus(text: string | RegExp) {
     expect(notice).toHaveTextContent(text);
   });
 }
+
+/**
+ * A text matcher for a sentence split over elements (names set by ui/CliText.tsx Name, KIN-186): the deepest element
+ * whose whole text is `text` (or matches it).
+ */
+export const fullText = (text: string | RegExp) => (_: string, el: Element | null): boolean => {
+  const is = (e: Element) => (typeof text === "string" ? e.textContent === text : text.test(e.textContent ?? ""));
+  return !!el && is(el) && ![...el.children].some(is);
+};

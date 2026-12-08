@@ -669,7 +669,7 @@ export interface PlanChange {
 
 /** GET /api/tasks/{id}/revisions/{n}[?base=m] (KIN-97): a revision, the one it is compared with and what changed. */
 export interface RevisionDiff {
-  task: { id: string; title: string; state: string; planRevision: number };
+  task: { id: string; title: string; state: TaskState; planRevision: number };
   revision: PlanRevision;
   /** null for revision 1 (nothing to compare with). */
   previous: PlanRevision | null;
@@ -679,7 +679,7 @@ export interface RevisionDiff {
 /** GET /api/approvals/{id} */
 export interface ApprovalDetail {
   approval: Approval;
-  task: { id: string; title: string; state: string; planRevision: number };
+  task: { id: string; title: string; state: TaskState; planRevision: number };
   revision: PlanRevision;
   previous: PlanRevision | null;
   changes: PlanChange[];

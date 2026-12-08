@@ -10,6 +10,7 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { usePruneMirrors, useRunnerMirrors } from "./api";
+import { Name } from "../../ui/CliText";
 
 /** Per-repository mirror sizes (KIN-168): names only, largest first; "at least" for a walk cut short. */
 export function MirrorTable({ mirrors, caption }: { mirrors: MirrorUsage[]; caption: ReactNode }) {
@@ -78,7 +79,7 @@ function PruneStatus({ p }: { p: MirrorPrune }) {
                   {p.removed.map((m, i) => (
                     <span key={m.repository}>
                       {i > 0 && ", "}
-                      <code>{m.repository}</code>
+                      <code><Name>{m.repository}</Name></code>
                     </span>
                   ))}
                 </>

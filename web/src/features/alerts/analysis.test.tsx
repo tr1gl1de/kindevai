@@ -4,7 +4,7 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Alert, AlertAnalysisPreview } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, renderApp, fullText } from "../../test/render";
 
 const ci: Alert = {
   id: "C1",
@@ -63,12 +63,10 @@ describe("analysis task from an alert (KIN-61)", () => {
     );
     await renderApp("/alerts");
     const user = userEvent.setup();
-    const row = (await screen.findByText("CI failed on acme/app dev (failure)")).closest("tr")!;
-    await user.click(
-      within(row).getByRole("button", {
-        name: "Suggest analysis task in YouTrack: CI failed on acme/app dev (failure)",
-      }),
-    );
+    const row = (await screen.findByText(fullText("CI failed on acme/app dev (checks failed)"))).closest("tr")!;
+    // KIN-186: suggesting analysis is a secondary action, in the alert's "…" menu.
+    await user.click(within(row).getByRole("button", { name: "More actions: CI failed on acme/app dev (checks failed)" }));
+    await user.click(screen.getByRole("menuitem", { name: "Suggest analysis task" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Create an analysis task in YouTrack?",
     });
@@ -82,13 +80,16 @@ describe("analysis task from an alert (KIN-61)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(posted).toBeUndefined();
 
-    await user.click(within(row).getByRole("button", { name: /^Suggest analysis task/ }));
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Suggest analysis task" }));
     const again = await screen.findByRole("alertdialog");
     await user.click(await within(again).findByRole("button", { name: "Create task" }));
     await expectStatus("Analysis task requested. It appears in YouTrack in a moment.");
     expect(posted).toEqual({ language: "en", projectId: "p1" });
     await waitFor(() => expect(within(row).getByText("Analysis task requested (SHOP)")).toBeInTheDocument());
-    expect(within(row).queryByRole("button", { name: /^Suggest analysis task/ })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    expect(screen.queryByRole("menuitem", { name: "Suggest analysis task" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
   });
 
   it("links the created issue and explains a missing YouTrack connection in Russian", async () => {
@@ -115,7 +116,9 @@ describe("analysis task from an alert (KIN-61)", () => {
     });
     expect(link).toHaveAttribute("href", "https://yt.example/issue/SHOP-12");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^Предложить задачу анализа/ }));
+    // Only C1 offers it (C2 has its issue): its menu is the first.
+    await user.click(screen.getAllByRole("button", { name: /^Другие действия/ })[0]!);
+    await user.click(screen.getByRole("menuitem", { name: "Предложить задачу анализа" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Создать задачу анализа в YouTrack?",
     });
@@ -154,7 +157,8 @@ describe("analysis task from an alert (KIN-61)", () => {
     );
     await renderApp("/alerts");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Suggest analysis task/ }));
+    await user.click(await screen.findByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Suggest analysis task" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.selectOptions(await within(dialog).findByRole("combobox", { name: "YouTrack project" }), "p2");
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
@@ -169,8 +173,9 @@ describe("analysis task from an alert (KIN-61)", () => {
     };
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([failed])));
     await renderApp("/alerts");
-    const row = (await screen.findByText("CI failed on acme/app dev (failure)")).closest("tr")!;
-    expect(within(row).getByText(/YouTrack refused the analysis task \(SHOP: project_not_found\)/)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: /^Suggest analysis task/ })).toBeInTheDocument();
+    const row = (await screen.findByText(fullText("CI failed on acme/app dev (checks failed)"))).closest("tr")!;
+    expect(within(row).getByText(/YouTrack refused the analysis task \(SHOP: project not found\)/)).toBeInTheDocument();
+    await userEvent.setup().click(within(row).getByRole("button", { name: /^More actions/ }));
+    expect(screen.getByRole("menuitem", { name: "Suggest analysis task" })).toBeInTheDocument();
   });
 });

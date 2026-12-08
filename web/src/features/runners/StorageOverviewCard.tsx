@@ -10,6 +10,7 @@ import { AvailabilityBadge } from "./AvailabilityBadge";
 import { OutputStorageSummary } from "./OutputStorageSummary";
 import "./runners.css";
 import { Skeleton } from "../../ui/Skeleton";
+import { Name } from "../../ui/CliText";
 
 /**
  * Compact Storage tile of the Overview (KIN-20, KIN-158, KB KIN-A-26): per machine its fullest volume with the level and
@@ -55,7 +56,7 @@ function MachineRow({ m }: { m: StorageMachine }) {
   return (
     <li className="machine">
       <div className="machine-head">
-        <h3>{runner ? <Link to={`/runners/${encodeURIComponent(m.id)}`}>{m.name}</Link> : name}</h3>
+        <h3>{runner ? <Link to={`/runners/${encodeURIComponent(m.id)}`}><Name>{m.name}</Name></Link> : name}</h3>
         {runner && <AvailabilityBadge availability={m.availability} />}
       </div>
       {runner && !m.diskHeavyAllowed && <p className="warning">{t("storage.diskHeavyPaused")}</p>}

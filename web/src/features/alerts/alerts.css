@@ -75,3 +75,11 @@
 .switch input[aria-disabled="true"] {
   cursor: progress;
 }
+
+/* KIN-186: an alert's one action and its "…" menu stay side by side. */
+.alert-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}

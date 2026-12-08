@@ -144,17 +144,21 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
       )}
 
       {r.status !== "revoked" && (
-        <div className="form-actions page-section">
-          {r.status === "approved" && <Button onClick={() => setConfirm("disable")}>{t("runners.disable")}</Button>}
-          {r.status === "disabled" && (
-            <Button disabled={action.isPending} onClick={() => void run({ kind: "enable" }, "enabled")}>
-              {t("runners.enable")}
+        // KIN-186: the runner's own lifecycle actions in a card of their own, not loose at the page bottom.
+        <Card title={t("runners.accessTitle")} className="page-section">
+          <p className="muted">{t("runners.accessHint")}</p>
+          <div className="form-actions">
+            {r.status === "approved" && <Button onClick={() => setConfirm("disable")}>{t("runners.disable")}</Button>}
+            {r.status === "disabled" && (
+              <Button disabled={action.isPending} onClick={() => void run({ kind: "enable" }, "enabled")}>
+                {t("runners.enable")}
+              </Button>
+            )}
+            <Button variant="danger" onClick={() => setConfirm("revoke")}>
+              {t("runners.revoke")}
             </Button>
-          )}
-          <Button variant="danger" onClick={() => setConfirm("revoke")}>
-            {t("runners.revoke")}
-          </Button>
-        </div>
+          </div>
+        </Card>
       )}
 
       {confirm && (
@@ -173,7 +177,14 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 }
 
 /** Explicit project list: approval of a pending runner, or a change of an approved/disabled one. */
-export function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy: boolean; onSubmit: (ids: string[]) => Promise<void> }) {
+export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2 }: {
+  runner: Runner;
+  busy: boolean;
+  onSubmit: (ids: string[]) => Promise<void>;
+  /** KIN-186: the card heading's level (h2 on the runner page, h3 inside a setup step). */
+  headingLevel?: 2 | 3;
+}) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const { t } = useTranslation();
   const projects = useProjects();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(runner.projects.map((p) => p.id)));
@@ -220,8 +231,8 @@ export function ProjectsForm({ runner, busy, onSubmit }: { runner: Runner; busy:
 
   return (
     <form noValidate onSubmit={(e) => void submit(e)} className="card form-card page-section" aria-labelledby="projects-legend">
-      <fieldset aria-invalid={error ? true : undefined} aria-describedby="projects-hint projects-error">
-        <legend id="projects-legend">{t("runners.projectsLegend")}</legend>
+      <Heading id="projects-legend">{t("runners.projectsLegend")}</Heading>
+      <fieldset aria-labelledby="projects-legend" aria-invalid={error ? true : undefined} aria-describedby="projects-hint projects-error">
         <p id="projects-hint" className="field-hint">
           {t("runners.projectsHint")}
         </p>

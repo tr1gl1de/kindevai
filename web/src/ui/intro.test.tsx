@@ -29,7 +29,7 @@ describe("RelativeTime", () => {
   it("reads relatively within a week and keeps the absolute time in the title", async () => {
     const iso = new Date(Date.now() - 3 * 3600_000).toISOString();
     await renderWithI18n(<RelativeTime iso={iso} />);
-    const time = screen.getByText("3 hr. ago");
+    const time = screen.getByText("3 hr ago");
     expect(time.tagName).toBe("TIME");
     expect(time).toHaveAttribute("dateTime", iso);
     expect(time.title).toMatch(String(new Date(iso).getFullYear()));

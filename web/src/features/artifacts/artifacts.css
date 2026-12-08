@@ -54,7 +54,20 @@
 .file-card-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 8px;
+}
+/* KIN-186: the file name opens the preview: a link-styled button, so Download stays the card's one visible action. */
+.file-card-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 .artifact-filter {
   margin-bottom: 12px;
@@ -238,7 +251,6 @@
   height: 20px;
   min-height: 0;
   padding: 0;
-  accent-color: var(--primary);
 }
 .share-url .share-url-input {
   width: auto;

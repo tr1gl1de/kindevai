@@ -13,6 +13,9 @@
   --primary-hover: var(--tg-theme-button-color, #eca91d); /* Telegram: its own button colour, no hover shade */
   --accent: var(--tg-theme-link-color, #805300); /* current nav/segment/revision, charts: 6.2 / 6.7 / 5.8:1 */
   --link: var(--tg-theme-link-color, #805300);
+  /* KIN-186: checked checkboxes, radios, range thumbs (accent-color): dark amber, as Honey on Cream is 1.6:1;
+     Telegram's own button colour in the Mini App. */
+  --control: var(--tg-theme-button-color, #805300);
   --border: #d9d5c9; /* decorative dividers and outlines only */
   --border-strong: #817f74; /* control boundaries, chart axes: 3.7 / 4.0 / 3.5:1 (KIN-111) */
   --danger: #b42335; /* 6.0:1 */
@@ -95,6 +98,7 @@
     --primary-hover: var(--tg-theme-button-color, #ffd16a);
     --accent: var(--tg-theme-link-color, #ffb928);
     --link: var(--tg-theme-link-color, #ffd16a);
+    --control: var(--tg-theme-button-color, #ffb928);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
     --danger: #ff9aa5;
@@ -129,6 +133,7 @@
   --primary-hover: var(--tg-theme-button-color, #ffd16a);
   --accent: var(--tg-theme-link-color, #ffb928);
   --link: var(--tg-theme-link-color, #ffd16a);
+  --control: var(--tg-theme-button-color, #ffb928);
   --border: #46463c;
   --border-strong: #88887b;
   --danger: #ff9aa5;
@@ -174,8 +179,18 @@ a {
   color: var(--link);
 }
 
+/* KIN-186: every checkbox, radio and range in the brand control colour, never the browser's default blue. */
+input,
+progress {
+  accent-color: var(--control);
+}
+
 /* A CLI flag inside a sentence breaks between words, never at its own hyphens (KIN-181, ui/CliText.tsx). */
 code.cli-flag {
+  white-space: nowrap;
+}
+/* A hostname, repository or path breaks only after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name). */
+.name-part {
   white-space: nowrap;
 }
 code,

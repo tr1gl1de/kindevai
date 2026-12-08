@@ -56,7 +56,8 @@ describe("optimistic quick actions", () => {
     await renderApp("/alerts");
     const user = userEvent.setup();
     const row = (await screen.findByText("Runner r1 is unreachable (no heartbeats)")).closest("tr")!;
-    await user.click(within(row).getByRole("button", { name: /^Resolve/ }));
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Resolve" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(within(row).getByText("Open")).toBeInTheDocument();
   });

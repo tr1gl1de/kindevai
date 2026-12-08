@@ -84,6 +84,7 @@ const PAIRS: [string, string[], number][] = [
   ["--danger-text", ["--danger"], TEXT], // danger buttons, critical badges
   ["--focus", SURFACES, UI], // focus ring: drawn with a 2px offset, so it sits on the surface, never on the fill
   ["--accent", SURFACES, UI], // current nav/revision/segment, spinner, chart series, secret and warning edges
+  ["--control", SURFACES, UI], // KIN-186: checked checkboxes, radios and range thumbs (accent-color)
   ["--danger", SURFACES, UI], // invalid inputs, failed-state badge borders, critical threshold
   ["--warn-border", SURFACES, UI], // warn badges/cards, warning threshold
   ["--border-strong", SURFACES, UI], // input, button and segmented control boundaries, chart axes
@@ -290,5 +291,31 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   );
   it.each(nested)("%s on a nested %s fill (%s on %s) has at least 4.5:1", (_fg, _fill, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-186: checkboxes, radios and ranges take the brand control colour, never the browser's default blue — set once for
+// every input in styles.css (dark amber in light, Honey in dark, Telegram's button colour in the Mini App).
+describe("form control accent", () => {
+  const accentRules = Object.entries(sheets).flatMap(([file, sheet]) =>
+    rules(sheet)
+      .filter(({ body }) => /accent-color\s*:/.test(body))
+      .map(({ selector, body }) => ({ file, selector, value: /accent-color\s*:\s*([^;]+)/.exec(body)![1]!.trim() })),
+  );
+
+  it("sets accent-color on every input from the --control token", () => {
+    const global = accentRules.find((r) => r.file === "styles.css" && r.selector.split(",").map((x) => x.trim()).includes("input"));
+    expect(global?.value).toBe("var(--control)");
+  });
+
+  it("never overrides it with another colour", () => {
+    expect(accentRules.filter((r) => r.value !== "var(--control)")).toEqual([]);
+  });
+
+  it("follows Telegram's button colour in the Mini App", () => {
+    expect(rawThemes.light["--control"]).toMatch(/^var\(--tg-theme-button-color,/);
+    expect(rawThemes.dark["--control"]).toMatch(/^var\(--tg-theme-button-color,/);
+    expect(resolve("var(--control)", [rawThemes.light], TELEGRAM_PALETTES["Telegram light"]!.params)).toBe("#3390ec");
+    expect(resolve("var(--control)", [rawThemes.dark], TELEGRAM_PALETTES["Telegram dark"]!.params)).toBe("#5288c1");
   });
 });

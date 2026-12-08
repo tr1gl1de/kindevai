@@ -16,6 +16,7 @@ import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
+import { Name } from "../../ui/CliText";
 
 /** Owner-only: enrolled machines and the "Add runner" flow with a one-time enrollment token. */
 export function RunnersPage() {
@@ -117,7 +118,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
   const { t } = useTranslation();
   const runners = useRunners();
   const columns: Column<Runner>[] = [
-    { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
+    { key: "hostname", header: t("runners.hostname"), render: (r) => <Name>{r.hostname}</Name>, sortValue: (r) => r.hostname },
     { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
     {
       key: "usage",

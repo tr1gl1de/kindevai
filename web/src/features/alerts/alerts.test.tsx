@@ -4,7 +4,7 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Alert, ApprovalDetail, Me, NotificationPreferences } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, renderApp, fullText } from "../../test/render";
 import type { TelegramLaunch } from "../telegram/webapp";
 import { en } from "../../i18n/locales/en";
 import { ru } from "../../i18n/locales/ru";
@@ -89,15 +89,18 @@ describe("alert center", () => {
     ];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json(named)));
     const { unmount } = await renderApp("/alerts");
-    expect(await screen.findByText("Runner build-01 is unreachable (no heartbeats)")).toBeInTheDocument();
-    expect(screen.getByText("Disk anna-macbook/workspaces is 91% full")).toBeInTheDocument();
-    expect(screen.getByText("Task “Fix login” is blocked (ci)")).toBeInTheDocument();
-    expect(screen.getByText(/^claude on runner build-01: Logged out/)).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Runner build-01 is unreachable (no heartbeats)"))).toBeInTheDocument();
+    const diskText = screen.getByText(fullText("Disk anna-macbook/workspaces is 91% full"));
+    // KIN-186: the hostname breaks after its "/" only, never at its hyphen.
+    expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
+    // KIN-186: the reason is a label, never its code.
+    expect(screen.getByText("Task “Fix login” is blocked: waiting for the Owner: CI or the merge into dev")).toBeInTheDocument();
+    expect(screen.getByText(fullText(/^claude on runner build-01: Logged out/))).toBeInTheDocument();
     expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
-    expect(await screen.findByText("Раннер build-01 недоступен (нет сигналов связи)")).toBeInTheDocument();
-    expect(screen.getByText("Задача «Fix login» заблокирована (ci)")).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Раннер build-01 недоступен (нет сигналов связи)"))).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login» заблокирована: ждёт владельца: CI или слияние в dev")).toBeInTheDocument();
   });
 
   it("lists active alerts with severity and acknowledges one", async () => {
@@ -117,13 +120,21 @@ describe("alert center", () => {
     expect(within(row).getByText("Warning")).toBeInTheDocument();
     expect(within(row).getByText("Platform")).toBeInTheDocument();
     expect(within(row).getByText("Seen 3 times")).toBeInTheDocument();
-    const diskRow = screen.getByText("Disk m1/data is 96% full").closest("tr")!;
+    const diskRow = screen.getByText(fullText("Disk m1/data is 96% full")).closest("tr")!;
     expect(within(diskRow).getByText("Critical")).toBeInTheDocument();
     expect(within(diskRow).getByText("Alpha")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: /Alerts.*2 open alerts/ })).toBeInTheDocument();
     await expectAccessible(container);
 
+    // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
+    expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Acknowledge: Runner r1 is unreachable (no heartbeats)",
+      "More actions: Runner r1 is unreachable (no heartbeats)",
+    ]);
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
+    await user.keyboard("{Escape}");
     await user.click(within(row).getByRole("button", { name: "Acknowledge: Runner r1 is unreachable (no heartbeats)" }));
     await expectStatus("Alert acknowledged.");
     expect(action).toBe("A1/acknowledge");
@@ -137,7 +148,7 @@ describe("alert center", () => {
       http.get("/api/alerts", () => json([{ ...disk, canManage: false }])),
     );
     await renderApp("/alerts");
-    const row = (await screen.findByText("Disk m1/data is 96% full")).closest("tr")!;
+    const row = (await screen.findByText(fullText("Disk m1/data is 96% full"))).closest("tr")!;
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -162,11 +173,14 @@ describe("alert center", () => {
       ),
     );
     await renderApp("/alerts");
-    expect(await screen.findByText("Runner r1: egress check failed (egress_ip_mismatch)")).toBeInTheDocument();
-    expect(screen.getByText("CI failed on acme/shop#7 (failure)")).toBeInTheDocument();
+    // KIN-186: codes are shown as labels, never raw.
+    const cell = (text: string) => screen.getByText(fullText(text));
+    expect(await screen.findByText(/^Runner r1: egress check failed/)).toBeInTheDocument();
+    cell("Runner r1: egress check failed (the egress IP is not the expected one)");
+    cell("CI failed on acme/shop#7 (checks failed)");
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task “t9” is blocked (runner)")).toBeInTheDocument();
-    expect(screen.getByText("YouTrack write-back to KIN-7 failed (unauthorized)")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9” is blocked: waiting for a runner")).toBeInTheDocument();
+    cell("YouTrack write-back to KIN-7 failed (YouTrack refused the integration token)");
   });
 
   it("reports a failed action", async () => {
@@ -176,7 +190,9 @@ describe("alert center", () => {
       http.post("/api/alerts/A1/resolve", () => apiError(403, "forbidden")),
     );
     await renderApp("/alerts");
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Resolve/ }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Resolve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/permission/i);
   });
 
@@ -188,7 +204,7 @@ describe("alert center", () => {
     server.use(http.get("/api/alerts", () => json([disk])));
     await renderApp("/alerts", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Алерты" })).toBeInTheDocument();
-    expect(await screen.findByText("Диск m1/data заполнен на 96%")).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Диск m1/data заполнен на 96%"))).toBeInTheDocument();
     expect(screen.getByText("Критично")).toBeInTheDocument();
   });
 });

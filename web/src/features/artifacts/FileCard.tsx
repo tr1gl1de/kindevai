@@ -7,10 +7,11 @@ import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { artifactUrl, fetchArtifact } from "./api";
-import { DeleteArtifactButton } from "./DeleteArtifact";
+import { DeleteArtifactDialog } from "./DeleteArtifact";
 import { KindIcon } from "./kinds";
 import "./artifacts.css";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Menu, type MenuItem } from "../../ui/Menu";
 
 /**
  * Whether this device can share a file through its share sheet (Web Share API level 2): the way to share when the
@@ -44,11 +45,10 @@ export function DownloadLink({ taskId, a, size = "sm", variant = "ghost" }: {
 }
 
 /** Shares the file itself (fetched, then handed to the share sheet); a cancelled sheet is not an error. */
-export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Artifact; size?: "sm" | "md" }) {
+function useShareFile(taskId: string, a: Artifact) {
   const { t } = useTranslation();
   const notify = useNotify();
   const [busy, setBusy] = useState(false);
-  if (!canShareFiles()) return null;
   const share = async () => {
     setBusy(true);
     try {
@@ -61,6 +61,14 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
       setBusy(false);
     }
   };
+  return { busy, share };
+}
+
+/** The device's share sheet for the file, where it can share files; nothing otherwise. */
+export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Artifact; size?: "sm" | "md" }) {
+  const { t } = useTranslation();
+  const { busy, share } = useShareFile(taskId, a);
+  if (!canShareFiles()) return null;
   return (
     <Button variant="ghost" size={size} loading={busy} aria-label={t("artifacts.shareName", { name: a.name })}
       onClick={() => void share()}>
@@ -70,8 +78,9 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
 }
 
 /**
- * One artifact as a card (KIN-135): kind icon, name, size, kind and time, then Preview, Download, — where the device
- * can — Share, and the Owner's Delete. The name is untrusted and rendered as text only.
+ * One artifact as a card (KIN-135): kind icon, name, size, kind and time. KIN-186: one visible action, Download; the
+ * name opens the preview; Share (where possible) and the Owner's Delete, which confirms first, sit in its "…" menu.
+ * The name is untrusted and rendered as text only.
  */
 export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = false, onPreview }: {
   taskId: string;
@@ -84,35 +93,37 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
   onPreview: (a: Artifact, opener: HTMLElement, share?: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { share } = useShareFile(taskId, a);
+  const [deleting, setDeleting] = useState<HTMLElement | null>(null);
   const H = `h${headingLevel}` as const;
+  // The menu puts focus back on its button before an item runs: that button is where a dialog returns to.
+  const opener = () => document.activeElement as HTMLElement;
+  const items: MenuItem[] = [];
+  if (canLink) items.push({ id: "share", label: t("artifacts.share"), onSelect: () => onPreview(a, opener(), true) });
+  else if (canShareFiles()) items.push({ id: "share", label: t("artifacts.share"), onSelect: () => void share() });
+  if (canDelete) items.push({ id: "delete", label: t("artifacts.delete"), danger: true, onSelect: () => setDeleting(opener()) });
   return (
     <div className="file-card">
       <span className={`file-card-icon file-kind-${a.kind}`}>
         <KindIcon kind={a.kind} />
       </span>
       <div className="file-card-main">
-        <H className="file-card-name">{a.name}</H>
+        <H className="file-card-name">
+          <button type="button" className="file-card-open" aria-label={t("artifacts.previewName", { name: a.name })}
+            onClick={(e) => onPreview(a, e.currentTarget)}>
+            {a.name}
+          </button>
+        </H>
         <p className="file-card-meta">
           {formatBytes(a.size, i18n.language)} · {kindName(t, a)} ·{" "}
           <RelativeTime iso={a.createdAt} />
         </p>
         <div className="file-card-actions">
-          <Button variant="secondary" size="sm" aria-label={t("artifacts.previewName", { name: a.name })}
-            onClick={(e) => onPreview(a, e.currentTarget)}>
-            {t("artifacts.preview")}
-          </Button>
-          <DownloadLink taskId={taskId} a={a} />
-          {canLink ? (
-            <Button variant="ghost" size="sm" aria-label={t("artifacts.shareName", { name: a.name })}
-              onClick={(e) => onPreview(a, e.currentTarget, true)}>
-              {t("artifacts.share")}
-            </Button>
-          ) : (
-            <ShareButton taskId={taskId} a={a} />
-          )}
-          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} />}
+          <DownloadLink taskId={taskId} a={a} variant="secondary" />
+          {items.length > 0 && <Menu label={t("artifacts.moreActions", { name: a.name })} items={items} />}
         </div>
       </div>
+      {deleting && <DeleteArtifactDialog taskId={taskId} a={a} anchor={deleting} onClose={() => setDeleting(null)} />}
     </div>
   );
 }

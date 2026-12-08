@@ -64,7 +64,8 @@ function TimelineView({ d, approvals, th, stale, chatState }: {
 
   return (
     <section aria-labelledby="task-activity" className="section task-activity">
-      <h2 id="task-activity" ref={heading} tabIndex={-1}>
+      {/* KIN-186: the "Activity" tab already names it on screen; the heading stays for the outline and focus moves. */}
+      <h2 id="task-activity" ref={heading} tabIndex={-1} className="visually-hidden">
         {t("taskPage.activity")}
       </h2>
       {stale && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
@@ -77,7 +78,7 @@ function TimelineView({ d, approvals, th, stale, chatState }: {
               </li>
             ) : r.kind === "message" ? (
               <MessageItem key={r.id} level={3} m={r.message} mine={r.message.author === me.data?.id} taskId={d.task.id}
-                retryable={r.message.id === retryable} currentRevision={d.task.planRevision} approvals={approvals} />
+                retryable={r.message.id === retryable} currentRevision={d.task.planRevision} approvals={approvals} timeOnly />
             ) : (
               <EventItem key={r.id} d={d} ev={r} />
             ),
@@ -203,7 +204,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
   }
   return (
     <li data-kind={ev.kind} className={`timeline-item timeline-${ev.kind}`}>
-      <RelativeTime iso={ev.at} className="timeline-time muted small" />
+      <RelativeTime iso={ev.at} className="timeline-time muted small" timeOnly />
       <div className="timeline-body">{body}</div>
     </li>
   );

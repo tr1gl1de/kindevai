@@ -22,7 +22,7 @@ import { useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { agentLabel } from "../demo/labels";
+import { agentLabel } from "../../ui/labels";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {

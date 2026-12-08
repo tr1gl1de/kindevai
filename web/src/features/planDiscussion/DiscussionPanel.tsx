@@ -18,6 +18,7 @@ import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Att
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
 import { useHighlightNew } from "../../ui/useHighlightNew";
+import { agentLabel } from "../../ui/labels";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -201,7 +202,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
   }
   const author =
     m.role === "assistant"
-      ? [t("planDiscussion.authorAI"), m.agent, m.model].filter(Boolean).join(" · ")
+      ? [t("planDiscussion.authorAI"), m.agent && agentLabel(t, m.agent), m.model].filter(Boolean).join(" · ")
       : mine
         ? t("planDiscussion.authorYou")
         : t("planDiscussion.authorOther");

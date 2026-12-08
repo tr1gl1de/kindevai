@@ -235,6 +235,10 @@ func TestWithoutIntegrateDevApprovalGreenCINeverMerges(t *testing.T) {
 			held++
 		}
 	}
+	// KIN-204: the reason carries a code the audit view translates; the text stays as the fallback.
+	if d := e.audit.last(KindMergeHeld).Details; d["reasonCode"] != ReasonIntegrateDevNotApproved || d["reason"] == "" {
+		t.Fatalf("merge held details %v", d)
+	}
 	if k := e.audit.kinds(); held != 1 {
 		t.Fatalf("audit (held once) %v", k)
 	}

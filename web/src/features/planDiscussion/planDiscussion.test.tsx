@@ -97,7 +97,7 @@ describe("plan discussion on the task page", () => {
     expect(within(items[0]!).getByText("About revision 1")).toBeInTheDocument();
     expect(within(items[0]!).getByText("Answered")).toBeInTheDocument();
     const answer = items[1]!;
-    expect(within(answer).getByText("AI · claude · sonnet")).toBeInTheDocument();
+    expect(within(answer).getByText("AI · Claude Code · sonnet")).toBeInTheDocument();
     expect(within(answer).getByText("Two steps").tagName).toBe("STRONG");
     expect(within(answer).getByText("api").tagName).toBe("CODE");
     expect(within(answer).getAllByRole("listitem")).toHaveLength(2);

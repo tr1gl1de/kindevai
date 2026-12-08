@@ -17,8 +17,10 @@ function seen(userId: string): boolean {
 }
 
 /**
- * Kibi's success moment for the first merged change (KIN-162): shown on the Overview while some task is COMPLETED
- * (all its pull requests merged into dev) until this user dismisses it — once per user and browser.
+ * Kibi's success moment for the first merged change (KIN-162): shown on the Overview while exactly one task is
+ * COMPLETED (all its pull requests merged into dev), until this user dismisses it in this browser. KIN-201: the rule is
+ * the real state, not the browser's flag alone — an installation that merged before (the demo seed has 12 completed
+ * tasks) has no first merge to celebrate, in any browser.
  */
 export function FirstMergeCard({ userId, onSettled }: { userId: string; onSettled?: () => void }) {
   const [dismissed, setDismissed] = useState(() => seen(userId));
@@ -37,10 +39,8 @@ function Celebration({ userId, onDismiss, onSettled }: { userId: string; onDismi
   useEffect(() => {
     if (settled) onSettled?.();
   }, [settled, onSettled]);
-  if (!completed.data || completed.data.tasks.length === 0) return null;
-  // One merged task: open it. Several (e.g. the card was not seen in time): the list of them, not a guessed "first".
-  const tasks = completed.data.tasks;
-  const only = tasks.length === 1 ? tasks[0]! : null;
+  const only = completed.data?.tasks.length === 1 ? completed.data.tasks[0]! : null;
+  if (!only) return null;
   const dismiss = () => {
     try {
       window.localStorage.setItem(storageKey(userId), new Date().toISOString());
@@ -56,8 +56,8 @@ function Celebration({ userId, onDismiss, onSettled }: { userId: string; onDismi
         <h2 id="first-merge-title">{t("overview.firstMergeTitle")}</h2>
         <p>{t("overview.firstMergeText")}</p>
         <div className="form-actions">
-          <Link className={buttonClass("primary")} to={only ? `/tasks/${encodeURIComponent(only.id)}` : "/tasks?state=COMPLETED"}>
-            {t(only ? "overview.firstMergeOpen" : "overview.firstMergeOpenAll")}
+          <Link className={buttonClass("primary")} to={`/tasks/${encodeURIComponent(only.id)}`}>
+            {t("overview.firstMergeOpen")}
           </Link>
           <Button variant="ghost" onClick={dismiss}>
             {t("overview.firstMergeDismiss")}

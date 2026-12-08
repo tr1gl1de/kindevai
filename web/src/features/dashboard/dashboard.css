@@ -421,9 +421,6 @@
   display: grid;
   gap: 12px;
 }
-.cli-limit .meter-label {
-  font-family: var(--font-mono);
-}
 
 /* KIN-185: on a phone the note wraps under the pills with no extra height; tiles and the chart are a little denser. */
 @media (max-width: 767.98px) {

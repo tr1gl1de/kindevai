@@ -151,11 +151,25 @@ describe("business IDE layout", () => {
     expect(await within(card).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
     expect(within(card).getByText("Online")).toBeInTheDocument();
     expect(within(card).getByText(/Attempt 2/)).toBeInTheDocument();
-    expect(within(card).getByText(/claude/)).toBeInTheDocument();
+    expect(within(card).getByText("Claude Code")).toBeInTheDocument(); // KIN-202: the product name, not "claude"
     // The disk level is the worst of the runner's volumes.
     expect(await within(card).findByText("Warning")).toBeInTheDocument();
     await expectAccessible(container);
   });
+
+  // KIN-202: the publisher's attempt is the runner's own git push: the panel names it, never "CLI publish".
+  it.each([["en", "Built-in publisher", "Runner status"], ["ru", "Встроенная публикация", "Статус раннера"]] as const)(
+    "names the publisher's agent in words (%s)", async (lng, label, region) => {
+      restore = stubViewport(1440);
+      ideServer();
+      const steps = t1.execution!.steps.map((st) => ({ ...st, attempts: st.attempts.map((a) => ({ ...a, agent: "publish",
+        role: "publisher" as const })) }));
+      server.use(http.get("/api/tasks/t1", () => json({ ...t1, execution: { ...t1.execution!, steps } })));
+      await renderApp("/tasks/t1", lng);
+      const card = await within(await screen.findByRole("complementary")).findByRole("region", { name: region });
+      expect(await within(card).findByText(label)).toBeInTheDocument();
+      expect(within(card).queryByText("publish")).not.toBeInTheDocument();
+    });
 
   it("collapses the context panel and remembers it for the user", async () => {
     restore = stubViewport(1920);

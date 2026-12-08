@@ -88,7 +88,7 @@ type auditModule struct {
 }
 
 func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
-	svc := &auditapp.Service{Repo: auditdb.New(inst.DB), Now: time.Now}
+	svc := &auditapp.Service{Repo: auditdb.New(inst.DB), Now: time.Now, Names: newAuditNames(inst.DB)} // KIN-204
 	return &auditModule{Service: svc, HTTP: &audithttp.Handler{Service: svc, Logger: logger}}
 }
 

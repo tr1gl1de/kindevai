@@ -357,3 +357,34 @@ describe("buildTimeline", () => {
     expect(events.map((e) => e.kind)).toEqual(["created", "revision", "approval"]);
   });
 });
+
+// KIN-202: the timeline names deciders, roles and CLIs in words — never the raw "policy", "publish" or "planner/claude".
+describe("timeline labels (KIN-202)", () => {
+  const published = () => awaiting({
+    task: { ...awaiting().task, state: "RUNNING" },
+    planning: { id: "pl1", state: "SUCCEEDED", stepId: "ps1", attempt: 1, used: 1, maxAttempts: 3, agent: "claude",
+      hasSession: false, notBefore: null, revision: 1, issueText: false, articles: [], createdAt: "2026-11-24T10:01:00Z",
+      updatedAt: "2026-11-24T10:04:00Z" },
+    execution: { id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-25T09:00:00Z",
+      finishedAt: null, agentTime: { ms: 0, status: "none" },
+      steps: [step({ attempts: [{ number: 3, runnerId: "r1", fence: 3, state: "SUCCEEDED", startedAt: "2026-11-25T09:10:00Z",
+        finishedAt: "2026-11-25T09:11:00Z", agent: "publish", workStartedAt: null, workEndedAt: null, workStatus: "none",
+        workMs: 0, role: "publisher", round: 0 }] })] },
+  });
+  const policyApproval: Approval = { ...approval, state: "approved", approver: "policy", decidedAt: "2026-11-25T08:30:00Z" };
+
+  it.each([
+    ["en", "Approved by the risk policy", "AI planner (Claude Code)", "Claude Code", /attempt 3 · publisher$/],
+    ["ru", "Одобрено политикой риска", "ИИ-планировщик (Claude Code)", "Claude Code", /попытка 3 · публикация$/],
+  ] as const)("reads as words in %s", async (lng, approved, author, cli, attempt) => {
+    page(published(), { approvals: [policyApproval] });
+    await renderApp("/tasks/t1", lng);
+    const log = await screen.findByRole("log");
+    expect(await within(log).findByText(approved)).toBeInTheDocument();
+    expect(within(log).getByText(`· ${author}`)).toBeInTheDocument();
+    expect(within(log).getByText(`· ${cli}`)).toBeInTheDocument();
+    const item = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "attempt") as HTMLElement;
+    expect(item.querySelector("p")?.textContent?.replace(/\s*(Succeeded|Успешно)\s*$/, "").trim()).toMatch(attempt);
+    expect(log).not.toHaveTextContent(/by policy|Одобрил policy|planner\/|· publish\b|· claude\b/);
+  });
+});

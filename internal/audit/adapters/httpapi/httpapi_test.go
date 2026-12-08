@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -154,5 +155,48 @@ func TestNoMutatingRoutes(t *testing.T) {
 				t.Errorf("%s %s = %d, want an error: the audit log has no write API", m, target, w.Code)
 			}
 		}
+	}
+}
+
+type names struct{}
+
+func (names) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	return pick(ids, map[string]string{"R1": "build-01"}), nil
+}
+func (names) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	return pick(ids, map[string]string{"T1": "Export CSV"}), nil
+}
+func (names) ApprovalTitles(context.Context, []string) (map[string]string, error) { return nil, nil }
+
+func pick(ids []string, known map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, id := range ids {
+		if n, ok := known[id]; ok {
+			out[id] = n
+		}
+	}
+	return out
+}
+
+// KIN-204: the page carries the names of the runners and tasks its events refer to; a gone one stays unnamed.
+func TestAuditPageNamesRunnersAndTasks(t *testing.T) {
+	t.Parallel()
+	svc := &app.Service{Repo: sqlite.New(dbtest.Open(t)), Now: func() time.Time { return t0 }, Names: names{}}
+	if err := svc.Record(t.Context(), app.Entry{Actor: app.Runner("R1", "R1"), Kind: "workflow.artifact_stored",
+		Subject: "task:T1", Details: map[string]string{"runnerId": "R2"}}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&httpapi.Handler{Service: svc}).Register(mux)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: "u1", Login: "o", Owner: true})))
+	})
+	var p httpapi.PageView
+	if c := get(t, h, "", "/api/audit", &p); c != http.StatusOK {
+		t.Fatalf("GET = %d", c)
+	}
+	want := map[string]string{"runner:R1": "build-01", "task:T1": "Export CSV"}
+	if len(p.Names) != len(want) || p.Names["runner:R1"] != want["runner:R1"] || p.Names["task:T1"] != want["task:T1"] {
+		t.Fatalf("names = %v, want %v", p.Names, want)
 	}
 }

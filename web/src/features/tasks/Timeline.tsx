@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import type { Approval, DiscussionThread, TaskDetail } from "../../api/types";
@@ -19,7 +20,7 @@ import { AttemptWorkspace } from "./AttemptWorkspace";
 import { AttemptStateBadge, TaskStateBadge } from "./badges";
 import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
 import { PrBadges } from "./TaskHeader";
-import { agentLabel, authorLabel } from "../demo/labels";
+import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
 
 /**
  * The task's activity (KIN-159): one chronological timeline grouped by day — chat messages, plan revisions with their
@@ -156,11 +157,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
       const a = ev.approval;
       body = ev.decided ? (
         <p>
-          {a.state === "approved"
-            ? t("taskPage.ev_approved", { who: a.approver ?? "—" })
-            : a.state === "rejected"
-              ? t("taskPage.ev_rejected", { who: a.approver ?? "—" })
-              : t("taskPage.ev_superseded")}{" "}
+          {decidedText(t, a)}{" "}
           <StateBadge state={a.state} />
           {a.comment && <span className="timeline-summary">{a.comment}</span>}
         </p>
@@ -210,6 +207,14 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
   );
 }
 
+/** "Approved by alice" / "Approved by the risk policy" (KIN-202: a sentence per decider, never the raw "policy"). */
+function decidedText(t: TFunction, a: Approval): string {
+  if (a.state !== "approved" && a.state !== "rejected") return t("taskPage.ev_superseded");
+  if (a.approver === "policy") return t(a.state === "approved" ? "taskPage.ev_approvedByPolicy" : "taskPage.ev_rejectedByPolicy");
+  const who = a.approver ? approverLabel(t, a.approver) : "—";
+  return t(a.state === "approved" ? "taskPage.ev_approved" : "taskPage.ev_rejected", { who });
+}
+
 function AttemptEvent({ taskId, ev }: { taskId: string; ev: Extract<TimelineEvent, { kind: "attempt" }> }) {
   const { t } = useTranslation();
   const { step: s, attempt: a } = ev;
@@ -225,7 +230,8 @@ function AttemptEvent({ taskId, ev }: { taskId: string; ev: Extract<TimelineEven
       <p>
         {t("taskPage.ev_attempt", { step: s.title, n: a.number })}
         {role && <span className="muted"> · {role}</span>}
-        {a.agent && <span className="muted"> · {agentLabel(t, a.agent)}</span>}{" "}
+        {/* The publisher's agent is its own git push: the role already says it (KIN-202). */}
+        {a.agent && a.role !== "publisher" && <span className="muted"> · {agentLabel(t, a.agent)}</span>}{" "}
         <AttemptStateBadge state={a.state} />
         {verdict && (
           <>

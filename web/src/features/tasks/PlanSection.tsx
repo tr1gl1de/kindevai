@@ -10,7 +10,7 @@ import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { agentLabel, authorLabel } from "../demo/labels";
+import { agentLabel, authorLabel } from "../../ui/labels";
 
 const shortHash = (h: string) => h.slice(0, 12);
 

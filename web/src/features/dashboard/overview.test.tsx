@@ -384,15 +384,14 @@ describe("first merged change (KIN-162)", () => {
     server.use(
       http.get("/api/tasks", ({ request }) => {
         asked = new URL(request.url).searchParams.get("state") ?? "";
-        return json({ tasks: [done("t2", "2026-12-03T10:00:00Z"), done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } });
+        return json({ tasks: [done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } });
       }),
     );
     const { container, unmount } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "Your first change is merged" });
     expect(asked).toBe("COMPLETED");
     expect(card.querySelector("svg.kibi")).toHaveAttribute("data-mood", "success");
-    // Several merged tasks: the list of them rather than a guessed first one.
-    expect(within(card).getByRole("link", { name: "Open completed tasks" })).toHaveAttribute("href", "/tasks?state=COMPLETED");
+    expect(within(card).getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/tasks/t1");
     await expectAccessible(container);
     await userEvent.setup().click(within(card).getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
@@ -402,6 +401,26 @@ describe("first merged change (KIN-162)", () => {
     await screen.findByRole("region", { name: "No projects yet" });
     expect(screen.queryByRole("region", { name: "Your first change is merged" })).not.toBeInTheDocument();
     window.localStorage.clear();
+  });
+
+  // KIN-201: the card celebrates the installation's first merge only — not a seed or an installation that merged
+  // before (the demo has 12 completed tasks), whatever this browser remembers.
+  it.each([["en", "Overview"], ["ru", "Обзор"]] as const)("does not show when changes were merged before (%s)", async (lng, title) => {
+    window.localStorage.clear();
+    signedIn();
+    serve();
+    const many = Array.from({ length: 12 }, (_, i) => done(`t${i}`, `2026-12-0${(i % 9) + 1}T10:00:00Z`));
+    let asked = false;
+    server.use(http.get("/api/tasks", () => {
+      asked = true;
+      return json({ tasks: many, total: { ms: 0, status: "none" } });
+    }));
+    await renderApp("/", lng);
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+    await waitFor(() => expect(asked).toBe(true));
+    await screen.findAllByRole("article");
+    expect(screen.queryByRole("region", { name: /Your first change is merged|Первое изменение влито/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open completed tasks|Открыть завершённые задачи/ })).not.toBeInTheDocument();
   });
 
   it("stays away until something is merged, and is in Russian too", async () => {
@@ -453,14 +472,15 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
     const list = await within(card).findByRole("list", { name: "CLI usage limits" });
-    const claude = within(list).getByText("claude").closest("li")!;
-    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "96");
+    const claude = within(list).getByText("Claude Code").closest("li")!;
+    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "96");
     expect(claude).toHaveTextContent(/96% used on mac-mini/);
     expect(claude).toHaveTextContent(/resets/);
     expect(within(claude).getByText("Near the limit")).toBeInTheDocument();
-    const codex = within(list).getByText("codex").closest("li")!;
-    expect(within(codex).getByRole("progressbar", { name: "codex" })).toHaveAttribute("value", "10");
+    const codex = within(list).getByText("Codex").closest("li")!;
+    expect(within(codex).getByRole("progressbar", { name: "Codex" })).toHaveAttribute("value", "10");
     expect(within(list).queryByText("gemini")).not.toBeInTheDocument();
+    expect(within(list).queryByText(/^(claude|codex)$/)).not.toBeInTheDocument(); // KIN-202
     expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
     await expectAccessible(container);
   });
@@ -480,9 +500,9 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     );
     await renderApp("/");
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
-    const claude = (await within(card).findByText("claude")).closest("li")!;
+    const claude = (await within(card).findByText("Claude Code")).closest("li")!;
     expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
-    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "60");
+    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "60");
   });
 
   it("says there is no fresh data when every snapshot is stale", async () => {
@@ -513,6 +533,8 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     await renderApp("/", "ru");
     const card = await screen.findByRole("region", { name: "Лимиты CLI агентов" });
     expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
-    expect(within(card).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "100");
+    expect(within(card).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "100");
+    // KIN-202: product names, never the CLI ids.
+    expect(within(card).queryByText("claude")).not.toBeInTheDocument();
   });
 });

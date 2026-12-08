@@ -6,9 +6,7 @@ import { formatDuration, formatSecondsAgo } from "../../ui/format";
 // KIN-143: how CLI usage limits (KIN-142 snapshots) read in the UI — window names, tones, reset and age texts.
 // Pure functions of the snapshot, the clock and the language, so the cards stay thin and the rules testable.
 
-/** Product names of the CLIs (not translated). */
-const CLI_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
-export const cliName = (cli: string) => CLI_NAMES[cli] ?? cli;
+export { cliName } from "../../ui/labels"; // KIN-202: the shared label helper
 
 /** A window's name: 5-hour, Weekly, Weekly · Opus (seven_day_<model>), short-/long-term limit (a Codex window of another length), else its kind. */
 export function windowLabel(t: TFunction, kind: string): string {

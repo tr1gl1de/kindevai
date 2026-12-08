@@ -11,7 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
-import { actorLabel, isKnownKind, kindLabel } from "./kinds";
+import { actorLabel, isKnownKind, kindLabel, reasonLabel, type AuditNames } from "./kinds";
 import "./audit.css";
 import { Skeleton } from "../../ui/Skeleton";
 
@@ -64,7 +64,12 @@ export function AuditPage() {
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p.name])), [projects.data]);
   const rows = events.data?.pages.flatMap((p) => p.events) ?? [];
-  const columns = useMemo(() => eventColumns(t, i18n.language, projectNames), [t, i18n.language, projectNames]);
+  // KIN-204: each page names its own runners, tasks and approvals; together they name every loaded row.
+  const names = useMemo(
+    () => Object.assign({}, ...(events.data?.pages ?? []).map((p) => p.names ?? {})) as AuditNames,
+    [events.data?.pages],
+  );
+  const columns = useMemo(() => eventColumns(t, i18n.language, projectNames, names), [t, i18n.language, projectNames, names]);
 
   return (
     <>
@@ -197,10 +202,15 @@ type T = TFunction;
 
 
 /** The log's columns; on phones each event is a card (DataTable, KIN-163). */
-function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Column<AuditEvent>[] {
+function eventColumns(t: T, lang: string, projectNames: Map<string, string>, names: AuditNames): Column<AuditEvent>[] {
   return [
     { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
-    { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e.actor) },
+    {
+      key: "actor",
+      header: t("audit.actor"),
+      // A runner by name; its ID stays on hover (KIN-204).
+      render: (e) => (e.actor.type === "runner" ? <span title={e.actor.id}>{actorLabel(t, e.actor, names)}</span> : actorLabel(t, e.actor)),
+    },
     {
       key: "kind",
       header: t("audit.kind"),
@@ -221,21 +231,51 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Co
       header: t("audit.project"),
       render: (e) => (e.projectId ? (projectNames.get(e.projectId) ?? t("audit.deletedProject")) : t("audit.platform")),
     },
-    { key: "details", header: t("audit.details"), render: (e) => <EventDetails event={e} /> },
+    { key: "details", header: t("audit.details"), render: (e) => <EventDetails event={e} names={names} /> },
   ];
 }
 
-export function EventDetails({ event: e }: { event: AuditEvent }) {
-  const details = Object.entries(e.details ?? {}).sort(([a], [b]) => a.localeCompare(b));
+/** Detail keys that hold the id of a nameable object (KIN-204). */
+const REF_KEYS: Record<string, RefType> = { runnerId: "runner", taskId: "task", approvalId: "approval" };
+type RefType = "runner" | "task" | "approval";
+const REF_PATH: Record<RefType, string> = { runner: "/runners/", task: "/tasks/", approval: "/approvals/" };
+/** Detail keys with a translated name; others show as recorded. */
+const DETAIL_KEYS = new Set(["reason", "runnerId", "taskId", "approvalId"]);
+
+/** A runner, task or approval by its name with a link (the reference on hover); unnamed, the reference as recorded. */
+function Ref({ type, id, names, raw }: { type: RefType; id: string; names: AuditNames; raw: string }) {
+  const { t } = useTranslation();
+  const name = names[`${type}:${id}`];
+  if (!name) return <code>{raw}</code>;
+  return (
+    <Link to={REF_PATH[type] + encodeURIComponent(id)} title={raw}>
+      {type === "approval" ? t("audit.ref_approval", { title: name }) : name}
+    </Link>
+  );
+}
+
+export function EventDetails({ event: e, names = {} }: { event: AuditEvent; names?: AuditNames }) {
+  const { t } = useTranslation();
+  const raw = e.details ?? {};
+  // reasonCode only selects the translated reason; it is not a line of its own.
+  const details = Object.entries(raw).filter(([k]) => k !== "reasonCode").sort(([a], [b]) => a.localeCompare(b));
+  const [subjectType, subjectId] = e.subject?.split(/:(.*)/s) ?? [];
   return (
     <>
-      {e.subject && <code>{e.subject}</code>}
+      {e.subject &&
+        (subjectType && subjectId && subjectType in REF_PATH ? (
+          <Ref type={subjectType as RefType} id={subjectId} names={names} raw={e.subject} />
+        ) : (
+          <code>{e.subject}</code>
+        ))}
       {details.length > 0 && (
         <dl className="audit-details">
           {details.map(([k, v]) => (
             <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
+              <dt>{DETAIL_KEYS.has(k) ? t(`audit.detail_${k}` as "audit.detail_reason") : k}</dt>
+              <dd>
+                {REF_KEYS[k] ? <Ref type={REF_KEYS[k]} id={v} names={names} raw={v} /> : k === "reason" ? reasonLabel(t, e.kind, raw) : v}
+              </dd>
             </div>
           ))}
         </dl>

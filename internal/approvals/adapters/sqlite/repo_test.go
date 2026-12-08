@@ -222,3 +222,20 @@ func TestPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("unknown project = %v", err)
 	}
 }
+
+// KIN-204: the audit log names approvals by their task's title, one query per batch; unknown ids are left out.
+func TestTaskTitlesOfApprovals(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if err := repo.Create(ctx, newApproval(t, "a1", "t1", "p1", domain.ScopeExecute, t0)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.TaskTitles(ctx, []string{"a1", "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["a1"] != "Login" {
+		t.Fatalf("TaskTitles = %v", got)
+	}
+}

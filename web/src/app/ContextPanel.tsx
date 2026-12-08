@@ -5,11 +5,11 @@ import type { StorageLevel } from "../api/types";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
 import { useRunners, useStorageOverview } from "../features/runners/queries";
 import { useTask } from "../features/tasks/api";
-import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
+import { currentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
 import { Name } from "../ui/CliText";
-import { agentLabel } from "../features/demo/labels";
+import { agentLabel } from "../ui/labels";
 
 // CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
 const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
@@ -80,7 +80,7 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
       {run.agent && (
         <>
           <dt>{t("workspace.cli")}</dt>
-          <dd>{agentLabel(t, cliLabel(run) ?? "")}</dd>
+          <dd>{run.model ? `${agentLabel(t, run.agent)} · ${run.model}` : agentLabel(t, run.agent)}</dd>
         </>
       )}
       {isOwner && (
@@ -98,8 +98,6 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
     </dl>
   );
 }
-
-const cliLabel = (run: CurrentRun) => (run.model ? `${run.agent} · ${run.model}` : run.agent);
 
 /** Runner details are an Owner-only API: name with a link and the liveness badge. */
 function OwnerRunner({ id }: { id: string }) {

@@ -150,6 +150,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "project",
+      className: "cell-clip",
       header: t("tasks.colProject"),
       render: (task) => names.get(task.projectId) ?? task.projectId,
       sortValue: (task) => names.get(task.projectId) ?? task.projectId,

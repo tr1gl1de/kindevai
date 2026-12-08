@@ -1459,6 +1459,14 @@ textarea[aria-invalid="true"] {
 .table-wrap:not(.table-cards) .data-table .badge {
   white-space: nowrap;
 }
+/* A name column (a project) stays on one line too, cut with an ellipsis past 12rem, so a long name neither doubles
+   every row's height nor scrolls the table sideways. */
+.table-wrap:not(.table-cards) td.cell-clip .cell-value {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .table-wrap:not(.table-cards) td.cell-main {
   width: 100%;
   max-width: 0;

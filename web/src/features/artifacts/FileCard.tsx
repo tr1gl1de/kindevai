@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
@@ -79,7 +79,7 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
 
 /**
  * One artifact as a card (KIN-135): kind icon, name, size, kind and time. KIN-186: one visible action, Download; the
- * name opens the preview; Share (where possible) and the Owner's Delete, which confirms first, sit in its "…" menu.
+ * name opens the preview (KIN-195: its accessible name stays the file name, "Preview" is its description); Share (where possible) and the Owner's Delete, which confirms first, sit in its "…" menu.
  * The name is untrusted and rendered as text only.
  */
 export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = false, onPreview }: {
@@ -96,6 +96,7 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
   const { share } = useShareFile(taskId, a);
   const [deleting, setDeleting] = useState<HTMLElement | null>(null);
   const H = `h${headingLevel}` as const;
+  const previewId = useId();
   // The menu puts focus back on its button before an item runs: that button is where a dialog returns to.
   const opener = () => document.activeElement as HTMLElement;
   const items: MenuItem[] = [];
@@ -108,12 +109,16 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
         <KindIcon kind={a.kind} />
       </span>
       <div className="file-card-main">
+        {/* KIN-195: the heading (and its button) is named by the file name alone; opening the preview is described. */}
         <H className="file-card-name">
-          <button type="button" className="file-card-open" aria-label={t("artifacts.previewName", { name: a.name })}
+          <button type="button" className="file-card-open" aria-describedby={previewId}
             onClick={(e) => onPreview(a, e.currentTarget)}>
             {a.name}
           </button>
         </H>
+        <span id={previewId} hidden>
+          {t("artifacts.preview")}
+        </span>
         <p className="file-card-meta">
           {formatBytes(a.size, i18n.language)} · {kindName(t, a)} ·{" "}
           <RelativeTime iso={a.createdAt} />

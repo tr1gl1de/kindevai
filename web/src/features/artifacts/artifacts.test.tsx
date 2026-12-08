@@ -167,12 +167,21 @@ describe("artifacts panel", () => {
     ]);
   });
 
+  // KIN-195: screen readers announce the card's heading as the file name; opening the preview is its description.
+  it("names a card's heading by the file name and describes the preview action separately", async () => {
+    page(one(art({})));
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    expect(await within(p).findByRole("heading", { level: 4, name: "report.md" })).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "report.md" })).toHaveAccessibleDescription("Preview");
+  });
+
   it("speaks Russian", async () => {
     page(one(art({})));
     await renderApp("/tasks/t1", "ru");
     const p = await screen.findByRole("region", { name: "Файлы" });
     expect(await within(p).findByRole("link", { name: "Скачать report.md" })).toBeInTheDocument();
-    expect(within(p).getByRole("button", { name: "Просмотр report.md" })).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "report.md" })).toHaveAccessibleDescription("Просмотр");
   });
 });
 
@@ -185,7 +194,7 @@ describe("file cards in the plan chat", () => {
     server.use(http.get("/api/tasks/t1/artifacts/a9", () => new HttpResponse("hello from the agent", { headers: { "Content-Type": "text/plain" } })));
     await renderApp("/tasks/t1");
     const log = await screen.findByRole("log");
-    await userEvent.click(await within(log).findByRole("button", { name: "Preview notes.txt" }));
+    await userEvent.click(await within(log).findByRole("button", { name: "notes.txt" }));
     const dialog = await screen.findByRole("dialog", { name: "notes.txt" });
     expect(await within(dialog).findByText("hello from the agent")).toBeInTheDocument();
   });
@@ -195,7 +204,7 @@ describe("previews", () => {
   async function open(a: Artifact) {
     page(one(a));
     const r = await renderApp("/tasks/t1");
-    await userEvent.click(await within(await panel()).findByRole("button", { name: `Preview ${a.name}` }));
+    await userEvent.click(await within(await panel()).findByRole("button", { name: a.name }));
     return { ...r, dialog: await screen.findByRole("dialog", { name: a.name }) };
   }
 
@@ -215,7 +224,7 @@ describe("previews", () => {
     expect(inline).toBe("1");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(await panel()).getByRole("button", { name: "Preview report.md" })).toHaveFocus();
+    expect(within(await panel()).getByRole("button", { name: "report.md" })).toHaveFocus();
   });
 
   it("shows a CSV as a table capped at 1,000 rows", async () => {
@@ -289,8 +298,8 @@ describe("share", () => {
     await renderApp("/tasks/t1");
     const p = await panel();
     const card = (await within(p).findByRole("link", { name: "Download report.md" })).closest(".file-card") as HTMLElement;
-    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Preview report.md",
+    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "report.md",
       "More actions for report.md",
     ]);
     expect(card.querySelector(".button.danger")).toBeNull();
@@ -302,7 +311,7 @@ describe("share", () => {
     page(one(art({})));
     await renderApp("/tasks/t1");
     const p = await panel();
-    await within(p).findByRole("button", { name: "Preview report.md" });
+    await within(p).findByRole("button", { name: "report.md" });
     expect(within(p).queryByRole("button", { name: /Share/ })).toBeNull();
   });
 
@@ -372,7 +381,7 @@ describe("share links (KIN-133)", () => {
     );
     await renderApp("/tasks/t1");
     const p = await panel();
-    await userEvent.click(await within(p).findByRole("button", { name: "Preview report.md" }));
+    await userEvent.click(await within(p).findByRole("button", { name: "report.md" }));
     expect(within(p).queryByRole("button", { name: "More actions for report.md" })).toBeNull(); // no Share, no Delete
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     expect(within(dialog).queryByRole("button", { name: /Share/ })).toBeNull();
@@ -407,7 +416,7 @@ describe("share links (KIN-133)", () => {
     expect(await screen.findByText("File “report.md” deleted.")).toBeInTheDocument();
     await waitFor(() => expect(within(p).getByRole("heading", { name: "Files" })).toHaveFocus()); // not lost on <body>
 
-    await user.click(within(p).getByRole("button", { name: "Preview data.csv" }));
+    await user.click(within(p).getByRole("button", { name: "data.csv" }));
     const dialog = await screen.findByRole("dialog", { name: "data.csv" });
     await user.click(within(dialog).getByRole("button", { name: "Delete data.csv" }));
     confirm = await screen.findByRole("alertdialog", { name: "Delete “data.csv”?" });
@@ -425,7 +434,7 @@ describe("share links (KIN-133)", () => {
     const p = await panel();
     await within(p).findByRole("heading", { name: "report.md" });
     expect(within(p).queryByRole("button", { name: "More actions for report.md" })).toBeNull();
-    await userEvent.click(within(p).getByRole("button", { name: "Preview report.md" }));
+    await userEvent.click(within(p).getByRole("button", { name: "report.md" }));
     const dialog = await screen.findByRole("dialog", { name: "report.md" });
     expect(within(dialog).queryByRole("button", { name: /Delete/ })).toBeNull();
   });

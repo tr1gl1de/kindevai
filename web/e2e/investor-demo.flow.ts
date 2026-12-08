@@ -73,9 +73,12 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   await page.goto("/");
   const overview = page.getByRole("heading", { level: 1, name: "Overview" });
   const passkey = page.getByRole("button", { name: "Sign in with a passkey" });
-  await expect(overview.or(passkey)).toBeVisible();
-  if (await passkey.isVisible()) await passkey.click();
-  await expect(overview).toBeVisible();
+  // The autofill may sign in at any moment, also between seeing the button and clicking it (the button is then
+  // gone and a plain click waits for it until the test times out, KIN-193): click it only while it is there.
+  await expect(async () => {
+    if (await passkey.isVisible()) await passkey.click({ timeout: 1_000 }).catch(() => {});
+    await expect(overview).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await page.goto("/account/security");
   await expect(page.getByText(/last used/)).toBeVisible();
 });

@@ -23,46 +23,67 @@ import (
 // minute under -race on a loaded CI runner, so it runs once per test binary and every test gets its own copy (KIN-194).
 func seededDemo(t *testing.T) string {
 	t.Helper()
-	demoTemplate.once.Do(func() {
-		root, err := os.MkdirTemp("", "kindevai-demo-template-")
-		if err != nil {
-			demoTemplate.err = err
-			return
-		}
-		demoTemplate.dir = filepath.Join(root, "demo")
-		demoTemplate.err = seedDemo(context.Background(), demoTemplate.dir, demoEpoch, demoClockPinned,
-			slog.New(slog.DiscardHandler))
-	})
-	if demoTemplate.err != nil {
-		t.Fatalf("seeding the demo template: %v", demoTemplate.err)
-	}
-	dir := filepath.Join(t.TempDir(), "demo")
-	if err := copyTree(demoTemplate.dir, dir); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	return demoTemplate.copy(t)
 }
 
-// freshDemo seeds a demo dataset of its own (tests of the seed itself).
-func freshDemo(t *testing.T) string {
+// twoDemoSeeds returns copies of two pinned demo seeds made independently of each other: the template and a second
+// seed (tests of the seed itself, KIN-154/KIN-189). The second seed is made once per test binary too, concurrently
+// with the template, so its tests cost one seed instead of one or two each (KIN-193).
+func twoDemoSeeds(t *testing.T) (string, string) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "demo")
-	if err := seedDemo(t.Context(), dir, demoEpoch, demoClockPinned, slog.New(slog.DiscardHandler)); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	second := make(chan struct{})
+	go func() {
+		defer close(second)
+		secondDemo.seed()
+	}()
+	demoTemplate.seed()
+	<-second // before any copy can fail the test: TestMain removes the seeds once no seed is still being made
+	return demoTemplate.copy(t), secondDemo.copy(t)
 }
 
-// demoTemplate is the binary's one pinned demo seed; TestMain removes it.
-var demoTemplate struct {
+// pinnedSeed is one demo seed with the pinned clock, made once per test binary in a temporary directory that
+// TestMain removes.
+type pinnedSeed struct {
 	once sync.Once
 	dir  string
 	err  error
 }
 
+// demoTemplate is the binary's shared pinned demo seed; secondDemo is the second one the seed's own tests compare
+// it with.
+var demoTemplate, secondDemo pinnedSeed
+
+func (p *pinnedSeed) seed() {
+	p.once.Do(func() {
+		root, err := os.MkdirTemp("", "kindevai-demo-template-")
+		if err != nil {
+			p.err = err
+			return
+		}
+		p.dir = filepath.Join(root, "demo")
+		p.err = seedDemo(context.Background(), p.dir, demoEpoch, demoClockPinned, slog.New(slog.DiscardHandler))
+	})
+}
+
+// copy seeds once and returns a new temporary copy of the seed.
+func (p *pinnedSeed) copy(t *testing.T) string {
+	t.Helper()
+	p.seed()
+	if p.err != nil {
+		t.Fatalf("seeding the demo: %v", p.err)
+	}
+	dir := filepath.Join(t.TempDir(), "demo")
+	if err := copyTree(p.dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func removeDemoTemplate() {
-	if demoTemplate.dir != "" {
-		_ = os.RemoveAll(filepath.Dir(demoTemplate.dir))
+	for _, p := range []*pinnedSeed{&demoTemplate, &secondDemo} {
+		if p.dir != "" {
+			_ = os.RemoveAll(filepath.Dir(p.dir))
+		}
 	}
 }
 
@@ -210,7 +231,8 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 		}
 		return b.String()
 	}
-	a, b := dump(freshDemo(t)), dump(freshDemo(t))
+	first, second := twoDemoSeeds(t)
+	a, b := dump(first), dump(second)
 	if a != b || !strings.Contains(a, demoEpoch.Add(-29*24*time.Hour).Format("2006-01-02")) {
 		t.Fatalf("two seeds differ or miss the fixed clock:\n%s\n---\n%s", a, b)
 	}
@@ -220,19 +242,20 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 // or the other, depending on which of two concurrently delivered outbox events took the next ID first).
 func TestDemoSeedLeavesTheSameAlertsOpen(t *testing.T) {
 	t.Parallel()
-	dir := freshDemo(t) // a seed of its own: the flake was one seed differing from another
-
-	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	got := queryText(t, d, `SELECT a.kind, coalesce(r.hostname, a.subject) FROM alerts a
-		LEFT JOIN runners r ON a.subject IN (r.id, r.id || '/workspaces')
-		WHERE a.state = 'OPEN' ORDER BY a.kind, 2`)
-	want := "runner_unreachable win-ws-07\nstorage_level anna-macbook\ntask_blocked " + taskBlockedSubject(t, d) + "\n"
-	if got != want {
-		t.Fatalf("open alerts:\n%s\nwant:\n%s", got, want)
+	first, second := twoDemoSeeds(t) // two seeds of their own: the flake was one seed differing from another
+	for _, dir := range []string{first, second} {
+		d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = d.Close() })
+		got := queryText(t, d, `SELECT a.kind, coalesce(r.hostname, a.subject) FROM alerts a
+			LEFT JOIN runners r ON a.subject IN (r.id, r.id || '/workspaces')
+			WHERE a.state = 'OPEN' ORDER BY a.kind, 2`)
+		want := "runner_unreachable win-ws-07\nstorage_level anna-macbook\ntask_blocked " + taskBlockedSubject(t, d) + "\n"
+		if got != want {
+			t.Fatalf("open alerts:\n%s\nwant:\n%s", got, want)
+		}
 	}
 }
 

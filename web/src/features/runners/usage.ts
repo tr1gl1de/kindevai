@@ -10,7 +10,7 @@ import { formatDuration } from "../../ui/format";
 const CLI_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 export const cliName = (cli: string) => CLI_NAMES[cli] ?? cli;
 
-/** A window's name: 5-hour, Weekly, Weekly · Opus (seven_day_<model>), Primary/Secondary (Codex), else its kind. */
+/** A window's name: 5-hour, Weekly, Weekly · Opus (seven_day_<model>), short-/long-term limit (a Codex window of another length), else its kind. */
 export function windowLabel(t: TFunction, kind: string): string {
   switch (kind) {
     case "five_hour":

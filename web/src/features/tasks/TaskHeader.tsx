@@ -165,9 +165,10 @@ function ActionBar({ d, primary, more, approval }: {
       case "cancel": return t("tasks.cancel");
     }
   };
-  const hint = (a: TaskActionId): string => {
+  // KIN-188: no hint for approve — the status line above already says the plan waits for approval.
+  const hint = (a: TaskActionId): string | undefined => {
     switch (a) {
-      case "approve": return t("taskPage.approveHint");
+      case "approve": return undefined;
       case "planAI": return t("tasks.planAIHint");
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
@@ -209,7 +210,7 @@ function ActionBar({ d, primary, more, approval }: {
           />
         )}
       </div>
-      {primary && <p className="muted small task-action-hint">{hint(primary)}</p>}
+      {primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>}
       {confirming === "demo" && (
         <ConfirmDialog
           title={t("tasks.demoRunTitle")}
@@ -236,7 +237,7 @@ function ActionBar({ d, primary, more, approval }: {
       {confirming && confirming !== "demo" && confirming !== "approve" && (
         <ConfirmDialog
           title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title }) : t(`taskPage.confirm_${confirming}`)}
-          text={hint(confirming)}
+          text={hint(confirming) ?? ""}
           confirmLabel={label(confirming)}
           cancelLabel={confirming === "cancel" ? t("tasks.cancelKeep") : confirming === "mergeWithoutCI" ? t("tasks.mergeWithoutCIKeep") : t("taskPage.keep")}
           tone={confirming === "cancel" || confirming === "mergeWithoutCI" ? "danger" : "primary"}

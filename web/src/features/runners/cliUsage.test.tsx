@@ -55,14 +55,14 @@ describe("CLI limits on the runner page (KIN-143)", () => {
     expect(within(cc).getByText(/^resets in 2 hr 1[34] min \(.+\)$/)).toBeInTheDocument();
     // The worst window decides the badge (≥ 95%: almost used up); colour is never alone — the badge says it.
     expect(within(cc).getByText("Almost used up")).toBeInTheDocument();
-    expect(within(cc).getByText(/Passive · from runs · Updated 2 min\. ago/)).toBeInTheDocument();
+    expect(within(cc).getByText(/Passive · from runs · Updated 2 min ago/)).toBeInTheDocument();
     expect(container.querySelector(".usage-cli:not(.stale) .meter-danger")).not.toBeNull();
     expect(container.querySelector(".usage-cli:not(.stale) .meter-warning")).not.toBeNull();
 
     // Stale data is greyed and says how old it is instead of alarming.
     const cx = within(card).getByRole("region", { name: "Codex" });
     expect(cx.closest(".usage-cli")).toHaveClass("stale");
-    expect(within(cx).getByText("Stale — last seen 3 hr. ago")).toBeInTheDocument();
+    expect(within(cx).getByText("Stale — last seen 3 hr ago")).toBeInTheDocument();
     expect(within(cx).getByText(/Plan: plus/)).toBeInTheDocument();
     expect(within(cx).getByRole("progressbar", { name: "Primary" }).closest(".meter")).toHaveClass("meter-muted");
     await expectAccessible(container);

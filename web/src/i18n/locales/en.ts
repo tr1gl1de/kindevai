@@ -7,6 +7,10 @@ export const en = {
     sortAscending: "{{column}}, ascending",
     sortDescending: "{{column}}, descending",
     learnMore: "Learn more",
+    // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
+    timeAgo: "{{duration}} ago",
+    timeIn: "in {{duration}}",
+    timeNow: "just now",
   },
   app: {
     title: "Kindevai",
@@ -1425,7 +1429,6 @@ export const en = {
     source_probe: "Probe",
     updated: "Updated {{ago}}",
     stale: "Stale — last seen {{ago}}",
-    justNow: "just now",
     heldUntil: "New work for this CLI waits until {{at}}.",
     account: "Plan: {{account}}",
     refresh: "Refresh",

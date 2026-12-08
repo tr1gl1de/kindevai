@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { CLIUsageSnapshot, CLIUsageWindow } from "../../api/types";
 import { meterTone, type MeterTone } from "../../ui/Meter";
-import { formatDuration } from "../../ui/format";
+import { formatDuration, formatSecondsAgo } from "../../ui/format";
 
 // KIN-143: how CLI usage limits (KIN-142 snapshots) read in the UI — window names, tones, reset and age texts.
 // Pure functions of the snapshot, the clock and the language, so the cards stay thin and the rules testable.
@@ -61,12 +61,7 @@ export function formatPercent(t: TFunction, p: number | null, lng: string): stri
 
 /** A wait in whole minutes ("2 hr 14 min"; never "0 min"); from a day on in days and hours ("1 day 6 hr"). */
 export function formatWait(ms: number, lng: string): string {
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  if (minutes < 24 * 60) return formatDuration(minutes * 60_000, lng);
-  const days = Math.floor(minutes / (24 * 60));
-  const hours = Math.floor((minutes % (24 * 60)) / 60);
-  const unit = (n: number, u: "day" | "hour") => new Intl.NumberFormat(lng, { style: "unit", unit: u, unitDisplay: "long" }).format(n);
-  return hours > 0 ? `${unit(days, "day")} ${unit(hours, "hour")}` : unit(days, "day");
+  return formatDuration(Math.max(1, Math.ceil(ms / 60_000)) * 60_000, lng);
 }
 
 /** The clock time of an instant: "2:30 PM" / "14:30" today, with the day otherwise ("Mon, 8 Dec, 14:30"), in the user's zone. */
@@ -87,11 +82,7 @@ export function formatReset(t: TFunction, w: CLIUsageWindow, now: Date, lng: str
   return t("cliUsage.resetsIn", { in: formatWait(ms, lng), at: formatClock(at, now, lng, timeZone) });
 }
 
-/** "3 hr ago" / "3 ч назад" (largest whole unit), "just now" under a minute. */
+/** "3 hr ago" / "3 ч назад" (largest whole unit), "just now" under a minute: the app's one relative style (KIN-186). */
 export function formatAgo(t: TFunction, seconds: number, lng: string): string {
-  if (seconds < 60) return t("cliUsage.justNow");
-  const rtf = new Intl.RelativeTimeFormat(lng, { numeric: "always", style: "short" });
-  if (seconds < 3600) return rtf.format(-Math.floor(seconds / 60), "minute");
-  if (seconds < 2 * 86_400) return rtf.format(-Math.floor(seconds / 3600), "hour");
-  return rtf.format(-Math.floor(seconds / 86_400), "day");
+  return formatSecondsAgo(seconds, t, lng);
 }

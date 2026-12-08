@@ -8,6 +8,9 @@ export const ru: Messages = {
     sortAscending: "{{column}}, по возрастанию",
     sortDescending: "{{column}}, по убыванию",
     learnMore: "Подробнее",
+    timeAgo: "{{duration}} назад",
+    timeIn: "через {{duration}}",
+    timeNow: "только что",
   },
   app: {
     title: "Kindevai",
@@ -1425,7 +1428,6 @@ export const ru: Messages = {
     source_probe: "Запрос",
     updated: "Обновлено {{ago}}",
     stale: "Устарело — последние данные {{ago}}",
-    justNow: "только что",
     heldUntil: "Новая работа для этого CLI ждёт до {{at}}.",
     account: "Тариф: {{account}}",
     refresh: "Обновить",

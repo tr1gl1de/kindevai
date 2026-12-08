@@ -377,7 +377,7 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 100, { windows: [{ kind: "five_hour",
       usedPercent: 100, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" }] })])])));
     await renderApp("/", "ru");
-    const card = await screen.findByRole("region", { name: "Лимиты AI CLI" });
+    const card = await screen.findByRole("region", { name: "Лимиты CLI агентов" });
     expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "100");
   });

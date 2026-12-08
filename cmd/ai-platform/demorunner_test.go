@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -200,5 +202,137 @@ func TestNoDemoRunnerOutsideDemoMode(t *testing.T) {
 	startDemoRunner(t.Context(), nil, wf, nil, time.Millisecond, nil)()
 	if wf.MockReviewLoop || wf.DemoPlanner || wf.Runners != nil || wf.Dispatcher != nil || wf.PullRequests != nil || wf.CI != nil {
 		t.Fatalf("the workflow was rewired outside demo mode: %+v", wf)
+	}
+}
+
+// demoApproval is a pending approval as the Approval Center lists it.
+type demoApproval struct {
+	ID           string `json:"id"`
+	TaskID       string `json:"taskId"`
+	TaskTitle    string `json:"taskTitle"`
+	PlanRevision int    `json:"planRevision"`
+	PlanHash     string `json:"planHash"`
+	Scope        string `json:"scope"`
+}
+
+// pendingApproval returns the pending approval of scope for the task titled title (ok false: none yet).
+func pendingApproval(t *testing.T, s *httpSession, title, scope string) (demoApproval, bool) {
+	t.Helper()
+	_, body := s.do("GET", "/api/approvals?state=pending", "")
+	var pending []demoApproval
+	if err := json.Unmarshal([]byte(body), &pending); err != nil {
+		t.Fatalf("approvals %s: %v", body, err)
+	}
+	for _, a := range pending {
+		if a.TaskTitle == title && a.Scope == scope {
+			return a, true
+		}
+	}
+	return demoApproval{}, false
+}
+
+func approveDemo(s *httpSession, a demoApproval) {
+	s.must(200, "POST", "/api/approvals/"+a.ID+"/approve",
+		`{"planRevision":`+strconv.Itoa(a.PlanRevision)+`,"planHash":"`+a.PlanHash+`","comment":""}`)
+}
+
+// AC (KIN-191): in demo mode approving a seeded plan (an L2 plan of the seeded AI planner) plays the task through the
+// review loop and its pull request's CI to the merge gate; the Owner's merge approval (the L2 policy) then completes
+// it with a merged pull request. No dead end at READY, no outbound call, and every other seeded task — the seeded
+// READY one included — stays exactly as seeded.
+func TestDemoRunnerPlaysAnApprovedSeededPlan(t *testing.T) {
+	t.Parallel()
+	var outbound atomic.Int64
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		outbound.Add(1)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer gh.Close()
+	dir := seededDemo(t)
+	marker, err := readDemo(dir)
+	// READY, RUNNING, BLOCKED and two VERIFYING stories stay as seeded.
+	if err != nil || marker == nil || len(marker.Still) != 5 {
+		t.Fatalf("marker %+v, %v: want the 5 seeded tasks in a played state as still", marker, err)
+	}
+	base, stop := startServe(t, dir, "--demo-pace", "5ms", "--github-api-url", gh.URL)
+	s := signInDemo(t, base)
+	const title = "Encrypt card fingerprints at rest"
+	plan, ok := pendingApproval(t, s, title, "execute")
+	if !ok {
+		t.Fatalf("no pending plan approval of %q", title)
+	}
+	others := slices.DeleteFunc(slices.Clone(marker.Tasks), func(id string) bool { return id == plan.TaskID })
+	before := seededRows(t, dir, others)
+	approveDemo(s, plan)
+
+	deadline := time.Now().Add(e2eWait)
+	approved := false
+	for {
+		_, b := s.do("GET", "/api/tasks/"+plan.TaskID, "")
+		var d liveDetail
+		if err := json.Unmarshal([]byte(b), &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Task.State == "COMPLETED" {
+			if !approved || len(d.PullRequests) != 1 || d.PullRequests[0].CI != "passed" ||
+				d.PullRequests[0].Merge != "merged" {
+				t.Fatalf("completed without the merge approval or a merged pull request: %.800s", b)
+			}
+			break
+		}
+		if d.Task.State == "FAILED" || d.Task.State == "BLOCKED" || d.Task.State == "CANCELLED" || time.Now().After(deadline) {
+			t.Fatalf("the approved seeded plan stayed %s: %.800s", d.Task.State, b)
+		}
+		if !approved && d.Task.State == "VERIFYING" && len(d.PullRequests) == 1 && d.PullRequests[0].CI == "passed" {
+			if merge, ok := pendingApproval(t, s, title, "integrate_dev"); ok {
+				approveDemo(s, merge)
+				approved = true
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	stop()
+	if n := outbound.Load(); n != 0 {
+		t.Errorf("the demo made %d outbound GitHub calls", n)
+	}
+	if after := seededRows(t, dir, others); after != before {
+		t.Errorf("approving one seeded plan changed other seeded tasks:\n%s\n---\n%s", before, after)
+	}
+}
+
+// KIN-191: a marker from before KIN-191 has no still list: every seeded task stays as seeded.
+func TestDemoMarkerWithoutStillKeepsEverySeededTask(t *testing.T) {
+	t.Parallel()
+	old := demoInfo{Tasks: []string{"a", "b"}}
+	if got := old.stillTasks(); len(got) != 2 || !got["a"] || !got["b"] {
+		t.Fatalf("still %v, want every seeded task", got)
+	}
+	cur := demoInfo{Tasks: []string{"a", "b"}, Still: []string{"b"}}
+	if got := cur.stillTasks(); len(got) != 1 || !got["b"] {
+		t.Fatalf("still %v, want b only", got)
+	}
+	// An empty list survives the marker's round trip: no seeded task is still.
+	b, err := json.Marshal(demoInfo{Tasks: []string{"a"}, Still: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back demoInfo
+	if err := json.Unmarshal(b, &back); err != nil || len(back.stillTasks()) != 0 {
+		t.Fatalf("still %v (%v), want none", back.stillTasks(), err)
+	}
+}
+
+// KIN-191: the demo agent's change stays inside a plain directory of the step's scope, else in the demo scope.
+func TestDemoChangedFileStaysInAPlainScopeDirectory(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[string]string{"internal/cards/": "internal/cards/change-notes.md",
+		"pyproject.toml": "demo/change-notes.md", ".": "demo/change-notes.md", "": "demo/change-notes.md",
+		"../x": "demo/change-notes.md", "/exporters": "exporters/change-notes.md"} {
+		if got := demoChangedFile(workflowapp.Assignment{Scope: []string{scope}}); got != want {
+			t.Errorf("scope %q: %s, want %s", scope, got, want)
+		}
+	}
+	if got := demoChangedFile(workflowapp.Assignment{}); got != "demo/change-notes.md" {
+		t.Errorf("no scope: %s", got)
 	}
 }

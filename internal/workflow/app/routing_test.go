@@ -330,4 +330,7 @@ func TestLoggedOutCLIHoldMovesTheStepOrWaitsForTheOwner(t *testing.T) {
 	if !slices.Equal(limits.worked, []string{"r2 claude"}) {
 		t.Fatalf("worked %v", limits.worked)
 	}
+	if limits.outsideTx != 0 { // KIN-191: outside it the success deadlocked on SQLite's single writer
+		t.Fatalf("CLIWorked ran outside the step's transaction %d times", limits.outsideTx)
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,12 +23,12 @@ import (
 )
 
 // The demo runner (KIN-169): in demo mode an in-process runner plays the tasks planned live with the Demo mock
-// planner, so a presenter sees a run reach the end on stage. It plays the mock agent's scenario through the review
+// planner, and the seeded plans the presenter approves live (KIN-191), so a presenter sees a run reach the end on stage. It plays the mock agent's scenario through the review
 // loop — implement (with test evidence, changed files and two sample artifacts), an independent review, the publish of
 // the reviewed head — with a pause of `pace` per phase, then lets the pull request's CI pass on the in-process fake
-// GitHub so the policy-gated merge completes the task. It plays only tasks the demo planner planned (never a seeded
-// story; "Plan with AI" and "Demo" plan with it in demo mode, KIN-184), never
-// runs a pass of the global scheduler (leases and other tasks are left alone) and makes no outbound call.
+// GitHub so the policy-gated merge completes the task. It plays the tasks the demo planner planned ("Plan with AI" and
+// "Demo" plan with it in demo mode, KIN-184) and the seeded plans moved on live — never a seeded story nobody touched
+// (demoInfo.Still) —, never runs a pass of the global scheduler (leases and other tasks are left alone) and makes no outbound call.
 
 // defaultDemoPace is the pause of each phase of a live demo run; maxDemoPace keeps a phase well within the lease of
 // its claim (the demo runner never renews one).
@@ -68,11 +69,12 @@ func wireDemoMode(demo *demoInfo, wf *workflowapp.Service) *demoGitHub {
 	return gh
 }
 
-// demoLiveRunners offers the demo runner (a seeded online runner) as the only candidate.
+// demoLiveRunners offers the demo runner (a seeded online runner) as the only candidate, with the CLIs the seeded
+// runners have: a seeded plan routes its steps to them (KIN-191), the demo planner's plan to the mock agent.
 type demoLiveRunners struct{ id string }
 
 func (r demoLiveRunners) Candidates(context.Context, string) ([]workflowapp.Candidate, error) {
-	return []workflowapp.Candidate{{ID: r.id, Tools: []string{"git"}, DiskHeavyAllowed: true}}, nil
+	return []workflowapp.Candidate{{ID: r.id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true}}, nil
 }
 
 // demoLiveDispatcher keeps the demo runner's assignments for it to play; other runners' commands go on as usual.
@@ -125,6 +127,8 @@ type demoPlayer struct {
 	recovered map[string]bool
 	// lastRecheck is when the pull requests with passed CI were last checked again (recheckPassedCI).
 	lastRecheck time.Time
+	// seeded are the seeded tasks (demoInfo.Tasks); still those whose seeded plans stay as seeded (demoInfo.Still).
+	seeded, still map[string]bool
 }
 
 // startDemoRunner runs the demo runner until ctx ends; the returned stop waits. A no-op outside demo mode.
@@ -135,7 +139,8 @@ func startDemoRunner(ctx context.Context, demo *demoInfo, wf *workflowapp.Servic
 		return func() {}
 	}
 	r := &demoPlayer{wf: wf, gh: gh, disp: disp, pace: pace, logger: logger,
-		ciSeen: map[string]time.Time{}, ciDone: map[string]bool{}, recovered: map[string]bool{}}
+		ciSeen: map[string]time.Time{}, ciDone: map[string]bool{}, recovered: map[string]bool{}, seeded: setOf(demo.Tasks),
+		still: demo.stillTasks()}
 	poll := min(max(pace/4, 10*time.Millisecond), time.Second)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -197,8 +202,9 @@ func (r *demoPlayer) pass(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// liveTasks are the tasks planned live by the demo (mock) planner: a seeded task only once the presenter planned it
-// live (KIN-184; the seed's own plans come from the "AI" planner, so the seeded stories stay as seeded).
+// liveTasks are the tasks planned live by the demo (mock) planner (a seeded task once the presenter planned it live,
+// KIN-184) and the tasks whose seeded plan the presenter moved on live: a seeded plan approval approved in the
+// Approval Center (KIN-191). The seeded stories nobody touched (demoInfo.Still) stay as seeded.
 func (r *demoPlayer) liveTasks(ctx context.Context) ([]string, error) {
 	var out []string
 	for _, st := range demoLiveStates {
@@ -218,7 +224,8 @@ func (r *demoPlayer) liveTasks(ctx context.Context) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if rev.CreatedBy() == workflowapp.MockPlanner && !slices.Contains(out, id) {
+			movedLive := r.seeded[id] && !r.still[id] // a seeded plan the presenter approved
+			if (rev.CreatedBy() == workflowapp.MockPlanner || movedLive) && !slices.Contains(out, id) {
 				out = append(out, id)
 			}
 		}
@@ -314,8 +321,17 @@ func (r *demoPlayer) play(ctx context.Context, a workflowapp.Assignment) error {
 	return ex.CompleteAttempt(ctx, runner, a.StepID, a.Fence, time.Now().UTC())
 }
 
-// demoChangedFile is the file the demo agent changes (inside the demo plan's scope).
-var demoChangedFile = workflowapp.MockScope + "/change-notes.md"
+// demoChangedFile is the file the demo agent changes inside the step's scope (the demo plan's: MockScope).
+// A scope entry that is no plain directory (empty, the root, a file such as pyproject.toml) falls back to MockScope.
+func demoChangedFile(a workflowapp.Assignment) string {
+	dir := workflowapp.MockScope
+	if len(a.Scope) > 0 {
+		if d := path.Clean(a.Scope[0]); d != "." && d != "/" && !strings.HasPrefix(d, "..") && path.Ext(d) == "" {
+			dir = strings.TrimPrefix(d, "/")
+		}
+	}
+	return dir + "/change-notes.md"
+}
 
 // implement reports an implementer attempt: test evidence, the changed files, two sample artifacts and the handoff.
 func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) error {
@@ -328,8 +344,9 @@ func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) er
 		}
 	}
 	head := demoSHA("live", a.StepID, fmt.Sprint(a.Fence))
+	changed := demoChangedFile(a)
 	if err := r.wf.RecordChanges(ctx, a.StepID, runner, a.Fence, workflow.WorkChanges{BaseSHA: demoSHA("base", a.Repository),
-		HeadSHA: head, Files: []string{demoChangedFile}, Total: 1}); err != nil {
+		HeadSHA: head, Files: []string{changed}, Total: 1}); err != nil {
 		return err
 	}
 	for _, f := range demoArtifacts(a, head) {
@@ -341,7 +358,7 @@ func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) er
 			return fmt.Errorf("artifact %s: %w", f.name, err)
 		}
 	}
-	handoff, err := json.Marshal(workflow.Handoff{Summary: "Changed " + demoChangedFile + " with tests.",
+	handoff, err := json.Marshal(workflow.Handoff{Summary: "Changed " + changed + " with tests.",
 		Docs: []string{}, OpenQuestions: []string{}, DocsNotApplicable: "demo run, no user-facing documentation"})
 	if err != nil {
 		return err
@@ -362,12 +379,12 @@ func demoArtifacts(a workflowapp.Assignment, head string) []demoFile {
 		"",
 		"The agent implemented the change in `" + a.Repository + "`.",
 		"",
-		"- Changed: `" + demoChangedFile + "`",
+		"- Changed: `" + demoChangedFile(a) + "`",
 		"- Head: `" + head[:12] + "`",
 		"- Tests: passed",
 		"",
 	}, "\n")
-	csv := "file,change,lines\n" + demoChangedFile + ",modified,12\n"
+	csv := "file,change,lines\n" + demoChangedFile(a) + ",modified,12\n"
 	return []demoFile{{"demo-report.md", []byte(report)}, {"changed-files.csv", []byte(csv)}}
 }
 

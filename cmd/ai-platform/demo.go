@@ -58,8 +58,13 @@ type demoInfo struct {
 	Installation  string   `json:"installation"`
 	OnlineRunners []string `json:"onlineRunners"`
 	// Tasks are the seeded tasks (KIN-169), for tests and tools. Since KIN-184 the demo runner tells a seeded story
-	// from a live run by its plan's author (only the demo planner's plans are played), not by this list.
+	// from a live run by its plan's author (the demo planner's plans are played), not by this list.
 	Tasks []string `json:"tasks,omitempty"`
+	// Still are the seeded tasks the seed left in a state the demo runner plays (READY, RUNNING, BLOCKED, VERIFYING):
+	// their seeded plans stay as seeded. Any other seeded plan the presenter moves on live — an approved plan approval
+	// — is played (KIN-191). A marker from before KIN-191 has none (nil, unlike an empty list): every seeded task
+	// counts as still.
+	Still []string `json:"still"`
 	// Clock is demoClockWall when the seed's "now" was the wall clock (KIN-183) and demoClockPinned for `--now`; a
 	// marker from before KIN-183 has none and counts as pinned.
 	Clock string `json:"clock,omitempty"`
@@ -391,4 +396,21 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 func demoDescription(d *demoInfo) string {
 	return "demo mode: fake dataset seeded for " + d.SeededAt.Format(time.DateOnly) + "; sign in as " +
 		strings.TrimSpace(d.Login)
+}
+
+// stillTasks is the set of seeded tasks whose seeded plans stay as seeded (Still; every seeded task for a marker
+// from before KIN-191).
+func (d *demoInfo) stillTasks() map[string]bool {
+	if d.Still == nil {
+		return setOf(d.Tasks)
+	}
+	return setOf(d.Still)
+}
+
+func setOf(ids []string) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }

@@ -1,29 +1,107 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 )
 
-// seededDemo seeds a demo dataset into a new temporary directory.
+// seededDemo returns a new temporary copy of the pinned demo seed. The seed is deterministic and takes about a
+// minute under -race on a loaded CI runner, so it runs once per test binary and every test gets its own copy (KIN-194).
 func seededDemo(t *testing.T) string {
+	t.Helper()
+	demoTemplate.once.Do(func() {
+		root, err := os.MkdirTemp("", "kindevai-demo-template-")
+		if err != nil {
+			demoTemplate.err = err
+			return
+		}
+		demoTemplate.dir = filepath.Join(root, "demo")
+		demoTemplate.err = seedDemo(context.Background(), demoTemplate.dir, demoEpoch, demoClockPinned,
+			slog.New(slog.DiscardHandler))
+	})
+	if demoTemplate.err != nil {
+		t.Fatalf("seeding the demo template: %v", demoTemplate.err)
+	}
+	dir := filepath.Join(t.TempDir(), "demo")
+	if err := copyTree(demoTemplate.dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// freshDemo seeds a demo dataset of its own (tests of the seed itself).
+func freshDemo(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "demo")
 	if err := seedDemo(t.Context(), dir, demoEpoch, demoClockPinned, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// demoTemplate is the binary's one pinned demo seed; TestMain removes it.
+var demoTemplate struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+func removeDemoTemplate() {
+	if demoTemplate.dir != "" {
+		_ = os.RemoveAll(filepath.Dir(demoTemplate.dir))
+	}
+}
+
+// copyTree copies the directory src to dst (which must not exist), keeping every file's and directory's mode.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(to, info.Mode().Perm())
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("copying %s: not a regular file", p)
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
 
 // AC (KIN-154): the seed fills a temp dir and the served HTTP API lists the expected tasks per state; /api/health
@@ -132,7 +210,7 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 		}
 		return b.String()
 	}
-	a, b := dump(seededDemo(t)), dump(seededDemo(t))
+	a, b := dump(freshDemo(t)), dump(freshDemo(t))
 	if a != b || !strings.Contains(a, demoEpoch.Add(-29*24*time.Hour).Format("2006-01-02")) {
 		t.Fatalf("two seeds differ or miss the fixed clock:\n%s\n---\n%s", a, b)
 	}
@@ -142,7 +220,8 @@ func TestDemoSeedIsDeterministic(t *testing.T) {
 // or the other, depending on which of two concurrently delivered outbox events took the next ID first).
 func TestDemoSeedLeavesTheSameAlertsOpen(t *testing.T) {
 	t.Parallel()
-	dir := seededDemo(t)
+	dir := freshDemo(t) // a seed of its own: the flake was one seed differing from another
+
 	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,45 @@
+name: Demo capture
+# KIN-166: the presentation kit on demand (Actions → Demo capture → Run workflow): `make demo-capture` on a fresh pinned
+# demo seed, then docs/demo/ — the framed screenshots, the unframed ones (raw/) and the core-flow recording — as the
+# run's artifact "presentation-kit". Commit what changed with the PR that changed the screens (docs/demo/README.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-capture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - name: Capture the kit
+        run: make demo-capture
+      - name: Upload the kit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: presentation-kit
+          path: docs/demo
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload the trace
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: demo-capture-trace
+          path: web/test-results/capture
+          retention-days: 14

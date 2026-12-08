@@ -15,6 +15,18 @@ Kindevai — self-hosted платформа, которая превращает
 Code, ZCode) на внешних runners по правилам согласования владельца. Проект в активной разработке; спецификация
 находится в Knowledge Base YouTrack (проект `KIN`, корневая статья `KIN-A-1`).
 
+## Демо
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo/overview-dark-ru.png">
+  <img src="docs/demo/overview-light-ru.png" alt="Обзор Kindevai: завершённые задачи, влитые PR, часы агентов, раннеры и согласования">
+</picture>
+
+Презентационный набор в [`docs/demo/`](docs/demo/README.ru.md): ключевые экраны в светлой и тёмной теме на русском и
+английском, запись основного сценария (задача → план → согласование → влитый PR → Telegram), сценарий показа,
+ключевые возможности и чек-лист дня показа. `make demo` поднимает те же демо-данные, чтобы пройти сценарий вживую;
+`make demo-capture` пересобирает набор (на GitHub: Actions → Demo capture).
+
 ## Архитектура кратко
 
 - **Control Plane** — один Go-процесс (модульный монолит), SQLite в режиме WAL, React Dashboard встроен через
@@ -943,6 +955,7 @@ make test             # Go-тесты (-race -shuffle=on) + unit-тесты web 
 make test-visual      # скриншоты ключевых экранов (темы, ширины, EN/RU, Mini App) + axe на демо-данных
 make test-visual-pull # забрать эталоны скриншотов, перезаписанные CI для этой ветки (.claude/rules/testing.md)
 make test-demo-flow   # Playwright: путь демо для инвестора (вход → задача → «Спланировать с ИИ» → слияние → согласование)
+make demo-capture     # презентационный набор: скриншоты в рамке и запись сценария в docs/demo/
 make lint             # go vet + проверка типов TypeScript
 make clean            # удалить артефакты сборки и тестов
 ```

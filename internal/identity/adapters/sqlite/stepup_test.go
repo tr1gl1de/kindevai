@@ -127,3 +127,37 @@ func TestStepUpDeleteBefore(t *testing.T) {
 		t.Fatal("old grant kept")
 	}
 }
+
+// KIN-196: Owner recovery revokes every grant and challenge of the user, whatever their session; others' stay.
+func TestStepUpRevokeByUser(t *testing.T) {
+	t.Parallel()
+	r, _, hash, now := stepUpFixture(t)
+	ctx := t.Context()
+	insertUser(t, NewUserRepository(r.db), domain.User{ID: "u2", Login: "alice", PasswordHash: "h", Role: domain.RoleUser, CreatedAt: now})
+	other := domain.HashSessionToken("alice")
+	if err := NewSessionRepository(r.db).Create(ctx, domain.Session{TokenHash: other, UserID: "u2", CreatedAt: now, LastSeenAt: now,
+		Via: domain.ViaPassword}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []domain.StepUpGrant{domain.NewStepUpGrant("g1", hash, "u1", "terminal:r1", domain.StepUpTelegram, now),
+		domain.NewStepUpGrant("g2", other, "u2", "terminal:r1", domain.StepUpPassword, now)} {
+		if err := r.CreateGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.CreateChallenge(ctx, domain.NewStepUpChallenge("c1", hash, "u1", "terminal:r1", 42, now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RevokeByUser(ctx, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.ConsumeGrant(ctx, hash, "terminal:r1", now); err != nil || ok {
+		t.Fatalf("revoked grant consumed: %v %v", ok, err)
+	}
+	if _, err := r.Challenge(ctx, "c1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("challenge survived revocation: %v", err)
+	}
+	if ok, err := r.ConsumeGrant(ctx, other, "terminal:r1", now); err != nil || !ok {
+		t.Fatalf("another user's grant = %v %v, want kept", ok, err)
+	}
+}

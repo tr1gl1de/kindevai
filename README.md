@@ -127,9 +127,12 @@ ai-platform recover-owner --data-dir ./data --public-url https://kindevai.exampl
 
 It prints a one-time link `<origin>/recover#token=…` and nothing else secret. The link works once, for 15 minutes;
 running the command again cancels the previous link. Opening it lets you set a new Owner password and signs you
-in; every other session of the Owner ends. Passkeys stay registered and are listed on the page with an option to
-revoke them all. The recovery is recorded in the audit log (`auth.owner_recovered`) and raises a critical alert,
-sent to the Owner over Telegram when linked — if you did not do it, treat the host as compromised. With several
+in; every other session of the Owner ends and step-up confirmations are cancelled. The page lists the Owner's
+passkeys and linked Telegram account: recovery revokes the passkeys and unlinks Telegram unless you choose to keep
+them, since whoever took over the account may have added their own. Telegram messages still queued for an unlinked
+chat are dropped. The recovery is recorded in the
+audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegram to the Owners who still have it
+linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
 

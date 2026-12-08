@@ -43,9 +43,17 @@ type Bot interface {
 	MiniAppLink(ctx context.Context, startParam string) (link string, ok bool, err error)
 }
 
+// ChatLinks tells whether a private chat still belongs to a linked, enabled user.
+type ChatLinks interface {
+	ChatLinked(ctx context.Context, chat int64) (bool, error)
+}
+
 // Sender is the outbox handler of app.TopicTelegramSend.
 type Sender struct {
-	Bot     Bot
+	Bot Bot
+	// Chats drops messages whose chat was unlinked after they were queued (KIN-196: Owner recovery removes an
+	// attacker's Telegram); nil sends every message.
+	Chats   ChatLinks
 	Logger  *slog.Logger // optional
 	APIBase string       // default DefaultAPIBase; tests point it to an httptest server
 	Client  *http.Client // default a client with a 15s timeout
@@ -150,6 +158,18 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	var p app.SendPayload
 	if err := json.Unmarshal(d.Payload, &p); err != nil || p.ChatID == 0 || p.Text == "" {
 		return messaging.Permanent(errors.New("telegram.send: bad payload"))
+	}
+	if s.Chats != nil {
+		linked, err := s.Chats.ChatLinked(ctx, p.ChatID)
+		if err != nil {
+			return fmt.Errorf("checking the Telegram link: %w", err)
+		}
+		if !linked {
+			if s.Logger != nil {
+				s.Logger.Info("telegram notification dropped: the chat is no longer linked", "key", d.Key)
+			}
+			return nil
+		}
 	}
 	token, err := s.Bot.Token(ctx)
 	if errors.Is(err, ErrNotConfigured) {

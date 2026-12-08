@@ -141,12 +141,15 @@ export interface RecoveryPreview {
   login: string;
   expiresAt: string;
   passkeys: { id: string; name: string; createdAt: string }[];
+  /** KIN-196: the linked Telegram account, unlinked on recovery unless kept. */
+  telegram?: { id: number; username?: string; linkedAt: string } | null;
 }
 
 export interface RecoverRequest {
   token: string;
   password: string;
-  revokePasskeys: boolean;
+  keepPasskeys: boolean;
+  keepTelegram: boolean;
 }
 
 export interface AcceptInvitationRequest {

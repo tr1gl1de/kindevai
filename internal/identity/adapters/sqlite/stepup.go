@@ -127,3 +127,16 @@ func (r *StepUpRepository) DeleteBefore(ctx context.Context, cutoff time.Time) e
 	}
 	return nil
 }
+
+// RevokeByUser removes every step-up grant and challenge of userID, used or pending, on any session (Owner
+// recovery, KIN-196).
+func (r *StepUpRepository) RevokeByUser(ctx context.Context, userID string) error {
+	c := db.Conn(ctx, r.db)
+	if _, err := c.ExecContext(ctx, "DELETE FROM step_up_grants WHERE user_id = ?", userID); err != nil {
+		return fmt.Errorf("revoking step-up grants: %w", err)
+	}
+	if _, err := c.ExecContext(ctx, "DELETE FROM step_up_challenges WHERE user_id = ?", userID); err != nil {
+		return fmt.Errorf("revoking step-up challenges: %w", err)
+	}
+	return nil
+}

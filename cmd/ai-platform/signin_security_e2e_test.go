@@ -954,3 +954,84 @@ func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 		t.Fatal("a well-formed client was limited by requests without a client address")
 	}
 }
+
+// AC (KIN-196, regression): an attacker who linked their own Telegram account during a takeover loses it on Owner
+// recovery. The preview shows the link; after recovery the attacker's Mini App session is gone, Mini App and website
+// Telegram sign-in answer telegram_not_linked without a session, Telegram is no longer a step-up method, the audit
+// entry records the removal and the owner_recovered alert is not sent to the removed chat.
+func TestSignInSecurityRecoveryRemovesAttackerTelegram(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	s.owner.must(200, "PUT", "/api/telegram/settings", map[string]string{"botUsername": "kindev_test_bot",
+		"appShortName": "app", "botToken": secBotToken})
+	const attacker = 4747
+	linkedAt := time.Now().Add(-30 * time.Second) // distinct auth_dates: a repeated one would be a replay
+	s.owner.must(200, "POST", "/api/telegram/link/web", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, attacker, linkedAt),
+		"password": secOwnerPass})
+	mini := func(c *secClient) secResp {
+		return c.call("POST", "/api/telegram/login", map[string]string{"initData": tgInitData(secBotToken, attacker, time.Now())})
+	}
+	// Positive controls: the attacker's Telegram signs in as the Owner and confirms step-up.
+	mb := s.client(t)
+	if r := mini(mb); r.code != 200 {
+		t.Fatalf("attacker Mini App sign-in = %d %s", r.code, r.raw)
+	}
+	if m := s.owner.must(200, "GET", "/api/auth/step-up", nil).raw; !strings.Contains(m, `"telegram"`) {
+		t.Fatalf("step-up methods before recovery = %s", m)
+	}
+
+	tok := recoverOwner(t, s.dir)
+	pv := s.client(t).must(200, "POST", "/api/auth/recover/preview", map[string]string{"token": tok})
+	if tg, _ := pv.body["telegram"].(map[string]any); tg == nil || tg["id"] != float64(attacker) || tg["linkedAt"] == nil {
+		t.Fatalf("preview = %s", pv.raw)
+	}
+	owner := s.client(t)
+	owner.must(200, "POST", "/api/auth/recover", map[string]any{"token": tok, "password": "a brand new owner secret"})
+
+	if code := mb.call("GET", "/api/auth/me", nil).code; code != 401 {
+		t.Fatalf("attacker's Mini App session after recovery = %d", code)
+	}
+	again := s.client(t)
+	r := mini(again)
+	r.refused(t, "attacker Mini App sign-in after recovery", 401, "telegram_not_linked")
+	if code := again.call("GET", "/api/auth/me", nil).code; code != 401 {
+		t.Fatalf("refused Mini App sign-in opened a session: %d", code)
+	}
+	s.client(t).call("POST", "/api/auth/telegram-web/login", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, attacker,
+		linkedAt.Add(10*time.Second))}).refused(t, "attacker website sign-in after recovery", 401, "telegram_not_linked")
+	if m := owner.must(200, "GET", "/api/auth/step-up", nil).raw; strings.Contains(m, `"telegram"`) {
+		t.Fatalf("step-up methods after recovery = %s", m)
+	}
+	if owner.must(200, "GET", "/api/telegram/link", nil).body["identity"] != nil {
+		t.Fatal("the Owner still has Telegram linked")
+	}
+
+	d, err := db.Open(t.Context(), bootstrap.DBPath(s.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	var details string
+	if err := d.QueryRowContext(t.Context(), "SELECT details FROM audit_events WHERE kind = 'auth.owner_recovered'").Scan(&details); err != nil ||
+		!strings.Contains(details, `"telegramUnlinked":"true"`) {
+		t.Fatalf("auth.owner_recovered details = %s (%v)", details, err)
+	}
+	// The alert is raised from the outbox after the recovery commits; its Telegram messages are queued with it.
+	var alertID string
+	deadline := time.Now().Add(e2eWait)
+	for {
+		err := d.QueryRowContext(t.Context(), "SELECT id FROM alerts WHERE kind = 'owner_recovered'").Scan(&alertID)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no owner_recovered alert: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var sent int
+	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM outbox_events WHERE topic = 'telegram.send' AND idempotency_key LIKE ?",
+		"alert/"+alertID+"/%").Scan(&sent); err != nil || sent != 0 {
+		t.Fatalf("owner_recovered alert queued for Telegram %d times (%v)", sent, err)
+	}
+}

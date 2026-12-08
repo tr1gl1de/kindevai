@@ -104,7 +104,7 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 		vault:    botTokenVault{&integrationsapp.Vault{Store: integrationsdb.New(inst.DB), Cipher: inst.Box, Now: time.Now}},
 		settings: tgRepo,
 	}
-	sender := &alertstg.Sender{Bot: bot, APIBase: telegramAPI, Logger: logger}
+	sender := &alertstg.Sender{Bot: bot, Chats: alertPeople{users: users, telegram: tgRepo}, APIBase: telegramAPI, Logger: logger}
 	msg.Outbox.Handle(alertsapp.TopicTelegramSend, sender.Deliver)
 	// KIN-134: returned files, paced with the messages; a dead one gets a link into the app and an alert.
 	msg.Outbox.Handle(alertsapp.TopicTelegramSendDocument,
@@ -253,6 +253,19 @@ func (c alertPeople) TelegramChat(ctx context.Context, userID string) (int64, bo
 		return 0, false, err
 	}
 	return id.TelegramID, true, nil // a private chat's id is the user's Telegram id
+}
+
+// ChatLinked reports whether the private chat (= Telegram user id) is linked to an enabled user (KIN-196).
+func (c alertPeople) ChatLinked(ctx context.Context, chat int64) (bool, error) {
+	id, err := c.telegram.IdentityByTelegramID(ctx, chat)
+	if errors.Is(err, identity.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, linked, err := c.TelegramChat(ctx, id.UserID)
+	return linked, err
 }
 
 // alertBot gives the Telegram sender the bot token (vault slot telegram.bot_token) and the Mini App links.

@@ -611,3 +611,34 @@ func TestInvitationAcceptedInMiniAppLinksTelegram(t *testing.T) {
 		t.Fatalf("invitation still usable = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// unlinkFirstTx removes userID's Telegram link right before the first transaction, like an Owner recovery (or an
+// unlink) committing between a sign-in's identity lookup and its session insert.
+type unlinkFirstTx struct {
+	db.Transactor
+	userID string
+	once   sync.Once
+}
+
+func (u *unlinkFirstTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	u.once.Do(func() {
+		if _, err := u.DB.ExecContext(ctx, "DELETE FROM telegram_identities WHERE user_id = ?", u.userID); err != nil {
+			panic(err)
+		}
+	})
+	return u.Transactor.InTx(ctx, fn)
+}
+
+// KIN-196: a Telegram sign-in racing the removal of the link opens no session; the link is checked again in the
+// transaction that creates the session.
+func TestTelegramSignInRacingUnlinkOpensNoSession(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 777, "Alice")
+	e.tg.Tx = &unlinkFirstTx{Transactor: db.Transactor{DB: e.db}, userID: "u-alice"}
+	wantError(t, e.miniAppLogin(t, 777, "Alice"), 401, "telegram_not_linked")
+	if n := countRows(t, e.db, "SELECT count(*) FROM user_sessions WHERE user_id = 'u-alice' AND via = 'telegram'"); n != 0 {
+		t.Fatalf("%d Telegram sessions opened after the link was removed", n)
+	}
+}

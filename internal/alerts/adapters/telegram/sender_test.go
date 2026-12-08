@@ -226,3 +226,25 @@ func TestDeliverAddsTheBrowserButton(t *testing.T) {
 		t.Fatalf("insecure link sent: %v", api.bodies[0])
 	}
 }
+
+// linkedChats is the set of Telegram chats still linked to an enabled user.
+type linkedChats map[int64]bool
+
+func (l linkedChats) ChatLinked(_ context.Context, chat int64) (bool, error) { return l[chat], nil }
+
+// KIN-196: a message queued before its chat was unlinked (e.g. by Owner recovery, from an attacker's Telegram) is
+// dropped at delivery, never sent; a still-linked chat gets its message.
+func TestDeliverDropsMessagesToUnlinkedChats(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: "t"})
+	s.Chats = linkedChats{7: true}
+	for _, chat := range []int64{66600666, 7} {
+		if err := s.Deliver(t.Context(), delivery(t, app.SendPayload{ChatID: chat, Text: "task text"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(api.bodies) != 1 || api.bodies[0]["chat_id"] != float64(7) {
+		t.Fatalf("sent %v, want only chat 7", api.bodies)
+	}
+}

@@ -218,7 +218,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 }
 
 // newRecoveryService is Owner access recovery (KIN-149), shared by the server (completing a link) and the
-// `recover-owner` command (issuing one). Passkeys (KIN-147) and step-up grants (KIN-137) plug in here.
+// `recover-owner` command (issuing one). Passkeys (KIN-147), step-up grants (KIN-137) and the Telegram link
+// (KIN-196) plug in here.
 func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVerifier, outbox app.Outbox) *app.RecoveryService {
 	return &app.RecoveryService{
 		Recoveries: sqlite.NewRecoveryRepository(d),
@@ -232,6 +233,8 @@ func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVe
 		Now:        time.Now,
 		NewID:      rand.Text,
 		Passkeys:   recoveryPasskeys{sqlite.NewPasskeyRepository(d)}, // KIN-147
+		StepUp:     sqlite.NewStepUpRepository(d),                    // KIN-137 grants and challenges
+		Telegram:   sqlite.NewTelegramRepository(d),                  // KIN-196: the link is shown and removed
 	}
 }
 

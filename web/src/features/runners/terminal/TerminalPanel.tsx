@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { useNotify } from "../../../ui/notify";
-import { adoptInlineStyles } from "./adoptStyles";
+import { openWithoutInlineStyles } from "./adoptStyles";
 import { addTerminalMessages, TERMINAL_NS } from "./messages";
 import { EXTRA_KEYS, applyModifiers, keySequence, type ExtraKeyId, type Modifier } from "./keys";
 import { TerminalSocket, terminalURL, type ExitFrame, type OpenedFrame, type WarningFrame } from "./socket";
@@ -107,8 +107,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    const unadopt = adoptInlineStyles(screen);
-    term.open(screen);
+    const unadopt = openWithoutInlineStyles(screen, () => term.open(screen));
     termRef.current = term;
     let lastEsc = -Infinity;
     term.attachCustomKeyEventHandler((e) => {

@@ -48,6 +48,12 @@ export interface Me {
   hasPassword?: boolean;
 }
 
+/** GET /api/auth/session (KIN-203): the session probe; signed out is a 200 answer, not a 401. */
+export interface SessionStatus {
+  authenticated: boolean;
+  user?: Me;
+}
+
 /** An account as listed for the Owner. */
 export interface Account extends Me {
   disabled: boolean;

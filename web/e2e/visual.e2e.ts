@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { axeViolations, unknownViolations } from "./support/axe";
-import { DEMO_NOW, pinLiveValues, type Ids } from "./support/demo";
+import { DEMO_NOW, DEMO_PASSWORD, pinLiveValues, type Ids } from "./support/demo";
 import { telegramTheme, type Variant } from "./support/matrix";
 import { screens, type Screen } from "./support/screens";
 import { measureOverview } from "./support/overviewLayout";
@@ -22,9 +22,8 @@ const test = base.extend<{ errors: string[] }>({
       if (m.type() === "error" && !/^Failed to load resource:/.test(m.text())) errors.push(m.text().slice(0, 300));
     });
     page.on("response", (r) => {
-      // The one expected failure: the signed-out "who am I" probe answers 401.
-      const path = new URL(r.url()).pathname;
-      if (r.status() >= 400 && !(r.status() === 401 && path === "/api/auth/me")) errors.push(`HTTP ${r.status()} ${path}`);
+      // No failure is expected: the signed-out session probe answers 200 (KIN-203).
+      if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);
     });
     page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
     await provide(errors);
@@ -165,5 +164,37 @@ test.describe("names wrap", () => {
     // Hyphenated and longer than the line: stays inside the box.
     const hyphens = await layOutName(page, "build-agent-europe-west-production-0001", "", 120);
     expect(hyphens.overflow, "overflow (px) of a long hyphenated name").toBeLessThanOrEqual(0);
+  });
+});
+
+// KIN-203: opening the runner terminal (the demo's simulated shell on build-01) logs no console error and trips no
+// Content Security Policy rule — xterm.js styles itself at runtime and the CSP allows no inline styles — and the
+// terminal looks as recorded. Once, on the desktop (one terminal session at a time per runner).
+test.describe("runner terminal", () => {
+  test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+  test("the terminal opens without console errors or CSP violations and looks right", async ({ page, errors }, info) => {
+    test.skip(info.project.name !== "desktop-light-en", "opened once, on the desktop");
+    await page.addInitScript(() => {
+      const w = window as unknown as { kindevaiCsp: string[] };
+      w.kindevaiCsp = [];
+      document.addEventListener("securitypolicyviolation", (e) => w.kindevaiCsp.push(`${e.effectiveDirective} ${e.blockedURI}`));
+    });
+    await prepare(page, info.project.metadata as Variant, { name: "runner", path: (i) => `/runners/${i.runner}` });
+    await page.goto(`/runners/${ids().runner}`);
+    await settle(page);
+
+    await page.getByRole("button", { name: "Open terminal" }).click();
+    const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
+    await dialog.getByLabel("Your password").fill(DEMO_PASSWORD);
+    await dialog.getByRole("button", { name: "Confirm with password" }).click();
+    const panel = page.locator(".terminal-panel");
+    await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(panel.locator(".xterm-rows")).toContainText("kindevai@build-01:~$");
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+    await expect.soft(panel).toHaveScreenshot("terminal.png");
+    const csp = await page.evaluate(() => (window as unknown as { kindevaiCsp: string[] }).kindevaiCsp);
+    expect.soft(csp, "CSP violations").toEqual([]);
+    expect.soft(errors, "console errors").toEqual([]);
   });
 });

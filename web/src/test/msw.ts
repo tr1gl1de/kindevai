@@ -13,6 +13,15 @@ export const handlers = [
   http.get("/api/health", () => json<Health>({ status: "ok", version: "test" })),
   http.get("/api/setup/status", () => json<SetupStatus>({ setupRequired: false })),
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
+  // KIN-203: the app probes GET /api/auth/session; tests describe the signed-in user with /api/auth/me, so the default
+  // probe answers from whatever /api/auth/me handler the test installed (a 401 there means signed out). A test may
+  // also override /api/auth/session itself.
+  http.get("/api/auth/session", async ({ request }) => {
+    const me = await fetch(new URL("/api/auth/me", request.url), { headers: request.headers });
+    if (me.status === 401) return json({ authenticated: false });
+    if (!me.ok) return me;
+    return json({ authenticated: true, user: await me.json() });
+  }),
   http.get("/api/auth/methods", () => json({ password: true, telegram: null, passkey: false })),
   http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
   http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176

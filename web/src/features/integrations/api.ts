@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { CHECK_POLL_MS, integrationsKey } from "./queries";
 import type {
   GitHubApp,
   GitHubRequest,
@@ -11,23 +12,12 @@ import type {
   YouTrackRequest,
 } from "../../api/types";
 
+export { CHECK_POLL_MS, useIntegrations } from "./queries";
+
 const keys = {
-  all: ["integrations"] as const,
+  all: integrationsKey,
   project: (id: string) => ["integrations", "project", id] as const,
 };
-
-/** How often the page asks for the result of a running connection test. */
-export const CHECK_POLL_MS = 1500;
-
-export function useIntegrations() {
-  return useQuery({
-    queryKey: keys.all,
-    queryFn: ({ signal }) => api<Integrations>("GET", "/api/integrations", undefined, signal),
-    // The test runs in the background (outbox); poll until it has a result.
-    refetchInterval: (q) =>
-      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : false,
-  });
-}
 
 function useYouTrackMutation<V>(fn: (v: V) => Promise<YouTrackConnection>) {
   const qc = useQueryClient();

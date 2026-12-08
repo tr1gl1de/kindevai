@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { runnersKey } from "./queries";
 import type {
   CreateEnrollmentTokenResult,
   EnrollmentToken,
@@ -9,14 +10,15 @@ import type {
   RunnerMirrors,
   RunnerUsage,
   StorageMachineDetail,
-  StorageOverview,
   TerminalRecordings,
   TerminalSession,
   TerminalStatus,
 } from "../../api/types";
 
+export { useRunners, useStorageOverview } from "./queries";
+
 const keys = {
-  runners: ["runners"] as const,
+  runners: runnersKey,
   runner: (id: string) => ["runners", id] as const,
   tokens: ["runner-enrollment-tokens"] as const,
 };
@@ -55,15 +57,6 @@ export function useTerminalRecordings(id: string) {
 /** Download URL of a terminal recording (Owner only, asciicast v2). */
 export const terminalRecordingURL = (id: string, session: string) =>
   `${path(id)}/terminal/recordings/${encodeURIComponent(session)}`;
-
-/** The runner list; refetchInterval keeps it live (the Overview card, KIN-55). */
-export function useRunners(refetchInterval?: number) {
-  return useQuery({
-    queryKey: keys.runners,
-    refetchInterval,
-    queryFn: ({ signal }) => api<Runner[]>("GET", "/api/runners", undefined, signal),
-  });
-}
 
 export function useRunner(id: string) {
   return useQuery({ queryKey: keys.runner(id), queryFn: ({ signal }) => api<Runner>("GET", path(id), undefined, signal) });
@@ -165,16 +158,6 @@ export function enrollCommand(origin = window.location.origin): string {
 export function needsHttpsForRemote(origin = window.location.origin): boolean {
   const u = new URL(origin);
   return u.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-}
-
-/** Storage Overview of the Control Plane and the runners (Owner only); refreshed while the dashboard is open. */
-export function useStorageOverview(enabled: boolean) {
-  return useQuery({
-    queryKey: ["storage-overview"] as const,
-    enabled,
-    refetchInterval: 60_000,
-    queryFn: ({ signal }) => api<StorageOverview>("GET", "/api/storage/overview", undefined, signal),
-  });
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */

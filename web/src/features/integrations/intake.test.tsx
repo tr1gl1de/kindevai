@@ -244,7 +244,7 @@ describe("project YouTrack panel", () => {
 
     projectRoutes(member, state);
     await renderApp("/projects/p1/repositories", "ru");
-    expect(await screen.findByText("Новые задачи из YouTrack планируются AI автоматически.")).toBeInTheDocument();
+    expect(await screen.findByText("Новые задачи из YouTrack планируются ИИ автоматически.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 

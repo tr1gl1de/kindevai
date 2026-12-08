@@ -13,7 +13,6 @@ import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { UnsavedChangesGuard, useConfirmLeave } from "../../ui/unsaved";
@@ -30,6 +29,7 @@ import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
 import { Skeleton } from "../../ui/Skeleton";
 import "./projects.css";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "risk-policy", "agents"] as const;
@@ -167,7 +167,7 @@ function ProjectStats({ project, owner }: { project: Project; owner: boolean }) 
 }
 
 function Overview({ project }: { project: Project }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const tasks = useTasks({ projectId: project.id, state: "" });
   const list = tasks.data?.tasks;
   const n = (pred: (x: TaskListItem) => boolean) => (list ? String(list.filter(pred).length) : "—");
@@ -175,7 +175,7 @@ function Overview({ project }: { project: Project }) {
   const columns: Column<TaskListItem>[] = [
     { key: "task", header: t("tasks.colTask"), linkText: (x) => x.title, render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div> },
     { key: "state", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
-    { key: "updated", header: t("projectPage.updated"), render: (x) => formatDateTime(x.updatedAt, i18n.language) },
+    { key: "updated", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} /> },
   ];
   const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
   return (

@@ -358,7 +358,7 @@ describe("GitHub App (owner)", () => {
     const user = userEvent.setup();
     const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
     expect(within(row).getByText("App installed; default branch main.")).toBeInTheDocument();
-    expect(within(row).getByText("Not protected on GitHub: main. Add a ruleset or branch protection.")).toBeInTheDocument();
+    expect(within(row).getByText("Not protected on GitHub: main. Add a branch ruleset or branch protection.")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(within(row).getByRole("button", { name: "Refresh acme/web from GitHub" }));
     expect(await screen.findByText("main/master protected on GitHub.")).toBeInTheDocument();

@@ -90,7 +90,7 @@ describe("task list", () => {
     );
     const { container } = await renderApp("/tasks?projectId=p1");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Tasks & executions" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Tasks" })).toBeInTheDocument();
     const row = (await screen.findByRole("link", { name: "Add login" })).closest("tr") as HTMLElement;
     expect(within(row).getByText("1 min 30 sec")).toBeInTheDocument(); // agent time
     expect(within(row).getByText("2 min")).toBeInTheDocument(); // calendar
@@ -138,7 +138,7 @@ describe("task list", () => {
         agentStatus: "complete", calendarMs: 3_600_000, running: false, started: true } })], total: { ms: 3_600_000, status: "complete" } })),
     );
     const { container } = await renderApp("/tasks", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Задачи и исполнения" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Задачи" })).toBeInTheDocument();
     expect(await screen.findByText("Ошибка")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Создать задачу" })).not.toBeInTheDocument(); // members cannot create
     await expectAccessible(container);
@@ -610,9 +610,9 @@ describe("task detail", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Demo" })); // a developer build
     const dialog = await screen.findByRole("alertdialog");
-    await user.selectOptions(within(dialog).getByLabelText("Mock scenario"), "flaky");
+    await user.selectOptions(within(dialog).getByLabelText("Demo scenario"), "flaky");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Mock plan created; the task starts when a runner is free.");
+    await expectStatus("Demo plan created; the task starts when a runner is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
 
@@ -934,10 +934,10 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/tasks/t1", () => json(planned)),
     );
     const { container } = await renderApp("/tasks/t1?tab=plan", "ru");
-    expect(await screen.findByRole("region", { name: "AI-планировщик" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "ИИ-планировщик" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Шаги плана (одновременно до 2)" })).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(screen.getByRole("button", { name: "Другие действия" }));
-    expect(screen.getByRole("menuitem", { name: "Перепланировать с AI" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Перепланировать с ИИ" })).toBeInTheDocument();
   });
 });

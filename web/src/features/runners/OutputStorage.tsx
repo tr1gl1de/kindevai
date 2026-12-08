@@ -3,6 +3,8 @@ import type { AgentArtifactsStorage, RunnerOutputStorage, StorageMachine } from 
 import { LevelBadge } from "../../ui/Badge";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import "./runners.css";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18).
 
@@ -58,7 +60,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
   return (
     <section className={`card volume output-storage state-${o.state}`} aria-labelledby="storage-output">
       <h2 id="storage-output">{t("storageOutput.title")}</h2>
-      <p className="muted">{t("storageOutput.intro")}</p>
+      <Intro text={t("storageOutput.intro")} more={t("storageOutput.introMore")} />
       <Usage o={o} />
       <Drops o={o} />
       <dl className="details">
@@ -107,7 +109,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
                     <code>{d.stepId}</code> <span className="muted small">{t("storageOutput.attempt", { fence: d.fence })}</span>
                   </td>
                   <td>{new Intl.NumberFormat(lng).format(d.events)}</td>
-                  <td>{formatDateTime(d.lastAt, lng)}</td>
+                  <td><RelativeTime iso={d.lastAt} /></td>
                 </tr>
               ))}
             </tbody>

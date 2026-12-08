@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Card } from "../../ui/Card";
-import { formatDateTime } from "../../ui/format";
 import { formatHours } from "./format";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
@@ -131,7 +131,7 @@ export function AgentHoursChart({ o }: { o: Overview }) {
 }
 
 function ActivityItem({ a }: { a: OverviewActivity }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const kind =
     a.kind === "approval_decided" ? t(a.decision === "rejected" ? "overview.kind_approval_rejected" : "overview.kind_approval_approved")
     : t(`overview.kind_${a.kind}`);
@@ -156,7 +156,7 @@ function ActivityItem({ a }: { a: OverviewActivity }) {
         )}
         {subject}
       </span>
-      <time className="muted" dateTime={a.at}>{formatDateTime(a.at, i18n.language)}</time>
+      <RelativeTime iso={a.at} className="muted" />
     </li>
   );
 }

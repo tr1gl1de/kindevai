@@ -7,7 +7,6 @@ import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
 import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { StateBadge } from "../approvals/badges";
 import { useProjects } from "../projects/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
@@ -23,6 +22,7 @@ import { useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
 import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {
@@ -118,7 +118,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
 }
 
 function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const task = d.task;
   return (
     <>
@@ -137,9 +137,9 @@ function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) 
           )}
           {d.publication && <PublicationStatus p={d.publication} />}
           <dt>{t("tasks.createdAt")}</dt>
-          <dd>{formatDateTime(task.createdAt, i18n.language)}</dd>
+          <dd><RelativeTime iso={task.createdAt} /></dd>
           <dt>{t("tasks.updatedAt")}</dt>
-          <dd>{formatDateTime(task.updatedAt, i18n.language)}</dd>
+          <dd><RelativeTime iso={task.updatedAt} /></dd>
           {task.reason && !task.blockReason && (
             <>
               <dt>{t("tasks.reason")}</dt>
@@ -270,7 +270,7 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
 }
 
 function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <>
       <div className="table-wrap">
@@ -307,7 +307,7 @@ function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
                 <td>
                   <AttemptStateBadge state={a.state} />
                 </td>
-                <td>{formatDateTime(a.workStartedAt ?? a.startedAt, i18n.language)}</td>
+                <td><RelativeTime iso={a.workStartedAt ?? a.startedAt} /></td>
                 <td>
                   <AgentTimeValue ms={a.workMs} status={a.workStatus} />
                 </td>

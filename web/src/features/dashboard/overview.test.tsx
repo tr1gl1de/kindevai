@@ -125,7 +125,7 @@ describe("overview dashboard", () => {
     unmount();
     await renderApp("/", "ru");
     const ru = await screen.findByRole("region", { name: "Последние события" });
-    expect(within(ru).getByText("Запрошено одобрение · Слияние в dev")).toBeInTheDocument();
+    expect(within(ru).getByText("Запрошено согласование · Слияние в dev")).toBeInTheDocument();
   });
 
   it("shows the integrations' real status with a link to the setup guide", async () => {
@@ -230,7 +230,7 @@ describe("overview dashboard", () => {
     serve();
     await renderApp("/", "ru");
     const done = await tile("Задач завершено");
-    expect(within(done).getByText("+3 к прошлым 7 дням")).toBeInTheDocument();
+    expect(within(done).getByText("+3 к прошлому периоду (7 дн.)")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Последние события" })).toBeInTheDocument();
@@ -377,7 +377,7 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 100, { windows: [{ kind: "five_hour",
       usedPercent: 100, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" }] })])])));
     await renderApp("/", "ru");
-    const card = await screen.findByRole("region", { name: "Лимиты AI CLI" });
+    const card = await screen.findByRole("region", { name: "Лимиты CLI агентов" });
     expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "100");
   });

@@ -109,12 +109,12 @@ describe("Infrastructure → Storage page", () => {
     const consumers = within(wsl).getByRole("table", { name: /Space consumers/ });
     const rows = within(consumers).getAllByRole("row").slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/Workspaces and worktrees.*at least 31 GB.*1,000,000/),
+      expect.stringMatching(/Workspaces and working copies.*at least 31 GB.*1,000,000/),
       expect.stringMatching(/Container caches.*12 GB/),
-      expect.stringMatching(/Git repositories.*2 GB/),
+      expect.stringMatching(/Repositories.*2 GB/),
     ]);
 
-    const cp = screen.getByRole("region", { name: "Control Plane" });
+    const cp = screen.getByRole("region", { name: "Kindevai server" });
     expect(await within(cp).findByRole("img", { name: /Data directory/ })).toBeInTheDocument();
     expect(within(cp).queryByRole("table", { name: /Space consumers/ })).not.toBeInTheDocument();
     await expectAccessible(container);
@@ -125,13 +125,13 @@ describe("Infrastructure → Storage page", () => {
     signedIn();
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (Control Plane database)" });
+    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
     expect(within(sec).getByRole("meter", { name: "Runner output: 95% of the limit used" })).toHaveAttribute("value", "95");
     expect(within(sec).getByText("Near the limit")).toBeInTheDocument();
     expect(within(sec).getByText("1.1 GB (1024 MiB)")).toBeInTheDocument();
     expect(within(sec).getByText("--runner-output-limit-mb")).toBeInTheDocument();
-    expect(within(sec).getByText("14 days after the execution finished")).toBeInTheDocument();
-    expect(within(sec).getByText("30 days after the execution finished")).toBeInTheDocument();
+    expect(within(sec).getByText("14 days after the run finished")).toBeInTheDocument();
+    expect(within(sec).getByText("30 days after the run finished")).toBeInTheDocument();
     expect(within(sec).getByText(/5 output events were dropped in the last 24 h/)).toBeInTheDocument();
     const drops = within(sec).getByRole("table", { name: "Output dropped in the last 24 h" });
     const [, first, second] = within(drops).getAllByRole("row") as [HTMLElement, HTMLElement, HTMLElement];
@@ -169,7 +169,7 @@ describe("Infrastructure → Storage page", () => {
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, machines: [], runnerOutput: { ...output, state: "ok", usedPercent: 1, droppedEvents: 0, lastDroppedAt: null, drops: [] } })));
     await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (Control Plane database)" });
+    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
     expect(within(sec).getByText("No output was dropped in the last 24 h.")).toBeInTheDocument();
     expect(within(sec).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -239,11 +239,11 @@ describe("Infrastructure → Storage page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Хранилище" })).toBeInTheDocument();
     const wsl = await screen.findByRole("region", { name: "wsl-box" });
     expect(await within(wsl).findByRole("table", { name: /Потребители места/ })).toBeInTheDocument();
-    expect(within(wsl).getByText("Рабочие каталоги и worktree")).toBeInTheDocument();
+    expect(within(wsl).getByText("Рабочие каталоги и копии")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
-    const sec = screen.getByRole("region", { name: "Вывод раннеров (БД Control Plane)" });
+    const sec = screen.getByRole("region", { name: "Вывод раннеров (база данных сервера)" });
     expect(within(sec).getByText("Близко к лимиту")).toBeInTheDocument();
-    expect(within(sec).getByText("14 дней после завершения исполнения")).toBeInTheDocument();
+    expect(within(sec).getByText("14 дней после завершения запуска")).toBeInTheDocument();
     expect(within(sec).getByRole("table", { name: "Вывод, отброшенный за последние 24 ч" })).toBeInTheDocument();
   });
 

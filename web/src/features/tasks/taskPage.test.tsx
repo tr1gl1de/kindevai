@@ -94,7 +94,7 @@ describe("task header (KIN-159)", () => {
     expect(h.querySelectorAll(".button.primary")).toHaveLength(1);
     // The developer-only mock planner never shows in a production build outside demo mode.
     expect(screen.queryByRole("button", { name: "Demo" })).toBeNull();
-    expect(screen.queryByLabelText("Mock scenario")).toBeNull();
+    expect(screen.queryByLabelText("Demo scenario")).toBeNull();
     await expectAccessible(container);
   });
 
@@ -112,10 +112,10 @@ describe("task header (KIN-159)", () => {
     expect(demo).not.toHaveClass("primary");
     expect(within(h).getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
     await user.click(demo);
-    const dialog = await screen.findByRole("alertdialog", { name: "Live run with the mock planner (no AI, no repository changes)" });
-    await user.selectOptions(within(dialog).getByLabelText("Mock scenario"), "flaky");
+    const dialog = await screen.findByRole("alertdialog", { name: "Demo run: no AI, no repository changes" });
+    await user.selectOptions(within(dialog).getByLabelText("Demo scenario"), "flaky");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Mock plan created; the task starts when a runner is free.");
+    await expectStatus("Demo plan created; the task starts when a runner is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
 
@@ -247,7 +247,9 @@ describe("task timeline (KIN-159)", () => {
     const time = created.querySelector("time") as HTMLTimeElement;
     expect(time).toHaveAttribute("dateTime", "2026-11-24T10:00:00Z");
     expect(time.title).toMatch(/2026/);
-    expect(time.textContent).toMatch(/ago|yesterday|last/);
+    // Relative within a week, the absolute time beyond it (KIN-165): these fixtures are older than a week.
+    const recent = Date.now() - Date.parse("2026-11-24T10:00:00Z") < 7 * 86_400_000;
+    expect(time.textContent).toMatch(recent ? /ago|yesterday|last/ : /2026/);
     expect(within(log).getByRole("link", { name: "Plan revision 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
     expect(within(log).getByText("Approved by max")).toBeInTheDocument();
 

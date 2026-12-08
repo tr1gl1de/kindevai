@@ -192,7 +192,7 @@ describe("plan discussion on the task page", () => {
     await fill(user, box, "One more idea");
     await user.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("You sent 30 messages in the last hour. Try again in 25 min.");
+    expect(alert).toHaveTextContent("You reached the hourly message limit (30). Try again in 25 min.");
     expect(alert).toHaveTextContent(/You can send again at/);
     expect(box).toHaveValue("One more idea");
   });
@@ -280,7 +280,7 @@ describe("plan discussion on the task page", () => {
     const { container } = await renderApp("/tasks/t1", "ru");
     const panel = await screen.findByRole("region", { name: "Ход работы" });
     expect(await within(panel).findByRole("article", { name: "Ревизия 2" })).toBeInTheDocument();
-    expect(within(panel).getByLabelText("Сообщение для AI")).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Сообщение для ИИ")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Отправить" })).toBeInTheDocument();
     await expectAccessible(container);
   });

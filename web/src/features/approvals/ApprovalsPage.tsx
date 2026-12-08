@@ -6,10 +6,11 @@ import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { useApprovals, type ApprovalFilter } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
 import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 const filters: ApprovalFilter[] = ["pending", "decided", "all"];
 
@@ -22,7 +23,7 @@ export function ApprovalsPage() {
   return (
     <>
       <PageHeading>{t("approvals.title")}</PageHeading>
-      <p className="muted">{t("approvals.intro")}</p>
+      <Intro text={t("approvals.intro")} more={t("approvals.introMore")} />
       <Toolbar label={t("approvals.filterLabel")} className="filter-group">
         {filters.map((f) => (
           <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
@@ -49,7 +50,7 @@ export function ApprovalsPage() {
 }
 
 function ApprovalTable({ items }: { items: Approval[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const columns: Column<Approval>[] = [
     { key: "task", header: t("approvals.colTask"), render: (a) => a.taskTitle, sortValue: (a) => a.taskTitle },
     { key: "project", header: t("approvals.colProject"), render: (a) => a.projectName, sortValue: (a) => a.projectName ?? "" },
@@ -68,7 +69,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
     {
       key: "requested",
       header: t("approvals.colRequested"),
-      render: (a) => formatDateTime(a.requestedAt, i18n.language),
+      render: (a) => <RelativeTime iso={a.requestedAt} />,
       sortValue: (a) => a.requestedAt,
     },
     { key: "state", header: t("approvals.colState"), render: (a) => <StateBadge state={a.state} /> },

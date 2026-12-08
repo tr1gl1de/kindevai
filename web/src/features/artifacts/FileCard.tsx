@@ -4,12 +4,13 @@ import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
-import { formatBytes, formatDateTime } from "../../ui/format";
+import { formatBytes } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { artifactUrl, fetchArtifact } from "./api";
 import { DeleteArtifactButton } from "./DeleteArtifact";
 import { KindIcon } from "./kinds";
 import "./artifacts.css";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /**
  * Whether this device can share a file through its share sheet (Web Share API level 2): the way to share when the
@@ -93,7 +94,7 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
         <H className="file-card-name">{a.name}</H>
         <p className="file-card-meta">
           {formatBytes(a.size, i18n.language)} · {kindName(t, a)} ·{" "}
-          <time dateTime={a.createdAt}>{formatDateTime(a.createdAt, i18n.language)}</time>
+          <RelativeTime iso={a.createdAt} />
         </p>
         <div className="file-card-actions">
           <Button variant="secondary" size="sm" aria-label={t("artifacts.previewName", { name: a.name })}

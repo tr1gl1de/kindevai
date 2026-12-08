@@ -14,6 +14,7 @@ import { useTelegramMainButton } from "../telegram/buttons";
 import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
 import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
 export function ApprovalPage() {
@@ -77,7 +78,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
             {raised ? t("approvals.riskRaised", { from: a.proposedRisk ?? "", to: a.risk }) : t("approvals.riskAsProposed")}
           </dd>
           <dt>{t("approvals.requested")}</dt>
-          <dd>{formatDateTime(a.requestedAt, i18n.language)}</dd>
+          <dd><RelativeTime iso={a.requestedAt} /></dd>
           {a.state !== "pending" && a.decidedAt && (
             <>
               <dt>{t("approvals.decision")}</dt>

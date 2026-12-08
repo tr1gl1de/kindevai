@@ -9,6 +9,7 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
+import { Intro } from "../../ui/Intro";
 
 const levels: RiskLevel[] = ["L0", "L1", "L2", "L3"];
 
@@ -19,7 +20,7 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
   return (
     <section aria-labelledby="risk-policy-title" className="page-section">
       <h2 id="risk-policy-title">{t("riskPolicy.title")}</h2>
-      <p className="muted">{t("riskPolicy.intro")}</p>
+      <Intro text={t("riskPolicy.intro")} more={t("riskPolicy.introMore")} />
       {policy.isPending ? (
         <Loading />
       ) : policy.isError ? (

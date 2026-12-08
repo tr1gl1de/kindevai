@@ -530,7 +530,7 @@ Subscribe the App to the events Push, Pull request, Check suite and Check run, s
 Owner API: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github/check`,
 `POST /api/projects/{id}/repositories/{repoId}/sync`.
 
-### Network profiles and Test Network
+### Network profiles and the network test
 
 **Dashboard → Network** (Owner) manages network profiles: an upstream proxy (`http://`, `https://` or `socks5://`,
 entered as a URL — credentials in it are taken out — or as fields over the API), the expected public egress IPv4/IPv6,
@@ -545,7 +545,7 @@ wide prefixes and loopback/link-local/multicast ranges. Every change re-delivers
 the `runner.config.update` command (the password sealed in the command log and opened only on the authenticated
 session; the runner keeps it in a `0600` file and never logs it).
 
-**Test Network** runs a preflight on a runner — proxy reachability and authentication, the observed egress IP from the
+The **network test** (button "Test the network") runs a preflight on a runner — proxy reachability and authentication, the observed egress IP from the
 diagnostic endpoint (default `https://api64.ipify.org`, configurable per profile) compared with the expected one, and
 reachability of the AI providers, GitHub and YouTrack — and shows the result, failure reason and time. On the runner
 machine itself: `ai-runner test-network` (it also says whether strict egress is available there and why not).
@@ -867,7 +867,7 @@ to the same release.
 **Network** page (Owner): create a profile with the upstream proxy, the expected egress IP and the allowlist, and
 assign it to the installation, a runner, a project or a CLI. A `strict` profile runs the CLI in the sandbox, which
 can reach only the allowlist through the proxy. It needs `api.anthropic.com` for Claude Code, plus your GitHub and
-YouTrack hosts. **Test Network** checks the profile from a runner before you rely on it.
+YouTrack hosts. The **network test** checks the profile from a runner before you rely on it.
 
 ### 9. Backups and upgrades
 

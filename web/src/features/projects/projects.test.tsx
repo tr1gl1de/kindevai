@@ -39,7 +39,7 @@ describe("projects", () => {
     await user.click(await screen.findByRole("button", { name: "Create project" }));
     const form = screen.getByRole("form", { name: "New project" });
     await fill(user, within(form).getByLabelText("Name"), "Web App 2");
-    expect(within(form).getByLabelText("Slug")).toHaveValue("web-app-2");
+    expect(within(form).getByLabelText("URL name")).toHaveValue("web-app-2");
     await user.click(within(form).getByRole("button", { name: "Create project" }));
     expect(await screen.findByRole("link", { name: "Web App 2" })).toBeInTheDocument();
     expect(posted).toEqual({ name: "Web App 2", slug: "web-app-2" });
@@ -54,7 +54,7 @@ describe("projects", () => {
     await user.click(await screen.findByRole("button", { name: "Create project" }));
     await fill(user, screen.getByLabelText("Name"), "Web");
     await user.click(screen.getByRole("button", { name: "Create project" }));
-    expect(await screen.findByLabelText("Slug")).toHaveAccessibleDescription(/already used/i);
+    expect(await screen.findByLabelText("URL name")).toHaveAccessibleDescription(/already used/i);
   });
 
   it("hides owner-only actions from members", async () => {

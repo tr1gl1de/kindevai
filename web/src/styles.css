@@ -828,6 +828,27 @@ h3 {
 .muted {
   color: var(--muted);
 }
+/* KIN-165: the detail behind a section's one-sentence help ("Learn more"). */
+.learn-more {
+  /* sits under the help paragraph: half its bottom margin back */
+  margin-block: calc(var(--space) / -2) var(--space);
+}
+.learn-more summary {
+  width: fit-content;
+  color: var(--link);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  cursor: pointer;
+}
+.learn-more p {
+  margin-block: calc(var(--space) / 2) 0;
+}
+/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .learn-more summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}
 
 /* Cards and lists */
 .cards {

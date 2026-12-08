@@ -7,11 +7,11 @@ import type { PlanChange, PlanRevision, PlanStep, RevisionDiff } from "../../api
 import { SelectField } from "../../ui/Field";
 import { ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
 import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -48,7 +48,7 @@ export function RevisionPage() {
 }
 
 function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const r = d.revision;
   const latest = Math.max(d.task.planRevision, r.number);
   const others = Array.from({ length: latest }, (_, i) => i + 1).filter((m) => m !== r.number);
@@ -91,7 +91,7 @@ function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => v
         </dd>
         <dt>{t("planRevision.createdBy")}</dt>
         <dd>
-          {r.createdBy} · {formatDateTime(r.createdAt, i18n.language)}
+          {r.createdBy} · <RelativeTime iso={r.createdAt} />
         </dd>
       </dl>
 

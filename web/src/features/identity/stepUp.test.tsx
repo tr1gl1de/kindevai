@@ -166,8 +166,8 @@ describe("step-up dialog", () => {
     });
     const { onGranted } = renderDialog(["passkey", "telegram"], "ru");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Подтвердить passkey" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Окно passkey закрыто/);
+    await user.click(await screen.findByRole("button", { name: "Подтвердить ключом доступа" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Окно ключа доступа закрыто/);
     expect(screen.getByRole("button", { name: "Отправить подтверждение в Telegram" })).toBeEnabled();
     expect(onGranted).not.toHaveBeenCalled();
   });

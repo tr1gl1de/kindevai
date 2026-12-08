@@ -112,7 +112,7 @@ describe("setup guide", () => {
     const user = userEvent.setup();
     await fill(user, await screen.findByLabelText("Name"), "Web");
     await user.click(screen.getByRole("button", { name: "Create project" }));
-    await waitFor(() => expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true"));
+    await waitFor(() => expect(screen.getByLabelText("URL name")).toHaveAttribute("aria-invalid", "true"));
   });
 
   it("issues a token, waits for the runner to appear and approves it", async () => {

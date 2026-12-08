@@ -50,3 +50,14 @@ export function formatRelative(iso: string, lng: string, now: Date = new Date())
   }
   return rtf.format(0, "second");
 }
+
+const RECENT_SEC = 7 * 86_400;
+
+/**
+ * KIN-165: a moment as lists and details show it — relative within a week ("3 hr. ago", "in 2 days"), the absolute
+ * date and time beyond (RelativeTime puts the absolute time in the tooltip either way).
+ */
+export function formatWhen(iso: string, lng: string, now: Date = new Date()): string {
+  const sec = Math.abs(new Date(iso).getTime() - now.getTime()) / 1000;
+  return sec < RECENT_SEC ? formatRelative(iso, lng, now) : formatDateTime(iso, lng);
+}

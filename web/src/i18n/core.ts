@@ -21,7 +21,9 @@ export const CORE_KEYS = [
   "storageArtifacts.",
   "storageOutput.",
   "demo.",
-  "maintenance.",
+  "maintenance.banner", // KIN-165: the banner only; the Maintenance page loads with the rest
+  "maintenance.draining",
+  "maintenance.manage",
   "setupGuide.",
   "telegram.",
   "telegramWeb.signIn",

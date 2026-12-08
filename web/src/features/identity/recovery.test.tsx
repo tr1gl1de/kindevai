@@ -30,8 +30,8 @@ describe("owner recovery page", () => {
     );
     const { container, client } = await renderApp(`/recover#token=${TOKEN}`);
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Recover owner access" })).toBeInTheDocument();
-    expect(await screen.findByText(/owner account owner/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Recover Owner access" })).toBeInTheDocument();
+    expect(await screen.findByText(/Owner account owner/)).toBeInTheDocument();
     expect(screen.getByText("Work laptop")).toBeInTheDocument();
     await expectAccessible(container);
 

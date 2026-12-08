@@ -176,6 +176,25 @@ describe("task header (KIN-159)", () => {
     expect(cancelled).toBe(true);
   });
 
+  // KIN-188: the header says what the task waits for once, not a status line and then the same thing as a hint.
+  it("shows one status sentence while the plan waits for approval", async () => {
+    page(awaiting(), { approvals: [approval] });
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(await within(h).findByRole("link", { name: "Review and approve" })).toBeInTheDocument();
+    expect(within(h).getAllByText(/waits for/)).toHaveLength(1);
+    expect(h.querySelector(".task-action-hint")).toBeNull();
+  });
+
+  it("shows one line under an empty activity log when the viewer cannot write", async () => {
+    page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member });
+    await renderApp("/tasks/t1");
+    const panel = await screen.findByRole("region", { name: "Activity" });
+    expect(await within(panel).findByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/No messages yet/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument();
+  });
+
   it("resumes a task blocked on CI first; retry merge and merge without CI confirm from the menu", async () => {
     let retried = false;
     const blocked = base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1 }, revision,

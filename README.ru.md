@@ -856,7 +856,7 @@ sudo sysctl --system
    sha256sum --check --ignore-missing SHA256SUMS
    tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner && sudo install -m 0755 ai-runner /usr/local/bin/
    ```
-2. **Runners → Add runner** показывает одноразовый токен (действует 10 минут). Зарегистрируйте runner командами из
+2. **Раннеры → Добавить раннер** показывает одноразовый токен (действует 10 минут). Зарегистрируйте раннер командами из
    начала `deploy/runner/kindevai-runner.service` (systemd, отдельный пользователь), `kindevai-runner-user.service`
    (WSL2 или ваш пользователь) или `io.kindevai.runner.plist` (macOS). Токен читается из скрытого ввода или файла
    0600, никогда из командной строки.

@@ -240,8 +240,12 @@ describe("plan discussion on the task page", () => {
     server.use(http.get("/api/auth/me", () => json(member)));
     taskPage(thread({ canWrite: false }), task({ task: { ...task().task, state: "RUNNING" } }));
     await renderApp("/tasks/t1");
-    expect(await screen.findByText(/The plan can be discussed while the task is ready or waiting for approval/)).toBeInTheDocument();
+    const reason = await screen.findByText(/The plan can be discussed while the task is ready or waiting for approval/);
     expect(screen.queryByLabelText("Message to the AI")).not.toBeInTheDocument();
+    // KIN-188: a chat nobody can write in says one thing — why — as a plain line, without the empty text or the counter.
+    expect(reason).not.toHaveClass("card");
+    expect(screen.queryByText(/No messages yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/messages used/)).not.toBeInTheDocument();
   });
 
   it("shows an error with a retry when the thread cannot be loaded", async () => {

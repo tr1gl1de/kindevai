@@ -21,7 +21,8 @@ describe("CLI usage formatting (KIN-143)", () => {
     expect(windowLabel(en, "five_hour")).toBe("5-hour");
     expect(windowLabel(en, "seven_day")).toBe("Weekly");
     expect(windowLabel(en, "seven_day_opus")).toBe("Weekly · Opus");
-    expect(windowLabel(en, "primary")).toBe("Primary");
+    expect(windowLabel(en, "primary")).toBe("Short-term limit");
+    expect(windowLabel(ru, "secondary")).toBe("Долгосрочный лимит");
     expect(windowLabel(en, "something_else")).toBe("something_else");
     expect(windowLabel(ru, "five_hour")).toBe("5 часов");
     expect(windowLabel(ru, "seven_day")).toBe("Неделя");

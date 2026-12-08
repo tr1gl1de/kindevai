@@ -59,3 +59,6 @@ Thumbs.db
 
 # Python bytecode (Claude Code hooks)
 __pycache__/
+
+# KIN-166: the presentation kit's unframed shots (make demo-capture; the CI artifact carries them)
+/docs/demo/raw/

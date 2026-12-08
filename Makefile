@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull test-demo-flow visual-browser docker release-snapshot
+.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -92,6 +92,14 @@ DEMO_FLOW_DIR := data/demo-flow
 
 test-demo-flow: build visual-browser ## Playwright: the investor demo path on a fresh make demo seed
 	cd web && npx playwright test --config playwright.demo.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DEMO_FLOW_DIR); exit $$rc
+
+# KIN-166: the presentation kit — framed hero screenshots (light/dark, EN/RU, 2x) and the core-flow recording in
+# docs/demo/, from a fresh pinned demo seed in data/capture (web/playwright.capture.config.ts, web/e2e/capture).
+CAPTURE_DIR := data/capture
+
+demo-capture: build visual-browser ## presentation kit: docs/demo/ screenshots + core-flow WebM from a fresh demo seed
+	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ffmpeg
+	cd web && npx playwright test --config playwright.capture.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(CAPTURE_DIR); exit $$rc
 
 test-visual-pull: ## copy the baselines CI recorded for this branch's last push into web/e2e/__screenshots__
 	scripts/visual-baselines.sh

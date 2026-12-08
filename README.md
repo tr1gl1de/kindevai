@@ -15,6 +15,18 @@ Kindevai is a self-hosted platform that turns YouTrack tasks into code changes e
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
 
+## Demo
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo/overview-dark-en.png">
+  <img src="docs/demo/overview-light-en.png" alt="Kindevai Overview: tasks completed, pull requests merged, agent hours, runners and approvals">
+</picture>
+
+The presentation kit in [`docs/demo/`](docs/demo/README.md) has the key screens in light and dark, English and
+Russian, a recording of the core flow (task → plan → approval → merged pull request → Telegram), a demo script,
+feature highlights and a demo-day checklist. `make demo` serves the same fake dataset to click through;
+`make demo-capture` regenerates the kit (on GitHub: Actions → Demo capture).
+
 ## Architecture at a glance
 
 - **Control Plane** — one Go process (modular monolith), SQLite in WAL mode, React Dashboard embedded with `go:embed`.
@@ -929,6 +941,7 @@ make test             # Go tests (-race -shuffle=on) + web unit tests + hook/scr
 make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe over the demo data
 make test-visual-pull # copy the screenshot baselines CI re-recorded for this branch (.claude/rules/testing.md)
 make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Plan with AI → merged → approve)
+make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
 ```

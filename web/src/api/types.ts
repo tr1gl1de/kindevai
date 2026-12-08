@@ -184,6 +184,8 @@ export interface AuditEvent {
 export interface AuditPage {
   events: AuditEvent[];
   next: string | null;
+  /** KIN-204: "<type>:<id>" of the runners, tasks and approvals the events refer to → current name or title. */
+  names?: Record<string, string>;
 }
 
 /** Query of GET /api/audit; empty fields do not filter. kind is a full kind or a namespace ("invitation"). */

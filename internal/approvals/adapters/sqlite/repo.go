@@ -300,3 +300,9 @@ func (r *Repository) RecentActivity(ctx context.Context, projectIDs []string, si
 		AND state <> 'superseded' AND coalesce(decided_at, requested_at) >= ?
 		ORDER BY coalesce(decided_at, requested_at) DESC, rowid DESC LIMIT ?`, args...)
 }
+
+// TaskTitles maps approval ids to their task's title (snapshotted at the request) in one query per batch, for the
+// audit log's names (KIN-204); unknown ids are left out.
+func (r *Repository) TaskTitles(ctx context.Context, ids []string) (map[string]string, error) {
+	return db.Lookup(ctx, r.conn(ctx), "approvals", "id", "task_title", ids)
+}

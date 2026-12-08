@@ -268,7 +268,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 			if err := s.blockOnCI(ctx, &t, why); err != nil {
 				return err
 			}
-			return s.record(ctx, mergeEntry(t, cur, KindCIMissing, why))
+			return s.record(ctx, withReasonCode(mergeEntry(t, cur, KindCIMissing, why), ReasonNoCI))
 		}
 		return nil
 	})
@@ -355,14 +355,15 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return nil
 		}
 		now := s.now()
-		why := ""
+		why, code := "", ""
 		if ok, err := s.Integrate.IntegrateDevApproved(ctx, t.ID); err != nil {
 			return err
 		} else if !ok {
 			why = fmt.Sprintf("integrate_dev is not approved: the Owner approves the merge of this plan revision into %s", next.PRBase)
+			code = ReasonIntegrateDevNotApproved
 		}
 		if pub, ok := e.Step(next.StepID).Published(); !ok || pub.HeadSHA != next.HeadSHA {
-			why = "the pull request's head is not the reviewed and published commit"
+			why, code = "the pull request's head is not the reviewed and published commit", ReasonHeadNotPublished
 		}
 		if why != "" {
 			if !next.MergeHeld(why, now) {
@@ -371,7 +372,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			if err := s.ChangeSets.SaveArtifact(ctx, *next); err != nil {
 				return err
 			}
-			return s.record(ctx, mergeEntry(t, *next, KindMergeHeld, why))
+			return s.record(ctx, withReasonCode(mergeEntry(t, *next, KindMergeHeld, why), code))
 		}
 		target = *next
 		req = MergeRequest{ProjectID: t.ProjectID, Repository: next.Repository, Number: next.PRNumber,
@@ -525,6 +526,22 @@ func mergeEntry(t domain.Task, a domain.GitArtifact, kind, why string) auditapp.
 	}
 	return auditapp.Entry{Actor: auditapp.System(), Kind: kind, ProjectID: t.ProjectID,
 		Subject: auditSubjectTaskPrefix + t.ID, Details: d}
+}
+
+// Reason codes of the merge gate's audit events (detail reasonCode, KIN-204): the audit view translates them; the
+// English reason text stays beside them as the fallback.
+const (
+	ReasonIntegrateDevNotApproved = "integrate_dev_not_approved"
+	ReasonHeadNotPublished        = "head_not_published"
+	ReasonNoCI                    = "no_ci"
+)
+
+// withReasonCode adds the reason's code to an audit entry's details.
+func withReasonCode(e auditapp.Entry, code string) auditapp.Entry {
+	if code != "" {
+		e.Details["reasonCode"] = code
+	}
+	return e
 }
 
 func cutRunes(s string, n int) string {

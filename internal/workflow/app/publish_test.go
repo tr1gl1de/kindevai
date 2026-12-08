@@ -119,6 +119,18 @@ func (a *memAudit) Record(_ context.Context, e auditapp.Entry) error {
 	return nil
 }
 
+// last is the latest entry of kind (zero when there is none).
+func (a *memAudit) last(kind string) auditapp.Entry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := len(a.entries) - 1; i >= 0; i-- {
+		if a.entries[i].Kind == kind {
+			return a.entries[i]
+		}
+	}
+	return auditapp.Entry{}
+}
+
 func (a *memAudit) kinds() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

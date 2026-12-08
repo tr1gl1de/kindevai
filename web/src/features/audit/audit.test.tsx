@@ -208,3 +208,72 @@ describe("audit log (non-owner)", () => {
     expect(screen.getByRole("cell", { name: "future.something_new" })).toBeInTheDocument();
   });
 });
+
+// KIN-204: runners, tasks and approvals by name with a link (the ID on hover), reasons translated; unknown refs and
+// texts keep the ID or the server's text.
+describe("audit log names and reasons (KIN-204)", () => {
+  const RUNNER = "3FVEAKSQ4IQEKLM5I7HMS4ZGPU";
+  const page: AuditPage = {
+    events: [
+      ev(4, "workflow.artifact_stored", { actor: { type: "runner", id: RUNNER, label: RUNNER }, subject: "task:T1",
+        details: { runnerId: RUNNER } }),
+      ev(3, "workflow.merge_held", { actor: { type: "system", id: "", label: "system" }, subject: "task:T1",
+        details: { reasonCode: "integrate_dev_not_approved", base: "dev",
+          reason: "integrate_dev is not approved: the Owner approves the merge of this plan revision into dev" } }),
+      ev(2, "approval.approved", { subject: "approval:A1", details: { reason: "something only the server knows" } }),
+      ev(1, "workflow.push_refused", { actor: { type: "runner", id: "GONE", label: "" }, subject: "task:GONE" }),
+    ],
+    next: null,
+    names: { [`runner:${RUNNER}`]: "build-01", "task:T1": "Export CSV", "approval:A1": "Export CSV" },
+  };
+  const serve = () =>
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/audit/kinds", () => json([])),
+      http.get("/api/audit", () => json(page)),
+    );
+
+  it.each([
+    ["en", "Audit log", "Runner build-01", "Approval: Export CSV",
+      "Waiting for the Owner to approve the merge into dev", "Reason"],
+    ["ru", "Журнал аудита", "Раннер build-01", "Согласование: Export CSV",
+      "Ждёт, пока владелец одобрит слияние в dev", "Причина"],
+  ] as const)("names runners, tasks and approvals and translates reasons (%s)", async (lng, title, runner, approval, reason, reasonKey) => {
+    serve();
+    const { container } = await renderApp("/audit", lng);
+    const table = await screen.findByRole("table", { name: title });
+    const rows = within(table).getAllByRole("row");
+    // A runner actor by name; its ID stays available on hover.
+    const actor = within(rows[1]!).getByText(runner);
+    expect(actor).toHaveAttribute("title", RUNNER);
+    expect(rows[1]).not.toHaveTextContent(RUNNER);
+    const tasks = within(rows[1]!).getAllByRole("link", { name: "Export CSV" });
+    expect(tasks[0]).toHaveAttribute("href", "/tasks/T1");
+    expect(within(rows[1]!).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/runners/${RUNNER}`);
+    // A known reason code is translated; the code itself is not shown.
+    expect(rows[2]).toHaveTextContent(reason);
+    expect(rows[2]).toHaveTextContent(reasonKey);
+    expect(rows[2]).not.toHaveTextContent(/integrate_dev is not approved|reasonCode/);
+    expect(within(rows[3]!).getByRole("link", { name: approval })).toHaveAttribute("href", "/approvals/A1");
+    // Unknown text and unknown objects keep what the server sent.
+    expect(rows[3]).toHaveTextContent("something only the server knows");
+    expect(rows[4]).toHaveTextContent("task:GONE");
+    expect(rows[4]).toHaveTextContent("GONE");
+    await expectAccessible(container);
+  });
+
+  it.each([["en", "Token already used"], ["ru", "Токен уже использован"]] as const)(
+    "translates a reason that is itself a code (%s)", async (lng, text) => {
+      server.use(
+        http.get("/api/auth/me", () => json(owner)),
+        http.get("/api/projects", () => json([alpha])),
+        http.get("/api/audit/kinds", () => json([])),
+        http.get("/api/audit", () => json<AuditPage>({ events: [ev(1, "runner.enroll_rejected", {
+          actor: { type: "system", id: "anonymous", label: "anonymous" }, details: { reason: "used", hostname: "box" } })], next: null })),
+      );
+      await renderApp("/audit", lng);
+      const table = await screen.findByRole("table");
+      expect(within(table).getAllByRole("row")[1]).toHaveTextContent(text);
+    });
+});

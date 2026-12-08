@@ -45,16 +45,16 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
 }
 
 /** The artifacts panel of a task in the shell's context panel (KIN-136 slot; after the page on phones and in Telegram). */
-export function TaskArtifactsPanel({ taskId }: { taskId: string }) {
+export function TaskArtifactsPanel({ taskId, stepTitles }: { taskId: string; stepTitles?: Record<string, string> }) {
   return (
     <ContextPanelContent>
-      <ArtifactsPanel taskId={taskId} />
+      <ArtifactsPanel taskId={taskId} stepTitles={stepTitles} />
     </ContextPanelContent>
   );
 }
 
 /** All files of the task's attempts, newest attempt first, filterable by kind, each with preview and download. */
-export function ArtifactsPanel({ taskId }: { taskId: string }) {
+export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; stepTitles?: Record<string, string> }) {
   const { t } = useTranslation();
   const q = useArtifacts(taskId);
   const [kind, setKind] = useState<ArtifactKind | "">("");
@@ -105,8 +105,8 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
           </div>
         )}
         {shown.map((g) => (
-          <section key={`${g.stepId}/${g.fence}`} className="artifact-group" aria-label={groupLabel(t, g)}>
-            <h3 className="artifact-group-title">{groupLabel(t, g)}</h3>
+          <section key={`${g.stepId}/${g.fence}`} className="artifact-group" aria-label={groupLabel(t, g, stepTitles)}>
+            <h3 className="artifact-group-title">{groupLabel(t, g, stepTitles)}</h3>
             <ul className="file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
@@ -127,7 +127,9 @@ export function ArtifactsPanel({ taskId }: { taskId: string }) {
   );
 }
 
-function groupLabel(t: TFunction, g: ArtifactGroup): string {
+/** KIN-186: by the step's title (the latest execution's steps); an older execution's step by its attempt only, never by ID. */
+function groupLabel(t: TFunction, g: ArtifactGroup, stepTitles: Record<string, string>): string {
   if (g.messageId || g.stepId.startsWith(PLANNING)) return t("artifacts.groupChat");
-  return t("artifacts.groupStep", { step: g.stepId, attempt: g.fence });
+  const step = stepTitles[g.stepId];
+  return step ? t("artifacts.groupStep", { step, attempt: g.fence }) : t("artifacts.groupAttempt", { attempt: g.fence });
 }

@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it, vi } from "vitest";
-import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy } from "../../api/types";
+import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
@@ -49,7 +49,7 @@ const rev = (n: number, hash: string, summary: string, scope: string[]): PlanRev
   },
 });
 
-const detail = (a: Approval, canDecide: boolean, taskState = "AWAITING_APPROVAL"): ApprovalDetail => ({
+const detail = (a: Approval, canDecide: boolean, taskState: TaskState = "AWAITING_APPROVAL"): ApprovalDetail => ({
   approval: a,
   task: { id: "t1", title: a.taskTitle, state: taskState, planRevision: 2 },
   revision: rev(2, H2, "Billing tables and API", ["db/migrations", "internal/billing"]),
@@ -182,7 +182,7 @@ describe("approval center (owner)", () => {
   });
 
   it("decides merging into dev only after verification", async () => {
-    let state = "READY";
+    let state: TaskState = "READY";
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals/a3", () => json(detail(integ, true, state))),
@@ -230,6 +230,22 @@ describe("approval center (project admin)", () => {
     expect(screen.getByText("Only the Owner can approve or reject.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  // KIN-186: the task state is its badge, never the raw enum; the details and the plan are cards like other details.
+  it("shows the task state as a localized badge and the sections as cards, in EN and RU", async () => {
+    server.use(http.get("/api/auth/me", () => json(alice)), http.get("/api/approvals/a2", () => json(detail(exec, false, "READY"))));
+    const { unmount } = await renderApp("/approvals/a2");
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveClass("card");
+    expect(within(details).getByText("Ready")).toBeInTheDocument();
+    expect(within(details).queryByText("READY")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Plan, revision/ })).toHaveClass("card");
+    unmount();
+    await renderApp("/approvals/a2", "ru");
+    const ru = await screen.findByRole("region", { name: "Подробности" });
+    expect(within(ru).getByText("Готова")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bREADY\b/);
   });
 });
 

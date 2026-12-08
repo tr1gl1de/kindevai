@@ -29,11 +29,11 @@ const thread = (messages: DiscussionMessage[] = []): DiscussionThread => ({
   canWrite: false, inFlight: false, used: 0, hasSession: true,
 });
 
-function page(list: ArtifactList, messages: DiscussionMessage[] = []) {
+function page(list: ArtifactList, messages: DiscussionMessage[] = [], task: TaskDetail = detail) {
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects", () => json([alpha])),
-    http.get("/api/tasks/t1", () => json(detail)),
+    http.get("/api/tasks/t1", () => json(task)),
     http.get("/api/approvals", () => json([])),
     http.get("/api/tasks/t1/discussion", () => json(thread(messages))),
     http.get("/api/tasks/t1/artifacts", () => json(list)),
@@ -112,6 +112,36 @@ describe("artifacts panel", () => {
     await renderApp("/tasks/t1");
     const p = await panel();
     expect(await within(p).findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  // KIN-186: an attempt's files are headed by its step's title, never by the step's ULID.
+  it("names each group by its step title and attempt, without IDs, in EN and RU", async () => {
+    const step = "01JD2ISCDQ7ZW8X4K5M3N2P1ZW";
+    const running = { ...detail, execution: {
+      id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-24T10:05:00Z", finishedAt: null,
+      agentTime: { ms: 0, status: "none" },
+      steps: [{ id: step, key: "api", title: "Login API and page", repository: "acme/app", dependsOn: [], state: "SUCCEEDED",
+        fence: 2, attempts: [], agentTime: { ms: 0, status: "none" } }],
+    } } as unknown as TaskDetail;
+    page({
+      groups: [
+        { stepId: step, fence: 2, artifacts: [art({ stepId: step, fence: 2 })] },
+        { stepId: "01JD2OLDSTEPNOTINEXECUTION", fence: 1, artifacts: [art({ id: "a2", stepId: "01JD2OLDSTEPNOTINEXECUTION" })] },
+      ],
+      canDelete: false,
+    }, [], running);
+    const { unmount } = await renderApp("/tasks/t1");
+    const p = await panel();
+    const headings = (await within(p).findAllByRole("heading", { level: 3 })).map((h) => h.textContent);
+    expect(headings).toEqual(["Login API and page · attempt 2", "Attempt 1"]);
+    expect(p.textContent).not.toMatch(/01JD2/);
+    unmount();
+    await renderApp("/tasks/t1", "ru");
+    const ru = await screen.findByRole("region", { name: "Файлы" });
+    expect((await within(ru).findAllByRole("heading", { level: 3 })).map((h) => h.textContent)).toEqual([
+      "Login API and page · попытка 2",
+      "Попытка 1",
+    ]);
   });
 
   it("speaks Russian", async () => {

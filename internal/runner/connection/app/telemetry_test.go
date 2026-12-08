@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,20 +13,89 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
 )
 
+// recSender records the message types sent and, when sent is set, signals each one there in order.
 type recSender struct {
 	mu    sync.Mutex
 	types []string
 	fail  error
+	sent  chan string
 }
 
-func (s *recSender) Send(_ context.Context, typ string, _ any) error {
+// waitLimit bounds every wait in these tests, so a regression fails instead of hanging until the go test timeout.
+const waitLimit = 10 * time.Second
+
+func newRecSender() *recSender { return &recSender{sent: make(chan string, 64)} }
+
+func (s *recSender) Send(ctx context.Context, typ string, _ any) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.fail != nil {
+		s.mu.Unlock()
 		return s.fail
 	}
 	s.types = append(s.types, typ)
+	s.mu.Unlock()
+	if s.sent != nil {
+		select {
+		case s.sent <- typ:
+		case <-ctx.Done():
+		}
+	}
 	return nil
+}
+
+// next returns the next message type sent.
+func (s *recSender) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case typ := <-s.sent:
+		return typ
+	case <-time.After(waitLimit):
+		t.Fatal("nothing sent")
+		return ""
+	}
+}
+
+// await skips sent messages until one of type typ.
+func (s *recSender) await(t *testing.T, typ string) {
+	t.Helper()
+	for s.next(t) != typ {
+	}
+}
+
+func (s *recSender) snapshot() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.types...)
+}
+
+// fakeTicks stands in for the Reporter's tickers (KIN-200): one channel per period, ticked by hand, so a test
+// decides exactly when the next heartbeat or storage report is due instead of racing a real ticker.
+type fakeTicks struct {
+	mu sync.Mutex
+	c  map[time.Duration]chan time.Time
+}
+
+func newFakeTicks() *fakeTicks { return &fakeTicks{c: map[time.Duration]chan time.Time{}} }
+
+func (f *fakeTicks) ch(d time.Duration) chan time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.c[d] == nil {
+		f.c[d] = make(chan time.Time)
+	}
+	return f.c[d]
+}
+
+func (f *fakeTicks) tick(d time.Duration) (<-chan time.Time, func()) { return f.ch(d), func() {} }
+
+// fire delivers one tick of period d and returns once the Reporter took it.
+func (f *fakeTicks) fire(t *testing.T, d time.Duration) {
+	t.Helper()
+	select {
+	case f.ch(d) <- time.Time{}:
+	case <-time.After(waitLimit):
+		t.Fatalf("nobody waits for a %v tick", d)
+	}
 }
 
 func (s *recSender) count(typ string) int {
@@ -51,32 +121,43 @@ func (p *fakeProbe) Storage(context.Context) protocol.Storage {
 	return protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces, TotalBytes: 10}}}
 }
 
+// KIN-200: the test used to cancel once it had seen 3 heartbeats and a storage report, without waiting for the
+// capabilities report; under CPU load the link closed first and the capabilities report was (rightly) dropped.
+// The capabilities probe is now held until the heartbeats ticked, so the whole sequence is fixed.
 func TestReporterSendsCapabilitiesStorageThenPeriodicHeartbeats(t *testing.T) {
 	t.Parallel()
-	s := &recSender{}
-	r := &Reporter{Probe: &fakeProbe{}, HeartbeatEvery: time.Millisecond, StorageEvery: time.Hour}
+	const hbEvery, stEvery = time.Second, time.Hour
+	release := make(chan struct{})
+	ticks, s := newFakeTicks(), newRecSender()
+	r := &Reporter{Probe: hungProbe{release: release}, HeartbeatEvery: hbEvery, StorageEvery: stEvery, tick: ticks.tick}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- r.Report(ctx, s) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for s.count(protocol.TypeHeartbeat) < 3 || s.count(protocol.TypeStorage) < 1 { // probes run apart from heartbeats
-		if time.Now().After(deadline) {
-			t.Fatal("no periodic heartbeats")
+
+	if got := s.next(t); got != protocol.TypeHeartbeat {
+		t.Fatalf("first message = %v, want a heartbeat before any probe", got)
+	}
+	if got := s.next(t); got != protocol.TypeStorage {
+		t.Fatalf("second message = %v, want storage while capabilities is still probing", got)
+	}
+	for range 2 { // probes run apart from heartbeats
+		ticks.fire(t, hbEvery)
+		if got := s.next(t); got != protocol.TypeHeartbeat {
+			t.Fatalf("after a heartbeat tick sent %v", got)
 		}
-		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	if got := s.next(t); got != protocol.TypeCapabilities {
+		t.Fatalf("after the probe finished sent %v", got)
 	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Report after cancel = %v", err)
 	}
-	s.mu.Lock()
-	first := s.types[0]
-	s.mu.Unlock()
-	if first != protocol.TypeHeartbeat {
-		t.Fatalf("first message = %v, want a heartbeat before any probe", first)
-	}
-	if s.count(protocol.TypeStorage) != 1 || s.count(protocol.TypeCapabilities) != 1 {
-		t.Fatalf("messages = %v", s.types)
+	want := []string{protocol.TypeHeartbeat, protocol.TypeStorage, protocol.TypeHeartbeat, protocol.TypeHeartbeat,
+		protocol.TypeCapabilities}
+	if got := s.snapshot(); !slices.Equal(got, want) {
+		t.Fatalf("messages = %v, want %v", got, want)
 	}
 }
 
@@ -92,24 +173,23 @@ func (p hungProbe) Storage(context.Context) protocol.Storage { return protocol.S
 
 func TestHungProbeDoesNotStopHeartbeatsOrShutdown(t *testing.T) {
 	t.Parallel()
+	const hbEvery = time.Second
 	release := make(chan struct{})
 	defer close(release)
-	s := &recSender{}
-	r := &Reporter{Probe: hungProbe{release: release}, HeartbeatEvery: time.Millisecond}
+	ticks, s := newFakeTicks(), newRecSender()
+	r := &Reporter{Probe: hungProbe{release: release}, HeartbeatEvery: hbEvery, tick: ticks.tick}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- r.Report(ctx, s) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for s.count(protocol.TypeHeartbeat) < 3 {
-		if time.Now().After(deadline) {
-			t.Fatal("heartbeats stopped behind a hung probe")
-		}
-		time.Sleep(time.Millisecond)
+	s.await(t, protocol.TypeHeartbeat)
+	for range 2 {
+		ticks.fire(t, hbEvery) // taken only while the loop still beats behind the hung probe
+		s.await(t, protocol.TypeHeartbeat)
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("Report did not return while a probe hung")
 	}
 }
@@ -157,16 +237,21 @@ func (d linkDialer) Dial(ctx context.Context, _ domain.ServerURL, _ func(Challen
 
 func TestConnectorRunsTheReporterWhileTheLinkIsUp(t *testing.T) {
 	t.Parallel()
-	link := &sendingLink{wait: make(chan struct{})}
+	link := &sendingLink{recSender: recSender{sent: make(chan string, 64)}, wait: make(chan struct{})}
 	f, ctx := newConnFixture(t)
 	f.c.Dialer = linkDialer{link: link, cancel: f.d.cancel, used: new(bool)}
 	f.c.Handlers = []LinkHandler{&Reporter{Probe: &fakeProbe{}, HeartbeatEvery: time.Hour, StorageEvery: time.Hour}}
-	go func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for (link.count(protocol.TypeHeartbeat) < 1 || link.count(protocol.TypeCapabilities) < 1) && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
+	go func() { // the link goes down once both reports are out
+		defer close(link.wait)
+		seen := map[string]bool{}
+		for !seen[protocol.TypeHeartbeat] || !seen[protocol.TypeCapabilities] {
+			select {
+			case typ := <-link.sent:
+				seen[typ] = true
+			case <-time.After(waitLimit):
+				return
+			}
 		}
-		close(link.wait)
 	}()
 	if err := f.c.Run(ctx, f.e, f.id); err != nil {
 		t.Fatal(err)
@@ -176,19 +261,40 @@ func TestConnectorRunsTheReporterWhileTheLinkIsUp(t *testing.T) {
 	}
 }
 
-// storageSender records the runner.storage payloads.
+// storageSender records the runner.storage payloads and signals each one on sent.
 type storageSender struct {
-	mu  sync.Mutex
-	got []protocol.Storage
+	mu   sync.Mutex
+	got  []protocol.Storage
+	sent chan protocol.Storage
 }
 
-func (s *storageSender) Send(_ context.Context, typ string, p any) error {
-	if typ == protocol.TypeStorage {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.got = append(s.got, p.(protocol.Storage))
+func newStorageSender() *storageSender { return &storageSender{sent: make(chan protocol.Storage, 64)} }
+
+func (s *storageSender) Send(ctx context.Context, typ string, p any) error {
+	if typ != protocol.TypeStorage {
+		return nil
+	}
+	st := p.(protocol.Storage)
+	s.mu.Lock()
+	s.got = append(s.got, st)
+	s.mu.Unlock()
+	select {
+	case s.sent <- st:
+	case <-ctx.Done():
 	}
 	return nil
+}
+
+// next returns the next storage report sent.
+func (s *storageSender) next(t *testing.T) protocol.Storage {
+	t.Helper()
+	select {
+	case st := <-s.sent:
+		return st
+	case <-time.After(waitLimit):
+		t.Fatal("no storage report")
+		return protocol.Storage{}
+	}
 }
 
 func (s *storageSender) withConsumers() []protocol.SpaceConsumers {
@@ -205,22 +311,13 @@ func (s *storageSender) withConsumers() []protocol.SpaceConsumers {
 
 func TestReporterSendsSpaceConsumersOnlyWhenAllowedAndNotOnEveryLink(t *testing.T) {
 	t.Parallel()
-	waitUntil := func(cond func() bool) {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for !cond() {
-			if time.Now().After(deadline) {
-				t.Fatal("timed out")
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-	link := func(r *Reporter, s *storageSender, until func() bool) {
+	const stEvery = time.Hour
+	link := func(r *Reporter, s *storageSender, until func()) {
 		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- r.Report(ctx, s) }()
-		waitUntil(until)
+		until()
 		cancel()
 		if err := <-done; err != nil {
 			t.Fatal(err)
@@ -228,9 +325,14 @@ func TestReporterSendsSpaceConsumersOnlyWhenAllowedAndNotOnEveryLink(t *testing.
 	}
 
 	// Not allowed: storage reports never carry consumers.
-	off := &storageSender{}
-	link(&Reporter{Probe: &fakeProbe{}, StorageEvery: time.Millisecond}, off,
-		func() bool { off.mu.Lock(); defer off.mu.Unlock(); return len(off.got) >= 3 })
+	ticks, off := newFakeTicks(), newStorageSender()
+	link(&Reporter{Probe: &fakeProbe{}, StorageEvery: stEvery, tick: ticks.tick}, off, func() {
+		off.next(t)
+		for range 2 {
+			ticks.fire(t, stEvery)
+			off.next(t)
+		}
+	})
 	if len(off.withConsumers()) != 0 {
 		t.Fatal("consumers sent without permission")
 	}
@@ -245,14 +347,17 @@ func TestReporterSendsSpaceConsumersOnlyWhenAllowedAndNotOnEveryLink(t *testing.
 			measured++
 			return protocol.SpaceConsumers{Items: []protocol.SpaceConsumer{{Category: protocol.ConsumerSpool, Bytes: 7}}}
 		}}
-	on := &storageSender{}
-	link(r, on, func() bool { return len(on.withConsumers()) == 1 })
+	on := newStorageSender()
+	link(r, on, func() {
+		for on.next(t).Consumers == nil {
+		}
+	})
 	if c := on.withConsumers()[0]; c.Items[0].Bytes != 7 {
 		t.Fatalf("consumers = %+v", c)
 	}
 	// A reconnect within MeterEvery does not measure again.
-	again := &storageSender{}
-	link(r, again, func() bool { again.mu.Lock(); defer again.mu.Unlock(); return len(again.got) >= 1 })
+	again := newStorageSender()
+	link(r, again, func() { again.next(t) })
 	mu.Lock()
 	defer mu.Unlock()
 	if measured != 1 || len(again.withConsumers()) != 0 {
@@ -273,7 +378,7 @@ func TestInterruptedMeasurementIsRetriedOnlyAfterABackoff(t *testing.T) {
 	for i := range 2 {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- r.Report(ctx, &storageSender{}) }()
+		go func() { done <- r.Report(ctx, newStorageSender()) }()
 		if i == 0 {
 			<-started
 		} else {
@@ -321,8 +426,52 @@ func TestSlowCapabilitiesProbeDoesNotDelayStorage(t *testing.T) {
 			if typ == protocol.TypeStorage {
 				return
 			}
-		case <-t.Context().Done():
+		case <-time.After(waitLimit):
 			t.Fatal("storage waited for the hung capabilities probe")
 		}
+	}
+}
+
+// dropAfterConsumers delivers storage reports and takes the link down right after the one carrying consumers.
+type dropAfterConsumers struct {
+	storageSender
+	cancel context.CancelFunc
+}
+
+func (s *dropAfterConsumers) Send(ctx context.Context, typ string, p any) error {
+	err := s.storageSender.Send(ctx, typ, p)
+	if st, ok := p.(protocol.Storage); ok && typ == protocol.TypeStorage && st.Consumers != nil {
+		s.cancel()
+	}
+	return err
+}
+
+// KIN-200: a measurement delivered just before the link went down was put back and sent again on the next link.
+func TestDeliveredConsumersAreNotResentAfterTheLinkDrops(t *testing.T) {
+	t.Parallel()
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, MeterEvery: time.Hour,
+		Meter: func(context.Context) protocol.SpaceConsumers {
+			return protocol.SpaceConsumers{Items: []protocol.SpaceConsumer{{Category: protocol.ConsumerSpool, Bytes: 7}}}
+		}}
+	ctx, cancel := context.WithCancel(t.Context())
+	first := &dropAfterConsumers{storageSender: storageSender{sent: make(chan protocol.Storage, 64)}, cancel: cancel}
+	if err := r.Report(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.withConsumers()) != 1 {
+		t.Fatalf("first link sent consumers %d times", len(first.withConsumers()))
+	}
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	again := newStorageSender()
+	done := make(chan error, 1)
+	go func() { done <- r.Report(ctx, again) }()
+	again.next(t)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := len(again.withConsumers()); n != 0 {
+		t.Fatalf("delivered consumers resent %d times on the next link", n)
 	}
 }

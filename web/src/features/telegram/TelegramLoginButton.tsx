@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { setTelegramWebIntent, type TelegramWebIntent } from "./api";
+import { setTelegramWebIntent, type TelegramWebIntent } from "./queries";
 import "./telegram.css";
 
 /**

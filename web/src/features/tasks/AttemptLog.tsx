@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
-import { useAttemptLog, type LogEntry } from "./api";
+import { useAttemptLog, type LogEntry } from "./attemptApi";
 import { Skeleton } from "../../ui/Skeleton";
 
 interface Props {

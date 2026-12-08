@@ -32,10 +32,13 @@ export function errorMessage(t: TFunction, e: unknown): string {
     case "invitation_expired":
       return t("invite.invitation_expired");
     case "recovery_invalid":
+      return t("recover.recovery_invalid");
     case "recovery_used":
+      return t("recover.recovery_used");
     case "recovery_revoked":
+      return t("recover.recovery_revoked");
     case "recovery_expired":
-      return t(`recover.${e.code}`);
+      return t("recover.recovery_expired");
     case "last_sign_in_method":
       return t("errors.last_sign_in_method");
     case "invitation_not_found":

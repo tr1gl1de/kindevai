@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"time"
@@ -187,11 +188,7 @@ func (w *auditedDownload) WriteHeader(code int) {
 	w.wrote = true
 	if err := w.audit(code); err != nil {
 		w.refused = true
-		hd := w.Header()
-		for _, k := range []string{"Content-Length", "Content-Range", "Content-Disposition", "Content-Encoding", "ETag",
-			"Last-Modified", "Accept-Ranges"} {
-			hd.Del(k)
-		}
+		clear(w.Header()) // nothing of the file's headers (length, range, name) goes with the error
 		httpx.WriteError(w.ResponseWriter, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
@@ -206,6 +203,17 @@ func (w *auditedDownload) Write(b []byte) (int, error) {
 		return 0, errDownloadRefused
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+// ReadFrom keeps the inner writer's io.ReaderFrom (sendfile) for http.ServeContent's copy.
+func (w *auditedDownload) ReadFrom(r io.Reader) (int64, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.refused {
+		return 0, errDownloadRefused
+	}
+	return io.Copy(w.ResponseWriter, r)
 }
 
 // Unwrap lets http.ResponseController reach the connection (write deadlines).

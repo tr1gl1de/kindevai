@@ -382,11 +382,12 @@ func (s *Service) RecordArtifactDownload(ctx context.Context, d ArtifactDownload
 type ArtifactDownloads struct {
 	mu   sync.Mutex
 	last map[string]time.Time
+	max  int // entries kept; past it the oldest go, so a busy hour costs bounded memory and CPU
 }
 
 // NewArtifactDownloads returns an empty download memory.
 func NewArtifactDownloads() *ArtifactDownloads {
-	return &ArtifactDownloads{last: map[string]time.Time{}}
+	return &ArtifactDownloads{last: map[string]time.Time{}, max: 4096}
 }
 
 func (d *ArtifactDownloads) recent(key string, now time.Time) bool {
@@ -405,11 +406,19 @@ func (d *ArtifactDownloads) audited(key string, now time.Time) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.last) >= 1024 {
+	if _, ok := d.last[key]; !ok && len(d.last) >= d.max {
+		// Full: drop what is past the window, and the oldest entry if all are inside it. Forgetting one only means
+		// that user's next range is audited again.
+		oldest, first := "", time.Time{}
 		for k, at := range d.last {
 			if now.Sub(at) >= ArtifactResumeWindow || now.Before(at) {
 				delete(d.last, k)
+			} else if oldest == "" || at.Before(first) {
+				oldest, first = k, at
 			}
+		}
+		if len(d.last) >= d.max {
+			delete(d.last, oldest)
 		}
 	}
 	d.last[key] = now

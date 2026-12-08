@@ -575,8 +575,12 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	if _, err := guide.Dismiss(ctx, s.owner); err != nil {
 		return fmt.Errorf("setup guide: %w", err)
 	}
+	still, err := s.still()
+	if err != nil {
+		return err
+	}
 	return writeDemo(dataDir, demoInfo{Version: 1, SeededAt: now, Login: demoLogin, Installation: inst.ID,
-		OnlineRunners: s.online, Tasks: s.tasks, Clock: clock, PullRequests: s.gh.lastNumbers()})
+		OnlineRunners: s.online, Tasks: s.tasks, Still: still, Clock: clock, PullRequests: s.gh.lastNumbers()})
 }
 
 // signUp completes the first-run setup as the demo Owner, like the setup page does.
@@ -763,6 +767,21 @@ func (s *demoSeeder) stories(now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// still lists the seeded tasks left in a state the demo runner plays (demoInfo.Still): they stay as seeded.
+func (s *demoSeeder) still() ([]string, error) {
+	out := []string{}
+	for _, id := range s.tasks {
+		t, err := s.wf.Task(s.ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(demoLiveStates, t.State) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 func (s *demoSeeder) story(t demoTask) error {

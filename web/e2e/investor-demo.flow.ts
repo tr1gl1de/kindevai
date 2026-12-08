@@ -79,3 +79,32 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   await page.goto("/account/security");
   await expect(page.getByText(/last used/)).toBeVisible();
 });
+
+// KIN-191: approving a seeded plan in the Approval Center plays it in the demo: the run, the pull request's CI, then
+// the merge approval the L2 policy asks for, to a merged change. No dead end at Ready.
+test("an approved seeded plan runs to a merged change", async ({ page }) => {
+  const title = "Drop the legacy CSV exporter";
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use login and password" }).click();
+  await page.getByLabel("Login").fill(DEMO_LOGIN);
+  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+
+  // Approve the plan, then the merge once the run reached it (the merge approval waits for the verified change).
+  for (const request of ["Run the plan", "Merge into dev"]) {
+    const approve = page.getByRole("button", { name: /^Approve revision/ });
+    await expect(async () => {
+      await page.goto("/approvals");
+      await page.getByRole("row").filter({ hasText: title }).filter({ hasText: request }).getByRole("link").first().click();
+      await expect(approve).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
+    await approve.click();
+    await expect(page.getByText("Approved.")).toBeVisible();
+  }
+  await page.goto("/tasks");
+  await page.getByRole("link", { name: title }).first().click();
+  const header = page.getByRole("heading", { level: 1, name: title }).locator("xpath=ancestor::header[1]");
+  await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(header.getByText("Merged", { exact: true })).toBeVisible();
+});

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"mime"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
@@ -129,16 +128,13 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// One audit row per download: not for a resumed range or a cache revalidation (any member could flood the log).
-	rng := r.Header.Get("Range")
-	audit := (rng == "" || strings.HasPrefix(rng, "bytes=0-")) && r.Header.Get("If-None-Match") == "" &&
-		r.Header.Get("If-Modified-Since") == ""
-	a, f, err := h.Service.OpenArtifact(r.Context(), p, r.PathValue("id"), r.PathValue("art"), audit)
+	d, err := h.Service.OpenArtifact(r.Context(), p, r.PathValue("id"), r.PathValue("art"))
 	if err != nil {
 		h.artifactFail(w, err)
 		return
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { _ = d.File.Close() }()
+	a, f := d.Artifact, d.File
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadTimeout))
 	disposition, ct := "attachment", a.ContentType
 	if a.Kind == domain.ArtifactBinary || a.Kind == domain.ArtifactArchive || a.Kind == domain.ArtifactOffice {
@@ -161,5 +157,58 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	hd.Set("Cache-Control", "private, no-cache")
 	hd.Set("ETag", `"`+a.SHA256+`"`)
-	http.ServeContent(w, r, "", a.CreatedAt, f)
+	// KIN-198: audited by what the response sends, decided when http.ServeContent picks its status.
+	aw := &auditedDownload{ResponseWriter: w, audit: func(code int) error {
+		if r.Method != http.MethodGet || code != http.StatusOK && code != http.StatusPartialContent {
+			return nil // a HEAD, 304 or 416 sends no file
+		}
+		err := h.Service.RecordArtifactDownload(r.Context(), d, code == http.StatusPartialContent)
+		if err != nil {
+			h.logger().Error("artifact download not audited, refused", "err", err)
+		}
+		return err
+	}}
+	http.ServeContent(aw, r, "", a.CreatedAt, f)
 }
+
+// auditedDownload calls audit with the status before it is written. When audit fails, the client gets a 500 and
+// none of the file: no download leaves unaudited.
+type auditedDownload struct {
+	http.ResponseWriter
+	audit   func(code int) error
+	wrote   bool
+	refused bool
+}
+
+func (w *auditedDownload) WriteHeader(code int) {
+	if w.wrote {
+		return
+	}
+	w.wrote = true
+	if err := w.audit(code); err != nil {
+		w.refused = true
+		hd := w.Header()
+		for _, k := range []string{"Content-Length", "Content-Range", "Content-Disposition", "Content-Encoding", "ETag",
+			"Last-Modified", "Accept-Ranges"} {
+			hd.Del(k)
+		}
+		httpx.WriteError(w.ResponseWriter, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *auditedDownload) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.refused {
+		return 0, errDownloadRefused
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection (write deadlines).
+func (w *auditedDownload) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+var errDownloadRefused = errors.New("download refused: not audited")

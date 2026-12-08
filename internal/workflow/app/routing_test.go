@@ -222,7 +222,7 @@ func TestMockPlansAreNotRouted(t *testing.T) {
 	if _, err := e.svc.StartAnalysis(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	mp, _ := MockPlan([]string{"api"}, "success")
+	mp, _ := MockPlan([]string{"api"}, "success", "T")
 	if _, err := e.svc.SubmitPlan(ctx, task.ID, mp, MockPlanner); err != nil {
 		t.Fatal(err)
 	}

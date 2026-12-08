@@ -11,6 +11,7 @@ import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { authorLabel } from "../demo/labels";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -93,7 +94,7 @@ function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => v
         </dd>
         <dt>{t("planRevision.createdBy")}</dt>
         <dd>
-          {r.createdBy} · <RelativeTime iso={r.createdAt} />
+          {authorLabel(t, r.createdBy)} · <RelativeTime iso={r.createdAt} />
         </dd>
       </dl>
 

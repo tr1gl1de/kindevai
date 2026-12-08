@@ -1,6 +1,7 @@
 import { defineConfig, type Project } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEMO_NOW } from "./e2e/support/demo";
 import { matrix } from "./e2e/support/matrix";
 
 // KIN-155: visual regression + accessibility suite over the demo dataset (KIN-154). `make test-visual` builds the
@@ -59,7 +60,9 @@ export default defineConfig({
   ),
   webServer: {
     // A demo directory only: --reset refuses to remove anything the demo seed did not create.
-    command: `"${path.join(repo, "bin", "ai-platform")}" demo --reset --addr 127.0.0.1:${port} --data-dir "${path.join(repo, "data", "visual")}"`,
+    // --now pins the seed to DEMO_NOW (where the suite stops the browser clock), so the dataset never moves (KIN-183: make demo
+    // seeds relative to the wall clock).
+    command: `"${path.join(repo, "bin", "ai-platform")}" demo --reset --now ${DEMO_NOW} --addr 127.0.0.1:${port} --data-dir "${path.join(repo, "data", "visual")}"`,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000,

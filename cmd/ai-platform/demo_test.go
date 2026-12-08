@@ -20,7 +20,7 @@ import (
 func seededDemo(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "demo")
-	if err := seedDemo(t.Context(), dir, demoEpoch, slog.New(slog.DiscardHandler)); err != nil {
+	if err := seedDemo(t.Context(), dir, demoEpoch, demoClockPinned, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	return dir

@@ -3,7 +3,7 @@ export function formatDateTime(iso: string, lng: string): string {
   return new Intl.DateTimeFormat(lng, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 }
 
-/** Bytes in decimal units of the UI language, e.g. "4 GB" / "4 ГБ" (small sizes in kB or bytes, never "0 MB"). */
+/** Bytes in decimal units of the UI language, e.g. "4 GB" / "4 ГБ" (small sizes in kB or bytes, never "0 MB"; bytes pluralised: "1 byte", "169 bytes"). */
 export function formatBytes(bytes: number, lng: string): string {
   const units = [
     ["terabyte", 1e12],
@@ -13,7 +13,9 @@ export function formatBytes(bytes: number, lng: string): string {
     ["byte", 1],
   ] as const;
   const [unit, size] = units.find(([, s]) => bytes >= s) ?? units[4];
-  return new Intl.NumberFormat(lng, { style: "unit", unit, maximumFractionDigits: 1 }).format(bytes / size);
+  // Bytes in full words, so they are pluralised by the language's rules ("1 byte" / "169 bytes", "2 байта"; KIN-184).
+  const unitDisplay = unit === "byte" ? "long" : "short";
+  return new Intl.NumberFormat(lng, { style: "unit", unit, unitDisplay, maximumFractionDigits: 1 }).format(bytes / size);
 }
 
 /** Duration in the UI language, e.g. "1 hr 5 min" / "1 ч 5 мин"; under a minute in seconds ("42 sec"). */

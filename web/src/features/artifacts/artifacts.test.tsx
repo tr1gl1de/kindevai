@@ -100,6 +100,23 @@ describe("artifacts panel", () => {
     await expectAccessible(container);
   });
 
+  it("captions each attempt's files with its step title, never the step ID; sizes pluralised (KIN-184)", async () => {
+    const step = { id: "2ISCDRV2KYTYHBEAJ2L3DUS2ZW", key: "implement", title: "Show a receipt link", repository: "acme/app",
+      dependsOn: [], state: "SUCCEEDED" as const, fence: 1, attempts: [], agentTime: { ms: 0, status: "none" as const } };
+    page({ groups: [{ stepId: step.id, fence: 1, artifacts: [art({ size: 169 })] },
+      { stepId: "OLDSTEPOFANEARLIERRUN000000", fence: 2, artifacts: [art({ id: "a9", name: "old.md", size: 1 })] }],
+    canDelete: false });
+    server.use(http.get("/api/tasks/t1", () => json({ ...detail, execution: { id: "e1", planRevision: 1, state: "RUNNING",
+      steps: [step] } as unknown as TaskDetail["execution"] })));
+    await renderApp("/tasks/t1");
+    const p = await panel();
+    expect(await within(p).findByRole("heading", { name: "Show a receipt link · attempt 1" })).toBeInTheDocument();
+    expect(within(p).getByRole("heading", { name: "Step attempt 2" })).toBeInTheDocument();
+    expect(p).not.toHaveTextContent(/2ISCDRV2|OLDSTEP/);
+    expect(within(p).getByText(/169 bytes/)).toBeInTheDocument();
+    expect(within(p).getByText(/1 byte\b/)).toBeInTheDocument();
+  });
+
   it("shows Kibi's empty state when the task has no files and an error with retry when the list fails", async () => {
     page({ groups: [], canDelete: false });
     await renderApp("/tasks/t1");

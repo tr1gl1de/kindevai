@@ -189,8 +189,14 @@ progress {
 code.cli-flag {
   white-space: nowrap;
 }
-/* A hostname, repository or path breaks only after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name). */
-.name-part {
+/* A hostname, repository or path breaks after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name): each
+   hyphen is glued to the character after it. KIN-195: a name longer than its whole line wraps anywhere, a last resort
+   used only when no allowed break fits, so it never overflows a narrow screen. break-word, not anywhere: a table
+   column or flex item still sizes to the whole name (min-content) instead of shrinking it to a column of letters. */
+.name-text {
+  overflow-wrap: break-word;
+}
+.name-glue {
   white-space: nowrap;
 }
 code,

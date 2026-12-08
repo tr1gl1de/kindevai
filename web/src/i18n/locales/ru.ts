@@ -2041,7 +2041,6 @@ export const ru: Messages = {
     answerFiles: "Файлы этого ответа",
     preview: "Просмотр",
     moreActions: "Другие действия с {{name}}",
-    previewName: "Просмотр {{name}}",
     download: "Скачать",
     downloadName: "Скачать {{name}}",
     share: "Поделиться",

@@ -58,8 +58,9 @@ export function formatDuration(ms: number, lng: string): string {
   return unit(s, "second", lng);
 }
 
+// A month counts 30 days, so a year counts 12 of them (KIN-195): 360 days read "1 yr ago", never "12 mo ago".
 const RELATIVE_UNITS: [TimeUnit, number][] = [
-  ["year", 365 * 86_400],
+  ["year", 12 * 30 * 86_400],
   ["month", 30 * 86_400],
   ["week", 7 * 86_400],
   ["day", 86_400],

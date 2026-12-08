@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 
 // A command-line flag inside a sentence: "--allow-terminal", "--max-parallel-steps".
-const FLAG = /(--[a-z][a-z0-9-]*)/;
+const FLAG = /(--[a-z](?:[a-z0-9-]*[a-z0-9])?)/;
 
 /**
  * A translated sentence with every CLI flag in it set as code that never breaks at its own hyphens (KIN-181): the line

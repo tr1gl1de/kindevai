@@ -27,8 +27,8 @@ type RecoveryTokenRequest struct {
 
 // RecoverRequest is the body of POST /api/auth/recover.
 type RecoverRequest struct {
-	Token          string `json:"token"`
-	Password       string `json:"password"`
+	Token    string `json:"token"`
+	Password string `json:"password"`
 	// KeepPasskeys and KeepTelegram keep those sign-in methods; absent or false removes them (KIN-196).
 	KeepPasskeys bool `json:"keepPasskeys"`
 	KeepTelegram bool `json:"keepTelegram"`

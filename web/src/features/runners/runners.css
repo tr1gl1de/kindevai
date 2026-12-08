@@ -37,7 +37,7 @@
   align-items: center;
   gap: 4px 12px;
 }
-.storage-card .machine > :not(.machine-head, .volume),
+.storage-card .machine > :not(.machine-head):not(.volume),
 .storage-card .machine .volume > :not(meter) {
   grid-column: 1 / -1;
 }
@@ -62,7 +62,7 @@
   padding-top: 8px;
   margin-top: 8px;
 }
-.storage-card .output-storage > :not(meter, .volume-head) {
+.storage-card .output-storage > :not(meter):not(.volume-head) {
   grid-column: 1 / -1;
 }
 .storage-card .output-storage meter {
@@ -73,7 +73,7 @@
     grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
     gap: 4px 16px;
   }
-  .storage-card .machine > :not(.machine-head, .volume) {
+  .storage-card .machine > :not(.machine-head):not(.volume) {
     grid-column: 2;
   }
   .storage-card .machine .volume {
@@ -91,7 +91,7 @@
   .storage-card .output-storage {
     grid-template-columns: minmax(0, 15rem) 96px minmax(0, 1fr);
   }
-  .storage-card .output-storage > p:not(.volume-head, .warning, .muted) {
+  .storage-card .output-storage > p:not(.volume-head):not(.warning):not(.muted) {
     grid-column: auto;
   }
   .storage-card .output-storage meter {

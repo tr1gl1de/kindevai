@@ -834,6 +834,12 @@ h3 {
 .learn-more p {
   margin-block: calc(var(--space) / 2) 0;
 }
+/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .learn-more summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}
 
 /* Cards and lists */
 .cards {

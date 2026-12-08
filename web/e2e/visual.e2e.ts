@@ -193,6 +193,10 @@ test.describe("runner terminal", () => {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     await expect.soft(panel).toHaveScreenshot("terminal.png");
+    // A resize after opening re-measures the cells and rewrites xterm's styles: still nothing for the CSP to refuse.
+    const before = await panel.locator(".xterm-screen").boundingBox();
+    await page.setViewportSize({ width: 900, height: 700 });
+    await expect.poll(async () => (await panel.locator(".xterm-screen").boundingBox())?.width).not.toBe(before?.width);
     const csp = await page.evaluate(() => (window as unknown as { kindevaiCsp: string[] }).kindevaiCsp);
     expect.soft(csp, "CSP violations").toEqual([]);
     expect.soft(errors, "console errors").toEqual([]);

@@ -1324,7 +1324,7 @@ export const ru: Messages = {
     publicKey: "Открытый ключ (Ed25519)",
     version: "Версия раннера",
     approvedAt: "Дата одобрения",
-    lastSeen: "Последняя связь",
+    lastSeen: "Последнее подключение",
     never: "Никогда",
     unknown: "Неизвестно",
     verifyTitle: "Сверьте отпечаток",

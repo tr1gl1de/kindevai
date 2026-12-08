@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "node", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src", "e2e", "tooling", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "e2e", "tooling", "vite.config.ts", "playwright.config.ts", "playwright.demo.config.ts"]
 }

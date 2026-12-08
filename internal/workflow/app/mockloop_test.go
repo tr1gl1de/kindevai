@@ -41,13 +41,13 @@ func TestMockReviewLoopPlaysImplementReviewPublish(t *testing.T) {
 		t.Fatalf("implementer assignment %+v", got)
 	}
 	ch := domain.WorkChanges{BaseSHA: "b0", HeadSHA: "h1", Files: []string{"mock/README.md"}, Total: 1}
-	runAssigned(t, e, task.ID, "success", "r1", `{"summary":"done","docs":[],"openQuestions":[]}`,
+	runAssigned(t, e, task.ID, MockStepKey("success"), "r1", `{"summary":"done","docs":[],"openQuestions":[]}`,
 		&domain.TestRun{Command: "make test", Output: "ok"}, ch)
 	got = e.scheduleTask(t, task.ID)
 	if len(got) != 1 || got[0].Role != domain.StepRoleReviewer || got[0].DiffHead != "h1" {
 		t.Fatalf("review assignment %+v", got)
 	}
-	runAssigned(t, e, task.ID, "success", "r1", `{"verdict":"approve","summary":"good","findings":[]}`, nil, ch)
+	runAssigned(t, e, task.ID, MockStepKey("success"), "r1", `{"verdict":"approve","summary":"good","findings":[]}`, nil, ch)
 	got = e.scheduleTask(t, task.ID)
 	if len(got) != 1 || got[0].Role != domain.StepRolePublisher || got[0].DiffHead != "h1" {
 		t.Fatalf("publish assignment %+v", got)
@@ -62,7 +62,7 @@ func TestMockPlansSkipTheReviewLoopByDefault(t *testing.T) {
 	if len(got) != 1 || got[0].TestCommand != "" {
 		t.Fatalf("assignment %+v", got)
 	}
-	runAssigned(t, e, task.ID, "success", "r1", "", nil, domain.WorkChanges{})
+	runAssigned(t, e, task.ID, MockStepKey("success"), "r1", "", nil, domain.WorkChanges{})
 	if got := e.scheduleTask(t, task.ID); len(got) != 0 {
 		t.Fatalf("a mock plan got another phase: %+v", got)
 	}

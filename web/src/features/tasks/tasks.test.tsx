@@ -107,9 +107,11 @@ describe("task list", () => {
     expect(asked.at(-1)).toBe("projectId=p1&state=FAILED");
   });
 
-  it("creates a task in a project the user manages and validates the title", async () => {
+  it("creates a task in a project the user manages, validates the title and opens the new task (KIN-184)", async () => {
     let body: unknown;
+    const created = detail({ task: { ...detail().task, title: "Try it", state: "CREATED" } });
     server.use(
+      http.get(`/api/tasks/${created.task.id}`, () => json(created)),
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/tasks", () =>
@@ -134,10 +136,8 @@ describe("task list", () => {
     await user.click(screen.getByRole("button", { name: "Create task" }));
     await expectStatus("Task “Try it” created.");
     expect(body).toEqual({ projectId: "p1", title: "Try it" });
-    await waitFor(() => expect(screen.queryByLabelText("Title")).not.toBeInTheDocument());
-    // The first task replaces the empty state: focus moves on to the header's New task, not to the page body.
-    expect(await screen.findByRole("link", { name: "Try it" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "New task" })).toHaveFocus());
+    // KIN-184: the new task opens (its next step, Plan with AI, is there).
+    expect(await screen.findByRole("heading", { level: 1, name: "Try it" })).toBeInTheDocument();
   });
 
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.
@@ -212,7 +212,7 @@ describe("task detail", () => {
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
     const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
     expect(within(attempts).getAllByRole("link", { name: "runner-abc" })[0]).toHaveAttribute("href", "/runners/runner-abcdef-123");
-    expect(within(attempts).getAllByText("mock")).toHaveLength(2);
+    expect(within(attempts).getAllByText("Simulated agent")).toHaveLength(2);
     expect(within(attempts).getByText("40 sec")).toBeInTheDocument();
     expect(within(attempts).getByText("exit status 1")).toBeInTheDocument();
 
@@ -647,9 +647,9 @@ describe("task detail", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Demo" })); // a developer build
     const dialog = await screen.findByRole("alertdialog");
-    await user.selectOptions(within(dialog).getByLabelText("Demo scenario"), "flaky");
+    await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Demo plan created; the task starts when a runner is free.");
+    await expectStatus("Plan created; the task starts when a runner is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
 

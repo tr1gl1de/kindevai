@@ -11,7 +11,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull visual-browser docker release-snapshot
+.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull test-demo-flow visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -81,6 +81,13 @@ test-visual: build visual-browser ## screenshots of key screens x themes/widths/
 
 test-visual-update: build visual-browser ## re-record the baselines that changed (commit web/e2e/__screenshots__)
 	cd web && npx playwright test --update-snapshots=changed $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(VISUAL_DIR); exit $$rc
+
+# KIN-183/KIN-184: the investor demo path end to end (sign in → overview → create task → Plan with AI → merged →
+# artifact download → approve), on its own fresh wall-clock demo seed in data/demo-flow at http://localhost:<port>.
+DEMO_FLOW_DIR := data/demo-flow
+
+test-demo-flow: build visual-browser ## Playwright: the investor demo path on a fresh make demo seed
+	cd web && npx playwright test --config playwright.demo.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DEMO_FLOW_DIR); exit $$rc
 
 test-visual-pull: ## copy the baselines CI recorded for this branch's last push into web/e2e/__screenshots__
 	scripts/visual-baselines.sh

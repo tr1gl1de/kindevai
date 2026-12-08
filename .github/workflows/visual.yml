@@ -1,8 +1,9 @@
 name: Visual
 # KIN-155: screenshot regression + page checks (no horizontal scroll, no console errors, axe WCAG 2.2 AA) of the key
-# screens over the demo dataset, on Linux with the Chromium pinned by @playwright/test. Separate from ci.yml so it never
-# slows `make test`. When it fails it re-records the changed screenshots here and uploads them ("visual-baselines")
-# next to the HTML report with the diffs ("visual-report"); `make test-visual-pull` copies them into the branch.
+# screens over the demo dataset on Linux with the Chromium pinned by @playwright/test, then the investor demo path
+# (make test-demo-flow, KIN-183/KIN-184). Separate from ci.yml so it never slows `make test`. When it fails it
+# re-records the changed screenshots here and uploads them ("visual-baselines") next to the HTML report with the
+# diffs ("visual-report"); `make test-visual-pull` copies them into the branch.
 # Workflow: .claude/rules/testing.md.
 on:
   pull_request:
@@ -54,6 +55,20 @@ jobs:
       - name: Visual suite
         id: visual
         run: make test-visual
+      # KIN-183/KIN-184: the investor demo path end to end, on its own fresh demo seed (runs even if screenshots differ).
+      - name: Investor demo flow
+        id: flow
+        if: success() || steps.visual.outcome == 'failure'
+        run: make test-demo-flow
+      - name: Upload the demo flow report
+        if: failure() && steps.flow.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: demo-flow-report
+          path: |
+            web/playwright-report/demo-flow
+            web/test-results/demo-flow
+          retention-days: 14
       - name: Upload the report with the diffs
         if: failure() && steps.visual.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

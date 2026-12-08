@@ -127,9 +127,9 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
   );
 }
 
-/** KIN-186: by the step's title (the latest execution's steps); an older execution's step by its attempt only, never by ID. */
+/** A group's caption: the step's title (never its ID, KIN-184), or just the attempt for a step of an earlier run. */
 function groupLabel(t: TFunction, g: ArtifactGroup, stepTitles: Record<string, string>): string {
   if (g.messageId || g.stepId.startsWith(PLANNING)) return t("artifacts.groupChat");
-  const step = stepTitles[g.stepId];
-  return step ? t("artifacts.groupStep", { step, attempt: g.fence }) : t("artifacts.groupAttempt", { attempt: g.fence });
+  const title = stepTitles[g.stepId];
+  return title ? t("artifacts.groupStep", { step: title, attempt: g.fence }) : t("artifacts.groupAttempt", { attempt: g.fence });
 }

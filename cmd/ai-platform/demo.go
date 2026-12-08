@@ -40,7 +40,8 @@ const (
 	demoPassword = "kindevai-demo"
 )
 
-// demoEpoch is the seed's fixed "now" (the dataset spreads over the 30 days before it), so screenshots are stable.
+// demoEpoch is the visual suite's pinned "now" (`demo --now`, web/e2e/support/demo.ts), so its screenshots are stable.
+// `make demo` seeds relative to the wall clock instead (KIN-183): the dataset covers the 30 days before it started.
 var demoEpoch = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
 // demoHeartbeatEvery keeps the seeded online runners online (domain.UnreachableAfter is several heartbeats).
@@ -56,10 +57,21 @@ type demoInfo struct {
 	// `demo --remove` delete it. Empty only while the seed has not bootstrapped yet.
 	Installation  string   `json:"installation"`
 	OnlineRunners []string `json:"onlineRunners"`
-	// Tasks are the seeded tasks (KIN-169): the demo runner never plays them, so they stay exactly as seeded. A
-	// marker from before KIN-169 has none; then a task created up to SeededAt counts as seeded.
+	// Tasks are the seeded tasks (KIN-169), for tests and tools. Since KIN-184 the demo runner tells a seeded story
+	// from a live run by its plan's author (only the demo planner's plans are played), not by this list.
 	Tasks []string `json:"tasks,omitempty"`
+	// Clock is demoClockWall when the seed's "now" was the wall clock (KIN-183) and demoClockPinned for `--now`; a
+	// marker from before KIN-183 has none and counts as pinned.
+	Clock string `json:"clock,omitempty"`
+	// PullRequests is the last pull request number the seed opened per repository (KIN-184): live runs continue after.
+	PullRequests map[string]int `json:"pullRequests,omitempty"`
 }
+
+// The demo's clocks (demoInfo.Clock).
+const (
+	demoClockWall   = "wall"
+	demoClockPinned = "pinned"
+)
 
 // readDemo returns the demo marker of a data directory, or nil for a regular installation.
 func readDemo(dataDir string) (*demoInfo, error) {
@@ -170,8 +182,8 @@ func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 	fset.SetOutput(stderr)
 	addr := fset.String("addr", "127.0.0.1:8080", "listen address")
 	dataDir := fset.String("data-dir", filepath.Join("data", "demo"), "new, empty data directory for the demo dataset")
-	nowFlag := fset.String("now", "", "the seed's \"now\" (RFC 3339, default "+demoEpoch.Format(time.RFC3339)+
-		"); the dataset covers the 30 days before it")
+	nowFlag := fset.String("now", "", "pin the seed's \"now\" (RFC 3339, e.g. "+demoEpoch.Format(time.RFC3339)+
+		" for the visual suite); default the wall clock. The dataset covers the 30 days before it")
 	seedOnly := fset.Bool("seed-only", false, "seed the directory and exit without serving")
 	reset := fset.Bool("reset", false, "first remove the data directory if it is a demo directory (never anything else)")
 	remove := fset.Bool("remove", false, "remove the data directory if it is a demo directory, then exit")
@@ -181,13 +193,13 @@ func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 	if *remove {
 		return removeDemoDir(ctx, *dataDir)
 	}
-	now := demoEpoch
+	now, clock := time.Now().UTC().Truncate(time.Second), demoClockWall
 	if *nowFlag != "" {
 		t, err := time.Parse(time.RFC3339, *nowFlag)
 		if err != nil {
 			return fmt.Errorf("--now: %w", err)
 		}
-		now = t.UTC()
+		now, clock = t.UTC(), demoClockPinned
 	}
 	if !*seedOnly && !loopback(*addr) {
 		// The demo Owner's password is public: never offer it to the network.
@@ -202,23 +214,24 @@ func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	if err := seedDemo(ctx, *dataDir, now, logger); err != nil {
+	if err := seedDemo(ctx, *dataDir, now, clock, logger); err != nil {
 		return fmt.Errorf("demo seed: %w", err)
 	}
 	if *seedOnly {
 		fmt.Fprintf(stdout, "Demo data seeded in %s\n", *dataDir)
 		return nil
 	}
+	// localhost, not 127.0.0.1: WebAuthn accepts http://localhost as a secure origin, so passkeys work (KIN-183).
 	fmt.Fprintf(stdout, "Kindevai demo: http://%s  sign in as %q, password %q (fake data, no secrets)\n",
 		displayAddr(*addr), demoLogin, demoPassword)
 	return serve(ctx, []string{"--addr", *addr, "--data-dir", *dataDir}, stderr, ready)
 }
 
-// demoClockFor is the clock of views that summarise "the last N days" (the Overview dashboard): the wall clock, or in
-// demo mode the seed's "now", so the demo's windows always cover the seeded month and its screens stay the same on
-// any day (KIN-155).
+// demoClockFor is the clock of views that summarise "the last N days" (the Overview dashboard): the wall clock, or for
+// a demo seeded with a pinned "now" that "now", so the visual suite's windows cover the seeded month and its screens
+// stay the same on any day (KIN-155). A wall-clock demo (KIN-183) reads as of the wall clock.
 func demoClockFor(d *demoInfo) func() time.Time {
-	if d == nil {
+	if d == nil || d.Clock == demoClockWall {
 		return time.Now
 	}
 	at := d.SeededAt
@@ -241,14 +254,15 @@ func loopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// displayAddr is the address to open in a browser: a wildcard host becomes 127.0.0.1.
+// displayAddr is the address to open in a browser: localhost for a loopback or wildcard host, so passkeys work there
+// (KIN-183: WebAuthn refuses an IP address, and http://localhost counts as a secure origin).
 func displayAddr(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return addr
 	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
+	if ip := net.ParseIP(host); host == "" || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		host = "localhost"
 	}
 	return net.JoinHostPort(host, port)
 }
@@ -262,8 +276,24 @@ type demoGitHub struct {
 	refuse  map[string]string // head → why the merge is refused
 }
 
-func newDemoGitHub() *demoGitHub {
-	return &demoGitHub{numbers: map[string]int{}, ci: map[string]workflowapp.CIStatus{}, refuse: map[string]string{}}
+// newDemoGitHub starts the numbers of each repository after last (the seed's pull requests, KIN-184).
+func newDemoGitHub(last map[string]int) *demoGitHub {
+	numbers := map[string]int{}
+	for repo, n := range last {
+		numbers[repo] = n
+	}
+	return &demoGitHub{numbers: numbers, ci: map[string]workflowapp.CIStatus{}, refuse: map[string]string{}}
+}
+
+// lastNumbers is the last number opened per repository.
+func (g *demoGitHub) lastNumbers() map[string]int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make(map[string]int, len(g.numbers))
+	for repo, n := range g.numbers {
+		out[repo] = n
+	}
+	return out
 }
 
 var (
@@ -275,7 +305,7 @@ func (g *demoGitHub) OpenPullRequest(_ context.Context, r workflowapp.PullReques
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.numbers[r.Repository] == 0 {
-		g.numbers[r.Repository] = 100 + 37*len(g.numbers) // plausible, distinct numbers per repository
+		g.numbers[r.Repository] = demoFirstPR + 37*len(g.numbers) // plausible, distinct numbers per repository
 	}
 	g.numbers[r.Repository]++
 	n := g.numbers[r.Repository]
@@ -311,6 +341,13 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 	}
 	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
 }
+
+// demoFirstPR is where a repository's numbers start; a marker from before KIN-184 has no seeded numbers, so its live
+// runs start at demoLegacyFirstPR, above any number that seed opened.
+const (
+	demoFirstPR       = 100
+	demoLegacyFirstPR = 900
+)
 
 // keepDemoRunnersOnline sends the seeded online runners' heartbeats until ctx ends; the returned stop waits.
 func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids []string, logger *slog.Logger) (stop func()) {

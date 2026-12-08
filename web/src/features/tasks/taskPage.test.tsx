@@ -95,7 +95,7 @@ describe("task header (KIN-159)", () => {
     expect(h.querySelectorAll(".button.primary")).toHaveLength(1);
     // The developer-only mock planner never shows in a production build outside demo mode.
     expect(screen.queryByRole("button", { name: "Demo" })).toBeNull();
-    expect(screen.queryByLabelText("Demo scenario")).toBeNull();
+    expect(screen.queryByLabelText("How the run goes")).toBeNull();
     await expectAccessible(container);
   });
 
@@ -113,11 +113,39 @@ describe("task header (KIN-159)", () => {
     expect(demo).not.toHaveClass("primary");
     expect(within(h).getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
     await user.click(demo);
-    const dialog = await screen.findByRole("alertdialog", { name: "Demo run: no AI, no repository changes" });
-    await user.selectOptions(within(dialog).getByLabelText("Demo scenario"), "flaky");
+    const dialog = await screen.findByRole("alertdialog", { name: "Simulated run" });
+    await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Demo plan created; the task starts when a runner is free.");
+    await expectStatus("Plan created; the task starts when a runner is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
+  });
+
+  it("presents the demo in product copy, in Russian too: no mock jargon, no raw scenario values (KIN-184)", async () => {
+    const scenarios = ["success", "fail", "flaky", "crash", "hang", "gate", "scope"];
+    page(base(), { demo: true });
+    await renderApp("/tasks/t1", "ru");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Демо" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Симулированный запуск" });
+    const options = within(within(dialog).getByLabelText("Как пройдёт запуск")).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["Успешный путь", "Шаг с ошибкой", "Нестабильный шаг и повтор",
+      "Сбой агента", "Долгий шаг (отмените сами)", "Шаг ждёт разрешения", "Изменения вне границ плана"]);
+    expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual(scenarios); // values stay the API's
+    expect(dialog.textContent).not.toMatch(/mock|без ИИ|no AI/i);
+    for (const sc of scenarios) expect(within(dialog).queryByText(sc)).toBeNull();
+  });
+
+  it("names the simulated planner and agent on the timeline instead of mock-planner and mock (KIN-184)", async () => {
+    const done = step({ id: "s1", key: "implement", title: "Add login", state: "SUCCEEDED",
+      attempts: [{ ...step().attempts[0]!, state: "SUCCEEDED", agent: "mock", finishedAt: "2026-11-25T09:11:00Z" }] });
+    page(base({ task: { ...base().task, state: "RUNNING", planRevision: 1 },
+      revision: { ...revision, risk: "L1", summary: "Add login", createdBy: "mock-planner",
+        steps: [{ key: "implement", title: "Add login", repository: "acme/app", scope: ["demo"], dependsOn: [], capabilities: [], role: "implementer" }] },
+      execution: { id: "e1", planRevision: 1, state: "RUNNING", steps: [done] } as TaskDetail["execution"] }), { demo: true });
+    const { container } = await renderApp("/tasks/t1", "ru");
+    expect(await screen.findByText(/Симулированный планировщик/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Симулированный агент/)).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/mock/i);
   });
 
   it("shows Demo in a developer build too", async () => {

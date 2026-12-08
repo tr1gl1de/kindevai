@@ -9,6 +9,7 @@ import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
 import { Name } from "../ui/CliText";
+import { agentLabel } from "../features/demo/labels";
 
 // CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
 const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
@@ -79,7 +80,7 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
       {run.agent && (
         <>
           <dt>{t("workspace.cli")}</dt>
-          <dd>{cliLabel(run)}</dd>
+          <dd>{agentLabel(t, cliLabel(run) ?? "")}</dd>
         </>
       )}
       {isOwner && (

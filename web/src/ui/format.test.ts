@@ -27,6 +27,7 @@ describe("formatBytes", () => {
     expect(formatBytes(2, "ru")).toBe("2 байта");
     expect(formatBytes(5, "ru")).toBe("5 байт");
     expect(formatBytes(21, "ru")).toBe("21 байт");
+    expect(formatBytes(169, "ru")).toBe("169 байт");
   });
 });
 

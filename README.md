@@ -925,6 +925,7 @@ npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
 make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe over the demo data
 make test-visual-pull # copy the screenshot baselines CI re-recorded for this branch (.claude/rules/testing.md)
+make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Plan with AI → merged → approve)
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
 ```
@@ -937,22 +938,27 @@ Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev
 credentials and without any outbound call: three projects (Acme Payments, Atlas Mobile, Nimbus Data) with members
 and repositories, 25 tasks in every state with plans, review rounds, pull requests, CI and merges, agent time over
 30 days, a plan discussion with an attachment, two online runners, an offline one and one waiting for approval,
-pending approvals, open and resolved alerts and the audit log. It prints the URL (this worktree's port) and the
-sign-in: `demo` / `kindevai-demo`.
+pending approvals, open and resolved alerts and the audit log. It prints the URL — `http://localhost:<port>` (this
+worktree's port), where passkeys work (WebAuthn refuses an IP address) — and the sign-in: `demo` / `kindevai-demo`.
 
 - The data lives in `data/demo`, recreated on every run; `make demo-clean` removes it. The seed refuses any data
   directory that is not empty, and `--reset`/`--remove` delete only a directory with the demo marker
   (`demo.json`) naming the installation inside, so a real installation can never be seeded, switched to demo mode
   or deleted by it (a copied marker is refused). The demo listens on a loopback address only: its sign-in is public.
 - The header shows a **Demo data** badge. Demo mode comes from the data directory only (no flag turns it on).
-- The clock and IDs are fixed (the 30 days before 2026-12-01 09:00 UTC), so screenshots are stable;
-  `make demo DEMO_NOW=2027-03-01T09:00:00Z` moves the dataset to another date.
+- The dataset covers the 30 days before the moment `make demo` starts, so it always reads as recent; IDs are fixed.
+  `make demo DEMO_NOW=2026-12-01T09:00:00Z` pins the clock instead (the visual suite does, so its screenshots are
+  stable).
+- It looks set up: the setup guide is done, the Overview lists the integrations as **Demo** (the demo answers for
+  them itself), recent completed tasks carry sample files, the online runners report their repository mirrors, and
+  `build-01` offers the runner terminal — a simulated shell inside the Control Plane that starts no process and reads
+  no file (the Owner's step-up still applies).
 - The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
-  For a live run, create a task and use **Demo → Plan with the mock planner**: an in-process demo runner plays it
-  to the end — implement (with test evidence and two sample files in the **Files** panel), review, publish, then the
-  pull request's CI and the merge — a few seconds per phase (`--demo-pace`, default 3s). Scenario `flaky` shows a
-  failed attempt and its retry, `fail` a failed task. Seeded tasks are never played, so the dataset stays as seeded.
-  These mock controls show only in demo mode and in developer builds.
+  **Plan with AI** on any created task (seeded or new) plays a simulated run to the end — plan, implement (with test
+  evidence and two sample files in the **Files** panel), review, publish, then the pull request's CI and the merge —
+  a few seconds per phase (`--demo-pace`, default 3s); live pull request numbers continue after the seeded ones. The
+  secondary **Demo** action picks how the run goes (happy path, failing step, flaky step then a retry, …). These
+  controls show only in demo mode and in developer builds; outside demo mode none of it is wired.
 
 ## CI and releases
 

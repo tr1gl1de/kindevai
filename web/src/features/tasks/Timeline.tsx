@@ -19,6 +19,7 @@ import { AttemptWorkspace } from "./AttemptWorkspace";
 import { AttemptStateBadge, TaskStateBadge } from "./badges";
 import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
 import { PrBadges } from "./TaskHeader";
+import { agentLabel, authorLabel } from "../demo/labels";
 
 /**
  * The task's activity (KIN-159): one chronological timeline grouped by day — chat messages, plan revisions with their
@@ -136,7 +137,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
       body = (
         <p>
           {t("taskPage.ev_planning")} <Badge>{t(`tasks.planning_${d.planning!.state}`)}</Badge>
-          {d.planning!.agent && <span className="muted"> · {d.planning!.agent}</span>}
+          {d.planning!.agent && <span className="muted"> · {agentLabel(t, d.planning!.agent)}</span>}
         </p>
       );
       break;
@@ -145,7 +146,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
       body = (
         <p>
           <Link to={revisionPath(taskId, rev.number)}>{t("taskPage.ev_revision", { n: rev.number })}</Link>
-          <span className="muted"> · {rev.createdBy}</span>
+          <span className="muted"> · {authorLabel(t, rev.createdBy)}</span>
           <span className="timeline-summary">{rev.summary}</span>
         </p>
       );
@@ -224,7 +225,7 @@ function AttemptEvent({ taskId, ev }: { taskId: string; ev: Extract<TimelineEven
       <p>
         {t("taskPage.ev_attempt", { step: s.title, n: a.number })}
         {role && <span className="muted"> · {role}</span>}
-        {a.agent && <span className="muted"> · {a.agent}</span>}{" "}
+        {a.agent && <span className="muted"> · {agentLabel(t, a.agent)}</span>}{" "}
         <AttemptStateBadge state={a.state} />
         {verdict && (
           <>

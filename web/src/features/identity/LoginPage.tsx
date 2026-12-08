@@ -9,7 +9,7 @@ import { useFieldErrors } from "../../ui/form";
 import { useLogin } from "./api";
 import { signInError } from "./signInError";
 import { webauthnSupported } from "./webauthn";
-import { useAuthMethods } from "../telegram/api";
+import { useAuthMethods } from "../telegram/queries";
 import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
 

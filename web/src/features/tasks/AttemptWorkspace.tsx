@@ -3,7 +3,7 @@ import type { InstructionChange, WorkspaceChanges, WorkspacePrepared } from "../
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
-import { useAttemptWorkspace } from "./api";
+import { useAttemptWorkspace } from "./attemptApi";
 import { Skeleton } from "../../ui/Skeleton";
 
 interface Props {

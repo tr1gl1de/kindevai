@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { EnrollmentToken, Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
+import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
@@ -125,8 +125,15 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
       render: (r) => <UsageIndicator snapshots={r.usage} />,
       sortValue: (r) => usageSortValue(r.usage),
     },
-    { key: "fingerprint", header: t("runners.fingerprint"), render: (r) => <code className="fingerprint">{r.fingerprint}</code> },
-    { key: "platform", header: t("runners.platform"), render: (r) => `${r.os}/${r.arch}` },
+    // KIN-182: beside the context panel (1440 px) and on a tablet the fingerprint, platform and enrolled columns drop out
+    // first (the runner's page shows them all).
+    {
+      key: "fingerprint",
+      header: t("runners.fingerprint"),
+      render: (r) => <code className="fingerprint">{r.fingerprint}</code>,
+      hideBelow: 1200,
+    },
+    { key: "platform", header: t("runners.platform"), render: (r) => `${r.os}/${r.arch}`, hideBelow: 960, className: "cell-nowrap" },
     {
       key: "projects",
       header: t("runners.projects"),
@@ -137,6 +144,8 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
       header: t("runners.enrolled"),
       render: (r) => <RelativeTime iso={r.enrolledAt} />,
       sortValue: (r) => r.enrolledAt,
+      hideBelow: 880,
+      className: "cell-nowrap",
     },
   ];
   return (
@@ -147,7 +156,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
         rows={runners.data}
         rowKey={(r) => r.id}
         rowHref={(r) => `/runners/${encodeURIComponent(r.id)}`}
-        cardsBelow={WIDE_TABLE + 80 /* the fingerprint column */}
+        cardsBelow={LIST_CARDS_BELOW}
         error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
         empty={
           <EmptyState title={t("runners.empty")} action={enroll}>

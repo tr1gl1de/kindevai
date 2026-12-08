@@ -51,6 +51,7 @@ export const CP_DISK = {
   usedPercent: 25,
   level: "ok",
 };
+const CP_USED = CP_DISK.totalBytes - CP_DISK.availableBytes;
 
 /**
  * Live values in API responses, rewritten to read as of the seed's "now" (where the browser clock stands still):
@@ -59,7 +60,8 @@ export const CP_DISK = {
  * - future times of such a live record (the CLI limits' resets the demo refreshes) keep their distance from it;
  * - durations the server runs up to the wall clock (calendar time of a running task, agent time of a running CLI)
  *   lose the time since the demo's "now", rounded to the minute;
- * - the Control Plane's own disk (the data directory of whatever machine runs the suite) reads as CP_DISK.
+ * - the Control Plane's own disk (the data directory of whatever machine runs the suite) reads as CP_DISK, in its
+ *   volumes and in the samples of its history chart.
  */
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
@@ -85,6 +87,14 @@ export function pinLiveValues(json: string, wallClock: number = Date.now()): str
       if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
       if (o.kind === "control_plane" && Array.isArray(o.volumes)) {
         o.volumes = o.volumes.map((vol) => (vol !== null && typeof vol === "object" ? { ...vol, ...CP_DISK } : vol));
+      }
+      // KIN-189: and the points of its history chart (machine detail), which plot the same host disk.
+      if (o.kind === "control_plane" && o.history !== null && typeof o.history === "object") {
+        const pin = (x: unknown) =>
+          x !== null && typeof x === "object" ? { ...x, totalBytes: CP_DISK.totalBytes, usedBytes: CP_USED } : x;
+        o.history = Object.fromEntries(
+          Object.entries(o.history).map(([role, xs]) => [role, Array.isArray(xs) ? xs.map(pin) : xs]),
+        );
       }
       return o;
     }

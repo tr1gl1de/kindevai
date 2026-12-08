@@ -49,7 +49,14 @@ type messagingModule struct {
 }
 
 func newMessaging(inst *bootstrap.Installation, logger *slog.Logger) *messagingModule {
-	cfg := messaging.Config{Logger: logger,
+	return newMessagingWorkers(inst, logger, 0)
+}
+
+// newMessagingWorkers is newMessaging with workers concurrent outbox deliveries (0: the default). The demo seed
+// delivers one at a time (KIN-189): handlers draw IDs from one deterministic sequence, so concurrent deliveries
+// would hand them out in a different order on every seed.
+func newMessagingWorkers(inst *bootstrap.Installation, logger *slog.Logger, workers int) *messagingModule {
+	cfg := messaging.Config{Logger: logger, Workers: workers,
 		// KIN-134: a returned file (≤ 50 MiB) uploaded to Telegram needs more than the default 30 s on a slow uplink.
 		TopicTimeouts: documentTopicTimeouts()}
 	m := &messagingModule{Outbox: messaging.NewOutbox(inst.DB, cfg), Inbox: messaging.NewInbox(inst.DB, cfg), logger: logger}

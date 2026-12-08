@@ -18,6 +18,8 @@ export default defineConfig({
     // KIN-174: 490 kB — measured 480.0 kB (was 561.6 kB): the EN catalogue's first-visit half is 26.5 kB instead of
     // 103 kB, and i18next-browser-languagedetector is gone. Preact/compat 11 cannot replace React: react-router 8 needs
     // React 19's useOptimistic. React 19 + react-dom + router + query + i18next stay ~350 kB.
+    // KIN-190: measured 469.6 kB (was 489.4 kB) with the limit unchanged: the first visit no longer carries the pages'
+    // hooks (feature `queries.ts` modules hold what the shell and Overview read) or their strings (core.ts).
     bundleBudget({ limit: 490_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {

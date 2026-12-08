@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
-import { useRunners, useStorageOverview } from "../features/runners/api";
+import { useRunners, useStorageOverview } from "../features/runners/queries";
 import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";

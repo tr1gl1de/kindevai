@@ -35,9 +35,9 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   // Create a task: it opens.
   const title = "Show a receipt link after payment";
   await page.goto("/tasks");
-  await page.getByRole("button", { name: "Create task" }).first().click();
+  await page.getByRole("button", { name: "New task" }).click();
   await page.getByLabel("Title").fill(title);
-  await page.getByRole("button", { name: "Create task" }).last().click();
+  await page.getByRole("button", { name: "Create task" }).click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 
   // Plan with AI: the demo plans, implements, reviews, opens the pull request and merges, with no other click.

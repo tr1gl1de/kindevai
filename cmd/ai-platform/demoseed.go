@@ -518,7 +518,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 		turns: map[string]int{}, reviews: map[string]int{}, heads: map[string]string{}}
 	audit := newAudit(inst, logger)
 	audit.Service.Now = clk.Now
-	s.msg = newMessaging(inst, logger)
+	s.msg = newMessagingWorkers(inst, logger, 1) // one delivery at a time: the same IDs on every seed
 	if err := s.signUp(audit); err != nil {
 		return fmt.Errorf("owner: %w", err)
 	}
@@ -1210,17 +1210,17 @@ func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 	if err != nil {
 		return err
 	}
-	resolved := 0
 	for _, v := range views {
-		// The offline runner, a full disk and the blocked task stay open; the rest is history someone already handled.
-		if resolved == 1 || v.Alert.Kind == alerts.KindRunnerUnreachable || v.Alert.Kind == alerts.KindTaskBlocked ||
-			v.Alert.Kind == alerts.KindStorageLevel {
+		// The offline runner, the blocked task and the nearly full disk (anna-macbook, a warning) stay open; the
+		// rest is history someone already handled. Chosen by what an alert is, never by
+		// its place in the list (KIN-189: the list order follows IDs, so "the first one" was a different alert).
+		a := v.Alert
+		if a.Kind == alerts.KindRunnerUnreachable || a.Kind == alerts.KindTaskBlocked || a.Severity != alerts.SeverityInfo {
 			continue
 		}
-		if _, err := s.alerts.Act(s.ctx, s.owner, v.Alert.ID, alertsapp.ActionResolve); err != nil {
+		if _, err := s.alerts.Act(s.ctx, s.owner, a.ID, alertsapp.ActionResolve); err != nil {
 			return err
 		}
-		resolved++
 	}
 	return nil
 }

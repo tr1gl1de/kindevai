@@ -5,7 +5,7 @@ import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { Meter, meterTone } from "../../ui/Meter";
 import { formatDateTime } from "../../ui/format";
-import { useRunners } from "../runners/api";
+import { useRunners } from "../runners/queries";
 import { formatPercent } from "../runners/usage";
 
 interface Row {

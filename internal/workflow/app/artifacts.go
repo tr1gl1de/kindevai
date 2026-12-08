@@ -323,36 +323,105 @@ func (s *Service) answerArtifacts(ctx context.Context, taskID string, msgs []dom
 	return out, nil
 }
 
-// OpenArtifact opens an artifact for any member of its task's project (domain.ErrNotFound otherwise) and, with
-// audit (a download from the start, not a resumed range or a revalidation), records the download.
-func (s *Service) OpenArtifact(ctx context.Context, p auth.Principal, taskID, id string, audit bool) (domain.Artifact, AttachmentReader, error) {
+// ArtifactDownload is an artifact opened for download: its file, and what RecordArtifactDownload audits.
+type ArtifactDownload struct {
+	Artifact domain.Artifact
+	File     AttachmentReader
+	by       auth.Principal
+	project  string
+}
+
+// OpenArtifact opens an artifact for any member of its task's project (domain.ErrNotFound otherwise). Opening is
+// not a download: the caller records one with RecordArtifactDownload once it knows its response sends the file
+// (KIN-198), and closes File.
+func (s *Service) OpenArtifact(ctx context.Context, p auth.Principal, taskID, id string) (ArtifactDownload, error) {
 	if err := s.artifactsOn(); err != nil {
-		return domain.Artifact{}, nil, err
+		return ArtifactDownload{}, err
 	}
 	t, err := s.artifactTask(ctx, p, taskID)
 	if err != nil {
-		return domain.Artifact{}, nil, err
+		return ArtifactDownload{}, err
 	}
 	a, err := s.Artifacts.AgentArtifact(ctx, id)
 	if err != nil {
-		return domain.Artifact{}, nil, err
+		return ArtifactDownload{}, err
 	}
 	if a.TaskID != t.ID {
-		return domain.Artifact{}, nil, domain.ErrNotFound
+		return ArtifactDownload{}, domain.ErrNotFound
 	}
 	f, err := s.ArtifactFiles.Open(a.TaskID, a.ID)
 	if err != nil {
-		return domain.Artifact{}, nil, err
+		return ArtifactDownload{}, err
 	}
-	if !audit {
-		return a, f, nil
+	return ArtifactDownload{Artifact: a, File: f, by: p, project: t.ProjectID}, nil
+}
+
+// ArtifactResumeWindow is how long a range of an artifact counts as part of the same user's audited download of it.
+const ArtifactResumeWindow = time.Hour
+
+// RecordArtifactDownload audits a download whose response is about to send the file (KIN-198): every whole file
+// (partial false) is one artifact.downloaded entry; a range (partial true) is one too, unless the same user's
+// download of the same artifact was audited within ArtifactResumeWindow, so a resumed or chunked download is not
+// a flood of entries. A failed audit returns its error: the caller must not send the file then.
+func (s *Service) RecordArtifactDownload(ctx context.Context, d ArtifactDownload, partial bool) error {
+	now := s.Now()
+	key := d.by.UserID + "\x00" + d.Artifact.ID
+	if partial && s.ArtifactDownloads.recent(key, now) {
+		return nil
 	}
-	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindArtifactDownloaded,
-		ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: artifactDetails(a)}); err != nil {
-		_ = f.Close()
-		return domain.Artifact{}, nil, err
+	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(d.by), Kind: KindArtifactDownloaded,
+		ProjectID: d.project, Subject: "task:" + d.Artifact.TaskID, Details: artifactDetails(d.Artifact)}); err != nil {
+		return err
 	}
-	return a, f, nil
+	s.ArtifactDownloads.audited(key, now)
+	return nil
+}
+
+// ArtifactDownloads remembers when each (user, artifact) download was last audited, for ArtifactResumeWindow.
+// Entries past the window are dropped as new ones come, so it holds at most the downloads of the last window.
+type ArtifactDownloads struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+	max  int // entries kept; past it the oldest go, so a busy hour costs bounded memory and CPU
+}
+
+// NewArtifactDownloads returns an empty download memory.
+func NewArtifactDownloads() *ArtifactDownloads {
+	return &ArtifactDownloads{last: map[string]time.Time{}, max: 4096}
+}
+
+func (d *ArtifactDownloads) recent(key string, now time.Time) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at, ok := d.last[key]
+	return ok && now.Sub(at) < ArtifactResumeWindow && !now.Before(at)
+}
+
+func (d *ArtifactDownloads) audited(key string, now time.Time) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.last[key]; !ok && len(d.last) >= d.max {
+		// Full: drop what is past the window, and the oldest entry if all are inside it. Forgetting one only means
+		// that user's next range is audited again.
+		oldest, first := "", time.Time{}
+		for k, at := range d.last {
+			if now.Sub(at) >= ArtifactResumeWindow || now.Before(at) {
+				delete(d.last, k)
+			} else if oldest == "" || at.Before(first) {
+				oldest, first = k, at
+			}
+		}
+		if len(d.last) >= d.max {
+			delete(d.last, oldest)
+		}
+	}
+	d.last[key] = now
 }
 
 // DeleteArtifact deletes an artifact: the platform Owner only (ErrForbidden; domain.ErrNotFound for a task p does

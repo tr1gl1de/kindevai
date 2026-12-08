@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -370,6 +371,55 @@ func TestDemoListensOnLoopbackOnly(t *testing.T) {
 	for addr, want := range map[string]bool{"127.0.0.1:8254": true, "[::1]:80": true, "localhost:1": true, ":8080": false, "10.0.0.5:80": false} {
 		if loopback(addr) != want {
 			t.Errorf("loopback(%q) = %v, want %v", addr, !want, want)
+		}
+	}
+}
+
+// AC (KIN-197): demo mode comes from the data directory, so `serve` on a demo directory is as loopback-only as
+// `demo`: a non-loopback or wildcard address, a public URL or trusted proxies are refused before anything listens.
+func TestServeOnADemoDirListensOnLoopbackOnly(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	for _, args := range [][]string{
+		{"--addr", "0.0.0.0:0"},
+		{"--addr", ":0"},
+		{"--addr", "[::]:0"},
+		{"--addr", "192.0.2.1:0"},
+		{"--addr", "127.0.0.1:0", "--public-url", "https://demo.example.com"},
+		{"--addr", "127.0.0.1:0", "--trusted-proxies", "127.0.0.1/32"},
+	} {
+		var stderr strings.Builder
+		// A refused serve returns at once; the deadline only ends a serve that (wrongly) listens.
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		err := run(ctx, append([]string{"serve", "--data-dir", dir}, args...), io.Discard, &stderr, nil)
+		cancel()
+		if !errors.Is(err, errDemoNotLoopback) {
+			t.Errorf("serve %v on a demo directory = %v, want errDemoNotLoopback", args, err)
+		} else if !strings.Contains(err.Error(), "loopback") {
+			t.Errorf("serve %v: the error %q does not name the loopback rule", args, err)
+		}
+	}
+	for addr, want := range map[string]bool{"[::]:80": false, "0.0.0.0:80": false, "localhost:0": true, "127.0.0.2:1": true} {
+		if loopback(addr) != want {
+			t.Errorf("loopback(%q) = %v, want %v", addr, !want, want)
+		}
+	}
+}
+
+// KIN-197: a listener the operating system put on another address (localhost resolved elsewhere) is refused too.
+func TestDemoListenerMustBeLoopback(t *testing.T) {
+	t.Parallel()
+	for addr, ok := range map[string]bool{"127.0.0.1:8080": true, "[::1]:8080": true, "0.0.0.0:8080": false,
+		"[::]:8080": false, "10.0.0.5:8080": false} {
+		tcp, err := net.ResolveTCPAddr("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkDemoListener(&demoInfo{}, tcp); (err == nil) != ok {
+			t.Errorf("checkDemoListener(%s) = %v, want ok %v", addr, err, ok)
+		}
+		if err := checkDemoListener(nil, tcp); err != nil {
+			t.Errorf("checkDemoListener without demo (%s) = %v, want nil", addr, err)
 		}
 	}
 }

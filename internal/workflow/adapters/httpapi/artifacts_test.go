@@ -67,6 +67,7 @@ func artifactServer(t *testing.T, lim domain.ArtifactLimits) *artifactEnv {
 	root := filepath.Join(t.TempDir(), "outputs")
 	svc.Artifacts, svc.ArtifactFiles, svc.ArtifactUploads, svc.ArtifactLimits = repo, attachfs.Store{Root: root},
 		app.NewArtifactGate(), lim
+	svc.ArtifactDownloads = app.NewArtifactDownloads()
 	e := &artifactEnv{t: t, svc: svc, task: id, root: root, url: srv.URL,
 		do: func(user, method, path, body string, out any) int { return call(t, srv, user, method, path, body, out) }}
 	e.get = func(user, path string) (*http.Response, []byte) {
@@ -355,6 +356,123 @@ func TestArtifactsAudit(t *testing.T) {
 	}
 	if log.count(app.KindArtifactDeleted) != 1 {
 		t.Fatalf("retention not audited: %v", log.kinds)
+	}
+}
+
+// artifactRequest sends GET path as user with the headers (name, value pairs) and returns the status and body.
+func (e *artifactEnv) artifactRequest(method, user, path string, headers ...string) (int, []byte) {
+	e.t.Helper()
+	r, _ := http.NewRequestWithContext(e.t.Context(), method, e.url+path, nil)
+	r.Header.Set("X-User", user)
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+// AC (KIN-198): the audit follows what the response sends, not the request headers. A conditional that does not
+// match or a range that does not start at 0 still sends the file, so each is one artifact.downloaded entry.
+func TestArtifactDownloadHeaderBypassesAreAudited(t *testing.T) {
+	t.Parallel()
+	data := []byte("# Report, long enough to take a range of it")
+	for name, headers := range map[string][]string{
+		"non-matching If-None-Match": {"If-None-Match", `"nope"`},
+		"old If-Modified-Since":      {"If-Modified-Since", "Mon, 02 Jan 2006 15:04:05 GMT"},
+		"Range bytes=1-":             {"Range", "bytes=1-"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := artifactServer(t, domain.DefaultArtifactLimits())
+			log := &kindLog{}
+			e.svc.Audit = log
+			a, err := e.store(e.attempt(), "report.md", data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, body := e.artifactRequest("GET", "viewer", "/api/tasks/"+e.task+"/artifacts/"+a.ID, headers...)
+			if code != http.StatusOK && code != http.StatusPartialContent || len(body) == 0 {
+				t.Fatalf("download %d with %d bytes", code, len(body))
+			}
+			if n := log.count(app.KindArtifactDownloaded); n != 1 {
+				t.Fatalf("downloads audited %d, want 1", n)
+			}
+		})
+	}
+}
+
+// AC (KIN-198): a response that sends no file is no download: a matching If-None-Match (304), an unsatisfiable
+// range (416) and a HEAD. A resumed range after an audited download of the same artifact by the same user is the
+// same download (no flood); another user's range is their own download.
+func TestArtifactDownloadsWithoutBytesOrResumedAreNotAudited(t *testing.T) {
+	t.Parallel()
+	e := artifactServer(t, domain.DefaultArtifactLimits())
+	log := &kindLog{}
+	e.svc.Audit = log
+	data := bytes.Repeat([]byte("0123456789"), 20)
+	a, err := e.store(e.attempt(), "report.md", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/tasks/" + e.task + "/artifacts/" + a.ID
+	if c, _ := e.artifactRequest("GET", "viewer", path, "If-None-Match", `"`+a.SHA256+`"`); c != http.StatusNotModified {
+		t.Fatalf("revalidation %d", c)
+	}
+	if c, _ := e.artifactRequest("GET", "viewer", path, "Range", "bytes=5000-"); c != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("unsatisfiable range %d", c)
+	}
+	if c, _ := e.artifactRequest("HEAD", "viewer", path); c != http.StatusOK {
+		t.Fatalf("head %d", c)
+	}
+	if n := log.count(app.KindArtifactDownloaded); n != 0 {
+		t.Fatalf("downloads audited %d without a byte sent", n)
+	}
+	if c, b := e.artifactRequest("GET", "viewer", path, "Range", "bytes=0-99"); c != http.StatusPartialContent || len(b) != 100 {
+		t.Fatalf("first range %d %d", c, len(b))
+	}
+	if c, b := e.artifactRequest("GET", "viewer", path, "Range", "bytes=100-"); c != http.StatusPartialContent || len(b) != 100 {
+		t.Fatalf("resumed range %d %d", c, len(b))
+	}
+	if n := log.count(app.KindArtifactDownloaded); n != 1 {
+		t.Fatalf("downloads audited %d, want 1 for a download and its resume", n)
+	}
+	if c, _ := e.artifactRequest("GET", "owner", path, "Range", "bytes=100-"); c != http.StatusPartialContent {
+		t.Fatalf("owner range %d", c)
+	}
+	if c, _ := e.artifactRequest("GET", "viewer", path); c != http.StatusOK {
+		t.Fatalf("full download %d", c)
+	}
+	if n := log.count(app.KindArtifactDownloaded); n != 3 {
+		t.Fatalf("downloads audited %d, want 3: another user's range and every full download count", n)
+	}
+}
+
+// failingAudit refuses every entry.
+type failingAudit struct{}
+
+func (failingAudit) Record(context.Context, auditapp.Entry) error {
+	return errors.New("audit log down")
+}
+
+// AC (KIN-198): a download that cannot be audited sends no byte of the file.
+func TestArtifactDownloadIsRefusedWhenTheAuditFails(t *testing.T) {
+	t.Parallel()
+	e := artifactServer(t, domain.DefaultArtifactLimits())
+	a, err := e.store(e.attempt(), "report.md", []byte("# secret report"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Audit = failingAudit{}
+	for _, h := range [][]string{nil, {"If-None-Match", `"nope"`}, {"Range", "bytes=1-"}} {
+		code, body := e.artifactRequest("GET", "viewer", "/api/tasks/"+e.task+"/artifacts/"+a.ID, h...)
+		if code != http.StatusInternalServerError || bytes.Contains(body, []byte("secret")) {
+			t.Fatalf("%v: %d %q, want 500 without the file", h, code, body)
+		}
 	}
 }
 

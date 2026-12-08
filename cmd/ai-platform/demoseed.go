@@ -553,6 +553,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	s.wf.Uploads = workflowapp.NewUploadGate()
 	s.wf.Artifacts, s.wf.ArtifactFiles = workflowdb.New(inst.DB), attachfs.Store{Root: inst.Dir.Join(ArtifactsDir)}
 	s.wf.ArtifactUploads = workflowapp.NewArtifactGate() // default limits
+	s.wf.ArtifactDownloads = workflowapp.NewArtifactDownloads()
 	s.alerts, _ = newAlertCenter(inst, s.msg, audit, identitydb.NewUserRepository(inst.DB), "", logger, clk.Now, ids.Next)
 	tel := newTelemetry(inst, s.msg, logger)
 	tel.Now = clk.Now

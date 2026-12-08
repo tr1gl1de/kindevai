@@ -315,3 +315,8 @@ table.compact td {
     min-height: var(--tap);
   }
 }
+
+/* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
+.parallel-form {
+  margin-top: var(--space);
+}

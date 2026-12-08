@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -829,5 +830,36 @@ func TestRecentFailures(t *testing.T) {
 	}
 	if !strings.Contains(plan.String(), "step_attempts_failures") {
 		t.Fatalf("query plan:\n%s", plan.String())
+	}
+}
+
+// KIN-181: the alert list names its tasks with one query for the whole list; unknown ids are left out, and a list
+// longer than SQLite's bound-parameter limit is split into batches.
+func TestTaskTitlesInOneBatch(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	ctx := t.Context()
+	a, err := svc.CreateTask(ctx, "p1", "Fix login", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.CreateTask(ctx, "p1", "Ship dashboard", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{a.ID, "gone", b.ID}
+	for i := range 1200 {
+		ids = append(ids, fmt.Sprintf("x%d", i))
+	}
+	got, err := sqlite.New(d).TaskTitles(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{a.ID: "Fix login", b.ID: "Ship dashboard"}; !maps.Equal(got, want) {
+		t.Fatalf("TaskTitles = %v, want %v", got, want)
+	}
+	if got, err := sqlite.New(d).TaskTitles(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v, %v", got, err)
 	}
 }

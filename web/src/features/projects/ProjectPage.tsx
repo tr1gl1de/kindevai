@@ -34,6 +34,8 @@ import { RelativeTime } from "../../ui/RelativeTime";
 const TABS = ["overview", "members", "repositories", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
 const RECENT = 5;
+/** KIN-182: three short columns fit a card beside the context panel; only phones get cards. */
+const RECENT_CARDS_BELOW = 480;
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
@@ -175,9 +177,15 @@ function Overview({ project }: { project: Project }) {
   const n = (pred: (x: TaskListItem) => boolean) => (list ? String(list.filter(pred).length) : "—");
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
-    { key: "task", header: t("tasks.colTask"), linkText: (x) => x.title, render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div> },
+    {
+      key: "task",
+      header: t("tasks.colTask"),
+      linkText: (x) => x.title,
+      render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
+      className: "cell-main",
+    },
     { key: "state", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
-    { key: "updated", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} /> },
+    { key: "updated", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
   return (
@@ -207,6 +215,7 @@ function Overview({ project }: { project: Project }) {
           rows={recent}
           rowKey={(x) => x.id}
           rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
+          cardsBelow={RECENT_CARDS_BELOW}
           error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
           empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={4} />}
         />

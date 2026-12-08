@@ -243,7 +243,7 @@ describe("overview dashboard", () => {
     serve();
     await renderApp("/", "ru");
     const done = await tile("Задач завершено");
-    expect(within(done).getByText("+3 к прошлому периоду (7 дн.)")).toBeInTheDocument();
+    expect(within(done).getByText("+3 по сравнению с прошлым периодом (7 дн.)")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Последние события" })).toBeInTheDocument();

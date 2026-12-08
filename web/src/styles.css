@@ -1466,6 +1466,50 @@ textarea[aria-invalid="true"] {
   position: relative;
   z-index: 1;
 }
+/* KIN-182: dense list rows while the list is a table (DataTable's priority columns keep it one beside the context panel).
+   Short values (times, names, badges) stay on one line; the main column (cell-main) takes the rest of the width and
+   cuts a long title with an ellipsis, its key kept beside it. Cards (phones) wrap everything as before. */
+.table-wrap:not(.table-cards) .cell-nowrap,
+.table-wrap:not(.table-cards) .data-table .badge {
+  white-space: nowrap;
+}
+/* A name column (a project) stays on one line too, cut with an ellipsis past 12rem, so a long name neither doubles
+   every row's height nor scrolls the table sideways. */
+.table-wrap:not(.table-cards) td.cell-clip .cell-value {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main {
+  width: 100%;
+  max-width: 0;
+  min-width: 10rem;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > * {
+  flex: none;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main .row-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The focus ring is drawn inside the link's box, which clips what overflows it. */
+.table-wrap:not(.table-cards) td.cell-main .row-link:focus-visible {
+  outline-offset: -2px;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > .muted {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 /* Sorting in the card layout (KIN-163): the header row is not shown there. */
 .table-sort {
   display: none;

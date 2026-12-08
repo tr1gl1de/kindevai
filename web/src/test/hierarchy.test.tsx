@@ -18,7 +18,7 @@ const pending: Runner = {
 describe("one primary action per section", () => {
   it.each([
     ["/", "Overview", null],
-    ["/tasks", "Tasks", "Create task"],
+    ["/tasks", "Tasks", "New task"],
     ["/runners", "Runners", "Add runner"],
     ["/runners/r1", "wsl-box", "Approve runner"],
     ["/approvals", "Approvals", null],

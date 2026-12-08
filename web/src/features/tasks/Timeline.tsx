@@ -85,7 +85,7 @@ function TimelineView({ d, approvals, th, stale, chatState }: {
       </div>
       {th ? (
         <div className="timeline-composer">
-          {th.messages.length === 0 && <p className="muted">{t("planDiscussion.empty")}</p>}
+          {th.messages.length === 0 && th.canWrite && <p className="muted">{t("planDiscussion.empty")}</p>}
           <ThreadFooter taskId={d.task.id} th={th} canManage={d.canManage} />
         </div>
       ) : (

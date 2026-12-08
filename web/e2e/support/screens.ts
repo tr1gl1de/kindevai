@@ -34,4 +34,6 @@ export const screens: Screen[] = [
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
+  // KIN-199: a fixed start before the seed, so the heading and the listed objects never move with the wall clock.
+  { name: "security-review", path: () => "/audit/review?window=custom&since=2026-11-01T00:00:00.000Z" },
 ];

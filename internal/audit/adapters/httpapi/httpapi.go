@@ -134,10 +134,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out := PageView{Events: make([]EventView, 0, len(page.Events))}
 	for _, e := range page.Events {
-		out.Events = append(out.Events, EventView{
-			ID: e.ID, At: e.At, Kind: string(e.Kind), ProjectID: e.ProjectID, Subject: e.Subject, Details: e.Details,
-			Actor: ActorView{Type: string(e.Actor.Type), ID: e.Actor.ID, Label: e.Actor.Label},
-		})
+		out.Events = append(out.Events, eventView(e))
 	}
 	if page.Next > 0 {
 		next := strconv.FormatInt(page.Next, 10)

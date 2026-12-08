@@ -49,6 +49,8 @@ describe("owner recovery page", () => {
     expect(sent).toEqual({ token: TOKEN, password: "a brand new owner secret", keepPasskeys: true, keepTelegram: false });
     expect(previews).toBe(1);
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.variables))).not.toContain(TOKEN);
+    // KIN-199: the next step offered is the review of what changed during the takeover.
+    expect(screen.getByRole("button", { name: "Review what changed" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open the dashboard" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
   });

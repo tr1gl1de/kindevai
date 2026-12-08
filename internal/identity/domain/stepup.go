@@ -233,6 +233,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "завершить другие сеансы учётной записи " + login
 	case scope.Action() == "sessions" && scope.Target() == "revoke":
 		what = "sign out other sessions of account " + login
+	case scope.Action() == "review" && scope.Target() == "revoke_all" && ru: // KIN-199
+		what = "отозвать всё выбранное в проверке безопасности"
+	case scope.Action() == "review" && scope.Target() == "revoke_all":
+		what = "revoke everything selected in the security review"
 	case ru:
 		what = "действие " + string(scope)
 	default:

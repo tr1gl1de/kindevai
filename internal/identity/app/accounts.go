@@ -118,6 +118,14 @@ func (s *AccountsService) ListUsers(ctx context.Context, actor auth.Principal) (
 	return s.Accounts.List(ctx)
 }
 
+// User returns one account (Owner only; domain.ErrNotFound), for the security review (KIN-199).
+func (s *AccountsService) User(ctx context.Context, actor auth.Principal, userID string) (domain.User, error) {
+	if err := ownerOnly(actor); err != nil {
+		return domain.User{}, err
+	}
+	return s.Accounts.ByID(ctx, userID)
+}
+
 // SetDisabled disables or re-enables an account; disabling ends all its sessions. The Owner cannot be disabled.
 func (s *AccountsService) SetDisabled(ctx context.Context, actor auth.Principal, userID string, disabled bool) error {
 	if err := ownerOnly(actor); err != nil {

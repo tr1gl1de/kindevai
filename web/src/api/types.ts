@@ -197,6 +197,41 @@ export interface AuditFilter {
   to?: string;
 }
 
+/** KIN-199: a kind of object the post-recovery security review lists and can revoke. */
+export type ReviewType = "account" | "invitation" | "enrollment_token" | "runner" | "share_link";
+
+/** One object created in the review window, with its creator from the audit log and its state now. */
+export interface ReviewItem {
+  type: ReviewType;
+  id: string;
+  /** Login, role, hostname or file name captured when it was created ("" for a token). */
+  label: string;
+  createdAt: string;
+  creator: AuditActor;
+  projectId?: string;
+  details?: Record<string, string>;
+  /** active: still grants access; inactive: revoked, used, expired or gone; protected: an Owner account. */
+  state: "active" | "inactive" | "protected";
+}
+
+/** GET /api/audit/review: objects created since `since` and other security changes, oldest first. */
+export interface SecurityReview {
+  since: string;
+  items: ReviewItem[];
+  changes: AuditEvent[];
+  truncated: boolean;
+}
+
+export interface ReviewRef {
+  type: ReviewType;
+  id: string;
+}
+
+/** POST /api/audit/review/revoke answer, per item. */
+export interface ReviewRevokeResult extends ReviewRef {
+  status: "revoked" | "inactive" | "protected" | "failed";
+}
+
 export type RunnerStatus = "pending" | "approved" | "disabled" | "revoked";
 export type EnrollmentTokenState = "pending" | "used" | "revoked" | "expired";
 

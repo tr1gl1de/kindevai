@@ -238,6 +238,22 @@ func (s *Service) RevokeShare(ctx context.Context, p auth.Principal, taskID, art
 	})
 }
 
+// ShareForReview returns a link and whether it still serves, for the platform Owner's security review (KIN-199;
+// ErrForbidden for anyone else, ErrSharesDisabled when links are off, domain.ErrNotFound once revoked or swept).
+func (s *Service) ShareForReview(ctx context.Context, p auth.Principal, shareID string) (domain.ArtifactShare, bool, error) {
+	if !p.Owner {
+		return domain.ArtifactShare{}, false, ErrForbidden
+	}
+	if s.Shares == nil {
+		return domain.ArtifactShare{}, false, ErrSharesDisabled
+	}
+	sh, err := s.Shares.Share(ctx, shareID)
+	if err != nil {
+		return domain.ArtifactShare{}, false, err
+	}
+	return sh, sh.Active(s.now()), nil
+}
+
 // creatorMayShare: the link's creator still has an active account with write rights in the task's project.
 func (s *Service) creatorMayShare(ctx context.Context, sh domain.ArtifactShare, t domain.Task) (bool, error) {
 	if s.ShareAccounts == nil {

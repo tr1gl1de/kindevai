@@ -145,7 +145,15 @@ them, since whoever took over the account may have added their own. Telegram mes
 chat are dropped. The recovery is recorded in the
 audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegram to the Owners who still have it
 linked after the recovery — if you did not do it, treat the host as compromised. With several
-Owners, add `--login <owner>`. A user can never remove their last way to sign in (password, passkey or linked
+Owners, add `--login <owner>`.
+
+After recovery, open **Review what changed** (Audit log → *Review recent security changes*, `/audit/review`). It lists
+the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
+(the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and
+whether it still grants access, plus other security changes (password resets, sign-in methods, roles, policies,
+integrations) to check by hand. Revoke items one by one, or all at once after a step-up; every revocation goes
+through the same action as on its own page and is recorded in the audit log (`audit.review_revoked` for the bulk
+one). API: `GET /api/audit/review?since=<RFC 3339>`, `POST /api/audit/review/revoke`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
 
 ### Projects and access

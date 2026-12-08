@@ -57,7 +57,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("KINDEV_TEST_MOCK_AGENT") == "1" {
 		os.Exit(mockagent.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeDemoTemplate()
+	os.Exit(code)
 }
 
 // End-to-end mock execution (KIN-23): a real SQLite Control Plane wired like `serve` (workflow + approvals +

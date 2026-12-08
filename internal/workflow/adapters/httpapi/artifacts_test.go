@@ -67,6 +67,7 @@ func artifactServer(t *testing.T, lim domain.ArtifactLimits) *artifactEnv {
 	root := filepath.Join(t.TempDir(), "outputs")
 	svc.Artifacts, svc.ArtifactFiles, svc.ArtifactUploads, svc.ArtifactLimits = repo, attachfs.Store{Root: root},
 		app.NewArtifactGate(), lim
+	svc.ArtifactDownloads = app.NewArtifactDownloads()
 	e := &artifactEnv{t: t, svc: svc, task: id, root: root, url: srv.URL,
 		do: func(user, method, path, body string, out any) int { return call(t, srv, user, method, path, body, out) }}
 	e.get = func(user, path string) (*http.Response, []byte) {

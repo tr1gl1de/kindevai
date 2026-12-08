@@ -168,6 +168,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
+	if err := checkDemoServe(demo, *addr, *publicURL, *proxies); err != nil { // KIN-197: before anything starts
+		return err
+	}
 	if demo != nil {
 		logger.Warn(demoDescription(demo))
 	}
@@ -294,6 +297,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *addr)
 	if err != nil {
 		return fmt.Errorf("listening on %s: %w", *addr, err)
+	}
+	if err := checkDemoListener(demo, ln.Addr()); err != nil {
+		_ = ln.Close()
+		return err
 	}
 	logger.Info("control plane listening", "addr", ln.Addr().String(), "version", version)
 	if ready != nil {

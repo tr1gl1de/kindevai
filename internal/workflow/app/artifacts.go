@@ -366,38 +366,45 @@ const ArtifactResumeWindow = time.Hour
 func (s *Service) RecordArtifactDownload(ctx context.Context, d ArtifactDownload, partial bool) error {
 	now := s.Now()
 	key := d.by.UserID + "\x00" + d.Artifact.ID
-	if partial && s.downloads.recent(key, now) {
+	if partial && s.ArtifactDownloads.recent(key, now) {
 		return nil
 	}
 	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(d.by), Kind: KindArtifactDownloaded,
 		ProjectID: d.project, Subject: "task:" + d.Artifact.TaskID, Details: artifactDetails(d.Artifact)}); err != nil {
 		return err
 	}
-	s.downloads.audited(key, now)
+	s.ArtifactDownloads.audited(key, now)
 	return nil
 }
 
-// artifactDownloads remembers when each (user, artifact) download was last audited, for ArtifactResumeWindow.
-// The zero value is ready; entries past the window are dropped as new ones come, so it holds at most the
-// downloads of the last window.
-type artifactDownloads struct {
+// ArtifactDownloads remembers when each (user, artifact) download was last audited, for ArtifactResumeWindow.
+// Entries past the window are dropped as new ones come, so it holds at most the downloads of the last window.
+type ArtifactDownloads struct {
 	mu   sync.Mutex
 	last map[string]time.Time
 }
 
-func (d *artifactDownloads) recent(key string, now time.Time) bool {
+// NewArtifactDownloads returns an empty download memory.
+func NewArtifactDownloads() *ArtifactDownloads {
+	return &ArtifactDownloads{last: map[string]time.Time{}}
+}
+
+func (d *ArtifactDownloads) recent(key string, now time.Time) bool {
+	if d == nil {
+		return false
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	at, ok := d.last[key]
 	return ok && now.Sub(at) < ArtifactResumeWindow && !now.Before(at)
 }
 
-func (d *artifactDownloads) audited(key string, now time.Time) {
+func (d *ArtifactDownloads) audited(key string, now time.Time) {
+	if d == nil {
+		return
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.last == nil {
-		d.last = map[string]time.Time{}
-	}
 	if len(d.last) >= 1024 {
 		for k, at := range d.last {
 			if now.Sub(at) >= ArtifactResumeWindow || now.Before(at) {

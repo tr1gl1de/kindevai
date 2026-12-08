@@ -169,7 +169,9 @@ type Service struct {
 	ArtifactUploads   *ArtifactGate
 	ArtifactLimits    domain.ArtifactLimits
 	ArtifactRetention time.Duration
-	downloads         artifactDownloads // KIN-198: audited downloads, so a resumed range is not audited again
+	// ArtifactDownloads remembers audited downloads, so a resumed range is not audited again (KIN-198); nil: every
+	// download that sends bytes, ranges included, is audited.
+	ArtifactDownloads *ArtifactDownloads
 	// Shares stores the artifacts' external links (KIN-133; nil: --artifact-shares off), ShareLinkBase is the origin
 	// links are built on ("" refuses new links: public_url_required), ShareAccounts says whether a link's creator may
 	// still share (required with Shares: without it every link is dead) and ShareTokens reads the tokens' random

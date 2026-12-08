@@ -206,9 +206,11 @@ func demoCmd(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 		}
 		now, clock = t.UTC(), demoClockPinned
 	}
-	if !*seedOnly && !loopback(*addr) {
-		// The demo Owner's password is public: never offer it to the network.
-		return fmt.Errorf("demo: --addr %s: %w", *addr, errDemoNotLoopback)
+	if !*seedOnly { // fail before seeding; serve checks again (checkDemoServe), as for any demo directory
+		err := checkDemoServe(&demoInfo{}, *addr, os.Getenv("KINDEV_PUBLIC_URL"), os.Getenv("KINDEV_TRUSTED_PROXIES"))
+		if err != nil {
+			return fmt.Errorf("demo: %w", err)
+		}
 	}
 	if *reset {
 		if err := removeDemoDir(ctx, *dataDir); err != nil {
@@ -245,6 +247,36 @@ func demoClockFor(d *demoInfo) func() time.Time {
 
 // errDemoNotLoopback: the demo listens on this machine only.
 var errDemoNotLoopback = errors.New("the demo listens on a loopback address only (its sign-in is public)")
+
+// checkDemoServe is the one rule of every way a demo directory is served (KIN-197): demo mode comes from the data
+// directory's marker, not from the command, so `serve` calls it for any directory whose marker it accepted (the
+// `demo` command too, before seeding). The demo Owner's password is public, so a demo listens on a loopback address
+// only (never a wildcard such as ":8080", "0.0.0.0" or "[::]") and is never published: no public URL and no trusted
+// reverse proxies. d nil (not a demo directory) passes.
+func checkDemoServe(d *demoInfo, addr, publicURL, trustedProxies string) error {
+	switch {
+	case d == nil:
+		return nil
+	case !loopback(addr):
+		return fmt.Errorf("--addr %s: %w", addr, errDemoNotLoopback)
+	case strings.TrimSpace(publicURL) != "":
+		return fmt.Errorf("--public-url (KINDEV_PUBLIC_URL) is set: %w", errDemoNotLoopback)
+	case strings.TrimSpace(trustedProxies) != "":
+		return fmt.Errorf("--trusted-proxies (KINDEV_TRUSTED_PROXIES) is set: %w", errDemoNotLoopback)
+	}
+	return nil
+}
+
+// checkDemoListener checks the address a demo actually listens on (a "localhost" that resolves elsewhere).
+func checkDemoListener(d *demoInfo, a net.Addr) error {
+	if d == nil {
+		return nil
+	}
+	if tcp, ok := a.(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("listening on %s: %w", a, errDemoNotLoopback)
+}
 
 // loopback reports a listen address on a loopback IP or localhost.
 func loopback(addr string) bool {

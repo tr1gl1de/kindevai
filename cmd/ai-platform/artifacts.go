@@ -95,6 +95,7 @@ func wireArtifacts(wf *workflowapp.Service, inst *bootstrap.Installation, cfg ar
 	wf.ArtifactFiles = attachfs.Store{Root: inst.Dir.Join(ArtifactsDir)}
 	wf.ArtifactLimits, wf.ArtifactRetention = cfg.Limits, cfg.Retention
 	wf.ArtifactUploads = workflowapp.NewArtifactGate()
+	wf.ArtifactDownloads = workflowapp.NewArtifactDownloads() // KIN-198
 	files.Outputs = wf
 	attachOutputsToken(ch, files.Signer)
 	if tel != nil {

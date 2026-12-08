@@ -235,3 +235,27 @@ describe("overview", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
+
+// KIN-203: the session probe answers a signed-out visitor with 200, so the sign-in page makes no failed request
+// (the browser would log "401 (Unauthorized)" in the console). /api/auth/me is not asked at all.
+describe("session probe", () => {
+  it("shows the sign-in page from a 200 signed-out answer without asking /api/auth/me", async () => {
+    let meCalls = 0;
+    server.use(
+      http.get("/api/auth/session", () => json({ authenticated: false })),
+      http.get("/api/auth/me", () => {
+        meCalls++;
+        return apiError(401, "unauthenticated");
+      }),
+    );
+    await renderApp("/");
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+    expect(meCalls).toBe(0);
+  });
+
+  it("opens the app for the user the probe names", async () => {
+    server.use(http.get("/api/auth/session", () => json({ authenticated: true, user: owner })));
+    await renderApp("/");
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+  });
+});

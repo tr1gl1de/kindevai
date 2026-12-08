@@ -1,23 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { adoptInlineStyles } from "./adoptStyles";
+import { openWithoutInlineStyles } from "./adoptStyles";
 
-// The CSP blocks xterm's runtime <style> elements; their rules are mirrored into adopted stylesheets instead.
-describe("adoptInlineStyles", () => {
-  it("mirrors <style> elements under the root, follows their changes and removes them on cleanup", async () => {
-    if (!("adoptedStyleSheets" in document)) return; // jsdom without constructable stylesheets: nothing to adopt
+const rules = () => document.adoptedStyleSheets.flatMap((s) => [...s.cssRules].map((r) => r.cssText));
+
+// KIN-203: xterm.js creates <style> elements at runtime; the CSP (no 'unsafe-inline') refuses them and the browser
+// logs an error for each one. While xterm opens, a style element it asks for is an inert placeholder instead, whose
+// rules apply through adopted (constructable) stylesheets, which the CSP does not restrict.
+describe("openWithoutInlineStyles", () => {
+  it("puts no <style> element in the document and applies the rules through adopted stylesheets", async () => {
     const root = document.createElement("div");
     document.body.append(root);
-    const style = document.createElement("style");
-    style.textContent = ".a { color: red; }";
-    root.append(style);
-    const stop = adoptInlineStyles(root);
-    const rules = () => document.adoptedStyleSheets.flatMap((s) => [...s.cssRules].map((r) => r.cssText));
+    let created: HTMLElement | undefined;
+    const stop = openWithoutInlineStyles(root, () => {
+      // What xterm does in Terminal.open: create a style element, attach it, fill it.
+      created = document.createElement("style");
+      root.append(created);
+      created.textContent = ".a { color: red; }";
+    });
+    expect(document.querySelectorAll("style")).toHaveLength(0);
+    expect(created).toBeDefined();
+    expect(created!.hidden).toBe(true);
+    await Promise.resolve();
     expect(rules()).toEqual([".a { color: red; }"]);
-    style.textContent = ".b { color: blue; }";
+    created!.textContent = ".b { color: blue; }"; // a theme or size change rewrites the rules
     await Promise.resolve();
     expect(rules()).toEqual([".b { color: blue; }"]);
     stop();
-    expect(document.adoptedStyleSheets).toEqual([]);
+    expect(rules()).toEqual([]);
     root.remove();
+  });
+
+  it("restores document.createElement after open, also when open throws", () => {
+    const root = document.createElement("div");
+    expect(() =>
+      openWithoutInlineStyles(root, () => {
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+    expect(Object.hasOwn(document, "createElement")).toBe(false);
+    expect(document.createElement("style")).toBeInstanceOf(HTMLStyleElement);
+    expect(document.createElement("div")).toBeInstanceOf(HTMLDivElement);
+  });
+
+  it("leaves other elements alone while xterm opens", () => {
+    const root = document.createElement("div");
+    let div: HTMLElement | undefined;
+    const stop = openWithoutInlineStyles(root, () => {
+      div = document.createElement("DIV");
+    });
+    expect(div).toBeInstanceOf(HTMLDivElement);
+    stop();
   });
 });

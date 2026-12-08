@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, isApiError } from "../../api/client";
-import type { LoginRequest, LoginResult, Me, SetupRequest, SetupStatus } from "../../api/types";
+import { api } from "../../api/client";
+import type { LoginRequest, LoginResult, Me, SessionStatus, SetupRequest, SetupStatus } from "../../api/types";
 
 export const keys = {
   setup: ["setup-status"] as const,
@@ -11,18 +11,17 @@ export function useSetupStatus() {
   return useQuery({ queryKey: keys.setup, queryFn: ({ signal }) => api<SetupStatus>("GET", "/api/setup/status", undefined, signal) });
 }
 
-/** Current user, or null when signed out (401 is a state, not an error). */
+/**
+ * Current user, or null when signed out. Asks the session probe, which answers a signed-out visitor with 200 so the
+ * sign-in page logs no failed request (KIN-203); GET /api/auth/me still answers 401 for API clients.
+ */
 export function useMe(enabled: boolean) {
   return useQuery({
     queryKey: keys.me,
     enabled,
-    queryFn: async ({ signal }) => {
-      try {
-        return await api<Me>("GET", "/api/auth/me", undefined, signal);
-      } catch (e) {
-        if (isApiError(e, "unauthenticated")) return null;
-        throw e;
-      }
+    queryFn: async ({ signal }): Promise<Me | null> => {
+      const s = await api<SessionStatus>("GET", "/api/auth/session", undefined, signal);
+      return s.authenticated && s.user ? s.user : null;
     },
   });
 }

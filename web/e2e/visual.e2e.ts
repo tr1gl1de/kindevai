@@ -1,7 +1,7 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { axeViolations, unknownViolations } from "./support/axe";
-import { DEMO_NOW, pinLiveValues, type Ids } from "./support/demo";
-import { telegramTheme, type Variant } from "./support/matrix";
+import type { Variant } from "./support/matrix";
+import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
 import { measureOverview } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
@@ -10,72 +10,6 @@ import { layOutName } from "./support/names";
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
 // AA clean. The checks are soft, so one run reports all of them and still records the screenshot.
-
-const LOCALE_KEY = "kindevai.locale"; // src/i18n LOCALE_STORAGE_KEY
-
-// Console errors of the page under test (a fixture, so the listener is attached before the first navigation).
-const test = base.extend<{ errors: string[] }>({
-  errors: async ({ page }, provide) => {
-    const errors: string[] = [];
-    page.on("console", (m) => {
-      // Failed requests are judged by the response listener below (Chromium logs them without the URL).
-      if (m.type() === "error" && !/^Failed to load resource:/.test(m.text())) errors.push(m.text().slice(0, 300));
-    });
-    page.on("response", (r) => {
-      // The one expected failure: the signed-out "who am I" probe answers 401.
-      const path = new URL(r.url()).pathname;
-      if (r.status() >= 400 && !(r.status() === 401 && path === "/api/auth/me")) errors.push(`HTTP ${r.status()} ${path}`);
-    });
-    page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
-    await provide(errors);
-  },
-});
-
-function ids(): Ids {
-  return JSON.parse(process.env.VISUAL_IDS ?? "null") as Ids;
-}
-
-function miniAppFragment(v: Variant): string {
-  const user = JSON.stringify({ id: 1001, first_name: "Demo", language_code: v.lang });
-  const initData = new URLSearchParams({ user, auth_date: "1764579600", hash: "0".repeat(64) }).toString();
-  return (
-    "#" +
-    new URLSearchParams({
-      tgWebAppData: initData,
-      tgWebAppVersion: "8.0",
-      tgWebAppPlatform: "ios",
-      tgWebAppThemeParams: JSON.stringify(telegramTheme[v.theme]),
-    }).toString()
-  );
-}
-
-async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
-  await page.clock.setFixedTime(new Date(DEMO_NOW));
-  await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
-  // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
-  await page.route("**/api/**", async (route) => {
-    // Setup status is rate-limited per client address (1/s), and every page load asks: the suite answers it with the
-    // server's own answer from global-setup (or "setup required" for the wizard screen).
-    const path = new URL(route.request().url()).pathname;
-    if (path === "/api/setup/status") {
-      return route.fulfill({ json: s.setupRequired ? { setupRequired: true } : JSON.parse(process.env.VISUAL_SETUP ?? "null") });
-    }
-    if (s.fail?.test(path)) {
-      return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
-    }
-    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
-    const res = await route.fetch();
-    if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, body: pinLiveValues(await res.text()) });
-  });
-}
-
-async function settle(page: Page) {
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-}
 
 for (const s of screens) {
   test.describe(s.name, () => {
@@ -167,3 +101,4 @@ test.describe("names wrap", () => {
     expect(hyphens.overflow, "overflow (px) of a long hyphenated name").toBeLessThanOrEqual(0);
   });
 });
+

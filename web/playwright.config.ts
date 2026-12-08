@@ -2,7 +2,7 @@ import { defineConfig, type Project } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEMO_NOW } from "./e2e/support/demo";
-import { matrix } from "./e2e/support/matrix";
+import { matrix, type Variant } from "./e2e/support/matrix";
 
 // KIN-155: visual regression + accessibility suite over the demo dataset (KIN-154). `make test-visual` builds the
 // binary; Playwright starts it with a fresh demo seed on this worktree's port and stops it afterwards.
@@ -14,6 +14,18 @@ const repo = path.resolve(web, "..");
 const port = Number(process.env.KINDEV_PORT ?? "8080");
 const baseURL = `http://127.0.0.1:${port}`;
 const ci = !!process.env.CI;
+
+function project(m: Variant): Project["use"] {
+  return {
+    viewport: m.viewport,
+    isMobile: m.mobile,
+    hasTouch: m.mobile,
+    colorScheme: m.theme,
+    locale: m.lang === "ru" ? "ru-RU" : "en-US",
+  };
+}
+
+const desktopLightEn = matrix.find((m) => m.name === "desktop-light-en")!;
 
 export default defineConfig({
   testDir: "e2e",
@@ -45,19 +57,25 @@ export default defineConfig({
     deviceScaleFactor: 1,
     trace: "retain-on-failure",
   },
-  projects: matrix.map(
-    (m): Project => ({
-      name: m.name,
-      use: {
-        viewport: m.viewport,
-        isMobile: m.mobile,
-        hasTouch: m.mobile,
-        colorScheme: m.theme,
-        locale: m.lang === "ru" ? "ru-RU" : "en-US",
-      },
-      metadata: m,
-    }),
-  ),
+  projects: [
+    ...matrix.map(
+      (m): Project => ({
+        name: m.name,
+        testIgnore: "**/terminal.e2e.ts",
+        use: project(m),
+        metadata: m,
+      }),
+    ),
+    // KIN-203: the runner terminal check, on the desktop, after every matrix project — opening a terminal raises an
+    // alert that the other screens would show. `--project=terminal --no-deps` runs it alone.
+    {
+      name: "terminal",
+      testMatch: "**/terminal.e2e.ts",
+      dependencies: matrix.map((m) => m.name),
+      use: project(desktopLightEn),
+      metadata: desktopLightEn,
+    },
+  ],
   webServer: {
     // A demo directory only: --reset refuses to remove anything the demo seed did not create.
     // --now pins the seed to DEMO_NOW (where the suite stops the browser clock), so the dataset never moves (KIN-183: make demo

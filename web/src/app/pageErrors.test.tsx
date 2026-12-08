@@ -32,7 +32,7 @@ const details: Case[] = [
 /** The signed-in Owner; every other read of the API answers 500. */
 function failEverything() {
   server.use(
-    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/auth/session", () => json({ authenticated: true, user: owner })),
     http.get("/api/setup/status", () => json({ setupRequired: false })),
     http.get("/api/*", () => apiError(500, "internal")),
   );
@@ -61,7 +61,7 @@ describe("detail pages while they load (KIN-187)", () => {
   // The plan revision page draws its heading's place instead: its loaded heading is the same text.
   it.each(details.filter((d) => !d.route.includes("/revisions/")))("$route keeps its heading and back link before its data arrives", async ({ route, heading, back }) => {
     server.use(
-      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/auth/session", () => json({ authenticated: true, user: owner })),
       http.get("/api/setup/status", () => json({ setupRequired: false })),
       http.get("/api/*", () => new Promise<Response>(() => {})),
     );

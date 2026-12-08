@@ -2215,7 +2215,7 @@ textarea {
   width: 32px;
   height: 32px;
 }
-/* A command to run, as code with its copy button beside it; the code wraps only between words. */
+/* A command to run, as code on its own line with its copy button under it; the code wraps only between words. */
 .cli-command {
   display: flex;
   flex-wrap: wrap;
@@ -2223,7 +2223,7 @@ textarea {
   gap: 8px;
 }
 .cli-command code {
-  flex: 1 1 10rem;
+  flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
   min-width: 0;
   padding: 8px 12px;
   border: 1px solid var(--border);

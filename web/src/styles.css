@@ -189,6 +189,10 @@ progress {
 code.cli-flag {
   white-space: nowrap;
 }
+/* A hostname, repository or path breaks only after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name). */
+.name-part {
+  white-space: nowrap;
+}
 code,
 pre,
 kbd,

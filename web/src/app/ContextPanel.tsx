@@ -8,6 +8,7 @@ import { useTask } from "../features/tasks/api";
 import { currentRun, type CurrentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
+import { Name } from "../ui/CliText";
 
 // CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
 const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
@@ -106,7 +107,7 @@ function OwnerRunner({ id }: { id: string }) {
   if (!r) return <code>{id}</code>;
   return (
     <span className="runner-name">
-      <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link> <AvailabilityBadge availability={r.availability} />
+      <Link to={`/runners/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link> <AvailabilityBadge availability={r.availability} />
     </span>
   );
 }
@@ -154,7 +155,7 @@ function RunnersOverview() {
         {list.map((r) => (
           // KIN-179: name and status on one line, CLI limits under them, aligned from row to row.
           <li key={r.id}>
-            <Link className="runner-name" to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname || r.id}</Link>
+            <Link className="runner-name" to={`/runners/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link>
             <AvailabilityBadge availability={r.availability} />
             <span className="runner-usage">
               <Suspense fallback={null}>

@@ -446,7 +446,7 @@ export const en = {
     kind_egress_check_failed: "Runner {{subject}}: egress check failed ({{code}})",
     kind_ci_failed: "CI failed on {{subject}} ({{conclusion}})",
     kind_integration_circuit_open: "Integration {{subject}} is failing: calls suspended",
-    kind_task_blocked: "Task “{{subject}}” is blocked ({{reason}})",
+    kind_task_blocked: "Task “{{subject}}” is blocked: {{reason}}",
     kind_runner_output_full: "Runner output storage is full: new output is dropped",
     kind_cli_held: "{{agent}} on runner {{runnerId}}: {{cause}}. Fix it on the runner, then mark it ready on the Agents page",
     kind_youtrack_write_failed: "YouTrack write-back to {{subject}} failed ({{code}})",
@@ -469,6 +469,14 @@ export const en = {
     // KIN-61: analysis task in YouTrack, created only after confirmation.
     action_analysis: "Suggest analysis task",
     action_analysis_label: "Suggest analysis task in YouTrack: {{alert}}",
+    moreActions_label: "More actions: {{alert}}",
+    // KIN-186: GitHub's check conclusions in alert text
+    conclusion_failure: "checks failed",
+    conclusion_timed_out: "checks timed out",
+    conclusion_cancelled: "checks cancelled",
+    conclusion_action_required: "checks need action",
+    conclusion_startup_failure: "checks could not start",
+    conclusion_stale: "checks are stale",
     analysisTitle: "Create an analysis task in YouTrack?",
     analysisText: "The issue below is created in YouTrack only when you confirm. Secrets are masked.",
     analysisLoading: "Preparing the draft…",

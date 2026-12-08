@@ -2048,7 +2048,6 @@ export const en = {
     answerFiles: "Files of this answer",
     preview: "Preview",
     moreActions: "More actions for {{name}}",
-    previewName: "Preview {{name}}",
     download: "Download",
     downloadName: "Download {{name}}",
     share: "Share",

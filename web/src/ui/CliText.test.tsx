@@ -47,3 +47,30 @@ describe("Name and NameText (KIN-186)", () => {
     expect(container.textContent).toBe("Disk anna-macbook/workspaces is 91% full — on win-ws-07.");
   });
 });
+
+// KIN-195: a name longer than its line still wraps (styles.css: overflow-wrap: break-word on .name-text, a last resort),
+// but never right after one of its hyphens: each hyphen is glued to the character after it (.name-glue, nowrap). The
+// layout itself is measured in the browser (e2e/visual.e2e.ts, "names wrap").
+describe("Name hyphen glue (KIN-195)", () => {
+  const glue = (c: HTMLElement) => Array.from(c.querySelectorAll(".name-part .name-glue"), (g) => g.textContent);
+
+  it("glues every hyphen to the character after it and keeps the text as it is", () => {
+    const { container } = render(<p><Name>{"anna-macbook/win-ws--07"}</Name></p>);
+    expect(glue(container)).toEqual(["-m", "-w", "--0"]);
+    expect(container.querySelectorAll(".name-part")).toHaveLength(2);
+    expect(container.textContent).toBe("anna-macbook/win-ws--07");
+  });
+
+  it("glues a trailing hyphen too, so a sentence never breaks right after it", () => {
+    const { container } = render(<p><NameText>{"Host win-ws-07- is down"}</NameText></p>);
+    expect(container.textContent).toBe("Host win-ws-07- is down");
+    const { container: alone } = render(<p><Name>{"build-"}</Name></p>);
+    expect(glue(alone)).toEqual(["-"]);
+  });
+
+  it("leaves a name without hyphens as one plain part", () => {
+    const { container } = render(<p><Name>{"workstationseventyseveninthelondonoffice"}</Name></p>);
+    expect(glue(container)).toEqual([]);
+    expect(Array.from(container.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["workstationseventyseveninthelondonoffice"]);
+  });
+});

@@ -5,6 +5,7 @@ import { telegramTheme, type Variant } from "./support/matrix";
 import { screens, type Screen } from "./support/screens";
 import { measureOverview } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
+import { layOutName } from "./support/names";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
@@ -137,3 +138,32 @@ for (const s of clsScreens) {
     });
   });
 }
+
+// KIN-195: a machine or repository name wraps after a "/" when that fits, never after one of its hyphens, and only a
+// name longer than its whole line wraps anywhere (a last resort): it never overflows a narrow screen. Once, on the
+// desktop, with the app's stylesheet (the login page).
+test.describe("names wrap", () => {
+  test("names wrap at a slash, never at a hyphen, and anywhere only when nothing else fits", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop-light-en", "measured once, on the desktop");
+    await prepare(page, info.project.metadata as Variant, screens[0]!);
+    await page.goto("/");
+    await settle(page);
+
+    // No hyphen, no slash, longer than the line: wraps inside the box.
+    const long = await layOutName(page, "workstationseventyseveninthelondonofficebuilding", "Runner ", 160);
+    expect(long.overflow, "overflow (px) of a long name without a break").toBeLessThanOrEqual(0);
+    expect(long.lines).toBeGreaterThan(1);
+    // Fits on a line of its own: moves to the next line whole, not broken at a hyphen.
+    const fits = await layOutName(page, "anna-macbook-pro", "Disk on ", "fit");
+    expect(fits.text).toEqual(["anna-macbook-pro"]);
+    expect(fits.overflow).toBeLessThanOrEqual(0);
+    // A path wider than the box: breaks after the slash only.
+    const path = await layOutName(page, "atlas-mobile/atlas-app", "", "fit");
+    expect(path.lines).toBe(1);
+    const narrow = await layOutName(page, "atlas-mobile/atlas-app", "", 130);
+    expect(narrow.text).toEqual(["atlas-mobile/", "atlas-app"]);
+    // Hyphenated and longer than the line: stays inside the box.
+    const hyphens = await layOutName(page, "build-agent-europe-west-production-0001", "", 120);
+    expect(hyphens.overflow, "overflow (px) of a long hyphenated name").toBeLessThanOrEqual(0);
+  });
+});

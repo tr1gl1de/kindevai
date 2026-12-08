@@ -64,6 +64,23 @@ describe("formatRelative", () => {
     expect(formatRelative("2026-12-07T12:05:00Z", ru, "ru", now)).toBe("через 5 мин");
   });
 
+  // KIN-195: a month counts 30 days, so 12 of them are a year: never "12 mo ago".
+  it("says years from 12 months on, with the plural of the UI language", async () => {
+    const en = await tFor("en");
+    const ru = await tFor("ru");
+    const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+    const year = (n: number, lng: string) => new Intl.NumberFormat(lng, { style: "unit", unit: "year", unitDisplay: "short" }).format(n);
+    const month = (n: number, lng: string) => new Intl.NumberFormat(lng, { style: "unit", unit: "month", unitDisplay: "short" }).format(n);
+    expect(formatRelative(daysAgo(359), en, "en", now)).toBe(`${month(11, "en")} ago`);
+    expect(formatRelative(daysAgo(360), en, "en", now)).toBe("1 yr ago");
+    expect(formatRelative(daysAgo(400), en, "en", now)).toBe("1 yr ago");
+    expect(formatRelative(daysAgo(730), en, "en", now)).toBe(`${year(2, "en")} ago`);
+    expect(formatRelative(daysAgo(360), ru, "ru", now)).toBe("1 г. назад");
+    expect(formatRelative(daysAgo(730), ru, "ru", now)).toBe("2 г. назад");
+    expect(formatRelative(daysAgo(1825), ru, "ru", now)).toBe("5 л. назад");
+    expect(formatRelative(new Date(now.getTime() + 360 * 86_400_000).toISOString(), en, "en", now)).toBe("in 1 yr");
+  });
+
   it("uses the same unit text as a duration", async () => {
     const en = await tFor("en");
     expect(formatRelative("2026-12-07T11:58:00Z", en, "en", now)).toBe(`${formatDuration(120_000, "en")} ago`);

@@ -15,6 +15,7 @@ export const ru: Messages = {
     loading: "Загрузка…",
     unreachable: "Нет связи с сервером Kindevai. Проверьте, что он запущен, и попробуйте снова.",
     retry: "Повторить",
+    errorTitle: "Не удалось загрузить",
     loadFailed: "Не удалось загрузить страницу. Возможно, приложение обновилось: перезагрузите, чтобы продолжить.",
     reload: "Перезагрузить",
     signedInAs: "Вы вошли как",
@@ -51,7 +52,7 @@ export const ru: Messages = {
     alertsOpen_other: "{{count}} открытого алерта",
     notFound: "Страница не найдена",
     notFoundText: "По этому адресу ничего нет.",
-    home: "Перейти к обзору",
+    notFoundNext: "Куда перейти",
   },
   userMenu: {
     label: "Меню пользователя",
@@ -114,9 +115,14 @@ export const ru: Messages = {
   },
   setup: {
     title: "Настройка Kindevai",
-    intro: "Создайте учётную запись владельца. Одноразовый токен настройки лежит на сервере в каталоге данных, в файле «secrets/setup-token».",
+    intro: "Создайте учётную запись владельца. Для этого нужен одноразовый токен настройки с сервера.",
+    tokenRun: "Выведите токен на сервере:",
+    tokenDocker: "В Docker:",
+    tokenFile: "Он также лежит в этом файле в каталоге данных:",
+    copyCommand: "Скопировать команду",
+    copyFailed: "В этом браузере копирование недоступно. Выделите команду и скопируйте её.",
     token: "Токен настройки",
-    tokenHint: "На сервере выполните «ai-platform setup-token» (в Docker: «docker compose exec cp ai-platform setup-token»). Действует один час.",
+    tokenHint: "Действует один час.",
     login: "Логин владельца",
     loginHint: "3–64 символа: латинские буквы, цифры, точка, дефис, подчёркивание.",
     password: "Пароль",
@@ -516,6 +522,7 @@ export const ru: Messages = {
   },
   approvals: {
     title: "Согласования",
+    detailTitle: "Согласование", // KIN-187: the heading of its page while the data is missing
     intro: "Здесь владелец решает по планам уровня L2/L3 и по шагам, вышедшим за согласованную область изменений.",
     introMore: "Каждое решение относится к одной ревизии плана.",
     filterLabel: "Показать",
@@ -629,6 +636,7 @@ export const ru: Messages = {
   },
   tasks: {
     title: "Задачи",
+    detailTitle: "Задача", // KIN-187: the heading of its page while the data is missing
     projectLink: "Задачи проекта",
     intro: "Задачи ваших проектов: состояние, исполняемый план и время, которое на них потратили ИИ-агенты.",
     filterProject: "Проект",
@@ -1082,6 +1090,8 @@ export const ru: Messages = {
     err_disabled_globally: "Владелец выключил этот CLI глобально; в проекте его включить нельзя.",
   },
   login: {
+    linkInvalidTitle: "Ссылка не работает", // KIN-187: an invalid, used or expired recovery or invitation link
+    backToSignIn: "Вернуться ко входу", // KIN-187: the way back from an invalid recovery or invitation link
     title: "Вход",
     login: "Логин",
     password: "Пароль",
@@ -1219,6 +1229,7 @@ export const ru: Messages = {
   },
   projects: {
     title: "Проекты",
+    detailTitle: "Проект", // KIN-187: the heading of its page while the data is missing
     new: "Новый проект",
     cancel: "Отмена",
     name: "Название",
@@ -1279,6 +1290,7 @@ export const ru: Messages = {
   },
   runners: {
     title: "Раннеры",
+    detailTitle: "Раннер", // KIN-187: the heading of its page while the data is missing
     intro: "Машины, на которых CLI агентов работают над вашими проектами.",
     introMore: "Новая машина регистрируется одноразовым токеном и ждёт, пока вы сверите её отпечаток и одобрите её.",
     add: "Добавить раннер",

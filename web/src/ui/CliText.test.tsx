@@ -16,4 +16,13 @@ describe("CliText (KIN-181)", () => {
     const { container } = render(<p><CliText>{"--flag- next"}</CliText></p>);
     expect(container.querySelector("code.cli-flag")?.textContent).toBe("--flag");
   });
+
+  it("sets a platform command with its hyphenated subcommand as one code element (KIN-187)", () => {
+    const { container } = render(<p><CliText>{"Run ai-platform recover-owner on the server, or ai-runner alone."}</CliText></p>);
+    expect(Array.from(container.querySelectorAll("code.cli-flag"), (c) => c.textContent)).toEqual([
+      "ai-platform recover-owner",
+      "ai-runner",
+    ]);
+    expect(container.textContent).toBe("Run ai-platform recover-owner on the server, or ai-runner alone.");
+  });
 });

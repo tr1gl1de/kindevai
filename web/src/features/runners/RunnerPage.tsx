@@ -9,7 +9,7 @@ import { Card } from "../../ui/Card";
 import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -29,7 +29,6 @@ import { MirrorsSection } from "./Mirrors";
 import { StatusBadge } from "./StatusBadge";
 import { TerminalSection } from "./terminal/TerminalSection";
 import "./runners.css";
-import { Skeleton } from "../../ui/Skeleton";
 
 /** Owner-only runner card: identity to verify, project permissions and lifecycle actions. */
 export function RunnerPage() {
@@ -37,7 +36,8 @@ export function RunnerPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
 
-  if (runner.isPending) return <Skeleton variant="page" />;
+  const back = { to: "/runners", label: t("runners.back") };
+  if (runner.isPending) return <PageSkeleton back={back} />;
   if (isApiError(runner.error, "not_found")) {
     return (
       <>
@@ -47,7 +47,9 @@ export function RunnerPage() {
       </>
     );
   }
-  if (runner.isError) return <ErrorState message={errorMessage(t, runner.error)} onRetry={() => void runner.refetch()} />;
+  if (runner.isError) {
+    return <PageError title={t("runners.detailTitle")} back={back} message={errorMessage(t, runner.error)} onRetry={() => void runner.refetch()} />;
+  }
   return <RunnerCard runner={runner.data} />;
 }
 

@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
 import { TextAreaField } from "../../ui/Field";
-import { ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -13,7 +13,6 @@ import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { useTelegramMainButton } from "../telegram/buttons";
 import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
-import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
@@ -22,7 +21,8 @@ export function ApprovalPage() {
   const { id = "" } = useParams();
   const q = useApproval(id);
 
-  if (q.isPending) return <Skeleton variant="page" />;
+  const back = { to: "/approvals", label: t("approvals.back") };
+  if (q.isPending) return <PageSkeleton back={back} />;
   if (isApiError(q.error, "not_found")) {
     return (
       <>
@@ -32,7 +32,9 @@ export function ApprovalPage() {
       </>
     );
   }
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError) {
+    return <PageError title={t("approvals.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return <ApprovalCard d={q.data} />;
 }
 

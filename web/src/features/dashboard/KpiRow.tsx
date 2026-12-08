@@ -104,18 +104,23 @@ export function KpiRow({ o }: { o: Overview }) {
   );
 }
 
-/** Placeholder tiles while the first response is on its way. */
-export function KpiSkeleton() {
+/**
+ * Placeholder tiles while the first response is on its way, in the real row's container and tile count (7 for the
+ * Owner, who also sees runners), so the container queries give the same columns and nothing moves when data arrives.
+ */
+export function KpiSkeleton({ tiles }: { tiles: 6 | 7 }) {
   const { t } = useTranslation();
   return (
-    <ul className="kpi-row" aria-busy="true" aria-label={t("overview.loadingMetrics")}>
-      {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="stat-tile skeleton-tile" aria-hidden="true">
-          <span className="skeleton-block skeleton-line short" />
-          <span className="skeleton-block skeleton-figure" />
-          <span className="skeleton-block skeleton-line" />
-        </li>
-      ))}
-    </ul>
+    <div className="kpi-section">
+      <ul className="kpi-row" data-tiles={tiles} aria-busy="true" aria-label={t("overview.loadingMetrics")}>
+        {Array.from({ length: tiles }, (_, i) => (
+          <li key={i} className="stat-tile skeleton-tile" aria-hidden="true">
+            <span className="skeleton-block skeleton-line short" />
+            <span className="skeleton-block skeleton-figure" />
+            <span className="skeleton-block skeleton-line" />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

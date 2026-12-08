@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
+import { linkError } from "./signInError";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -85,12 +86,12 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
     clear(f);
   };
 
+  const toSignIn = { to: "/", label: t("login.backToSignIn") };
   return (
-    <AuthLayout>
-      <PageHeading>{t("invite.title")}</PageHeading>
-      {!token && <ErrorState message={t("invite.invitation_invalid")} />}
+    <AuthLayout title={t("invite.title")} mark={!token || (preview.isError && !created) ? "none" : "kibi"}>
+      {!token && <ErrorState title={t("login.linkInvalidTitle")} message={t("invite.invitation_invalid")} back={toSignIn} />}
       {token && preview.isPending && <Loading />}
-      {token && preview.isError && !created && <ErrorState message={errorMessage(t, preview.error)} />}
+      {token && preview.isError && !created && <ErrorState title={linkError(preview.error, "invitation_") ? t("login.linkInvalidTitle") : undefined} message={errorMessage(t, preview.error)} back={toSignIn} />}
       {created && (
         <section className="card secret" aria-labelledby="invite-done">
           <h2 id="invite-done" ref={doneHeading} tabIndex={-1}>

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { AuthLayout } from "../identity/AuthLayout";
@@ -58,21 +58,19 @@ export function TelegramWebLoginPage() {
 
   if (!result || !intent) {
     return (
-      <AuthLayout>
-        <PageHeading>{t("telegramWeb.failedTitle")}</PageHeading>
-        <p>{result ? t("telegramWeb.notStartedHere") : t("telegramWeb.noResult")}</p>
+      <AuthLayout title={t("telegramWeb.failedTitle")} mark="error">
+        <p role="alert" className="auth-reason">{result ? t("telegramWeb.notStartedHere") : t("telegramWeb.noResult")}</p>
         <BackLinks />
       </AuthLayout>
     );
   }
   if (intent === "link") return <LinkWithPassword result={result} message={message} />;
   return (
-    <AuthLayout>
-      <PageHeading>{login.isError ? t("telegramWeb.failedTitle") : t("telegramWeb.signingInTitle")}</PageHeading>
+    <AuthLayout title={login.isError ? t("telegramWeb.failedTitle") : t("telegramWeb.signingInTitle")} mark={login.isError ? "error" : "kibi"}>
       {!login.isError && <Loading label={t("telegramWeb.signingIn")} />}
       {login.isError && (
         <>
-          <ErrorState message={message(login.error)} />
+          <p role="alert" className="auth-reason">{message(login.error)}</p>
           {isApiError(login.error, "telegram_not_linked") && <p>{t("telegramWeb.notLinkedHelp")}</p>}
           <BackLinks />
         </>
@@ -84,7 +82,7 @@ export function TelegramWebLoginPage() {
 function BackLinks() {
   const { t } = useTranslation();
   return (
-    <div className="form-actions">
+    <div className="form-actions auth-actions">
       <Link className="button primary" to="/" replace>
         {t("telegramWeb.backToSignIn")}
       </Link>
@@ -127,8 +125,7 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
   }
 
   return (
-    <AuthLayout>
-      <PageHeading>{link.isSuccess ? t("telegramWeb.linkedTitle") : t("telegramWeb.linkTitle")}</PageHeading>
+    <AuthLayout title={link.isSuccess ? t("telegramWeb.linkedTitle") : t("telegramWeb.linkTitle")}>
       {me.isPending ? (
         <Loading label={t("app.loading")} />
       ) : link.isSuccess ? (

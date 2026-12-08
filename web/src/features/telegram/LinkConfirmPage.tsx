@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { AuthLayout } from "../identity/AuthLayout";
@@ -19,8 +19,7 @@ export function LinkConfirmPage({ initData, onDone }: { initData: string; onDone
   }, [code]);
 
   return (
-    <AuthLayout>
-      <PageHeading>{t("telegram.linkTitle")}</PageHeading>
+    <AuthLayout title={t("telegram.linkTitle")} mark={preview.isError ? "none" : "kibi"}>
       {preview.isPending && <Loading />}
       {preview.isError && <ErrorState message={errorMessage(t, preview.error)} />}
       {preview.data && !code && (

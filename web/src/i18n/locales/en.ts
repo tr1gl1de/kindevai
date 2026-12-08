@@ -14,6 +14,7 @@ export const en = {
     loading: "Loading…",
     unreachable: "Cannot reach the Kindevai server. Check that it is running and try again.",
     retry: "Try again",
+    errorTitle: "This could not be loaded",
     loadFailed: "This page could not be loaded. The app may have been updated: reload to continue.",
     reload: "Reload",
     signedInAs: "Signed in as",
@@ -50,7 +51,7 @@ export const en = {
     alertsOpen_other: "{{count}} open alerts",
     notFound: "Page not found",
     notFoundText: "There is nothing at this address.",
-    home: "Go to the overview",
+    notFoundNext: "Where to go next",
   },
   userMenu: {
     label: "User menu",
@@ -114,9 +115,14 @@ export const en = {
   },
   setup: {
     title: "Set up Kindevai",
-    intro: "Create the Owner account. The one-time setup token is in the file secrets/setup-token in the data directory on the server.",
+    intro: "Create the Owner account. You need the one-time setup token from the server.",
+    tokenRun: "On the server, print the token:",
+    tokenDocker: "With Docker:",
+    tokenFile: "It is also in this file in the data directory:",
+    copyCommand: "Copy command",
+    copyFailed: "Copying is not available in this browser. Select the command and copy it.",
     token: "Setup token",
-    tokenHint: "On the server run: ai-platform setup-token (Docker: docker compose exec cp ai-platform setup-token). Valid for one hour.",
+    tokenHint: "Valid for one hour.",
     login: "Owner login",
     loginHint: "3–64 characters: letters a–z, digits, dot, dash, underscore.",
     password: "Password",
@@ -516,6 +522,7 @@ export const en = {
   },
   approvals: {
     title: "Approvals",
+    detailTitle: "Approval", // KIN-187: the heading of its page while the data is missing
     intro: "Plans rated L2/L3 and steps that went beyond their approved scope wait here for the Owner.",
     introMore: "Every decision applies to one plan revision.",
     filterLabel: "Show",
@@ -629,6 +636,7 @@ export const en = {
   },
   tasks: {
     title: "Tasks",
+    detailTitle: "Task", // KIN-187: the heading of its page while the data is missing
     projectLink: "Tasks of this project",
     intro: "Tasks of your projects: their state, the plan they run, and the time AI agents spent on them.",
     filterProject: "Project",
@@ -1082,6 +1090,8 @@ export const en = {
     err_disabled_globally: "The Owner disabled this CLI globally; it cannot be enabled in a project.",
   },
   login: {
+    linkInvalidTitle: "This link does not work", // KIN-187: an invalid, used or expired recovery or invitation link
+    backToSignIn: "Back to sign in", // KIN-187: the way back from an invalid recovery or invitation link
     title: "Sign in",
     login: "Login",
     password: "Password",
@@ -1219,6 +1229,7 @@ export const en = {
   },
   projects: {
     title: "Projects",
+    detailTitle: "Project", // KIN-187: the heading of its page while the data is missing
     new: "New project",
     cancel: "Cancel",
     name: "Name",
@@ -1279,6 +1290,7 @@ export const en = {
   },
   runners: {
     title: "Runners",
+    detailTitle: "Runner", // KIN-187: the heading of its page while the data is missing
     intro: "Machines that run AI CLIs for your projects.",
     introMore: "A new machine enrolls with a one-time token and waits until you verify its fingerprint and approve it.",
     add: "Add runner",

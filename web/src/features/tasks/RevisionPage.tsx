@@ -5,12 +5,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { PlanChange, PlanRevision, PlanStep, RevisionDiff } from "../../api/types";
 import { SelectField } from "../../ui/Field";
-import { ErrorState, PageHeading } from "../../ui/feedback";
+import { PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
-import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 
 const shortHash = (h: string) => h.slice(0, 12);
@@ -37,8 +36,11 @@ export function RevisionPage() {
       </>
     );
   }
-  if (q.isPending) return <Skeleton variant="page" />;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  const back = { to: `/tasks/${encodeURIComponent(id)}`, label: t("planRevision.backToTask") };
+  if (q.isPending) return <PageSkeleton back={back} />;
+  if (q.isError) {
+    return <PageError title={t("planRevision.title", { n })} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return (
     <RevisionView
       d={q.data}

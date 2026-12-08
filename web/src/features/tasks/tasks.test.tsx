@@ -121,13 +121,45 @@ describe("task list", () => {
     await renderApp("/tasks");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { name: "No tasks yet" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Create task" }));
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument(); // the form opens on demand (KIN-182)
+    const open = await screen.findByRole("button", { name: "New task" });
+    await user.click(open);
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Create task" }));
     expect(screen.getByLabelText("Title")).toHaveAccessibleDescription("Fill in this field.");
     expect(screen.getByLabelText("Title")).toHaveFocus();
     await fill(user, screen.getByLabelText("Title"), "Try it");
     await user.click(screen.getByRole("button", { name: "Create task" }));
     await expectStatus("Task “Try it” created.");
     expect(body).toEqual({ projectId: "p1", title: "Try it" });
+    await waitFor(() => expect(screen.queryByLabelText("Title")).not.toBeInTheDocument());
+  });
+
+  // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.
+  it("offers New task in the page header, above the list, and opens the form there", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha, beta])),
+      http.get("/api/tasks", () =>
+        json<TaskList>({ tasks: [listItem({}), listItem({ id: "t2", title: "Fix CI" })], total: { ms: 90_000, status: "running" } }),
+      ),
+    );
+    const { container } = await renderApp("/tasks?projectId=p2");
+    const user = userEvent.setup();
+    const table = await screen.findByRole("table", { name: "Tasks" });
+    const open = screen.getByRole("button", { name: "New task" });
+    const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(before(open, table)).toBe(true);
+    expect(screen.queryByRole("region", { name: "New task" })).not.toBeInTheDocument();
+    await user.click(open);
+    const form = screen.getByRole("region", { name: "New task" });
+    expect(before(form, table)).toBe(true);
+    expect(within(form).getByLabelText("Title")).toHaveFocus();
+    expect(within(form).getByLabelText("Project")).toHaveDisplayValue("Beta"); // the filtered project
+    await expectAccessible(container);
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "New task" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();
   });
 
   it("is translated to Russian", async () => {

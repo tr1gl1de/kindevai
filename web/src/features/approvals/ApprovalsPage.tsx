@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { Approval } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
+import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -52,8 +52,16 @@ export function ApprovalsPage() {
 function ApprovalTable({ items }: { items: Approval[] }) {
   const { t } = useTranslation();
   const columns: Column<Approval>[] = [
-    { key: "task", header: t("approvals.colTask"), render: (a) => a.taskTitle, sortValue: (a) => a.taskTitle },
-    { key: "project", header: t("approvals.colProject"), render: (a) => a.projectName, sortValue: (a) => a.projectName ?? "" },
+    { key: "task", header: t("approvals.colTask"), render: (a) => a.taskTitle, sortValue: (a) => a.taskTitle, className: "cell-main" },
+    // KIN-182: beside the context panel (1440 px) and on a tablet the project and plan columns drop out first.
+    {
+      key: "project",
+      header: t("approvals.colProject"),
+      render: (a) => a.projectName,
+      sortValue: (a) => a.projectName ?? "",
+      hideBelow: 900,
+      className: "cell-nowrap",
+    },
     {
       key: "request",
       header: t("approvals.colRequest"),
@@ -65,12 +73,13 @@ function ApprovalTable({ items }: { items: Approval[] }) {
       ),
     },
     { key: "risk", header: t("approvals.colRisk"), render: (a) => <RiskBadge risk={a.risk} />, sortValue: (a) => a.risk },
-    { key: "revision", header: t("approvals.colRevision"), render: (a) => a.planRevision },
+    { key: "revision", header: t("approvals.colRevision"), render: (a) => a.planRevision, hideBelow: 1000 },
     {
       key: "requested",
       header: t("approvals.colRequested"),
       render: (a) => <RelativeTime iso={a.requestedAt} />,
       sortValue: (a) => a.requestedAt,
+      className: "cell-nowrap",
     },
     { key: "state", header: t("approvals.colState"), render: (a) => <StateBadge state={a.state} /> },
   ];
@@ -81,7 +90,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
       rows={items}
       rowKey={(a) => a.id}
       rowHref={(a) => `/approvals/${encodeURIComponent(a.id)}`}
-      cardsBelow={WIDE_TABLE}
+      cardsBelow={LIST_CARDS_BELOW}
     />
   );
 }

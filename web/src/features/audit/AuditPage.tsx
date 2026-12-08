@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
@@ -11,7 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
-import { isKnownKind, kindKey } from "./kinds";
+import { actorLabel, isKnownKind, kindLabel } from "./kinds";
 import "./audit.css";
 import { Skeleton } from "../../ui/Skeleton";
 
@@ -69,7 +69,9 @@ export function AuditPage() {
   return (
     <>
       <PageHeading>{t("audit.title")}</PageHeading>
-      <p className="muted">{t("audit.intro")}</p>
+      <p className="muted">
+        {t("audit.intro")} <Link to="/audit/review">{t("audit.reviewLink")}</Link>
+      </p>
       <Filters
         initial={applied}
         projects={projects.data ?? []}
@@ -193,29 +195,12 @@ function Filters({
 
 type T = TFunction;
 
-/** Translated name of a kind; a kind without a label yet (added by a later task) shows its identifier. */
-function kindLabel(t: T, kind: string): string {
-  if (!isKnownKind(kind)) return kind;
-  return t(`audit.kinds.${kindKey(kind)}` as "audit.kinds.user_created");
-}
-
-function actorLabel(t: T, e: AuditEvent): string {
-  switch (e.actor.type) {
-    case "system":
-      // A failed sign-in has no authenticated actor.
-      return e.actor.id === "anonymous" ? t("audit.actor_anonymous") : t("audit.actor_system");
-    case "runner":
-      return t("audit.actor_runner", { label: e.actor.label || e.actor.id });
-    default:
-      return e.actor.label || e.actor.id;
-  }
-}
 
 /** The log's columns; on phones each event is a card (DataTable, KIN-163). */
 function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Column<AuditEvent>[] {
   return [
     { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
-    { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e) },
+    { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e.actor) },
     {
       key: "kind",
       header: t("audit.kind"),
@@ -240,7 +225,7 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Co
   ];
 }
 
-function EventDetails({ event: e }: { event: AuditEvent }) {
+export function EventDetails({ event: e }: { event: AuditEvent }) {
   const details = Object.entries(e.details ?? {}).sort(([a], [b]) => a.localeCompare(b));
   return (
     <>

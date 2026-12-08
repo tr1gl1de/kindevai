@@ -31,6 +31,7 @@ const AccountPage = page(() => import("../features/identity/AccountPage"), "Acco
 const SecurityPage = page(() => import("../features/identity/SecurityPage"), "SecurityPage");
 const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
 const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
+const ReviewPage = page(() => import("../features/audit/ReviewPage"), "ReviewPage"); // KIN-199
 const RunnerPage = page(() => import("../features/runners/RunnerPage"), "RunnerPage");
 const ApprovalPage = page(() => import("../features/approvals/ApprovalPage"), "ApprovalPage");
 const ApprovalsPage = page(() => import("../features/approvals/ApprovalsPage"), "ApprovalsPage");
@@ -139,6 +140,7 @@ function Gate() {
             {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
             {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
             {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
+            {me.data.role === "owner" && <Route path="/audit/review" element={<ReviewPage />} />}
             {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
             {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
             <Route path="*" element={<PageNotFound />} />

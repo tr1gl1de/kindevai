@@ -94,8 +94,12 @@ export function RecoverPage() {
             {t("recover.doneTitle")}
           </h2>
           <p>{t("recover.doneText")}</p>
+          <p>{t("recover.doneReview")}</p>
           <div className="form-actions">
-            <button type="button" className="button primary" onClick={() => navigate("/", { replace: true })}>
+            <button type="button" className="button primary" onClick={() => navigate("/audit/review", { replace: true })}>
+              {t("recover.reviewChanges")}
+            </button>
+            <button type="button" className="button" onClick={() => navigate("/", { replace: true })}>
               {t("recover.toDashboard")}
             </button>
           </div>

@@ -165,6 +165,18 @@ func (s *InvitationsService) List(ctx context.Context, actor auth.Principal) ([]
 	return out, nil
 }
 
+// Get returns one invitation with its state (Owner only; domain.ErrNotFound), for the security review (KIN-199).
+func (s *InvitationsService) Get(ctx context.Context, actor auth.Principal, id string) (InvitationView, error) {
+	if err := ownerOnly(actor); err != nil {
+		return InvitationView{}, err
+	}
+	inv, err := s.Invitations.ByID(ctx, id)
+	if err != nil {
+		return InvitationView{}, err
+	}
+	return InvitationView{Invitation: inv, State: inv.State(s.Now())}, nil
+}
+
 // Revoke withdraws a pending invitation (Owner only).
 func (s *InvitationsService) Revoke(ctx context.Context, actor auth.Principal, id string) error {
 	if err := ownerOnly(actor); err != nil {

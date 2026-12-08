@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -30,6 +30,8 @@ import {
 // - docs/demo/raw/ — the same screens unframed (not committed; the CI artifact carries them);
 // - docs/demo/core-flow-en.webm — the core flow: a new task, Plan with AI, an approval, the merge, the Telegram message
 //   and the Mini App it opens.
+// Both tests write into a staging folder; the last one moves the complete kit into docs/demo, so a failed run never
+// leaves old and new shots mixed there.
 // The browser clock stands still at the seed's "now" and live API values are pinned to it (support/demo.ts), so
 // the shots do not change between runs.
 
@@ -38,7 +40,8 @@ test.describe.configure({ mode: "serial" });
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
 const out = path.join(repo, "docs", "demo");
-const raw = path.join(out, "raw");
+const stage = path.join(repo, "web", "test-results", "capture", "kit");
+const raw = path.join(stage, "raw");
 const LOCALE_KEY = "kindevai.locale"; // src/i18n LOCALE_STORAGE_KEY
 
 const state = () => JSON.parse(process.env.VISUAL_STATE ?? "{}") as { cookies: []; origins: [] };
@@ -72,7 +75,7 @@ async function loadAssets(): Promise<Assets> {
 
 /** PNG with a 256-colour palette (libimagequant): UI shots lose nothing visible and shrink 3–4x. */
 async function optimise(png: Buffer): Promise<Buffer> {
-  return sharp(png).png({ palette: true, quality: 90, effort: 10, compressionLevel: 9 }).toBuffer();
+  return sharp(png).png({ palette: true, quality: 90, effort: 7, compressionLevel: 9 }).toBuffer();
 }
 
 function miniAppFragment(theme: Theme, lang: Lang): string {
@@ -157,7 +160,7 @@ async function render(browser: Browser, html: string, file: string) {
     const page = await ctx.newPage();
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    await writeFile(path.join(out, file), await optimise(await page.screenshot()));
+    await writeFile(path.join(stage, file), await optimise(await page.screenshot()));
   } finally {
     await ctx.close();
   }
@@ -187,12 +190,16 @@ async function projectOf(page: Page, title: string): Promise<string> {
 
 const png = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
 
+let ffmpegBin = "";
+
 test.beforeAll(async () => {
-  await rm(raw, { recursive: true, force: true });
+  ffmpegBin = await ffmpeg(); // before minutes of capture, not after
+  await rm(stage, { recursive: true, force: true });
   await mkdir(raw, { recursive: true });
 });
 
 test("hero screens, framed in the brand, light and dark, English and Russian", async ({ browser }) => {
+  test.setTimeout(900_000); // 24 shots and 20 frames, one after the other
   const assets = await loadAssets();
   const ids = await captureIds(browser);
   for (const v of variants) {
@@ -269,7 +276,10 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
     // Plan with AI: the demo plans, implements, reviews, opens the pull request and merges.
     await press(page, header.getByRole("button", { name: "Plan with AI" }));
     const confirm = page.getByRole("alertdialog");
-    if (await confirm.isVisible().catch(() => false)) await press(page, confirm.getByRole("button", { name: "Plan with AI" }));
+    // The confirmation shows only on some installations: wait for it briefly instead of a one-off check.
+    if (await confirm.waitFor({ timeout: 2_000 }).then(() => true, () => false)) {
+      await press(page, confirm.getByRole("button", { name: "Plan with AI" }));
+    }
     await page.waitForTimeout(4000);
 
     // Meanwhile a risky plan waits for the Owner: approve it in the Approval Center.
@@ -310,20 +320,35 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
   } finally {
     await ctx.close();
   }
-  await compress(await video!.path(), path.join(out, "core-flow-en.webm"));
+  await compress(await video!.path(), path.join(stage, "core-flow-en.webm"));
+  // The whole kit is there: replace docs/demo's shots with it (raw/ entirely, the rest file by file).
+  await rm(path.join(out, "raw"), { recursive: true, force: true });
+  await cp(stage, out, { recursive: true });
 });
 
-/** Playwright's own ffmpeg build (installed with its Chromium; it records the video), the newest one. */
+/** Playwright's browser folder (https://playwright.dev/docs/browsers#managing-browser-binaries). */
+function browsersRoot(): string {
+  const env = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (env === "0") return path.join(repo, "web", "node_modules", "playwright-core", ".local-browsers");
+  if (env) return env;
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Caches", "ms-playwright");
+  if (process.platform === "win32") return path.join(process.env.LOCALAPPDATA ?? os.homedir(), "ms-playwright");
+  return path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"), "ms-playwright");
+}
+
+/** Playwright's own ffmpeg build, the newest one (`make demo-capture` installs it; it also records the video). */
 async function ffmpeg(): Promise<string> {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), ".cache", "ms-playwright");
-  const dirs = (await readdir(root)).filter((d) => /^ffmpeg-\d+$/.test(d)).sort((a, b) => Number(b.slice(7)) - Number(a.slice(7)));
+  const root = browsersRoot();
+  const dirs = (await readdir(root).catch(() => [] as string[]))
+    .filter((d) => /^ffmpeg-\d+$/.test(d))
+    .sort((a, b) => Number(b.slice(7)) - Number(a.slice(7)));
   const bin = { linux: "ffmpeg-linux", darwin: "ffmpeg-mac", win32: "ffmpeg-win64.exe" }[process.platform as string];
-  if (!dirs[0] || !bin) throw new Error(`no Playwright ffmpeg under ${root}`);
+  if (!dirs[0] || !bin) throw new Error(`no Playwright ffmpeg under ${root}: run "npx playwright install ffmpeg" in web/`);
   return path.join(root, dirs[0], bin);
 }
 
 /** Re-encodes the recording (realtime VP9 at 3.6 Mbit/s) for size: constant quality, ~5x smaller, same look. */
 async function compress(from: string, to: string) {
-  await promisify(execFile)(await ffmpeg(), ["-loglevel", "error", "-y", "-i", from, "-an", "-c:v", "libvpx-vp9", "-crf", "38",
+  await promisify(execFile)(ffmpegBin, ["-loglevel", "error", "-y", "-i", from, "-an", "-c:v", "libvpx-vp9", "-crf", "38",
     "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", to]);
 }

@@ -111,10 +111,10 @@ describe("the kit's README", () => {
   it("lists every shot and the recording, in English and Russian, and the root READMEs link it", () => {
     for (const file of ["README.md", "README.ru.md"]) {
       const doc = readFileSync(path.join(repo, "docs", "demo", file), "utf8");
-      for (const key of [...heroes.map((h) => h.key), miniApp.key]) expect(doc, file).toContain(`\`${key}-*.png\``);
-      expect(doc, file).toContain("core-flow-en.webm");
-      expect(doc, file).toContain("make demo-capture");
-      expect(readFileSync(path.join(repo, file), "utf8"), `root ${file}`).toContain(`(docs/demo/${file})`);
+      for (const key of [...heroes.map((h) => h.key), miniApp.key]) expect(doc).toContain(`\`${key}-*.png\``);
+      expect(doc).toContain("core-flow-en.webm");
+      expect(doc).toContain("make demo-capture");
+      expect(readFileSync(path.join(repo, file), "utf8")).toContain(`(docs/demo/${file})`);
     }
   });
 });

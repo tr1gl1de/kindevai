@@ -20,7 +20,7 @@ Every screen is captured in light and dark, English and Russian: `<screen>-<them
 | Runner and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
 | Approvals | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
 | Telegram Mini App | `miniapp-*.png` | The Overview and a task inside Telegram, in phone frames |
-| Core flow (video) | `core-flow-en.webm` | ~60 s: a new task, Plan with AI, an approval, the merge, the Telegram message and the Mini App it opens |
+| Core flow (video) | `core-flow-en.webm` | ~40 s: a new task, Plan with AI, an approval, the merge, the Telegram message and the Mini App it opens |
 
 The CI artifact also carries `raw/`: the same screens without a frame (2880×1800 px, Mini App 780×1440 px), for
 your own slides.

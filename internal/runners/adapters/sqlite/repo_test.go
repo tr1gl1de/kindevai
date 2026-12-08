@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"maps"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -269,5 +271,42 @@ func TestMarkSeen(t *testing.T) {
 	}
 	if err := r.MarkSeen(ctx, "nope", seen); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown runner = %v", err)
+	}
+}
+
+// KIN-181: the alert list names its runners with one query for the whole list; unknown ids are left out, and a list
+// longer than SQLite's bound-parameter limit is split into batches.
+func TestHostnamesInOneBatch(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	ctx := t.Context()
+	for i, host := range []string{"build-01", "anna-macbook"} {
+		tok, _, err := domain.NewEnrollmentToken(rand.Reader, "t"+strconv.Itoa(i), "owner1", t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.CreateToken(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+		key, _ := newKey(t)
+		run := domain.Enroll("r"+strconv.Itoa(i), tok, key, domain.Metadata{Hostname: host, OS: "linux", Arch: "amd64"}, t0)
+		if err := r.CreateRunner(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := []string{"r0", "gone", "r1"}
+	for i := range 1200 {
+		ids = append(ids, "x"+strconv.Itoa(i))
+	}
+	got, err := r.Hostnames(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"r0": "build-01", "r1": "anna-macbook"}; !maps.Equal(got, want) {
+		t.Fatalf("Hostnames = %v, want %v", got, want)
+	}
+	if got, err := r.Hostnames(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v, %v", got, err)
 	}
 }

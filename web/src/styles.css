@@ -174,6 +174,10 @@ a {
   color: var(--link);
 }
 
+/* A CLI flag inside a sentence breaks between words, never at its own hyphens (KIN-181, ui/CliText.tsx). */
+code.cli-flag {
+  white-space: nowrap;
+}
 code,
 pre,
 kbd,
@@ -801,6 +805,11 @@ h3 {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+/* A detail page's title with its state badges right after it, not pushed to the far edge (KIN-181). */
+.page-head-badges {
+  justify-content: flex-start;
+  gap: 8px 12px;
 }
 .page-heading {
   margin: 8px 0;

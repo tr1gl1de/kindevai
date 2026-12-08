@@ -130,7 +130,7 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : !q.data ? null : !q.data.measuredAt ? (
         <p className="muted">
-          {t("mirrors.notMeasured")} <code>ai-runner run --measure-space</code>
+          {t("mirrors.notMeasured")} <code className="cli-flag">ai-runner run --measure-space</code>
         </p>
       ) : q.data.mirrors.length === 0 ? (
         <p className="muted">{t("mirrors.none", { date: formatDateTime(q.data.measuredAt, lng) })}</p>

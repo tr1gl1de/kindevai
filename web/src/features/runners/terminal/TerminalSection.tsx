@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Runner } from "../../../api/types";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
+import { CliText } from "../../../ui/CliText";
 import { FormAlert, Loading } from "../../../ui/feedback";
 import { errorMessage } from "../../../ui/errors";
 import { StepUpDialog } from "../../identity/StepUpDialog";
@@ -44,7 +45,9 @@ export function TerminalSection({ runner }: { runner: Runner }) {
   return (
     <Card title={t("terminal.title")} className="page-section terminal-card">
       {!allowed ? (
-        <p>{t("terminal.unavailable")}</p>
+        <p>
+          <CliText>{t("terminal.unavailable")}</CliText>
+        </p>
       ) : step.step === "open" ? (
         <Suspense fallback={<Loading />}>
           <TerminalPanel

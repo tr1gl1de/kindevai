@@ -686,3 +686,57 @@ func TestListNamesRunnersAndTasks(t *testing.T) {
 		t.Fatalf("without a names port: %d views, err %v", len(vs), err)
 	}
 }
+
+// recordingNames records which ids each lookup was asked for.
+type recordingNames struct{ runners, tasks *[]string }
+
+func (n recordingNames) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	*n.runners = append(*n.runners, ids...)
+	return map[string]string{"R1": "build-01"}, nil
+}
+
+func (n recordingNames) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	*n.tasks = append(*n.tasks, ids...)
+	return map[string]string{"T1": "Fix login"}, nil
+}
+
+// AC (KIN-181): runner names stay the Owner's — a project member's list never even asks for them (not just hides the
+// answer), while the Owner's list asks once for every distinct runner and task id of the whole list.
+func TestRunnerNamesAreLookedUpOnlyForTheOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	ctx := t.Context()
+	for i, o := range []domain.Occurrence{
+		{ProjectID: "p1", Kind: domain.KindCLIHeld, Severity: domain.SeverityWarning, DedupKey: "cli/R1",
+			Subject: "claude @ R1", Details: map[string]string{"runnerId": "R1"}},
+		{ProjectID: "p1", Kind: domain.KindTaskBlocked, Severity: domain.SeverityWarning, DedupKey: "task/T1", Subject: "T1"},
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R1", Subject: "R1"},
+	} {
+		if err := f.svc.Raise(ctx, "e"+strconv.Itoa(i), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var runnerIDs, taskIDs []string
+	f.svc.Names = recordingNames{runners: &runnerIDs, tasks: &taskIDs}
+	if _, err := f.svc.List(ctx, member, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(runnerIDs) != 0 || !slices.Equal(taskIDs, []string{"T1"}) {
+		t.Fatalf("member's lookups: runners %v, tasks %v; want none and [T1]", runnerIDs, taskIDs)
+	}
+
+	runnerIDs, taskIDs = nil, nil
+	vs, err := f.svc.List(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(runnerIDs, []string{"R1"}) || !slices.Equal(taskIDs, []string{"T1"}) {
+		t.Fatalf("owner's lookups: runners %v, tasks %v; want [R1] and [T1]", runnerIDs, taskIDs)
+	}
+	for _, v := range vs {
+		if v.Alert.Subject == "R1" && v.Names["R1"] != "build-01" {
+			t.Errorf("owner's names of R1 = %v", v.Names)
+		}
+	}
+}

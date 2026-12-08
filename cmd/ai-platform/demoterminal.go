@@ -182,7 +182,7 @@ func (sh *demoShell) run(cmd string) string {
 		return ""
 	case "help":
 		return lines("Commands in the demo terminal: help, ls, pwd, whoami, hostname, date, uptime, df -h,",
-			"git status, git log, ai-runner status, clear, exit.")
+			"git status, git log, ai-runner status, colors, clear, exit.")
 	case "ls":
 		return lines("events  repos  sessions  workspaces")
 	case "ls repos":
@@ -213,6 +213,10 @@ func (sh *demoShell) run(cmd string) string {
 	case "ai-runner status":
 		return lines("runner "+sh.host+": connected to the control plane", "terminal: allowed (--allow-terminal)",
 			"steps: 1 running, max parallel 2")
+	case "colors":
+		// 24-bit (truecolor) SGR, as modern CLIs and prompts print it; the visual suite checks it renders (KIN-205).
+		return lines("24-bit colour: \x1b[38;2;255;121;0mforeground #ff7900\x1b[0m  " +
+			"\x1b[48;2;46;91;255m\x1b[38;2;255;255;255m background #2e5bff \x1b[0m")
 	case "clear":
 		return "\x1b[2J\x1b[H"
 	}

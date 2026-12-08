@@ -116,3 +116,19 @@ func TestNoDemoTerminalOutsideDemoMode(t *testing.T) {
 		t.Fatalf("precheck without the demo = %v, want offline", err)
 	}
 }
+
+// AC (KIN-205): the demo shell prints a 24-bit (truecolor) sample, foreground and background, so the visual suite can
+// check that the runner terminal shows truecolor output under the CSP.
+func TestDemoTerminalPrintsATruecolorSample(t *testing.T) {
+	t.Parallel()
+	sh := &demoShell{host: "build-01"}
+	out := sh.run("colors")
+	for _, want := range []string{"\x1b[38;2;255;121;0m", "\x1b[48;2;46;91;255m", "\x1b[0m"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("colors output lacks %q:\n%q", want, out)
+		}
+	}
+	if !strings.Contains(sh.run("help"), "colors") {
+		t.Error("help does not list colors")
+	}
+}

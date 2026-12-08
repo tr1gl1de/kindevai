@@ -5,7 +5,7 @@ export
 
 GO_PKGS ?= ./...
 # Per-package limit. Tests copy a once-migrated template DB (internal/platform/db/dbtest, KIN-175), so the slowest
-# package (cmd/ai-platform) takes ~110 s under -race on CI runners; a package that needs more than this is a regression.
+# package (cmd/ai-platform) takes ~55 s under -race on CI runners (KIN-193); a package that needs more than this is a regression.
 GO_TEST_TIMEOUT ?= 5m
 # KIN-193: -race also turns on checkptr everywhere; in modernc.org/sqlite/lib (C transpiled to Go, one unsafe pointer
 # conversion per line) it doubled the time of every SQL statement parsed, so the demo seed took ~1 min on CI. The race

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -21,48 +21,63 @@ export function DeleteArtifactButton({ taskId, a, size = "sm", anchor, onDeleted
   onDeleted?: () => void;
 }) {
   const { t } = useTranslation();
-  const notify = useNotify();
-  const del = useDeleteArtifact(taskId);
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string>();
-  const button = useRef<HTMLButtonElement>(null);
-  const cancel = useCallback(() => {
-    setConfirming(false);
-    setError(undefined);
-  }, []);
+  // The element the dialog's focus lands near once the file is gone: the given anchor, else this button.
+  const [confirming, setConfirming] = useState<HTMLElement | null>(null);
+  const close = useCallback(() => setConfirming(null), []);
   return (
     <>
-      <Button ref={button} variant="danger" size={size} aria-label={t("artifacts.deleteName", { name: a.name })}
-        onClick={() => setConfirming(true)}>
+      <Button variant="danger" size={size} aria-label={t("artifacts.deleteName", { name: a.name })}
+        onClick={(e) => setConfirming(anchor ?? e.currentTarget)}>
         {t("artifacts.delete")}
       </Button>
       {confirming && (
-        <ConfirmDialog
-          title={t("artifacts.deleteTitle", { name: a.name })}
-          text={t("artifacts.deleteText")}
-          confirmLabel={t("artifacts.deleteConfirm")}
-          cancelLabel={t("artifacts.deleteKeep")}
-          busy={del.isPending}
-          onCancel={cancel}
-          onConfirm={() => {
-            setError(undefined);
-            del.mutate(a.id, {
-              onSuccess: () => {
-                setConfirming(false);
-                notify(t("artifacts.deleted", { name: a.name }));
-                const target = landing(anchor ?? button.current);
-                onDeleted?.();
-                // The card (and the buttons that held focus) is gone: land on the list's heading instead of <body>.
-                setTimeout(() => focusHeading(target), 0);
-              },
-              onError: (e) => setError(errorMessage(t, e)),
-            });
-          }}
-        >
-          <FormAlert message={error} />
-        </ConfirmDialog>
+        <DeleteArtifactDialog taskId={taskId} a={a} anchor={confirming} onClose={close} onDeleted={onDeleted} />
       )}
     </>
+  );
+}
+
+/**
+ * The confirmation of a file's Delete, with the file's name; a refused delete keeps it open with the reason (KIN-186:
+ * also opened from a file card's "…" menu).
+ */
+export function DeleteArtifactDialog({ taskId, a, anchor, onClose, onDeleted }: {
+  taskId: string;
+  a: Artifact;
+  /** An element where the file is listed: focus lands on its list's heading once the file is gone. */
+  anchor: HTMLElement | null;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const del = useDeleteArtifact(taskId);
+  const [error, setError] = useState<string>();
+  return (
+    <ConfirmDialog
+      title={t("artifacts.deleteTitle", { name: a.name })}
+      text={t("artifacts.deleteText")}
+      confirmLabel={t("artifacts.deleteConfirm")}
+      cancelLabel={t("artifacts.deleteKeep")}
+      busy={del.isPending}
+      onCancel={onClose}
+      onConfirm={() => {
+        setError(undefined);
+        del.mutate(a.id, {
+          onSuccess: () => {
+            onClose();
+            notify(t("artifacts.deleted", { name: a.name }));
+            const target = landing(anchor);
+            onDeleted?.();
+            // The card (and the buttons that held focus) is gone: land on the list's heading instead of <body>.
+            setTimeout(() => focusHeading(target), 0);
+          },
+          onError: (e) => setError(errorMessage(t, e)),
+        });
+      }}
+    >
+      <FormAlert message={error} />
+    </ConfirmDialog>
   );
 }
 

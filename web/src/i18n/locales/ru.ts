@@ -2022,6 +2022,7 @@ export const ru: Messages = {
     groupAttempt: "Попытка шага {{attempt}}",
     answerFiles: "Файлы этого ответа",
     preview: "Просмотр",
+    moreActions: "Другие действия с {{name}}",
     previewName: "Просмотр {{name}}",
     download: "Скачать",
     downloadName: "Скачать {{name}}",

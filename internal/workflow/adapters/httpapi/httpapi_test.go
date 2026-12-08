@@ -128,7 +128,7 @@ func TestTaskAPI(t *testing.T) {
 		d.Task.BlockReason != "runner" || d.Task.Reason != app.DetailNoRunner || d.CanManage {
 		t.Fatalf("detail %d %+v", c, d.Task)
 	}
-	if s := d.Execution.Steps; len(s) != 1 || s[0].State != "WAITING" || s[0].WaitReason != "runner" || s[0].Key != "success" {
+	if s := d.Execution.Steps; len(s) != 1 || s[0].State != "WAITING" || s[0].WaitReason != "runner" || s[0].Key != "implement" {
 		t.Fatalf("steps %+v", s)
 	}
 	var l struct{ Tasks []TaskView }

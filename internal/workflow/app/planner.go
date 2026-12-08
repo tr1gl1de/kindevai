@@ -78,6 +78,9 @@ type contextPayload struct {
 // planning run. A task linked to a YouTrack issue first has its context read through the outbox. A replan continues
 // the previous planner session when it runs on the same runner and CLI.
 func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
+	if s.DemoPlanner {
+		return s.RunMock(ctx, p, taskID, MockScenarios[0])
+	}
 	if s.Planning == nil {
 		return domain.Task{}, ErrPlannerUnavailable
 	}

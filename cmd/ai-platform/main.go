@@ -267,6 +267,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
 		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()
+		defer startDemoTerminal(ctx, demo, term.broker)() // KIN-183: a simulated shell, never a process
 	}
 	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
 	defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()     // KIN-131

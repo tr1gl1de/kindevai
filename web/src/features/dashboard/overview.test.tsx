@@ -149,6 +149,28 @@ describe("overview dashboard", () => {
     expect(within(card).getByRole("link", { name: "Finish in the setup guide" })).toHaveAttribute("href", "/setup");
   });
 
+  it("labels the demo's integrations as demo, never 'Not set up', in English and Russian (KIN-183)", async () => {
+    signedIn();
+    serve();
+    server.use(
+      http.get("/api/health", () => json({ status: "ok", version: "test", demo: true })),
+      http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+    );
+    const { unmount } = await renderApp("/");
+    let card = await screen.findByRole("region", { name: "Integrations" });
+    let list = await within(card).findByRole("list", { name: "Integration status" });
+    await waitFor(() => expect(within(list).getByText("GitHub").closest("li")).toHaveTextContent("Demo"));
+    for (const name of ["YouTrack", "GitHub", "Telegram bot"]) expect(within(list).getByText(name).closest("li")).toHaveTextContent("Demo");
+    expect(card).not.toHaveTextContent(/Not set up|Finish/);
+    expect(within(card).getByRole("link", { name: "Manage integrations" })).toHaveAttribute("href", "/integrations");
+    unmount();
+    await renderApp("/", "ru");
+    card = await screen.findByRole("region", { name: "Интеграции" });
+    list = await within(card).findByRole("list");
+    await waitFor(() => expect(list).toHaveTextContent("Демо"));
+    expect(card).not.toHaveTextContent(/Не настроен/);
+  });
+
   it("is scoped for members: no runner, storage or integration tiles", async () => {
     signedIn({ ...owner, role: "user" });
     serve({ ...busy, runners: null });

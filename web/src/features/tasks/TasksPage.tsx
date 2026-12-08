@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Project, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -184,6 +184,7 @@ function CreateTask({ projects, preselect }: { projects: Project[]; preselect: s
   const { t } = useTranslation();
   const notify = useNotify();
   const create = useCreateTask();
+  const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState(projects.some((p) => p.id === preselect) ? preselect : (projects[0]?.id ?? ""));
   const [formError, setFormError] = useState<string>();
@@ -202,6 +203,7 @@ function CreateTask({ projects, preselect }: { projects: Project[]; preselect: s
         onSuccess: (d) => {
           notify(t("tasks.created", { title: d.task.title }));
           setTitle("");
+          void navigate(`/tasks/${d.task.id}`); // KIN-184: the next step (Plan with AI) is on the task page
         },
         onError: (err) => {
           const v = isApiError(err) && err.field === "title" ? validationMessage(t, err.detail) : undefined;

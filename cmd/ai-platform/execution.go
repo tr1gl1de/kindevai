@@ -181,12 +181,7 @@ func wireStrictEgress(wf *workflowapp.Service, strict func(ctx context.Context, 
 // runs the mock agent, whose planner names its step after the scenario.
 type runnerDispatcher struct{ ch *runnersapp.Channel }
 
-func mockScenario(stepKey string) string {
-	if slices.Contains(protocol.MockScenarios, stepKey) {
-		return stepKey
-	}
-	return protocol.ScenarioSuccess
-}
+func mockScenario(stepKey string) string { return workflowapp.MockScenarioOf(stepKey) }
 
 func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflowapp.Assignment) error {
 	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, assignBody(a))

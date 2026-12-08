@@ -5,8 +5,12 @@ describe("formatBytes", () => {
   it("picks a unit that never rounds a small size down to zero", () => {
     expect(formatBytes(4 * 1e9, "en")).toBe("4 GB");
     expect(formatBytes(8192, "en")).toBe("8.2 kB");
-    expect(formatBytes(512, "en")).toBe("512 byte");
-    expect(formatBytes(0, "en")).toBe("0 byte");
+    expect(formatBytes(512, "en")).toBe("512 bytes");
+    expect(formatBytes(0, "en")).toBe("0 bytes");
+    expect(formatBytes(1, "en")).toBe("1 byte"); // KIN-184: pluralised
+    expect(formatBytes(1, "ru")).toBe("1 байт");
+    expect(formatBytes(2, "ru")).toBe("2 байта");
+    expect(formatBytes(169, "ru")).toBe("169 байт");
   });
 });
 

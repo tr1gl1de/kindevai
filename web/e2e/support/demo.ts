@@ -3,7 +3,7 @@
 export const DEMO_LOGIN = "demo";
 export const DEMO_PASSWORD = "kindevai-demo";
 
-/** The seed's fixed "now" (demoEpoch): the browser clock stands still here, so relative times never move. */
+/** The seed's pinned "now" (`demo --now`, Go demoEpoch): the browser clock stands still here, so relative times never move. */
 export const DEMO_NOW = "2026-12-01T09:00:00Z";
 
 export interface Ids {

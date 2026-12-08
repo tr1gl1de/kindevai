@@ -10,6 +10,7 @@ import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { agentLabel, authorLabel } from "../demo/labels";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -63,7 +64,7 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         <dd className="plan-summary">{rev.summary}</dd>
         <dt>{t("tasks.plannedBy")}</dt>
         <dd>
-          {rev.createdBy} · <RelativeTime iso={rev.createdAt} />
+          {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />
         </dd>
         {impact.map((k) => (
           <ImpactRow key={k} label={t(`tasks.impact_${k}`)} items={rev[k]} />
@@ -160,7 +161,7 @@ function PlannerRun({ taskId, run }: { taskId: string; run: PlanningRun }) {
           <>
             <dt>{t("tasks.colAgent")}</dt>
             <dd>
-              {run.model ? `${run.agent} · ${run.model}` : run.agent}
+              {run.model ? `${agentLabel(t, run.agent)} · ${run.model}` : agentLabel(t, run.agent)}
               {run.runnerId && <div className="muted">{t("tasks.plannerRunner", { runner: run.runnerId })}</div>}
             </dd>
           </>

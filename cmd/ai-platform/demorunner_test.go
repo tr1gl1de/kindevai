@@ -189,7 +189,8 @@ func TestDemoRunnerPlaysALiveTaskToTheMerge(t *testing.T) {
 	}
 }
 
-// AC (KIN-169): outside demo mode nothing changes: no review loop for mock plans and no in-process runner.
+// AC (KIN-169, KIN-184): outside demo mode nothing changes: no review loop for mock plans, no demo planner behind
+// "Plan with AI" and no in-process runner.
 func TestNoDemoRunnerOutsideDemoMode(t *testing.T) {
 	t.Parallel()
 	wf := &workflowapp.Service{}
@@ -197,7 +198,7 @@ func TestNoDemoRunnerOutsideDemoMode(t *testing.T) {
 		t.Fatal("demo GitHub wired without the demo marker")
 	}
 	startDemoRunner(t.Context(), nil, wf, nil, time.Millisecond, nil)()
-	if wf.MockReviewLoop || wf.Runners != nil || wf.Dispatcher != nil || wf.PullRequests != nil || wf.CI != nil {
+	if wf.MockReviewLoop || wf.DemoPlanner || wf.Runners != nil || wf.Dispatcher != nil || wf.PullRequests != nil || wf.CI != nil {
 		t.Fatalf("the workflow was rewired outside demo mode: %+v", wf)
 	}
 }

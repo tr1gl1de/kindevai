@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +25,8 @@ import (
 // planner, so a presenter sees a run reach the end on stage. It plays the mock agent's scenario through the review
 // loop — implement (with test evidence, changed files and two sample artifacts), an independent review, the publish of
 // the reviewed head — with a pause of `pace` per phase, then lets the pull request's CI pass on the in-process fake
-// GitHub so the policy-gated merge completes the task. It never plays a seeded task (the marker lists them), never
+// GitHub so the policy-gated merge completes the task. It plays only tasks the demo planner planned (never a seeded
+// story; "Plan with AI" and "Demo" plan with it in demo mode, KIN-184), never
 // runs a pass of the global scheduler (leases and other tasks are left alone) and makes no outbound call.
 
 // defaultDemoPace is the pause of each phase of a live demo run; maxDemoPace keeps a phase well within the lease of
@@ -44,12 +46,22 @@ func wireDemoMode(demo *demoInfo, wf *workflowapp.Service) *demoGitHub {
 	if demo == nil {
 		return nil
 	}
-	gh := newDemoGitHub()
+	last := demo.PullRequests
+	if last == nil { // a marker from before KIN-184: stay clear of whatever its seed numbered
+		last = map[string]int{}
+		for _, p := range demoProjects {
+			for _, r := range p.Repos {
+				last[r.Owner+"/"+r.Name] = demoLegacyFirstPR
+			}
+		}
+	}
+	gh := newDemoGitHub(last)
 	wf.PullRequests, wf.CI = gh, gh
 	if len(demo.OnlineRunners) == 0 {
 		return gh
 	}
 	wf.MockReviewLoop = true
+	wf.DemoPlanner = true // KIN-184: "Plan with AI" plays the demo run
 	runner := demo.OnlineRunners[0]
 	wf.Runners = demoLiveRunners{id: runner}
 	wf.Dispatcher = &demoLiveDispatcher{next: wf.Dispatcher, runner: runner}
@@ -105,14 +117,14 @@ type demoPlayer struct {
 	wf     *workflowapp.Service
 	gh     *demoGitHub
 	disp   *demoLiveDispatcher
-	demo   *demoInfo
-	seeded map[string]bool
 	pace   time.Duration
 	logger *slog.Logger
 	ciSeen map[string]time.Time // head → when the demo runner first saw its pull request
 	ciDone map[string]bool      // heads whose CI passed
 	// recovered lists the live tasks whose attempts left over from before this process started were failed.
 	recovered map[string]bool
+	// lastRecheck is when the pull requests with passed CI were last checked again (recheckPassedCI).
+	lastRecheck time.Time
 }
 
 // startDemoRunner runs the demo runner until ctx ends; the returned stop waits. A no-op outside demo mode.
@@ -122,11 +134,8 @@ func startDemoRunner(ctx context.Context, demo *demoInfo, wf *workflowapp.Servic
 	if demo == nil || gh == nil || !ok {
 		return func() {}
 	}
-	r := &demoPlayer{wf: wf, gh: gh, disp: disp, demo: demo, seeded: map[string]bool{}, pace: pace, logger: logger,
+	r := &demoPlayer{wf: wf, gh: gh, disp: disp, pace: pace, logger: logger,
 		ciSeen: map[string]time.Time{}, ciDone: map[string]bool{}, recovered: map[string]bool{}}
-	for _, id := range demo.Tasks {
-		r.seeded[id] = true
-	}
 	poll := min(max(pace/4, 10*time.Millisecond), time.Second)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -153,7 +162,7 @@ func (r *demoPlayer) pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
+	errs := []error{r.recheckPassedCI(ctx)}
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return nil
@@ -188,7 +197,8 @@ func (r *demoPlayer) pass(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// liveTasks are the tasks planned live by the mock planner, never a seeded one.
+// liveTasks are the tasks planned live by the demo (mock) planner: a seeded task only once the presenter planned it
+// live (KIN-184; the seed's own plans come from the "AI" planner, so the seeded stories stay as seeded).
 func (r *demoPlayer) liveTasks(ctx context.Context) ([]string, error) {
 	var out []string
 	for _, st := range demoLiveStates {
@@ -197,15 +207,9 @@ func (r *demoPlayer) liveTasks(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, id := range ids {
-			if r.seeded[id] {
-				continue
-			}
 			t, err := r.wf.Repo.Task(ctx, id)
 			if err != nil {
 				return nil, err
-			}
-			if r.demo.Tasks == nil && !t.CreatedAt.After(r.demo.SeededAt) { // a marker from before KIN-169
-				continue
 			}
 			if t.PlanRevision == 0 {
 				continue
@@ -287,7 +291,7 @@ func (r *demoPlayer) play(ctx context.Context, a workflowapp.Assignment) error {
 		}
 	case workflow.StepRoleReviewer:
 		b, err := json.Marshal(workflow.Review{Verdict: workflow.VerdictApprove, Findings: []workflow.Finding{},
-			Summary: "The mock change stays in its scope and its tests pass."})
+			Summary: "The change stays in its scope and its tests pass."})
 		if err != nil {
 			return err
 		}
@@ -297,9 +301,9 @@ func (r *demoPlayer) play(ctx context.Context, a workflowapp.Assignment) error {
 	default:
 		switch {
 		case scenario == protocol.ScenarioFail, scenario == protocol.ScenarioFlaky && a.Fence == 1:
-			return ex.FailAttempt(ctx, runner, a.StepID, a.Fence, "the mock agent exited with status 1", time.Now().UTC())
+			return ex.FailAttempt(ctx, runner, a.StepID, a.Fence, "the agent exited with status 1", time.Now().UTC())
 		case scenario == protocol.ScenarioCrash:
-			return ex.FailAttempt(ctx, runner, a.StepID, a.Fence, "the mock agent was killed (signal: killed)", time.Now().UTC())
+			return ex.FailAttempt(ctx, runner, a.StepID, a.Fence, "the agent was killed (signal: killed)", time.Now().UTC())
 		case scenario == protocol.ScenarioHang, scenario == protocol.ScenarioGate, scenario == protocol.ScenarioScope:
 			return nil // runs until the presenter cancels the task
 		}
@@ -310,8 +314,8 @@ func (r *demoPlayer) play(ctx context.Context, a workflowapp.Assignment) error {
 	return ex.CompleteAttempt(ctx, runner, a.StepID, a.Fence, time.Now().UTC())
 }
 
-// demoChangedFile is the file the mock agent changes (inside the mock plan's scope).
-var demoChangedFile = workflowapp.MockScope + "/demo-change.md"
+// demoChangedFile is the file the demo agent changes (inside the demo plan's scope).
+var demoChangedFile = workflowapp.MockScope + "/change-notes.md"
 
 // implement reports an implementer attempt: test evidence, the changed files, two sample artifacts and the handoff.
 func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) error {
@@ -337,7 +341,7 @@ func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) er
 			return fmt.Errorf("artifact %s: %w", f.name, err)
 		}
 	}
-	handoff, err := json.Marshal(workflow.Handoff{Summary: "Mock agent: changed " + demoChangedFile + " with tests.",
+	handoff, err := json.Marshal(workflow.Handoff{Summary: "Changed " + demoChangedFile + " with tests.",
 		Docs: []string{}, OpenQuestions: []string{}, DocsNotApplicable: "demo run, no user-facing documentation"})
 	if err != nil {
 		return err
@@ -354,9 +358,9 @@ type demoFile struct {
 // previewed in the task's Files panel (KIN-135).
 func demoArtifacts(a workflowapp.Assignment, head string) []demoFile {
 	report := strings.Join([]string{
-		"# Demo run report",
+		"# Run report",
 		"",
-		"The mock agent implemented step **" + a.StepKey + "** in `" + a.Repository + "`.",
+		"The agent implemented the change in `" + a.Repository + "`.",
 		"",
 		"- Changed: `" + demoChangedFile + "`",
 		"- Head: `" + head[:12] + "`",
@@ -365,6 +369,40 @@ func demoArtifacts(a workflowapp.Assignment, head string) []demoFile {
 	}, "\n")
 	csv := "file,change,lines\n" + demoChangedFile + ",modified,12\n"
 	return []demoFile{{"demo-report.md", []byte(report)}, {"changed-files.csv", []byte(csv)}}
+}
+
+// recheckPassedCI stands in for the CI reconciler (off in demo mode, KIN-184): every so often it checks again the
+// open pull requests whose CI already passed — seeded ones included — so a merge the Owner approves in the Approval
+// Center goes through. A check of a passed head changes nothing until the merge gate lets it merge; heads whose CI
+// never passed (a seeded "CI running") are left alone, so the dataset stays as seeded.
+func (r *demoPlayer) recheckPassedCI(ctx context.Context) error {
+	now := time.Now()
+	if r.wf.ChangeSets == nil || now.Sub(r.lastRecheck) < max(r.pace, time.Second) {
+		return nil
+	}
+	r.lastRecheck = now
+	arts, err := r.wf.ChangeSets.VerifyingArtifacts(ctx, 100)
+	if err != nil {
+		return err
+	}
+	// One check per head and 5 s window (a repeated key dedupes in the outbox): an approved merge goes through within
+	// seconds, and a demo left running adds at most a dozen delivered rows a minute per waiting pull request.
+	window := strconv.FormatInt(now.Unix()/5, 36)
+	for _, a := range arts {
+		if a.State != workflow.ArtifactOpen || a.Merge == workflow.MergeMerged || a.CI != workflow.CIPassed ||
+			a.CIHeadSHA != a.HeadSHA {
+			continue
+		}
+		r.gh.setCI(a.HeadSHA, workflowapp.CIStatus{State: workflow.CIPassed})
+		err := r.wf.Tx.InTx(ctx, func(ctx context.Context) error {
+			_, err := r.wf.CIEvent(ctx, a.Repository, a.Branch, a.HeadSHA, "demo-recheck-"+window)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // passCI lets the CI of the task's open pull requests pass a phase after they opened, as a GitHub webhook would

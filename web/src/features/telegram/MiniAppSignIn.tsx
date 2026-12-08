@@ -5,7 +5,7 @@ import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { AuthLayout } from "../identity/AuthLayout";
 import { LoginPage } from "../identity/LoginPage";
-import { useMiniAppLogin } from "./api";
+import { useMiniAppLogin } from "./queries";
 
 /** Signs in from the Mini App with Telegram's signed initData; explains what to do if the account is not linked. */
 export function MiniAppSignIn({ initData }: { initData: string }) {

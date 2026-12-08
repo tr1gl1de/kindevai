@@ -338,6 +338,42 @@ describe("DataTable in a narrow container", () => {
     expect(within(screen.getByRole("columnheader", { name: /Size/ })).getByRole("button")).toBeInTheDocument();
   });
 
+  // KIN-182: beside the context panel (1440 px) and on a tablet, a list drops its low-priority columns, not its table.
+  it("drops the columns that do not fit before it becomes cards, and shows every field in a card", async () => {
+    const withPriority: Column<Row>[] = [
+      ...columns,
+      { key: "note", header: "Note", render: (r) => `note ${r.id}`, hideBelow: 900 },
+    ];
+    await renderTable({ columns: withPriority, cardsBelow: 600 });
+    const wrap = screen.getByRole("table").closest(".table-wrap");
+    expect(wrap).not.toHaveClass("table-cards");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      expect.stringContaining("Name"),
+      expect.stringContaining("Size"),
+    ]);
+    expect(screen.queryByText("note a")).not.toBeInTheDocument();
+    act(() => container.resize(1000));
+    expect(screen.getByRole("columnheader", { name: "Note" })).toBeInTheDocument();
+    expect(screen.getByText("note a")).toBeInTheDocument();
+    act(() => container.resize(500));
+    expect(wrap).toHaveClass("table-cards");
+    expect(screen.getByText("note a").closest("td")).toHaveAttribute("data-label", "Note");
+  });
+
+  it("never drops the first column and does not order by a column it no longer shows", async () => {
+    const lowPriority: Column<Row>[] = [
+      { ...columns[0]!, hideBelow: 2000 },
+      { ...columns[1]!, hideBelow: 900 },
+    ];
+    await renderTable({ columns: lowPriority, cardsBelow: 600, initialSort: { key: "size", dir: "desc" } });
+    expect(screen.getByRole("columnheader", { name: /Name/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Size/ })).not.toBeInTheDocument();
+    expect(names()).toEqual(["beta", "alpha", "gamma"]); // the server order
+    act(() => container.resize(1000));
+    expect(screen.getByRole("columnheader", { name: /Size/ })).toHaveAttribute("aria-sort", "descending");
+    expect(names()).toEqual(["alpha", "beta", "gamma"]);
+  });
+
   it("keeps a narrow table a table down to the phone layout's width", async () => {
     await renderTable();
     expect(screen.getByRole("table").closest(".table-wrap")).not.toHaveClass("table-cards");

@@ -5,8 +5,8 @@ import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { useIntegrations } from "../integrations/api";
-import { useTelegramSettings } from "../telegram/api";
+import { useIntegrations } from "../integrations/queries";
+import { useTelegramSettings } from "../telegram/queries";
 import { Skeleton } from "../../ui/Skeleton";
 
 type Status = "connected" | "failed" | "missing";

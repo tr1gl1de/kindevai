@@ -5,9 +5,9 @@ import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { LevelBadge } from "../../ui/Badge";
 import { formatDateTime } from "../../ui/format";
-import { useStorageOverview } from "./api";
+import { useStorageOverview } from "./queries";
 import { AvailabilityBadge } from "./AvailabilityBadge";
-import { OutputStorageSummary } from "./OutputStorage";
+import { OutputStorageSummary } from "./OutputStorageSummary";
 import "./runners.css";
 import { Skeleton } from "../../ui/Skeleton";
 

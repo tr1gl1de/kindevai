@@ -30,6 +30,15 @@ type RecoverRequest struct {
 	Token          string `json:"token"`
 	Password       string `json:"password"`
 	RevokePasskeys bool   `json:"revokePasskeys"`
+	// KeepTelegram keeps the linked Telegram account; absent or false removes it (KIN-196).
+	KeepTelegram bool `json:"keepTelegram"`
+}
+
+// RecoveryTelegramView is the Telegram account linked to the Owner, as the recovery page shows it.
+type RecoveryTelegramView struct {
+	ID       int64     `json:"id"`
+	Username string    `json:"username,omitempty"`
+	LinkedAt time.Time `json:"linkedAt"`
 }
 
 // PasskeyView is a passkey as the recovery page lists it.
@@ -44,6 +53,8 @@ type RecoveryPreviewView struct {
 	Login     string        `json:"login"`
 	ExpiresAt time.Time     `json:"expiresAt"`
 	Passkeys  []PasskeyView `json:"passkeys"`
+	// Telegram is the linked Telegram account (null without one).
+	Telegram *RecoveryTelegramView `json:"telegram"`
 }
 
 // Register mounts the routes (public, see publicAPI).
@@ -106,6 +117,9 @@ func (h *RecoveryHandler) preview(w http.ResponseWriter, r *http.Request) {
 	for _, k := range p.Passkeys {
 		out.Passkeys = append(out.Passkeys, PasskeyView{ID: k.ID, Name: k.Name, CreatedAt: k.CreatedAt})
 	}
+	if tg := p.Telegram; tg != nil {
+		out.Telegram = &RecoveryTelegramView{ID: tg.TelegramID, Username: tg.Username, LinkedAt: tg.LinkedAt}
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -120,7 +134,8 @@ func (h *RecoveryHandler) complete(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	token, u, err := h.Service.Complete(r.Context(), in.Token, in.Password, in.RevokePasskeys, httpx.ClientIP(r))
+	token, u, err := h.Service.Complete(r.Context(), in.Token, in.Password,
+		app.RecoveryOptions{RevokePasskeys: in.RevokePasskeys, KeepTelegram: in.KeepTelegram}, httpx.ClientIP(r))
 	if err != nil {
 		h.fail(w, err)
 		return

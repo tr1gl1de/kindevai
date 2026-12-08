@@ -56,6 +56,13 @@ type StepUpRevoker interface {
 	RevokeByUser(ctx context.Context, userID string) error
 }
 
+// RecoveryTelegram reads and removes the Owner's Telegram link (KIN-196); TelegramRepository satisfies it.
+type RecoveryTelegram interface {
+	IdentityByUser(ctx context.Context, userID string) (domain.TelegramIdentity, error) // domain.ErrNotFound
+	DeleteIdentity(ctx context.Context, userID string) (bool, error)
+	CancelOpenLinkRequests(ctx context.Context, userID string, now time.Time) error
+}
+
 // RecoverySessions ends all of a user's sessions and opens the new one.
 type RecoverySessions interface {
 	Create(ctx context.Context, s domain.Session) error
@@ -85,7 +92,8 @@ type RecoveryService struct {
 	Sessions   RecoverySessions
 	Hasher     PasswordHashVerifier
 	Passkeys   RecoveryPasskeys // optional until KIN-147
-	StepUp     StepUpRevoker    // optional until KIN-137
+	StepUp     StepUpRevoker
+	Telegram   RecoveryTelegram // KIN-196: the link an attacker may have added is shown and removed
 	Outbox     Outbox           // optional: no Telegram alert without it
 	Tx         TxRunner
 	Audit      AuditLog
@@ -166,6 +174,15 @@ type RecoveryPreview struct {
 	Login     domain.Login
 	ExpiresAt time.Time
 	Passkeys  []PasskeyInfo
+	Telegram  *domain.TelegramIdentity // the linked Telegram account, removed on completion unless kept
+}
+
+// RecoveryOptions are the link holder's choices on completion.
+type RecoveryOptions struct {
+	RevokePasskeys bool
+	// KeepTelegram keeps the linked Telegram account; by default recovery removes it, since whoever took the account
+	// over may have linked their own (KIN-196).
+	KeepTelegram bool
 }
 
 // load resolves a presented token to its usable record and Owner.
@@ -193,7 +210,8 @@ func (s *RecoveryService) load(ctx context.Context, token string) (domain.Recove
 	return t, u, nil
 }
 
-// Preview checks a token and returns the Owner's login and passkeys (kept unless revoked on completion).
+// Preview checks a token and returns the Owner's login, passkeys (kept unless revoked on completion) and linked
+// Telegram account (removed unless kept).
 func (s *RecoveryService) Preview(ctx context.Context, token string) (RecoveryPreview, error) {
 	t, u, err := s.load(ctx, token)
 	if err != nil {
@@ -205,13 +223,44 @@ func (s *RecoveryService) Preview(ctx context.Context, token string) (RecoveryPr
 			return RecoveryPreview{}, fmt.Errorf("listing passkeys: %w", err)
 		}
 	}
+	switch id, err := s.Telegram.IdentityByUser(ctx, u.ID); {
+	case err == nil:
+		p.Telegram = &id
+	case !errors.Is(err, domain.ErrNotFound):
+		return RecoveryPreview{}, fmt.Errorf("loading Telegram link: %w", err)
+	}
 	return p, nil
 }
 
-// Complete spends the token: sets the Owner's new password, ends all their sessions and step-up grants, revokes
-// their passkeys if asked, records auth.owner_recovered, queues the Telegram alert and opens a new session, whose
-// plaintext token is returned. From there the Owner can add any sign-in method.
-func (s *RecoveryService) Complete(ctx context.Context, token, newPassword string, revokePasskeys bool, client string) (string, domain.User, error) {
+// unlinkTelegram removes the Owner's Telegram link unless kept, cancels their open link requests and audits the
+// removal; it returns the removed Telegram id ("" if none). Telegram sessions end with all the others.
+func (s *RecoveryService) unlinkTelegram(ctx context.Context, u domain.User, keep bool, now time.Time) (string, error) {
+	if err := s.Telegram.CancelOpenLinkRequests(ctx, u.ID, now); err != nil {
+		return "", fmt.Errorf("cancelling Telegram link requests: %w", err)
+	}
+	if keep {
+		return "", nil
+	}
+	id, err := s.Telegram.IdentityByUser(ctx, u.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("loading Telegram link: %w", err)
+	}
+	if _, err := s.Telegram.DeleteIdentity(ctx, u.ID); err != nil {
+		return "", fmt.Errorf("unlinking Telegram: %w", err)
+	}
+	tgID := strconv.FormatInt(id.TelegramID, 10)
+	return tgID, record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.User(u.ID, string(u.Login)), Kind: KindTelegramUnlinked,
+		Subject: userSubject(u.ID), Details: map[string]string{"telegramId": tgID, "reason": "owner_recovery"}})
+}
+
+// Complete spends the token: sets the Owner's new password, ends all their sessions and step-up grants, removes
+// their Telegram link unless kept, revokes their passkeys if asked, records auth.owner_recovered, queues the alert
+// and opens a new session, whose plaintext token is returned. From there the Owner can add any sign-in method. The
+// alert's Telegram recipients are resolved after this transaction commits, so a removed chat never gets it.
+func (s *RecoveryService) Complete(ctx context.Context, token, newPassword string, opts RecoveryOptions, client string) (string, domain.User, error) {
 	_, u, err := s.load(ctx, token)
 	if err != nil {
 		return "", domain.User{}, err
@@ -246,13 +295,15 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, nil); err != nil {
 			return fmt.Errorf("revoking sessions: %w", err)
 		}
-		if s.StepUp != nil {
-			if err := s.StepUp.RevokeByUser(ctx, u.ID); err != nil {
-				return fmt.Errorf("revoking step-up grants: %w", err)
-			}
+		if err := s.StepUp.RevokeByUser(ctx, u.ID); err != nil {
+			return fmt.Errorf("revoking step-up grants: %w", err)
+		}
+		tgID, err := s.unlinkTelegram(ctx, u, opts.KeepTelegram, now)
+		if err != nil {
+			return err
 		}
 		revoked := 0
-		if revokePasskeys && s.Passkeys != nil {
+		if opts.RevokePasskeys && s.Passkeys != nil {
 			if revoked, err = s.Passkeys.DeleteByUser(ctx, u.ID); err != nil {
 				return fmt.Errorf("revoking passkeys: %w", err)
 			}
@@ -271,8 +322,13 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 				return fmt.Errorf("queueing the recovery alert: %w", err)
 			}
 		}
+		details := map[string]string{"ip": client, "passkeysRevoked": strconv.Itoa(revoked),
+			"telegramUnlinked": strconv.FormatBool(tgID != "")}
+		if tgID != "" {
+			details["telegramId"] = tgID
+		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.User(u.ID, string(u.Login)), Kind: KindOwnerRecovered,
-			Subject: userSubject(u.ID), Details: map[string]string{"ip": client, "passkeysRevoked": strconv.Itoa(revoked)}})
+			Subject: userSubject(u.ID), Details: details})
 	})
 	if err != nil {
 		return "", domain.User{}, err

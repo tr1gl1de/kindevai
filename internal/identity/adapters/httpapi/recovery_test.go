@@ -89,6 +89,7 @@ type recoveryEnv struct {
 	outbox   *memOutbox
 	passkeys *fakePasskeys
 	stepUp   *fakeStepUp
+	telegram *sqlite.TelegramRepository
 }
 
 func recoveryStack(t *testing.T, burst int) recoveryEnv {
@@ -108,10 +109,10 @@ func recoveryStack(t *testing.T, burst int) recoveryEnv {
 	}
 	clock := &recClock{now: time.Now()}
 	audit := &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}
-	e := recoveryEnv{db: d, clock: clock, outbox: &memOutbox{}, stepUp: &fakeStepUp{},
+	e := recoveryEnv{db: d, clock: clock, outbox: &memOutbox{}, stepUp: &fakeStepUp{}, telegram: sqlite.NewTelegramRepository(d),
 		passkeys: &fakePasskeys{keys: map[string][]app.PasskeyInfo{"u-owner": {{ID: "pk1", Name: "Laptop", CreatedAt: time.Now()}}}}}
 	e.svc = &app.RecoveryService{Recoveries: sqlite.NewRecoveryRepository(d), Accounts: users, Sessions: sessions,
-		Hasher: hasher, Passkeys: e.passkeys, StepUp: e.stepUp, Outbox: e.outbox, Tx: db.Transactor{DB: d}, Audit: audit,
+		Hasher: hasher, Passkeys: e.passkeys, StepUp: e.stepUp, Telegram: e.telegram, Outbox: e.outbox, Tx: db.Transactor{DB: d}, Audit: audit,
 		Rand: rand.Reader, Now: clock.Now, NewID: rand.Text}
 	lim := func(b int) *ratelimit.Limiter {
 		return ratelimit.New(ratelimit.Config{Burst: b, Every: time.Minute, MaxKeys: 100}, time.Now)
@@ -276,5 +277,50 @@ func TestOwnerRecoveryConcurrentUseSucceedsOnce(t *testing.T) {
 	}
 	if len(e.outbox.msgs) != 1 {
 		t.Fatalf("alerts = %d", len(e.outbox.msgs))
+	}
+}
+
+// AC (KIN-196): the preview shows the Owner's linked Telegram account; recovery removes it unless the Owner keeps it,
+// and the audit entry says which.
+func TestOwnerRecoveryTelegramLink(t *testing.T) {
+	t.Parallel()
+	for _, keep := range []bool{false, true} {
+		t.Run(map[bool]string{false: "removed by default", true: "kept on request"}[keep], func(t *testing.T) {
+			t.Parallel()
+			e := recoveryStack(t, 100)
+			linkedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			if err := e.telegram.CreateIdentity(t.Context(), domain.TelegramIdentity{UserID: "u-owner", TelegramID: 4747,
+				Username: "mallory", LinkedAt: linkedAt}); err != nil {
+				t.Fatal(err)
+			}
+			tok := e.issue(t)
+			pv := doCall(t, e.h, call{method: "POST", target: "/api/auth/recover/preview", body: `{"token":"` + tok + `"}`})
+			if want := `"telegram":{"id":4747,"username":"mallory","linkedAt":"2026-12-01T10:00:00Z"}`; pv.Code != 200 ||
+				!strings.Contains(pv.Body.String(), want) {
+				t.Fatalf("preview = %d %s, want %s", pv.Code, pv.Body, want)
+			}
+			body := `{"token":"` + tok + `","password":"` + newOwnerPassword + `","keepTelegram":` + map[bool]string{true: "true", false: "false"}[keep] + `}`
+			if rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/recover", body: body}); rec.Code != 200 {
+				t.Fatalf("complete = %d %s", rec.Code, rec.Body)
+			}
+			_, err := e.telegram.IdentityByUser(t.Context(), "u-owner")
+			if kept := err == nil; kept != keep {
+				t.Fatalf("Telegram link kept = %v (%v), want %v", kept, err, keep)
+			}
+			want := `%"telegramUnlinked":"` + map[bool]string{true: "false", false: "true"}[keep] + `"%`
+			if countRows(t, e.db, "SELECT count(*) FROM audit_events WHERE kind = 'auth.owner_recovered' AND details LIKE ?", want) != 1 {
+				t.Fatal("the Telegram decision is not audited")
+			}
+		})
+	}
+}
+
+// Without a linked Telegram account the preview says so with null.
+func TestOwnerRecoveryPreviewWithoutTelegram(t *testing.T) {
+	t.Parallel()
+	e := recoveryStack(t, 100)
+	pv := doCall(t, e.h, call{method: "POST", target: "/api/auth/recover/preview", body: `{"token":"` + e.issue(t) + `"}`})
+	if pv.Code != 200 || !strings.Contains(pv.Body.String(), `"telegram":null`) {
+		t.Fatalf("preview = %d %s", pv.Code, pv.Body)
 	}
 }

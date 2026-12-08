@@ -26,7 +26,8 @@ function useFragmentToken(): string {
 
 /**
  * Public page behind the link printed by `ai-platform recover-owner` on the host (KIN-149): the holder sets a new
- * Owner password, optionally revokes all passkeys, and is signed in; every other session of the Owner ends.
+ * Owner password, optionally revokes all passkeys, unlinks the Telegram account unless kept (KIN-196), and is signed
+ * in; every other session of the Owner ends.
  */
 export function RecoverPage() {
   const { t, i18n } = useTranslation();
@@ -37,6 +38,7 @@ export function RecoverPage() {
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState({ password: "", passwordRepeat: "" });
   const [revokePasskeys, setRevokePasskeys] = useState(false);
+  const [keepTelegram, setKeepTelegram] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [done, setDone] = useState(false);
   const doneHeading = useRef<HTMLHeadingElement>(null);
@@ -63,7 +65,7 @@ export function RecoverPage() {
       return;
     }
     try {
-      await recover.mutateAsync({ token, password: values.password, revokePasskeys });
+      await recover.mutateAsync({ token, password: values.password, revokePasskeys, keepTelegram });
       recover.reset();
       setValues({ password: "", passwordRepeat: "" });
       setDone(true);
@@ -79,6 +81,7 @@ export function RecoverPage() {
     clear(f);
   };
   const passkeys = preview.data?.passkeys ?? [];
+  const telegram = preview.data?.telegram;
   const toSignIn = { to: "/", label: t("login.backToSignIn") };
 
   return (
@@ -143,6 +146,23 @@ export function RecoverPage() {
                 <label className="check">
                   <input type="checkbox" checked={revokePasskeys} onChange={(e) => setRevokePasskeys(e.target.checked)} />{" "}
                   {t("recover.revokePasskeys")}
+                </label>
+              </fieldset>
+            )}
+            {telegram && (
+              <fieldset className="recover-passkeys">
+                <legend>{t("recover.telegramTitle")}</legend>
+                <p>{t("recover.telegramRemoved")}</p>
+                <ul>
+                  <li>
+                    {telegram.username ? `@${telegram.username} · ` : ""}
+                    {t("recover.telegramId", { id: telegram.id })}{" "}
+                    <span className="muted">{t("recover.telegramLinked", { date: formatDateTime(telegram.linkedAt, i18n.language) })}</span>
+                  </li>
+                </ul>
+                <label className="check">
+                  <input type="checkbox" checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)} />{" "}
+                  {t("recover.keepTelegram")}
                 </label>
               </fieldset>
             )}

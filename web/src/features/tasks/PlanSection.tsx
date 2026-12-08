@@ -9,6 +9,7 @@ import { taskChatHash } from "../telegram/webapp";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -42,7 +43,7 @@ export function PlanSection({ d }: { d: TaskDetail }) {
 }
 
 function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const impact = (["contracts", "migrations", "tests", "docs"] as const).filter((k) => rev[k].length > 0);
   return (
     <>
@@ -62,7 +63,7 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         <dd className="plan-summary">{rev.summary}</dd>
         <dt>{t("tasks.plannedBy")}</dt>
         <dd>
-          {rev.createdBy} · {formatDateTime(rev.createdAt, i18n.language)}
+          {rev.createdBy} · <RelativeTime iso={rev.createdAt} />
         </dd>
         {impact.map((k) => (
           <ImpactRow key={k} label={t(`tasks.impact_${k}`)} items={rev[k]} />

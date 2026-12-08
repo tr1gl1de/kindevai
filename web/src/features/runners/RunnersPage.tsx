@@ -14,6 +14,8 @@ import { enrollCommand, needsHttpsForRemote, useCreateEnrollmentToken, useEnroll
 import { UsageIndicator, usageSortValue } from "./CliUsage";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 /** Owner-only: enrolled machines and the "Add runner" flow with a one-time enrollment token. */
 export function RunnersPage() {
@@ -51,7 +53,7 @@ export function RunnersPage() {
           </Button>
         )}
       </div>
-      <p className="muted">{t("runners.intro")}</p>
+      <Intro text={t("runners.intro")} more={t("runners.introMore")} />
       <FormAlert message={error} />
       {shown && <TokenCard key={shown.token} {...shown} onDone={() => setShown(null)} />}
       <RunnerList
@@ -112,7 +114,7 @@ function TokenCard({ token, expiresAt, onDone }: { token: string; expiresAt: str
 }
 
 function RunnerList({ enroll }: { enroll: ReactNode }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const runners = useRunners();
   const columns: Column<Runner>[] = [
     { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
@@ -133,7 +135,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
     {
       key: "enrolled",
       header: t("runners.enrolled"),
-      render: (r) => formatDateTime(r.enrolledAt, i18n.language),
+      render: (r) => <RelativeTime iso={r.enrolledAt} />,
       sortValue: (r) => r.enrolledAt,
     },
   ];

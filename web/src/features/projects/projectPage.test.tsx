@@ -239,7 +239,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Политика риска", "AI-агенты"]);
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Политика риска", "ИИ-агенты"]);
     await waitFor(() => expect(stat("Активные задачи", "Проект кратко")).toBe("2"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);

@@ -9,7 +9,6 @@ import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { isApiError } from "../../api/client";
@@ -18,6 +17,7 @@ import { useProjects } from "../projects/api";
 import { useCreateTask, useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
 import "./tasks.css";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITING_APPROVAL", "RUNNING", "VERIFYING",
   "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"];
@@ -96,7 +96,7 @@ export function TasksPage() {
 }
 
 function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string, string> }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const columns: Column<TaskListItem>[] = [
     {
       key: "task",
@@ -133,7 +133,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     {
       key: "created",
       header: t("tasks.colCreated"),
-      render: (task) => formatDateTime(task.createdAt, i18n.language),
+      render: (task) => <RelativeTime iso={task.createdAt} />,
       sortValue: (task) => task.createdAt,
     },
   ];

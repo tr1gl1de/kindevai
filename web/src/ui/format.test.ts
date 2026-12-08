@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDuration, formatRelative } from "./format";
+import { formatBytes, formatDuration, formatRelative, formatWhen } from "./format";
 
 describe("formatBytes", () => {
   it("picks a unit that never rounds a small size down to zero", () => {
@@ -32,3 +32,18 @@ describe("formatRelative", () => {
     expect(formatRelative("2026-12-07T12:05:00Z", "en", now)).toBe("in 5 min.");
   });
 });
+
+// KIN-165: lists and details show recent moments relatively and older ones as a date.
+describe("formatWhen", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  it("is relative within a week and absolute beyond it", () => {
+    expect(formatWhen("2026-12-07T09:00:00Z", "en", now)).toBe("3 hr. ago");
+    expect(formatWhen("2026-11-30T12:00:01Z", "ru", now)).toBe("6 дн. назад");
+    expect(formatWhen("2026-11-20T12:00:00Z", "en", now)).toBe(formatDateTimeIn("2026-11-20T12:00:00Z", "en"));
+    expect(formatWhen("2026-12-20T12:00:00Z", "en", now)).toBe(formatDateTimeIn("2026-12-20T12:00:00Z", "en"));
+  });
+});
+
+function formatDateTimeIn(iso: string, lng: string): string {
+  return new Intl.DateTimeFormat(lng, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+}

@@ -12,6 +12,7 @@ import { HistoryChart } from "./HistoryChart";
 import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
 import { MirrorTable } from "./Mirrors";
 import "./runners.css";
+import { Intro } from "../../ui/Intro";
 
 type Days = 7 | 30;
 
@@ -24,7 +25,7 @@ export function StoragePage() {
   return (
     <>
       <PageHeading>{t("storagePage.title")}</PageHeading>
-      <p className="muted">{t("storagePage.intro")}</p>
+      <Intro text={t("storagePage.intro")} more={t("storagePage.introMore")} />
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (

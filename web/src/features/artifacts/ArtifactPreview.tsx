@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
-import { formatBytes, formatDateTime } from "../../ui/format";
+import { formatBytes } from "../../ui/format";
 import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
 import { DeleteArtifactButton } from "./DeleteArtifact";
@@ -12,6 +12,7 @@ import { KindIcon, previewKind } from "./kinds";
 import { MarkdownView } from "./markdown";
 import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
+import { RelativeTime } from "../../ui/RelativeTime";
 
 /**
  * The preview of one artifact (KIN-135) in a modal dialog: markdown rendered without HTML, CSV as a table of at most
@@ -242,7 +243,7 @@ function Details({ a, tooLarge }: { a: Artifact; tooLarge?: boolean }) {
         <dt>{t("artifacts.size")}</dt>
         <dd>{formatBytes(a.size, i18n.language)}</dd>
         <dt>{t("artifacts.created")}</dt>
-        <dd>{formatDateTime(a.createdAt, i18n.language)}</dd>
+        <dd><RelativeTime iso={a.createdAt} /></dd>
         <dt>{t("artifacts.sha256")}</dt>
         <dd><code className="artifact-hash">{a.sha256}</code></dd>
       </dl>

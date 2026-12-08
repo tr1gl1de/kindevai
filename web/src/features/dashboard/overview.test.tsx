@@ -125,7 +125,7 @@ describe("overview dashboard", () => {
     unmount();
     await renderApp("/", "ru");
     const ru = await screen.findByRole("region", { name: "Последние события" });
-    expect(within(ru).getByText("Запрошено одобрение · Слияние в dev")).toBeInTheDocument();
+    expect(within(ru).getByText("Запрошено согласование · Слияние в dev")).toBeInTheDocument();
   });
 
   it("shows the integrations' real status with a link to the setup guide", async () => {
@@ -230,7 +230,7 @@ describe("overview dashboard", () => {
     serve();
     await renderApp("/", "ru");
     const done = await tile("Задач завершено");
-    expect(within(done).getByText("+3 к прошлым 7 дням")).toBeInTheDocument();
+    expect(within(done).getByText("+3 к прошлому периоду (7 дн.)")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Последние события" })).toBeInTheDocument();

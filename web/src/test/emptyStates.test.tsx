@@ -41,7 +41,7 @@ describe("page-level empty states", () => {
     signedIn(member);
     await renderApp("/projects");
     const region = await emptyState("No projects yet");
-    expect(within(region).getByText(/Ask the owner to add you/)).toBeInTheDocument();
+    expect(within(region).getByText(/Ask the Owner to add you/)).toBeInTheDocument();
     expect(within(region).queryByRole("button")).not.toBeInTheDocument();
   });
 

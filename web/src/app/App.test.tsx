@@ -36,7 +36,7 @@ describe("first-run setup", () => {
     await fill(user, screen.getByLabelText("Password"), "short");
     await fill(user, screen.getByLabelText("Repeat password"), "different");
     await fill(user, screen.getByLabelText("Platform name"), "Acme AI");
-    await user.click(screen.getByRole("button", { name: "Create owner and finish setup" }));
+    await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     const pw = screen.getByLabelText("Password");
     expect(pw).toHaveAttribute("aria-invalid", "true");
     expect(pw).toHaveFocus();
@@ -47,7 +47,7 @@ describe("first-run setup", () => {
     await fill(user, pw, "correct horse battery");
     await user.clear(screen.getByLabelText("Repeat password"));
     await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Create owner and finish setup" }));
+    await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
 
     // KIN-146: the Owner continues with the guided setup.
     expect(await screen.findByRole("heading", { level: 1, name: "Let's set up Kindevai" })).toBeInTheDocument();
@@ -67,7 +67,7 @@ describe("first-run setup", () => {
     await fill(user, screen.getByLabelText("Password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Platform name"), "Acme");
-    await user.click(screen.getByRole("button", { name: "Create owner and finish setup" }));
+    await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     const token = await screen.findByLabelText("Setup token");
     await waitFor(() => expect(token).toHaveAccessibleDescription(/setup token is invalid or expired/i));
     expect(token).toHaveAttribute("aria-invalid", "true");
@@ -153,7 +153,7 @@ describe("app shell", () => {
     let fail = true;
     server.use(http.get("/api/setup/status", () => (fail ? apiError(500, "internal") : json({ setupRequired: false }))));
     await renderApp("/");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot reach the control plane/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot reach the Kindevai server/i);
     fail = false;
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument());
@@ -220,7 +220,7 @@ describe("session handling", () => {
     await fill(user, screen.getByLabelText("Password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Platform name"), "Acme");
-    await user.click(screen.getByRole("button", { name: "Create owner and finish setup" }));
+    await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
     await expectStatus(/owner account was created/i);
   });

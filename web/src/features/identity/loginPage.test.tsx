@@ -88,7 +88,7 @@ describe("sign-in page (KIN-151)", () => {
     const { container } = await renderApp("/", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Вход" })).toBeInTheDocument();
     expect(screen.getByText("Коллективный интеллект. Индивидуальная забота.")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Войти с ключом входа (passkey)" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Войти с ключом доступа" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Войти по логину и паролю" })).toHaveAttribute("aria-expanded", "false");
     await expectAccessible(container);
   });

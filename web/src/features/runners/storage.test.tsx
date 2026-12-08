@@ -67,7 +67,7 @@ describe("storage overview on the dashboard", () => {
     server.use(http.get("/api/storage/overview", () => json(overview)));
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "Storage" });
-    const cp = (await within(card).findByRole("heading", { name: "Control Plane" })).closest("li")!;
+    const cp = (await within(card).findByRole("heading", { name: "Kindevai server" })).closest("li")!;
     expect(within(cp).getByText(/Data directory: 50% used/)).toBeInTheDocument();
 
     const wsl = within(card).getByRole("link", { name: "wsl-box" }).closest("li")!;
@@ -94,11 +94,11 @@ describe("storage overview on the dashboard", () => {
     server.use(http.get("/api/storage/overview", () => json({ ...overview, runnerOutput: fullOutput })));
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "Storage" });
-    expect(await within(card).findByText("Runner output (Control Plane database)")).toBeInTheDocument();
+    expect(await within(card).findByText("Runner output (server database)")).toBeInTheDocument();
     expect(within(card).getByRole("meter", { name: "Runner output: 100% of the limit used" })).toHaveAttribute("value", "100");
     expect(within(card).getByText("Full")).toBeInTheDocument();
     expect(within(card).getByText(/1\.1 GB of 1\.1 GB used \(100%\)/)).toBeInTheDocument();
-    expect(within(card).getByText(/Output storage is full: new output of running executions is saved without its text/)).toBeInTheDocument();
+    expect(within(card).getByText(/Output storage is full: new output of active runs is saved without its text/)).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -108,7 +108,7 @@ describe("storage overview on the dashboard", () => {
     server.use(http.get("/api/storage/overview", () => json({ ...overview, runnerOutput: earlier })));
     await renderApp("/");
     const card = await screen.findByRole("region", { name: "Storage" });
-    const block = (await within(card).findByText("Runner output (Control Plane database)")).closest("div")!;
+    const block = (await within(card).findByText("Runner output (server database)")).closest("div")!;
     expect(within(block).getByText("OK")).toBeInTheDocument();
     expect(within(block).getByText(/3 output events were dropped in the last 24 h/)).toBeInTheDocument();
     expect(within(block).queryByText(/Output storage is full/)).not.toBeInTheDocument();
@@ -119,10 +119,10 @@ describe("storage overview on the dashboard", () => {
     server.use(http.get("/api/storage/overview", () => json({ ...overview, runnerOutput: fullOutput })));
     await renderApp("/", "ru");
     const card = await screen.findByRole("region", { name: "Хранилище" });
-    expect(await within(card).findByRole("heading", { name: "Control Plane" })).toBeInTheDocument();
+    expect(await within(card).findByRole("heading", { name: "Сервер Kindevai" })).toBeInTheDocument();
     expect(within(card).getByText("Недоступен")).toBeInTheDocument();
     expect(within(card).getByText(/Рабочие каталоги: занято 96%/)).toBeInTheDocument();
-    expect(within(card).getByText("Вывод раннеров (БД Control Plane)")).toBeInTheDocument();
+    expect(within(card).getByText("Вывод раннеров (база данных сервера)")).toBeInTheDocument();
     expect(within(card).getByText("Заполнено")).toBeInTheDocument();
     expect(within(card).getByText(/Хранилище вывода заполнено/)).toBeInTheDocument();
   });

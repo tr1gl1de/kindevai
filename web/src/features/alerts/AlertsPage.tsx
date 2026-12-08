@@ -7,11 +7,12 @@ import { DataTable, type Column, WIDE_TABLE } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { AnalysisDialog, AnalysisStatus } from "./AnalysisDialog";
 import { useAlertAction, useAlerts, type AlertFilter } from "./api";
 import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 const filters: AlertFilter[] = ["active", "all"];
 
@@ -26,7 +27,7 @@ export function AlertsPage() {
   return (
     <>
       <PageHeading>{t("alerts.title")}</PageHeading>
-      <p className="muted">{t("alerts.intro")}</p>
+      <Intro text={t("alerts.intro")} more={t("alerts.introMore")} />
       <Toolbar label={t("alerts.filterLabel")} className="filter-group">
         {filters.map((f) => (
           <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
@@ -113,7 +114,7 @@ const actions: AlertAction[] = ["acknowledge", "resolve", "dismiss"];
 const severityRank: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 
 function AlertTable({ items }: { items: Alert[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const text = useAlertText();
   const act = useAlertAction();
   const notify = useNotify();
@@ -152,7 +153,7 @@ function AlertTable({ items }: { items: Alert[] }) {
     {
       key: "seen",
       header: t("alerts.colSeen"),
-      render: (a) => formatDateTime(a.lastSeenAt, i18n.language),
+      render: (a) => <RelativeTime iso={a.lastSeenAt} />,
       sortValue: (a) => a.lastSeenAt,
     },
     { key: "state", header: t("alerts.colState"), render: (a) => <span className="badge">{t(`alerts.state_${a.state}`)}</span> },

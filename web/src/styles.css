@@ -819,6 +819,20 @@ h3 {
 .muted {
   color: var(--muted);
 }
+/* KIN-165: the detail behind a section's one-sentence help ("Learn more"). */
+.learn-more {
+  margin-block: -8px var(--space);
+}
+.learn-more summary {
+  width: fit-content;
+  color: var(--link);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  cursor: pointer;
+}
+.learn-more p {
+  margin-block: 8px 0;
+}
 
 /* Cards and lists */
 .cards {

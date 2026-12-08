@@ -123,7 +123,7 @@ describe("network page", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: "Runner wsl-box" }), "p1");
     await waitFor(() => expect(assigned).toEqual({ level: "runner", target: "r1", profileId: "p1" }));
     await expectStatus(/Assignment saved/);
-    await user.click(screen.getByRole("button", { name: "Run Test Network" }));
+    await user.click(screen.getByRole("button", { name: "Test the network" }));
     await waitFor(() => expect(requested).toEqual({ runnerId: "r1", profileId: "" }));
   });
 

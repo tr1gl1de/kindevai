@@ -7,6 +7,7 @@ import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { useNotificationPreferences, useSaveNotificationPreferences } from "./api";
 import "./alerts.css";
+import { Intro } from "../../ui/Intro";
 
 const allTypes: NotificationType[] = ["approval_requested", "alert_raised", "task_finished", "task_pr_opened", "task_merged",
   "task_needs_input", "task_blocked", "artifact_returned"];
@@ -66,7 +67,11 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
 
   return (
     <>
-      <p className="muted">{t(initial.telegramLinked ? "notifications.intro" : "notifications.notLinked")}</p>
+      {initial.telegramLinked ? (
+        <Intro text={t("notifications.intro")} more={t("notifications.introMore")} />
+      ) : (
+        <p className="muted">{t("notifications.notLinked")}</p>
+      )}
       <form onSubmit={(ev) => void onSubmit(ev)} noValidate>
         <FormAlert message={error} />
         <fieldset className="checkbox-list">

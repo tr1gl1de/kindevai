@@ -335,7 +335,10 @@ func TestDisableClosesLiveSession(t *testing.T) {
 
 func TestProtocolViolationsClose(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, opts{cfg: Config{AuthTimeout: 200 * time.Millisecond}})
+	// The authentication timer must never win the race against the violation, however long a loaded machine takes
+	// between the challenge and the server reading the bad frame: a short timeout here closed a binary frame with
+	// 4408 instead of 4400 (KIN-180). The timeout itself is covered by TestAuthenticationTimeoutCloses.
+	e := newEnv(t, opts{cfg: Config{AuthTimeout: time.Hour}})
 	e.approve(t)
 	cases := map[string]struct {
 		act  func(t *testing.T, c *websocket.Conn)
@@ -366,7 +369,6 @@ func TestProtocolViolationsClose(t *testing.T) {
 			a.Version = 2
 			send(t, c, protocol.TypeAuthenticate, a)
 		}, protocol.CloseUnsupportedVersion},
-		"authentication timeout": {func(t *testing.T, c *websocket.Conn) { challenge(t, c) }, protocol.CloseAuthTimeout},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -377,6 +379,16 @@ func TestProtocolViolationsClose(t *testing.T) {
 				t.Fatalf("close %d, want %d", code, tc.code)
 			}
 		})
+	}
+}
+
+func TestAuthenticationTimeoutCloses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, opts{cfg: Config{AuthTimeout: 50 * time.Millisecond}})
+	c := dial(t, e.url)
+	challenge(t, c) // and never answer it
+	if code := closeCode(t, c); code != protocol.CloseAuthTimeout {
+		t.Fatalf("close %d, want %d", code, protocol.CloseAuthTimeout)
 	}
 }
 

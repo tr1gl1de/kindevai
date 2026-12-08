@@ -1129,7 +1129,7 @@ export const en = {
     forProject: "Project",
     createToken: "Create enrollment token",
     runInstall: "On the runner machine, run this and paste the token when asked:",
-    orEnroll: "Runner already installed? Enroll it with:",
+    orEnroll: "Runner already installed? Add it with:",
     waitingForRunner: "Waiting for the runner to connect… This page updates by itself.",
     runnerAppeared: "{{name}} connected and waits for your approval.",
     compareFingerprint: "Check that the machine shows the same fingerprint:",

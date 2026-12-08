@@ -131,6 +131,9 @@ func (s *TelegramService) WebLogin(ctx context.Context, raw, client string) (str
 		if err := s.markUsed(ctx, l); err != nil {
 			return err
 		}
+		if err := s.stillLinked(ctx, l.User.ID, u.ID); err != nil {
+			return err
+		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)
 		}

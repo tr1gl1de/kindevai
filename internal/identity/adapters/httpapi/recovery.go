@@ -29,8 +29,8 @@ type RecoveryTokenRequest struct {
 type RecoverRequest struct {
 	Token          string `json:"token"`
 	Password       string `json:"password"`
-	RevokePasskeys bool   `json:"revokePasskeys"`
-	// KeepTelegram keeps the linked Telegram account; absent or false removes it (KIN-196).
+	// KeepPasskeys and KeepTelegram keep those sign-in methods; absent or false removes them (KIN-196).
+	KeepPasskeys bool `json:"keepPasskeys"`
 	KeepTelegram bool `json:"keepTelegram"`
 }
 
@@ -135,7 +135,7 @@ func (h *RecoveryHandler) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, u, err := h.Service.Complete(r.Context(), in.Token, in.Password,
-		app.RecoveryOptions{RevokePasskeys: in.RevokePasskeys, KeepTelegram: in.KeepTelegram}, httpx.ClientIP(r))
+		app.RecoveryOptions{KeepPasskeys: in.KeepPasskeys, KeepTelegram: in.KeepTelegram}, httpx.ClientIP(r))
 	if err != nil {
 		h.fail(w, err)
 		return

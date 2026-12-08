@@ -121,6 +121,19 @@ func (f *recTelegram) linked(userID string) bool {
 	return err == nil
 }
 
+// recPasskeys holds the Owner's passkeys, e.g. one an attacker registered.
+type recPasskeys struct{ n map[string]int }
+
+func (p *recPasskeys) ListByUser(_ context.Context, userID string) ([]PasskeyInfo, error) {
+	return make([]PasskeyInfo, p.n[userID]), nil
+}
+
+func (p *recPasskeys) DeleteByUser(_ context.Context, userID string) (int, error) {
+	n := p.n[userID]
+	delete(p.n, userID)
+	return n, nil
+}
+
 type recStepUp struct {
 	mu      sync.Mutex
 	revoked []string
@@ -153,6 +166,7 @@ type recoveryFixture struct {
 	sess   *recSessions
 	outbox *recOutbox
 	audit  *memAudit
+	keys   *recPasskeys
 }
 
 const attackerTelegramID = 66600666
@@ -161,11 +175,12 @@ const attackerTelegramID = 66600666
 func newRecoveryFixture() *recoveryFixture {
 	tg := &recTelegram{ids: map[string]domain.TelegramIdentity{"u-owner": {UserID: "u-owner", TelegramID: attackerTelegramID,
 		Username: "mallory", LinkedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}}}
-	f := &recoveryFixture{tg: tg, stepUp: &recStepUp{}, sess: &recSessions{}, outbox: &recOutbox{tg: tg}, audit: &memAudit{}}
+	f := &recoveryFixture{tg: tg, stepUp: &recStepUp{}, sess: &recSessions{}, outbox: &recOutbox{tg: tg}, audit: &memAudit{},
+		keys: &recPasskeys{n: map[string]int{"u-owner": 1}}}
 	f.svc = &RecoveryService{
 		Recoveries: &memRecoveries{tokens: map[string]domain.RecoveryToken{}},
 		Accounts:   &memAccounts{users: map[string]domain.User{"u-owner": {ID: "u-owner", Login: "owner", Role: domain.RoleOwner}}},
-		Sessions:   f.sess, Hasher: hasher{}, Telegram: tg, StepUp: f.stepUp, Outbox: f.outbox, Tx: directTx{},
+		Sessions:   f.sess, Hasher: hasher{}, Telegram: tg, Passkeys: f.keys, StepUp: f.stepUp, Outbox: f.outbox, Tx: directTx{},
 		Audit: f.audit, Rand: rand.Reader, Now: time.Now, NewID: rand.Text,
 	}
 	return f
@@ -236,6 +251,21 @@ func TestRecoveryUnlinksTelegramByDefault(t *testing.T) {
 	}
 	if !slices.Contains(f.audit.kinds(), KindTelegramUnlinked) {
 		t.Fatalf("no %s in %v", KindTelegramUnlinked, f.audit.kinds())
+	}
+}
+
+// AC (KIN-196): passkeys an attacker may have registered are revoked by default too; the Owner may keep them.
+func TestRecoveryRevokesPasskeysUnlessKept(t *testing.T) {
+	t.Parallel()
+	for _, keep := range []bool{false, true} {
+		f := newRecoveryFixture()
+		if _, _, err := f.svc.Complete(t.Context(), f.issue(t), "a brand new owner secret", RecoveryOptions{KeepPasskeys: keep}, ""); err != nil {
+			t.Fatal(err)
+		}
+		want := map[bool]string{false: "1", true: "0"}[keep]
+		if d := f.recovered(t); (f.keys.n["u-owner"] == 1) != keep || d["passkeysRevoked"] != want {
+			t.Fatalf("keep=%v: passkeys left %d, audit %v", keep, f.keys.n["u-owner"], d)
+		}
 	}
 }
 

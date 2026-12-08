@@ -177,12 +177,11 @@ type RecoveryPreview struct {
 	Telegram  *domain.TelegramIdentity // the linked Telegram account, removed on completion unless kept
 }
 
-// RecoveryOptions are the link holder's choices on completion.
+// RecoveryOptions are the link holder's choices on completion. By default recovery removes every sign-in method
+// besides the new password, since whoever took the account over may have added their own (KIN-196).
 type RecoveryOptions struct {
-	RevokePasskeys bool
-	// KeepTelegram keeps the linked Telegram account; by default recovery removes it, since whoever took the account
-	// over may have linked their own (KIN-196).
-	KeepTelegram bool
+	KeepPasskeys bool // keep the registered passkeys
+	KeepTelegram bool // keep the linked Telegram account
 }
 
 // load resolves a presented token to its usable record and Owner.
@@ -257,7 +256,7 @@ func (s *RecoveryService) unlinkTelegram(ctx context.Context, u domain.User, kee
 }
 
 // Complete spends the token: sets the Owner's new password, ends all their sessions and step-up grants, removes
-// their Telegram link unless kept, revokes their passkeys if asked, records auth.owner_recovered, queues the alert
+// their Telegram link and passkeys unless kept, records auth.owner_recovered, queues the alert
 // and opens a new session, whose plaintext token is returned. From there the Owner can add any sign-in method. The
 // alert's Telegram recipients are resolved after this transaction commits, so a removed chat never gets it.
 func (s *RecoveryService) Complete(ctx context.Context, token, newPassword string, opts RecoveryOptions, client string) (string, domain.User, error) {
@@ -303,7 +302,7 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 			return err
 		}
 		revoked := 0
-		if opts.RevokePasskeys && s.Passkeys != nil {
+		if !opts.KeepPasskeys && s.Passkeys != nil {
 			if revoked, err = s.Passkeys.DeleteByUser(ctx, u.ID); err != nil {
 				return fmt.Errorf("revoking passkeys: %w", err)
 			}

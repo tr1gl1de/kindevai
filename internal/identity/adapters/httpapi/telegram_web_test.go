@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
 )
 
 // webAuth builds a tgAuthResult like oauth.telegram.org does (URL-safe base64 of JSON, HMAC-SHA256 keyed with
@@ -328,5 +329,18 @@ func TestLinkTelegramFromWebsitePasswordPathUnchanged(t *testing.T) {
 	e.dropPassword(t, "u-alice")
 	if rec := e.linkWeb(t, alice, webAuth(t, fakeBotToken, 42, e.clock.Now()), ""); rec.Code != 200 {
 		t.Fatalf("link with kept grant = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// KIN-196: Telegram Login on the website racing the removal of the link opens no session either.
+func TestTelegramWebLoginRacingUnlinkOpensNoSession(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 42, "Ann")
+	e.tg.Tx = &unlinkFirstTx{Transactor: db.Transactor{DB: e.db}, userID: "u-alice"}
+	wantError(t, e.webLogin(t, webAuth(t, fakeBotToken, 42, e.clock.Now())), 401, "telegram_not_linked")
+	if n := countRows(t, e.db, "SELECT count(*) FROM user_sessions WHERE user_id = 'u-alice' AND via = 'telegram_web'"); n != 0 {
+		t.Fatalf("%d website Telegram sessions opened after the link was removed", n)
 	}
 }

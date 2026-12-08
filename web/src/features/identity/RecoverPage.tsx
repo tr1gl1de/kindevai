@@ -26,8 +26,7 @@ function useFragmentToken(): string {
 
 /**
  * Public page behind the link printed by `ai-platform recover-owner` on the host (KIN-149): the holder sets a new
- * Owner password, optionally revokes all passkeys, unlinks the Telegram account unless kept (KIN-196), and is signed
- * in; every other session of the Owner ends.
+ * Owner password, revokes the passkeys and unlinks the Telegram account unless kept (KIN-196), and is signed in; every other session of the Owner ends.
  */
 export function RecoverPage() {
   const { t, i18n } = useTranslation();
@@ -37,7 +36,7 @@ export function RecoverPage() {
   const recover = useRecover();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState({ password: "", passwordRepeat: "" });
-  const [revokePasskeys, setRevokePasskeys] = useState(false);
+  const [keepPasskeys, setKeepPasskeys] = useState(false);
   const [keepTelegram, setKeepTelegram] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [done, setDone] = useState(false);
@@ -65,7 +64,7 @@ export function RecoverPage() {
       return;
     }
     try {
-      await recover.mutateAsync({ token, password: values.password, revokePasskeys, keepTelegram });
+      await recover.mutateAsync({ token, password: values.password, keepPasskeys, keepTelegram });
       recover.reset();
       setValues({ password: "", passwordRepeat: "" });
       setDone(true);
@@ -144,8 +143,8 @@ export function RecoverPage() {
                   ))}
                 </ul>
                 <label className="check">
-                  <input type="checkbox" checked={revokePasskeys} onChange={(e) => setRevokePasskeys(e.target.checked)} />{" "}
-                  {t("recover.revokePasskeys")}
+                  <input type="checkbox" checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)} />{" "}
+                  {t("recover.keepPasskeys")}
                 </label>
               </fieldset>
             )}

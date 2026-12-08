@@ -8,7 +8,7 @@ import { expectAccessible, fill, renderApp } from "../../test/render";
 const TOKEN = "rec_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
 
 describe("owner recovery page", () => {
-  it("sets a new owner password, can revoke all passkeys and signs the owner in", async () => {
+  it("sets a new owner password, revokes passkeys unless kept and signs the owner in", async () => {
     let sent: unknown;
     let previews = 0;
     let signedIn = false;
@@ -41,10 +41,12 @@ describe("owner recovery page", () => {
     await user.clear(screen.getByLabelText("New password"));
     await fill(user, screen.getByLabelText("New password"), "a brand new owner secret");
     await fill(user, screen.getByLabelText("Repeat password"), "a brand new owner secret");
-    await user.click(screen.getByRole("checkbox", { name: "Also revoke all passkeys" }));
+    const keepKeys = screen.getByRole("checkbox", { name: /Keep these passkeys/ });
+    expect(keepKeys).not.toBeChecked();
+    await user.click(keepKeys);
     await user.click(screen.getByRole("button", { name: "Restore access" }));
     expect(await screen.findByRole("heading", { name: "Access restored" })).toHaveFocus();
-    expect(sent).toEqual({ token: TOKEN, password: "a brand new owner secret", revokePasskeys: true, keepTelegram: false });
+    expect(sent).toEqual({ token: TOKEN, password: "a brand new owner secret", keepPasskeys: true, keepTelegram: false });
     expect(previews).toBe(1);
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.variables))).not.toContain(TOKEN);
     await user.click(screen.getByRole("button", { name: "Open the dashboard" }));
@@ -84,7 +86,7 @@ describe("owner recovery page", () => {
     await fill(user, screen.getByLabelText(pw[1]), "a brand new owner secret");
     await user.click(screen.getByRole("button", { name: pw[2] }));
     await screen.findByRole("heading", { level: 2 });
-    expect(sent).toMatchObject({ keepTelegram: keep, revokePasskeys: false });
+    expect(sent).toMatchObject({ keepTelegram: keep, keepPasskeys: false });
   });
 
   it.each([

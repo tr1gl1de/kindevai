@@ -148,7 +148,7 @@ export interface RecoveryPreview {
 export interface RecoverRequest {
   token: string;
   password: string;
-  revokePasskeys: boolean;
+  keepPasskeys: boolean;
   keepTelegram: boolean;
 }
 

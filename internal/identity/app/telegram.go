@@ -236,6 +236,9 @@ func (s *TelegramService) Login(ctx context.Context, initData, client string) (s
 	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaTelegram
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.stillLinked(ctx, d.User.ID, u.ID); err != nil {
+			return err
+		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)
 		}
@@ -246,6 +249,26 @@ func (s *TelegramService) Login(ctx context.Context, initData, client string) (s
 		return "", domain.User{}, err
 	}
 	return plain, u, nil
+}
+
+// stillLinked checks again, in the transaction that opens a Telegram session, that tgID is linked to the enabled
+// user userID: an unlink, an Owner recovery or a disable committed since the first lookup ends the sign-in (KIN-196).
+func (s *TelegramService) stillLinked(ctx context.Context, tgID int64, userID string) error {
+	id, err := s.Repo.IdentityByTelegramID(ctx, tgID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && id.UserID != userID {
+		return domain.ErrTelegramNotLinked
+	}
+	if err != nil {
+		return fmt.Errorf("looking up Telegram identity: %w", err)
+	}
+	u, err := s.Users.ByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("loading user: %w", err)
+	}
+	if u.Disabled {
+		return domain.ErrInvalidCredentials
+	}
+	return nil
 }
 
 // loginFailed records a failed Mini App sign-in, best-effort (see AuthService.loginFailed).

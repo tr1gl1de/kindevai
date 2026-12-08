@@ -137,7 +137,7 @@ func (e recoveryEnv) issue(t *testing.T) string {
 
 func (e recoveryEnv) complete(t *testing.T, tok, pw string, revoke bool) *httptest.ResponseRecorder {
 	t.Helper()
-	body := `{"token":"` + tok + `","password":"` + pw + `","revokePasskeys":` + map[bool]string{true: "true", false: "false"}[revoke] + `}`
+	body := `{"token":"` + tok + `","password":"` + pw + `","keepPasskeys":` + map[bool]string{true: "false", false: "true"}[revoke] + `}`
 	return doCall(t, e.h, call{method: "POST", target: "/api/auth/recover", body: body})
 }
 
@@ -312,6 +312,22 @@ func TestOwnerRecoveryTelegramLink(t *testing.T) {
 				t.Fatal("the Telegram decision is not audited")
 			}
 		})
+	}
+}
+
+// AC (KIN-196): a request that names no choice revokes the passkeys and unlinks Telegram.
+func TestOwnerRecoveryDefaultsRevokeEverything(t *testing.T) {
+	t.Parallel()
+	e := recoveryStack(t, 100)
+	if err := e.telegram.CreateIdentity(t.Context(), domain.TelegramIdentity{UserID: "u-owner", TelegramID: 4747, LinkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"token":"` + e.issue(t) + `","password":"` + newOwnerPassword + `"}`
+	if rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/recover", body: body}); rec.Code != 200 {
+		t.Fatalf("complete = %d %s", rec.Code, rec.Body)
+	}
+	if _, err := e.telegram.IdentityByUser(t.Context(), "u-owner"); !errors.Is(err, domain.ErrNotFound) || len(e.passkeys.keys["u-owner"]) != 0 {
+		t.Fatalf("kept: Telegram %v, passkeys %v", err, e.passkeys.keys["u-owner"])
 	}
 }
 

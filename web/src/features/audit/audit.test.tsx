@@ -276,4 +276,19 @@ describe("audit log names and reasons (KIN-204)", () => {
       const table = await screen.findByRole("table");
       expect(within(table).getAllByRole("row")[1]).toHaveTextContent(text);
     });
+
+  // A code word in another kind's reason is not that code: a disabled account's failed sign-in is not a terminal.
+  it("keeps the reason text of kinds that do not write codes", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/audit/kinds", () => json([])),
+      http.get("/api/audit", () => json<AuditPage>({ events: [ev(1, "auth.login_failed", {
+        actor: { type: "system", id: "anonymous", label: "anonymous" }, details: { reason: "disabled" } })], next: null })),
+    );
+    await renderApp("/audit");
+    const row = within(await screen.findByRole("table")).getAllByRole("row")[1]!;
+    expect(row).toHaveTextContent("disabled");
+    expect(row).not.toHaveTextContent("terminal");
+  });
 });

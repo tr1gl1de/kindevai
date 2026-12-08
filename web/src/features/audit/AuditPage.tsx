@@ -274,7 +274,7 @@ export function EventDetails({ event: e, names = {} }: { event: AuditEvent; name
             <div key={k}>
               <dt>{DETAIL_KEYS.has(k) ? t(`audit.detail_${k}` as "audit.detail_reason") : k}</dt>
               <dd>
-                {REF_KEYS[k] ? <Ref type={REF_KEYS[k]} id={v} names={names} raw={v} /> : k === "reason" ? reasonLabel(t, raw) : v}
+                {REF_KEYS[k] ? <Ref type={REF_KEYS[k]} id={v} names={names} raw={v} /> : k === "reason" ? reasonLabel(t, e.kind, raw) : v}
               </dd>
             </div>
           ))}

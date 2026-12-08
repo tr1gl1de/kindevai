@@ -34,21 +34,28 @@ export function actorLabel(t: TFunction, actor: AuditActor, names: AuditNames = 
   }
 }
 
-/** Reason codes the audit log translates (KIN-204): a merge gate's reasonCode, an enrollment refusal, a terminal's end. */
-const REASONS = new Set([
-  "integrate_dev_not_approved", "head_not_published", "no_ci",
-  "used", "expired", "revoked", "key_enrolled",
-  "closed", "idle_timeout", "max_duration", "killed", "link_lost", "failed", "shutdown", "overflow", "client_gone",
-  "exited", "disabled", "refused", "busy",
-]);
+/** Reason codes of a merge gate's explicit reasonCode detail (workflow app, KIN-204). */
+const REASON_CODES = new Set(["integrate_dev_not_approved", "head_not_published", "no_ci"]);
+
+/** Kinds whose bare reason is itself a code, with the codes they emit; other kinds keep their reason text. */
+const KIND_REASONS: Record<string, Set<string>> = {
+  "runner.enroll_rejected": new Set(["used", "expired", "revoked", "key_enrolled"]),
+  "runner.terminal_closed": new Set(["closed", "idle_timeout", "max_duration", "killed", "link_lost", "failed", "shutdown",
+    "overflow", "client_gone", "exited", "disabled", "refused", "busy"]),
+};
 
 /**
- * The reason of an event in the reader's language: its reasonCode, or a reason that is itself a code; anything else
- * is the server's text as it is (the fallback).
+ * The reason of an event in the reader's language (KIN-204): its reasonCode, or a reason the event's kind is known to
+ * write as a code (an enrollment refusal, a terminal's end); anything else is the server's text as it is (the fallback).
  */
-export function reasonLabel(t: TFunction, details: Record<string, string>): string | undefined {
-  const code = details.reasonCode && REASONS.has(details.reasonCode) ? details.reasonCode
-    : details.reason && REASONS.has(details.reason) ? details.reason : undefined;
-  if (code) return t(`audit.reason_${code}` as "audit.reason_used", { base: details.base ?? "dev" });
-  return details.reason;
+export function reasonLabel(t: TFunction, kind: string, details: Record<string, string>): string | undefined {
+  const { reasonCode, reason } = details;
+  if (reasonCode && REASON_CODES.has(reasonCode)) {
+    return t(`audit.reason_${reasonCode}` as "audit.reason_no_ci", { base: details.base ?? "dev" });
+  }
+  if (reason && KIND_REASONS[kind]?.has(reason)) {
+    const ns = kind === "runner.terminal_closed" ? "terminal" : "enroll";
+    return t(`audit.reason_${ns}_${reason}` as "audit.reason_enroll_used");
+  }
+  return reason;
 }

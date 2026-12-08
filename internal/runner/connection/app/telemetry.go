@@ -36,6 +36,9 @@ type Reporter struct {
 	// whenever the version changed. Nil: never sent.
 	Usage func() ([]protocol.UsageSnapshot, uint64)
 
+	// tick starts a ticker (default time.NewTicker); tests inject one they drive by hand (KIN-200).
+	tick func(d time.Duration) (c <-chan time.Time, stop func())
+
 	mu      sync.Mutex
 	nextAt  time.Time // when the meter may run next; zero: at once
 	pending *protocol.SpaceConsumers
@@ -85,8 +88,8 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 	probeErr, running := make(chan error, 2), 2
 	go func() { probeErr <- r.capabilities(ctx, s) }()
 	go func() { probeErr <- r.storage(ctx, s) }()
-	hb := time.NewTicker(hbEvery)
-	defer hb.Stop()
+	hb, stopHB := r.ticker(hbEvery)
+	defer stopHB()
 	for {
 		select {
 		case <-ctx.Done():
@@ -98,12 +101,21 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 			if running--; running == 0 {
 				probeErr = nil // both probes finished (capabilities sent, storage stopped by ctx); keep beating
 			}
-		case <-hb.C:
+		case <-hb:
 			if err := beat(); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// ticker starts the ticker for one periodic report.
+func (r *Reporter) ticker(d time.Duration) (<-chan time.Time, func()) {
+	if r.tick != nil {
+		return r.tick(d)
+	}
+	t := time.NewTicker(d)
+	return t.C, t.Stop
 }
 
 var _ LinkHandler = (*Reporter)(nil)
@@ -114,24 +126,29 @@ func (r *Reporter) Serve(ctx context.Context, c Conn) error { return r.Report(ct
 // Handle takes no Control Plane messages: telemetry is runner → server only.
 func (r *Reporter) Handle(context.Context, Conn, protocol.Envelope) (bool, error) { return false, nil }
 
-// sendProbe runs probe in its own goroutine, so cancellation is never blocked, and sends its result.
-func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) error {
+// sendProbe runs probe in its own goroutine, so cancellation is never blocked, and sends its result. delivered
+// tells whether the Sender took the report, even if the link went down right after (KIN-200).
+func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) (delivered bool, err error) {
 	res := make(chan any, 1)
 	go func() { res <- probe() }()
 	select {
 	case <-ctx.Done():
-		return nil
+		return false, nil
 	case payload := <-res:
-		if err := s.Send(ctx, typ, payload); err != nil && ctx.Err() == nil {
-			return err
+		if err := s.Send(ctx, typ, payload); err != nil {
+			if ctx.Err() == nil {
+				return false, err
+			}
+			return false, nil
 		}
-		return nil
+		return true, nil
 	}
 }
 
 // capabilities sends the capabilities once per link.
 func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
-	return sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
+	_, err := sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
+	return err
 }
 
 // storage sends storage at once, every StorageEvery and whenever the meter finished a measurement.
@@ -140,23 +157,25 @@ func (r *Reporter) storage(ctx context.Context, s Sender) error {
 	if stEvery <= 0 {
 		stEvery = protocol.StorageIntervalSeconds * time.Second
 	}
-	st := time.NewTicker(stEvery)
-	defer st.Stop()
+	st, stopST := r.ticker(stEvery)
+	defer stopST()
 	measured := make(chan struct{}, 1)
 	if r.Meter != nil {
 		go r.meter(ctx, measured)
 	}
 	for {
 		c := r.take()
-		err := sendProbe(ctx, s, protocol.TypeStorage, func() any { s := r.Probe.Storage(ctx); s.Consumers = c; return s })
+		delivered, err := sendProbe(ctx, s, protocol.TypeStorage, func() any { s := r.Probe.Storage(ctx); s.Consumers = c; return s })
+		if !delivered {
+			r.putBack(c) // the next link sends it
+		}
 		if err != nil || ctx.Err() != nil {
-			r.putBack(c) // not delivered: the next link sends it
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-st.C:
+		case <-st:
 		case <-measured:
 		}
 	}

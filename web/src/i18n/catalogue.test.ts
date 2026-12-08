@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createI18n } from ".";
 import { resources } from "./resources";
 
 /** Every leaf of a catalogue as [dotted key, text]. */
@@ -11,7 +12,8 @@ function leaves(obj: object, prefix = ""): [string, string][] {
 /**
  * KIN-165: Latin words the Russian catalogue may use as they are — product, service and CLI names, abbreviations,
  * git branch names and keyboard keys. Anything else is jargon to translate (glossary: KB KIN-A-25, section KIN-165).
- * Code, commands, file names, flags and other products' own English labels go in «quotes» (or are recognised below).
+ * Code and commands go in «quotes» (anything quoted that is not a single word); other products' own English labels
+ * too, as long as they are not glossary terms (JARGON).
  */
 const ALLOWED_LATIN = new Set([
   // product and service names
@@ -22,6 +24,9 @@ const ALLOWED_LATIN = new Set([
   "CSV", "CIDR", "PIN", "UI", "README", "SHA-256", "Ed25519", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
   // git branch names and keyboard keys
   "main", "master", "dev", "Ctrl", "Cmd", "Enter", "Esc",
+  // single-word values and labels of other products, always «quoted» in the text
+  "bot", "localhost", "kindevai", "KIN", "Contents", "Checks", "Metadata", "Administration", "Workflows", "Push",
+  "ruleset",
 ]);
 
 /** Strips what is not prose: placeholders, markup, «quoted Latin», URLs, hosts, paths, flags, issue ids, markers. */
@@ -29,20 +34,36 @@ function prose(text: string): string {
   return text
     .replace(/\{\{[^}]*\}\}/g, " ")
     .replace(/<[^>]*>/g, " ")
-    .replace(/«[^«»А-Яа-яЁё]*»/g, " ")
+    .replace(/«(?=[^«»]*[^A-Za-z«»])[^«»А-Яа-яЁё]*»/g, " ")
     .replace(/\bhttps?:\/\/\S+/g, " ")
     .replace(/(?:^|\s)--[a-z][\w-]*/g, " ")
     .replace(/(?:^|\s)\/[a-z][\w/-]*/g, " ")
-    .replace(/\b[a-z0-9]+(?:[-_/.][a-z0-9]+)+\b/g, " ")
+    .replace(/\b[\w-]*[/.][\w./-]*\w/g, " ")
+    .replace(/\b\w*_\w*\b/g, " ")
     .replace(/\b[A-Z]+-\d+\b/g, " ")
     .replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, " ");
 }
 
+/**
+ * Glossary terms that must be translated wherever they appear in Russian — quoted, hyphenated or in any case
+ * (KB KIN-A-25, KIN-165).
+ */
+const JARGON = /\b(?:heartbeats?|egress|fail-?closed|runners?|webhooks?|passkeys?|worktrees?|slug|mock|control plane|owner|approvals?|alerts?|spool|resolver|endpoint|merge|scope|sandbox|critical)\b/i;
+
 function latinWords(text: string): string[] {
-  return (prose(text).match(/[A-Za-z][A-Za-z0-9/-]*[A-Za-z0-9]|[A-Za-z]/g) ?? []).filter((w) => !ALLOWED_LATIN.has(w));
+  const p = prose(text);
+  if (JARGON.test(p)) return [p.match(JARGON)![0]];
+  return (p.match(/[A-Za-z][A-Za-z0-9/-]*[A-Za-z0-9]|[A-Za-z]/g) ?? []).filter((w) => !ALLOWED_LATIN.has(w));
 }
 
 describe("catalogue copy (KIN-165)", () => {
+  it("catches jargon even when quoted, hyphenated or capitalised", () => {
+    for (const bad of ["Последний heartbeat", "«webhook»", "режим fail-closed", "Strict Egress", "Лимит Owner'а", "Code review"]) {
+      expect([bad, latinWords(bad).length > 0]).toEqual([bad, true]);
+    }
+    expect(latinWords("Вставьте «ai-platform setup-token» и откройте https://example.com, ветка main")).toEqual([]);
+  });
+
   it("has no English jargon in Russian outside the allowlist", () => {
     const found = leaves(resources.ru.translation)
       .map(([key, text]) => [key, latinWords(text).join(" ")])
@@ -59,10 +80,23 @@ describe("catalogue copy (KIN-165)", () => {
 
   it("gives every Russian plural all of one, few, many and other", () => {
     const keys = new Set(leaves(resources.ru.translation).map(([k]) => k));
-    const stems = [...keys].filter((k) => k.endsWith("_one")).map((k) => k.slice(0, -"_one".length));
+    // A stem is a plural when at least two of its forms exist (single keys like kind_other are plain keys).
+    const forms = ["zero", "one", "two", "few", "many", "other"];
+    const count = new Map<string, number>();
+    for (const k of keys) {
+      const [, stem = "", form = ""] = /^(.*)_([a-z]+)$/.exec(k) ?? [];
+      if (forms.includes(form)) count.set(stem, (count.get(stem) ?? 0) + 1);
+    }
+    const stems = [...count].filter(([, n]) => n >= 2).map(([stem]) => stem);
     const missing = stems.flatMap((s) =>
       ["one", "few", "many", "other"].filter((f) => !keys.has(`${s}_${f}`)).map((f) => `${s}_${f}`),
     );
     expect(missing).toEqual([]);
+  });
+
+  it("picks the right Russian form for 1, 2, 5, 11 and 21", async () => {
+    const i18n = await createI18n({ lng: "ru" });
+    const days = [1, 2, 5, 11, 21].map((count) => i18n.t("overview.days", { count }));
+    expect(days).toEqual(["1 день", "2 дня", "5 дней", "11 дней", "21 день"]);
   });
 });

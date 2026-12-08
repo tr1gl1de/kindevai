@@ -8,12 +8,12 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
 import { isKnownKind, kindKey } from "./kinds";
 import "./audit.css";
 import { Skeleton } from "../../ui/Skeleton";
-import { RelativeTime } from "../../ui/RelativeTime";
 
 /** Filter fields as kept in the URL (dates as YYYY-MM-DD in the viewer's time zone). */
 interface Draft {
@@ -54,7 +54,7 @@ function toFilter(d: Draft): AuditFilter {
 
 /** Owner-only, read-only view of the append-only audit log with filters and "load more" pagination. */
 export function AuditPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const applied = useMemo(() => readDraft(params), [params]);
   const filter = useMemo(() => toFilter(applied), [applied]);
@@ -64,7 +64,7 @@ export function AuditPage() {
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p.name])), [projects.data]);
   const rows = events.data?.pages.flatMap((p) => p.events) ?? [];
-  const columns = useMemo(() => eventColumns(t, projectNames), [t, projectNames]);
+  const columns = useMemo(() => eventColumns(t, i18n.language, projectNames), [t, i18n.language, projectNames]);
 
   return (
     <>
@@ -212,9 +212,9 @@ function actorLabel(t: T, e: AuditEvent): string {
 }
 
 /** The log's columns; on phones each event is a card (DataTable, KIN-163). */
-function eventColumns(t: T, projectNames: Map<string, string>): Column<AuditEvent>[] {
+function eventColumns(t: T, lang: string, projectNames: Map<string, string>): Column<AuditEvent>[] {
   return [
-    { key: "time", header: t("audit.time"), render: (e) => <RelativeTime iso={e.at} /> },
+    { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
     { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e) },
     {
       key: "kind",

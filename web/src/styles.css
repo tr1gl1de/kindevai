@@ -821,7 +821,8 @@ h3 {
 }
 /* KIN-165: the detail behind a section's one-sentence help ("Learn more"). */
 .learn-more {
-  margin-block: -8px var(--space);
+  /* sits under the help paragraph: half its bottom margin back */
+  margin-block: calc(var(--space) / -2) var(--space);
 }
 .learn-more summary {
   width: fit-content;
@@ -831,7 +832,7 @@ h3 {
   cursor: pointer;
 }
 .learn-more p {
-  margin-block: 8px 0;
+  margin-block: calc(var(--space) / 2) 0;
 }
 
 /* Cards and lists */

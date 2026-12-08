@@ -17,7 +17,7 @@ export function MaintenancePage() {
   return (
     <div className="narrow">
       <PageHeading>{t("maintenance.title")}</PageHeading>
-      <Intro text={t("maintenance.intro")} more={t("maintenance.introMore")} className="" />
+      <Intro text={t("maintenance.intro")} more={t("maintenance.introMore")} tone="plain" />
       {st.isPending && <Loading />}
       {st.isError && <ErrorState message={errorMessage(t, st.error)} onRetry={() => void st.refetch()} />}
       {st.data && <MaintenanceForm status={st.data} />}

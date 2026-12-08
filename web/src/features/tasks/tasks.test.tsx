@@ -112,7 +112,9 @@ describe("task list", () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
-      http.get("/api/tasks", () => json<TaskList>({ tasks: [], total: { ms: 0, status: "none" } })),
+      http.get("/api/tasks", () =>
+        json<TaskList>(body ? { tasks: [listItem({ title: "Try it" })], total: { ms: 0, status: "none" } } : { tasks: [], total: { ms: 0, status: "none" } }),
+      ),
       http.post("/api/tasks", async ({ request }) => {
         body = await request.json();
         return json(detail({ task: { ...detail().task, title: "Try it", state: "CREATED" } }), 201);
@@ -133,6 +135,9 @@ describe("task list", () => {
     await expectStatus("Task “Try it” created.");
     expect(body).toEqual({ projectId: "p1", title: "Try it" });
     await waitFor(() => expect(screen.queryByLabelText("Title")).not.toBeInTheDocument());
+    // The first task replaces the empty state: focus moves on to the header's New task, not to the page body.
+    expect(await screen.findByRole("link", { name: "Try it" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "New task" })).toHaveFocus());
   });
 
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.

@@ -1480,6 +1480,10 @@ textarea[aria-invalid="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The focus ring is drawn inside the link's box, which clips what overflows it. */
+.table-wrap:not(.table-cards) td.cell-main .row-link:focus-visible {
+  outline-offset: -2px;
+}
 .table-wrap:not(.table-cards) td.cell-main .cell-value > .muted {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);

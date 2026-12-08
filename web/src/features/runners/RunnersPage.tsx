@@ -117,7 +117,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
   const { t } = useTranslation();
   const runners = useRunners();
   const columns: Column<Runner>[] = [
-    { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname, className: "cell-nowrap" },
+    { key: "hostname", header: t("runners.hostname"), render: (r) => r.hostname, sortValue: (r) => r.hostname },
     { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
     {
       key: "usage",

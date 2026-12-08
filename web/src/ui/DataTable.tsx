@@ -26,7 +26,7 @@ export interface Column<T> {
   /** First column of a linked table: the link text, with `render` rendered under the link (e.g. a muted key). */
   linkText?: (row: T) => ReactNode;
   /**
-   * KIN-182: a column of lower priority: the table's own width (px) below which it drops out of the table, so a narrow
+   * KIN-182 (never on the first column): a column of lower priority: the table's own width (px) below which it drops out of the table, so a narrow
    * column (beside the context panel, on a tablet) keeps a table of the columns that matter. Cards show every column.
    */
   hideBelow?: number;
@@ -78,6 +78,12 @@ function useWidth(el: HTMLElement | null): number | undefined {
   return width;
 }
 
+/** The main column's text, for the title of a link the dense layout may cut with an ellipsis (KIN-182). */
+function plainText<T>(c: Column<T>, row: T): string | undefined {
+  const text = c.linkText ? c.linkText(row) : c.render(row);
+  return typeof text === "string" ? text : undefined;
+}
+
 const compare = (a: string | number, b: string | number) =>
   typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true });
 
@@ -105,13 +111,17 @@ export function DataTable<T>({
   cardsBelow = DEFAULT_CARDS_BELOW,
 }: Props<T>) {
   const { t } = useTranslation();
-  const [sort, setSort] = useState(initialSort);
+  const [chosenSort, setSort] = useState(initialSort);
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
   const width = useWidth(wrap);
   const narrowViewport = useMediaQuery(CARD_LAYOUT_QUERY);
   const cards = width === undefined ? narrowViewport : width < cardsBelow;
   // Without a measured width every column shows; cards always show every field.
-  const shown = cards || width === undefined ? columns : columns.filter((c) => c.hideBelow === undefined || width >= c.hideBelow);
+  // The first column (the row's link) never drops out.
+  const shown =
+    cards || width === undefined ? columns : columns.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
+  // A sort by a column that dropped out is not applied: the table would be ordered by something it does not show.
+  const sort = chosenSort && shown.some((c) => c.key === chosenSort.key) ? chosenSort : undefined;
   const sorted = useMemo(() => {
     if (!rows || !sort) return rows;
     const col = columns.find((c) => c.key === sort.key);
@@ -128,7 +138,7 @@ export function DataTable<T>({
   const content = (c: Column<T>, row: T, i: number) =>
     i === 0 && rowHref ? (
       <>
-        <Link className="row-link" to={rowHref(row)}>
+        <Link className="row-link" to={rowHref(row)} title={c.className?.includes("cell-main") ? plainText(c, row) : undefined}>
           {c.linkText ? c.linkText(row) : c.render(row)}
         </Link>
         {c.linkText && c.render(row)}

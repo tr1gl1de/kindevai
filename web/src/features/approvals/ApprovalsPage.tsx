@@ -60,7 +60,6 @@ function ApprovalTable({ items }: { items: Approval[] }) {
       render: (a) => a.projectName,
       sortValue: (a) => a.projectName ?? "",
       hideBelow: 900,
-      className: "cell-nowrap",
     },
     {
       key: "request",

@@ -47,12 +47,18 @@ export function TasksPage() {
   const [creating, setCreating] = useState(false);
   const empty = !filtered && list.data?.tasks.length === 0; // the empty state offers New task itself
   const newButton = useRef<HTMLButtonElement>(null); // the header's button, or the empty state's
-  const wasCreating = useRef(false);
+  // When the form closes (created or cancelled), focus returns to New task: the empty state's button may give way to the
+  // header's once the first task arrives, so it waits for whichever is there.
+  const returnFocus = useRef<"created" | "cancelled" | null>(null);
+  const close = (created: boolean) => {
+    returnFocus.current = created ? "created" : "cancelled";
+    setCreating(false);
+  };
   useEffect(() => {
-    // When the form closes (created or cancelled), focus returns to the button that opened it.
-    if (wasCreating.current && !creating) newButton.current?.focus();
-    wasCreating.current = creating;
-  }, [creating]);
+    if (!returnFocus.current || creating || !newButton.current) return;
+    newButton.current.focus();
+    if (returnFocus.current === "cancelled" || empty === false) returnFocus.current = null;
+  }, [creating, empty]);
 
   return (
     <>
@@ -65,7 +71,7 @@ export function TasksPage() {
         )}
       </div>
       <p className="muted">{t("tasks.intro")}</p>
-      {creating && <CreateTask projects={manageable} preselect={projectId} onClose={() => setCreating(false)} />}
+      {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
       <div className="task-filters">
         <SelectField label={t("tasks.filterProject")} value={projectId} onChange={(e) => setFilter("projectId", e.target.value)}>
           <option value="">{t("tasks.allProjects")}</option>
@@ -144,7 +150,6 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "project",
-      className: "cell-nowrap",
       header: t("tasks.colProject"),
       render: (task) => names.get(task.projectId) ?? task.projectId,
       sortValue: (task) => names.get(task.projectId) ?? task.projectId,
@@ -225,7 +230,7 @@ function NoTasksActions({ canCreate, owner, newRef, onNew }: {
 }
 
 /** Manual task in a project the user manages (Owner or project admin); it closes once created or cancelled. */
-function CreateTask({ projects, preselect, onClose }: { projects: Project[]; preselect: string; onClose: () => void }) {
+function CreateTask({ projects, preselect, onClose }: { projects: Project[]; preselect: string; onClose: (created: boolean) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const create = useCreateTask();
@@ -248,7 +253,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
       {
         onSuccess: (d) => {
           notify(t("tasks.created", { title: d.task.title }));
-          onClose();
+          onClose(true);
         },
         onError: (err) => {
           const v = isApiError(err) && err.field === "title" ? validationMessage(t, err.detail) : undefined;
@@ -289,7 +294,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
           <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("tasks.creating")}>
             {t("tasks.create")}
           </Button>
-          <Button onClick={onClose}>{t("tasks.createCancel")}</Button>
+          <Button onClick={() => onClose(false)}>{t("tasks.createCancel")}</Button>
         </div>
       </form>
     </Card>

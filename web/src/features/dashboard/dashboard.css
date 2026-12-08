@@ -109,6 +109,22 @@
 .kpi-row .skeleton-figure {
   width: 55%;
 }
+/* KIN-187: the whole page's placeholder keeps the loaded sizes (the period switch, a tile without a footer link, the
+   charts and the activity feed as the demo shows them at 1440 px), so the first view does not jump when it fills in. */
+.period-switch-skeleton {
+  width: min(100%, 14rem);
+  height: 77px;
+  margin: 0 0 var(--space);
+}
+.kpi-row .skeleton-tile {
+  min-height: 102px;
+}
+.overview-chart-skeleton {
+  min-height: 260px;
+}
+.overview-activity-skeleton {
+  min-height: 400px;
+}
 
 /* Cards: one column on phones, two from tablets, three on wide screens. */
 .overview-grid {

@@ -18,3 +18,8 @@ export function signInError(t: TFunction, err: unknown, lng: string, now: Date =
   if (isApiError(err, "passkeys_unavailable")) return t("login.passkeyUnavailable");
   return errorMessage(t, err);
 }
+
+/** KIN-187: the server refused a one-time link itself (invalid, used, revoked, expired), not the network or server. */
+export function linkError(err: unknown, prefix: "recovery_" | "invitation_"): boolean {
+  return isApiError(err) && err.code.startsWith(prefix);
+}

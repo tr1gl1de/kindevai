@@ -10,6 +10,8 @@ export interface Screen {
   setupRequired?: boolean;
   /** Not part of the Telegram Mini App (it signs in with Telegram and has no setup). */
   noMiniApp?: boolean;
+  /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
+  fail?: RegExp;
 }
 
 export const screens: Screen[] = [
@@ -26,4 +28,10 @@ export const screens: Screen[] = [
   { name: "runner", path: (ids) => `/runners/${ids.runner}` },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
+  // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
+  { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
+  { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },
+  { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
+  { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
+  { name: "not-found", path: () => "/no-such-page" },
 ];

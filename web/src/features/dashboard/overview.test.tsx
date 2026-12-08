@@ -222,6 +222,30 @@ describe("overview dashboard", () => {
     expect(await tile("Tasks completed")).toBeInTheDocument();
   });
 
+  it("reserves the loaded layout while the metrics load: the KPI grid's columns and the cards below (KIN-187)", async () => {
+    signedIn();
+    server.use(http.get("/api/overview", () => new Promise<Response>(() => {})));
+    await renderApp("/");
+    const row = await screen.findByLabelText("Loading metrics");
+    // The same container and tile count as the real KPI row, so its container queries give it the same columns.
+    expect(row.closest(".kpi-section")).not.toBeNull();
+    expect(row).toHaveAttribute("data-tiles", "7");
+    expect(row.querySelectorAll(".stat-tile")).toHaveLength(7);
+    // The three activity cards (agent hours, tasks by state, recent activity) are reserved too.
+    expect(document.querySelectorAll(".overview-grid .skeleton-card")).toHaveLength(3);
+  });
+
+  it("shows a failed metrics read at once, even while the setup banner still loads (KIN-187)", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/overview", () => apiError(500, "internal")),
+      http.get("/api/setup/guide", () => new Promise<Response>(() => {})),
+    );
+    await renderApp("/");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
   it("keeps the numbers but says so when a refresh fails, with retry", async () => {
     signedIn();
     let fail = false;

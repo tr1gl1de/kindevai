@@ -11,7 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -27,7 +27,6 @@ import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
 import { isTerminal, useTasks } from "../tasks/api";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
-import { Skeleton } from "../../ui/Skeleton";
 import "./projects.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
@@ -43,9 +42,12 @@ export function ProjectPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
   const project = useProject(id);
 
-  if (project.isPending) return <Skeleton variant="page" />;
+  const back = { to: "/projects", label: t("projects.back"), className: "tap-link" };
+  if (project.isPending) return <PageSkeleton back={back} title={t("projects.detailTitle")} />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
-  if (project.isError) return <ErrorState message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
+  if (project.isError) {
+    return <PageError title={t("projects.detailTitle")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
+  }
   return (
     // Keyed by project: following a link to another project starts with fresh forms, not this one's drafts.
     <UnsavedChangesGuard key={project.data.id}>

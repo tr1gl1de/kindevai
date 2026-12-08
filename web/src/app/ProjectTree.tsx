@@ -85,7 +85,7 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
         {t("workspace.treeLabel")}
       </p>
       {projects.isPending ? (
-        <p className="muted small tree-note">{t("app.loading")}</p>
+        <TreeSkeleton />
       ) : projects.isError ? (
         <p className="muted small tree-note">{t("workspace.projectsError")}</p>
       ) : !list.length ? (
@@ -161,8 +161,9 @@ function ProjectTasks({ projectId, currentTaskId, tabStop }: { projectId: string
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
     <ul role="group" className="tree-group">
       {tasks.isPending ? (
-        <li role="none" className="muted small tree-note">
-          {t("app.loading")}
+        <li role="none" className="tree-skeleton-row tree-skeleton-task">
+          <span className="visually-hidden">{t("app.loading")}</span>
+          <span className="skeleton-block" aria-hidden="true" style={{ width: "55%" }} />
         </li>
       ) : tasks.isError ? (
         <li role="none" className="muted small tree-note">
@@ -196,5 +197,20 @@ function ProjectTasks({ projectId, currentTaskId, tabStop }: { projectId: string
         ))
       )}
     </ul>
+  );
+}
+
+/** KIN-187: the tree's shape while its projects load — rows the height of the real ones, so the sidebar does not jump. */
+function TreeSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div className="tree-skeleton" aria-busy="true">
+      <span className="visually-hidden">{t("app.loading")}</span>
+      {["62%", "48%", "70%"].map((w) => (
+        <div key={w} className="tree-skeleton-row" aria-hidden="true">
+          <span className="skeleton-block" style={{ width: w }} />
+        </div>
+      ))}
+    </div>
   );
 }

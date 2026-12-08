@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
-import { FormAlert, PageHeading } from "../../ui/feedback";
-import { Kibi } from "../../ui/Kibi";
+import { FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
 import { useLogin } from "./api";
 import { signInError } from "./signInError";
@@ -63,12 +62,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout>
-      <div className="login-hero">
-        <Kibi mood="idle" />
-        <PageHeading>{t("login.title")}</PageHeading>
-        <p className="login-tagline">{t("login.tagline")}</p>
-      </div>
+    <AuthLayout title={t("login.title")}>
       <FormAlert message={formError} />
       {(passkeyEnabled || telegramUrl) && (
         <div className="login-methods">

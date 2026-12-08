@@ -5,7 +5,7 @@ import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
-import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { StateBadge } from "../approvals/badges";
 import { useProjects } from "../projects/api";
@@ -21,7 +21,6 @@ import { Timeline } from "./Timeline";
 import { useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
-import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel } from "../demo/labels";
 
@@ -31,7 +30,8 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { id = "" } = useParams();
   const q = useTask(id);
 
-  if (q.isPending) return <Skeleton variant="page" />;
+  const back = { to: "/tasks", label: t("tasks.back") };
+  if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
   // A foreign task answers 404; 403 is treated the same, so a deep link never shows an error for it (KIN-145).
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
@@ -49,7 +49,9 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError) {
+    return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return <TaskCard d={q.data} isOwner={isOwner} />;
 }
 
@@ -82,6 +84,11 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
     // Choosing a tab is not a chat link any more: the hash goes, so the choice sticks.
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
+  // KIN-187: the header's next action needs the approvals and its project link the name: the page stays a skeleton
+  // until they are known, then shows in one step, so the tabs below never jump.
+  if ((d.canManage && approvals.isPending) || projects.isPending) {
+    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
+  }
 
   return (
     <>

@@ -577,7 +577,8 @@ h3 {
    and touch screens keep --tap), so every project of the tree shows on a 900 px tall screen. */
 @media (min-width: 1024px) and (pointer: fine) {
   .sidebar a,
-  .sidebar .tree-row {
+  .sidebar .tree-row,
+  .sidebar .tree-skeleton-row {
     min-height: 34px;
   }
 }
@@ -682,6 +683,19 @@ h3 {
 }
 .tree-note {
   padding: 4px 12px 4px 36px;
+}
+/* KIN-187: skeleton rows in the tree's place while its projects load, as tall as real rows. */
+.tree-skeleton-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 12px;
+}
+.tree-skeleton-task {
+  padding-inline-start: 36px;
+}
+.tree-skeleton-row .skeleton-block {
+  height: var(--leading-compact);
 }
 .project-tree,
 .tree-group {
@@ -1792,10 +1806,43 @@ textarea[aria-invalid="true"] {
     opacity: 0.45;
   }
 }
+/* KIN-187: the error card — a danger edge and icon on the surface, title, reason, then Try again / the way back. The
+   text stays in the text inks: the colour only repeats what the title says. */
 .error-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: var(--space);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+* + .error-state {
+  margin-block-start: var(--space);
+}
+.error-state-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--danger);
+}
+.error-state-body {
   display: grid;
-  gap: 8px;
+  gap: 12px;
   justify-items: start;
+  min-width: 0;
+}
+.error-state-body p {
+  margin: 0;
+}
+.error-state-title {
+  font-weight: 600;
+}
+.error-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .notice {
   position: fixed;
@@ -2134,4 +2181,79 @@ textarea {
 .small {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+}
+
+/* KIN-187: the auth/system screen column (sign-in, setup, recovery, Telegram, 404) and its centred hero: the mark (Kibi,
+   or a danger mark on a failure), the title and the brand tagline. */
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: var(--space);
+}
+.auth-hero {
+  text-align: center;
+  margin-bottom: var(--space);
+}
+.auth-hero .kibi {
+  width: 72px;
+}
+.auth-tagline {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.auth-mark-error {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  color: var(--danger);
+}
+.auth-mark-icon {
+  width: 32px;
+  height: 32px;
+}
+/* A command to run, as code on its own line with its copy button under it; the code wraps only between words. */
+.cli-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cli-command code {
+  flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: break-word; /* between the command's words, never inside "setup-token" */
+}
+/* The reason an auth screen failed, under its hero's danger mark. */
+.auth-reason {
+  text-align: center;
+}
+/* The setup wizard's "where is the token" block: each command under its one-line label. */
+.setup-token-help {
+  display: grid;
+  gap: 8px;
+  margin-bottom: var(--space);
+}
+.setup-token-help p {
+  margin: 0;
+}
+.auth-actions {
+  justify-content: center;
+}
+/* The 404 page's next steps: centred under the hero. */
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.not-found-text {
+  text-align: center;
 }

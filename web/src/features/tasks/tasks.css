@@ -5,13 +5,18 @@
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   margin: var(--space) 0;
 }
+/* KIN-182: the filter's agent time is a summary line above the list, not a card that pushes the list down. */
 .task-total {
-  margin-top: var(--space);
+  margin: var(--space) 0;
+}
+.task-total p {
+  margin: 0;
+}
+.task-total-label {
+  color: var(--muted);
 }
 .task-total-value {
-  font-size: var(--size-h2);
-  line-height: var(--leading-h2);
-  margin: 0 0 8px;
+  font-weight: 600;
 }
 .agent-time .badge,
 .time-incomplete {

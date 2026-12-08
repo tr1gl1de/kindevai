@@ -658,6 +658,8 @@ export const ru: Messages = {
     emptyCreateProject: "Создать проект",
     emptyFiltered: "Нет задач по этому фильтру",
     emptyFilteredText: "Выберите другой проект или состояние.",
+    new: "Новая задача",
+    createCancel: "Отмена",
     createTitle: "Новая задача",
     taskTitle: "Название",
     taskTitleHint: "Что нужно сделать — одним коротким предложением.",

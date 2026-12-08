@@ -658,6 +658,8 @@ export const en = {
     emptyCreateProject: "Create project",
     emptyFiltered: "No tasks match this filter",
     emptyFilteredText: "Choose another project or state.",
+    new: "New task",
+    createCancel: "Cancel",
     createTitle: "New task",
     taskTitle: "Title",
     taskTitleHint: "What should be done, in one short sentence.",

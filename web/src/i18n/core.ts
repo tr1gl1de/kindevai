@@ -26,7 +26,10 @@ export const CORE_KEYS = [
   "storageOutput.dropping",
   "storageOutput.droppedRecently",
   "demo.",
-  "actors.agent_publish", // KIN-202: the context panel names the publisher's agent
+  // KIN-202: ui/labels.ts (the context panel names the publisher's agent); exact keys, the module is shared
+  "actors.agent_publish",
+  "actors.planner",
+  "actors.policy",
   "maintenance.banner", // KIN-165: the banner only; the Maintenance page loads with the rest
   "maintenance.draining",
   "maintenance.manage",

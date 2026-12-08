@@ -57,11 +57,11 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([held])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      "claude on runner r1: Logged out. Fix it on the runner, then mark it ready on the Agents page")).toBeInTheDocument();
+      "Claude Code on runner r1: Logged out. Fix it on the runner, then mark it ready on the Agents page")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      "claude на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
+      "Claude Code на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
   });
 
   // KIN-142: a used-up CLI window names the CLI, the runner, the window and its reset (in the user's locale).
@@ -71,11 +71,11 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([hit])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      /^claude on runner r1 used up its five_hour limit window until .+; steps go to other runners or CLIs$/)).toBeInTheDocument();
+      fullText(/^Claude Code on runner r1 used up its 5-hour limit window until .+; steps go to other runners or CLIs$/))).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      /^claude на раннере r1 исчерпал окно лимита five_hour до .+; шаги идут на другие раннеры или CLI$/)).toBeInTheDocument();
+      fullText(/^Claude Code на раннере r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие раннеры или CLI$/))).toBeInTheDocument();
   });
 
   // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
@@ -95,7 +95,7 @@ describe("alert center", () => {
     expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
     // KIN-186: the reason is a label, never its code.
     expect(screen.getByText("Task “Fix login” is blocked: waiting for the Owner: CI or the merge into dev")).toBeInTheDocument();
-    expect(screen.getByText(fullText(/^claude on runner build-01: Logged out/))).toBeInTheDocument();
+    expect(screen.getByText(fullText(/^Claude Code on runner build-01: Logged out/))).toBeInTheDocument();
     expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");

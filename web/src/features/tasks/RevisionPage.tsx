@@ -11,7 +11,7 @@ import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { authorLabel } from "../demo/labels";
+import { authorLabel } from "../../ui/labels";
 
 const shortHash = (h: string) => h.slice(0, 12);
 

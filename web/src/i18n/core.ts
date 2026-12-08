@@ -26,6 +26,7 @@ export const CORE_KEYS = [
   "storageOutput.dropping",
   "storageOutput.droppedRecently",
   "demo.",
+  "actors.agent_publish", // KIN-202: the context panel names the publisher's agent
   "maintenance.banner", // KIN-165: the banner only; the Maintenance page loads with the rest
   "maintenance.draining",
   "maintenance.manage",

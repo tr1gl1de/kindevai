@@ -472,14 +472,15 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
     const list = await within(card).findByRole("list", { name: "CLI usage limits" });
-    const claude = within(list).getByText("claude").closest("li")!;
-    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "96");
+    const claude = within(list).getByText("Claude Code").closest("li")!;
+    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "96");
     expect(claude).toHaveTextContent(/96% used on mac-mini/);
     expect(claude).toHaveTextContent(/resets/);
     expect(within(claude).getByText("Near the limit")).toBeInTheDocument();
-    const codex = within(list).getByText("codex").closest("li")!;
-    expect(within(codex).getByRole("progressbar", { name: "codex" })).toHaveAttribute("value", "10");
+    const codex = within(list).getByText("Codex").closest("li")!;
+    expect(within(codex).getByRole("progressbar", { name: "Codex" })).toHaveAttribute("value", "10");
     expect(within(list).queryByText("gemini")).not.toBeInTheDocument();
+    expect(within(list).queryByText(/^(claude|codex)$/)).not.toBeInTheDocument(); // KIN-202
     expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
     await expectAccessible(container);
   });
@@ -499,9 +500,9 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     );
     await renderApp("/");
     const card = await screen.findByRole("region", { name: "CLI usage limits" });
-    const claude = (await within(card).findByText("claude")).closest("li")!;
+    const claude = (await within(card).findByText("Claude Code")).closest("li")!;
     expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
-    expect(within(claude).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "60");
+    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "60");
   });
 
   it("says there is no fresh data when every snapshot is stale", async () => {
@@ -532,6 +533,8 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     await renderApp("/", "ru");
     const card = await screen.findByRole("region", { name: "Лимиты CLI агентов" });
     expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
-    expect(within(card).getByRole("progressbar", { name: "claude" })).toHaveAttribute("value", "100");
+    expect(within(card).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "100");
+    // KIN-202: product names, never the CLI ids.
+    expect(within(card).queryByText("claude")).not.toBeInTheDocument();
   });
 });

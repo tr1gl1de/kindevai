@@ -584,7 +584,6 @@ export const en = {
     requested: "Requested",
     decision: "Decision",
     decidedBy: "{{state}} by {{approver}} · {{at}}",
-    policyApprover: "the policy",
     comment: "Comment",
     findingsTitle: "Why this risk",
     colRule: "Rule",
@@ -1026,6 +1025,8 @@ export const en = {
     ev_approvalAsked: "Approval asked: {{scope}}, revision {{n}}",
     ev_approved: "Approved by {{who}}",
     ev_rejected: "Rejected by {{who}}",
+    ev_approvedByPolicy: "Approved by the risk policy",
+    ev_rejectedByPolicy: "Rejected by the risk policy",
     ev_superseded: "Approval replaced by a newer plan",
     ev_attempt: "{{step}} · attempt {{n}}",
     ev_execution: "Run of revision {{n}} finished",
@@ -1974,6 +1975,11 @@ export const en = {
     v_name_taken: "A profile with this name exists.",
     v_test_pending: "There is already a test running on this runner; wait for its result.",
     v_runner_inactive: "The runner is not approved.",
+  },
+  actors: {
+    agent_publish: "Built-in publisher",
+    planner: "AI planner ({{agent}})",
+    policy: "the risk policy",
   },
   demo: {
     badge: "Demo data",

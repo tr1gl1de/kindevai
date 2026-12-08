@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Finding, Handoff, ReviewLoop, TestRun, Verdict } from "../../api/types";
-import { agentLabel } from "../demo/labels";
+import { agentLabel } from "../../ui/labels";
 
 const shownFiles = 20;
 

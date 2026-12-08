@@ -16,6 +16,7 @@ import { RiskBadge, StateBadge } from "./badges";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Card } from "../../ui/Card";
 import { TaskStateBadge } from "../tasks/badges";
+import { approverLabel } from "../../ui/labels";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
 export function ApprovalPage() {
@@ -89,7 +90,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
                 {a.approver
                   ? t("approvals.decidedBy", {
                       state: t(`approvals.state_${a.state}`),
-                      approver: a.approver === "policy" ? t("approvals.policyApprover") : a.approver,
+                      approver: approverLabel(t, a.approver),
                       at: formatDateTime(a.decidedAt, i18n.language),
                     })
                   : `${t(`approvals.state_${a.state}`)} · ${formatDateTime(a.decidedAt, i18n.language)}`}

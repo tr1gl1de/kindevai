@@ -16,6 +16,8 @@ import { Intro } from "../../ui/Intro";
 import { NameText } from "../../ui/CliText";
 import { Menu } from "../../ui/Menu";
 import type { TFunction } from "i18next";
+import { agentLabel } from "../../ui/labels";
+import { windowLabel } from "../runners/usage";
 
 const filters: AlertFilter[] = ["active", "all"];
 
@@ -82,7 +84,7 @@ export function useAlertText() {
         return t("alerts.kind_runner_output_full");
       case "cli_held":
         return t("alerts.kind_cli_held", {
-          agent: a.details.agent ?? "?",
+          agent: a.details.agent ? agentLabel(t, a.details.agent) : "?",
           runnerId: a.details.runnerId ? name(a.details.runnerId) : "?",
           cause: t(`agents.cause_${a.details.cause ?? "rate_limit"}`, {
             defaultValue: a.details.cause ?? "?",
@@ -93,9 +95,9 @@ export function useAlertText() {
       case "cli_usage_limit_hit":
       case "cli_usage_high":
         return t(`alerts.kind_${a.kind}`, {
-          cli: a.details.cli ?? "?",
+          cli: a.details.cli ? agentLabel(t, a.details.cli) : "?",
           runnerId: a.details.runnerId ? name(a.details.runnerId) : "?",
-          window: a.details.window ?? "?",
+          window: a.details.window ? windowLabel(t, a.details.window) : "?",
           usedPercent: a.details.usedPercent ?? "?",
           resetsAt: a.details.resetsAt ? new Date(a.details.resetsAt).toLocaleString(i18n.language) : "?",
         });

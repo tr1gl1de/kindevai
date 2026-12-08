@@ -582,7 +582,6 @@ export const ru: Messages = {
     requested: "Запрошено",
     decision: "Решение",
     decidedBy: "{{state}}: {{approver}} · {{at}}",
-    policyApprover: "политика",
     comment: "Комментарий",
     findingsTitle: "Почему такой риск",
     colRule: "Правило",
@@ -1024,6 +1023,8 @@ export const ru: Messages = {
     ev_approvalAsked: "Запрошено согласование: {{scope}}, ревизия {{n}}",
     ev_approved: "Одобрил {{who}}",
     ev_rejected: "Отклонил {{who}}",
+    ev_approvedByPolicy: "Одобрено политикой риска",
+    ev_rejectedByPolicy: "Отклонено политикой риска",
     ev_superseded: "Одобрение заменено новым планом",
     ev_attempt: "{{step}} · попытка {{n}}",
     ev_execution: "Выполнение ревизии {{n}} завершено",
@@ -1972,6 +1973,11 @@ export const ru: Messages = {
     v_name_taken: "Профиль с таким названием уже есть.",
     v_test_pending: "На этом раннере уже идёт проверка; дождитесь результата.",
     v_runner_inactive: "Раннер не одобрен.",
+  },
+  actors: {
+    agent_publish: "Встроенная публикация",
+    planner: "ИИ-планировщик ({{agent}})",
+    policy: "политика риска",
   },
   demo: {
     badge: "Демо-данные",

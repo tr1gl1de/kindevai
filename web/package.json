@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
-    "lint": "oxlint -c .oxlintrc.json --deny-warnings src e2e playwright.config.ts && stylelint --max-warnings 0 \"src/**/*.css\""
+    "lint": "oxlint -c .oxlintrc.json --deny-warnings src e2e playwright.config.ts playwright.demo.config.ts && stylelint --max-warnings 0 \"src/**/*.css\""
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.3.0",

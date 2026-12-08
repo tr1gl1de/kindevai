@@ -243,8 +243,8 @@ const (
 	ScenarioCrash   = "crash"   // kills itself with SIGKILL (no result)
 	ScenarioHang    = "hang"    // runs until it is cancelled
 	ScenarioGate    = "gate"    // waits until the file "release" appears in its working directory, then exits 0
-	// ScenarioScope changes files in its worktree (KIN-51): the first attempt writes mock/scope.txt and outside.txt
-	// (beyond the mock plan's scope "mock") and waits like gate; a later attempt writes mock/scope.txt and exits 0.
+	// ScenarioScope changes files in its worktree (KIN-51): the first attempt writes demo/scope.txt and outside.txt
+	// (beyond the mock plan's scope "demo") and waits like gate; a later attempt writes demo/scope.txt and exits 0.
 	ScenarioScope = "scope"
 )
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -181,7 +182,9 @@ type demoRunner struct {
 	WSL            bool
 	State          string // online, offline, pending
 	Tools          []runners.Tool
-	Total, Avail   int64 // workspaces volume, bytes
+	Total, Avail   int64 // workspaces volume, bytes (none for the offline machine: an old report would read as stale)
+	Terminal       bool  // the operator allowed the admin terminal (KIN-183: the demo answers it with a simulated shell)
+	Mirrors        bool  // measures its space consumers, mirrors included (KIN-168)
 	Usage          []demoCLIUsage
 }
 
@@ -236,8 +239,9 @@ const (
 const gib = int64(1) << 30
 
 var demoRunners = []demoRunner{
-	{Host: "build-01", OS: "linux", Arch: "amd64", State: "online", Total: 512 * gib, Avail: 341 * gib,
-		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"}},
+	{Host: "build-01", OS: "linux", Arch: "amd64", State: "online", Total: 512 * gib, Avail: 341 * gib, Terminal: true,
+		Mirrors: true,
+		Tools:   []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"}},
 		Usage: []demoCLIUsage{
 			{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
 				{"five_hour", 42, 2*time.Hour + 14*time.Minute, fiveHours},
@@ -247,7 +251,7 @@ var demoRunners = []demoRunner{
 				{"primary", 27, 3*time.Hour + 10*time.Minute, fiveHours},
 				{"secondary", 55, 4*day + 2*time.Hour, week}}},
 		}},
-	{Host: "anna-macbook", OS: "darwin", Arch: "arm64", State: "online", Total: 1000 * gib, Avail: 88 * gib,
+	{Host: "anna-macbook", OS: "darwin", Arch: "arm64", State: "online", Total: 1000 * gib, Avail: 88 * gib, Mirrors: true,
 		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.46.0"}},
 		Usage: []demoCLIUsage{
 			{CLI: "claude", Status: "allowed_warning", Source: "stream", Windows: []demoWindow{
@@ -258,7 +262,7 @@ var demoRunners = []demoRunner{
 				{"primary", 12, 4*time.Hour + 32*time.Minute, fiveHours},
 				{"secondary", 34, 5 * day, week}}},
 		}},
-	{Host: "win-ws-07", OS: "linux", Arch: "amd64", WSL: true, State: "offline", Total: 256 * gib, Avail: 61 * gib,
+	{Host: "win-ws-07", OS: "linux", Arch: "amd64", WSL: true, State: "offline",
 		Tools: []runners.Tool{{Name: "claude", Version: "2.0.9"}, {Name: "git", Version: "2.43.0"}},
 		Usage: []demoCLIUsage{{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
 			{"five_hour", 35, 3 * time.Hour, fiveHours}, {"seven_day", 58, 2 * day, week}}}}},
@@ -284,6 +288,7 @@ type demoTask struct {
 	TestFailures                int    // implementer attempts whose tests fail
 	Chat                        bool   // a plan discussion with an attachment
 	CIPending                   bool   // demoEndVerifying: CI has not reported yet
+	Files                       bool   // the implementer returns sample artifacts (KIN-183: the Files panel)
 }
 
 // How far a seeded task's story goes.
@@ -377,7 +382,7 @@ var demoTasks = []demoTask{
 		Summary: "Key rollups by event id and merge late events into the closed hour.",
 		Steps: []demoStep{{Key: "dedup", Title: "Merge late events into closed rollups", Repo: "nimbus-data/ingest-pipeline",
 			Scope: []string{"ingest/rollups"}, Files: []string{"ingest/rollups/hourly.py", "tests/rollups/test_late_events.py"}}},
-		End: demoEndCompleted, TestFailures: 1},
+		End: demoEndCompleted, TestFailures: 1, Files: true},
 	{Project: "nimbus-data", Issue: "NIM-44", Title: "Migrate the scheduler to Python 3.13", Ago: 8 * day, Risk: "L1",
 		Text:    "Move the job scheduler to Python 3.13 and drop the deprecated asyncio APIs.",
 		Summary: "Bump the runtime to 3.13 and replace the deprecated asyncio calls.",
@@ -393,7 +398,7 @@ var demoTasks = []demoTask{
 			{Key: "web", Title: "Saved-card picker in checkout", Repo: "acme-payments/checkout-web",
 				Scope: []string{"src/checkout"}, Files: []string{"src/checkout/SavedCards.tsx", "src/checkout/SavedCards.test.tsx"},
 				DependsOn: []string{"api"}}},
-		End: demoEndCompleted},
+		End: demoEndCompleted, Files: true},
 	{Project: "atlas-mobile", Issue: "ATLAS-99", Title: "Upgrade the maps SDK to v11", Ago: 5 * day, Risk: "L1",
 		Text:    "The maps SDK v10 is end of life in January.",
 		Summary: "Bump the maps SDK to v11 and adapt the marker clustering API.",
@@ -406,7 +411,7 @@ var demoTasks = []demoTask{
 		Steps: []demoStep{{Key: "l10n", Title: "Localized notification templates", Repo: "atlas-mobile/atlas-app",
 			Scope: []string{"src/notifications", "locales"}, Files: []string{"src/notifications/templates.ts",
 				"locales/de.json", "locales/fr.json", "locales/es.json"}}},
-		End: demoEndCompleted},
+		End: demoEndCompleted, Files: true},
 	{Project: "acme-payments", Issue: "ACME-163", Title: "Settle payouts in the merchant's currency", Ago: 2 * day, Risk: "L1",
 		Text:    "Merchants outside the EU want payouts in their own currency.",
 		Summary: "Convert payouts at the settlement rate and store the rate with the payout.",
@@ -485,7 +490,7 @@ type demoSeeder struct {
 }
 
 // seedDemo creates the demo dataset in dataDir (which must be new or empty) and writes the demo marker last.
-func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.Logger) (err error) {
+func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, logger *slog.Logger) (err error) {
 	if err := checkDemoDir(dataDir); err != nil {
 		return err
 	}
@@ -509,7 +514,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.L
 	ids := &demoIDs{}
 	s := &demoSeeder{ctx: ctx, clk: clk, ids: ids, inst: inst,
 		rng: mrand.New(mrand.NewPCG(154, 2026)), //nolint:gosec // G404: a fixed seed on purpose, the dataset must repeat
-		gh:  newDemoGitHub(), pool: &demoPool{}, disp: &demoDispatcher{}, projects: map[string]string{},
+		gh:  newDemoGitHub(nil), pool: &demoPool{}, disp: &demoDispatcher{}, projects: map[string]string{},
 		turns: map[string]int{}, reviews: map[string]int{}, heads: map[string]string{}}
 	audit := newAudit(inst, logger)
 	audit.Service.Now = clk.Now
@@ -546,6 +551,8 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.L
 	s.wf.IssueContext = issues
 	s.wf.Attachments, s.wf.AttachmentFiles = workflowdb.New(inst.DB), attachfs.Store{Root: inst.Dir.Join(attachfs.Dir)}
 	s.wf.Uploads = workflowapp.NewUploadGate()
+	s.wf.Artifacts, s.wf.ArtifactFiles = workflowdb.New(inst.DB), attachfs.Store{Root: inst.Dir.Join(ArtifactsDir)}
+	s.wf.ArtifactUploads = workflowapp.NewArtifactGate() // default limits
 	s.alerts, _ = newAlertCenter(inst, s.msg, audit, identitydb.NewUserRepository(inst.DB), "", logger, clk.Now, ids.Next)
 	tel := newTelemetry(inst, s.msg, logger)
 	tel.Now = clk.Now
@@ -561,8 +568,15 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, logger *slog.L
 	if err := s.finish(now, tel); err != nil {
 		return err
 	}
+	// KIN-183: the demo is set up end to end (its fakes stand in for GitHub, YouTrack and the runners), so the Owner
+	// has done with the "Finish setup" guide.
+	guide := &identityapp.SetupGuideService{Store: identitydb.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
+		Audit: audit.Service, Now: clk.Now}
+	if _, err := guide.Dismiss(ctx, s.owner); err != nil {
+		return fmt.Errorf("setup guide: %w", err)
+	}
 	return writeDemo(dataDir, demoInfo{Version: 1, SeededAt: now, Login: demoLogin, Installation: inst.ID,
-		OnlineRunners: s.online, Tasks: s.tasks})
+		OnlineRunners: s.online, Tasks: s.tasks, Clock: clock, PullRequests: s.gh.lastNumbers()})
 }
 
 // signUp completes the first-run setup as the demo Owner, like the setup page does.
@@ -695,7 +709,7 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 	}
 	if len(r.Tools) > 0 {
 		if err := tel.Capabilities(s.ctx, id, session, runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL,
-			Tools: r.Tools, ReportedAt: s.clk.Now()}); err != nil {
+			Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now()}); err != nil {
 			return err
 		}
 	}
@@ -1024,6 +1038,11 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 			return err
 		}
 		s.heads[st.ID] = head
+		if t.Files && exit == 0 {
+			if err := s.storeFiles(a, ds, head); err != nil {
+				return err
+			}
+		}
 		handoff, err := json.Marshal(workflow.Handoff{Summary: ds.Title + ": implemented with tests.", Docs: []string{},
 			OpenQuestions: []string{}, DocsNotApplicable: "internal change, no user-facing documentation"})
 		if err != nil {
@@ -1039,6 +1058,27 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 		}
 	}
 	return ex.CompleteAttempt(s.ctx, a.Runner, a.StepID, a.Fence, s.clk.Now())
+}
+
+// storeFiles returns the sample artifacts of an implementer attempt: a run report and the changed files as CSV.
+func (s *demoSeeder) storeFiles(a demoAssign, ds demoStep, head string) error {
+	report := strings.Join([]string{"# " + ds.Title, "", "Implemented in `" + ds.Repo + "` at `" + head[:12] + "`.", "",
+		"## Changed files", ""}, "\n")
+	csv := "file,change\n"
+	for _, f := range ds.Files {
+		report += "- `" + f + "`\n"
+		csv += f + ",modified\n"
+	}
+	report += "\n## Tests\n\n`" + demoTestCommand(ds.Repo) + "` passed.\n"
+	for _, f := range []demoFile{{"run-report.md", []byte(report)}, {"changed-files.csv", []byte(csv)}} {
+		sum := sha256.Sum256(f.body)
+		if _, err := s.wf.StoreArtifact(s.ctx, workflowapp.ArtifactAttempt{Runner: a.Runner, Step: a.StepID, Fence: a.Fence},
+			workflowapp.ArtifactManifest{Name: f.name, Size: int64(len(f.body)), SHA256: hex.EncodeToString(sum[:])},
+			bytes.NewReader(f.body)); err != nil {
+			return fmt.Errorf("artifact %s: %w", f.name, err)
+		}
+	}
+	return nil
 }
 
 func demoFinding(st demoStep, round int) workflow.Finding {
@@ -1116,15 +1156,42 @@ func (s *demoSeeder) poll() error {
 	return errors.New("the outbox did not drain")
 }
 
+// measure reports what takes a runner's disk, its repository mirrors included (KIN-168), measured an hour ago.
+func (s *demoSeeder) measure(tel *runnersapp.Telemetry, id string, r demoRunner) error {
+	if !r.Mirrors {
+		return nil
+	}
+	var mirrors []runners.Mirror
+	var repos int64
+	for i, p := range demoProjects {
+		for j, rp := range p.Repos {
+			b := int64(180+97*i+41*j) << 20 // 180 MiB and up: plausible mirror sizes
+			mirrors = append(mirrors, runners.Mirror{Repository: rp.Owner + "/" + rp.Name, Bytes: b})
+			repos += b
+		}
+	}
+	defer s.clk.Set(s.clk.Now())
+	s.clk.Add(-time.Hour)
+	return tel.SpaceConsumers(s.ctx, id, "demo", []runners.SpaceConsumer{
+		{Category: runners.ConsumerRepos, Bytes: repos, Entries: int64(len(mirrors))},
+		{Category: runners.ConsumerWorkspaces, Bytes: 7 * gib, Entries: 12},
+		{Category: runners.ConsumerSessions, Bytes: 640 << 20, Entries: 214},
+		{Category: runners.ConsumerSpool, Bytes: 18 << 20, Entries: 3}}, mirrors...)
+}
+
 // finish brings the machines to the seed's now: the online runners report, the offline one has been silent for
 // days (the sweep raises its alert), a new machine asks to be approved; then a few alerts are resolved.
 func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 	s.clk.Set(now)
 	for _, r := range demoRunners {
-		if r.State == "online" {
-			if err := s.report(tel, s.runnerIDs[r.Host], r); err != nil {
-				return err
-			}
+		if r.State != "online" {
+			continue
+		}
+		if err := s.report(tel, s.runnerIDs[r.Host], r); err != nil {
+			return err
+		}
+		if err := s.measure(tel, s.runnerIDs[r.Host], r); err != nil {
+			return fmt.Errorf("space consumers of %s: %w", r.Host, err)
 		}
 	}
 	if err := tel.Sweep(s.ctx); err != nil {
@@ -1145,7 +1212,7 @@ func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 	}
 	for _, v := range views {
 		// The offline runner, the blocked task and the nearly full disk (anna-macbook, a warning) stay open; the
-		// rest (win-ws-07's disk, an info) is history someone already handled. Chosen by what an alert is, never by
+		// rest is history someone already handled. Chosen by what an alert is, never by
 		// its place in the list (KIN-189: the list order follows IDs, so "the first one" was a different alert).
 		a := v.Alert
 		if a.Kind == alerts.KindRunnerUnreachable || a.Kind == alerts.KindTaskBlocked || a.Severity != alerts.SeverityInfo {

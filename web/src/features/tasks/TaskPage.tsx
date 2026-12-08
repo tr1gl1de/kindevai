@@ -23,6 +23,7 @@ import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from
 import "./tasks.css";
 import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { agentLabel } from "../demo/labels";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {
@@ -112,7 +113,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
-      <TaskArtifactsPanel taskId={task.id} />
+      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
     </>
   );
 }
@@ -296,7 +297,7 @@ function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
                   <RunnerRef id={a.runnerId} isOwner={isOwner} />
                 </td>
                 <td>
-                  {a.agent ?? "—"}
+                  {a.agent ? agentLabel(t, a.agent) : "—"}
                   {a.role && (
                     <div className="muted">
                       {t(a.role === "reviewer" ? "tasks.roleReviewer" : a.role === "publisher" ? "tasks.rolePublisher" : "tasks.roleImplementer")}

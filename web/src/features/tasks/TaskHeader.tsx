@@ -228,7 +228,7 @@ function ActionBar({ d, primary, more, approval }: {
           <SelectField label={t("tasks.scenario")} value={scenario} onChange={(e) => setScenario(e.target.value as MockScenario)}>
             {scenarios.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {t(`tasks.scenario_${s}`)}
               </option>
             ))}
           </SelectField>

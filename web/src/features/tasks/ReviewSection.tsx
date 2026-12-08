@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Finding, Handoff, ReviewLoop, TestRun, Verdict } from "../../api/types";
+import { agentLabel } from "../demo/labels";
 
 const shownFiles = 20;
 
@@ -33,7 +34,7 @@ function HandoffBlock({ h }: { h: Handoff }) {
   return (
     <div className="handoff">
       <h6>{t("tasks.handoffTitle")}</h6>
-      {h.agent && <p className="muted">{t("tasks.handoffAgent", { agent: h.agent, n: h.attempt })}</p>}
+      {h.agent && <p className="muted">{t("tasks.handoffAgent", { agent: agentLabel(t, h.agent), n: h.attempt })}</p>}
       {h.summary && <p className="prewrap">{h.summary}</p>}
       {h.baseSha && h.headSha && (
         <p className="muted">
@@ -109,7 +110,7 @@ function VerdictBlock({ v, stepKey }: { v: Verdict; stepKey: string }) {
       <h6>{t("tasks.verdictTitle")}</h6>
       <p>
         <span className={`badge verdict-${v.verdict}`}>{t(`tasks.verdict_${v.verdict}`)}</span>
-        {v.agent && <span className="muted"> {t("tasks.verdictBy", { agent: v.agent, n: v.attempt })}</span>}
+        {v.agent && <span className="muted"> {t("tasks.verdictBy", { agent: agentLabel(t, v.agent), n: v.attempt })}</span>}
       </p>
       {v.summary && <p className="prewrap">{v.summary}</p>}
       {v.findings.length > 0 && (

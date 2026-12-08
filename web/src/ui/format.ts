@@ -22,7 +22,10 @@ export function formatBytes(bytes: number, lng: string): string {
     ["megabyte", 1e6],
     ["kilobyte", 1e3],
   ] as const;
-  const found = units.find(([, s]) => bytes >= s);
+  let i = units.findIndex(([, s]) => bytes >= s);
+  // A value that rounds up to 1,000 moves up a unit: 999,950 bytes is "1 MB", not "1,000 kB".
+  if (i > 0 && Math.round((bytes / units[i]![1]) * 10) / 10 >= 1000) i -= 1;
+  const found = i < 0 ? undefined : units[i];
   if (!found) {
     return new Intl.NumberFormat(lng, { style: "unit", unit: "byte", unitDisplay: "long", maximumFractionDigits: 0 }).format(bytes);
   }

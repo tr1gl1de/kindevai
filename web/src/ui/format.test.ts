@@ -12,6 +12,11 @@ describe("formatBytes", () => {
     expect(formatBytes(1.1e9, "ru")).toBe("1,1 ГБ");
   });
 
+  it("moves up a unit when rounding reaches 1,000", () => {
+    expect(formatBytes(999_950, "en")).toBe("1 MB");
+    expect(formatBytes(999_940, "en")).toBe("999.9 kB");
+  });
+
   // KIN-186: plain bytes are counted words with their plural forms, never "107 byte".
   it("spells bytes with EN and RU plurals", () => {
     expect(formatBytes(1, "en")).toBe("1 byte");

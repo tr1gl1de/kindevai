@@ -119,7 +119,10 @@ export function useAlertText() {
  */
 export function codeLabel(t: TFunction, prefix: string, code: string | undefined): string {
   if (!code) return "?";
-  return t(`${prefix}${code}` as "alerts.title", { defaultValue: code.replaceAll("_", " ") });
+  const words = code.replaceAll("_", " ");
+  // A server code is data: only a plain identifier may name a key (no "." or ":" reaching i18next's separators).
+  if (!/^[a-z0-9_]+$/i.test(code)) return words;
+  return t(`${prefix}${code}` as "alerts.title", { defaultValue: words });
 }
 const lowerFirst = (s: string) => s.charAt(0).toLocaleLowerCase() + s.slice(1);
 

@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { SetupGuide } from "../../api/types";
-import { useIntegrations } from "../integrations/api";
+import { useIntegrations } from "../integrations/queries";
 import { useProjects } from "../projects/api";
-import { useRunners } from "../runners/api";
-import { useTelegramLink, useTelegramSettings } from "../telegram/api";
+import { useRunners } from "../runners/queries";
+import { useTelegramLink, useTelegramSettings } from "../telegram/queries";
 import { deriveSteps, type SetupFacts, type Step } from "./steps";
 
 /** Also invalidated when a repository is added or removed (integrations/api). */

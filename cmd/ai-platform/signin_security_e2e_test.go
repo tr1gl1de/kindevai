@@ -965,7 +965,8 @@ func TestSignInSecurityRecoveryRemovesAttackerTelegram(t *testing.T) {
 	s.owner.must(200, "PUT", "/api/telegram/settings", map[string]string{"botUsername": "kindev_test_bot",
 		"appShortName": "app", "botToken": secBotToken})
 	const attacker = 4747
-	s.owner.must(200, "POST", "/api/telegram/link/web", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, attacker, time.Now()),
+	linkedAt := time.Now().Add(-30 * time.Second) // distinct auth_dates: a repeated one would be a replay
+	s.owner.must(200, "POST", "/api/telegram/link/web", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, attacker, linkedAt),
 		"password": secOwnerPass})
 	mini := func(c *secClient) secResp {
 		return c.call("POST", "/api/telegram/login", map[string]string{"initData": tgInitData(secBotToken, attacker, time.Now())})
@@ -997,7 +998,7 @@ func TestSignInSecurityRecoveryRemovesAttackerTelegram(t *testing.T) {
 		t.Fatalf("refused Mini App sign-in opened a session: %d", code)
 	}
 	s.client(t).call("POST", "/api/auth/telegram-web/login", map[string]string{"tgAuthResult": tgWebAuth(secBotToken, attacker,
-		time.Now().Add(-time.Second))}).refused(t, "attacker website sign-in after recovery", 401, "telegram_not_linked")
+		linkedAt.Add(10*time.Second))}).refused(t, "attacker website sign-in after recovery", 401, "telegram_not_linked")
 	if m := owner.must(200, "GET", "/api/auth/step-up", nil).raw; strings.Contains(m, `"telegram"`) {
 		t.Fatalf("step-up methods after recovery = %s", m)
 	}

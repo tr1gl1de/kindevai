@@ -81,10 +81,10 @@ describe("owner recovery page", () => {
     expect(box).not.toBeChecked();
     await expectAccessible(container);
     if (keep) await user.click(box);
-    const pw = lang === "ru" ? ["Новый пароль", "Повторите пароль", "Восстановить доступ"] : ["New password", "Repeat password", "Restore access"];
-    await fill(user, screen.getByLabelText(pw[0]), "a brand new owner secret");
-    await fill(user, screen.getByLabelText(pw[1]), "a brand new owner secret");
-    await user.click(screen.getByRole("button", { name: pw[2] }));
+    const ru = lang === "ru";
+    await fill(user, screen.getByLabelText(ru ? "Новый пароль" : "New password"), "a brand new owner secret");
+    await fill(user, screen.getByLabelText(ru ? "Повторите пароль" : "Repeat password"), "a brand new owner secret");
+    await user.click(screen.getByRole("button", { name: ru ? "Восстановить доступ" : "Restore access" }));
     await screen.findByRole("heading", { level: 2 });
     expect(sent).toMatchObject({ keepTelegram: keep, keepPasskeys: false });
   });

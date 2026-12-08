@@ -45,13 +45,17 @@ export function OverviewPage() {
       {owner && <SetupBanner />}
     </>
   );
-  const noticesAfterKpi = phone && !!q.data && !firstRun;
+  // Decided by the viewport alone (not by whether data arrived), so the cards never jump from above to below.
+  const noticesAfterKpi = phone && !firstRun;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
       {!noticesAfterKpi && notices}
       {q.isError && !q.data ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+        <>
+          <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+          {noticesAfterKpi && notices}
+        </>
       ) : firstRun ? (
         <EmptyState title={t("overview.noProjectsTitle")}>
           {owner ? (
@@ -97,7 +101,10 @@ export function OverviewPage() {
               </div>
             </div>
           ) : (
-            <KpiSkeleton />
+            <>
+              <KpiSkeleton />
+              {noticesAfterKpi && notices}
+            </>
           )}
         </>
       )}

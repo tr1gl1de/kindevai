@@ -1209,6 +1209,8 @@ export const ru: Messages = {
     activityTitle: "Последние события",
     activityAll: "Показать все {{count}}",
     activityFewer: "Свернуть",
+    activityShownAll: "Показаны все события: {{count}}",
+    activityShownSome: "Показаны последние события: {{count}}",
     noActivity: "За последние {{days}} дн. пока ничего не произошло.",
     kind_pr_merged: "PR слит",
     kind_approval_requested: "Запрошено согласование",

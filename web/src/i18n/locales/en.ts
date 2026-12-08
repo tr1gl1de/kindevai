@@ -1209,6 +1209,8 @@ export const en = {
     activityTitle: "Recent activity",
     activityAll: "Show all {{count}}",
     activityFewer: "Show fewer",
+    activityShownAll: "Showing all {{count}} events",
+    activityShownSome: "Showing the {{count}} newest events",
     noActivity: "Nothing happened in the last {{days}} days yet.",
     kind_pr_merged: "PR merged",
     kind_approval_requested: "Approval requested",

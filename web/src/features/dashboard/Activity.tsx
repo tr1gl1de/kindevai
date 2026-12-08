@@ -187,6 +187,12 @@ export function ActivityFeed({ o }: { o: Overview }) {
         )
       }
     >
+      {/* Tells a screen reader that the list grew or shrank after the toggle. */}
+      {more && (
+        <p className="visually-hidden" aria-live="polite">
+          {all ? t("overview.activityShownAll", { count: o.activity.length }) : t("overview.activityShownSome", { count: preview })}
+        </p>
+      )}
       {o.activity.length === 0 ? (
         <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
       ) : (

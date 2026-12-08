@@ -137,6 +137,7 @@ describe("overview dashboard", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     await user.click(more);
     expect(within(feed).getAllByRole("listitem")).toHaveLength(8);
+    expect(within(feed).getByText("Showing all 8 events")).toHaveAttribute("aria-live", "polite");
     expect(within(feed).getByRole("link", { name: "Task 7" })).toHaveAttribute("href", "/tasks/t7");
     await user.click(within(feed).getByRole("button", { name: "Show fewer" }));
     expect(within(feed).getAllByRole("listitem")).toHaveLength(5);

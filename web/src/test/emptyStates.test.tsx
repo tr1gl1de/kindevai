@@ -70,7 +70,7 @@ describe("page-level empty states", () => {
     expect(within(region).queryByRole("button", { name: "New task" })).not.toBeInTheDocument();
   });
 
-  it("runners: Enroll runner issues a token and shows the install command", async () => {
+  it("runners: Add runner issues a token and shows the install command", async () => {
     signedIn();
     server.use(
       http.get("/api/runners/enrollment-tokens", () => json([])),
@@ -81,9 +81,10 @@ describe("page-level empty states", () => {
     const { container } = await renderApp("/runners");
     const region = await emptyState("No runners yet");
     expect(within(region).getByText(/machine where the AI CLIs run/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add runner" })).not.toBeInTheDocument();
+    // KIN-188: one term for adding a runner; with no runner it is offered once, in the empty state.
+    expect(screen.getAllByRole("button", { name: "Add runner" })).toHaveLength(1);
     expect(primaryOverflow(container)).toEqual([]);
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Enroll runner" }));
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Add runner" }));
     expect(await screen.findByText("secret-token")).toBeInTheDocument();
     expect(screen.getByText(/ai-runner enroll --server/)).toBeInTheDocument();
   });

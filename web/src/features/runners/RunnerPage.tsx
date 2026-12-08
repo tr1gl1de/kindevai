@@ -327,7 +327,7 @@ function ParallelStepsForm({ runner, busy, onSubmit }: { runner: Runner; busy: b
   );
 }
 
-/** What the runner reported about itself (KIN-20): self-reported and informational, it grants nothing. */
+/** What the runner reported about itself (KIN-20): self-reported and for information only: it grants no permissions. */
 function CapabilitiesSection({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const c = runner.capabilities;

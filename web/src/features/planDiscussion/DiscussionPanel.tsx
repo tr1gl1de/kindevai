@@ -124,7 +124,8 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
   return (
     <>
       {th.messages.length === 0 ? (
-        <p className="discussion-empty">{t("planDiscussion.empty")}</p>
+        // KIN-188: a chat nobody can write in says only why (in the footer).
+        th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <div role="log" aria-label={logLabel} className="discussion-log">
           <ol ref={listRef} className="discussion-list">
@@ -148,7 +149,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
   const { t } = useTranslation();
   return (
     <>
-      <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>
+      {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
       {th.inFlight && (
         <p className="discussion-busy" aria-live="polite">
           <span className="spinner" aria-hidden="true" /> {t("planDiscussion.inFlight")}
@@ -157,7 +158,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
       {th.canWrite ? (
         <Composer taskId={taskId} th={th} />
       ) : (
-        <p className="card discussion-readonly">
+        <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
         </p>
       )}

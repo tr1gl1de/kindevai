@@ -198,7 +198,24 @@ describe("Link Telegram — website side", () => {
   it("says when Telegram is not set up", async () => {
     server.use(http.get("/api/auth/me", () => json(alice)));
     await renderApp("/account/password");
-    expect(await screen.findByText(/not set up on this platform yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/not set up on this platform yet\. Ask the Owner to set it up\./)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set up Telegram" })).not.toBeInTheDocument();
+  });
+
+  // KIN-188: the Owner is the one who sets Telegram up, so the Owner gets the way there instead of "Ask the Owner".
+  it("links the Owner to the Telegram settings when Telegram is not set up", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/security");
+    const link = await screen.findByRole("link", { name: "Set up Telegram" });
+    expect(link).toHaveAttribute("href", "/settings/telegram");
+    expect(screen.queryByText(/Ask the Owner/)).not.toBeInTheDocument();
+  });
+
+  it("links the Owner to the Telegram settings in Russian", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/security", "ru");
+    expect(await screen.findByRole("link", { name: "Настроить Telegram" })).toHaveAttribute("href", "/settings/telegram");
+    expect(screen.queryByText(/Попросите владельца/)).not.toBeInTheDocument();
   });
 });
 

@@ -11,6 +11,7 @@ import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
 import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
 import { useOverview } from "./api";
+import { CliLimitsCard } from "./CliLimitsCard";
 import { IntegrationsCard } from "./IntegrationsCard";
 import { KpiRow, KpiSkeleton } from "./KpiRow";
 import "./dashboard.css";
@@ -23,7 +24,7 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
 /**
  * Home dashboard (KIN-158): what the AI delivered in the period against the one before (KPI row with trends), where
  * the work stands (tasks by state, agent hours per day, recent activity) and, for the Owner, the platform's health
- * (compact storage, integrations). CLI usage limits join once their snapshots are stored (KIN-142/143).
+ * (compact storage, integrations). The CLI usage limits tile (KIN-172) joins once a runner reports its usage.
  */
 export function OverviewPage() {
   const { t } = useTranslation();
@@ -85,6 +86,7 @@ export function OverviewPage() {
       )}
       {owner && (
         <div className="overview-grid health">
+          <CliLimitsCard />
           <StorageOverviewCard />
           <IntegrationsCard />
         </div>

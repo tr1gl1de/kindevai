@@ -1355,6 +1355,8 @@ export const en = {
     revoke: "Revoke",
     approved: "{{name}} is approved.",
     projectsSaved: "Projects of {{name}} are saved.",
+    accessTitle: "Runner access",
+    accessHint: "Disable pauses the runner until you enable it again; Revoke rejects its key for good.",
     parallelTitle: "Parallel steps",
     parallelHint: "The scheduler gives this runner at most the lower of your limit and the runner's own --max-parallel-steps. Your limit can only lower the runner's flag, never raise it.",
     parallelFlag: "Runner's flag",

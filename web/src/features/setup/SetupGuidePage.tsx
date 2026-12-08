@@ -327,6 +327,7 @@ function PendingRunner({ runner }: { runner: Runner }) {
       </p>
       <ProjectsForm
         runner={runner}
+        headingLevel={3}
         busy={action.isPending}
         onSubmit={async (projectIds) => {
           await action.mutateAsync({ kind: "approve", projectIds });

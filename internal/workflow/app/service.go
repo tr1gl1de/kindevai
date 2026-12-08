@@ -545,7 +545,7 @@ func (s *Service) CompleteStep(ctx context.Context, stepID, runnerID string, fen
 
 // CompleteStepAt is CompleteStep with the event's time on the runner's clock, which ends the attempt's agent time.
 func (s *Service) CompleteStepAt(ctx context.Context, stepID, runnerID string, fence int64, at time.Time) error {
-	err := s.updateExecution(ctx, stepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+	err := s.updateExecution(ctx, stepID, func(ctx context.Context, e *domain.Execution, now time.Time) error {
 		if err := e.SucceedWithin(stepID, runnerID, fence, now, s.maxAttempts()); err != nil {
 			return refusedReport{err}
 		}

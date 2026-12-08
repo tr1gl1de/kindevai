@@ -112,12 +112,22 @@ export function PageError({ title, back, message, onRetry }: { title: string; ba
   );
 }
 
-/** A detail page while it loads: its real back link, then the page-shaped skeleton (heading and a card). */
-export function PageSkeleton({ back }: { back?: BackLink }) {
+/**
+ * A detail page while it loads: its real back link and heading (the entity's kind, as on PageError), then the
+ * page-shaped skeleton; without a title the skeleton draws the heading's place too.
+ */
+export function PageSkeleton({ back, title }: { back?: BackLink; title?: string }) {
   return (
     <>
       {back && <Breadcrumb back={back} />}
-      <Skeleton variant="page" />
+      {title === undefined ? (
+        <Skeleton variant="page" />
+      ) : (
+        <>
+          <PageHeading>{title}</PageHeading>
+          <Skeleton variant="card" lines={4} />
+        </>
+      )}
     </>
   );
 }

@@ -213,6 +213,17 @@ describe("overview dashboard", () => {
     expect(document.querySelectorAll(".overview-grid .skeleton-card")).toHaveLength(3);
   });
 
+  it("shows a failed metrics read at once, even while the setup banner still loads (KIN-187)", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/overview", () => apiError(500, "internal")),
+      http.get("/api/setup/guide", () => new Promise<Response>(() => {})),
+    );
+    await renderApp("/");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
   it("keeps the numbers but says so when a refresh fails, with retry", async () => {
     signedIn();
     let fail = false;

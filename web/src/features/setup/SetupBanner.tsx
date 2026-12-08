@@ -15,7 +15,7 @@ import "./setup.css";
  */
 export function SetupBanner({ onSettled }: { onSettled?: () => void }) {
   const guide = useSetupGuide();
-  // KIN-187: the Overview reveals its content once it knows whether the banner shows, so nothing moves under it.
+  // KIN-187 (onSettled must be a stable callback): the Overview reveals its content once it knows whether the banner shows, so nothing moves under it.
   const hidden = guide.isError || guide.data?.dismissed === true;
   useEffect(() => {
     if (hidden) onSettled?.();

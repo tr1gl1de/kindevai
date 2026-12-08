@@ -43,7 +43,7 @@ export function ProjectPage({ me }: { me: Me }) {
   const project = useProject(id);
 
   const back = { to: "/projects", label: t("projects.back"), className: "tap-link" };
-  if (project.isPending) return <PageSkeleton back={back} />;
+  if (project.isPending) return <PageSkeleton back={back} title={t("projects.detailTitle")} />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) {
     return <PageError title={t("projects.detailTitle")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;

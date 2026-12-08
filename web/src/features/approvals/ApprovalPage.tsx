@@ -22,7 +22,7 @@ export function ApprovalPage() {
   const q = useApproval(id);
 
   const back = { to: "/approvals", label: t("approvals.back") };
-  if (q.isPending) return <PageSkeleton back={back} />;
+  if (q.isPending) return <PageSkeleton back={back} title={t("approvals.detailTitle")} />;
   if (isApiError(q.error, "not_found")) {
     return (
       <>

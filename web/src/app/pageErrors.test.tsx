@@ -56,3 +56,19 @@ describe("page errors (KIN-187)", () => {
   it.each(lists)("list $route keeps its heading and shows the error card", expectPageError);
   it.each(details)("detail $route keeps its heading and back link and shows the error card", expectPageError);
 });
+
+describe("detail pages while they load (KIN-187)", () => {
+  // The plan revision page draws its heading's place instead: its loaded heading is the same text.
+  it.each(details.filter((d) => !d.route.includes("/revisions/")))("$route keeps its heading and back link before its data arrives", async ({ route, heading, back }) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/setup/status", () => json({ setupRequired: false })),
+      http.get("/api/*", () => new Promise<Response>(() => {})),
+    );
+    await renderApp(route);
+    const h1 = await screen.findByRole("heading", { level: 1, name: heading });
+    const main = h1.closest("main")!;
+    expect(within(main).getByRole("link", { name: back!.name })).toHaveAttribute("href", back!.href);
+    expect(main.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+});

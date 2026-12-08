@@ -37,7 +37,7 @@ export function RunnerPage() {
   const runner = useRunner(id);
 
   const back = { to: "/runners", label: t("runners.back") };
-  if (runner.isPending) return <PageSkeleton back={back} />;
+  if (runner.isPending) return <PageSkeleton back={back} title={t("runners.detailTitle")} />;
   if (isApiError(runner.error, "not_found")) {
     return (
       <>

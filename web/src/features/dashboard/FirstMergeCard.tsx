@@ -22,7 +22,7 @@ function seen(userId: string): boolean {
  */
 export function FirstMergeCard({ userId, onSettled }: { userId: string; onSettled?: () => void }) {
   const [dismissed, setDismissed] = useState(() => seen(userId));
-  // KIN-187: the Overview reveals its content once it knows whether this card shows, so nothing moves under it.
+  // KIN-187 (onSettled must be a stable callback): the Overview reveals its content once it knows whether this card shows, so nothing moves under it.
   useEffect(() => {
     if (dismissed) onSettled?.();
   }, [dismissed, onSettled]);

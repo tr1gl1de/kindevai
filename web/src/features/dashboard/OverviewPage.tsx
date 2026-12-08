@@ -39,7 +39,10 @@ export function OverviewPage() {
   const [setupSettled, setSetupSettled] = useState(!owner);
   const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
   const onSetup = useCallback(() => setSetupSettled(true), []);
-  const ready = !q.isPending && firstMergeSettled && setupSettled;
+  // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
+  const [revealed, setRevealed] = useState(false);
+  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled))) setRevealed(true);
+  const ready = revealed;
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>

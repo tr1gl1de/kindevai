@@ -30,7 +30,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const q = useTask(id);
 
   const back = { to: "/tasks", label: t("tasks.back") };
-  if (q.isPending) return <PageSkeleton back={back} />;
+  if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
   // A foreign task answers 404; 403 is treated the same, so a deep link never shows an error for it (KIN-145).
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
@@ -86,7 +86,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // KIN-187: the header's next action needs the approvals and its project link the name: the page stays a skeleton
   // until they are known, then shows in one step, so the tabs below never jump.
   if ((d.canManage && approvals.isPending) || projects.isPending) {
-    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} />;
+    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
   return (

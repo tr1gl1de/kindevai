@@ -1,0 +1,301 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"time"
+
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+)
+
+// Outbox workers: every GitHub call of the context happens here, never on a request or an agent's connection.
+
+func decodeRequest(d messaging.Delivery) (requestPayload, error) {
+	var p requestPayload
+	if err := json.Unmarshal(d.Payload, &p); err != nil || p.NodeID == "" || p.RunnerID == "" || p.RequestID == "" {
+		return p, messaging.Permanent(fmt.Errorf("%s: bad payload", d.Topic))
+	}
+	return p, nil
+}
+
+// failureCode maps a GitHub failure onto the contract's answer codes.
+func failureCode(err error) string {
+	switch {
+	case errors.Is(err, ErrGitHubPermission), errors.Is(err, ErrGitHubNotSetUp):
+		return protocol.TokenCodeNotPermitted
+	case errors.Is(err, ErrGitHubRateLimited):
+		return protocol.TokenCodeRateLimited
+	case errors.Is(err, ErrGitHubNotFound):
+		return protocol.TokenCodeRepoUnavailable
+	}
+	return protocol.TokenCodeGitHubUnavailable
+}
+
+// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors).
+func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code string) error {
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindGitHubCallFailed, Subject: subject(r.ID),
+			Details: map[string]string{"call": call, "code": code, "name": r.Name, "repository": r.Repo.FullName}})
+	})
+}
+
+// HandleToken mints the registration or remove token the agent asked for and sends it on the agent's live session
+// only: the token is never stored, queued or logged. A failure is answered with its code (the agent asks again);
+// the delivery itself succeeds, as a retried token would arrive too late anyway.
+func (s *Service) HandleToken(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeRequest(d)
+	if err != nil {
+		return err
+	}
+	answer := protocol.WorkloadsToken{RequestID: p.RequestID}
+	r, err := s.Repo.Runner(ctx, p.RunnerID)
+	switch {
+	case errors.Is(err, domain.ErrNotFound) || err == nil && r.NodeID != p.NodeID:
+		answer.Code = protocol.TokenCodeUnknownRunner
+	case err != nil:
+		return err
+	case r.Repo.Gone:
+		answer.Code = protocol.TokenCodeRepoUnavailable
+	default:
+		tok, exp, err := s.GitHub.Token(ctx, r.Repo, p.Kind)
+		if err != nil {
+			answer.Code = failureCode(err)
+			if err := s.githubFailed(ctx, r, "token_"+p.Kind, answer.Code); err != nil {
+				return err
+			}
+		} else {
+			answer.Token, answer.ExpiresAt = tok, exp.Unix()
+		}
+	}
+	if err := answer.Validate(); err != nil {
+		s.logger().Error("refusing to send an invalid token answer", "node", p.NodeID, "runner", p.RunnerID)
+		answer = protocol.WorkloadsToken{RequestID: p.RequestID, Code: protocol.TokenCodeGitHubUnavailable}
+	}
+	return s.sendLive(ctx, p.NodeID, protocol.TypeWorkloadsToken, answer)
+}
+
+// HandleLabels removes or restores the runner's custom labels on GitHub and answers the agent.
+func (s *Service) HandleLabels(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeRequest(d)
+	if err != nil {
+		return err
+	}
+	answer := protocol.WorkloadsLabelsResult{RequestID: p.RequestID}
+	r, err := s.Repo.Runner(ctx, p.RunnerID)
+	switch {
+	case errors.Is(err, domain.ErrNotFound) || err == nil && (r.NodeID != p.NodeID || r.GitHubRunnerID == 0 || r.Repo.Gone):
+		answer.Code = protocol.LabelsCodeRunnerNotFound
+	case err != nil:
+		return err
+	default:
+		if p.Op == protocol.LabelsRestore {
+			err = s.GitHub.SetLabels(ctx, r.Repo, r.GitHubRunnerID, r.Spec.Labels)
+		} else {
+			err = s.GitHub.RemoveLabels(ctx, r.Repo, r.GitHubRunnerID)
+		}
+		if err != nil {
+			answer.Code = failureCode(err)
+			if errors.Is(err, ErrGitHubNotFound) {
+				answer.Code = protocol.LabelsCodeRunnerNotFound
+			}
+			if err := s.githubFailed(ctx, r, "labels_"+p.Op, answer.Code); err != nil {
+				return err
+			}
+		}
+	}
+	answer.OK = answer.Code == ""
+	return s.sendLive(ctx, p.NodeID, protocol.TypeWorkloadsLabelsResult, answer)
+}
+
+// HandleSync reconciles with GitHub (every 5 minutes and on the Owner's refresh): the App's repositories by id
+// (a rename updates the name everywhere, a repository gone disables its runners with repo_unavailable), then every
+// registered runner against its repository's runners on GitHub (one missing → registration_lost: the next apply
+// asks the agent to register it again). A rate limit or outage fails the delivery: the outbox retries it later.
+func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
+	repos, err := s.GitHub.Repositories(ctx)
+	if errors.Is(err, ErrGitHubNotSetUp) {
+		return nil
+	}
+	if errors.Is(err, ErrGitHubPermission) {
+		return messaging.Permanent(err)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.syncRepositories(ctx, repos); err != nil {
+		return err
+	}
+	rs, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return err
+	}
+	checked := map[int64]bool{}
+	for _, r := range rs {
+		if r.Registration != domain.RegistrationRegistered || r.Repo.Gone || r.Removed() || checked[r.Repo.ID] {
+			continue
+		}
+		checked[r.Repo.ID] = true
+		listed, err := s.GitHub.Runners(ctx, r.Repo)
+		if errors.Is(err, ErrGitHubNotFound) {
+			continue // the repository vanished since the listing: the next sync marks it gone
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.syncRegistrations(ctx, r.Repo.ID, listed); err != nil {
+			return err
+		}
+	}
+	return s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention))
+}
+
+func (s *Service) syncRepositories(ctx context.Context, listed []domain.Repository) error {
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		now := s.Now()
+		seen := map[int64]domain.Repository{}
+		for _, r := range listed {
+			r.Gone, r.SyncedAt = false, now
+			seen[r.ID] = r
+			if err := s.Repo.SaveRepository(ctx, r); err != nil {
+				return err
+			}
+		}
+		known, err := s.Repo.Repositories(ctx)
+		if err != nil {
+			return err
+		}
+		for _, r := range known {
+			if _, ok := seen[r.ID]; !ok && !r.Gone {
+				r.Gone = true
+				seen[r.ID] = r
+				if err := s.Repo.SaveRepository(ctx, r); err != nil {
+					return err
+				}
+			}
+		}
+		rs, err := s.Repo.Runners(ctx, "")
+		if err != nil {
+			return err
+		}
+		nodes := map[string]bool{}
+		for _, r := range rs {
+			repo, ok := seen[r.Repo.ID]
+			if !ok {
+				continue
+			}
+			wasGone := r.Repo.Gone
+			old := r.Repo.FullName
+			renamed, disabled := r.RepoChanged(repo, now)
+			if !renamed && !disabled && wasGone == repo.Gone && r.Repo.InstallationID == repo.InstallationID {
+				continue
+			}
+			if err := s.Repo.SaveRunner(ctx, r); err != nil {
+				return err
+			}
+			if renamed || disabled {
+				nodes[r.NodeID] = true
+			}
+			if renamed {
+				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoRenamed, Subject: subject(r.ID),
+					Details: map[string]string{"from": old, "to": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10)}}); err != nil {
+					return err
+				}
+			}
+			if disabled {
+				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoUnavailable, Subject: subject(r.ID),
+					Details: map[string]string{"repository": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10)}}); err != nil {
+					return err
+				}
+				if err := s.raise(ctx, r, AlertProblem, domain.ReasonRepoUnavailable); err != nil {
+					return err
+				}
+			}
+		}
+		return s.applyAll(ctx, nodes)
+	})
+}
+
+func (s *Service) syncRegistrations(ctx context.Context, repoID int64, listed []GitHubRunner) error {
+	ids := make([]int64, 0, len(listed))
+	for _, g := range listed {
+		ids = append(ids, g.ID)
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		rs, err := s.Repo.Runners(ctx, "")
+		if err != nil {
+			return err
+		}
+		nodes := map[string]bool{}
+		for _, r := range rs {
+			if r.Repo.ID != repoID || slices.Contains(ids, r.GitHubRunnerID) {
+				continue
+			}
+			lost := r.GitHubRunnerID
+			if !r.LoseRegistration(s.Now()) {
+				continue
+			}
+			if err := s.Repo.SaveRunner(ctx, r); err != nil {
+				return err
+			}
+			nodes[r.NodeID] = true
+			if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRegistrationLost, Subject: subject(r.ID),
+				Details: map[string]string{"name": r.Name, "repository": r.Repo.FullName,
+					"githubRunnerId": strconv.FormatInt(lost, 10)}}); err != nil {
+				return err
+			}
+			if err := s.raise(ctx, r, AlertProblem, domain.ReasonRegistrationLost); err != nil {
+				return err
+			}
+		}
+		return s.applyAll(ctx, nodes)
+	})
+}
+
+func (s *Service) applyAll(ctx context.Context, nodes map[string]bool) error {
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if err := s.apply(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SyncInterval is how often the Control Plane reconciles with GitHub (KIN-A-31 §6).
+const SyncInterval = 5 * time.Minute
+
+// ScheduleSync queues the periodic sync of the current 5-minute slot (once per slot, whoever asks).
+func (s *Service) ScheduleSync(ctx context.Context) error {
+	slot := s.Now().Unix() / int64(SyncInterval/time.Second)
+	return s.enqueueGitHub(ctx, TopicSync, "ghrunners-sync/"+strconv.FormatInt(slot, 10),
+		map[string]string{"reason": "periodic"})
+}
+
+// RunSync queues a sync now and every SyncInterval (with up to 30 s of jitter) until ctx ends.
+func (s *Service) RunSync(ctx context.Context) {
+	for {
+		if err := s.ScheduleSync(ctx); err != nil && ctx.Err() == nil {
+			s.logger().Warn("scheduling the GitHub runners sync", "err", err)
+		}
+		jitter := time.Duration(rand.Int64N(int64(30 * time.Second))) //nolint:gosec // G404: spreading load, not security
+		t := time.NewTimer(SyncInterval + jitter)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+}

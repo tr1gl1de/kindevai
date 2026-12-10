@@ -1,0 +1,215 @@
+package httpapi_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/adapters/httpapi"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/app"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+)
+
+var t0 = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+type nodes struct{}
+
+func (nodes) Node(_ context.Context, id string) (app.NodeInfo, error) {
+	if id != "nodea" {
+		return app.NodeInfo{}, domain.ErrNotFound
+	}
+	return app.NodeInfo{ID: id, Approved: true, Workloads: true, Modes: protocol.DockerModes, Threads: 4, MemoryBytes: 8 << 30}, nil
+}
+
+type commands struct{}
+
+func (commands) Send(context.Context, string, string, string, any) error { return nil }
+
+type outbox struct{}
+
+func (outbox) Enqueue(context.Context, messaging.Message) error { return nil }
+
+type audit struct{}
+
+func (audit) Record(context.Context, auditapp.Entry) error { return nil }
+
+type stepUp struct{ granted map[string]bool }
+
+func (s *stepUp) guard(scope func(*http.Request) string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.granted[scope(r)] {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"step_up_required"}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func setup(t *testing.T) (*httptest.Server, *stepUp) {
+	t.Helper()
+	d := dbtest.Open(t)
+	insertNode(t, d)
+	repo := sqlite.New(d)
+	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 1, InstallationID: 2, FullName: "acme/app", SyncedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	svc := &app.Service{Repo: repo, Nodes: nodes{}, Commands: commands{}, Outbox: outbox{}, Tx: db.Transactor{DB: d},
+		Audit: audit{}, Now: func() time.Time { return t0 }, NewID: func() string { n++; return "A" + strings.Repeat("b", n) }}
+	su := &stepUp{granted: map[string]bool{}}
+	h := &httpapi.Handler{Service: svc, StepUp: su.guard}
+	mux := http.NewServeMux()
+	h.Register(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := auth.Principal{UserID: "u1", Login: "owner", Owner: r.Header.Get("X-Member") == ""}
+		mux.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, su
+}
+
+func insertNode(t *testing.T, d *sql.DB) {
+	t.Helper()
+	if _, err := d.ExecContext(t.Context(), `INSERT INTO runners(id, public_key, fingerprint, hostname, os, arch, status,
+		enrollment_token_id, enrolled_at, approved_at) VALUES ('nodea', ?, 'fp', 'host', 'linux', 'amd64', 'approved', 't', ?, ?)`,
+		[]byte(strings.Repeat("k", 32)), t0.Format(time.RFC3339), t0.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func do(t *testing.T, srv *httptest.Server, method, path, body string, member bool) (int, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if member {
+		req.Header.Set("X-Member", "1")
+	}
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+func TestDeployAndOversubscription(t *testing.T) {
+	t.Parallel()
+	srv, _ := setup(t)
+	// 4 CPUs: three 2-CPU runners need the confirmation.
+	body := `{"nodeIds":["nodea"],"count":3,"repositoryId":1,"cpuMillis":2000,"memoryBytes":1073741824}`
+	code, out := do(t, srv, "POST", "/api/ghrunners", body, false)
+	if code != http.StatusConflict || out["error"] != "oversubscribed" {
+		t.Fatalf("oversubscribed: %d %v", code, out)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners", strings.Replace(body, "}", `,"confirmOversubscription":true}`, 1), false)
+	if code != http.StatusCreated || len(out["runners"].([]any)) != 3 {
+		t.Fatalf("confirmed: %d %v", code, out)
+	}
+	code, out = do(t, srv, "GET", "/api/ghrunners?node=nodea", "", false)
+	if code != http.StatusOK || len(out["runners"].([]any)) != 3 {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	code, out = do(t, srv, "GET", "/api/runners/nodea/budget", "", false)
+	if code != http.StatusOK || out["source"] != "hardware" || out["available"].(map[string]any)["cpuMillis"].(float64) != -2000 {
+		t.Fatalf("budget: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "GET", "/api/ghrunners", "", true); code != http.StatusForbidden {
+		t.Fatalf("member: %d", code)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"image":"x:latest"}`, false)
+	if code != http.StatusUnprocessableEntity || out["field"] != "spec" {
+		t.Fatalf("bad image: %d %v", code, out)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"dockerMode":"host-socket","trustedHostSocket":true}`, false)
+	if code != http.StatusForbidden || out["error"] != "step_up_required" {
+		t.Fatalf("host socket without step-up: %d %v", code, out)
+	}
+}
+
+func TestOperationsLockAndStepUp(t *testing.T) {
+	t.Parallel()
+	srv, su := setup(t)
+	_, out := do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":1000}`, false)
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/stop", "", false)
+	if code != http.StatusAccepted || out["operation"].(map[string]any)["op"] != "stop" || out["manualOff"] != true {
+		t.Fatalf("stop: %d %v", code, out)
+	}
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/restart", "", false); code != http.StatusConflict || out["error"] != "operation_in_progress" {
+		t.Fatalf("conflicting op: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/explode", "", false); code != http.StatusNotFound {
+		t.Fatalf("unknown op: %d", code)
+	}
+	if code, _ := do(t, srv, "DELETE", "/api/ghrunners/"+id, "", false); code != http.StatusForbidden {
+		t.Fatalf("remove without step-up: %d", code)
+	}
+	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false); code != http.StatusForbidden {
+		t.Fatalf("force stop without step-up: %d", code)
+	}
+	su.granted[httpapi.ForceStopScope(id)] = true
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false); code != http.StatusConflict || out["error"] != "operation_in_progress" {
+		t.Fatalf("force stop while locked: %d %v", code, out)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`","nope"],"op":"drain"}`, false)
+	res := out["results"].([]any)
+	if code != http.StatusOK || res[0].(map[string]any)["error"] != "operation_in_progress" || res[1].(map[string]any)["error"] != "not_found" {
+		t.Fatalf("bulk: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`"],"op":"remove"}`, false); code != http.StatusForbidden {
+		t.Fatalf("bulk remove without step-up: %d", code)
+	}
+	if code, out := do(t, srv, "PATCH", "/api/ghrunners/"+id, `{"priority":10}`, false); code != http.StatusConflict {
+		t.Fatalf("patch while locked: %d %v", code, out)
+	}
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/logs?tailLines=50", "", false); code != http.StatusAccepted || out["pending"] != true {
+		t.Fatalf("logs: %d %v", code, out)
+	}
+}
+
+func TestPolicyAndRepositories(t *testing.T) {
+	t.Parallel()
+	srv, _ := setup(t)
+	code, out := do(t, srv, "GET", "/api/runners/nodea/resource-policy", "", false)
+	if code != http.StatusOK || out["default"] != true {
+		t.Fatalf("policy: %d %v", code, out)
+	}
+	p, _ := json.Marshal(map[string]any{"policy": app.DefaultPolicy(), "budget": map[string]int64{"cpuMillis": 3000}})
+	code, out = do(t, srv, "PUT", "/api/runners/nodea/resource-policy", string(p), false)
+	if code != http.StatusOK || out["default"] != false || out["budget"].(map[string]any)["cpuMillis"].(float64) != 3000 {
+		t.Fatalf("set policy: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "GET", "/api/runners/other/resource-policy", "", false); code != http.StatusNotFound {
+		t.Fatalf("unknown node: %d", code)
+	}
+	code, out = do(t, srv, "GET", "/api/github/repositories?query=APP", "", false)
+	if code != http.StatusOK || len(out["repositories"].([]any)) != 1 {
+		t.Fatalf("repositories: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "POST", "/api/github/repositories/refresh", "", false); code != http.StatusAccepted {
+		t.Fatalf("refresh: %d", code)
+	}
+	if code, out := do(t, srv, "GET", "/api/runners/nodea/governor-decisions", "", false); code != http.StatusOK || out["decisions"] == nil {
+		t.Fatalf("decisions: %d %v", code, out)
+	}
+}

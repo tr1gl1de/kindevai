@@ -1,0 +1,117 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/app"
+	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
+	iapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
+	idomain "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+)
+
+type fakeAPI struct {
+	err       error
+	tokenRepo int64
+	tokenInst int64
+	got       string
+}
+
+func (f *fakeAPI) Installations(context.Context, iapp.AppCredentials) ([]idomain.Installation, error) {
+	return []idomain.Installation{{ID: 5, Account: "acme"}}, f.err
+}
+
+func (f *fakeAPI) InstallationRepositories(_ context.Context, _ iapp.AppCredentials, inst int64, _ string) ([]idomain.InstalledRepository, error) {
+	return []idomain.InstalledRepository{{ID: 42, FullName: "acme/app", Private: true}}, f.err
+}
+
+func (f *fakeAPI) RunnerToken(_ context.Context, _ iapp.AppCredentials, inst, repo int64) (idomain.Secret, error) {
+	f.tokenInst, f.tokenRepo = inst, repo
+	s, _ := idomain.NewSecret("ghs_installation")
+	return s, f.err
+}
+
+func (f *fakeAPI) Runners(_ context.Context, _ idomain.Secret, owner, name string) ([]idomain.ActionsRunner, error) {
+	f.got = owner + "/" + name
+	return []idomain.ActionsRunner{{ID: 7, Name: "kdv-x"}}, f.err
+}
+
+func (f *fakeAPI) RegistrationToken(context.Context, idomain.Secret, string, string) (idomain.RunnerToken, error) {
+	f.got = "registration"
+	s, _ := idomain.NewSecret("REGTOKEN")
+	return idomain.RunnerToken{Token: s, ExpiresAt: time.Unix(100, 0)}, f.err
+}
+
+func (f *fakeAPI) RemoveToken(context.Context, idomain.Secret, string, string) (idomain.RunnerToken, error) {
+	f.got = "remove"
+	s, _ := idomain.NewSecret("RMTOKEN")
+	return idomain.RunnerToken{Token: s, ExpiresAt: time.Unix(100, 0)}, f.err
+}
+
+func (f *fakeAPI) SetRunnerLabels(context.Context, idomain.Secret, string, string, int64, []string) ([]idomain.RunnerLabel, error) {
+	return nil, f.err
+}
+
+func (f *fakeAPI) RemoveRunnerLabels(context.Context, idomain.Secret, string, string, int64) ([]idomain.RunnerLabel, error) {
+	return nil, f.err
+}
+
+func adapter(api *fakeAPI, credErr error) *Adapter {
+	return &Adapter{API: api, Credentials: func(context.Context) (iapp.AppCredentials, error) {
+		return iapp.AppCredentials{AppID: 1}, credErr
+	}}
+}
+
+func TestRepositoriesAndTokens(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	a := adapter(api, nil)
+	rs, err := a.Repositories(t.Context())
+	if err != nil || len(rs) != 1 || rs[0] != (domain.Repository{ID: 42, InstallationID: 5, FullName: "acme/app", Private: true}) {
+		t.Fatalf("repositories %+v %v", rs, err)
+	}
+	repo := rs[0]
+	tok, exp, err := a.Token(t.Context(), repo, protocol.TokenRegistration)
+	if err != nil || tok != "REGTOKEN" || exp.Unix() != 100 || api.tokenRepo != 42 || api.tokenInst != 5 {
+		t.Fatalf("token %q %v %v (repo %d inst %d)", tok, exp, err, api.tokenRepo, api.tokenInst)
+	}
+	if tok, _, _ := a.Token(t.Context(), repo, protocol.TokenRemove); tok != "RMTOKEN" {
+		t.Fatalf("remove token %q", tok)
+	}
+	if _, _, err := a.Token(t.Context(), repo, "admin"); err == nil {
+		t.Fatal("unknown token kind accepted")
+	}
+	runners, err := a.Runners(t.Context(), repo)
+	if err != nil || len(runners) != 1 || runners[0].ID != 7 || api.got != "acme/app" {
+		t.Fatalf("runners %+v %v %s", runners, err, api.got)
+	}
+}
+
+func TestErrorMapping(t *testing.T) {
+	t.Parallel()
+	repo := domain.Repository{ID: 42, InstallationID: 5, FullName: "acme/app"}
+	cases := []struct {
+		err  error
+		want error
+	}{
+		{idomain.ErrGitHubPermissionMissing, app.ErrGitHubPermission},
+		{idomain.ErrGitHubNotFound, app.ErrGitHubNotFound},
+		{idomain.ErrGitHubRateLimited, app.ErrGitHubRateLimited},
+		{idomain.ErrGitHubUnavailable, app.ErrGitHubUnavailable},
+	}
+	for _, c := range cases {
+		a := adapter(&fakeAPI{err: c.err}, nil)
+		if err := a.SetLabels(t.Context(), repo, 1, []string{"x"}); !errors.Is(err, c.want) {
+			t.Errorf("%v -> %v", c.err, err)
+		}
+	}
+	if _, err := adapter(&fakeAPI{}, idomain.ErrNotConfigured).Repositories(t.Context()); !errors.Is(err, app.ErrGitHubNotSetUp) {
+		t.Fatalf("not configured: %v", err)
+	}
+	if err := adapter(&fakeAPI{}, nil).RemoveLabels(t.Context(), domain.Repository{FullName: "bad"}, 1); !errors.Is(err, app.ErrGitHubNotFound) {
+		t.Fatalf("bad name: %v", err)
+	}
+}

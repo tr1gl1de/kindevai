@@ -88,6 +88,13 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			if err != nil {
 				return err
 			}
+			if w := p.Workloads; w != nil {
+				if err := w.Validate(); err != nil {
+					return fmt.Errorf("%s: %w", env.Type, err)
+				}
+				c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
+					CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+			}
 			return stored(s, env.Type, sink.Capabilities(ctx, s.RunnerID, s.ID, c))
 		},
 		protocol.TypeStorage: func(ctx context.Context, s app.Session, env protocol.Envelope) error {

@@ -62,14 +62,25 @@ func (r *Repository) MarkUnreachable(ctx context.Context, cutoff, now time.Time)
 }
 
 type capsJSON struct {
-	OS           string     `json:"os"`
-	Arch         string     `json:"arch"`
-	WSL          bool       `json:"wsl"`
-	StrictEgress bool       `json:"strictEgress"`
-	Tools        []toolJSON `json:"tools"`
-	MaxParallel  int        `json:"maxParallelSteps,omitempty"` // KIN-76
-	SeededRepos  []string   `json:"seededRepos,omitempty"`      // KIN-167
-	Terminal     bool       `json:"terminal,omitempty"`         // KIN-138
+	OS           string         `json:"os"`
+	Arch         string         `json:"arch"`
+	WSL          bool           `json:"wsl"`
+	StrictEgress bool           `json:"strictEgress"`
+	Tools        []toolJSON     `json:"tools"`
+	MaxParallel  int            `json:"maxParallelSteps,omitempty"` // KIN-76
+	SeededRepos  []string       `json:"seededRepos,omitempty"`      // KIN-167
+	Terminal     bool           `json:"terminal,omitempty"`         // KIN-138
+	Workloads    *workloadsJSON `json:"workloads,omitempty"`        // KIN-214
+}
+
+type workloadsJSON struct {
+	Docker        bool     `json:"docker"`
+	DockerVersion string   `json:"dockerVersion,omitempty"`
+	CgroupV2      bool     `json:"cgroupV2"`
+	CgroupDriver  string   `json:"cgroupDriver,omitempty"`
+	PSI           bool     `json:"psi"`
+	StrictSandbox bool     `json:"strictSandbox"`
+	Modes         []string `json:"modes,omitempty"`
 }
 
 type toolJSON struct {
@@ -81,6 +92,10 @@ type toolJSON struct {
 func (r *Repository) SaveCapabilities(ctx context.Context, runnerID string, c domain.Capabilities) error {
 	j := capsJSON{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, Tools: make([]toolJSON, 0, len(c.Tools)),
 		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal}
+	if w := c.Workloads; w != nil {
+		j.Workloads = &workloadsJSON{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+	}
 	for _, t := range c.Tools {
 		j.Tools = append(j.Tools, toolJSON(t))
 	}
@@ -137,6 +152,10 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 	}
 	c := domain.Capabilities{OS: j.OS, Arch: j.Arch, WSL: j.WSL, StrictEgress: j.StrictEgress, Tools: make([]domain.Tool, 0, len(j.Tools)),
 		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal}
+	if w := j.Workloads; w != nil {
+		c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+	}
 	if c.SeededRepos == nil {
 		c.SeededRepos = []string{}
 	}

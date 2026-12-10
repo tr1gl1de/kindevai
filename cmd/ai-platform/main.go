@@ -255,7 +255,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)             // KIN-168 mirror sizes and prune
+	ghr := wireGHRunners(inst, msg, audit, integ, hub, channel, gateway, stepUp.HTTP.RequireStepUp, logger) // KIN-214
+	modules = append(modules, ghr.HTTP)
 	modules = append(modules, term.HTTP, gateway)
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
@@ -270,6 +272,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if demo == nil {
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
+		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync
 	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
 		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()

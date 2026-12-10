@@ -643,3 +643,49 @@ func (h Handlers) PasskeyCloneSuspected(ctx context.Context, d messaging.Deliver
 		Severity: domain.SeverityCritical, DedupKey: PasskeyCloneDedupKey(p.PasskeyID), Subject: p.Login,
 		Details: map[string]string{"userId": p.UserID, "login": p.Login, "passkeyId": p.PasskeyID, "name": p.Name}}))
 }
+
+// ghrunnerKinds maps the kind of alerts.ghrunner_raised onto the alert kind (KIN-214).
+var ghrunnerKinds = map[string]domain.Kind{"suspended": domain.KindGHRunnerSuspended, "problem": domain.KindGHRunnerProblem}
+
+// validGHRunnerKey: the ghrunners context's dedup keys, ghrunner.<kind>:<runner id>:<reason>.
+func validGHRunnerKey(key string) bool {
+	return strings.HasPrefix(key, "ghrunner.") && len(key) <= domain.MaxDedupKeyBytes
+}
+
+// GHRunnerRaised handles alerts.ghrunner_raised {dedupKey, kind, runnerId, nodeId, name, repository, reason}: one
+// alert per runner and reason (repeats are grouped), a platform alert for the Owner.
+func (h Handlers) GHRunnerRaised(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		DedupKey   string `json:"dedupKey"`
+		Kind       string `json:"kind"`
+		RunnerID   string `json:"runnerId"`
+		NodeID     string `json:"nodeId"`
+		Name       string `json:"name"`
+		Repository string `json:"repository"`
+		Reason     string `json:"reason"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	kind, ok := ghrunnerKinds[p.Kind]
+	if !ok || !validGHRunnerKey(p.DedupKey) || p.RunnerID == "" || p.Name == "" {
+		return messaging.Permanent(errors.New("ghrunner_raised: bad kind, key or runner"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: kind, Severity: domain.SeverityWarning,
+		DedupKey: p.DedupKey, Subject: clip(p.Name), Details: map[string]string{"runnerId": clip(p.RunnerID),
+			"nodeId": clip(p.NodeID), "repository": clip(p.Repository), "reason": clip(p.Reason)}}))
+}
+
+// GHRunnerCleared handles alerts.ghrunner_cleared {dedupKey}: the runner recovered, its alert resolves itself.
+func (h Handlers) GHRunnerCleared(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		DedupKey string `json:"dedupKey"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if !validGHRunnerKey(p.DedupKey) {
+		return messaging.Permanent(errors.New("ghrunner_cleared: bad key"))
+	}
+	return h.Svc.ResolveKey(ctx, p.DedupKey)
+}

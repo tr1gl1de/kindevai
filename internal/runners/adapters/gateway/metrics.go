@@ -40,17 +40,20 @@ func MetricsMessages(rec MetricsRecorder, logger *slog.Logger) map[string]Messag
 	}
 }
 
-// grantTypes maps each grant of runner.authorized to the message that needs it: the Control Plane grants what it
-// handles, so a runner never sends a type this Control Plane would close the connection for (KB KIN-A-18).
-var grantTypes = map[string]string{
-	protocol.GrantMetrics: protocol.TypeMetrics,
+// grantTypes maps each grant of runner.authorized to the messages that need it: the Control Plane grants what it
+// handles (all of them), so a runner never sends a type this Control Plane would close the connection for (KB
+// KIN-A-18).
+var grantTypes = map[string][]string{
+	protocol.GrantMetrics: {protocol.TypeMetrics},
+	protocol.GrantWorkloads: {protocol.TypeWorkloadsStatus, protocol.TypeWorkloadsLogs, protocol.TypeWorkloadsTokenRequest,
+		protocol.TypeWorkloadsLabelsRequest}, // KIN-214
 }
 
-// grants lists the grants of the handled message types, sorted; never nil.
+// grants lists the grants whose message types are all handled, sorted; never nil.
 func grants(messages map[string]MessageFunc) []string {
 	out := []string{}
 	for _, g := range slices.Sorted(maps.Keys(grantTypes)) {
-		if _, ok := messages[grantTypes[g]]; ok {
+		if !slices.ContainsFunc(grantTypes[g], func(typ string) bool { _, ok := messages[typ]; return !ok }) {
 			out = append(out, g)
 		}
 	}

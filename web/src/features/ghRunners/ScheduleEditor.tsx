@@ -36,7 +36,8 @@ export function ScheduleEditor({
         list={zones.length ? listId : undefined}
         autoComplete="off"
         spellCheck={false}
-        onChange={(e) => onChange({ ...value, timezone: e.target.value.trim() })}
+        onChange={(e) => onChange({ ...value, timezone: e.target.value })}
+        onBlur={(e) => onChange({ ...value, timezone: e.target.value.trim() })}
       />
       {zones.length > 0 && (
         <datalist id={listId}>

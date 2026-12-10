@@ -47,7 +47,7 @@ export interface ScheduleIssue {
 
 export function scheduleIssues(s: Schedule): ScheduleIssue[] {
   const out: ScheduleIssue[] = [];
-  if (!validTimezone(s.timezone)) out.push({ level: "error", code: "timezone", window: null });
+  if (!validTimezone(s.timezone.trim())) out.push({ level: "error", code: "timezone", window: null });
   if (s.windows.length > MAX_WINDOWS) out.push({ level: "error", code: "tooMany", window: null });
   s.windows.forEach((w, i) => {
     if (w.days.length === 0) out.push({ level: "error", code: "days", window: i });

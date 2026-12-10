@@ -433,4 +433,20 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.click(within(form).getByRole("button", { name: "Save schedule" }));
     await waitFor(() => expect(bodies).toEqual([{ schedule: null }]));
   });
+
+  it("keeps unsaved schedule edits when the limits are saved", async () => {
+    serve([idle]);
+    server.use(http.patch("/api/ghrunners/g1", () => json({ ...idle, priority: 70, updatedAt: "2026-12-01T09:01:00Z" })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const schedule = await screen.findByRole("form", { name: "Schedule" });
+    await user.click(within(schedule).getByRole("radio", { name: "On its own schedule" }));
+    const settings = screen.getByRole("region", { name: "Settings of this runner" });
+    const priority = within(settings).getByLabelText("Priority");
+    await user.clear(priority);
+    await fill(user, priority, "70");
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await expectStatus("Limits of kdv-build01-a saved.");
+    expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
+  });
 });

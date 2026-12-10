@@ -19,6 +19,9 @@ export function defaultPolicy(): ResourcePolicy {
 }
 
 export const MAX_POLICY_SECONDS = 86_400;
+/** protocol.MaxResourceBytes and MaxCPUMillis: the largest sizes and CPU the server accepts. */
+export const MAX_RESOURCE_BYTES = 2 ** 50;
+export const MAX_CPU_MILLIS = 1024 * 1000;
 const MAX_MEMORY_MARGIN = 512 * 2 ** 20;
 const MAX_DISK_MARGIN = 2 * 2 ** 30;
 const PSI_RECOVERY_FACTOR = 0.5;
@@ -38,11 +41,12 @@ export type PolicyField =
   | "budgetMemory"
   | "enabled"
   | "autoResume"
-  | "forceStop";
+  | "forceStop"
+  | "disk";
 
 export type PolicyIssueCode =
   | "budgetRange" | "checkInterval" | "percentRange" | "secondsRange" | "criticalAboveSuspend" | "recoveryMemoryBelowSuspend"
-  | "recoveryMemoryNotAbove" | "recoveryCpuAboveSuspend" | "recoveryCpuNotBelow" | "criticalBytesAboveSuspend" | "disabled"
+  | "bytesRange" | "recoveryMemoryNotAbove" | "recoveryCpuAboveSuspend" | "recoveryCpuNotBelow" | "criticalBytesAboveSuspend" | "disabled"
   | "noAutoResume" | "forceStop";
 
 export interface PolicyIssue {
@@ -62,8 +66,12 @@ export function policyIssues(p: ResourcePolicy, budget: { cpuMillis: number; mem
   const warn = (code: PolicyIssueCode, field: PolicyField) => out.push({ level: "warning", code, field });
   const { suspend: s, critical: c, recovery: r } = p;
 
-  if (budget.cpuMillis < 0 || !Number.isFinite(budget.cpuMillis)) err("budgetRange", "budgetCpu");
-  else if (budget.memoryBytes < 0 || !Number.isFinite(budget.memoryBytes)) err("budgetRange", "budgetMemory");
+  const bytesOk = (v: number) => Number.isFinite(v) && v >= 0 && v <= MAX_RESOURCE_BYTES;
+  if (!(budget.cpuMillis >= 0 && budget.cpuMillis <= MAX_CPU_MILLIS)) err("budgetRange", "budgetCpu");
+  else if (!bytesOk(budget.memoryBytes)) err("budgetRange", "budgetMemory");
+  const bytes: [number, PolicyField][] = [[s.minAvailableMemoryBytes, "suspendMemoryBytes"], [p.critical.minAvailableMemoryBytes, "criticalMemoryBytes"], [p.disk.minFreeBytes, "disk"]];
+  const badBytes = bytes.find(([v]) => !bytesOk(v));
+  if (badBytes) err("bytesRange", badBytes[1]);
   if (!secs(p.checkIntervalSec) || (p.enabled && p.checkIntervalSec < 1)) err("checkInterval", "checkInterval");
   const percents: [number, PolicyField][] = [
     [s.cpuAbovePercent, "suspendCpu"], [s.memoryAvailableBelowPercent, "suspendMemory"], [c.memoryAvailableBelowPercent, "criticalMemory"],

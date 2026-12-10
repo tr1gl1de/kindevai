@@ -77,8 +77,9 @@ export function RunnerSettings({ r }: { r: GHRunner }) {
         {t("ghRunners.settingsIntro")}{" "}
         <Link to={`/servers/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
       </p>
-      <LimitsForm key={r.updatedAt} r={r} />
-      <RunnerScheduleForm key={`s-${r.updatedAt}`} r={r} />
+      {/* Each form starts over only when its own values change on the server: saving one keeps the other's edits. */}
+      <LimitsForm key={JSON.stringify([r.resources, r.priority, r.drainTimeoutSec])} r={r} />
+      <RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} />
     </Card>
   );
 }

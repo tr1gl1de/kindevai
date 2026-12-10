@@ -300,17 +300,19 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
   const notify = useNotify();
   const bulk = useGHRunnersBulk();
   const [confirm, setConfirm] = useState<BulkOp | null>(null);
-  const [stepUp, setStepUp] = useState<{ op: BulkOp; scope: string; methods: StepUpMethod[] } | null>(null);
+  // The step-up keeps the runners it was asked for: the list may change while its dialog is open.
+  const [stepUp, setStepUp] = useState<{ op: BulkOp; targets: GHRunner[]; scope: string; methods: StepUpMethod[] } | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string }[]>([]);
   const [error, setError] = useState<string>();
   const keyOf = (op: BulkOp) => BULK.find((b) => b.op === op)!.key;
 
-  async function run(op: BulkOp) {
+  async function run(op: BulkOp, targets: GHRunner[] = picked) {
+    if (bulk.isPending) return;
     setError(undefined);
     setFailed([]);
     try {
-      const res = await bulk.mutateAsync({ ids: picked.map((r) => r.id), op });
-      const byId = new Map(picked.map((r) => [r.id, r.name]));
+      const res = await bulk.mutateAsync({ ids: targets.map((r) => r.id), op });
+      const byId = new Map(targets.map((r) => [r.id, r.name]));
       const bad = res.results.filter((x) => x.error);
       const ok = res.results.length - bad.length;
       setFailed(
@@ -324,7 +326,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       onKeep(bad.map((x) => x.id));
     } catch (e) {
       const su = stepUpRequired(e);
-      if (su) setStepUp({ op, ...su });
+      if (su) setStepUp({ op, targets, ...su });
       else setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
@@ -348,7 +350,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
         <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
           <span className="gh-bulk-count">{t("ghRunners.selected", { count: picked.length })}</span>
           {BULK.map((b) => (
-            <Button key={b.op} size="sm" variant={b.danger ? "danger" : undefined} onClick={() => setConfirm(b.op)}>
+            <Button key={b.op} size="sm" variant={b.danger ? "danger" : undefined} disabled={bulk.isPending} onClick={() => setConfirm(b.op)}>
               {t(`ghRunners.bulk${b.key}`)}
             </Button>
           ))}
@@ -380,13 +382,13 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       {stepUp && (
         <StepUpDialog
           scope={stepUp.scope}
-          action={t("ghRunners.bulkStepUpAction", { action: t(`ghRunners.bulk${keyOf(stepUp.op)}`), count: picked.length })}
+          action={t("ghRunners.bulkStepUpAction", { action: t(`ghRunners.bulk${keyOf(stepUp.op)}`), count: stepUp.targets.length })}
           methods={stepUp.methods}
           onCancel={() => setStepUp(null)}
           onGranted={() => {
-            const op = stepUp.op;
+            const { op, targets } = stepUp;
             setStepUp(null);
-            void run(op);
+            void run(op, targets);
           }}
         />
       )}

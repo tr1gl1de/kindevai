@@ -6,6 +6,7 @@ import type { DockerMode, GHDeployRequest, NodeBudget } from "../../api/types";
 export const MAX_COUNT = 16; // a server runs at most 16 runners
 const MAX_CPU_MILLIS = 1024 * 1000;
 export const MIN_MEMORY_BYTES = 512 * 2 ** 20;
+const MAX_RESOURCE_BYTES = 2 ** 50;
 const MAX_LABELS = 10;
 const MAX_LABEL_LEN = 48;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -55,13 +56,13 @@ export function parseCores(s: string): number | null {
 /** GB → bytes, at least the runner minimum (512 MiB); null otherwise. */
 export function parseGB(s: string): number | null {
   const v = Math.round(num(s) * 1e9);
-  return Number.isFinite(v) && v >= MIN_MEMORY_BYTES ? v : null;
+  return Number.isFinite(v) && v >= MIN_MEMORY_BYTES && v <= MAX_RESOURCE_BYTES ? v : null;
 }
 
 /** GB → bytes, 0 allowed (swap). */
 function parseGBOrZero(s: string): number | null {
   const v = Math.round(num(s) * 1e9);
-  return Number.isFinite(v) && v >= 0 ? v : null;
+  return Number.isFinite(v) && v >= 0 && v <= MAX_RESOURCE_BYTES ? v : null;
 }
 
 const int = (s: string, min: number, max: number): number | null => {

@@ -51,8 +51,11 @@ describe("policy issues (KIN-220 AC: conflicting thresholds warn)", () => {
     expect(codes(withPolicy((x) => (x.enabled = false)))).toContain("warning:disabled");
   });
 
-  it("refuses a negative budget", () => {
+  it("refuses a budget or a size the server would not accept (negative, over 1024 CPUs or 1 PiB)", () => {
     expect(codes(defaultPolicy(), { cpuMillis: -1, memoryBytes: 0 })).toContain("error:budgetRange");
+    expect(codes(defaultPolicy(), { cpuMillis: 1_025_000, memoryBytes: 0 })).toContain("error:budgetRange");
+    expect(codes(defaultPolicy(), { cpuMillis: 0, memoryBytes: 2 ** 51 })).toContain("error:budgetRange");
+    expect(codes(withPolicy((x) => (x.disk.minFreeBytes = 2 ** 51)))).toContain("error:bytesRange");
   });
 });
 

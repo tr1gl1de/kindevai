@@ -116,7 +116,8 @@ function read(d: Draft, f: NumField): number {
   if (!/^\d+(?:\.\d+)?$/.test(raw)) return NaN;
   const u = UNITS[f];
   if (u === "seconds" && raw.includes(".")) return NaN;
-  return Math.round(Number(raw) * SCALE[u]);
+  // Percentages are fractional on the wire (PSI 0.5 must stay 0.5); sizes and CPUs are whole bytes / millicores.
+  return u === "percent" ? Number(raw) : Math.round(Number(raw) * SCALE[u]);
 }
 
 function fromDraft(d: Draft): { policy: ResourcePolicy; budget: { cpuMillis: number; memoryBytes: number } } {
@@ -141,6 +142,7 @@ const ISSUE_FIELD: Record<PolicyField, NumField | Flag> = {
   checkInterval: "checkInterval", suspendCpu: "suspendCpu", suspendMemory: "suspendMemory", suspendMemoryBytes: "suspendMemoryBytes",
   criticalMemory: "criticalMemory", criticalMemoryBytes: "criticalMemoryBytes", recoveryCpu: "recoveryCpu", recoveryMemory: "recoveryMemory",
   cooldown: "cooldown", budgetCpu: "budgetCpu", budgetMemory: "budgetMemory", enabled: "enabled", autoResume: "autoResume", forceStop: "forceStop",
+  disk: "disk",
 };
 
 function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }) {

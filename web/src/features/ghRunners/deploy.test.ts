@@ -21,6 +21,7 @@ describe("deploy form", () => {
     expect(parseGB("4")).toBe(4e9);
     expect(parseGB("0,5")).toBeNull(); // below the 512 MiB minimum
     expect(parseGB("0.6")).toBe(6e8);
+    expect(parseGB("2000000")).toBeNull(); // over 1 PiB, the server's maximum
   });
 
   it("splits labels on commas and spaces and refuses bad, duplicate or too many labels", () => {

@@ -97,11 +97,15 @@ describe("server resource policy editor (KIN-220)", () => {
     const cpu = within(form).getByLabelText("CPU");
     await user.clear(cpu);
     await fill(user, cpu, "6,5");
+    // Percentages stay fractional: a PSI threshold of 0.5 must not be rounded to 0 (off).
+    const psi = within(form).getByLabelText("Memory pressure above, %");
+    await user.clear(psi);
+    await fill(user, psi, "0,5");
     await user.click(within(form).getByRole("checkbox", { name: /Resume runners automatically/ }));
     expect(within(form).getByText(/Automatic resume is off/)).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Save policy" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ policy: { ...defaultPolicy(), autoResume: false }, budget: { cpuMillis: 6500, memoryBytes: 16e9 } });
+    expect(bodies[0]).toEqual({ policy: { ...defaultPolicy(), autoResume: false, suspend: { ...defaultPolicy().suspend, psiMemorySomeAvg60: 0.5 } }, budget: { cpuMillis: 6500, memoryBytes: 16e9 } });
     await expectStatus("Policy saved. The server applies it within seconds.");
   });
 

@@ -102,12 +102,12 @@ function ResourcesTab({ runner, metrics }: { runner: Runner; metrics: MetricsQue
   );
 }
 
-/** What the machine uses now, as measured on it (KIN-209). */
-function UsageCard({ q }: { q: MetricsQuery }) {
+/** What the machine uses now, as measured on it (KIN-209); the deploy wizard shows it too (KIN-220). */
+export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?: 2 | 3 }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   return (
-    <Card title={t("servers.usageTitle")} className="server-usage">
+    <Card title={t("servers.usageTitle")} headingLevel={headingLevel} className="server-usage">
       <MetricsGate q={q}>
         {(d) => {
           const m = d.metrics;
@@ -200,12 +200,12 @@ function sliceText(v: NodeMetricsSample["ai"], t: TFunction, lng: string) {
  * The CI allocation (KIN-214 budget): what the node's managed runners are given against its CI capacity — a promise,
  * drawn hatched — and, beside it, what those workloads actually use now (their cgroup slice), as a share of it.
  */
-function AllocationCard({ id, metrics }: { id: string; metrics: NodeMetrics | undefined }) {
+export function AllocationCard({ id, metrics, headingLevel }: { id: string; metrics: NodeMetrics | undefined; headingLevel?: 2 | 3 }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const q = useNodeBudget(id);
   return (
-    <Card title={t("servers.allocationTitle")} className="server-allocation">
+    <Card title={t("servers.allocationTitle")} headingLevel={headingLevel} className="server-allocation">
       <p className="muted">{t("servers.allocationHint")}</p>
       {q.isPending ? (
         <Skeleton variant="card" lines={3} />
@@ -414,13 +414,13 @@ function PolicyCard({ id }: { id: string }) {
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <PolicyBody v={q.data} />
+        <PolicyBody id={id} v={q.data} />
       )}
     </Card>
   );
 }
 
-function PolicyBody({ v }: { v: NodePolicy }) {
+function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const p = v.policy;
@@ -469,7 +469,11 @@ function PolicyBody({ v }: { v: NodePolicy }) {
           { key: "auto", label: t("servers.automatic"), value: t("servers.autoValue", { suspend: onOff(p.autoSuspend), resume: onOff(p.autoResume) }) },
         ]}
       />
-      <p className="muted small">{t("servers.policyEditLater")}</p>
+      <p>
+        <Link className="server-policy-edit" to={`/servers/${encodeURIComponent(id)}/policy`}>
+          {t("servers.policyEdit")}
+        </Link>
+      </p>
     </>
   );
 }

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { GHRunner, GHRunnerOp } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -14,6 +14,8 @@ import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
+import { StepUpDialog } from "../identity/StepUpDialog";
+import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
@@ -31,7 +33,8 @@ const FILTER_PARAMS = { node: "server", repo: "repo", state: "state" } as const;
 /**
  * Owner-only (KIN-219, KIN-A-30 §14.3): every GitHub Actions runner with its desired and actual state, limits vs
  * usage, the reason of a pause and how it comes back; filters by server, repository and state (kept in the URL);
- * bulk start and stop with a confirmation. Deploying runners is KIN-220's wizard.
+ * bulk start, stop, force-stop and remove with a confirmation (the last two need a step-up). KIN-220: "Deploy
+ * runners" opens the wizard.
  */
 export function GHRunnersPage() {
   const { t } = useTranslation();
@@ -179,7 +182,14 @@ export function GHRunnersPage() {
     <>
       <PageHeading>{t("ghRunners.title")}</PageHeading>
       <Intro text={t("ghRunners.intro")} more={t("ghRunners.introMore")} />
-      <Section title={t("ghRunners.listTitle")}>
+      <Section
+        title={t("ghRunners.listTitle")}
+        actions={
+          <Link className={buttonClass(all && all.length === 0 ? "secondary" : "primary")} to="/github-runners/new">
+            {t("ghRunners.deploy")}
+          </Link>
+        }
+      >
         {all && all.length > 0 && (
           <>
             <Toolbar label={t("ghRunners.filters")} className="gh-filters">
@@ -246,6 +256,9 @@ export function GHRunnersPage() {
             ) : (
               <EmptyState title={t("ghRunners.empty")} level={3}>
                 <p className="muted">{t("ghRunners.emptyHint")}</p>
+                <Link className={buttonClass("primary")} to="/github-runners/new">
+                  {t("ghRunners.deployFirst")}
+                </Link>
               </EmptyState>
             )
           }
@@ -270,16 +283,29 @@ function ReasonCell({ r }: { r: GHRunner }) {
   );
 }
 
-/** Start or stop the selected runners, after a confirmation that names them; per-runner refusals are listed. */
+type BulkOp = Extract<GHRunnerOp, "start" | "stop" | "force-stop" | "remove">;
+const BULK: { op: BulkOp; key: "Start" | "Stop" | "ForceStop" | "Remove"; danger?: boolean }[] = [
+  { op: "start", key: "Start" },
+  { op: "stop", key: "Stop" },
+  { op: "force-stop", key: "ForceStop", danger: true },
+  { op: "remove", key: "Remove", danger: true },
+];
+
+/**
+ * Start, stop, force-stop or remove the selected runners, after a confirmation that names them; force-stop and remove
+ * ask for a step-up first (403 step_up_required), then run once granted. Per-runner refusals are listed.
+ */
 function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () => void; onKeep: (ids: string[]) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const bulk = useGHRunnersBulk();
-  const [confirm, setConfirm] = useState<Extract<GHRunnerOp, "start" | "stop"> | null>(null);
+  const [confirm, setConfirm] = useState<BulkOp | null>(null);
+  const [stepUp, setStepUp] = useState<{ op: BulkOp; scope: string; methods: StepUpMethod[] } | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string }[]>([]);
   const [error, setError] = useState<string>();
+  const keyOf = (op: BulkOp) => BULK.find((b) => b.op === op)!.key;
 
-  async function run(op: "start" | "stop") {
+  async function run(op: BulkOp) {
     setError(undefined);
     setFailed([]);
     try {
@@ -297,7 +323,9 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       // Only the runners it could not reach stay selected, ready for another try.
       onKeep(bad.map((x) => x.id));
     } catch (e) {
-      setError(opErrorMessage(t, e));
+      const su = stepUpRequired(e);
+      if (su) setStepUp({ op, ...su });
+      else setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
     }
@@ -319,12 +347,11 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       {picked.length > 0 && (
         <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
           <span className="gh-bulk-count">{t("ghRunners.selected", { count: picked.length })}</span>
-          <Button size="sm" onClick={() => setConfirm("start")}>
-            {t("ghRunners.bulkStart")}
-          </Button>
-          <Button size="sm" onClick={() => setConfirm("stop")}>
-            {t("ghRunners.bulkStop")}
-          </Button>
+          {BULK.map((b) => (
+            <Button key={b.op} size="sm" variant={b.danger ? "danger" : undefined} onClick={() => setConfirm(b.op)}>
+              {t(`ghRunners.bulk${b.key}`)}
+            </Button>
+          ))}
           <Button size="sm" variant="ghost" onClick={onClear}>
             {t("ghRunners.clearSelection")}
           </Button>
@@ -332,9 +359,9 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       )}
       {confirm && (
         <ConfirmDialog
-          title={t(confirm === "start" ? "ghRunners.bulkStartTitle" : "ghRunners.bulkStopTitle", { count: picked.length })}
-          text={t(confirm === "start" ? "ghRunners.bulkStartText" : "ghRunners.bulkStopText")}
-          confirmLabel={t(confirm === "start" ? "ghRunners.bulkStart" : "ghRunners.bulkStop")}
+          title={t(`ghRunners.bulk${keyOf(confirm)}Title`, { count: picked.length })}
+          text={t(`ghRunners.bulk${keyOf(confirm)}Text`)}
+          confirmLabel={t(`ghRunners.bulk${keyOf(confirm)}`)}
           cancelLabel={t("ghRunners.cancel")}
           tone={confirm === "start" ? "primary" : "danger"}
           busy={bulk.isPending}
@@ -349,6 +376,19 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
             ))}
           </ul>
         </ConfirmDialog>
+      )}
+      {stepUp && (
+        <StepUpDialog
+          scope={stepUp.scope}
+          action={t("ghRunners.bulkStepUpAction", { action: t(`ghRunners.bulk${keyOf(stepUp.op)}`), count: picked.length })}
+          methods={stepUp.methods}
+          onCancel={() => setStepUp(null)}
+          onGranted={() => {
+            const op = stepUp.op;
+            setStepUp(null);
+            void run(op);
+          }}
+        />
       )}
     </>
   );

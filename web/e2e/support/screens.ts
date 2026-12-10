@@ -35,6 +35,9 @@ export const screens: Screen[] = [
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
+  // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
+  { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
+  { name: "server-policy", path: (ids) => `/servers/${ids.runner}/policy` },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
   { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
   { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },

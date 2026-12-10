@@ -1894,9 +1894,14 @@ export interface GHRunner {
   labels: string[];
   image: string;
   dockerMode: string;
+  /** KIN-217: the Owner's trusted host-socket opt-in; resourceGuarantee is false then (job containers escape limits). */
+  trustedHostSocket: boolean;
+  resourceGuarantee: boolean;
   resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
   priority: number;
   drainTimeoutSec: number;
+  /** KIN-216: the runner's own schedule; null = the server's. */
+  schedule: Schedule | null;
   desired: "enabled" | "disabled" | "removed";
   /** Stopped by the Owner: never started automatically. */
   manualOff: boolean;
@@ -1927,4 +1932,90 @@ export interface GHRunnerLogs {
   data: string;
   truncated: boolean;
   at: string | null;
+}
+
+/** KIN-216: a weekly window, days mon..sun, "HH:MM"; a stop before the start crosses midnight (belongs to its start day). */
+export interface ScheduleWindow {
+  days: Weekday[];
+  start: string;
+  stop: string;
+}
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** When runners may run (IANA timezone); no windows = never. */
+export interface Schedule {
+  timezone: string;
+  windows: ScheduleWindow[];
+}
+
+/** What a server's runners do after the host boots (KIN-216). */
+export type OnBoot = "respect_policy" | "resume" | "stay_off";
+
+/** GET|PUT /api/runners/{id}/schedule: the server's schedule (null: always on) and its boot policy. */
+export interface NodeSchedule {
+  schedule: Schedule | null;
+  onBoot: OnBoot;
+}
+
+/** GET /api/github/repositories → {repositories}: a repository the GitHub App can reach (last sync). */
+export interface GHRepository {
+  id: number;
+  fullName: string;
+  private: boolean;
+  archived: boolean;
+  syncedAt: string;
+}
+
+export type DockerMode = "dind" | "isolated" | "host-socket";
+
+/** POST /api/ghrunners: Count runners of one repository on each server; 409 oversubscribed / critical_apps ask to confirm. */
+export interface GHDeployRequest {
+  nodeIds: string[];
+  count: number;
+  repositoryId: number;
+  labels: string[];
+  dockerMode: DockerMode;
+  trustedHostSocket: boolean;
+  cpuMillis: number;
+  memoryBytes: number;
+  swapBytes: number;
+  priority: number;
+  drainTimeoutSec: number;
+  confirmOversubscription: boolean;
+  confirmCriticalApps: boolean;
+}
+
+/** PATCH /api/ghrunners/{id}: absent fields keep their value. */
+export interface GHRunnerUpdate {
+  cpuMillis?: number;
+  memoryBytes?: number;
+  swapBytes?: number;
+  priority?: number;
+  drainTimeoutSec?: number;
+  confirmOversubscription?: boolean;
+}
+
+/** KIN-217: one Docker mode's risk profile on a server. */
+export interface DockerModeProfile {
+  mode: DockerMode;
+  available: boolean;
+  recommended: boolean;
+  resourceGuarantee: boolean;
+  securityBoundary: boolean;
+  trusted: boolean;
+  needsConfirmation: boolean;
+  risk: "dind_privileged" | "isolated_no_docker" | "host_socket_root" | string;
+}
+
+/** GET /api/runners/{id}/docker-modes; foreignContainers null = unknown (counts as protected). */
+export interface DockerModes {
+  nodeId: string;
+  criticalApps: boolean;
+  criticalAppsBy?: string;
+  criticalAppsAt?: string;
+  foreignContainers: number | null;
+  foreignAt?: string;
+  protected: boolean;
+  modes: DockerModeProfile[];
 }

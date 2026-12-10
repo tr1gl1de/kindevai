@@ -302,7 +302,7 @@ root-equivalent there.
 
 **Manual control.** GitHub runners → a runner: **Start**, **Stop** (lets the current job finish, then stops; the runner
 stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs, keeps running
-until Start or Stop), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
+until Start or Stop; the drain timeout still applies to the current job), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
 **Remove**. One operation runs per runner at a time (`409 operation_in_progress` otherwise; the lock is released by
 the agent's answer or after 15 minutes). The list has bulk Start/Stop and, with a step-up, bulk Force stop/Remove.
 **Fetch latest log** asks the server for the last 500 lines of the runner's log (the server must be online). A
@@ -334,8 +334,9 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 **Error recovery.**
 - The agent keeps working without the Control Plane (last desired state on disk, governor and schedules local); a
   status report sent when the connection returns brings the pages up to date.
-- An action that waits in the server's command queue longer than 10 minutes (its `expiresAt`) is refused by the agent
-  with code `expired` and nothing is done — an old Stop or Remove never fires hours later. Repeat the action. An agent
+- Every action carries an `expiresAt` 10 minutes after it was sent; an agent that receives it later than that (plus
+  5 minutes of clock tolerance, so about 15 minutes) refuses it with code `expired` and does nothing — an old Stop or
+  Remove never fires hours later. Repeat the action. An agent
   restarted in the middle of an action reports it as `interrupted`.
 - `registration_lost` (deleted on GitHub, or removed by GitHub after 14 days offline, or a registration id that GitHub
   does not list under the runner's name): the Control Plane sends a re-register by itself (at most every 15 minutes);
@@ -362,7 +363,7 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | Runner `suspended` / `schedule` or `host_shutdown` | Outside its schedule window, or the server is shutting down or has just booted (120 s settle). No alert is raised. |
 | A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels; compare them with the runner's labels. A drained or stopped runner has no labels. |
 | A labels change or drain answers `runner_not_found` | GitHub does not list the runner's registration under its own name (deleted on GitHub, or a tampered registration file); the runner is registered again. Each labels request costs one extra runner listing on GitHub. |
-| Action failed with `expired` | It reached the server more than 10 minutes after it was sent (server offline); repeat it. |
+| Action failed with `expired` | It reached the server about 15 minutes or more after it was sent (server offline); repeat it. |
 | `docker compose: command not found` in a job | The official image has no compose plugin; install it in a step. |
 
 ### Runner daemon (`ai-runner`)

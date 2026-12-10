@@ -2059,6 +2059,7 @@ export const en = {
     logsEmpty: "No log fetched yet. The server must be online to send one.",
     logsAt: "Fetched",
     logsTruncated: "Only the last lines are shown.",
+    logsNoAnswer: "The server did not send the log within a minute. Check that it is online and try again.",
     eventsTitle: "Events",
     eventsIntro: "Decisions the server's resource governor took for this runner and the server, newest first (kept 30 days).",
     eventsEmpty: "No decisions yet: the governor has not had to act.",

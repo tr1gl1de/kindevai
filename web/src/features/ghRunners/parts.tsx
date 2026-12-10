@@ -115,8 +115,10 @@ export function reasonTexts(
   } else {
     resume = t(`ghRunners.resume_${code}`);
   }
-  // The list has no thresholds: its "why" would read "above —%", so it shows only the label and the resume line.
-  return { why: policy || !isPressure(code) ? why : "", resume };
+  // Without the policy (the list, or its read failed) a "why" with thresholds would read "above —%": only the
+  // label and the resume line are shown.
+  const needsPolicy = isPressure(code) || code === "disk_pressure";
+  return { why: policy || !needsPolicy ? why : "", resume };
 }
 
 /** The message for a failed operation: the runner's own 409 codes first, then the shared ones. */

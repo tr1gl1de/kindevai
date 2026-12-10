@@ -48,7 +48,8 @@ export function GHRunnersPage() {
   // Only runners still shown stay selected: a filter or a removal drops the rest.
   const picked = (shown ?? []).filter((r) => selected.has(r.id));
 
-  const setFilter = (key: keyof Filters, value: string) =>
+  const setFilter = (key: keyof Filters, value: string) => {
+    setSelected(new Set()); // a selection hidden by a filter would come back unseen when it is cleared
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
@@ -58,6 +59,7 @@ export function GHRunnersPage() {
       },
       { replace: true },
     );
+  };
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -229,7 +231,7 @@ export function GHRunnersPage() {
                 {t("ghRunners.shown", { count: shown?.length ?? 0, total: all.length })}
               </p>
             </div>
-            <BulkBar picked={picked} onClear={() => setSelected(new Set())} />
+            <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />
           </>
         )}
         <DataTable
@@ -272,12 +274,12 @@ function ReasonCell({ r }: { r: GHRunner }) {
 }
 
 /** Start or stop the selected runners, after a confirmation that names them; per-runner refusals are listed. */
-function BulkBar({ picked, onClear }: { picked: GHRunner[]; onClear: () => void }) {
+function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () => void; onKeep: (ids: string[]) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const bulk = useGHRunnersBulk();
   const [confirm, setConfirm] = useState<Extract<GHRunnerOp, "start" | "stop"> | null>(null);
-  const [failed, setFailed] = useState<string[]>([]);
+  const [failed, setFailed] = useState<{ id: string; text: string }[]>([]);
   const [error, setError] = useState<string>();
 
   async function run(op: "start" | "stop") {
@@ -288,9 +290,15 @@ function BulkBar({ picked, onClear }: { picked: GHRunner[]; onClear: () => void 
       const byId = new Map(picked.map((r) => [r.id, r.name]));
       const bad = res.results.filter((x) => x.error);
       const ok = res.results.length - bad.length;
-      setFailed(bad.map((x) => `${byId.get(x.id) ?? x.id}: ${t(`ghRunners.bulkError_${x.error}`, { defaultValue: t("ghRunners.bulkError_failed") })}`));
+      setFailed(
+        bad.map((x) => ({
+          id: x.id,
+          text: `${byId.get(x.id) ?? x.id}: ${t(`ghRunners.bulkError_${x.error}`, { defaultValue: t("ghRunners.bulkError_failed") })}`,
+        })),
+      );
       if (ok > 0) notify(t("ghRunners.bulkDone", { count: ok }));
-      if (bad.length === 0) onClear();
+      // Only the runners it could not reach stay selected, ready for another try.
+      onKeep(bad.map((x) => x.id));
     } catch (e) {
       setError(opErrorMessage(t, e));
     } finally {
@@ -306,7 +314,7 @@ function BulkBar({ picked, onClear }: { picked: GHRunner[]; onClear: () => void 
           <p>{t("ghRunners.bulkFailed")}</p>
           <ul>
             {failed.map((f) => (
-              <li key={f}>{f}</li>
+              <li key={f.id}>{f.text}</li>
             ))}
           </ul>
         </div>

@@ -122,6 +122,13 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.gh-hints {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 .gh-grid {
   display: grid;
   gap: var(--space);

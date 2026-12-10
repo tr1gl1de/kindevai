@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
@@ -19,7 +19,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { Toolbar } from "../../ui/Toolbar";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
-import { useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
+import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
 import { canRun, cores, reasonCode } from "./model";
 import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, StateBadge } from "./parts";
@@ -193,12 +193,21 @@ function Actions({ r }: { r: GHRunner }) {
             variant={a.danger ? "danger" : undefined}
             disabled={!canRun(r, a.op) || op.isPending}
             title={a.hint ? t(`ghRunners.hint_${a.hint}`) : undefined}
+            aria-describedby={a.hint ? `gh-hint-${a.hint}` : undefined}
             onClick={() => (a.danger ? setConfirm(a.op) : void run(a.op))}
           >
             {label(a.op)}
           </Button>
         ))}
       </Toolbar>
+      {/* The hints of the actions, for keyboard, touch and screen reader users (the title shows only on hover). */}
+      <ul className="gh-hints muted">
+        {ACTIONS.filter((a) => a.hint).map((a) => (
+          <li key={a.op} id={`gh-hint-${a.hint}`}>
+            <strong>{label(a.op)}:</strong> {t(`ghRunners.hint_${a.hint!}`)}
+          </li>
+        ))}
+      </ul>
       {confirm && (
         <ConfirmDialog
           title={t(confirm === "remove" ? "ghRunners.confirmRemoveTitle" : "ghRunners.confirmForceStopTitle", { name: r.name })}
@@ -265,7 +274,19 @@ function Logs({ r }: { r: GHRunner }) {
   const logs = useGHRunnerLogs(r.id);
   const request = useRequestGHRunnerLogs(r.id);
   const [error, setError] = useState<string>();
-  const pending = request.isPending || !!logs.data?.pending;
+  // Re-render when the wait for a requested tail runs out, so "no answer" replaces the spinner.
+  const [, setTick] = useState(0);
+  const at = logs.data?.pending && logs.data.at ? Date.parse(logs.data.at) : null;
+  useEffect(() => {
+    if (at === null) return;
+    const left = at + LOGS_WAIT_MS - Date.now();
+    if (left <= 0) return;
+    const h = setTimeout(() => setTick((n) => n + 1), left + 50);
+    return () => clearTimeout(h);
+  }, [at]);
+  const awaited = logsAwaited(logs.data);
+  const pending = request.isPending || awaited;
+  const noAnswer = !request.isPending && !!logs.data?.pending && !awaited;
   async function fetchLogs() {
     setError(undefined);
     try {
@@ -284,7 +305,7 @@ function Logs({ r }: { r: GHRunner }) {
         </Button>
       }
     >
-      <FormAlert message={error} />
+      <FormAlert message={error ?? (noAnswer ? t("ghRunners.logsNoAnswer") : undefined)} />
       {logs.isError ? (
         <ErrorState message={errorMessage(t, logs.error)} onRetry={() => void logs.refetch()} />
       ) : logs.isPending ? (

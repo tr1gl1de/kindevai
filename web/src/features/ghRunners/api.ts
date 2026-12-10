@@ -44,11 +44,20 @@ export function useGHRunnersBulk() {
   });
 }
 
+/** How long a requested log tail is awaited before the page says the server did not answer. */
+export const LOGS_WAIT_MS = 60_000;
+
+/** A log request still worth waiting for: pending, and asked for less than LOGS_WAIT_MS ago. */
+export function logsAwaited(v: GHRunnerLogs | undefined, now = Date.now()): boolean {
+  return !!v?.pending && (!v.at || now - Date.parse(v.at) < LOGS_WAIT_MS);
+}
+
 /** The latest log tail; polled while a fresh one is on its way from the server. */
 export function useGHRunnerLogs(id: string) {
   return useQuery<GHRunnerLogs>({
     queryKey: [...ghRunnersKey, id, "logs"],
-    refetchInterval: (q) => (q.state.data?.pending ? 2_000 : false),
+    // A fresh tail is awaited for LOGS_WAIT_MS at most: an agent that never answers must not keep the page polling.
+    refetchInterval: (q) => (logsAwaited(q.state.data) ? 2_000 : false),
     queryFn: ({ signal }) => api<GHRunnerLogs>("GET", `${path(id)}/logs`, undefined, signal),
   });
 }

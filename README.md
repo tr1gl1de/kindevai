@@ -178,9 +178,9 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 
 #### Provisioning a server over SSH
 
-Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (KIN-210;
-the "Add server" wizard comes with KIN-218, the API is there now). It needs `--public-url`, because the new runner
-connects back to it.
+Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
+aarch64, systemd, apt, github.com reachable): Infrastructure → Servers → **Add server via SSH** walks through the steps
+below, which are also available over the API. It needs `--public-url`, because the new runner connects back to it.
 
 1. **Host key.** `POST /api/provisioning/hostkey {host, port}` connects without logging in and returns the server's key
    type and `SHA256:` fingerprint. Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server,
@@ -225,14 +225,18 @@ strict egress sandbox; a host without Docker, manageable slices or the strict sa
 **Docker modes of a CI runner and their risks.** Treat every workflow as code with high access to the server.
 - `dind` (default, recommended): a per-runner privileged `docker:dind` sidecar in the runner's slice. The slice
   limits CPU and memory of everything the job starts (containers, `docker build` steps) — verified by integration
-  tests. Privileged: it is not a security boundary against malicious workflows; use it for trusted private
-  repositories. When the disk runs low the agent prunes only that sidecar's own daemon between jobs; removing the
+  tests. Privileged: it is not a security boundary against malicious workflows, which can become root on the server
+  and escape the limits; use it for trusted private repositories only. The platform does not yet refuse `dind` for a
+  public repository (KIN-223): never deploy runners for a public repository or one that runs pull requests from
+  forks. When the disk runs low the agent prunes only that sidecar's own daemon between jobs; removing the
   runner deletes its volumes. The host's Docker and other containers are never touched.
 - `isolated`: no Docker in the job (no `container:`, `services:` or `docker build`); the safest mode.
 - `host-socket` (trusted opt-in only): the host's Docker socket in the runner. The job is root on the node and
   containers it starts run outside the runner's limits — **no resource guarantee**. Needs the trusted flag and a
   step-up, is never allowed for a public repository, and on a server flagged as hosting critical applications or
-  running other containers it needs an explicit confirmation.
+  running other containers it needs an explicit confirmation. Containers a job started on the host's daemon are not
+  stopped with the runner, and files they leave as root in `<data dir>/ghr/<id>` may stay after removal when the
+  agent is not root (KIN-225).
 
 **Resource Governor.** On such a runner the agent also watches the whole OS (CPU, MemAvailable, PSI, free disk on
 Docker's filesystem) every check interval of the node's resource policy, without the Control Plane. Sustained load
@@ -278,6 +282,89 @@ jobs:
       - uses: actions/checkout@v4
       - run: make test
 ```
+
+The official runner image (`ghcr.io/actions/actions-runner`, pinned by digest) has the Docker CLI and buildx but no
+`docker compose` plugin: install it in a step if a job needs it. `container:`, `services:` and `docker build` need the
+`dind` (or `host-socket`) mode. Runners register without GitHub's default labels, so a workflow matches only the
+labels the runner was deployed with; `runs-on: self-hosted` alone matches the default set.
+
+#### Operating GitHub runners
+
+**Required permissions.** Only the Owner manages servers and GitHub runners. Removing a runner, force-stopping one,
+bulk remove/force-stop, a deploy in `host-socket` mode and confirming a provisioning job ask for a fresh step-up. The
+GitHub App needs the Repository permission **Administration: Read and write** on top of the ones in
+[GitHub App](#github-app); after adding it to an existing App, the owner of each installation must **approve the new
+permission** (GitHub → Settings → Applications → Installed GitHub Apps → the App → review and accept the request), otherwise GitHub refuses runner
+registration (`permission_missing`). The platform uses it in a separate token limited to `{administration: write,
+metadata: read}` and to one repository, only for registration and remove tokens, runner labels and deleting a runner
+registration; AI agents never get it. On the server, a CI-enabled runner service is in the `docker` group, which is
+root-equivalent there.
+
+**Manual control.** GitHub runners → a runner: **Start**, **Stop** (lets the current job finish, then stops; the runner
+stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs, keeps running
+until Start or Stop; the drain timeout still applies to the current job), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
+**Remove**. One operation runs per runner at a time (`409 operation_in_progress` otherwise; the lock is released by
+the agent's answer or after 15 minutes). The list has bulk Start/Stop and, with a step-up, bulk Force stop/Remove.
+**Fetch latest log** asks the server for the last 500 lines of the runner's log (the server must be online). A
+manual Start or Stop always wins over the governor and the schedule.
+
+**Limits of graceful shutdown.** GitHub's runner has no "finish the job, then exit" mode: SIGTERM cancels a running
+job. So Stop, Drain, a governor suspension, a schedule window closing and Update first remove the runner's labels on
+GitHub (new and queued jobs then wait for another runner), wait until no job process is left in the container, and only
+then stop it; after the drain timeout (the runner's `drainTimeoutSec`, default 1 h) the job is killed and the runner
+shows `job_force_terminated`. A residual race remains: a job GitHub assigned just before the labels were removed, or
+between the last check and the stop, is cancelled and must be re-run. Without the Control Plane the labels cannot be
+removed, so the window is larger. On a host shutdown or reboot the agent stops its runners within 60 s (25 s with a
+service file written before this release) and **running jobs are cancelled**; the shutdown is not delayed further.
+
+**Updating.** Upgrade the Control Plane and the servers together (see
+[Upgrading an existing installation](#upgrading-an-existing-installation)). A runner's image is pinned as
+`repo:tag@sha256:…` (`latest` is refused) and GitHub's self-update is off. **Update image** drains the runner, pulls the
+pinned image, recreates its containers and keeps its registration. To move a runner to a newer actions-runner release,
+change its image over the API (`PATCH /api/ghrunners/{id} {"image": "ghcr.io/actions/actions-runner:<version>@sha256:<digest>"}`):
+changing the image or the limits recreates the containers the same way. GitHub refuses runners that are too old, which
+shows as a failed runner with its log.
+
+**Removing.** **Remove** (step-up) drains the runner, unregisters it from GitHub and deletes its containers, volumes,
+network and slice; the host's Docker and other containers are not touched. If the server is offline or the agent could
+not unregister, the Control Plane deletes the registration through the GitHub API — only the id GitHub lists under that
+runner's own name. To stop using a server for CI, remove its runners, then drop `--ci-workloads` from the service's
+`ExecStart` and restart it.
+
+**Error recovery.**
+- The agent keeps working without the Control Plane (last desired state on disk, governor and schedules local); a
+  status report sent when the connection returns brings the pages up to date.
+- Every action carries an `expiresAt` 10 minutes after it was sent; an agent that receives it later than that (plus
+  5 minutes of clock tolerance, so about 15 minutes) refuses it with code `expired` and does nothing — an old Stop or
+  Remove never fires hours later. Repeat the action. An agent
+  restarted in the middle of an action reports it as `interrupted`.
+- `registration_lost` (deleted on GitHub, or removed by GitHub after 14 days offline, or a registration id that GitHub
+  does not list under the runner's name): the Control Plane sends a re-register by itself (at most every 15 minutes);
+  **Re-register** does it at once.
+- `repo_unavailable`: the repository was deleted or the App lost access; its runners are disabled without deleting
+  anything and come back when the repository is reachable again. `public_repository`: a `host-socket` runner's
+  repository became public; it is disabled and is not turned back on automatically.
+- `image_pull_failed`, `offline` (the runner exited) and `failed`: the agent retries with a backoff from 30 s to
+  30 min; check the log and the server's network profile/proxy, then **Restart**.
+- A corrupt `<data dir>/workloads/state.json` is moved aside as `state.json.corrupt`; the next desired state from the
+  Control Plane takes over the runner's existing containers.
+
+**Troubleshooting.**
+
+| Symptom | Cause and fix |
+|---|---|
+| Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Server refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
+| The SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed there without the flag; add it to the service file (see the upgrade guide) and run the wizard again. |
+| `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
+| `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
+| `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
+| `409 public_repository` / `409 critical_apps` | `host-socket` is never allowed for a public repository; on a server with other containers or marked as hosting critical apps it needs an explicit confirmation. |
+| Runner `suspended` with a pressure reason | The governor protects the server; the runner page names the threshold and what brings it back. Decisions: `<data dir>/workloads/governor-decisions.jsonl` and the runner page. |
+| Runner `suspended` / `schedule` or `host_shutdown` | Outside its schedule window, or the server is shutting down or has just booted (120 s settle). No alert is raised. |
+| A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels; compare them with the runner's labels. A drained or stopped runner has no labels. |
+| A labels change or drain answers `runner_not_found` | GitHub does not list the runner's registration under its own name (deleted on GitHub, or a tampered registration file); the runner is registered again. Each labels request costs one extra runner listing on GitHub. |
+| Action failed with `expired` | It reached the server about 15 minutes or more after it was sent (server offline); repeat it. |
+| `docker compose: command not found` in a job | The official image has no compose plugin; install it in a step. |
 
 ### Runner daemon (`ai-runner`)
 
@@ -629,8 +716,11 @@ go into the encrypted vault and are write-only. Minimal App permissions — gran
 | Pull requests | read and write |
 | Checks | read |
 | Metadata | read |
+| Administration | read and write — **only** if the platform deploys GitHub Actions runners ([Operating GitHub runners](#operating-github-runners)) |
 
-Do **not** grant Administration or Workflows: agents must not change repository settings or `.github/workflows`.
+Do **not** grant Workflows: agents must not change `.github/workflows`. Administration is used only by the Control
+Plane, in a separate token for runner registration and labels; agents never receive it. Adding it to an existing App
+takes effect only after it is approved on each installation.
 Subscribe the App to the events Push, Pull request, Check suite and Check run, set the webhook URL to
 `https://<your host>/api/webhooks/github`, and install it only on the repositories the platform works in.
 
@@ -897,7 +987,7 @@ must no longer show the "main/master not protected" warning.
 1. **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**:
    - webhook URL `https://ai.example.com/api/webhooks/github`, with a random webhook secret of 16+ characters;
    - only the permissions listed in [GitHub App](#github-app) (Contents and Pull requests read and write, Checks and
-     Metadata read; **no** Administration or Workflows);
+     Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows);
    - events Push, Pull request, Check suite and Check run.
 2. Generate a private key (`.pem`), then install the App **only on the repositories** the platform works in.
 3. **Integrations** page: enter the App ID, the private key and the webhook secret.
@@ -1013,6 +1103,67 @@ and never run two Control Planes on the same data. To upgrade, export first, the
 `docker compose --profile https pull && docker compose --profile https up -d`. Migrations run on start. Then
 upgrade the runners.
 
+#### Upgrading an existing installation
+
+Release with GitHub Actions runner management (KIN-206). Nothing changes for installations that do not use it: the
+new tables stay empty and runners without `--ci-workloads` behave as before.
+
+1. **Back up**: `ai-platform export` as above. The migrations are additive only:
+
+   | Migration | Adds |
+   |---|---|
+   | `0057_node_metrics` | `node_metrics_latest` — the last metrics sample per runner |
+   | `0058_provisioning` | `ssh_known_hosts`, `provisioning_jobs` (no credentials or tokens) |
+   | `0059_ghrunners` | `ghrunner_nodes`, `ghrunner_repos`, `ghrunners`, `ghrunner_decisions` (30 days) |
+   | `0060_ghrunner_critical_apps` | columns `critical_apps*`, `foreign_containers`, `foreign_at` on `ghrunner_nodes` |
+   | `0061_ghrunner_schedules` | columns `schedule`, `on_boot` on `ghrunner_nodes`, `schedule` on `ghrunners` |
+
+   No existing table or column changes; they run when the new Control Plane starts.
+2. **Upgrade the Control Plane** (new `KINDEV_IMAGE_TAG`, `pull`, `up -d`), then **the runners** to the same release:
+   run `install.sh runner` again on each machine (it upgrades the binary and keeps the enrollment and the service file).
+   Older runners keep working with a newer Control Plane; they just get no metrics or CI workloads.
+3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write** and
+   approve it on each installation. Until then the existing integration works as before; only runner registration is
+   refused.
+4. **Enable CI workloads on a server**: new servers added with **Add server via SSH** get it automatically. On an
+   existing runner, run as root `install.sh runner --ci-workloads` — it writes the polkit rule
+   `/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules` (the `kindevai-runner` user may only `set-property`, `start`
+   and `stop` the `kindevai-ghr*.slice` units) but **keeps an existing service file**, so add these settings to it by
+   hand (`systemctl edit --full kindevai-runner`), or delete the file before running the installer:
+   ```ini
+   [Unit]
+   After=network-online.target docker.service
+   [Service]
+   ExecStart=/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner --ci-workloads
+   SupplementaryGroups=docker
+   Restart=always
+   TimeoutStopSec=90s
+   Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s
+   ```
+   then `systemctl daemon-reload && systemctl restart kindevai-runner`. Without the last two lines the agent stops
+   its runners within 25 s on a shutdown. Requirements: Linux with Docker and the `docker` group, systemd, and a
+   working strict egress sandbox — on such a server AI attempts run only in the strict sandbox (an attempt with a
+   non-strict network profile is refused), because the runner's user can reach Docker.
+5. **Check**: Servers shows live metrics for the server, and the GitHub runners deploy wizard offers it.
+
+**Rollback.** An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`), so
+roll back by restoring the export taken in step 1 with the older image (managed runners created since then are lost
+from the Control Plane: remove them on GitHub and their `kindevai-ghr-*` containers and volumes on the server first).
+To turn CI workloads off on a server, remove its runners, take `--ci-workloads` out of `ExecStart` and restart the
+service; the polkit rule can stay or be deleted.
+
+### 10. Connect the first GitHub runner (optional)
+
+1. GitHub App: Administration: Read and write, approved on the installation of a **private** repository
+   ([GitHub App](#github-app)).
+2. Infrastructure → Servers → **Add server via SSH**: address, compare and trust the host key, sign in (root, or a
+   user with sudo; password or key), review the checks and the plan, confirm with a step-up. Then compare the new
+   runner's fingerprint on the Runners page and approve it.
+3. Optionally Servers → server → Policies: CI budget, thresholds, schedule.
+4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
+   `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
+5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.
+
 ### Checklist
 
 - [ ] Compose HTTPS profile with a real `DOMAIN`, `KINDEV_PUBLIC_URL` set, plain-HTTP port not public.
@@ -1023,6 +1174,8 @@ upgrade the runners.
       runs on pull requests.
 - [ ] YouTrack integration user with a permanent token, projects linked, users mapped.
 - [ ] Runners verified by fingerprint, approved for explicit projects, CLIs logged in, `ai-runner test-network` passes.
+- [ ] GitHub runners (if used): App permission Administration approved on the installation, CI servers with
+      `--ci-workloads` and the strict sandbox, runners only for trusted private repositories in `dind` or `isolated`.
 - [ ] Regular `ai-platform export`.
 
 ## Docker Compose

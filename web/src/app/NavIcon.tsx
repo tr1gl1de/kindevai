@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** The pages of the main navigation (KIN-157); each has one icon. */
 export type NavPage =
   | "overview" | "projects" | "tasks" | "approvals" | "alerts"
-  | "runners" | "agents" | "network" | "storage"
+  | "servers" | "runners" | "agents" | "network" | "storage"
   | "users" | "integrations" | "telegram" | "maintenance" | "audit" | "account" | "security";
 
 const PATHS: Record<NavPage, ReactNode> = {
@@ -24,6 +24,13 @@ const PATHS: Record<NavPage, ReactNode> = {
     </>
   ),
   alerts: <path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14ZM10 21h4" />,
+  // KIN-218: a server box with a status light and a link to the network below
+  servers: (
+    <>
+      <rect x="4" y="3.5" width="16" height="12" rx="2" />
+      <path d="M8 8h.01M11.5 8H16M8 11.5h8M12 15.5v3M6 20.5h12" />
+    </>
+  ),
   runners: (
     <>
       <rect x="3.5" y="4" width="17" height="7" rx="2" />

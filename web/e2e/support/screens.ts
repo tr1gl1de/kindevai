@@ -26,6 +26,10 @@ export const screens: Screen[] = [
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },
   { name: "runner", path: (ids) => `/runners/${ids.runner}` },
+  // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
+  { name: "servers", path: () => "/servers" },
+  { name: "server", path: (ids) => `/servers/${ids.runner}` },
+  { name: "server-add", path: () => "/servers/add" },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.

@@ -39,6 +39,11 @@ var writeRules = []writeRule{
 	{methods: "PUT DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/contents/.+$`), field: "branch", require: true},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/git/(blobs|trees|commits)$`)},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/(issues|pulls)/\d+/comments$`)},
+	// Self-hosted runners (KIN-211): just-in-time registration/remove tokens, removing an offline runner, labels.
+	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/(registration-token|remove-token)$`)},
+	{methods: "DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+$`)},
+	{methods: "POST PUT DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+/labels$`)},
+	{methods: "DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+/labels/[^/]+$`)},
 }
 
 type mergeKey struct{}

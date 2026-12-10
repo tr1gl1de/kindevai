@@ -97,6 +97,8 @@ type Telemetry struct {
 	Artifacts func(ctx context.Context) (ArtifactStorage, error)
 	// Usage stores the CLI usage snapshots a heartbeat carries (KIN-142); nil: they are dropped.
 	Usage *Usage
+	// Metrics holds the runners' node metrics (KIN-209); the gateway feeds it, the runners API serves it.
+	Metrics *NodeMetrics
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message

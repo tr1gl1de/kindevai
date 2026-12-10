@@ -32,6 +32,8 @@ type Handler struct {
 	// Mirrors serves the runner's repository mirrors and their prune (KIN-168); StepUp guards the prune (nil: refused).
 	Mirrors *app.Mirrors
 	StepUp  StepUpFunc
+	// Metrics serves the runners' node metrics (KIN-209).
+	Metrics *app.NodeMetrics
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -121,6 +123,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	if h.Mirrors != nil {
 		mux.HandleFunc("GET /api/runners/{id}/mirrors", h.runnerMirrors)
 		mux.HandleFunc("POST /api/runners/{id}/mirrors/prune", h.pruneMirrors)
+	}
+	if h.Metrics != nil {
+		mux.HandleFunc("GET /api/runners/{id}/metrics", h.runnerMetrics)
 	}
 	if h.Telemetry != nil {
 		mux.HandleFunc("GET /api/storage/overview", h.storageOverview)

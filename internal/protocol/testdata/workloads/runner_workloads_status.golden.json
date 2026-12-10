@@ -1,0 +1,39 @@
+{
+  "generation": 7,
+  "runners": [
+    {
+      "id": "a1x9",
+      "actual": "busy",
+      "changedAt": 1765360800000,
+      "githubRunnerId": 42,
+      "usage": {
+        "cpuPercent": 80,
+        "memoryBytes": 3221225472
+      }
+    },
+    {
+      "id": "b7k2",
+      "actual": "suspended",
+      "reason": "memory_pressure",
+      "reasonDetail": "MemAvailable 12% \u003c 20% for 120s",
+      "changedAt": 1765360700000
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-000041",
+      "at": 1765360700000,
+      "runnerId": "b7k2",
+      "action": "suspend",
+      "reason": "memory_pressure",
+      "detail": "MemAvailable 12% \u003c 20% for 120s"
+    }
+  ],
+  "actions": [
+    {
+      "actionId": "act-1",
+      "runnerId": "a1x9",
+      "result": "done"
+    }
+  ]
+}

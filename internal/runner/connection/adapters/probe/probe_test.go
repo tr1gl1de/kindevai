@@ -139,3 +139,18 @@ func TestRealProbeOnThisMachine(t *testing.T) {
 		t.Fatalf("capabilities = %+v", c)
 	}
 }
+
+// KIN-213: the workloads capability is present only on a runner started with --ci-workloads.
+func TestCapabilitiesReportWorkloadsOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.Workloads != nil {
+		t.Fatal("workloads advertised without --ci-workloads")
+	}
+	p.Workloads = func(context.Context) *protocol.WorkloadsCapability {
+		return &protocol.WorkloadsCapability{Docker: true, StrictSandbox: true, Modes: []string{protocol.DockerModeDind}}
+	}
+	if c := p.Capabilities(t.Context()); !c.Workloads.Supports(protocol.DockerModeDind) {
+		t.Fatalf("workloads = %+v", c.Workloads)
+	}
+}

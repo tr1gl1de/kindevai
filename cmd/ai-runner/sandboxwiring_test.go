@@ -130,7 +130,7 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 		}
 		return "", exec.ErrNotFound
 	}
-	wireAgents(x, d, cliAgents(home, lookPath, logger), strict)
+	wireAgents(x, d, cliAgents(home, lookPath, logger), strict, false)
 	t.Cleanup(func() { x.KillAll(); x.Close(); closeSpool() })
 	events := func() ([]string, []protocol.Failure) {
 		evs, err := ch.Spool.Read(0, 1000, 1<<20)

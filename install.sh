@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 # Everything is in functions and main is the last line, so a truncated download runs nothing.
-# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY,GROUP_FILE} exist for the tests (scripts/install.test.sh).
+# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY,GROUP_FILE,POLKIT_DIR} exist for the tests (scripts/install.test.sh).
 set -eu
 
 REPO=tr1gl1de/kindevai
@@ -14,6 +14,7 @@ STATE_DIR=${KINDEV_INSTALL_STATE_DIR:-/var/lib}
 CADDY_DIR=${KINDEV_INSTALL_CADDY_DIR:-/etc/caddy}
 TTY=${KINDEV_INSTALL_TTY:-/dev/tty}
 GROUP_FILE=${KINDEV_INSTALL_GROUP_FILE:-/etc/group}
+POLKIT_DIR=${KINDEV_INSTALL_POLKIT_DIR:-/etc/polkit-1/rules.d}
 
 COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0 CI_WORKLOADS=0
 SERVER='' TOKEN_FILE=''
@@ -391,6 +392,30 @@ ci_unit() {
   fi
 }
 
+# KIN-213: the system runner user manages the CI runners' systemd slices (kindevai-ghr*.slice: limits, start, stop)
+# without root. The rule allows only those verbs on those units, for that user; nothing else changes.
+ci_polkit() {
+  [ "$CI_WORKLOADS" = 1 ] && [ "$MODE" = system ] || return 0
+  rule=$POLKIT_DIR/50-kindevai-runner-slices.rules
+  mkdir -p "$POLKIT_DIR"
+  cat >"$TMP/polkit" <<EOF
+// Written by the Kindevai installer (KIN-213): $NAME may set limits on, start and stop the CI runner slices.
+polkit.addRule(function (action, subject) {
+  if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "$NAME") {
+    var unit = action.lookup("unit") || "";
+    var verb = action.lookup("verb") || "";
+    if (/^kindevai-ghr(-[a-z0-9]{1,32})?\\.slice\$/.test(unit) &&
+        (verb === "set-property" || verb === "start" || verb === "stop")) {
+      return polkit.Result.YES;
+    }
+  }
+});
+EOF
+  cp "$TMP/polkit" "$rule"
+  chmod 0644 "$rule"
+  say "Wrote $rule (the runner manages its CI slices without root)"
+}
+
 runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
@@ -450,6 +475,7 @@ setup_runner() {
     fi
   fi
   [ "$MODE" = none ] || { runner_unit | ci_unit >"$TMP/runner-unit" && write_unit <"$TMP/runner-unit"; }
+  ci_polkit
   if [ ! -e "$DATA_DIR/config.json" ]; then
     say "Next: in the Dashboard open Runners -> Add runner, then run this again with --server, or:"
     if [ "$MODE" = system ]; then

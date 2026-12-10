@@ -661,7 +661,16 @@ func (m *Manager) tryUnregister(ctx context.Context, id string, running bool) er
 	if err := m.holdRestart(ctx, id, running); err != nil {
 		return err
 	}
-	if _, ok := m.registration(ctx, id); !ok {
+	gh, ok := m.registration(ctx, id)
+	if !ok {
+		return nil
+	}
+	// The config volume is writable by the job: a .runner naming another registration than the one this agent
+	// made would have config.sh remove delete another runner with a repository-wide token. Left to the Control
+	// Plane, which deletes only a registration GitHub lists under this runner's name (KIN-221).
+	if r, _ := m.get(id); r.GitHubRunnerID != 0 && gh != r.GitHubRunnerID {
+		m.log().Warn("workloads: the runner's .runner names another GitHub runner than it registered; not removing it "+
+			"from here", "runner", id, "githubRunnerId", r.GitHubRunnerID, "found", gh)
 		return nil
 	}
 	tok, err := m.CP.Token(ctx, id, protocol.TokenRemove)

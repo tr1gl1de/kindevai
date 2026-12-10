@@ -267,6 +267,7 @@ func TestLabelsRequest(t *testing.T) {
 		t.Fatalf("unregistered: %+v", got)
 	}
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 77})
+	f.gh.runners[1] = []GitHubRunner{{ID: 77, Name: r.Name}}
 	_ = f.svc.LabelsRequest(t.Context(), "nodea", protocol.WorkloadsLabelsRequest{RequestID: "l2", RunnerID: r.ID, Op: protocol.LabelsRemove})
 	_ = f.svc.HandleLabels(t.Context(), delivery(f.out.topic(TopicLabels)[1]))
 	_ = f.svc.LabelsRequest(t.Context(), "nodea", protocol.WorkloadsLabelsRequest{RequestID: "l3", RunnerID: r.ID, Op: protocol.LabelsRestore})
@@ -380,6 +381,11 @@ func TestConflictingOperationIsRejected(t *testing.T) {
 	acts := f.cmds.actions("nodea")
 	if len(acts) != 1 || acts[0].Op != protocol.OpStop {
 		t.Fatalf("actions %+v", acts)
+	}
+	// KIN-221: the action expires (with the agent's skew allowance) no later than the operation lock; a node
+	// offline longer refuses it instead of acting late.
+	if exp := time.UnixMilli(acts[0].ExpiresAt); !exp.Add(protocol.ActionClockSkew).Equal(f.now.Add(domain.OpLockTTL)) {
+		t.Fatalf("action expiry %d", acts[0].ExpiresAt)
 	}
 	a := f.cmds.applies(t, "nodea")
 	if !a[len(a)-1].Runners[0].ManualOff {

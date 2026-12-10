@@ -363,6 +363,7 @@ func TestActionValidation(t *testing.T) {
 		"tail on start":    {ActionID: "x", RunnerID: "a1x9", Op: OpStart, TailLines: 10},
 		"tail too long":    {ActionID: "x", RunnerID: "a1x9", Op: OpLogs, TailLines: MaxLogsTailLines + 1},
 		"negative tail":    {ActionID: "x", RunnerID: "a1x9", Op: OpLogs, TailLines: -1},
+		"negative expiry":  {ActionID: "x", RunnerID: "a1x9", Op: OpStop, ExpiresAt: -1},
 	} {
 		expectInvalid(t, name, a.Validate())
 	}

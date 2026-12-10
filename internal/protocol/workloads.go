@@ -277,7 +277,17 @@ type WorkloadsAction struct {
 	RunnerID  string `json:"runnerId"`
 	Op        string `json:"op"`
 	TailLines int    `json:"tailLines,omitempty"` // logs only; 0: the agent's default
+	// ExpiresAt (unix ms, Control Plane clock): an action arriving later is refused with ActionCodeExpired rather
+	// than carried out late (a node offline for long; KIN-221). 0: no expiry (an older Control Plane).
+	ExpiresAt int64 `json:"expiresAt,omitempty"`
 }
+
+// ActionCodeExpired: the action arrived after its ExpiresAt; nothing was done.
+const ActionCodeExpired = "expired"
+
+// ActionClockSkew is how far the node's clock may lag behind the Control Plane's: the agent refuses an action only
+// after ExpiresAt+ActionClockSkew, so the Control Plane sets ExpiresAt that much before it stops waiting.
+const ActionClockSkew = 5 * time.Minute
 
 // Actual states of a runner (KIN-A-31 §3.8).
 const (
@@ -767,6 +777,9 @@ func (a WorkloadsAction) Validate() error {
 	}
 	if a.TailLines < 0 || a.TailLines > MaxLogsTailLines || a.TailLines > 0 && a.Op != OpLogs {
 		return wErr("tailLines")
+	}
+	if a.ExpiresAt < 0 {
+		return wErr("expiresAt")
 	}
 	return nil
 }

@@ -283,7 +283,8 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		},
 		Limiter:   ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
 		Logger:    logger,
-		Telemetry: tel, // KIN-20: runner liveness/capabilities and GET /api/storage/overview
+		Telemetry: tel,         // KIN-20: runner liveness/capabilities and GET /api/storage/overview
+		Metrics:   tel.Metrics, // KIN-209: GET /api/runners/{id}/metrics
 	}
 	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}
 }

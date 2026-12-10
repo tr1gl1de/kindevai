@@ -54,6 +54,7 @@ type env struct {
 	online  sync.Map
 	stepUps atomic.Int64
 	mirrors *app.Mirrors
+	metrics *app.NodeMetrics
 }
 
 // newEnv serves the runners API; X-Test-User stands in for the identity middleware.
@@ -95,6 +96,8 @@ func newEnv(t *testing.T, burst int) *env {
 		Keep:   keepRepos{"acme/api"},
 		Online: func(_ context.Context, id string) (bool, error) { _, ok := e.online.Load(id); return ok, nil }}
 	e.mirrors = h.Mirrors
+	h.Metrics = &app.NodeMetrics{Repo: sqlite.New(d), Runners: sqlite.New(d), Now: clock} // KIN-209
+	e.metrics = h.Metrics
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if e.stepUps.Add(-1) < 0 {

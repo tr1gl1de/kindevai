@@ -342,7 +342,7 @@ func (h *Handler) handshake(ctx context.Context, stop func(), c *websocket.Conn,
 	}
 	sess.Send = func(ctx context.Context, typ string, payload any) error { return h.write(ctx, c, typ, payload) }
 	if err := h.write(ctx, c, protocol.TypeAuthorized, protocol.Authorized{RunnerID: sess.RunnerID, SessionID: sess.ID,
-		Capabilities: []string{}, TerminalKey: h.TerminalKey}); err != nil {
+		Capabilities: grants(h.Messages), TerminalKey: h.TerminalKey}); err != nil {
 		sess.Detach()
 		return app.Session{}, false
 	}

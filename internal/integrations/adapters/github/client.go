@@ -18,11 +18,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -42,23 +44,49 @@ const (
 	// maxTokenTTL caps how long a token is cached, whatever GitHub says (installation tokens live one hour).
 	maxTokenTTL     = 50 * time.Minute
 	maxCachedTokens = 1000
+	// maxErrorBody bounds what is read of an error answer to classify it.
+	maxErrorBody = 4 << 10
+	// maxRateWait: a rate-limit wait up to this long is waited out; a longer one fails the call (and, until it
+	// passes, every call) with ErrGitHubRateLimited and the time left.
+	maxRateWait = time.Minute
+	// secondaryWait: GitHub asks to wait at least a minute after a secondary rate limit without Retry-After.
+	secondaryWait = time.Minute
+	// maxRetries bounds retries of one call (rate limit or 5xx); retryBase is the first 5xx backoff, doubled after.
+	maxRetries = 2
+	retryBase  = time.Second
+	// defaultMaxConcurrent bounds requests in flight to GitHub (1 vCPU Control Plane, shared rate limit).
+	defaultMaxConcurrent = 4
 )
 
 // TokenPermissions are requested for every installation token: the App's documented minimum, so a token stays
 // least-privilege even if the App is later granted more (GitHub refuses the mint if the App has less).
 var TokenPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
 
-// Client talks to the GitHub REST API as the App. The zero value uses DefaultBaseURL, a 15s timeout and time.Now.
-type Client struct {
-	BaseURL string           // without trailing slash; tests point it at an httptest server
-	HTTP    *http.Client     // its Transport is wrapped by the main/master guard
-	Timeout time.Duration    // per request, default 15s
-	Now     func() time.Time // default time.Now
+// RunnerTokenPermissions are requested only for self-hosted runner calls (KIN-211, KIN-A-31 §9.1): registration and
+// remove tokens, runners and their labels need Administration: write. They are a separate set on purpose: adding
+// administration to TokenPermissions would make GitHub refuse every token until the Owner approves it.
+var RunnerTokenPermissions = map[string]string{"administration": "write", "metadata": "read"}
 
-	once   sync.Once
-	hc     *http.Client
-	mu     sync.Mutex
-	tokens map[tokenKey]cachedToken
+// listPermissions are requested for listing the installation's repositories (no repository restriction).
+var listPermissions = map[string]string{"metadata": "read"}
+
+// Client talks to the GitHub REST API as the App. The zero value uses DefaultBaseURL, a 15s timeout, time.Now, a
+// context-aware timer for waits and at most 4 requests in flight.
+type Client struct {
+	BaseURL       string                                           // without trailing slash; tests point it at an httptest server
+	HTTP          *http.Client                                     // its Transport is wrapped by the main/master guard
+	Timeout       time.Duration                                    // per request, default 15s
+	Now           func() time.Time                                 // default time.Now
+	Sleep         func(ctx context.Context, d time.Duration) error // rate-limit and backoff waits; tests advance a clock
+	MaxConcurrent int                                              // requests in flight, default 4
+
+	once         sync.Once
+	hc           *http.Client
+	sem          chan struct{}
+	mu           sync.Mutex
+	tokens       map[tokenKey]cachedToken
+	repos        map[repoListKey]cachedRepos
+	blockedUntil time.Time // client-wide rate-limit block
 }
 
 var _ app.GitHubAPI = (*Client)(nil)
@@ -66,9 +94,11 @@ var _ app.GitHubAPI = (*Client)(nil)
 // tokenKey ties a cached token to the App credentials (by fingerprint: a rotated key never reuses old tokens), the
 // installation and the one repository it is restricted to.
 type tokenKey struct {
-	app  [sha256.Size]byte
-	inst int64
-	repo string
+	app    [sha256.Size]byte
+	inst   int64
+	repo   string
+	repoID int64
+	kind   string // "" shared set, "runner", "list"
 }
 
 type cachedToken struct {
@@ -114,6 +144,11 @@ func (c *Client) client() *http.Client {
 			}
 		}
 		c.hc = &hc
+		n := c.MaxConcurrent
+		if n <= 0 {
+			n = defaultMaxConcurrent
+		}
+		c.sem = make(chan struct{}, n)
 	})
 	return c.hc
 }
@@ -142,10 +177,24 @@ func AppJWT(creds app.AppCredentials, now time.Time) (string, error) {
 	return signing + "." + enc.EncodeToString(sig), nil
 }
 
-// failure is a call that did not give the expected answer: a stable code and a credential-free detail.
+// failure is a call that did not give the expected answer: a stable code and a credential-free detail. It wraps
+// the typed domain error of its code (errors.Is(err, domain.ErrGitHubRateLimited), ...).
 type failure struct{ code, detail string }
 
 func (f *failure) Error() string { return f.code + ": " + f.detail }
+
+func (f *failure) Unwrap() error { return codeErrors[f.code] }
+
+var codeErrors = map[string]error{
+	"unauthorized":       domain.ErrGitHubUnauthorized,
+	"forbidden":          domain.ErrGitHubForbidden,
+	"permission_missing": domain.ErrGitHubPermissionMissing,
+	"not_found":          domain.ErrGitHubNotFound,
+	"unprocessable":      domain.ErrGitHubUnprocessable,
+	"rate_limited":       domain.ErrGitHubRateLimited,
+	"unavailable":        domain.ErrGitHubUnavailable,
+	"unreachable":        domain.ErrGitHubUnavailable,
+}
 
 func result(err error) domain.CheckResult {
 	var f *failure
@@ -177,8 +226,6 @@ func networkDetail(err error) string {
 	}
 }
 
-// call sends one request with the given bearer credential and decodes a JSON answer into out (when non-nil).
-// It returns the status code; statuses other than the wanted ones become failures.
 type responseLimitKey struct{}
 
 // withResponseLimit lets one call read a larger answer than maxResponseBytes (check runs with their output).
@@ -186,32 +233,67 @@ func withResponseLimit(ctx context.Context, n int64) context.Context {
 	return context.WithValue(ctx, responseLimitKey{}, n)
 }
 
+// call sends one request with the given bearer credential and decodes a JSON answer into out (when non-nil). It
+// returns the status code; statuses other than the wanted ones become typed failures. Rate limits are honoured
+// client-wide: a short Retry-After/reset is waited out (with jitter), a long one fails the call, and until it passes
+// every other call fails fast without reaching GitHub. 5xx answers to idempotent requests are retried with jittered
+// exponential backoff.
 func (c *Client) call(ctx context.Context, method, path, bearer string, body any, out any, want ...int) (int, error) {
-	var rd io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return 0, fmt.Errorf("encoding request: %w", err)
 		}
-		rd = bytes.NewReader(b)
+		payload = b
+	}
+	if err := c.waitRateLimit(ctx); err != nil {
+		return 0, err
+	}
+	for attempt := 0; ; attempt++ {
+		code, wait, err := c.send(ctx, method, path, bearer, payload, out, want)
+		if err == nil || wait < 0 || attempt >= maxRetries {
+			return code, err
+		}
+		if wait == 0 { // a server error: exponential backoff
+			wait = retryBase << attempt
+		}
+		if c.sleep(ctx, wait+jitter(wait)) != nil {
+			return code, err
+		}
+	}
+}
+
+// send makes one attempt. wait says whether a failure may be retried: -1 never, 0 after a backoff, >0 after it.
+func (c *Client) send(ctx context.Context, method, path, bearer string, payload []byte, out any, want []int) (int, time.Duration, error) {
+	var rd io.Reader
+	if payload != nil {
+		rd = bytes.NewReader(payload)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base()+path, rd)
 	if err != nil {
-		return 0, &failure{"bad_url", ""}
+		return 0, -1, &failure{"bad_url", ""}
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "kindevai-control-plane")
 	req.Header.Set("Authorization", "Bearer "+bearer)
-	if body != nil {
+	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.client().Do(req)
+	hc := c.client()
+	select {
+	case c.sem <- struct{}{}:
+	case <-ctx.Done():
+		return 0, -1, &failure{"unreachable", networkDetail(ctx.Err())}
+	}
+	defer func() { <-c.sem }()
+	resp, err := hc.Do(req)
 	if err != nil {
 		if errors.Is(err, domain.ErrProtectedBranch) {
-			return 0, domain.ErrProtectedBranch
+			return 0, -1, domain.ErrProtectedBranch
 		}
-		return 0, &failure{"unreachable", networkDetail(err)}
+		return 0, -1, &failure{"unreachable", networkDetail(err)}
 	}
 	defer resp.Body.Close()
 	limit := int64(maxResponseBytes)
@@ -221,27 +303,141 @@ func (c *Client) call(ctx context.Context, method, path, bearer string, body any
 	limited := io.LimitReader(resp.Body, limit)
 	for _, w := range want {
 		if resp.StatusCode == w {
+			c.noteRemaining(resp.Header)
 			if out != nil && resp.StatusCode != http.StatusNotFound {
 				if err := json.NewDecoder(limited).Decode(out); err != nil {
-					return resp.StatusCode, &failure{"bad_response", ""}
+					return resp.StatusCode, -1, &failure{"bad_response", ""}
 				}
 			}
-			return resp.StatusCode, nil
+			return resp.StatusCode, -1, nil
 		}
 	}
+	// The message is read only to classify the failure; it never reaches errors or logs.
+	var msg struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(io.LimitReader(limited, maxErrorBody)).Decode(&msg)
 	_, _ = io.Copy(io.Discard, limited)
-	status := "HTTP " + strconv.Itoa(resp.StatusCode)
+	code := resp.StatusCode
+	status := "HTTP " + strconv.Itoa(code)
+	if wait, ok := c.rateLimited(code, resp.Header, msg.Message); ok {
+		c.block(wait)
+		if wait > maxRateWait {
+			return code, -1, rateLimitFailure(wait)
+		}
+		return code, wait, rateLimitFailure(wait)
+	}
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
-		return resp.StatusCode, &failure{"unauthorized", status}
-	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return resp.StatusCode, &failure{"forbidden", status}
-	case resp.StatusCode == http.StatusNotFound:
-		return resp.StatusCode, &failure{"not_found", status}
-	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return resp.StatusCode, &failure{"redirected", status}
+	case code == http.StatusUnauthorized:
+		return code, -1, &failure{"unauthorized", status}
+	case code == http.StatusForbidden && strings.Contains(msg.Message, "not accessible by integration"):
+		detail := status + ": the GitHub App lacks a permission this call needs"
+		if strings.Contains(path, runnersPath) {
+			detail = status + ": " + domain.RunnerPermissionHint
+		}
+		return code, -1, &failure{"permission_missing", detail}
+	case code == http.StatusForbidden:
+		return code, -1, &failure{"forbidden", status}
+	case code == http.StatusNotFound:
+		return code, -1, &failure{"not_found", status}
+	case code == http.StatusUnprocessableEntity:
+		return code, -1, &failure{"unprocessable", status}
+	case code >= 300 && code < 400:
+		return code, -1, &failure{"redirected", status}
+	case code >= 500:
+		if method == http.MethodGet || method == http.MethodHead || method == http.MethodPut || method == http.MethodDelete {
+			return code, 0, &failure{"unavailable", status}
+		}
+		return code, -1, &failure{"unavailable", status}
 	default:
-		return resp.StatusCode, &failure{"unexpected_status", status}
+		return code, -1, &failure{"unexpected_status", status}
+	}
+}
+
+// rateLimited tells a rate-limit answer and how long to wait: Retry-After, else the primary limit's reset time,
+// else (secondary limit without headers) a minute, as GitHub documents.
+func (c *Client) rateLimited(code int, h http.Header, msg string) (time.Duration, bool) {
+	if code != http.StatusForbidden && code != http.StatusTooManyRequests {
+		return 0, false
+	}
+	if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
+		return time.Duration(s) * time.Second, true
+	}
+	if h.Get("X-RateLimit-Remaining") == "0" {
+		if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			return max(time.Unix(reset, 0).Sub(c.now()), 0), true
+		}
+		return secondaryWait, true
+	}
+	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") {
+		return secondaryWait, true
+	}
+	return 0, false
+}
+
+// noteRemaining blocks further calls until the reset when a successful answer used up the primary limit.
+func (c *Client) noteRemaining(h http.Header) {
+	if h.Get("X-RateLimit-Remaining") != "0" {
+		return
+	}
+	if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		c.block(time.Unix(reset, 0).Sub(c.now()))
+	}
+}
+
+// block makes every call wait (or fail fast) until now+d; a later block never shortens an earlier one.
+func (c *Client) block(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	until := c.now().Add(d)
+	c.mu.Lock()
+	if until.After(c.blockedUntil) {
+		c.blockedUntil = until
+	}
+	c.mu.Unlock()
+}
+
+// waitRateLimit waits out a short client-wide block, or fails fast with the wait left for a long one.
+func (c *Client) waitRateLimit(ctx context.Context) error {
+	c.mu.Lock()
+	d := c.blockedUntil.Sub(c.now())
+	c.mu.Unlock()
+	switch {
+	case d <= 0:
+		return nil
+	case d > maxRateWait:
+		return rateLimitFailure(d)
+	}
+	if err := c.sleep(ctx, d+jitter(d)); err != nil {
+		return rateLimitFailure(d)
+	}
+	return nil
+}
+
+func rateLimitFailure(d time.Duration) *failure {
+	return &failure{"rate_limited", "retry in " + strconv.Itoa(int(d.Round(time.Second)/time.Second)) + "s"}
+}
+
+// jitter is a random extra of up to a quarter of d, so waiting callers do not return in lockstep.
+func jitter(d time.Duration) time.Duration {
+	if d < 4 {
+		return 0
+	}
+	return mrand.N(d / 4) //nolint:gosec // G404: jitter spreads retries, it needs no unpredictability
+}
+
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	if c.Sleep != nil {
+		return c.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -267,7 +463,26 @@ func repoPath(owner, name string) string {
 // InstallationToken returns a token of the installation restricted to the one repository. A cached token is reused
 // while it has more than tokenMargin left; tokens are cached at most maxTokenTTL and only in this process' memory.
 func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
-	key := tokenKey{app: sha256.Sum256([]byte(strconv.FormatInt(creds.AppID, 10) + "\x00" + creds.PrivateKey.Reveal())), inst: installationID, repo: repo}
+	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo},
+		map[string]any{"repositories": []string{repo}, "permissions": TokenPermissions})
+}
+
+// RunnerToken returns an installation token for self-hosted runner calls on one repository (by its stable id) with
+// RunnerTokenPermissions only. Without the Administration permission approved it fails with
+// domain.ErrGitHubPermissionMissing and a message telling the Owner what to approve.
+func (c *Client) RunnerToken(ctx context.Context, creds app.AppCredentials, installationID, repoID int64) (domain.Secret, error) {
+	tok, err := c.mint(ctx, creds, tokenKey{inst: installationID, repoID: repoID, kind: "runner"},
+		map[string]any{"repository_ids": []int64{repoID}, "permissions": RunnerTokenPermissions})
+	var f *failure
+	if errors.As(err, &f) && (f.code == "unprocessable" || f.code == "forbidden" || f.code == "permission_missing") {
+		return domain.Secret{}, fmt.Errorf("minting runner token: %w: %s", domain.ErrGitHubPermissionMissing, domain.RunnerPermissionHint)
+	}
+	return tok, err
+}
+
+// mint returns a cached token for key or mints one with body (App JWT).
+func (c *Client) mint(ctx context.Context, creds app.AppCredentials, key tokenKey, body map[string]any) (domain.Secret, error) {
+	key.app = appFingerprint(creds)
 	now := c.now()
 	c.mu.Lock()
 	if t, ok := c.tokens[key]; ok && now.Before(t.until) {
@@ -283,8 +498,8 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if _, err := c.call(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(installationID, 10)+"/access_tokens", jwt,
-		map[string]any{"repositories": []string{repo}, "permissions": TokenPermissions}, &out, http.StatusCreated); err != nil {
+	if _, err := c.call(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(key.inst, 10)+"/access_tokens", jwt,
+		body, &out, http.StatusCreated); err != nil {
 		return domain.Secret{}, fmt.Errorf("minting installation token: %w", err)
 	}
 	tok, err := domain.NewSecret(out.Token)
@@ -304,6 +519,11 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 		c.mu.Unlock()
 	}
 	return tok, nil
+}
+
+// appFingerprint identifies the App credentials: a rotated key never reuses old tokens or lists.
+func appFingerprint(creds app.AppCredentials) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strconv.FormatInt(creds.AppID, 10) + "\x00" + creds.PrivateKey.Reveal()))
 }
 
 // prune drops expired tokens; if the cache is still full it starts over (callers mint again). c.mu is held.

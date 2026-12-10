@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** The pages of the main navigation (KIN-157); each has one icon. */
 export type NavPage =
   | "overview" | "projects" | "tasks" | "approvals" | "alerts"
-  | "runners" | "agents" | "network" | "storage"
+  | "runners" | "ghRunners" | "agents" | "network" | "storage"
   | "users" | "integrations" | "telegram" | "maintenance" | "audit" | "account" | "security";
 
 const PATHS: Record<NavPage, ReactNode> = {
@@ -29,6 +29,13 @@ const PATHS: Record<NavPage, ReactNode> = {
       <rect x="3.5" y="4" width="17" height="7" rx="2" />
       <rect x="3.5" y="13" width="17" height="7" rx="2" />
       <path d="M7.5 7.5h.01M7.5 16.5h.01M11 7.5h5M11 16.5h5" />
+    </>
+  ),
+  // KIN-219: GitHub Actions runners — a play triangle (a workflow run) inside a container.
+  ghRunners: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="m10 9 5 3-5 3Z" />
     </>
   ),
   agents: (

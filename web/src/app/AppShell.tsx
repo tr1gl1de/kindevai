@@ -102,6 +102,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <>
             <NavGroup label={t("nav.groupInfrastructure")}>
               <NavItem to="/runners" page="runners" />
+              <NavItem to="/github-runners" page="ghRunners" />
               <NavItem to="/agents" page="agents" />
               <NavItem to="/network" page="network" />
               <NavItem to="/infrastructure/storage" page="storage" />

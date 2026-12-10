@@ -1,0 +1,356 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router";
+import { isApiError } from "../../api/client";
+import type { GHRunner, GHRunnerOp, GovernorDecision } from "../../api/types";
+import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
+import { Name } from "../../ui/CliText";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DescriptionList } from "../../ui/DescriptionList";
+import { EmptyState, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { errorMessage } from "../../ui/errors";
+import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
+import { Meter, meterTone } from "../../ui/Meter";
+import { useNotify } from "../../ui/notify";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Skeleton } from "../../ui/Skeleton";
+import { Toolbar } from "../../ui/Toolbar";
+import { StepUpDialog } from "../identity/StepUpDialog";
+import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
+import { useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
+import { useServerNames } from "./GHRunnersPage";
+import { canRun, cores, reasonCode } from "./model";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, StateBadge } from "./parts";
+import "./ghRunners.css";
+
+/** The lifecycle actions in the order the page shows them; the dangerous ones ask first. */
+const ACTIONS: { op: GHRunnerOp; key: string; hint?: "stop" | "drain" | "update" | "reregister" | "force_stop"; danger?: boolean }[] = [
+  { op: "start", key: "start" },
+  { op: "stop", key: "stop", hint: "stop" },
+  { op: "drain", key: "drain", hint: "drain" },
+  { op: "restart", key: "restart" },
+  { op: "update", key: "update", hint: "update" },
+  { op: "reregister", key: "reregister", hint: "reregister" },
+  { op: "force-stop", key: "force_stop", hint: "force_stop", danger: true },
+  { op: "remove", key: "remove", danger: true },
+];
+
+/** Owner-only (KIN-219): one GitHub runner — state and reason, actions, resources, logs and the governor's decisions. */
+export function GHRunnerPage() {
+  const { t } = useTranslation();
+  const { id = "" } = useParams();
+  const runner = useGHRunner(id);
+  const back = { to: "/github-runners", label: t("ghRunners.back") };
+  if (runner.isPending) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
+  if (isApiError(runner.error, "not_found")) {
+    return <PageError title={t("ghRunners.title")} back={back} message={t("ghRunners.notFound")} />;
+  }
+  if (runner.isError) {
+    return <PageError title={t("ghRunners.title")} back={back} message={errorMessage(t, runner.error)} onRetry={() => void runner.refetch()} />;
+  }
+  return <RunnerView r={runner.data} />;
+}
+
+function RunnerView({ r }: { r: GHRunner }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const names = useServerNames();
+  const server = names.get(r.nodeId);
+  return (
+    <>
+      <p className="breadcrumbs">
+        <Link to="/github-runners">{t("ghRunners.back")}</Link>
+      </p>
+      <div className="page-head page-head-badges">
+        <PageHeading>{r.name}</PageHeading>
+        <StateBadge state={r.actual} />
+        <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
+          {t(`ghRunners.registration_${r.registration}`)}
+        </Badge>
+      </div>
+      <p className="muted gh-summary">
+        <Name>{r.repository}</Name> · <Name>{server ?? t("ghRunners.unknownServer")}</Name> ·{" "}
+        {t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}
+      </p>
+      {reasonCode(r.reason) && <ReasonCard r={r} />}
+      <Actions r={r} />
+      <div className="gh-grid">
+        <Card title={t("ghRunners.resourcesTitle")}>
+          <Resources r={r} />
+        </Card>
+        <Card title={t("ghRunners.detailsTitle")}>
+          <DescriptionList
+            items={[
+              { label: t("ghRunners.colRepo"), value: <Name>{r.repository}</Name> },
+              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/runners/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
+              {
+                label: t("ghRunners.colLabels"),
+                value: r.labels.length ? (
+                  <ul className="gh-labels">
+                    {r.labels.map((l) => (
+                      <li key={l}>
+                        <code>{l}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  t("ghRunners.noLabels")
+                ),
+              },
+              { label: t("ghRunners.image"), value: r.image, mono: true },
+              { label: t("ghRunners.dockerMode"), value: r.dockerMode },
+              { label: t("ghRunners.colPriority"), value: r.priority },
+              { label: t("ghRunners.drainTimeout"), value: formatDuration(r.drainTimeoutSec * 1000, lng) },
+              ...(r.githubRunnerId ? [{ label: t("ghRunners.githubId"), value: r.githubRunnerId }] : []),
+              { label: t("ghRunners.reportedAt"), value: r.reportedAt ? <RelativeTime iso={r.reportedAt} /> : t("ghRunners.neverReported") },
+              { label: t("ghRunners.created"), value: formatDateTime(r.createdAt, lng) },
+            ]}
+          />
+        </Card>
+      </div>
+      <Logs r={r} />
+      <Events r={r} />
+    </>
+  );
+}
+
+/** KIN-219 AC 1: why the runner is not running and what brings it back, with the server policy's thresholds. */
+function ReasonCard({ r }: { r: GHRunner }) {
+  const { t, i18n } = useTranslation();
+  const policy = useResourcePolicy(r.nodeId);
+  const texts = reasonTexts(t, i18n.language, r.reason, policy.data?.policy);
+  if (!texts) return null;
+  const danger = r.actual === "failed" || r.actual === "offline";
+  const manual = r.reason === "manual";
+  return (
+    <Card title={t("ghRunners.reasonTitle")} tone={manual ? undefined : "warn"} className="page-section gh-reason-card">
+      <p className="gh-reason-label">
+        <Badge tone={danger ? "danger" : manual ? "neutral" : "warning"}>
+          <ReasonLabel reason={r.reason} />
+        </Badge>
+      </p>
+      {policy.isPending ? (
+        <Skeleton lines={2} />
+      ) : (
+        <>
+          {texts.why && <p>{texts.why}</p>}
+          <h3 className="gh-resume-title">{t("ghRunners.howToResume")}</h3>
+          <p>{texts.resume}</p>
+        </>
+      )}
+      {r.reasonDetail && <p className="muted">{t("ghRunners.reasonDetail", { detail: r.reasonDetail })}</p>}
+    </Card>
+  );
+}
+
+/** The lifecycle actions: disabled while an operation runs (409 operation_in_progress is explained, too). */
+function Actions({ r }: { r: GHRunner }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const op = useGHRunnerOp(r.id);
+  const [confirm, setConfirm] = useState<GHRunnerOp | null>(null);
+  const [stepUp, setStepUp] = useState<{ op: GHRunnerOp; scope: string; methods: StepUpMethod[] }>();
+  const [error, setError] = useState<string>();
+  const label = (o: GHRunnerOp) => t(`ghRunners.action_${o === "force-stop" ? "force_stop" : o}`);
+
+  async function run(o: GHRunnerOp) {
+    setError(undefined);
+    try {
+      await op.mutateAsync(o);
+      notify(t("ghRunners.queued", { action: label(o), name: r.name }));
+    } catch (e) {
+      const su = stepUpRequired(e);
+      if (su) setStepUp({ op: o, ...su });
+      else setError(opErrorMessage(t, e));
+    } finally {
+      setConfirm(null);
+    }
+  }
+
+  const running = r.operation;
+  return (
+    <section className="page-section" aria-labelledby="gh-actions">
+      <h2 id="gh-actions" className="visually-hidden">
+        {t("ghRunners.actionsTitle")}
+      </h2>
+      {running && (
+        <output className="gh-op">
+          <p>
+            <strong>{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${running.op}`, { defaultValue: running.op }) })}</strong>{" "}
+            <RelativeTime iso={running.since} />
+          </p>
+          <p className="muted">{t("ghRunners.operationRunningHint")}</p>
+        </output>
+      )}
+      <FormAlert message={error} />
+      <Toolbar label={t("ghRunners.actionsLabel", { name: r.name })} className="gh-actions">
+        {ACTIONS.map((a) => (
+          <Button
+            key={a.op}
+            size="sm"
+            variant={a.danger ? "danger" : undefined}
+            disabled={!canRun(r, a.op) || op.isPending}
+            title={a.hint ? t(`ghRunners.hint_${a.hint}`) : undefined}
+            onClick={() => (a.danger ? setConfirm(a.op) : void run(a.op))}
+          >
+            {label(a.op)}
+          </Button>
+        ))}
+      </Toolbar>
+      {confirm && (
+        <ConfirmDialog
+          title={t(confirm === "remove" ? "ghRunners.confirmRemoveTitle" : "ghRunners.confirmForceStopTitle", { name: r.name })}
+          text={t(confirm === "remove" ? "ghRunners.confirmRemoveText" : "ghRunners.confirmForceStopText")}
+          confirmLabel={label(confirm)}
+          cancelLabel={t("ghRunners.cancel")}
+          busy={op.isPending}
+          onConfirm={() => void run(confirm)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+      {stepUp && (
+        <StepUpDialog
+          scope={stepUp.scope}
+          action={t("ghRunners.stepUpAction", { action: label(stepUp.op), name: r.name })}
+          methods={stepUp.methods}
+          onCancel={() => setStepUp(undefined)}
+          onGranted={() => {
+            const o = stepUp.op;
+            setStepUp(undefined);
+            void run(o);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Limits (what the container may use) and usage (what it uses now), never mixed. */
+function Resources({ r }: { r: GHRunner }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const limit = r.resources.memoryBytes;
+  const pct = r.usage && limit > 0 ? (r.usage.memoryBytes / limit) * 100 : null;
+  return (
+    <>
+      <DescriptionList
+        items={[
+          { label: t("ghRunners.cpuLimitLabel"), value: t("ghRunners.cpuLimit", { cpu: cores(r.resources.cpuMillis, lng) }) },
+          { label: t("ghRunners.memoryLimitLabel"), value: formatBytes(limit, lng) },
+          {
+            label: t("ghRunners.cpuUsageLabel"),
+            value: r.usage ? t("ghRunners.usageCpu", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) : t("ghRunners.usageUnknown"),
+          },
+        ]}
+      />
+      <Meter
+        label={t("ghRunners.memoryUsageLabel")}
+        value={pct}
+        valueText={
+          r.usage
+            ? t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) })
+            : t("ghRunners.usageUnknown")
+        }
+        tone={meterTone(pct)}
+      />
+    </>
+  );
+}
+
+/** The container's log tail: fetched on demand from the server (masked there), then shown as plain text. */
+function Logs({ r }: { r: GHRunner }) {
+  const { t } = useTranslation();
+  const logs = useGHRunnerLogs(r.id);
+  const request = useRequestGHRunnerLogs(r.id);
+  const [error, setError] = useState<string>();
+  const pending = request.isPending || !!logs.data?.pending;
+  async function fetchLogs() {
+    setError(undefined);
+    try {
+      await request.mutateAsync();
+    } catch (e) {
+      setError(opErrorMessage(t, e));
+    }
+  }
+  return (
+    <Card
+      title={t("ghRunners.logsTitle")}
+      className="page-section"
+      actions={
+        <Button size="sm" onClick={() => void fetchLogs()} loading={pending} loadingText={t("ghRunners.logsFetching")}>
+          {t("ghRunners.logsFetch")}
+        </Button>
+      }
+    >
+      <FormAlert message={error} />
+      {logs.isError ? (
+        <ErrorState message={errorMessage(t, logs.error)} onRetry={() => void logs.refetch()} />
+      ) : logs.isPending ? (
+        <Skeleton lines={3} />
+      ) : logs.data.data ? (
+        <>
+          <p className="muted">
+            {logs.data.at && (
+              <>
+                {t("ghRunners.logsAt")} <RelativeTime iso={logs.data.at} />
+              </>
+            )}
+            {logs.data.truncated && <> · {t("ghRunners.logsTruncated")}</>}
+          </p>
+          {/* The tail is untrusted text: rendered as text only, scrollable, never as markup. */}
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable log must be reachable by keyboard (WCAG 2.1.1) */}
+          <pre className="gh-log" tabIndex={0} aria-label={t("ghRunners.logsTitle")}>
+            {logs.data.data}
+          </pre>
+        </>
+      ) : (
+        <p className="muted">{t("ghRunners.logsEmpty")}</p>
+      )}
+    </Card>
+  );
+}
+
+/** The governor's decisions about this runner and about its whole server (a server-wide hold affects it too). */
+function Events({ r }: { r: GHRunner }) {
+  const { t } = useTranslation();
+  const q = useGovernorDecisions(r.nodeId);
+  const mine = q.data?.filter((d) => !d.runnerId || d.runnerId === r.id);
+  return (
+    <Card title={t("ghRunners.eventsTitle")} className="page-section">
+      <p className="muted">{t("ghRunners.eventsIntro")}</p>
+      {q.isError ? (
+        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+      ) : !mine ? (
+        <Skeleton lines={3} />
+      ) : mine.length === 0 ? (
+        <EmptyState title={t("ghRunners.eventsEmpty")} mood="none" level={3} />
+      ) : (
+        <ol className="gh-timeline">
+          {mine.map((d) => (
+            <Decision key={d.id} d={d} />
+          ))}
+        </ol>
+      )}
+    </Card>
+  );
+}
+
+const DECISION_TONE = { suspend: "warning", drain: "warning", force_stop: "danger", start: "success", resume: "success", skip: "neutral" } as const;
+
+function Decision({ d }: { d: GovernorDecision }) {
+  const { t } = useTranslation();
+  const reason = d.reason === "recovered" ? t("ghRunners.reason_recovered") : <ReasonLabel reason={d.reason} />;
+  return (
+    <li className="gh-event">
+      <RelativeTime iso={d.at} className="gh-event-time" />
+      <div>
+        <Badge tone={DECISION_TONE[d.action] ?? "neutral"}>{t(`ghRunners.decision_${d.action}`, { defaultValue: d.action })}</Badge>{" "}
+        <span>{reason}</span>
+        {d.detail && <span className="muted"> · {d.detail}</span>}
+        {!d.runnerId && <span className="muted"> · {t("ghRunners.eventsServer")}</span>}
+      </div>
+    </li>
+  );
+}

@@ -33,6 +33,7 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  http.get("/api/ghrunners", () => json({ runners: [] })), // KIN-219: the Overview tile
   // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
   http.get("/api/projects/:id/members", () => json([])),

@@ -32,6 +32,9 @@ export const screens: Screen[] = [
   { name: "server-add", path: () => "/servers/add" },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
+  // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
+  { name: "github-runners", path: () => "/github-runners" },
+  { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
   { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
   { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },

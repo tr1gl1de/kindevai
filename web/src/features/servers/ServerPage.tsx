@@ -356,7 +356,7 @@ function WorkloadsTab({ runner }: { runner: Runner }) {
   const l = useLabels();
   const num = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const columns: Column<ManagedRunner>[] = [
-    { key: "name", header: t("servers.wlName"), render: (w) => <Name>{w.name}</Name>, sortValue: (w) => w.name },
+    { key: "name", header: t("servers.wlName"), render: (w) => <Name>{w.name}</Name>, sortValue: (w) => w.name }, // linked: rowHref (KIN-219)
     { key: "repo", header: t("servers.wlRepository"), render: (w) => w.repository, hideBelow: 880 },
     { key: "state", header: t("servers.wlState"), render: (w) => <Badge tone={w.actual === "failed" ? "danger" : w.actual === "suspended" ? "warning" : "neutral"}>{l.state(w.actual)}</Badge> },
     { key: "reason", header: t("servers.wlReason"), render: (w) => l.reason(w.reason) },
@@ -372,13 +372,18 @@ function WorkloadsTab({ runner }: { runner: Runner }) {
     },
   ];
   return (
-    <Card title={t("servers.workloadsTitle")} className="server-workloads">
+    <Card
+      title={t("servers.workloadsTitle")}
+      className="server-workloads"
+      actions={<Link to={`/github-runners?server=${encodeURIComponent(runner.id)}`}>{t("servers.workloadsManage")}</Link>}
+    >
       <p className="muted">{t("servers.workloadsHint")}</p>
       <DataTable
         caption={t("servers.workloadsTitle")}
         columns={columns}
         rows={q.data}
         rowKey={(w) => w.id}
+        rowHref={(w) => `/github-runners/${encodeURIComponent(w.id)}`}
         error={q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
         empty={
           <EmptyState title={t("servers.workloadsEmpty")} mood="none" level={3}>

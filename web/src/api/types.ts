@@ -1873,3 +1873,58 @@ export interface StartProvisioningRequest {
   passphrase?: string;
   sudoPassword?: string;
 }
+
+/** KIN-219: a GitHub Actions runner's actual state (KIN-214, KIN-A-31 §3.8); "pending" = nothing reported yet. */
+export type GHRunnerActual =
+  | "pending" | "provisioning" | "starting" | "idle" | "busy" | "draining" | "stopping"
+  | "suspended" | "disabled" | "updating" | "offline" | "failed";
+
+/** The operation names of the API (POST /api/ghrunners/{id}/{op}, bulk `op`). */
+export type GHRunnerOp = "start" | "stop" | "drain" | "force-stop" | "restart" | "update" | "reregister" | "remove";
+
+/** GET /api/ghrunners: one runner as the Owner sees it (KIN-214 RunnerView). */
+export interface GHRunner {
+  id: string;
+  /** The server (ai-runner node) the runner's container runs on. */
+  nodeId: string;
+  name: string;
+  repositoryId: number;
+  repository: string;
+  repositoryGone: boolean;
+  labels: string[];
+  image: string;
+  dockerMode: string;
+  resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
+  priority: number;
+  drainTimeoutSec: number;
+  desired: "enabled" | "disabled" | "removed";
+  /** Stopped by the Owner: never started automatically. */
+  manualOff: boolean;
+  registration: "pending" | "registered" | "lost";
+  githubRunnerId?: number;
+  actual: GHRunnerActual;
+  reason?: string;
+  /** The agent's free-text detail (≤128 characters); shown as text only. */
+  reasonDetail?: string;
+  reportedAt: string | null;
+  /** The container's use: CPU percent of the whole server and memory.current; absent when unknown. */
+  usage?: { cpuPercent: number; memoryBytes: number };
+  /** The operation in flight (domain op name, e.g. force_stop); null when none. */
+  operation: { id: string; op: string; since: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** POST /api/ghrunners/bulk: one outcome per runner; error "" or absent = queued. */
+export interface GHBulkResults {
+  results: { id: string; error?: string }[];
+}
+
+/** GET/POST /api/ghrunners/{id}/logs: the latest container log tail (masked by the agent). */
+export interface GHRunnerLogs {
+  actionId?: string;
+  pending: boolean;
+  data: string;
+  truncated: boolean;
+  at: string | null;
+}

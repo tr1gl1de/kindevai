@@ -43,6 +43,8 @@ const RunnersPage = page(() => import("../features/runners/RunnersPage"), "Runne
 const ServersPage = page(() => import("../features/servers/ServersPage"), "ServersPage"); // KIN-218
 const ServerPage = page(() => import("../features/servers/ServerPage"), "ServerPage");
 const AddServerPage = page(() => import("../features/servers/AddServerPage"), "AddServerPage");
+const GHRunnersPage = page(() => import("../features/ghRunners/GHRunnersPage"), "GHRunnersPage"); // KIN-219
+const GHRunnerPage = page(() => import("../features/ghRunners/GHRunnerPage"), "GHRunnerPage");
 const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
 const AgentsPage = page(() => import("../features/agents/AgentsPage"), "AgentsPage");
 const StoragePage = page(() => import("../features/runners/StoragePage"), "StoragePage");
@@ -141,6 +143,8 @@ function Gate() {
             {me.data.role === "owner" && <Route path="/servers/:id" element={<ServerPage />} />}
             {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
             {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners" element={<GHRunnersPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
             {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
             {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
             {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}

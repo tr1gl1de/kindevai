@@ -150,7 +150,7 @@ func validRole(r string) bool {
 		return true
 	}
 	k, ok := strings.CutPrefix(r, roleVolume)
-	return ok && (k == VolumeWork || k == VolumeExternals || k == VolumeSocket || k == VolumeDocker)
+	return ok && (k == VolumeWork || k == VolumeExternals || k == VolumeSocket || k == VolumeDocker || k == VolumeConfig)
 }
 
 // VolumeRole is the role label of a volume of kind.
@@ -367,6 +367,7 @@ type Plan struct {
 	Volumes    []VolumeSpec
 	Containers []ContainerSpec
 	WorkDir    string // the runner's --work directory
+	ConfigDir  string // the runner's registration (config volume), the runner user's with mode 0700
 }
 
 // NewPlan builds the runner's containers, volumes and network for its Docker mode.
@@ -395,7 +396,7 @@ func NewPlan(h Host, s Spec) (Plan, error) {
 	}
 	cpus, mem, memSwap := s.Resources.DockerLimits()
 	net := &NetworkSpec{Name: NetworkName(s.ID), Labels: Labels(h.Node, s.ID, roleNet)}
-	p := Plan{ID: s.ID, Mode: mode, Network: net, WorkDir: WorkDir}
+	p := Plan{ID: s.ID, Mode: mode, Network: net, WorkDir: WorkDir, ConfigDir: ConfigDir}
 	vol := func(kind string) Mount {
 		p.Volumes = append(p.Volumes, VolumeSpec{Kind: kind, Name: VolumeName(s.ID, kind), Labels: Labels(h.Node, s.ID, VolumeRole(kind))})
 		return Mount{Type: MountVolume, Source: VolumeName(s.ID, kind)}
@@ -446,6 +447,8 @@ func NewPlan(h Host, s Spec) (Plan, error) {
 	default:
 		return Plan{}, fmt.Errorf("%w: docker mode", ErrInvalidSpec)
 	}
+	// The registration (KIN-213) is mounted only into the runner container, never into a sidecar.
+	p.Containers[0].Mounts = append(p.Containers[0].Mounts, at(vol(VolumeConfig), ConfigDir))
 	return p, nil
 }
 

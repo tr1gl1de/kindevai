@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -468,6 +469,29 @@ func (c *Client) Exec(ctx context.Context, id string, cmd, env []string, user st
 		case <-tick.C:
 		}
 	}
+}
+
+// Top returns the command lines of a running container's processes (the daemon runs ps; nothing runs inside the
+// container, so it works whatever tools the image has).
+func (c *Client) Top(ctx context.Context, id string) ([]string, error) {
+	var top struct {
+		Titles    []string   `json:"Titles"`
+		Processes [][]string `json:"Processes"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/top", nil, nil, &top); err != nil {
+		return nil, fmt.Errorf("processes of %s: %w", id, err)
+	}
+	col := slices.IndexFunc(top.Titles, func(t string) bool { return t == "CMD" || t == "COMMAND" })
+	if col < 0 {
+		return nil, fmt.Errorf("processes of %s: no command column", id)
+	}
+	out := make([]string, 0, len(top.Processes))
+	for _, p := range top.Processes {
+		if col < len(p) {
+			out = append(out, p[col])
+		}
+	}
+	return out, nil
 }
 
 // Volume is a named volume.

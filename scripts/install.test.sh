@@ -114,7 +114,7 @@ fresh() {
   export FAKE_LOG="$tmp/log$n" FAKE_WWW="$tmp/www"; : >"$FAKE_LOG"
   export KINDEV_INSTALL_PROC="$tmp/proc$n" KINDEV_INSTALL_UNIT_DIR="$tmp/units$n" KINDEV_INSTALL_STATE_DIR="$tmp/state$n"
   export KINDEV_INSTALL_CADDY_DIR="$tmp/caddy$n"; mkdir -p "$KINDEV_INSTALL_CADDY_DIR"
-  export KINDEV_INSTALL_TTY="$tmp/no-tty"
+  export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
   unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
@@ -239,6 +239,9 @@ run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" -
 u="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service"
 has "ci flag" "$u" "^ExecStart=$HOME/b/ai-runner run --data-dir .* --ci-workloads\$"
 has "docker group" "$u" "^SupplementaryGroups=docker\$"; has "after docker" "$u" "^After=network-online.target docker.service\$"
+p="$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-slices.rules"
+has "polkit user" "$p" 'subject.user === "kindevai-runner"'; has "polkit slices only" "$p" 'kindevai-ghr(-\[a-z0-9\]{1,32})?\\\.slice\$/'
+has "polkit verbs" "$p" 'verb === "set-property" || verb === "start" || verb === "stop"'
 # Re-provisioning (user service here: the fake system user cannot own directories) neither enrolls nor writes twice.
 fresh; : >"$HOME/tok"; u=$(user_unit kindevai-runner)
 run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads (user)"
@@ -249,6 +252,7 @@ run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; 
 fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; run runner --ci-workloads --bin-dir "$HOME/b"
 fails "ci workloads without a docker group"
 fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(user_unit kindevai-runner)" " --ci-workloads\$"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user service wrote a polkit rule"
 fresh; run runner; ok "plain runner"; run runner --ci-workloads; ok "ci on an existing unit"
 says "existing unit kept" "without --ci-workloads"
 fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"

@@ -200,7 +200,7 @@ func TestPlanDind(t *testing.T) {
 			t.Fatalf("volume labels %v", v.Labels)
 		}
 	}
-	if !slices.Equal(vols, []string{VolumeWork, VolumeExternals, VolumeSocket, VolumeDocker}) {
+	if !slices.Equal(vols, []string{VolumeWork, VolumeExternals, VolumeSocket, VolumeDocker, VolumeConfig}) {
 		t.Fatalf("volumes = %v", vols)
 	}
 	if len(p.Containers) != 2 || p.Containers[0].Role != RoleRunner || p.Containers[1].Role != RoleDind {
@@ -249,7 +249,7 @@ func TestPlanIsolatedHasNoDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Containers) != 1 || p.Containers[0].Privileged || len(p.Volumes) != 2 {
+	if len(p.Containers) != 1 || p.Containers[0].Privileged || len(p.Volumes) != 3 { // work, externals, config (KIN-213)
 		t.Fatalf("plan = %+v", p)
 	}
 	for _, e := range p.Containers[0].Env {

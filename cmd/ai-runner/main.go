@@ -334,10 +334,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"refresh Claude Code's usage limits with its zero-token `claude -p /usage` (KIN-141); off: passive only")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
-	// KIN-208/210: the opt-in to CI workloads in Docker (owner decision 3). SSH provisioning installs the runner with
-	// it; the workload manager that acts on it arrives with KIN-213, until then the flag is accepted and changes nothing.
-	_ = fs.Bool("ci-workloads", false,
-		"run CI workloads in Docker for the Control Plane (needs Docker access, which is root-equivalent)")
+	// KIN-208/210/213: the opt-in to CI workloads in Docker (owner decision 3). SSH provisioning installs the runner
+	// with it. AI attempts on such a runner run only in the strict sandbox, which hides Docker from them.
+	ciFlag := fs.Bool("ci-workloads", false,
+		"run CI workloads (GitHub Actions runners) in Docker for the Control Plane (needs Docker access, which is "+
+			"root-equivalent; AI attempts then run only in the strict egress sandbox)")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
@@ -408,7 +409,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict)                  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	wireAgents(x, d, agents, strict, *ciFlag)         // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
@@ -419,7 +420,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
 	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
-	ch.Commands = withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))
+	var ci *ciWorkloads                               // KIN-213 the CI workload manager, only with --ci-workloads
+	if *ciFlag {
+		if ci, err = newCIWorkloads(ctx, d, en.RunnerID, func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok },
+			logger); err != nil {
+			return fmt.Errorf("CI workloads: %w", err)
+		}
+		defer ci.closeDocker()
+	}
+	ch.Commands = withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands))))
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
@@ -432,21 +441,36 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
-		&hostmetrics.Reporter{Source: metrics}},
+	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
+		&hostmetrics.Reporter{Source: metrics}}
+	ciDone := make(chan struct{})
+	ciCtx, stopCI := context.WithCancel(ctx) // the manager also ends when the connector stops on a fatal error
+	defer stopCI()
+	if ci != nil {
+		pr.Workloads = ci.capability
+		handlers = append(handlers, ci.link)
+		go func() { defer close(ciDone); ci.Run(ciCtx) }()
+	} else {
+		close(ciDone)
+	}
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: handlers,
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
-	return conn.Run(ctx, en, id)
+	err = conn.Run(ctx, en, id)
+	stopCI()
+	<-ciDone // on a host shutdown the manager stops the runners before the agent exits
+	return err
 }
 
 // wireAgents gives the executor its AI CLIs (KIN-79) and the strict egress sandboxes (KIN-31): the one path an
 // execution.assign takes to a CLI. A strict attempt runs only as the command of a verified sandbox (Confine fails
 // closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
-// (KIN-86), and is stopped if it fills the store over its quota (KIN-115).
-func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes) {
+// (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
+// attempt that is not confined is refused (KIN-213).
+func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
-	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota}
+	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict}
 }
 
 // wireAttachments lets the executor download a chat turn's attachments from the Control Plane it is enrolled with

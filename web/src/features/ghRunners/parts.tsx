@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { GHResourcePolicy, GHRunner, GHRunnerActual } from "../../api/types";
+import type { GHRunner, GHRunnerActual, ResourcePolicy } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
@@ -86,7 +86,7 @@ export function reasonTexts(
   t: TFunction,
   lng: string,
   reason: string | undefined,
-  policy?: GHResourcePolicy["policy"],
+  policy?: ResourcePolicy,
 ): { why: string; resume: string } | null {
   const code = reasonCode(reason);
   if (!code) return null;

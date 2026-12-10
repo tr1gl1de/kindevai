@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { GHBulkResults, GHResourcePolicy, GHRunner, GHRunnerLogs, GHRunnerOp, GovernorDecision } from "../../api/types";
+import type { GHBulkResults, GHRunner, GHRunnerLogs, GHRunnerOp, GovernorDecision, NodePolicy } from "../../api/types";
 
 // KIN-219: the GitHub Actions runners of the Owner (KIN-214 API). Shared by the pages and the Overview tile.
 
@@ -74,7 +74,8 @@ export function useRequestGHRunnerLogs(id: string) {
 /** The server's governor decisions, newest first (30 days kept). */
 export function useGovernorDecisions(nodeId: string, enabled = true) {
   return useQuery({
-    queryKey: ["runners", nodeId, "governor-decisions"],
+    // Its own key: the server page (KIN-218) reads the newest 20 under ["runners", id, "governor-decisions"].
+    queryKey: ["runners", nodeId, "governor-decisions", 100],
     enabled,
     refetchInterval: 30_000,
     queryFn: async ({ signal }) =>
@@ -87,6 +88,6 @@ export function useResourcePolicy(nodeId: string, enabled = true) {
   return useQuery({
     queryKey: ["runners", nodeId, "resource-policy"],
     enabled,
-    queryFn: ({ signal }) => api<GHResourcePolicy>("GET", `${node(nodeId)}/resource-policy`, undefined, signal),
+    queryFn: ({ signal }) => api<NodePolicy>("GET", `${node(nodeId)}/resource-policy`, undefined, signal),
   });
 }

@@ -211,7 +211,16 @@ Running it again is safe: Docker is installed only if missing, an enrolled runne
 and its service file is kept. Provisioning never restarts or reconfigures an existing Docker daemon, never touches
 other containers, volumes, networks or Compose projects, the firewall, routing, the SSH configuration, never upgrades
 the OS and never reboots. With `--ci-workloads` the runner's service also joins the `docker` group, which is
-root-equivalent on that server.
+root-equivalent on that server, and a polkit rule (`/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules`) lets it
+set limits on, start and stop only its own `kindevai-ghr*.slice` units.
+
+**CI workloads (`ai-runner run --ci-workloads`).** The runner then runs GitHub Actions runners the Control Plane
+describes, each in its own containers (restart policy `no`: the agent decides what runs) and systemd slice. It keeps
+the last desired state in `<data dir>/workloads/state.json` and goes on without the Control Plane; registration
+tokens are requested just in time and passed to `config.sh` only in its environment; the registration itself lives
+in the runner's own Docker volume. Stopping a runner first removes its labels on GitHub and waits for the running
+job (the drain timeout then kills it, logged as `job_force_terminated`). AI attempts on such a runner run only in the
+strict egress sandbox; a host without Docker, manageable slices or the strict sandbox reports why and runs nothing.
 
 ### Runner daemon (`ai-runner`)
 

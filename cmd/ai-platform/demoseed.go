@@ -241,7 +241,8 @@ const gib = int64(1) << 30
 var demoRunners = []demoRunner{
 	{Host: "build-01", OS: "linux", Arch: "amd64", State: "online", Total: 512 * gib, Avail: 341 * gib, Terminal: true,
 		Mirrors: true,
-		Tools:   []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"}},
+		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"},
+			{Name: "docker", Version: "27.3.1"}}, // KIN-218: the Servers pages show Docker
 		Usage: []demoCLIUsage{
 			{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
 				{"five_hour", 42, 2*time.Hour + 14*time.Minute, fiveHours},

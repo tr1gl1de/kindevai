@@ -1675,6 +1675,205 @@ export interface RemovePasswordRequest {
   currentPassword: string;
 }
 
+// Servers (KIN-218): node metrics (GET /api/runners/{id}/metrics, KIN-209), the CI budget, resource policy and
+// governor decisions of a node (KIN-214), its managed GitHub runners, and SSH provisioning (/api/provisioning/*, KIN-210).
+// A field left out of the metrics is a source the node lacks: unknown, never 0.
+
+export interface NodeHardware {
+  cpuModel?: string;
+  cores: number;
+  threads: number;
+  memoryBytes: number;
+  kernel?: string;
+  cgroupV2: boolean;
+}
+
+export interface NodePSI {
+  someAvg10: number;
+  someAvg60: number;
+  fullAvg10: number;
+  fullAvg60: number;
+}
+
+/** The runner.metrics wire shape (internal/protocol/metrics.go). */
+export interface NodeMetricsSample {
+  intervalSec: number;
+  ageSeconds: number;
+  cpu?: { usagePercent: number; cores: number };
+  memory?: { totalBytes: number; availableBytes: number; swapTotalBytes: number; swapUsedBytes: number };
+  pressure?: { cpu?: NodePSI; memory?: NodePSI; io?: NodePSI };
+  filesystems?: { mount: string; totalBytes: number; availableBytes: number }[];
+  disks?: { device: string; readBytesPerSec: number; writeBytesPerSec: number }[];
+  network?: { interface: string; rxBytesPerSec: number; txBytesPerSec: number }[];
+  /** Managed CI workloads (kindevai-ghr.slice) and the runner's AI sessions: CPU percent of the node, memory in use. */
+  workloads?: { cpuPercent: number; memoryBytes: number };
+  ai?: { cpuPercent: number; memoryBytes: number };
+}
+
+/** GET /api/runners/{id}/metrics: stale when no sample arrived within two send intervals. */
+export interface NodeMetrics {
+  sampledAt: string | null;
+  receivedAt: string | null;
+  stale: boolean;
+  metrics: NodeMetricsSample | null;
+  hardware: NodeHardware | null;
+  history: { sampledAt: string; receivedAt: string; metrics: NodeMetricsSample }[];
+}
+
+/** A node's CI capacity (0: no limit) — GET /api/runners/{id}/budget. */
+export interface NodeBudget {
+  source: "budget" | "hardware" | "unknown";
+  capacity: { cpuMillis: number; memoryBytes: number };
+  allocated: { cpuMillis: number; memoryBytes: number };
+  available: { cpuMillis: number; memoryBytes: number };
+  runners: number;
+}
+
+/** A Resource Governor policy (protocol.ResourcePolicy); a threshold of 0 is off. */
+export interface ResourcePolicy {
+  enabled: boolean;
+  checkIntervalSec: number;
+  suspend: {
+    cpuAbovePercent: number;
+    memoryAvailableBelowPercent: number;
+    minAvailableMemoryBytes: number;
+    psiMemorySomeAvg60: number;
+    psiIoFullAvg60: number;
+    sustainedSec: number;
+  };
+  critical: { memoryAvailableBelowPercent: number; minAvailableMemoryBytes: number; forceStop: boolean };
+  recovery: { cpuBelowPercent: number; memoryAvailableAbovePercent: number; sustainedSec: number; startupIntervalSec: number };
+  disk: { minFreeBytes: number };
+  cooldownSec: number;
+  autoSuspend: boolean;
+  autoResume: boolean;
+}
+
+/** GET /api/runners/{id}/resource-policy. */
+export interface NodePolicy {
+  policy: ResourcePolicy;
+  default: boolean;
+  budget: { cpuMillis: number; memoryBytes: number };
+  updatedAt: string | null;
+}
+
+/** One Resource Governor decision — GET /api/runners/{id}/governor-decisions → {decisions}. */
+export interface GovernorDecision {
+  id: string;
+  runnerId?: string;
+  at: string;
+  action: string;
+  reason: string;
+  detail?: string;
+  receivedAt: string;
+}
+
+/** A managed GitHub Actions runner on a node (GET /api/ghrunners?node=…), the fields the Servers pages show. */
+export interface ManagedRunner {
+  id: string;
+  nodeId: string;
+  name: string;
+  repository: string;
+  resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
+  desired: string;
+  actual: string;
+  reason?: string;
+  reasonDetail?: string;
+  reportedAt: string | null;
+}
+
+export type HostKeyMatch = "new" | "match" | "mismatch";
+
+/** POST /api/provisioning/hostkey: the server's key as read now, against the confirmed one. */
+export interface ScannedHostKey {
+  host: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+  match: HostKeyMatch;
+  confirmed?: { host: string; port: number; keyType: string; fingerprint: string; confirmedAt: string };
+}
+
+export type ProvisioningStatus = "checking" | "awaiting_confirmation" | "installing" | "succeeded" | "failed" | "cancelled";
+
+/** The read-only check of the server before anything is installed (KIN-210). */
+export interface Preflight {
+  hostname: string;
+  osId: string;
+  osVersion: string;
+  osName: string;
+  kernel: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuThreads: number;
+  memTotalKiB: number;
+  memAvailableKiB: number;
+  swapTotalKiB: number;
+  swapFreeKiB: number;
+  diskTotalKiB: number;
+  diskFreeKiB: number;
+  cpuBusyPercent: number;
+  diskBusyPercent: number;
+  load1: string;
+  load5: string;
+  load15: string;
+  networks: { name: string; rxBytesPerSecond: number; txBytesPerSecond: number }[] | null;
+  systemd: boolean;
+  apt: boolean;
+  dockerVersion: string;
+  composeVersion: string;
+  cgroupV2: boolean;
+  containersRunning: number;
+  managedWorkloads: number;
+  agentInstalled: boolean;
+  agentCiWorkloads: boolean;
+  agentEnrolled: boolean;
+  agentState: string;
+  github: "yes" | "no" | "unknown";
+  registry: "yes" | "no" | "unknown";
+  missingTools: string[] | null;
+}
+
+export type ProvisioningStepId = "packages" | "docker" | "runner" | "enroll";
+
+export interface ProvisioningPlan {
+  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[] }[];
+  blockers: string[];
+}
+
+/** A provisioning job; credentials are never part of it. */
+export interface ProvisioningJob {
+  id: string;
+  host: string;
+  port: number;
+  user: string;
+  auth: "password" | "key";
+  privilege?: "root" | "sudo" | "sudo_password";
+  status: ProvisioningStatus;
+  preflight?: Preflight;
+  plan?: ProvisioningPlan;
+  errorCode?: string;
+  error?: string;
+  enrollmentTokenId?: string;
+  log: string[];
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string;
+}
+
+/** POST /api/provisioning/jobs: the secrets are used for this job only and never stored. */
+export interface StartProvisioningRequest {
+  host: string;
+  port: number;
+  user: string;
+  auth: "password" | "key";
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  sudoPassword?: string;
+}
+
 /** KIN-219: a GitHub Actions runner's actual state (KIN-214, KIN-A-31 §3.8); "pending" = nothing reported yet. */
 export type GHRunnerActual =
   | "pending" | "provisioning" | "starting" | "idle" | "busy" | "draining" | "stopping"
@@ -1728,33 +1927,4 @@ export interface GHRunnerLogs {
   data: string;
   truncated: boolean;
   at: string | null;
-}
-
-/** GET /api/runners/{id}/governor-decisions: one decision of the server's governor (newest first). */
-export interface GovernorDecision {
-  id: string;
-  /** "" or absent: the decision is about the whole server. */
-  runnerId?: string;
-  at: string;
-  action: "suspend" | "drain" | "force_stop" | "start" | "resume" | "skip";
-  reason: string;
-  detail?: string;
-  receivedAt: string;
-}
-
-/** GET /api/runners/{id}/resource-policy: the server's governor policy (protocol.ResourcePolicy) and CI budget. */
-export interface GHResourcePolicy {
-  policy: {
-    enabled: boolean;
-    checkIntervalSec: number;
-    suspend: { cpuAbovePercent: number; memoryAvailableBelowPercent: number; sustainedSec: number };
-    recovery: { cpuBelowPercent: number; memoryAvailableAbovePercent: number; sustainedSec: number; startupIntervalSec: number };
-    disk: { minFreeBytes: number };
-    cooldownSec: number;
-    autoSuspend: boolean;
-    autoResume: boolean;
-  };
-  default: boolean;
-  budget: { cpuMillis: number; memoryBytes: number };
-  updatedAt: string | null;
 }

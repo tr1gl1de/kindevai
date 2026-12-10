@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { GHResourcePolicy, GHRunner, GovernorDecision, Runner } from "../../api/types";
+import type { GHRunner, GovernorDecision, NodePolicy, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, fullText, renderApp } from "../../test/render";
 import { ghRunner } from "./fixtures";
@@ -19,10 +19,11 @@ const suspended = ghRunner({
   id: "g3", name: "kdv-build02-c", nodeId: "n2", repository: "acme/web", actual: "suspended", reason: "memory_pressure",
   reasonDetail: "MemAvailable 9%", usage: undefined,
 });
-const policy: GHResourcePolicy = {
+const policy: NodePolicy = {
   policy: {
     enabled: true, checkIntervalSec: 15, cooldownSec: 300, autoSuspend: true, autoResume: true,
-    suspend: { cpuAbovePercent: 85, memoryAvailableBelowPercent: 15, sustainedSec: 120 },
+    suspend: { cpuAbovePercent: 85, memoryAvailableBelowPercent: 15, minAvailableMemoryBytes: 0, psiMemorySomeAvg60: 0, psiIoFullAvg60: 0, sustainedSec: 120 },
+    critical: { memoryAvailableBelowPercent: 5, minAvailableMemoryBytes: 0, forceStop: false },
     recovery: { cpuBelowPercent: 50, memoryAvailableAbovePercent: 30, sustainedSec: 300, startupIntervalSec: 60 },
     disk: { minFreeBytes: 10 * 2 ** 30 },
   },

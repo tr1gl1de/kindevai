@@ -40,6 +40,9 @@ const RevisionPage = page(() => import("../features/tasks/RevisionPage"), "Revis
 const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
 const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
 const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
+const ServersPage = page(() => import("../features/servers/ServersPage"), "ServersPage"); // KIN-218
+const ServerPage = page(() => import("../features/servers/ServerPage"), "ServerPage");
+const AddServerPage = page(() => import("../features/servers/AddServerPage"), "AddServerPage");
 const GHRunnersPage = page(() => import("../features/ghRunners/GHRunnersPage"), "GHRunnersPage"); // KIN-219
 const GHRunnerPage = page(() => import("../features/ghRunners/GHRunnerPage"), "GHRunnerPage");
 const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
@@ -135,6 +138,9 @@ function Gate() {
             <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
             {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
             {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
+            {me.data.role === "owner" && <Route path="/servers" element={<ServersPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/add" element={<AddServerPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/:id" element={<ServerPage />} />}
             {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
             {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
             {me.data.role === "owner" && <Route path="/github-runners" element={<GHRunnersPage />} />}

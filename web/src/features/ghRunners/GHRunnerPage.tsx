@@ -84,7 +84,7 @@ function RunnerView({ r }: { r: GHRunner }) {
           <DescriptionList
             items={[
               { label: t("ghRunners.colRepo"), value: <Name>{r.repository}</Name> },
-              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/runners/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
+              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/servers/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
               {
                 label: t("ghRunners.colLabels"),
                 value: r.labels.length ? (
@@ -359,6 +359,8 @@ function Events({ r }: { r: GHRunner }) {
 }
 
 const DECISION_TONE = { suspend: "warning", drain: "warning", force_stop: "danger", start: "success", resume: "success", skip: "neutral" } as const;
+type DecisionAction = keyof typeof DECISION_TONE;
+const isAction = (a: string): a is DecisionAction => a in DECISION_TONE;
 
 function Decision({ d }: { d: GovernorDecision }) {
   const { t } = useTranslation();
@@ -367,7 +369,9 @@ function Decision({ d }: { d: GovernorDecision }) {
     <li className="gh-event">
       <RelativeTime iso={d.at} className="gh-event-time" />
       <div>
-        <Badge tone={DECISION_TONE[d.action] ?? "neutral"}>{t(`ghRunners.decision_${d.action}`, { defaultValue: d.action })}</Badge>{" "}
+        <Badge tone={isAction(d.action) ? DECISION_TONE[d.action] : "neutral"}>
+          {isAction(d.action) ? t(`ghRunners.decision_${d.action}`) : d.action}
+        </Badge>{" "}
         <span>{reason}</span>
         {d.detail && <span className="muted"> · {d.detail}</span>}
         {!d.runnerId && <span className="muted"> · {t("ghRunners.eventsServer")}</span>}

@@ -46,6 +46,8 @@ type Probe struct {
 	SeededRepos func(ctx context.Context) []string
 	// Terminal: the operator started the runner with --allow-terminal (KIN-138); reported, never changed remotely.
 	Terminal bool
+	// Workloads is what the runner can run as CI workloads (--ci-workloads, KIN-213); nil: not enabled.
+	Workloads func(ctx context.Context) *protocol.WorkloadsCapability
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -114,6 +116,9 @@ func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 	}
 	if p.SeededRepos != nil {
 		c.SeededRepos = p.SeededRepos(ctx)
+	}
+	if p.Workloads != nil {
+		c.Workloads = p.Workloads(ctx)
 	}
 	for _, name := range Tools {
 		path, err := p.LookPath(name)

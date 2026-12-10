@@ -498,15 +498,8 @@ func detail(s string) string {
 func (m *Manager) decide(runnerID, action, reason, why string) {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	d := protocol.GovernorDecision{ID: "agent-" + hex.EncodeToString(b[:]), At: m.now().UnixMilli(), RunnerID: runnerID,
-		Action: action, Reason: reason, Detail: detail(why)}
-	m.mu.Lock()
-	m.decisions = append(m.decisions, d)
-	if n := len(m.decisions) - 4*protocol.MaxStatusDecisions; n > 0 {
-		m.decisions = slices.Delete(m.decisions, 0, n) // the oldest are dropped while the Control Plane is away
-	}
-	m.mu.Unlock()
-	m.notify()
+	m.Record(protocol.GovernorDecision{ID: "agent-" + hex.EncodeToString(b[:]), At: m.now().UnixMilli(),
+		RunnerID: runnerID, Action: action, Reason: reason, Detail: why})
 }
 
 // Status is the current runner.workloads.status with the unsent action results and decisions (at most the

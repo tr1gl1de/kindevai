@@ -450,6 +450,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		pr.Workloads = ci.capability
 		handlers = append(handlers, ci.link)
 		go func() { defer close(ciDone); ci.Run(ciCtx) }()
+		gov := newGovernor(d, en.RunnerID, ci, metrics, logger) // KIN-215 Resource Governor
+		govDone := make(chan struct{})
+		go func() { defer close(govDone); runGovernor(ciCtx, gov) }()
+		defer func() { stopCI(); <-govDone }() // runs before closeDocker: no decision during the teardown
 	} else {
 		close(ciDone)
 	}

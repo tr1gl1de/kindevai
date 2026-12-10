@@ -152,11 +152,13 @@ type Runner struct {
 	RemovedGeneration int64
 	GitHubRunnerID    int64
 	Registration      string
-	Op                *Operation
-	Status            Status
-	CreatedBy         string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// ScheduleJSON overrides the node's schedule for this runner (protocol.Schedule JSON; "" = the node's).
+	ScheduleJSON string
+	Op           *Operation
+	Status       Status
+	CreatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // NewID returns a runner id: 16 characters of [a-z2-7] (protocol: [a-z0-9]{1,32}).
@@ -293,6 +295,16 @@ func (r Runner) TokenAllowed(kind string, now time.Time) bool {
 	return false
 }
 
+// SetSchedule replaces the runner's schedule override ("" = the node's); refused after removal. It does not wait
+// for a running operation: the agent applies a schedule on its own, through its governor.
+func (r *Runner) SetSchedule(scheduleJSON string, now time.Time) error {
+	if r.Removed() {
+		return ErrInvalidState
+	}
+	r.ScheduleJSON, r.UpdatedAt = scheduleJSON, now
+	return nil
+}
+
 // Update changes the Owner-editable spec; refused while an operation runs or after removal.
 func (r *Runner) Update(spec Spec, now time.Time) error {
 	if r.Removed() {
@@ -372,7 +384,11 @@ type Node struct {
 	PolicyJSON        string // the node's resource policy (protocol.ResourcePolicy JSON); "" = the defaults
 	PolicyUpdatedBy   string
 	PolicyUpdatedAt   *time.Time
-	StatusAt          *time.Time
+	// ScheduleJSON is the node's schedule (protocol.Schedule JSON; "" = always on, KIN-216); OnBoot its policy
+	// after a host boot ("" = respect_policy).
+	ScheduleJSON string
+	OnBoot       string
+	StatusAt     *time.Time
 	// CriticalApps: the Owner flagged the node as hosting critical third-party applications (KIN-217): host-socket
 	// runners need an explicit confirmation there.
 	CriticalApps   bool

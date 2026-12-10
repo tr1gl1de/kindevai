@@ -152,6 +152,9 @@ func (s *Service) report(ctx context.Context, r *domain.Runner, x protocol.Workl
 	// Alerts, deduplicated by key: one per runner and reason, not one per report.
 	switch x.Actual {
 	case protocol.ActualSuspended:
+		if planned(x.Reason) {
+			break // a planned stop (KIN-216): the schedule, a host shutdown/boot; no alert
+		}
 		if err := s.raise(ctx, *r, AlertSuspended, x.Reason); err != nil {
 			return err
 		}
@@ -160,7 +163,8 @@ func (s *Service) report(ctx context.Context, r *domain.Runner, x protocol.Workl
 			return err
 		}
 	}
-	if prev.Actual == protocol.ActualSuspended && (x.Actual != protocol.ActualSuspended || prev.Reason != x.Reason) {
+	if prev.Actual == protocol.ActualSuspended && !planned(prev.Reason) &&
+		(x.Actual != protocol.ActualSuspended || prev.Reason != x.Reason) {
 		if err := s.clear(ctx, *r, AlertSuspended, prev.Reason); err != nil {
 			return err
 		}
@@ -332,4 +336,9 @@ func (s *Service) LabelsRequest(ctx context.Context, nodeID string, req protocol
 	}
 	return s.enqueueGitHub(ctx, TopicLabels, "ghrunner-labels/"+nodeID+"/"+req.RequestID,
 		requestPayload{NodeID: nodeID, RunnerID: req.RunnerID, RequestID: req.RequestID, Op: req.Op})
+}
+
+// planned: a suspension the Owner planned (the schedule) or the host's own shutdown and boot sequence (KIN-216).
+func planned(reason string) bool {
+	return reason == protocol.ReasonSchedule || reason == protocol.ReasonHostShutdown
 }

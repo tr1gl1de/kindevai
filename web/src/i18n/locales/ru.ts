@@ -2792,6 +2792,7 @@ export const ru: Messages = {
       ghrunner_github_call_failed: "Вызов GitHub для раннера не удался",
       ghrunner_repositories_refresh_requested: "Запрошено обновление репозиториев GitHub",
       ghrunner_critical_apps_changed: "Изменена отметка сервера «критичные приложения» (CI, сокет Docker хоста)",
+      ghrunner_schedule_changed: "Изменено расписание CI-раннеров",
       integration_youtrack_task_created: "Задача создана из YouTrack",
       integration_youtrack_issue_rejected: "Задача YouTrack не взята",
       integration_youtrack_run_requested: "Задача YouTrack запущена по ID",

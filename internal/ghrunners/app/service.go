@@ -38,6 +38,8 @@ const (
 	KindReposSyncRequested = "ghrunner.repositories_refresh_requested"
 	// KindCriticalAppsChanged: the Owner flagged (or unflagged) a node as hosting critical third-party applications.
 	KindCriticalAppsChanged = "ghrunner.critical_apps_changed"
+	// KindScheduleChanged: a node's schedule / on_boot policy or a runner's schedule override changed (KIN-216).
+	KindScheduleChanged = "ghrunner.schedule_changed"
 )
 
 // Outbox topics. The GitHub ones run under the "github" adapter, so its circuit breaker gates them.
@@ -252,6 +254,10 @@ func (s *Service) apply(ctx context.Context, nodeID string) error {
 			return err
 		}
 	}
+	if a.Schedule, err = decodeSchedule(n.ScheduleJSON); err != nil {
+		return err
+	}
+	a.OnBoot = n.OnBoot
 	if n.BudgetCPUMillis > 0 || n.BudgetMemoryBytes > 0 {
 		a.Budget = &protocol.WorkloadBudget{CPUMillis: n.BudgetCPUMillis, MemoryBytes: n.BudgetMemoryBytes}
 	}
@@ -262,7 +268,11 @@ func (s *Service) apply(ctx context.Context, nodeID string) error {
 				return err
 			}
 		}
-		a.Runners = append(a.Runners, Wire(r))
+		w := Wire(r)
+		if w.Schedule, err = decodeSchedule(r.ScheduleJSON); err != nil {
+			return err
+		}
+		a.Runners = append(a.Runners, w)
 	}
 	if err := a.Validate(); err != nil {
 		return fmt.Errorf("building workloads.apply: %w", err)

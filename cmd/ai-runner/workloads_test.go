@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	workloads "github.com/tr1gl1de/kindevai/internal/runner/workloads/app"
 )
 
 // KIN-213 (owner decision 3): on a runner with CI workloads an AI attempt with a non-strict profile is refused,
@@ -66,5 +72,50 @@ func TestCIWorkloadsWithoutDockerRefuse(t *testing.T) { // not parallel: t.Seten
 	}
 	if withWorkloads(nil, nil) != nil {
 		t.Fatal("without --ci-workloads the chain must be unchanged")
+	}
+}
+
+func TestReadBootID(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "boot_id")
+	if readBootID(p) != "" {
+		t.Fatal("a missing file must be unknown")
+	}
+	if err := os.WriteFile(p, []byte("6f1c0e4e-1a2b-4c3d-8e9f-0123456789ab\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readBootID(p); got != "6f1c0e4e-1a2b-4c3d-8e9f-0123456789ab" {
+		t.Fatalf("boot id = %q", got)
+	}
+}
+
+// KIN-216: the unit install.sh writes for CI workloads gives the agent's runner stop room inside TimeoutStopSec,
+// and the default grace fits the 30 s of units written before, so a host shutdown never kills the agent mid-stop.
+func TestShutdownGraceFitsTheUnitsStopTimeout(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("..", "..", "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`print "TimeoutStopSec=(\d+)s"; print "Environment=` + shutdownGraceEnv + `=(\d+s)"`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("install.sh sets no TimeoutStopSec and grace for CI workloads")
+	}
+	sec, _ := strconv.Atoi(string(m[1]))
+	stop := time.Duration(sec) * time.Second
+	grace := shutdownGrace(string(m[2]))
+	if grace == 0 || grace+30*time.Second > stop {
+		t.Fatalf("shutdown grace %v + 30 s margin exceeds TimeoutStopSec %v", grace, stop)
+	}
+	if workloads.DefaultShutdownGrace+5*time.Second > 30*time.Second {
+		t.Fatalf("default grace %v does not fit an older unit's TimeoutStopSec=30s", workloads.DefaultShutdownGrace)
+	}
+	if !strings.Contains(string(b), `print "Restart=always"`) {
+		t.Fatal("CI workloads unit is not Restart=always")
+	}
+	for _, v := range []string{"", "x", "1s", "1h"} {
+		if shutdownGrace(v) != 0 {
+			t.Fatalf("grace %q accepted", v)
+		}
 	}
 }

@@ -24,11 +24,21 @@ type State struct {
 	Spec    *protocol.WorkloadsApply `json:"spec,omitempty"`
 	Runners map[string]*Runner       `json:"runners"`
 	Actions []ActionRecord           `json:"actions,omitempty"`
+	// BootID is the host's boot id when the state was last opened: a different one means the host rebooted.
+	BootID string `json:"bootId,omitempty"`
+	// SettleUntil is the end of that boot's stabilization period (unix ms; 0 none): no boot start before.
+	SettleUntil int64 `json:"settleUntil,omitempty"`
 }
 
 // Hold reasons: why the agent keeps a runner stopped although its spec wants it running.
 const (
 	HoldManual = "manual" // a stop / force_stop action; cleared by start, restart or a new spec for the runner
+	// HoldSchedule: outside its schedule (KIN-216); the governor lifts it when a window opens and resources allow.
+	HoldSchedule = protocol.ReasonSchedule
+	// HoldBoot: the host booted; the governor starts the runner after the stabilization period, one by one.
+	HoldBoot = "boot"
+	// HoldBootOff: the host booted and on_boot is stay_off: only a start (or restart) action brings it back.
+	HoldBootOff = "boot_off"
 )
 
 // Runner is one managed runner as the agent knows it.
@@ -46,7 +56,7 @@ type Runner struct {
 	LabelsFailures int      `json:"labelsFailures,omitempty"`
 	LabelsRetryAt  int64    `json:"labelsRetryAt,omitempty"` // unix ms; no labels restore before
 	Drained        bool     `json:"drained,omitempty"`       // a drain action: stays up without labels
-	Hold           string   `json:"hold,omitempty"`          // HoldManual, or the governor's reason (KIN-215)
+	Hold           string   `json:"hold,omitempty"`          // Hold*, or the governor's reason (KIN-215)
 	Deployed       string   `json:"deployed,omitempty"`      // Fingerprint of the spec its containers come from
 	Removed        bool     `json:"removed,omitempty"`       // a remove action ran; not recreated before a new spec
 

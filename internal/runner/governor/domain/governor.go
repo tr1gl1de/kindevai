@@ -52,6 +52,8 @@ type Input struct {
 	MaxAge  time.Duration
 	Runners []Runner
 	Budget  Budget
+	// SettleUntil is when the stabilization period after a host boot ends: no boot-held runner starts before.
+	SettleUntil time.Time
 }
 
 // Action is what a decision does.
@@ -63,6 +65,7 @@ const (
 	ActDrain     Action = "drain"      // a busy runner gets no new job and stops after its job
 	ActForceStop Action = "force_stop" // a busy runner is killed (critical state, policy allows it)
 	ActResume    Action = "resume"     // a suspended runner starts again
+	ActStart     Action = "start"      // a runner held by its schedule or a boot starts (KIN-216)
 	ActSkip      Action = "skip"       // considered and not taken (noted once until the situation changes)
 )
 
@@ -88,12 +91,46 @@ type Governor struct {
 	lastOp    time.Time
 	lastStart time.Time
 	noted     map[string]string // note key → class: a repeated situation is noted once
+	// offWindow: runners already seen outside their schedule in this off period. The schedule stops a runner once
+	// when its off period begins; a manual start inside it lasts until the next window ends.
+	offWindow map[string]bool
 }
 
 // New returns a governor with no history: after an agent restart the windows start again, so nothing is resumed
 // before the recovery window held once more.
 func New() *Governor {
-	return &Governor{over: map[string]time.Time{}, clear: map[string]time.Time{}, noted: map[string]string{}}
+	return &Governor{over: map[string]time.Time{}, clear: map[string]time.Time{}, noted: map[string]string{},
+		offWindow: map[string]bool{}}
+}
+
+// Forget makes the schedule look at the runner afresh (its schedule stop could not be carried out).
+func (g *Governor) Forget(id string) { delete(g.offWindow, id) }
+
+// scheduleStops holds every runner whose off period just began, unless something stronger keeps it off already
+// (manual off, resource protection): priority manual > resources > schedule > recovery > desired (KB KIN-A-30 §13).
+// Stopping needs no metrics; a busy runner is drained (its job finishes).
+func (g *Governor) scheduleStops(in Input) []Decision {
+	var out []Decision
+	for _, r := range in.Runners {
+		if !r.ScheduleOff {
+			delete(g.offWindow, r.ID)
+			continue
+		}
+		if g.offWindow[r.ID] {
+			continue
+		}
+		g.offWindow[r.ID] = true
+		if r.Manual || r.Hold != "" && r.Hold != HoldBoot {
+			continue
+		}
+		d := Decision{Action: ActSuspend, RunnerID: r.ID, Reason: ReasonSchedule, Detail: "outside its schedule",
+			Threshold: "schedule window closed", Policy: r.Policy, Metrics: in.Metrics, Lifts: r.Hold}
+		if r.State == StateBusy {
+			d.Action, d.Detail = ActDrain, "outside its schedule: stops after the running job"
+		}
+		out = append(out, d)
+	}
+	return out
 }
 
 // pressure is a suspend condition that holds.
@@ -213,28 +250,30 @@ func (g *Governor) Evaluate(in Input) []Decision {
 	}
 	maps.DeleteFunc(g.over, func(id string, _ time.Time) bool { return !live[id] })
 	maps.DeleteFunc(g.clear, func(id string, _ time.Time) bool { return !live[id] })
+	maps.DeleteFunc(g.offWindow, func(id string, _ bool) bool { return !live[id] })
 	if len(in.Runners) == 0 {
 		return nil
 	}
+	out := g.scheduleStops(in)
 	if !fresh {
 		why := "no metrics yet"
 		if m != nil {
 			why = "metrics stale since " + m.At.UTC().Format(time.RFC3339)
 		}
-		return notes.add(nil, "node:metrics", ReasonUnknownMetrics, Decision{Action: ActSkip,
-			Reason: ReasonUnknownMetrics, Detail: why + ": no automatic start or stop", Metrics: m})
+		return append(out, notes.add(nil, "node:metrics", ReasonUnknownMetrics, Decision{Action: ActSkip,
+			Reason: ReasonUnknownMetrics, Detail: why + ": no automatic start or stop", Metrics: m})...)
 	}
 
 	if d, ok := g.suspend(in, cond, notes); ok {
-		return append(notes.out, d)
+		return append(append(out, notes.out...), d)
 	}
 	if overloaded {
-		return notes.out
+		return append(out, notes.out...)
 	}
 	if d, ok := g.resume(in, notes); ok {
-		return append(notes.out, d)
+		return append(append(out, notes.out...), d)
 	}
-	return notes.out
+	return append(out, notes.out...)
 }
 
 func (g *Governor) suspend(in Input, cond map[string]pressure, notes *noteSet) (Decision, bool) {
@@ -301,10 +340,34 @@ func (g *Governor) resume(in Input, notes *noteSet) (Decision, bool) {
 	notes.resumeEvaluated = true
 	var cands []Runner
 	for _, r := range in.Runners {
-		if !r.governed() || r.Manual || r.ScheduleOff {
-			continue // manual off, schedule, someone else's hold: never the governor's to start (KB KIN-A-30 §13)
+		if r.Manual || r.ScheduleOff || !r.governed() && r.Hold != HoldSchedule && r.Hold != HoldBoot {
+			continue // manual off, outside its schedule, someone else's hold: never the governor's to start (§13)
 		}
 		p := r.Policy
+		if !r.governed() { // a schedule window opened, or the host booted
+			if in.Now.Before(in.SettleUntil) { // nothing starts before a boot settled, a schedule start neither
+				notes.add(nil, "node:boot", "settle", Decision{Action: ActSkip, Reason: ReasonHostShutdown,
+					Detail: "host booted: settling until " + in.SettleUntil.UTC().Format(time.RFC3339), Metrics: in.Metrics})
+				continue
+			}
+			if p.Enabled {
+				ok, unknown := recovered(p, in.Metrics)
+				if unknown != "" {
+					notes.add(&r, r.ID+resumeKey, ReasonUnknownMetrics, Decision{Action: ActSkip, RunnerID: r.ID,
+						Reason: ReasonUnknownMetrics, Detail: unknown + " unknown: no automatic start", Policy: p,
+						Metrics: in.Metrics})
+					continue
+				}
+				if !ok {
+					notes.add(&r, r.ID+resumeKey, "resources", Decision{Action: ActSkip, RunnerID: r.ID,
+						Reason: startReason(r.Hold), Detail: "resources above the recovery thresholds: not started yet",
+						Policy: p, Metrics: in.Metrics})
+					continue
+				}
+			}
+			cands = append(cands, r)
+			continue
+		}
 		switch {
 		case !p.AutoResume:
 			notes.add(&r, r.ID+resumeKey, "auto_resume", Decision{Action: ActSkip, RunnerID: r.ID, Reason: r.Hold,
@@ -337,11 +400,28 @@ func (g *Governor) resume(in Input, notes *noteSet) (Decision, bool) {
 			return Decision{}, false // one at a time: the load settles before the next start
 		}
 		if why := overBudget(in, c); why != "" {
-			notes.add(&c, c.ID+resumeKey, "budget", Decision{Action: ActSkip, RunnerID: c.ID, Reason: c.Hold,
+			reason := c.Hold
+			if !c.governed() {
+				reason = startReason(c.Hold)
+			}
+			notes.add(&c, c.ID+resumeKey, "budget", Decision{Action: ActSkip, RunnerID: c.ID, Reason: reason,
 				Detail: why, Policy: c.Policy, Metrics: in.Metrics})
 			continue
 		}
 		g.lastStart, g.lastOp = now, now
+		if !c.governed() {
+			threshold := fmt.Sprintf("resources: cpu below %g%%, available memory above %s",
+				c.Policy.CPURecoveryPercent(), Bytes(memRecovery(c.Policy, in.Metrics)))
+			detail := "schedule window open"
+			if c.Hold == HoldBoot {
+				detail = "host booted; settled"
+			}
+			if !c.Policy.Enabled {
+				threshold = "governor disabled for this runner"
+			}
+			return Decision{Action: ActStart, RunnerID: c.ID, Reason: startReason(c.Hold), Detail: detail,
+				Threshold: threshold, Policy: c.Policy, Metrics: in.Metrics, Lifts: c.Hold}, true
+		}
 		threshold := fmt.Sprintf("recovery: cpu below %g%%, available memory above %s for %s",
 			c.Policy.CPURecoveryPercent(), Bytes(memRecovery(c.Policy, in.Metrics)), c.Policy.Recovery.Sustained)
 		detail := fmt.Sprintf("was %s; recovered for %s", c.Hold, now.Sub(g.clear[c.ID]).Round(time.Second))
@@ -352,6 +432,14 @@ func (g *Governor) resume(in Input, notes *noteSet) (Decision, bool) {
 			Threshold: threshold, Policy: c.Policy, Metrics: in.Metrics, Lifts: c.Hold}, true
 	}
 	return Decision{}, false
+}
+
+// startReason is the wire reason of a start that lifts hold.
+func startReason(hold string) string {
+	if hold == HoldBoot {
+		return ReasonHostShutdown
+	}
+	return ReasonSchedule
 }
 
 func memRecovery(p Policy, m *Metrics) int64 {

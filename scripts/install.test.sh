@@ -239,6 +239,8 @@ run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" -
 u="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service"
 has "ci flag" "$u" "^ExecStart=$HOME/b/ai-runner run --data-dir .* --ci-workloads\$"
 has "docker group" "$u" "^SupplementaryGroups=docker\$"; has "after docker" "$u" "^After=network-online.target docker.service\$"
+has "restart always" "$u" "^Restart=always\$"; has "stop timeout" "$u" "^TimeoutStopSec=90s\$" # KIN-216
+has "shutdown grace" "$u" "^Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s\$"
 p="$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-slices.rules"
 has "polkit user" "$p" 'subject.user === "kindevai-runner"'; has "polkit slices only" "$p" 'kindevai-ghr(-\[a-z0-9\]{1,32})?\\\.slice\$/'
 has "polkit verbs" "$p" 'verb === "set-property" || verb === "start" || verb === "stop"'

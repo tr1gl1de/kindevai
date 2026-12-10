@@ -55,6 +55,7 @@ func TestRunnerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.RemovedGeneration = 4
+	x.ScheduleJSON = `{"timezone":"UTC","windows":[]}` // KIN-216
 	if err := r.SaveRunner(ctx, x); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +103,7 @@ func TestNodeAndDecisions(t *testing.T) {
 	n.SetCriticalApps(true, "u1", t0) // KIN-217
 	three := 3
 	n.ReportForeign(&three, t0)
+	n.ScheduleJSON, n.OnBoot = `{"timezone":"UTC","windows":[]}`, "stay_off" // KIN-216
 	if err := r.SaveNode(ctx, n); err != nil {
 		t.Fatal(err)
 	}

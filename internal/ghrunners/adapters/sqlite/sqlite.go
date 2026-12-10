@@ -64,20 +64,20 @@ func b2i(b bool) int {
 // Node implements app.Repo.
 func (r *Repository) Node(ctx context.Context, id string) (domain.Node, error) {
 	n := domain.Node{ID: id}
-	var refused, policy, by, at, statusAt, critBy, critAt, foreignAt sql.NullString
+	var refused, policy, by, at, statusAt, critBy, critAt, foreignAt, sched sql.NullString
 	var foreign sql.NullInt64
 	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT generation, reported_generation, refused, budget_cpu_millis,
 		budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at, critical_apps, critical_apps_by,
-		critical_apps_at, foreign_containers, foreign_at FROM ghrunner_nodes WHERE node_id = ?`, id).
+		critical_apps_at, foreign_containers, foreign_at, schedule, on_boot FROM ghrunner_nodes WHERE node_id = ?`, id).
 		Scan(&n.Generation, &n.ReportedGeneration, &refused, &n.BudgetCPUMillis, &n.BudgetMemoryBytes, &policy, &by, &at,
-			&statusAt, &n.CriticalApps, &critBy, &critAt, &foreign, &foreignAt)
+			&statusAt, &n.CriticalApps, &critBy, &critAt, &foreign, &foreignAt, &sched, &n.OnBoot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, nil
 	}
 	if err != nil {
 		return n, fmt.Errorf("loading ghrunner node: %w", err)
 	}
-	n.Refused, n.PolicyJSON, n.PolicyUpdatedBy = refused.String, policy.String, by.String
+	n.Refused, n.PolicyJSON, n.PolicyUpdatedBy, n.ScheduleJSON = refused.String, policy.String, by.String, sched.String
 	if n.PolicyUpdatedAt, err = parseNullTS(at); err != nil {
 		return n, err
 	}
@@ -102,18 +102,19 @@ func (r *Repository) Node(ctx context.Context, id string) (domain.Node, error) {
 func (r *Repository) SaveNode(ctx context.Context, n domain.Node) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO ghrunner_nodes(node_id, generation, reported_generation,
 		refused, budget_cpu_millis, budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at,
-		critical_apps, critical_apps_by, critical_apps_at, foreign_containers, foreign_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET generation = excluded.generation,
+		critical_apps, critical_apps_by, critical_apps_at, foreign_containers, foreign_at, schedule, on_boot)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET generation = excluded.generation,
 		reported_generation = excluded.reported_generation, refused = excluded.refused,
 		budget_cpu_millis = excluded.budget_cpu_millis, budget_memory_bytes = excluded.budget_memory_bytes,
 		policy = excluded.policy, policy_updated_by = excluded.policy_updated_by,
 		policy_updated_at = excluded.policy_updated_at, status_at = excluded.status_at,
 		critical_apps = excluded.critical_apps, critical_apps_by = excluded.critical_apps_by,
 		critical_apps_at = excluded.critical_apps_at, foreign_containers = excluded.foreign_containers,
-		foreign_at = excluded.foreign_at`,
+		foreign_at = excluded.foreign_at, schedule = excluded.schedule, on_boot = excluded.on_boot`,
 		n.ID, n.Generation, n.ReportedGeneration, nullStr(n.Refused), n.BudgetCPUMillis, n.BudgetMemoryBytes,
 		nullStr(n.PolicyJSON), nullStr(n.PolicyUpdatedBy), nullTS(n.PolicyUpdatedAt), nullTS(n.StatusAt),
-		n.CriticalApps, nullStr(n.CriticalAppsBy), nullTS(n.CriticalAppsAt), nullInt(n.ForeignContainers), nullTS(n.ForeignAt))
+		n.CriticalApps, nullStr(n.CriticalAppsBy), nullTS(n.CriticalAppsAt), nullInt(n.ForeignContainers), nullTS(n.ForeignAt),
+		nullStr(n.ScheduleJSON), n.OnBoot)
 	if db.IsForeignKeyViolation(err) {
 		return domain.ErrNotFound
 	}
@@ -126,7 +127,7 @@ func (r *Repository) SaveNode(ctx context.Context, n domain.Node) error {
 const runnerCols = `id, node_id, repo_id, installation_id, repo_full_name, repo_gone, name, labels, image, docker_mode,
 	sidecar_image, trusted_host_socket, cpu_millis, memory_bytes, swap_bytes, cpu_weight, priority, drain_timeout_sec,
 	desired, manual_off, removed_generation, github_runner_id, registration, op_id, op_kind, op_at, actual, reason,
-	reason_detail, changed_at, reported_at, usage, created_by, created_at, updated_at`
+	reason_detail, changed_at, reported_at, usage, created_by, created_at, updated_at, schedule`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -134,13 +135,13 @@ func scanRunner(row scanner) (domain.Runner, error) {
 	var x domain.Runner
 	var labels, created, updated string
 	var gone, trusted, manualOff int
-	var opID, opKind, opAt, changed, reported, usage sql.NullString
+	var opID, opKind, opAt, changed, reported, usage, sched sql.NullString
 	sp := &x.Spec
 	err := row.Scan(&x.ID, &x.NodeID, &x.Repo.ID, &x.Repo.InstallationID, &x.Repo.FullName, &gone, &x.Name, &labels,
 		&sp.Image, &sp.DockerMode, &sp.SidecarImage, &trusted, &sp.Resources.CPUMillis, &sp.Resources.MemoryBytes,
 		&sp.Resources.SwapBytes, &sp.Resources.CPUWeight, &sp.Priority, &sp.DrainTimeoutSec, &x.Desired, &manualOff,
 		&x.RemovedGeneration, &x.GitHubRunnerID, &x.Registration, &opID, &opKind, &opAt, &x.Status.Actual,
-		&x.Status.Reason, &x.Status.ReasonDetail, &changed, &reported, &usage, &x.CreatedBy, &created, &updated)
+		&x.Status.Reason, &x.Status.ReasonDetail, &changed, &reported, &usage, &x.CreatedBy, &created, &updated, &sched)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, domain.ErrNotFound
 	}
@@ -148,7 +149,7 @@ func scanRunner(row scanner) (domain.Runner, error) {
 		return x, fmt.Errorf("loading ghrunner: %w", err)
 	}
 	x.Repo.Gone, sp.TrustedHostSocket, x.ManualOff = gone == 1, trusted == 1, manualOff == 1
-	x.Status.UsageJSON = usage.String
+	x.Status.UsageJSON, x.ScheduleJSON = usage.String, sched.String
 	if err := json.Unmarshal([]byte(labels), &sp.Labels); err != nil {
 		return x, fmt.Errorf("decoding ghrunner labels: %w", err)
 	}
@@ -216,7 +217,7 @@ func runnerArgs(x domain.Runner) ([]any, error) {
 		sp.Resources.SwapBytes, sp.Resources.CPUWeight, sp.Priority, sp.DrainTimeoutSec, x.Desired, b2i(x.ManualOff),
 		x.RemovedGeneration, x.GitHubRunnerID, x.Registration, opID, opKind, opAt, x.Status.Actual, x.Status.Reason,
 		x.Status.ReasonDetail, nullTS(x.Status.ChangedAt), nullTS(x.Status.ReportedAt), nullStr(x.Status.UsageJSON),
-		x.CreatedBy, ts(x.CreatedAt), ts(x.UpdatedAt)}, nil
+		x.CreatedBy, ts(x.CreatedAt), ts(x.UpdatedAt), nullStr(x.ScheduleJSON)}, nil
 }
 
 // CreateRunner implements app.Repo.
@@ -226,7 +227,7 @@ func (r *Repository) CreateRunner(ctx context.Context, x domain.Runner) error {
 		return err
 	}
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, "INSERT INTO ghrunners("+runnerCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	if db.IsForeignKeyViolation(err) {
 		return domain.ErrNotFound
 	}
@@ -247,8 +248,8 @@ func (r *Repository) SaveRunner(ctx context.Context, x domain.Runner) error {
 		trusted_host_socket = ?12, cpu_millis = ?13, memory_bytes = ?14, swap_bytes = ?15, cpu_weight = ?16, priority = ?17,
 		drain_timeout_sec = ?18, desired = ?19, manual_off = ?20, removed_generation = ?21, github_runner_id = ?22,
 		registration = ?23, op_id = ?24, op_kind = ?25, op_at = ?26, actual = ?27, reason = ?28, reason_detail = ?29,
-		changed_at = ?30, reported_at = ?31, usage = ?32, created_by = ?33, created_at = ?34, updated_at = ?35
-		WHERE id = ?1`, args...)
+		changed_at = ?30, reported_at = ?31, usage = ?32, created_by = ?33, created_at = ?34, updated_at = ?35,
+		schedule = ?36 WHERE id = ?1`, args...)
 	if err != nil {
 		return fmt.Errorf("saving ghrunner: %w", err)
 	}

@@ -49,6 +49,10 @@ func wanted(r Runner, refused string) (bool, domain.Event, string, string) {
 		return false, domain.EvDisabled, protocol.ReasonManual, ""
 	case r.Spec.ManualOff || r.Hold == HoldManual:
 		return false, domain.EvDisabled, protocol.ReasonManual, ""
+	case r.Hold == HoldBoot:
+		return false, domain.EvSuspended, protocol.ReasonHostShutdown, "host booted: starts once resources allow"
+	case r.Hold == HoldBootOff:
+		return false, domain.EvSuspended, protocol.ReasonHostShutdown, "host booted: on_boot stay_off, start it by hand"
 	case r.Hold != "":
 		return false, domain.EvSuspended, r.Hold, ""
 	}
@@ -776,7 +780,7 @@ func (m *Manager) perform(ctx context.Context, a protocol.WorkloadsAction) error
 func (m *Manager) shutdown() {
 	grace := m.ShutdownGrace
 	if grace <= 0 {
-		grace = 25 * time.Second
+		grace = DefaultShutdownGrace
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()

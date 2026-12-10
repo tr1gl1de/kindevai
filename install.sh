@@ -379,12 +379,17 @@ write_unit() { # stdin -> $UNIT; an existing file is kept as it is
   fi
 }
 
-# The CI workloads opt-in (KIN-208, KIN-210): the flag, start after Docker and, for the system user, the docker group.
+# The CI workloads opt-in (KIN-208, KIN-210): the flag, start after Docker (so the agent stops its runners before
+# Docker on a shutdown) and, for the system user, the docker group. KIN-216: always restarted (the schedule and the
+# governor run on the node), and TimeoutStopSec leaves the agent's 60 s runner stop (the variable) plus 30 s. An
+# existing unit is kept: its agent stops the runners within 25 s, inside the old TimeoutStopSec=30s.
 ci_unit() {
   if [ "$CI_WORKLOADS" = 1 ]; then
     awk -v sys="$([ "$MODE" = system ] && echo 1)" '
       /^ExecStart=/ { print $0 " --ci-workloads"; next }
       /^After=/ { print $0 " docker.service"; next }
+      /^Restart=/ { print "Restart=always"; next }
+      /^TimeoutStopSec=/ { print "TimeoutStopSec=90s"; print "Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s"; next }
       /^Group=/ && sys { print; print "SupplementaryGroups=docker"; next }
       { print }'
   else

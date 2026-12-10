@@ -318,3 +318,61 @@ func TestRunStopsWithTheContext(t *testing.T) {
 		t.Fatal("Run did not stop")
 	}
 }
+
+func TestScheduleOfTheRunnerOverridesTheNodesAndStartsGoThroughTheGovernor(t *testing.T) {
+	t.Parallel()
+	// t0 is Thursday 12:00 UTC = 13:00 in Berlin.
+	nodeWindow := &protocol.Schedule{Timezone: "Europe/Berlin",
+		Windows: []protocol.ScheduleWindow{{Days: []string{"thu"}, Start: "13:30", Stop: "18:00"}}}
+	always := idle("own", 50)
+	always.Spec.Schedule = &protocol.Schedule{Timezone: "UTC",
+		Windows: []protocol.ScheduleWindow{{Days: protocol.Weekdays, Start: "00:00", Stop: "23:59"}}}
+	h := newHarness(idle("node", 50), always)
+	h.w.g.Schedule = nodeWindow
+	h.tick(t, 0, 10, 12*gib)
+	if !slices.Equal(h.w.calls, []string{"suspend node schedule"}) {
+		t.Fatalf("calls = %v", h.w.calls)
+	}
+	d := h.w.decisions[0]
+	if d.Action != protocol.DecisionSuspend || d.Reason != protocol.ReasonSchedule || d.RunnerID != "node" {
+		t.Fatalf("decision = %+v", d)
+	}
+	// 13:30 Berlin: the window opens; overloaded, the start waits; calm, it starts through Resume(schedule).
+	h.tick(t, 30*time.Minute, 95, 12*gib)
+	if len(h.w.calls) != 1 {
+		t.Fatalf("started under overload: %v", h.w.calls)
+	}
+	h.tick(t, 31*time.Minute, 10, 12*gib)
+	if !slices.Equal(h.w.calls, []string{"suspend node schedule", "resume node schedule"}) {
+		t.Fatalf("calls = %v", h.w.calls)
+	}
+	if d := h.w.decisions[len(h.w.decisions)-1]; d.Action != protocol.DecisionStart || d.Reason != protocol.ReasonSchedule {
+		t.Fatalf("decision = %+v", d)
+	}
+}
+
+func TestFailedScheduleStopIsRetried(t *testing.T) {
+	t.Parallel()
+	h := newHarness(idle("r1", 50))
+	h.w.g.Schedule = &protocol.Schedule{Timezone: "UTC"} // never
+	h.w.failNext = errors.New("disk full")
+	h.tick(t, 0, 10, 12*gib)
+	h.tick(t, 15*time.Second, 10, 12*gib)
+	if !slices.Equal(h.w.calls, []string{"suspend r1 schedule", "suspend r1 schedule"}) {
+		t.Fatalf("calls = %v", h.w.calls)
+	}
+}
+
+func TestBootSettleComesFromTheManager(t *testing.T) {
+	t.Parallel()
+	h := newHarness(wapp.GovernedRunner{Spec: spec("r1", 50), Actual: wdomain.Suspended, Hold: domain.HoldBoot})
+	h.w.g.SettleUntil = t0.Add(2 * time.Minute)
+	h.tick(t, time.Minute, 10, 12*gib)
+	if len(h.w.calls) != 0 {
+		t.Fatalf("started before settling: %v", h.w.calls)
+	}
+	h.tick(t, 2*time.Minute, 10, 12*gib)
+	if !slices.Equal(h.w.calls, []string{"resume r1 boot"}) {
+		t.Fatalf("calls = %v", h.w.calls)
+	}
+}

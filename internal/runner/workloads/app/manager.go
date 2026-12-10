@@ -33,6 +33,13 @@ const (
 	// IdleConfirmations: a drain ends after this many polls in a row see no job (a job GitHub assigned right
 	// before the labels went away shows up in between).
 	IdleConfirmations = 2
+	// DefaultBootSettle is the stabilization period after a host boot before the first runner starts (KB KIN-A-31
+	// §3.9 boot_settle).
+	DefaultBootSettle = 120 * time.Second
+	// DefaultShutdownGrace bounds the runners' stop on a host shutdown when the unit says nothing: it fits the
+	// TimeoutStopSec=30s of units written before KIN-216. A unit install.sh writes with --ci-workloads has
+	// TimeoutStopSec=90s and passes a 60 s grace (KINDEV_RUNNER_SHUTDOWN_GRACE), 30 s below it.
+	DefaultShutdownGrace = 25 * time.Second
 )
 
 // Host is what the manager needs to know about the node for a runner's plan.
@@ -72,11 +79,17 @@ type Manager struct {
 	ReconcileEvery time.Duration
 	DrainTimeout   time.Duration
 	DrainPoll      time.Duration
-	// ShutdownGrace bounds the stop on a host shutdown (the unit's TimeoutStopSec minus a margin).
+	// ShutdownGrace bounds the stop on a host shutdown (the unit's TimeoutStopSec minus a margin; default
+	// DefaultShutdownGrace).
 	ShutdownGrace time.Duration
-	Now           func() time.Time
-	Sleep         func(ctx context.Context, d time.Duration) error
-	Logger        *slog.Logger
+	// BootID returns the host's boot id ("" unknown; nil: no boot detection). A boot id other than the one stored
+	// means the host rebooted: the runners are held by the node's on_boot policy and started by the governor after
+	// BootSettle (default DefaultBootSettle), one by one.
+	BootID     func() string
+	BootSettle time.Duration
+	Now        func() time.Time
+	Sleep      func(ctx context.Context, d time.Duration) error
+	Logger     *slog.Logger
 
 	mu        sync.Mutex
 	st        State
@@ -86,6 +99,7 @@ type Manager struct {
 	unsent    []protocol.WorkloadActionResult
 	decisions []protocol.GovernorDecision
 	budgetGen int64
+	settle    time.Time            // the end of the stabilization period after a host boot (zero: not booting)
 	disk      map[string]time.Time // runner id → its last dind disk check (KIN-217)
 	changed   chan struct{}
 	kick      chan struct{}
@@ -120,7 +134,61 @@ func (m *Manager) Open() error {
 			m.queue(a.WorkloadActionResult)
 		}
 	}
+	m.bootLocked()
+	if m.st.SettleUntil > 0 { // an agent restarted during the stabilization period keeps its end
+		m.settle = time.UnixMilli(m.st.SettleUntil)
+	}
 	return m.saveLocked()
+}
+
+// bootLocked recognises a host boot and holds the runners as the node's on_boot policy says (KB KIN-A-30 §12,
+// KIN-A-31 §3.9). The containers did not start by themselves (restart policy no); the governor starts the held
+// ones after the stabilization period, one at a time and only when the resources allow (manual off stays off):
+//   - respect_policy (default): every runner that was not held comes back; holds (the governor's, the
+//     schedule's, manual) stand.
+//   - resume: every runner not off by hand comes back, whatever held it before the reboot.
+//   - stay_off: every runner not off by hand stays off until started by hand.
+//
+// The first boot id an agent sees (an upgrade from an agent without it) is only recorded: runners keep running.
+func (m *Manager) bootLocked() {
+	if m.BootID == nil {
+		return
+	}
+	cur := m.BootID()
+	if cur == "" || cur == m.st.BootID {
+		return
+	}
+	prev := m.st.BootID
+	m.st.BootID = cur
+	if prev == "" || m.st.Spec == nil {
+		return
+	}
+	settle := m.BootSettle
+	if settle <= 0 {
+		settle = DefaultBootSettle
+	}
+	m.settle = m.now().Add(settle)
+	m.st.SettleUntil = m.settle.UnixMilli()
+	onBoot := m.st.Spec.OnBoot
+	n := 0
+	for _, r := range m.st.Runners {
+		if !runnable(r) || r.Hold == HoldManual {
+			continue
+		}
+		switch {
+		case onBoot == protocol.OnBootStayOff:
+			r.Hold = HoldBootOff
+		case onBoot == protocol.OnBootResume:
+			r.Hold = HoldBoot
+		case r.Hold == "":
+			r.Hold = HoldBoot
+		default:
+			continue
+		}
+		r.Drained = false
+		n++
+	}
+	m.log().Info("workloads: the host booted", "onBoot", onBoot, "held", n, "settleUntil", m.settle)
 }
 
 // Known reports whether id is a runner of this node (the Docker adapter's ownership registry).
@@ -253,7 +321,7 @@ func (m *Manager) Apply(ctx context.Context, a protocol.WorkloadsApply) error {
 			m.st.Runners[spec.ID] = &Runner{Spec: spec, Actual: domain.Provisioning, ChangedAt: now}
 			continue
 		}
-		if !specEqual(r.Spec, spec) {
+		if !specEqualButSchedule(r.Spec, spec) {
 			// A new spec for the runner is the Control Plane's answer to whatever held or failed it.
 			r.Failures, r.RetryAt, r.Removed = 0, 0, false
 			if r.Hold == HoldManual {
@@ -276,6 +344,12 @@ func (m *Manager) Apply(ctx context.Context, a protocol.WorkloadsApply) error {
 	m.notify()
 	m.reconcileSoon()
 	return nil
+}
+
+// specEqualButSchedule: a new schedule alone is not a new spec (it lifts no manual hold, KIN-216: manual > schedule).
+func specEqualButSchedule(a, b protocol.WorkloadRunner) bool {
+	a.Schedule, b.Schedule = nil, nil
+	return specEqual(a, b)
 }
 
 func specEqual(a, b protocol.WorkloadRunner) bool {

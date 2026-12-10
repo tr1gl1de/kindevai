@@ -117,7 +117,7 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
   umask 077
   gh_fake 1 1 # not logged in, whatever the machine running the tests has
 }
@@ -228,6 +228,31 @@ fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=2; run runner 
 fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=99; run runner --server https://cp.example --token-file "$HOME/tok"; fails "launchd never starts"
 fresh; export FAKE_OS=Darwin; HOME="$tmp/ho#me"; mkdir -p "$HOME"; run runner --bin-dir "$tmp/b" --data-dir "$tmp/d"; fails "a home the plist cannot take"
 fresh; export FAKE_OS=Darwin FAKE_UID=0; run runner; fails "macOS runner as root"
+
+# ---- --ci-workloads (KIN-210: SSH provisioning installs the runner with Docker workloads) ----
+mk docker <<'FAKE'
+#!/bin/sh
+echo "docker $*" >>"$FAKE_LOG"
+FAKE
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"; : >"$HOME/tok"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"; ok "ci workloads"
+u="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service"
+has "ci flag" "$u" "^ExecStart=$HOME/b/ai-runner run --data-dir .* --ci-workloads\$"
+has "docker group" "$u" "^SupplementaryGroups=docker\$"; has "after docker" "$u" "^After=network-online.target docker.service\$"
+# Re-provisioning (user service here: the fake system user cannot own directories) neither enrolls nor writes twice.
+fresh; : >"$HOME/tok"; u=$(user_unit kindevai-runner)
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads (user)"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads again"
+[ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "re-provisioning enrolled again"
+[ "$(grep -c -- "--ci-workloads" "$u")" = 1 ] || bad "re-provisioning changed the unit"
+[ "$(find "$(dirname "$u")" -type f | wc -l)" -eq 1 ] || bad "re-provisioning wrote a second unit"
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; run runner --ci-workloads --bin-dir "$HOME/b"
+fails "ci workloads without a docker group"
+fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(user_unit kindevai-runner)" " --ci-workloads\$"
+fresh; run runner; ok "plain runner"; run runner --ci-workloads; ok "ci on an existing unit"
+says "existing unit kept" "without --ci-workloads"
+fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"
+fresh; run control-plane --ci-workloads; fails "ci workloads is a runner option"
 
 # ---- runner prerequisites (warnings only) ----
 fresh; run runner; says "prereq ok" "prerequisites: ok"

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stub Docker client for the provisioning integration tests: a version and no containers.
+case "$1 ${2:-}" in
+  "version "*) echo 27.5.1 ;;
+  "compose version") echo 2.32.4 ;;
+  "--version "*) echo "Docker version 27.5.1, build stub" ;;
+esac
+exit 0

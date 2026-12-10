@@ -45,6 +45,8 @@ const ServerPage = page(() => import("../features/servers/ServerPage"), "ServerP
 const AddServerPage = page(() => import("../features/servers/AddServerPage"), "AddServerPage");
 const GHRunnersPage = page(() => import("../features/ghRunners/GHRunnersPage"), "GHRunnersPage"); // KIN-219
 const GHRunnerPage = page(() => import("../features/ghRunners/GHRunnerPage"), "GHRunnerPage");
+const GHDeployPage = page(() => import("../features/ghRunners/DeployPage"), "DeployPage"); // KIN-220
+const ServerPolicyPage = page(() => import("../features/ghRunners/ServerPolicyPage"), "ServerPolicyPage"); // KIN-220
 const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
 const AgentsPage = page(() => import("../features/agents/AgentsPage"), "AgentsPage");
 const StoragePage = page(() => import("../features/runners/StoragePage"), "StoragePage");
@@ -141,9 +143,11 @@ function Gate() {
             {me.data.role === "owner" && <Route path="/servers" element={<ServersPage />} />}
             {me.data.role === "owner" && <Route path="/servers/add" element={<AddServerPage />} />}
             {me.data.role === "owner" && <Route path="/servers/:id" element={<ServerPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />}
             {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
             {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
             {me.data.role === "owner" && <Route path="/github-runners" element={<GHRunnersPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners/new" element={<GHDeployPage />} />}
             {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
             {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
             {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}

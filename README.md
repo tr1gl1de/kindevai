@@ -255,6 +255,30 @@ from disk, waits 120 s for the node to settle and starts the allowed runners one
 (until started by hand). A runner stopped by hand stays stopped. With `--ci-workloads` the service is
 `Restart=always` with `TimeoutStopSec=90s`; on a host shutdown the agent stops its runners within 60 s.
 
+**Deploying runners and using them in a workflow.** Infrastructure → GitHub runners → **Deploy runners** opens a
+wizard: pick a server (or add one), see its size, load, allocated limits against actual use and the protected and
+available CI budget, pick a private repository the GitHub App reaches (the App needs the Repository permission
+"Administration: Read and write"), then the number of runners and the CPU (fractions allowed) and memory of each;
+labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
+server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
+step follows each runner until it runs on the server and is registered on GitHub. A server's thresholds, CI budget,
+schedule and `onBoot` are edited at Servers → server → Policies → **Edit policy, budget and schedule**; a runner's own
+limits, priority and schedule on its page. A minimal workflow that runs on the managed runners picks them by their
+labels (the defaults are `self-hosted` and `kindevai`):
+
+```yaml
+# .github/workflows/ci.yml in the repository the runners were deployed for
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: [self-hosted, kindevai]   # every label must match a runner's labels
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+```
+
 ### Runner daemon (`ai-runner`)
 
 `ai-runner` is the second binary (`cmd/ai-runner`, linux/darwin × amd64/arm64, release archives

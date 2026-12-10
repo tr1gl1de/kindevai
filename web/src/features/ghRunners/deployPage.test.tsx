@@ -1,0 +1,262 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+import type { DockerModes, GHRepository, GHRunner, NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, fill, renderApp } from "../../test/render";
+import { ghRunner } from "./fixtures";
+import { defaultPolicy } from "./policy";
+
+const node = (id: string, hostname: string): Runner => ({
+  id, status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname, os: "linux", arch: "amd64", version: "0.1.0",
+  enrolledAt: "2026-11-24T10:00:00Z", approvedAt: "2026-11-24T10:00:00Z", disabledAt: null, revokedAt: null,
+  lastSeenAt: "2026-12-01T08:59:00Z", projects: [], availability: "online", lastHeartbeatAt: "2026-12-01T08:59:00Z", capabilities: null,
+});
+const repo = (id: number, fullName: string, over: Partial<GHRepository> = {}): GHRepository => ({
+  id, fullName, private: true, archived: false, syncedAt: "2026-12-01T08:57:00Z", ...over,
+});
+const budget: NodeBudget = {
+  source: "budget",
+  capacity: { cpuMillis: 8000, memoryBytes: 16e9 },
+  allocated: { cpuMillis: 4000, memoryBytes: 8e9 },
+  available: { cpuMillis: 4000, memoryBytes: 8e9 },
+  runners: 2,
+};
+const policy: NodePolicy = { policy: defaultPolicy(), default: false, budget: { cpuMillis: 8000, memoryBytes: 16e9 }, updatedAt: null };
+const metrics: NodeMetrics = {
+  sampledAt: "2026-12-01T08:59:30Z", receivedAt: "2026-12-01T08:59:31Z", stale: false,
+  hardware: { cores: 8, threads: 16, memoryBytes: 32e9, cgroupV2: true },
+  metrics: {
+    intervalSec: 15, ageSeconds: 1, cpu: { usagePercent: 22, cores: 16 },
+    memory: { totalBytes: 32e9, availableBytes: 20e9, swapTotalBytes: 0, swapUsedBytes: 0 },
+    workloads: { cpuPercent: 6, memoryBytes: 3e9 }, ai: { cpuPercent: 4, memoryBytes: 2e9 },
+  },
+  history: [],
+};
+const modes: DockerModes = {
+  nodeId: "n1", criticalApps: false, foreignContainers: 0, protected: false,
+  modes: [
+    { mode: "dind", available: true, recommended: true, resourceGuarantee: true, securityBoundary: false, trusted: false, needsConfirmation: false, risk: "dind_privileged" },
+    { mode: "isolated", available: true, recommended: false, resourceGuarantee: true, securityBoundary: true, trusted: false, needsConfirmation: false, risk: "isolated_no_docker" },
+    { mode: "host-socket", available: true, recommended: false, resourceGuarantee: false, securityBoundary: false, trusted: true, needsConfirmation: true, risk: "host_socket_root" },
+  ],
+};
+
+function serve(opts: { repos?: GHRepository[]; runners?: () => GHRunner[] } = {}) {
+  const repos = opts.repos ?? [repo(7, "acme/payments"), repo(8, "acme/web"), repo(9, "acme/site", { private: false })];
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/runners", () => json([node("n1", "build-01")])),
+    http.get("/api/runners/:id/metrics", () => json(metrics)),
+    http.get("/api/runners/:id/budget", () => json(budget)),
+    http.get("/api/runners/:id/resource-policy", () => json(policy)),
+    http.get("/api/runners/:id/docker-modes", () => json(modes)),
+    http.get("/api/ghrunners", () => json({ runners: opts.runners?.() ?? [] })),
+    http.get("/api/github/repositories", ({ request }) => {
+      const q = new URL(request.url).searchParams.get("query") ?? "";
+      return json({ repositories: repos.filter((r) => r.fullName.includes(q)) });
+    }),
+  );
+}
+
+/** Replaces a prefilled value. */
+async function refill(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
+  await user.clear(field);
+  await fill(user, field, text);
+}
+
+async function toReview(user: ReturnType<typeof userEvent.setup>, count = "2") {
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await refill(user, await screen.findByLabelText("Number of runners"), count);
+  await refill(user, screen.getByLabelText("CPU per runner"), "1,5");
+  await refill(user, screen.getByLabelText("Memory per runner, GB"), "3");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+}
+
+describe("GitHub runner deploy wizard (KIN-220)", () => {
+  it("deploys on the main path with five fields and checks registration and readiness (AC 1)", async () => {
+    const created = [
+      ghRunner({ id: "r1", name: "kdv-build-01-r1", actual: "starting", registration: "pending", usage: undefined }),
+      ghRunner({ id: "r2", name: "kdv-build-01-r2", actual: "starting", registration: "pending", usage: undefined }),
+    ];
+    let listed = created;
+    serve({ runners: () => listed });
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/ghrunners", async ({ request }) => {
+        bodies.push(await request.json());
+        return json({ runners: created }, 201);
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/new");
+    expect(await screen.findByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Choose a server.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Server" }), "n1");
+    // Step 2 of the spec: size, live load, allocation and the protected and available budget.
+    const facts = await screen.findByRole("region", { name: "Capacity and budget" });
+    expect(within(facts).getByText("16 CPU · 32 GB")).toBeInTheDocument();
+    // CI budget 8 CPU · 16 GB; protected = server − budget = 8 CPU · 16 GB too.
+    expect(within(facts).getAllByText("8 CPU · 16 GB")).toHaveLength(2);
+    expect(within(facts).getByText("Protected for the server's applications")).toBeInTheDocument();
+    expect(within(facts).getByText("4 CPU · 8 GB")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Actual usage" })).toBeInTheDocument();
+    await expectAccessible(container);
+
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    // Only private repositories can be picked; the public one is hidden and said so.
+    expect(await screen.findByRole("radio", { name: /acme\/payments/ })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /acme\/site/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/1 public or archived repository is hidden/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /acme\/payments/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    // The main path: count, CPU, memory; everything else is folded under Advanced settings.
+    expect(await screen.findByLabelText("Number of runners")).toBeVisible();
+    expect(screen.getByText("Advanced settings").closest("details")).not.toHaveAttribute("open");
+    await refill(user, screen.getByLabelText("Number of runners"), "2");
+    await refill(user, screen.getByLabelText("CPU per runner"), "1,5");
+    await refill(user, screen.getByLabelText("Memory per runner, GB"), "3");
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText("2 runners × 1.5 CPU, 3 GB each")).toBeInTheDocument();
+    expect(screen.getByText("runs-on: [self-hosted, kindevai]")).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Deploy 2 runners" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          nodeIds: ["n1"], count: 2, repositoryId: 7, labels: ["self-hosted", "kindevai"], dockerMode: "dind", trustedHostSocket: false,
+          cpuMillis: 1500, memoryBytes: 3e9, swapBytes: 0, priority: 50, drainTimeoutSec: 3600,
+          confirmOversubscription: false, confirmCriticalApps: false,
+        },
+      ]),
+    );
+    expect(await screen.findByText(/0 of 2 runners ready/)).toBeInTheDocument();
+    listed = created.map((r) => ({ ...r, actual: "idle" as const, registration: "registered" as const }));
+    expect(await screen.findByText("All 2 runners are online and registered on GitHub.", {}, { timeout: 8000 })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("asks for an explicit confirmation when the plan oversubscribes the server, then resends (AC 2)", async () => {
+    serve();
+    const bodies: { confirmOversubscription: boolean }[] = [];
+    server.use(
+      http.post("/api/ghrunners", async ({ request }) => {
+        const b = (await request.json()) as { confirmOversubscription: boolean };
+        bodies.push(b);
+        if (!b.confirmOversubscription) return json({ error: "oversubscribed", message: "confirm" }, 409);
+        return json({ runners: [ghRunner({ id: "r1" })] }, 201);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await toReview(user, "4");
+    expect(await screen.findByText(/This plan exceeds the server's CI capacity/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Deploy 4 runners" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+    expect(bodies).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Deploy anyway" }));
+    await waitFor(() => expect(bodies.map((b) => b.confirmOversubscription)).toEqual([false, true]));
+    expect(await screen.findByRole("heading", { name: "Deployment" })).toBeInTheDocument();
+  });
+
+  it("keeps the deployment when the Owner cancels the oversubscription", async () => {
+    serve();
+    let posts = 0;
+    server.use(
+      http.post("/api/ghrunners", () => {
+        posts++;
+        return json({ error: "oversubscribed", message: "confirm" }, 409);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await toReview(user, "4");
+    await user.click(screen.getByRole("button", { name: "Deploy 4 runners" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    expect(posts).toBe(1);
+    expect(screen.getByRole("heading", { name: "Plan and confirm" })).toBeInTheDocument();
+  });
+
+  it("warns about the host Docker socket and requires the trusted opt-in and a step-up", async () => {
+    serve();
+    let posts = 0;
+    const bodies: { dockerMode: string; trustedHostSocket: boolean }[] = [];
+    server.use(
+      http.post("/api/ghrunners", async ({ request }) => {
+        posts++;
+        bodies.push((await request.json()) as { dockerMode: string; trustedHostSocket: boolean });
+        if (posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "ghrunners_host_socket", methods: ["password"] }, 403);
+        return json({ runners: [ghRunner({ id: "r1" })] }, 201);
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunners_host_socket", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByText("Advanced settings"));
+    expect(screen.getByText(/limits cover every container of a job, but a malicious workflow can escape it/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /Server's Docker/ }));
+    expect(screen.getByText(/Jobs get root on this server/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Confirm that you trust the repository, or choose another Docker mode.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /I trust every workflow/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Deploy 1 runner" }));
+    const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(posts).toBe(2));
+    expect(bodies[1]).toMatchObject({ dockerMode: "host-socket", trustedHostSocket: true });
+  });
+
+  it("explains what the GitHub App needs when it reaches no repository", async () => {
+    serve({ repos: [] });
+    let refreshed = 0;
+    server.use(
+      http.post("/api/github/repositories/refresh", () => {
+        refreshed++;
+        return json({ status: "queued" }, 202);
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/new?server=n1");
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("The GitHub App reaches no repositories yet.")).toBeInTheDocument();
+    expect(screen.getByText(/«Administration: Read and write»/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open GitHub settings" })).toHaveAttribute("href", "/integrations");
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Sync with GitHub" }));
+    await waitFor(() => expect(refreshed).toBe(1));
+    expect(await screen.findByText(/Sync requested/)).toBeInTheDocument();
+  });
+
+  it("pages through many repositories", async () => {
+    serve({ repos: Array.from({ length: 11 }, (_, i) => repo(100 + i, `acme/repo-${String(i).padStart(2, "0")}`)) });
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new?server=n1");
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("8 of 11 shown")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(screen.getByText("11 of 11 shown")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+
+  it("shows the wizard in Russian", async () => {
+    serve();
+    const { container } = await renderApp("/github-runners/new", "ru");
+    expect(await screen.findByRole("heading", { level: 1, name: "Развернуть раннеры GitHub" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Добавить сервер" })).toHaveAttribute("href", "/servers/add");
+    await expectAccessible(container);
+  });
+});

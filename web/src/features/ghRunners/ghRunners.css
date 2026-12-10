@@ -275,3 +275,376 @@
   min-width: var(--tap);
   min-height: var(--tap);
 }
+
+/* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
+/* The wizard's step list (the same look as the Add server wizard's, KIN-218). */
+.gh-steps {
+  list-style: none;
+  margin: 0 0 var(--space);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gh-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 4px 12px 4px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+.gh-steps li[aria-current="step"] {
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+.gh-steps li[data-done] {
+  color: var(--text);
+}
+.gh-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 800;
+}
+.gh-steps li[aria-current="step"] .gh-step-number,
+.gh-steps li[data-done] .gh-step-number {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.gh-step {
+  display: grid;
+  gap: var(--space);
+  min-width: 0;
+}
+.gh-step h2 {
+  margin: 0;
+}
+.gh-step h2:focus {
+  outline: none;
+}
+.gh-step h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.gh-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px var(--space);
+}
+.gh-row .field,
+.gh-fields .field {
+  margin: 0;
+}
+.gh-or {
+  margin: 0;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gh-server-facts {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  min-width: 0;
+}
+.gh-fields {
+  display: grid;
+  gap: 12px var(--space);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+}
+.gh-block {
+  display: block;
+}
+.gh-repos,
+.gh-modes,
+.gh-radios,
+.gh-window fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gh-repos legend,
+.gh-modes legend,
+.gh-radios legend,
+.gh-window legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.gh-repos ul,
+.gh-windows,
+.gh-progress-list,
+.gh-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gh-repos ul {
+  display: grid;
+  gap: 4px;
+}
+.gh-repo,
+.gh-radios label,
+.gh-mode,
+.gh-flag,
+.gh-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gh-repo {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.gh-repo:has(input:checked) {
+  border: 2px solid var(--accent);
+}
+.gh-mode,
+.gh-flag {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.gh-mode input,
+.gh-flag input,
+.gh-repo input,
+.gh-radios input,
+.gh-day input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--control);
+}
+.gh-mode .badge {
+  margin-left: 8px;
+}
+.gh-flags {
+  display: grid;
+  gap: 0 var(--space);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+.gh-auto h3,
+.gh-margins h3,
+.gh-schedule-form h3 {
+  margin: 0 0 4px;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.gh-auto p {
+  margin: 0;
+}
+.gh-advanced {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.gh-advanced summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gh-advanced summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.gh-advanced-body {
+  display: grid;
+  gap: var(--space);
+  padding-top: 8px;
+}
+.gh-host-socket,
+.gh-no-repos,
+.gh-policy-warnings,
+.gh-risk {
+  display: grid;
+  gap: 4px;
+}
+.gh-host-socket p,
+.gh-no-repos p,
+.gh-policy-warnings p,
+.gh-risk p {
+  margin: 0;
+}
+.gh-policy-warnings ul,
+.gh-margins ul,
+.gh-notes {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.gh-risk {
+  margin-top: 4px;
+}
+.gh-snippet {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.gh-snippet p {
+  margin: 0;
+}
+.gh-snippet pre {
+  margin: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.gh-edit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.gh-progress,
+.gh-progress-done {
+  display: block;
+  padding: 8px 12px;
+  border-left: 4px solid var(--border-strong);
+  background: var(--bg);
+}
+.gh-progress-done {
+  border-left-color: var(--success);
+  font-weight: 600;
+}
+.gh-progress-list {
+  display: grid;
+  gap: 8px;
+}
+.gh-progress-item {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+.gh-progress-item p {
+  margin: 4px 0 0;
+}
+.gh-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.gh-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.gh-check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.gh-check-item[data-state="done"] {
+  color: var(--text);
+}
+.gh-check-item[data-state="done"] .gh-check-icon {
+  color: var(--success);
+}
+.gh-check-item[data-state="failed"] {
+  color: var(--danger);
+}
+.gh-check-icon {
+  font-weight: 800;
+}
+.gh-schedule {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.gh-schedule > .field,
+.gh-windows {
+  width: 100%;
+}
+.gh-windows {
+  display: grid;
+  gap: 8px;
+}
+.gh-window {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+.gh-window p {
+  margin: 4px 0 0;
+}
+.gh-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.gh-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px var(--space);
+}
+.gh-times .field {
+  margin: 0;
+}
+.gh-schedule-form,
+.gh-policy {
+  display: grid;
+  gap: var(--space);
+  min-width: 0;
+}
+.gh-schedule-form .field {
+  margin: 0;
+}
+.gh-margins {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--border-strong);
+  background: var(--bg);
+}
+.gh-or a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+/* A narrow card's facts: the label above its value, so long labels never squeeze the value into a sliver. */
+.gh-facts.details {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+.gh-facts dd {
+  margin-bottom: 8px;
+}

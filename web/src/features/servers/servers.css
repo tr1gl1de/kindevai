@@ -194,3 +194,10 @@
   margin: 4px 0 0;
   padding-inline-start: 20px;
 }
+
+/* KIN-220: the policy card's link to the editor keeps a 44 px target. */
+.server-policy-edit {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}

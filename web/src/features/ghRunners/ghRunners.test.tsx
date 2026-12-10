@@ -320,3 +320,133 @@ describe("Overview GitHub runners tile", () => {
     await expectAccessible(container);
   });
 });
+
+describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-220)", () => {
+  it("removes the selected runners after a confirmation naming them and a step-up", async () => {
+    serve();
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/ghrunners/bulk", async ({ request }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1) return json({ error: "step_up_required", message: "confirm", scope: "ghrunners_bulk:remove", methods: ["password"] }, 403);
+        return json({ results: [{ id: "g1" }, { id: "g2" }] });
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunners_bulk:remove", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-a" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select kdv-build01-b" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Remove 2 runners?" });
+    expect(within(dialog).getByText(fullText("kdv-build01-b"))).toBeInTheDocument();
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(within(dialog).getByRole("button", { name: "Remove selected" }));
+    const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(step).toHaveAccessibleDescription(/Remove selected: 2 GitHub runners/);
+    await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(bodies).toEqual([{ ids: ["g1", "g2"], op: "remove" }, { ids: ["g1", "g2"], op: "remove" }]));
+    await expectStatus("2 runners: request sent.");
+  });
+
+  it("force-stops the selected runners", async () => {
+    serve();
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/ghrunners/bulk", async ({ request }) => {
+        bodies.push(await request.json());
+        return json({ results: [{ id: "g2" }] });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-b" }));
+    await user.click(screen.getByRole("button", { name: "Force-stop selected" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Force-stop 1 runner?" });
+    await user.click(within(dialog).getByRole("button", { name: "Force-stop selected" }));
+    await waitFor(() => expect(bodies).toEqual([{ ids: ["g2"], op: "force-stop" }]));
+  });
+
+  it("links the deploy wizard from the list and its empty state", async () => {
+    serve([]);
+    await renderApp("/github-runners");
+    expect(await screen.findByRole("link", { name: "Deploy the first runners" })).toHaveAttribute("href", "/github-runners/new");
+    expect(screen.getByRole("link", { name: "Deploy runners" })).toHaveAttribute("href", "/github-runners/new");
+  });
+
+  it("warns on the runner page when jobs use the server's Docker", async () => {
+    serve([ghRunner({ id: "g9", name: "kdv-build01-h", dockerMode: "host-socket", trustedHostSocket: true, resourceGuarantee: false })]);
+    const { container } = await renderApp("/github-runners/g9");
+    expect(await screen.findByText(/Jobs use the server's own Docker: they are root on the server/)).toBeInTheDocument();
+    expect(screen.getByText(/Limits are not guaranteed/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("changes the runner's limits, sending only what changed, and confirms oversubscription", async () => {
+    serve([idle]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/api/ghrunners/g1", async ({ request }) => {
+        const b = (await request.json()) as { confirmOversubscription: boolean };
+        bodies.push(b);
+        if (!b.confirmOversubscription) return json({ error: "oversubscribed", message: "confirm" }, 409);
+        return json({ ...idle, resources: { ...idle.resources, cpuMillis: 3000 } });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const cpu = within(settings).getByLabelText("CPU limit");
+    await user.clear(cpu);
+    await fill(user, cpu, "3");
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+    await user.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { cpuMillis: 3000, confirmOversubscription: false },
+        { cpuMillis: 3000, confirmOversubscription: true },
+      ]),
+    );
+    await expectStatus("Limits of kdv-build01-a saved.");
+  });
+
+  it("gives the runner its own schedule or returns it to the server's", async () => {
+    const own = ghRunner({ id: "g1", name: "kdv-build01-a", schedule: { timezone: "UTC", windows: [{ days: ["sat", "sun"], start: "00:00", stop: "23:59" }] } });
+    serve([own]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/ghrunners/g1/schedule", async ({ request }) => {
+        bodies.push(await request.json());
+        return json({ ...own, schedule: null });
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/g1");
+    const form = await screen.findByRole("form", { name: "Schedule" });
+    expect(within(form).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
+    expect(within(form).getByLabelText("Time zone")).toHaveValue("UTC");
+    await expectAccessible(container);
+    await user.click(within(form).getByRole("radio", { name: "As the server's schedule" }));
+    await user.click(within(form).getByRole("button", { name: "Save schedule" }));
+    await waitFor(() => expect(bodies).toEqual([{ schedule: null }]));
+  });
+
+  it("keeps unsaved schedule edits when the limits are saved", async () => {
+    serve([idle]);
+    server.use(http.patch("/api/ghrunners/g1", () => json({ ...idle, priority: 70, updatedAt: "2026-12-01T09:01:00Z" })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const schedule = await screen.findByRole("form", { name: "Schedule" });
+    await user.click(within(schedule).getByRole("radio", { name: "On its own schedule" }));
+    const settings = screen.getByRole("region", { name: "Settings of this runner" });
+    const priority = within(settings).getByLabelText("Priority");
+    await user.clear(priority);
+    await fill(user, priority, "70");
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await expectStatus("Limits of kdv-build01-a saved.");
+    expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
+  });
+});

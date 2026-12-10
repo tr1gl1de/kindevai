@@ -23,6 +23,7 @@ import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGHRunnerOp,
 import { useServerNames } from "./GHRunnersPage";
 import { canRun, cores, reasonCode } from "./model";
 import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, StateBadge } from "./parts";
+import { DockerRisk, RunnerSettings } from "./RunnerSettings";
 import "./ghRunners.css";
 
 /** The lifecycle actions in the order the page shows them; the dangerous ones ask first. */
@@ -37,7 +38,10 @@ const ACTIONS: { op: GHRunnerOp; key: string; hint?: "stop" | "drain" | "update"
   { op: "remove", key: "remove", danger: true },
 ];
 
-/** Owner-only (KIN-219): one GitHub runner — state and reason, actions, resources, logs and the governor's decisions. */
+/**
+ * Owner-only (KIN-219): one GitHub runner — state and reason, actions, resources, logs and the governor's decisions;
+ * KIN-220: its Docker mode's risk and its own limits, priority and schedule.
+ */
 export function GHRunnerPage() {
   const { t } = useTranslation();
   const { id = "" } = useParams();
@@ -100,7 +104,7 @@ function RunnerView({ r }: { r: GHRunner }) {
                 ),
               },
               { label: t("ghRunners.image"), value: r.image, mono: true },
-              { label: t("ghRunners.dockerMode"), value: r.dockerMode },
+              { label: t("ghRunners.dockerMode"), value: <><span>{r.dockerMode}</span><DockerRisk r={r} /></> },
               { label: t("ghRunners.colPriority"), value: r.priority },
               { label: t("ghRunners.drainTimeout"), value: formatDuration(r.drainTimeoutSec * 1000, lng) },
               ...(r.githubRunnerId ? [{ label: t("ghRunners.githubId"), value: r.githubRunnerId }] : []),
@@ -110,6 +114,7 @@ function RunnerView({ r }: { r: GHRunner }) {
           />
         </Card>
       </div>
+      {r.desired !== "removed" && <RunnerSettings r={r} />}
       <Logs r={r} />
       <Events r={r} />
     </>

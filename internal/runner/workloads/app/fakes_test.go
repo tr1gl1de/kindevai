@@ -40,6 +40,8 @@ type fakeEngine struct {
 	nextID   int64
 	pullFail error
 	known    func(string) bool
+	topFails int
+	execHang chan struct{} // non-nil: config.sh blocks until closed or ctx ends
 }
 
 func newEngine() *fakeEngine { return &fakeEngine{boxes: map[string]*fakeBox{}, nextID: 100} }
@@ -171,6 +173,10 @@ func (f *fakeEngine) Containers(_ context.Context, id string) ([]Container, erro
 func (f *fakeEngine) Processes(_ context.Context, id string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.topFails > 0 {
+		f.topFails--
+		return nil, errors.New("docker: 500 top failed")
+	}
 	b := f.boxes[id]
 	if b == nil || !b.running {
 		return nil, errors.New("not running")
@@ -185,7 +191,17 @@ func (f *fakeEngine) Processes(_ context.Context, id string) ([]string, error) {
 	return p, nil
 }
 
-func (f *fakeEngine) Exec(_ context.Context, id string, cmd, env []string, user string) (int, []byte, error) {
+func (f *fakeEngine) Exec(ctx context.Context, id string, cmd, env []string, user string) (int, []byte, error) {
+	f.mu.Lock()
+	hang := f.execHang
+	f.mu.Unlock()
+	if hang != nil && strings.Contains(strings.Join(cmd, " "), "config.sh --unattended") {
+		select {
+		case <-hang:
+		case <-ctx.Done():
+			return -1, nil, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	b := f.boxes[id]
@@ -257,6 +273,7 @@ func (s *fakeSlices) Remove(_ context.Context, id string) error {
 type memStore struct {
 	mu   sync.Mutex
 	data []byte
+	fail error
 }
 
 func (s *memStore) Load() (State, bool, error) {
@@ -271,6 +288,12 @@ func (s *memStore) Load() (State, bool, error) {
 }
 
 func (s *memStore) Save(st State) error {
+	s.mu.Lock()
+	fail := s.fail
+	s.mu.Unlock()
+	if fail != nil {
+		return fail
+	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -453,4 +476,11 @@ func (h *harness) deploy(t *testing.T, gen int64, runners ...protocol.WorkloadRu
 		t.Fatal(err)
 	}
 	h.reconcile(t)
+}
+
+// flakyTop makes Processes fail n times (a Docker hiccup).
+func (f *fakeEngine) failTop(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.topFails = n
 }

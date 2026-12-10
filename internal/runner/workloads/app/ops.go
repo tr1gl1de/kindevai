@@ -80,6 +80,9 @@ func (m *Manager) step(ctx context.Context, id string) error {
 	if !ok || ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if r.RetryAt > m.now().UnixMilli() {
+		return nil // backing off after a failure (removals too)
+	}
 	if r.Spec.Desired == protocol.DesiredRemoved {
 		return m.failed(id, m.remove(ctx, id))
 	}
@@ -105,9 +108,6 @@ func (m *Manager) step(ctx context.Context, id string) error {
 			reason, why = r.Reason, r.Detail // already there: keep why it got there
 		}
 		m.reach(id, ev, reason, why)
-		return nil
-	}
-	if r.RetryAt > m.now().UnixMilli() {
 		return nil
 	}
 	switch {
@@ -168,11 +168,15 @@ func (m *Manager) plan(r Runner) (domain.Plan, error) {
 			return domain.Plan{}, err
 		}
 	}
-	if s.Mode == domain.ModeHostSocket && m.Host.HostWorkRoot != "" {
-		s.HostWorkDir = path.Join(m.Host.HostWorkRoot, r.Spec.ID, "work")
+	host := m.Host
+	if m.HostFn != nil {
+		host = m.HostFn()
 	}
-	h := domain.Host{Node: m.Node, CgroupParent: m.Slices.Parent(r.Spec.ID), DindSupported: m.Host.DindSupported,
-		HostSocketPath: m.Host.HostSocketPath, HostSocketGID: m.Host.HostSocketGID}
+	if s.Mode == domain.ModeHostSocket && host.HostWorkRoot != "" {
+		s.HostWorkDir = path.Join(host.HostWorkRoot, r.Spec.ID, "work")
+	}
+	h := domain.Host{Node: m.Node, CgroupParent: m.Slices.Parent(r.Spec.ID), DindSupported: host.DindSupported,
+		HostSocketPath: host.HostSocketPath, HostSocketGID: host.HostSocketGID}
 	return domain.NewPlan(h, s)
 }
 
@@ -270,6 +274,8 @@ func (m *Manager) restart(ctx context.Context, id string, r Runner, run Containe
 
 // exec runs a command as the runner user and fails on a non-zero exit.
 func (m *Manager) exec(ctx context.Context, id string, cmd, env []string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, ExecTimeout)
+	defer cancel()
 	code, out, err := m.Engine.Exec(ctx, id, cmd, env, domain.RunnerUser)
 	if err != nil {
 		return out, err
@@ -356,6 +362,10 @@ func (m *Manager) register(ctx context.Context, id string) error {
 	cmd, err := build(domain.Registration{URL: "https://github.com/" + r.Spec.Repository.FullName, Name: r.Spec.Name,
 		Labels: r.Spec.Labels, WorkDir: p.WorkDir})
 	if err != nil {
+		return err
+	}
+	// Hold the listener while config.sh writes the files (the runner command would start on a half-written set).
+	if _, err := m.exec(ctx, id, domain.HoldCmd(), nil); err != nil {
 		return err
 	}
 	tok, err := m.CP.Token(ctx, id, protocol.TokenRegistration)
@@ -499,13 +509,17 @@ func (m *Manager) drain(ctx context.Context, id string) (forced bool, err error)
 	}
 	for idle := 0; ; {
 		procs, err := m.Engine.Processes(ctx, id)
-		if err != nil {
-			if ctx.Err() != nil {
-				return false, ctx.Err()
-			}
+		if err != nil && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err != nil && !m.runnerRunning(ctx, id) {
 			return false, nil // not running: nothing to wait for
 		}
-		if domain.JobRunning(procs) {
+		if err != nil {
+			// Docker did not answer: the job may still run. Not an idle poll; the deadline still applies.
+			idle = 0
+			m.log().Warn("workloads: cannot see the runner's processes while draining", "runner", id, "err", err)
+		} else if domain.JobRunning(procs) {
 			idle = 0
 			m.move(id, domain.EvDrain, "", "waiting for the running job")
 		} else if idle++; idle >= IdleConfirmations {
@@ -525,6 +539,16 @@ func (m *Manager) drain(ctx context.Context, id string) (forced bool, err error)
 	m.decide(id, protocol.DecisionForceStop, protocol.ReasonJobForceTerminated, "drain timeout "+timeout.String())
 	m.move(id, domain.EvStop, protocol.ReasonJobForceTerminated, "drain timeout "+timeout.String())
 	return true, nil
+}
+
+// runnerRunning reports whether the runner container is confirmed running (an error counts as running).
+func (m *Manager) runnerRunning(ctx context.Context, id string) bool {
+	cs, err := m.Engine.Containers(ctx, id)
+	if err != nil {
+		return true
+	}
+	run := runnerContainer(cs)
+	return run != nil && run.Running
 }
 
 // drainStop drains a running runner, then stops its containers; forced: the drain timed out and the job was killed.
@@ -564,7 +588,7 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 				return err
 			}
 		}
-		if err := m.unregister(ctx, id, r, run.Running); err != nil {
+		if err := m.unregister(ctx, id, r, m.runnerRunning(ctx, id)); err != nil {
 			return err
 		}
 	}
@@ -576,6 +600,7 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 	}
 	m.mu.Lock()
 	delete(m.st.Runners, id)
+	delete(m.locks, id) // the caller still holds the old lock; a recreated runner gets a new one
 	if err := m.saveLocked(); err != nil {
 		m.log().Error("workloads state not saved", "err", err)
 	}
@@ -589,6 +614,23 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 // longer knows, or an unregistration that keeps failing (3 tries), does not block the removal: the Control Plane
 // deletes a leftover registration through the API.
 func (m *Manager) unregister(ctx context.Context, id string, r Runner, running bool) error {
+	err := m.tryUnregister(ctx, id, running)
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	if r.UnregisterFailures+1 < MaxUnregisterTries {
+		m.update(id, func(x *Runner) { x.UnregisterFailures++ })
+		return err
+	}
+	m.log().Warn("workloads: the GitHub registration could not be removed; removing the runner anyway, the Control "+
+		"Plane deletes the registration", "runner", id, "err", err)
+	return nil
+}
+
+// MaxUnregisterTries: failed attempts (with backoff) before a removal leaves the registration to the Control Plane.
+const MaxUnregisterTries = 3
+
+func (m *Manager) tryUnregister(ctx context.Context, id string, running bool) error {
 	if err := m.holdRestart(ctx, id, running); err != nil {
 		return err
 	}
@@ -611,9 +653,7 @@ func (m *Manager) unregister(ctx context.Context, id string, r Runner, running b
 	}
 	if out, err := m.exec(ctx, id, cmd, domain.TokenEnv(tok.Token)); err != nil {
 		m.log().Warn("workloads: config.sh remove failed", "runner", id, "output", redact(out, tok.Token))
-		if r.Failures < 3 {
-			return fmt.Errorf("removing the GitHub registration: %w", err)
-		}
+		return fmt.Errorf("removing the GitHub registration: %w", err)
 	}
 	return nil
 }
@@ -649,7 +689,8 @@ func (m *Manager) perform(ctx context.Context, a protocol.WorkloadsAction) error
 		return err
 	case protocol.OpForceStop:
 		m.update(id, func(x *Runner) { x.Hold, x.Drained = HoldManual, false })
-		busy := r.Actual == domain.Busy
+		procs, _ := m.Engine.Processes(ctx, id)
+		busy := domain.JobRunning(procs) || r.Actual == domain.Busy
 		if err := m.Engine.Kill(ctx, id); err != nil {
 			return err
 		}

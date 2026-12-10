@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -95,7 +96,8 @@ func TestRepeatedActionIDIsPerformedOnce(t *testing.T) {
 		t.Fatalf("stopped %d times", n)
 	}
 	s := h.status(t)
-	if len(s.Actions) != 2 || s.Actions[0] != s.Actions[1] || s.Actions[0].Result != protocol.ActionDone {
+	// The repeat is answered with the recorded result (one entry per action id in the status).
+	if len(s.Actions) != 1 || s.Actions[0].ActionID != "a1" || s.Actions[0].Result != protocol.ActionDone {
 		t.Fatalf("action results = %+v", s.Actions)
 	}
 	// The record survives a restart of the agent: the id is still not performed again.
@@ -405,5 +407,113 @@ func TestInterruptedActionFailsAfterRestart(t *testing.T) {
 	s := h.status(t)
 	if len(s.Actions) != 1 || s.Actions[0].Result != protocol.ActionFailed || s.Actions[0].Code != "interrupted" {
 		t.Fatalf("actions = %+v", s.Actions)
+	}
+}
+
+// Review finding: a Docker hiccup while draining must not end the drain and cancel the running job.
+func TestDrainSurvivesADockerHiccup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.deploy(t, 1, runnerSpec("r1"))
+	h.engine.setWorker("r1", true)
+	h.engine.failTop(3)
+	stoppedWhileBusy := false
+	h.clock.hook = func(n int) {
+		if b := h.engine.box("r1"); !b.running && b.worker {
+			stoppedWhileBusy = true
+		}
+		if n == 6 {
+			h.engine.setWorker("r1", false)
+		}
+	}
+	h.action(t, "a1", "r1", protocol.OpStop)
+	if stoppedWhileBusy || h.engine.count("kill") != 0 || h.clock.n < 6 {
+		t.Fatalf("drain ended on a Docker error: sleeps %d calls %v", h.clock.n, h.engine.calls)
+	}
+}
+
+// Review finding: force_stop interrupts an operation that holds the runner (a long drain, a hung config.sh).
+func TestForceStopInterruptsARunningOperation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.engine.execHang = make(chan struct{}) // config.sh never returns
+	if err := h.m.Apply(t.Context(), apply(1, runnerSpec("r1"))); err != nil {
+		t.Fatal(err)
+	}
+	h.m.Reconcile(t.Context())
+	deadline := time.Now().Add(5 * time.Second)
+	for h.engine.box("r1") == nil || !h.engine.box("r1").running {
+		if time.Now().After(deadline) {
+			t.Fatal("not provisioned")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan struct{})
+	go func() { h.action(t, "a1", "r1", protocol.OpForceStop); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("force_stop waited behind a hung operation")
+	}
+	if r := h.runner(t, "r1"); r.Actual != protocol.ActualDisabled {
+		t.Fatalf("after force_stop: %+v", r)
+	}
+}
+
+// Review finding: an action whose record could not be saved is handled as new when the Control Plane re-sends it.
+func TestActionNotSavedIsRetriedOnResend(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.deploy(t, 1, runnerSpec("r1"))
+	h.store.fail = errors.New("disk full")
+	if err := h.m.Action(t.Context(), protocol.WorkloadsAction{ActionID: "a1", RunnerID: "r1", Op: protocol.OpStop}); err == nil {
+		t.Fatal("an unsaved action was acknowledged")
+	}
+	h.store.fail = nil
+	h.action(t, "a1", "r1", protocol.OpStop)
+	if h.engine.count("stop r1") != 1 {
+		t.Fatalf("the re-sent action did not run: %v", h.engine.calls)
+	}
+}
+
+// Review finding: removal failures back off, and a container that cannot restart does not block the removal for good.
+func TestRemovalBacksOffAndFinallyProceeds(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.deploy(t, 1, runnerSpec("r1"))
+	h.cp.down = true // no remove token
+	gone := runnerSpec("r1")
+	gone.Desired = protocol.DesiredRemoved
+	h.deploy(t, 2, gone)
+	if !h.m.Known("r1") {
+		t.Fatal("removed although the registration could not be")
+	}
+	before := h.engine.count("stop r1")
+	h.reconcile(t) // inside the backoff: nothing happens
+	if h.engine.count("stop r1") != before {
+		t.Fatal("removal retried without backoff")
+	}
+	for i := 0; i < 4 && h.m.Known("r1"); i++ {
+		h.clock.mu.Lock()
+		h.clock.t = h.clock.t.Add(domain.BackoffMax)
+		h.clock.mu.Unlock()
+		h.reconcile(t)
+	}
+	if h.m.Known("r1") || h.engine.box("r1") != nil {
+		t.Fatal("a removal that cannot unregister never completes")
+	}
+}
+
+func TestUnsentResultsAreBounded(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for i := range 3 * MaxUnsentActions {
+		h.action(t, fmt.Sprintf("a%d", i), "nope", protocol.OpStart)
+	}
+	h.m.mu.Lock()
+	n := len(h.m.unsent)
+	h.m.mu.Unlock()
+	if n > MaxUnsentActions {
+		t.Fatalf("%d unsent results kept", n)
 	}
 }

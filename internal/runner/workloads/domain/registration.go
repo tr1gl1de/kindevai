@@ -49,7 +49,9 @@ var registerScript = strings.Join([]string{
 	"cd " + RunnerHome,
 	"rm -f " + strings.Join(registrationFiles, " "),
 	`./config.sh --unattended --replace --disableupdate --no-default-labels --url "$1" --name "$2" --labels "$3" --work "$4"`,
-	"install -m 0600 " + strings.Join(registrationFiles, " ") + " " + ConfigDir + "/",
+	// .runner last: the runner command starts once it exists (the agent also holds it meanwhile).
+	"install -m 0600 .credentials .credentials_rsaparams " + ConfigDir + "/",
+	"install -m 0600 .runner " + ConfigDir + "/",
 }, "\n")
 
 // unregisterScript removes the registration on GitHub (remove token from the environment) and locally.

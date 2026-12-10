@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,10 +54,10 @@ func systemctlPrefix(euid int) []string {
 	return []string{"systemctl", "--no-ask-password"}
 }
 
-// newCIWorkloads checks what the node can run and builds the manager. Any missing piece is a refusal reported to
-// the Control Plane (fail closed), never a reason for the daemon to stop: Docker unreachable (docker_unavailable),
-// slices that cannot be managed (cgroup_unsupported), or AI sessions that would not run in the strict sandbox
-// (strict_sandbox_required).
+// newCIWorkloads builds the manager. What the node can run is checked now and, while it refuses, again every
+// minute (Docker may come up after the agent): a missing piece is a refusal reported to the Control Plane (fail
+// closed), never a reason for the daemon to stop: Docker unreachable (docker_unavailable), slices that cannot be
+// managed (cgroup_unsupported), or AI sessions that would not run in the strict sandbox (strict_sandbox_required).
 func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict func(ctx context.Context) bool,
 	logger *slog.Logger) (*ciWorkloads, error) {
 	logger = logger.With("component", "workloads")
@@ -67,81 +68,275 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 	if err := m.Open(); err != nil {
 		return nil, err
 	}
-	capab := protocol.WorkloadsCapability{}
-	refused := ""
-	w := &ciWorkloads{manager: m, link: l, closeDocker: func() {}}
-	sock := dockerSocket()
-	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	client, err := docker.Dial(dctx, sock)
-	if err != nil {
-		logger.Warn("CI workloads refused: Docker is not reachable", "socket", sock, "err", err)
-		refused = protocol.RefusedDockerUnavailable
-	}
-	if client != nil {
-		w.closeDocker = client.Close
-		engine, err := docker.NewEngine(client, node, m.Known)
-		if err != nil {
-			return nil, err
-		}
-		host, err := engine.Host(dctx)
-		if err != nil {
-			refused = protocol.RefusedDockerUnavailable
-		}
-		info, _ := client.Info(dctx)
-		capab.Docker = err == nil
-		capab.DockerVersion = info.ServerVersion[:min(len(info.ServerVersion), protocol.MaxMetricNameLen)]
-		capab.CgroupV2 = host.Version == "2"
-		if host.Driver == protocol.CgroupDriverSystemd || host.Driver == protocol.CgroupDriverCgroupfs {
-			capab.CgroupDriver = host.Driver
-		}
-		slices, err := cgroup.New(host, cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...))
-		if err == nil {
-			err = slices.Budget(dctx, 0, 0) // can this agent manage kindevai-ghr.slice at all?
-		}
-		if err != nil && refused == "" {
-			logger.Warn("CI workloads refused: runner slices cannot be managed (root, or the polkit rule of "+
-				"install.sh --ci-workloads, is needed)", "err", err)
-			refused = protocol.RefusedCgroupUnsupported
-		}
-		if err == nil {
-			m.Slices = revertTolerant{Manager: slices, log: logger}
-		}
-		m.Engine = docker.Port{Engine: engine}
-		m.Host = workloads.Host{DindSupported: domain.DindSupported(host.Version, host.SecurityOptions),
-			HostSocketPath: sock, HostSocketGID: socketGID(sock), HostWorkRoot: filepath.Join(d.Path(), "ghr")}
-		if refused == "" {
-			capab.Modes = []string{protocol.DockerModeIsolated, protocol.DockerModeHostSocket}
-			if m.Host.DindSupported {
-				capab.Modes = append([]string{protocol.DockerModeDind}, capab.Modes...)
-			}
-		}
-	}
-	capab.PSI = fileExists("/proc/pressure/memory")
-	strictOK := strict
+	n := &dockerNode{sock: dockerSocket(), node: node, known: m.Known, workRoot: filepath.Join(d.Path(), "ghr"),
+		systemctl: cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...), logger: logger}
+	m.Engine, m.Slices, m.HostFn = lazyEngine{n}, lazySlices{n}, n.hostInfo
 	m.Refusal = func(ctx context.Context) string {
-		if refused != "" {
-			return refused
+		if r := n.check(ctx); r != "" {
+			return r
 		}
-		if !strictOK(ctx) {
+		if !strict(ctx) {
 			return protocol.RefusedStrictSandbox
 		}
 		return ""
 	}
-	if m.Engine == nil || m.Slices == nil {
-		m.Engine, m.Slices = nil, nil // nothing to manage: the manager only reports the refusal
-	}
+	w := &ciWorkloads{manager: m, link: l, closeDocker: n.close}
 	w.capability = func(ctx context.Context) *protocol.WorkloadsCapability {
-		c := capab
-		c.StrictSandbox = strictOK(ctx)
+		n.check(ctx)
+		c := n.capability()
+		c.StrictSandbox = strict(ctx)
 		if !c.StrictSandbox {
 			c.Modes = nil
 		}
 		return &c
 	}
-	logger.Info("CI workloads enabled (--ci-workloads)", "docker", capab.Docker, "modes", capab.Modes,
-		"refused", refused)
+	refused := n.check(ctx)
+	logger.Info("CI workloads enabled (--ci-workloads)", "modes", n.capability().Modes, "refused", refused)
 	return w, nil
+}
+
+// recheckEvery: how often a refusing node looks at Docker and its slices again.
+const recheckEvery = time.Minute
+
+// errNotReady: Docker or the slices are not usable (yet).
+var errNotReady = errors.New("docker or runner slices not available on this node")
+
+// dockerNode is the node's Docker daemon and slice manager, connected lazily.
+type dockerNode struct {
+	sock, node, workRoot string
+	known                func(string) bool
+	systemctl            cgroup.Systemctl
+	logger               *slog.Logger
+
+	mu      sync.Mutex
+	checked time.Time
+	refused string
+	client  *docker.Client
+	engine  docker.Port
+	slices  cgroup.Manager
+	host    workloads.Host
+	capab   protocol.WorkloadsCapability
+}
+
+// check returns the node's refusal ("" ready), connecting again while it refuses (at most every recheckEvery).
+func (n *dockerNode) check(ctx context.Context) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.slices != nil || (!n.checked.IsZero() && time.Since(n.checked) < recheckEvery) {
+		return n.refused
+	}
+	n.checked = time.Now()
+	n.refused = n.connect(ctx)
+	return n.refused
+}
+
+// connect (n.mu held) dials Docker, reads its cgroup setup and tries the slice manager on kindevai-ghr.slice.
+func (n *dockerNode) connect(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	n.capab = protocol.WorkloadsCapability{PSI: fileExists("/proc/pressure/memory")}
+	if n.client == nil {
+		c, err := docker.Dial(ctx, n.sock)
+		if err != nil {
+			n.logger.Warn("CI workloads refused: Docker is not reachable", "socket", n.sock, "err", err)
+			return protocol.RefusedDockerUnavailable
+		}
+		n.client = c
+	}
+	engine, err := docker.NewEngine(n.client, n.node, n.known)
+	if err != nil {
+		return protocol.RefusedDockerUnavailable
+	}
+	info, err := n.client.Info(ctx)
+	if err != nil {
+		n.logger.Warn("CI workloads refused: Docker does not answer", "err", err)
+		return protocol.RefusedDockerUnavailable
+	}
+	host := domain.HostCgroup{Driver: info.CgroupDriver, Version: info.CgroupVersion, SecurityOptions: info.SecurityOptions}
+	n.capab.Docker = true
+	n.capab.DockerVersion = info.ServerVersion[:min(len(info.ServerVersion), protocol.MaxMetricNameLen)]
+	n.capab.CgroupV2 = host.Version == "2"
+	if host.Driver == protocol.CgroupDriverSystemd || host.Driver == protocol.CgroupDriverCgroupfs {
+		n.capab.CgroupDriver = host.Driver
+	}
+	slices, err := cgroup.New(host, n.systemctl)
+	if err == nil {
+		err = slices.Budget(ctx, 0, 0) // can this agent manage kindevai-ghr.slice at all?
+	}
+	if err != nil {
+		n.logger.Warn("CI workloads refused: runner slices cannot be managed (root, or the polkit rule of "+
+			"install.sh --ci-workloads, is needed)", "err", err)
+		return protocol.RefusedCgroupUnsupported
+	}
+	n.engine, n.slices = docker.Port{Engine: engine}, revertTolerant{Manager: slices, log: n.logger}
+	n.host = workloads.Host{DindSupported: domain.DindSupported(host.Version, host.SecurityOptions),
+		HostSocketPath: n.sock, HostSocketGID: socketGID(n.sock), HostWorkRoot: n.workRoot}
+	n.capab.Modes = []string{protocol.DockerModeIsolated, protocol.DockerModeHostSocket}
+	if n.host.DindSupported {
+		n.capab.Modes = append([]string{protocol.DockerModeDind}, n.capab.Modes...)
+	}
+	n.logger.Info("CI workloads: Docker and runner slices ready", "docker", n.capab.DockerVersion, "modes", n.capab.Modes)
+	return ""
+}
+
+func (n *dockerNode) capability() protocol.WorkloadsCapability {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	c := n.capab
+	c.Modes = append([]string(nil), n.capab.Modes...)
+	return c
+}
+
+func (n *dockerNode) hostInfo() workloads.Host {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.host
+}
+
+func (n *dockerNode) ready() (docker.Port, cgroup.Manager, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.slices == nil {
+		return docker.Port{}, nil, errNotReady
+	}
+	return n.engine, n.slices, nil
+}
+
+func (n *dockerNode) close() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.client != nil {
+		n.client.Close()
+	}
+}
+
+// lazyEngine is the manager's Docker side before and after Docker became usable.
+type lazyEngine struct{ n *dockerNode }
+
+var _ workloads.Engine = lazyEngine{}
+
+func (l lazyEngine) Pull(ctx context.Context, ref string) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Pull(ctx, ref)
+}
+
+func (l lazyEngine) Create(ctx context.Context, p domain.Plan) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Create(ctx, p)
+}
+
+func (l lazyEngine) Start(ctx context.Context, p domain.Plan) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Start(ctx, p)
+}
+
+func (l lazyEngine) Stop(ctx context.Context, id string, timeoutSec int) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Stop(ctx, id, timeoutSec)
+}
+
+func (l lazyEngine) Kill(ctx context.Context, id string) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Kill(ctx, id)
+}
+
+func (l lazyEngine) Remove(ctx context.Context, id string, volumes bool) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.Remove(ctx, id, volumes)
+}
+
+func (l lazyEngine) RemoveVolume(ctx context.Context, id, kind string) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.RemoveVolume(ctx, id, kind)
+}
+
+func (l lazyEngine) Containers(ctx context.Context, id string) ([]workloads.Container, error) {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return nil, err
+	}
+	return e.Containers(ctx, id)
+}
+
+func (l lazyEngine) Processes(ctx context.Context, id string) ([]string, error) {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return nil, err
+	}
+	return e.Processes(ctx, id)
+}
+
+func (l lazyEngine) Exec(ctx context.Context, id string, cmd, env []string, user string) (int, []byte, error) {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return -1, nil, err
+	}
+	return e.Exec(ctx, id, cmd, env, user)
+}
+
+func (l lazyEngine) Logs(ctx context.Context, id string, tail, maxBytes int) ([]byte, error) {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return nil, err
+	}
+	return e.Logs(ctx, id, tail, maxBytes)
+}
+
+// lazySlices is the manager's slice side before and after the slices became manageable.
+type lazySlices struct{ n *dockerNode }
+
+var _ workloads.Slices = lazySlices{}
+
+func (l lazySlices) Parent(id string) string {
+	if _, s, err := l.n.ready(); err == nil {
+		return s.Parent(id)
+	}
+	return domain.SliceUnit(id)
+}
+
+func (l lazySlices) Apply(ctx context.Context, id string, r domain.Resources) error {
+	_, s, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return s.Apply(ctx, id, r)
+}
+
+func (l lazySlices) Budget(ctx context.Context, cpuMillis, memoryBytes int64) error {
+	_, s, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return s.Budget(ctx, cpuMillis, memoryBytes)
+}
+
+func (l lazySlices) Remove(ctx context.Context, id string) error {
+	_, s, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return s.Remove(ctx, id)
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
@@ -184,10 +379,6 @@ func (r revertTolerant) Remove(ctx context.Context, id string) error {
 
 // Run reconciles until ctx ends (and stops the runners itself on a host shutdown).
 func (w *ciWorkloads) Run(ctx context.Context) {
-	if w.manager.Engine == nil {
-		<-ctx.Done()
-		return
-	}
 	if err := w.manager.Run(ctx); err != nil {
 		slog.Default().Error("workload manager stopped", "err", err)
 	}

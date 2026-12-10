@@ -48,9 +48,12 @@ type Runner struct {
 	Deployed       string   `json:"deployed,omitempty"`       // Fingerprint of the spec its containers come from
 	Removed        bool     `json:"removed,omitempty"`        // a remove action ran; not recreated before a new spec
 
-	Failures int   `json:"failures,omitempty"`
-	RetryAt  int64 `json:"retryAt,omitempty"` // unix ms; no retry before
-	ExitedAt int64 `json:"exitedAt,omitempty"`
+	Failures int `json:"failures,omitempty"`
+	// UnregisterFailures counts failed attempts to remove the GitHub registration; after MaxUnregisterTries the
+	// removal goes on and leaves the registration to the Control Plane.
+	UnregisterFailures int   `json:"unregisterFailures,omitempty"`
+	RetryAt            int64 `json:"retryAt,omitempty"` // unix ms; no retry before
+	ExitedAt           int64 `json:"exitedAt,omitempty"`
 }
 
 // ActionRecord remembers a workloads.action by id: a repeat is answered from it, never performed again.
@@ -90,6 +93,10 @@ func (s *State) action(id string) (ActionRecord, bool) {
 		}
 	}
 	return ActionRecord{}, false
+}
+
+func (s *State) dropAction(id string) {
+	s.Actions = slices.DeleteFunc(s.Actions, func(a ActionRecord) bool { return a.ActionID == id })
 }
 
 func (s *State) putAction(a ActionRecord) {

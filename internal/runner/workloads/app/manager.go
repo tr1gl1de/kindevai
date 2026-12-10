@@ -26,6 +26,10 @@ const (
 	DefaultDrainTimeout   = time.Hour // a runner's DrainTimeoutSec overrides it
 	DefaultDrainPoll      = 5 * time.Second
 	DefaultLogsTail       = 200
+	// ExecTimeout bounds one command in a runner container (config.sh included): a hung one holds the runner.
+	ExecTimeout = 5 * time.Minute
+	// MaxUnsentActions bounds the action results kept for the Control Plane while it is away.
+	MaxUnsentActions = 64
 	// IdleConfirmations: a drain ends after this many polls in a row see no job (a job GitHub assigned right
 	// before the labels went away shows up in between).
 	IdleConfirmations = 2
@@ -48,6 +52,8 @@ type Manager struct {
 	Store  Store
 	CP     ControlPlane
 	Host   Host
+	// HostFn, when set, is asked instead of Host (the node's Docker facts can arrive after the agent started).
+	HostFn func() Host
 	// Refusal is why the node runs no workloads now (protocol.Refused*; "" none): checked on every apply, action
 	// and reconcile, so a node that loses the strict sandbox stops its runners (fail closed).
 	Refusal func(ctx context.Context) string
@@ -72,6 +78,8 @@ type Manager struct {
 	mu        sync.Mutex
 	st        State
 	locks     map[string]*sync.Mutex
+	cancels   map[string]context.CancelFunc // the running operation of each runner
+	closing   bool
 	unsent    []protocol.WorkloadActionResult
 	decisions []protocol.GovernorDecision
 	budgetGen int64
@@ -97,7 +105,7 @@ func (m *Manager) Open() error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.st, m.locks = st, map[string]*sync.Mutex{}
+	m.st, m.locks, m.cancels = st, map[string]*sync.Mutex{}, map[string]context.CancelFunc{}
 	m.changed, m.kick = make(chan struct{}, 1), make(chan struct{}, 1)
 	m.opCtx, m.stopOps = context.WithCancel(context.Background())
 	for _, a := range m.st.Actions {
@@ -105,7 +113,7 @@ func (m *Manager) Open() error {
 			a.Pending, a.Result, a.Code = false, protocol.ActionFailed, "interrupted"
 			a.Detail = "the agent restarted before the action finished"
 			m.st.putAction(a)
-			m.unsent = append(m.unsent, a.WorkloadActionResult)
+			m.queue(a.WorkloadActionResult)
 		}
 	}
 	return m.saveLocked()
@@ -277,9 +285,12 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 	refused := m.refusal(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closing {
+		return errClosing // not acknowledged: the Control Plane sends it again to the next agent
+	}
 	if rec, ok := m.st.action(a.ActionID); ok {
 		if !rec.Pending {
-			m.unsent = append(m.unsent, rec.WorkloadActionResult)
+			m.queue(rec.WorkloadActionResult)
 			m.notify()
 		}
 		return nil
@@ -295,14 +306,15 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 	}
 	m.st.putAction(rec)
 	if err := m.saveLocked(); err != nil {
+		m.st.dropAction(rec.ActionID) // a re-sent command is handled as new
 		return err
 	}
 	if !rec.Pending {
-		m.unsent = append(m.unsent, rec.WorkloadActionResult)
+		m.queue(rec.WorkloadActionResult)
 		m.notify()
 		return nil
 	}
-	m.ops.Add(1)
+	m.ops.Add(1) // under m.mu and before closing: never concurrent with Run's ops.Wait
 	go func() {
 		defer m.ops.Done()
 		m.runAction(a)
@@ -310,11 +322,28 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 	return nil
 }
 
+var errClosing = errors.New("the workload manager is shutting down")
+
+// queue keeps an action result for the next status: one per action id, at most MaxUnsentActions (oldest dropped).
+func (m *Manager) queue(r protocol.WorkloadActionResult) {
+	m.unsent = slices.DeleteFunc(m.unsent, func(x protocol.WorkloadActionResult) bool { return x.ActionID == r.ActionID })
+	m.unsent = append(m.unsent, r)
+	if n := len(m.unsent) - MaxUnsentActions; n > 0 {
+		m.unsent = slices.Delete(m.unsent, 0, n)
+	}
+}
+
 func (m *Manager) runAction(a protocol.WorkloadsAction) {
-	ctx := m.opCtx
-	unlock := m.lock(a.RunnerID)
-	err := m.perform(ctx, a)
-	unlock()
+	// force_stop and remove interrupt whatever holds the runner (a long drain, a hung command); others wait.
+	interrupt := a.Op == protocol.OpForceStop || a.Op == protocol.OpRemove
+	ctx, done, ok := m.acquire(a.RunnerID, interrupt)
+	var err error
+	if ok {
+		err = m.perform(ctx, a)
+		done()
+	} else {
+		err = errClosing
+	}
 	res := protocol.WorkloadActionResult{ActionID: a.ActionID, RunnerID: a.RunnerID, Result: protocol.ActionDone}
 	if err != nil {
 		res.Result, res.Code, res.Detail = protocol.ActionFailed, failCode(err), detail(err.Error())
@@ -330,7 +359,7 @@ func (m *Manager) runAction(a protocol.WorkloadsAction) {
 	if err := m.saveLocked(); err != nil {
 		m.log().Error("workloads state not saved", "err", err)
 	}
-	m.unsent = append(m.unsent, res)
+	m.queue(res)
 	m.mu.Unlock()
 	m.notify()
 }
@@ -347,11 +376,42 @@ func failCode(err error) string {
 	return "error"
 }
 
-// lock takes the runner's operation lock (blocking).
-func (m *Manager) lock(id string) func() {
+// acquire takes the runner's operation lock and gives the operation a context of its own; with interrupt it cancels
+// the operation holding the lock first. ok false: the manager is stopping.
+func (m *Manager) acquire(id string, interrupt bool) (ctx context.Context, done func(), ok bool) {
 	l := m.runnerLock(id)
-	l.Lock()
-	return l.Unlock
+	for !l.TryLock() {
+		if interrupt {
+			m.mu.Lock()
+			if c := m.cancels[id]; c != nil {
+				c()
+			}
+			m.mu.Unlock()
+		}
+		t := time.NewTimer(20 * time.Millisecond)
+		select {
+		case <-m.opCtx.Done():
+			t.Stop()
+			return nil, nil, false
+		case <-t.C:
+		}
+	}
+	ctx, end := m.begin(id)
+	return ctx, func() { end(); l.Unlock() }, true
+}
+
+// begin registers a cancellable context for the operation that holds id's lock.
+func (m *Manager) begin(id string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(m.opCtx)
+	m.mu.Lock()
+	m.cancels[id] = cancel
+	m.mu.Unlock()
+	return ctx, func() {
+		m.mu.Lock()
+		delete(m.cancels, id)
+		m.mu.Unlock()
+		cancel()
+	}
 }
 
 func (m *Manager) runnerLock(id string) *sync.Mutex {
@@ -508,6 +568,9 @@ func (m *Manager) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			// Operations end with the agent; runners keep running and the next agent adopts them. Only a host
 			// shutdown stops them here (gracefully, bounded), before Docker kills them.
+			m.mu.Lock()
+			m.closing = true // no new action starts once ops.Wait begins
+			m.mu.Unlock()
 			m.stopOps()
 			m.ops.Wait()
 			if m.ShuttingDown != nil && m.ShuttingDown() {
@@ -538,7 +601,9 @@ func (m *Manager) Reconcile(ctx context.Context) {
 		go func() {
 			defer m.ops.Done()
 			defer l.Unlock()
-			_ = m.step(m.opCtx, id) // a failure is in the runner's state; the next pass retries
+			ctx, done := m.begin(id)
+			defer done()
+			_ = m.step(ctx, id) // a failure is in the runner's state; the next pass retries
 		}()
 	}
 }

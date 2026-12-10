@@ -28,6 +28,9 @@ const (
 	maxRunnerTokens = 2 << 10 // a token answer is tiny
 )
 
+// errTooMany: a listing longer than maxPages pages is refused rather than silently cut.
+var errTooMany = &failure{"too_many", "more than " + strconv.Itoa(maxPages*perPage) + " items"}
+
 type repoListKey struct {
 	app  [sha256.Size]byte
 	inst int64
@@ -76,22 +79,35 @@ func (c *Client) Installations(ctx context.Context, creds app.AppCredentials) ([
 			out = append(out, domain.Installation{ID: i.ID, Account: i.Account.Login})
 		}
 		if len(list) < perPage {
-			break
+			return out, nil
 		}
 	}
-	return out, nil
+	return nil, errTooMany
+}
+
+func (c *Client) cachedRepos(key repoListKey) (cachedRepos, bool) {
+	now := c.now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.repos[key]
+	return r, ok && now.Before(r.until)
 }
 
 // InstallationRepositories lists the repositories the installation can access (all pages), cached for 10 minutes
 // per App and installation. A non-empty query keeps the repositories whose owner/name contains it, ignoring case.
 func (c *Client) InstallationRepositories(ctx context.Context, creds app.AppCredentials, installationID int64, query string) ([]domain.InstalledRepository, error) {
 	key := repoListKey{app: appFingerprint(creds), inst: installationID}
-	now := c.now()
-	c.mu.Lock()
-	cached, ok := c.repos[key]
-	c.mu.Unlock()
+	cached, ok := c.cachedRepos(key)
 	repos := cached.repos
-	if !ok || !now.Before(cached.until) {
+	if !ok {
+		// Concurrent misses wait for one refresh instead of each walking every page.
+		c.listMu.Lock()
+		defer c.listMu.Unlock()
+		cached, ok = c.cachedRepos(key)
+		repos = cached.repos
+	}
+	if !ok {
+		now := c.now()
 		var err error
 		if repos, err = c.listInstallationRepositories(ctx, creds, installationID); err != nil {
 			return nil, err
@@ -132,10 +148,10 @@ func (c *Client) listInstallationRepositories(ctx context.Context, creds app.App
 			out = append(out, r.domain())
 		}
 		if len(resp.Repositories) < perPage || len(out) >= resp.TotalCount {
-			break
+			return out, nil
 		}
 	}
-	return out, nil
+	return nil, errTooMany
 }
 
 // RepositoryByID reads a repository by its stable id: after a rename or transfer it returns the new owner/name;
@@ -198,10 +214,10 @@ func (c *Client) Runners(ctx context.Context, tok domain.Secret, owner, name str
 			out = append(out, r.domain())
 		}
 		if len(resp.Runners) < perPage || len(out) >= resp.TotalCount {
-			break
+			return out, nil
 		}
 	}
-	return out, nil
+	return nil, errTooMany
 }
 
 // Runner reads one runner; a removed one is domain.ErrGitHubNotFound.

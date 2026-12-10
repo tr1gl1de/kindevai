@@ -25,6 +25,8 @@ func TestValidateRunnerLabels(t *testing.T) {
 		"empty label":   {[]string{""}, false},
 		"slash":         {[]string{"a/b"}, false},
 		"comma":         {[]string{"a,b"}, false},
+		"dot":           {[]string{"."}, false},
+		"dot dot":       {[]string{".."}, false},
 		"space":         {[]string{"a b"}, false},
 		"control":       {[]string{"a\x00"}, false},
 		"too long":      {[]string{strings.Repeat("x", 101)}, false},

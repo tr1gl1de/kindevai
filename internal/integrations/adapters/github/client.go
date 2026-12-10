@@ -49,6 +49,8 @@ const (
 	// maxRateWait: a rate-limit wait up to this long is waited out; a longer one fails the call (and, until it
 	// passes, every call) with ErrGitHubRateLimited and the time left.
 	maxRateWait = time.Minute
+	// maxCallWait bounds the total time one call spends waiting for rate limits and backoffs.
+	maxCallWait = time.Minute
 	// secondaryWait: GitHub asks to wait at least a minute after a secondary rate limit without Retry-After.
 	secondaryWait = time.Minute
 	// maxRetries bounds retries of one call (rate limit or 5xx); retryBase is the first 5xx backoff, doubled after.
@@ -80,13 +82,14 @@ type Client struct {
 	Sleep         func(ctx context.Context, d time.Duration) error // rate-limit and backoff waits; tests advance a clock
 	MaxConcurrent int                                              // requests in flight, default 4
 
-	once         sync.Once
-	hc           *http.Client
-	sem          chan struct{}
-	mu           sync.Mutex
-	tokens       map[tokenKey]cachedToken
-	repos        map[repoListKey]cachedRepos
-	blockedUntil time.Time // client-wide rate-limit block
+	once   sync.Once
+	hc     *http.Client
+	sem    chan struct{}
+	mu     sync.Mutex
+	tokens map[tokenKey]cachedToken
+	repos  map[repoListKey]cachedRepos
+	blocks map[[sha256.Size]byte]time.Time // rate-limit blocks per credential hash; globalScope for the client
+	listMu sync.Mutex                      // one repository-list refresh at a time (no parallel page walks)
 }
 
 var _ app.GitHubAPI = (*Client)(nil)
@@ -234,10 +237,11 @@ func withResponseLimit(ctx context.Context, n int64) context.Context {
 }
 
 // call sends one request with the given bearer credential and decodes a JSON answer into out (when non-nil). It
-// returns the status code; statuses other than the wanted ones become typed failures. Rate limits are honoured
-// client-wide: a short Retry-After/reset is waited out (with jitter), a long one fails the call, and until it passes
-// every other call fails fast without reaching GitHub. 5xx answers to idempotent requests are retried with jittered
-// exponential backoff.
+// returns the status code; statuses other than the wanted ones become typed failures. Rate limits are honoured: a
+// primary limit blocks the credential that used it up, a secondary limit the whole client. A short wait is waited
+// out (with jitter), a long one fails the call, and until it passes calls under the block fail fast without
+// reaching GitHub. 5xx answers to idempotent requests are retried with jittered exponential backoff (or the
+// answer's Retry-After). One call waits at most maxCallWait in total.
 func (c *Client) call(ctx context.Context, method, path, bearer string, body any, out any, want ...int) (int, error) {
 	var payload []byte
 	if body != nil {
@@ -247,25 +251,40 @@ func (c *Client) call(ctx context.Context, method, path, bearer string, body any
 		}
 		payload = b
 	}
-	if err := c.waitRateLimit(ctx); err != nil {
-		return 0, err
+	scope := sha256.Sum256([]byte(bearer))
+	if d := c.blocked(scope); d > 0 {
+		if d > maxCallWait {
+			return 0, rateLimitFailure(d)
+		}
+		if c.sleep(ctx, d+jitter(d)) != nil {
+			return 0, rateLimitFailure(d)
+		}
 	}
+	var waited time.Duration
 	for attempt := 0; ; attempt++ {
-		code, wait, err := c.send(ctx, method, path, bearer, payload, out, want)
+		code, wait, err := c.send(ctx, method, path, bearer, scope, payload, out, want)
+		if err != nil && attempt > 0 && method == http.MethodDelete && code == http.StatusNotFound {
+			return code, nil // an earlier attempt deleted it and its answer was lost
+		}
 		if err == nil || wait < 0 || attempt >= maxRetries {
 			return code, err
 		}
-		if wait == 0 { // a server error: exponential backoff
+		if wait == 0 { // a server error without Retry-After: exponential backoff
 			wait = retryBase << attempt
 		}
-		if c.sleep(ctx, wait+jitter(wait)) != nil {
+		wait += jitter(wait)
+		if waited+wait > maxCallWait {
+			return code, err
+		}
+		waited += wait
+		if c.sleep(ctx, wait) != nil {
 			return code, err
 		}
 	}
 }
 
 // send makes one attempt. wait says whether a failure may be retried: -1 never, 0 after a backoff, >0 after it.
-func (c *Client) send(ctx context.Context, method, path, bearer string, payload []byte, out any, want []int) (int, time.Duration, error) {
+func (c *Client) send(ctx context.Context, method, path, bearer string, scope [sha256.Size]byte, payload []byte, out any, want []int) (int, time.Duration, error) {
 	var rd io.Reader
 	if payload != nil {
 		rd = bytes.NewReader(payload)
@@ -303,7 +322,9 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, payload 
 	limited := io.LimitReader(resp.Body, limit)
 	for _, w := range want {
 		if resp.StatusCode == w {
-			c.noteRemaining(resp.Header)
+			if resp.Header.Get("X-RateLimit-Remaining") == "0" { // used up: block this credential until the reset
+				c.block(scope, c.resetWait(resp.Header))
+			}
 			if out != nil && resp.StatusCode != http.StatusNotFound {
 				if err := json.NewDecoder(limited).Decode(out); err != nil {
 					return resp.StatusCode, -1, &failure{"bad_response", ""}
@@ -320,8 +341,12 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, payload 
 	_, _ = io.Copy(io.Discard, limited)
 	code := resp.StatusCode
 	status := "HTTP " + strconv.Itoa(code)
-	if wait, ok := c.rateLimited(code, resp.Header, msg.Message); ok {
-		c.block(wait)
+	if wait, primary, ok := c.rateLimited(code, resp.Header, msg.Message); ok {
+		if primary {
+			c.block(scope, wait)
+		} else {
+			c.block(globalScope, wait)
+		}
 		if wait > maxRateWait {
 			return code, -1, rateLimitFailure(wait)
 		}
@@ -330,9 +355,9 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, payload 
 	switch {
 	case code == http.StatusUnauthorized:
 		return code, -1, &failure{"unauthorized", status}
-	case code == http.StatusForbidden && strings.Contains(msg.Message, "not accessible by integration"):
+	case (code == http.StatusForbidden || code == http.StatusUnprocessableEntity) && missingPermission(msg.Message):
 		detail := status + ": the GitHub App lacks a permission this call needs"
-		if strings.Contains(path, runnersPath) {
+		if strings.Contains(path, runnersPath) || strings.Contains(string(payload), `"administration"`) {
 			detail = status + ": " + domain.RunnerPermissionHint
 		}
 		return code, -1, &failure{"permission_missing", detail}
@@ -345,74 +370,87 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, payload 
 	case code >= 300 && code < 400:
 		return code, -1, &failure{"redirected", status}
 	case code >= 500:
-		if method == http.MethodGet || method == http.MethodHead || method == http.MethodPut || method == http.MethodDelete {
-			return code, 0, &failure{"unavailable", status}
+		if method != http.MethodGet && method != http.MethodHead && method != http.MethodPut && method != http.MethodDelete {
+			return code, -1, &failure{"unavailable", status}
 		}
-		return code, -1, &failure{"unavailable", status}
+		wait := time.Duration(0)
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			wait = min(time.Duration(s)*time.Second, maxRateWait)
+		}
+		return code, wait, &failure{"unavailable", status}
 	default:
 		return code, -1, &failure{"unexpected_status", status}
 	}
 }
 
-// rateLimited tells a rate-limit answer and how long to wait: Retry-After, else the primary limit's reset time,
-// else (secondary limit without headers) a minute, as GitHub documents.
-func (c *Client) rateLimited(code int, h http.Header, msg string) (time.Duration, bool) {
+// missingPermission tells GitHub's answers for a permission the App (or the token) lacks.
+func missingPermission(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "not accessible by integration") || strings.Contains(m, "permissions requested are not granted")
+}
+
+// rateLimited tells a rate-limit answer, how long to wait (Retry-After, else the primary limit's reset time, else
+// a minute for a secondary limit without headers, as GitHub documents) and whether it is the primary limit of the
+// credential (else a secondary limit, which GitHub applies to the whole App).
+func (c *Client) rateLimited(code int, h http.Header, msg string) (time.Duration, bool, bool) {
 	if code != http.StatusForbidden && code != http.StatusTooManyRequests {
-		return 0, false
+		return 0, false, false
 	}
+	primary := h.Get("X-RateLimit-Remaining") == "0"
 	if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
-		return time.Duration(s) * time.Second, true
+		return time.Duration(s) * time.Second, primary, true
 	}
-	if h.Get("X-RateLimit-Remaining") == "0" {
-		if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-			return max(time.Unix(reset, 0).Sub(c.now()), 0), true
-		}
-		return secondaryWait, true
+	if primary {
+		return c.resetWait(h), true, true
 	}
 	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") {
-		return secondaryWait, true
+		return secondaryWait, false, true
 	}
-	return 0, false
+	return 0, false, false
 }
 
-// noteRemaining blocks further calls until the reset when a successful answer used up the primary limit.
-func (c *Client) noteRemaining(h http.Header) {
-	if h.Get("X-RateLimit-Remaining") != "0" {
-		return
+// resetWait is the time until X-RateLimit-Reset (a minute when the header is missing).
+func (c *Client) resetWait(h http.Header) time.Duration {
+	reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	if err != nil {
+		return secondaryWait
 	}
-	if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-		c.block(time.Unix(reset, 0).Sub(c.now()))
-	}
+	return max(time.Unix(reset, 0).Sub(c.now()), 0)
 }
 
-// block makes every call wait (or fail fast) until now+d; a later block never shortens an earlier one.
-func (c *Client) block(d time.Duration) {
+// globalScope is the block of the whole client (secondary limits); other scopes are credential hashes.
+var globalScope [sha256.Size]byte
+
+// block makes calls of scope wait (or fail fast) until now+d; a later block never shortens an earlier one.
+func (c *Client) block(scope [sha256.Size]byte, d time.Duration) {
 	if d <= 0 {
 		return
 	}
-	until := c.now().Add(d)
+	now := c.now()
+	until := now.Add(d)
 	c.mu.Lock()
-	if until.After(c.blockedUntil) {
-		c.blockedUntil = until
+	defer c.mu.Unlock()
+	if c.blocks == nil || len(c.blocks) >= maxCachedTokens {
+		for k, t := range c.blocks {
+			if !now.Before(t) {
+				delete(c.blocks, k)
+			}
+		}
+		if c.blocks == nil || len(c.blocks) >= maxCachedTokens {
+			c.blocks = map[[sha256.Size]byte]time.Time{}
+		}
 	}
-	c.mu.Unlock()
+	if until.After(c.blocks[scope]) {
+		c.blocks[scope] = until
+	}
 }
 
-// waitRateLimit waits out a short client-wide block, or fails fast with the wait left for a long one.
-func (c *Client) waitRateLimit(ctx context.Context) error {
+// blocked is how long calls with scope must still wait (its own block or the client-wide one).
+func (c *Client) blocked(scope [sha256.Size]byte) time.Duration {
+	now := c.now()
 	c.mu.Lock()
-	d := c.blockedUntil.Sub(c.now())
-	c.mu.Unlock()
-	switch {
-	case d <= 0:
-		return nil
-	case d > maxRateWait:
-		return rateLimitFailure(d)
-	}
-	if err := c.sleep(ctx, d+jitter(d)); err != nil {
-		return rateLimitFailure(d)
-	}
-	return nil
+	defer c.mu.Unlock()
+	return max(c.blocks[scope].Sub(now), c.blocks[globalScope].Sub(now), 0)
 }
 
 func rateLimitFailure(d time.Duration) *failure {
@@ -473,10 +511,6 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 func (c *Client) RunnerToken(ctx context.Context, creds app.AppCredentials, installationID, repoID int64) (domain.Secret, error) {
 	tok, err := c.mint(ctx, creds, tokenKey{inst: installationID, repoID: repoID, kind: "runner"},
 		map[string]any{"repository_ids": []int64{repoID}, "permissions": RunnerTokenPermissions})
-	var f *failure
-	if errors.As(err, &f) && (f.code == "unprocessable" || f.code == "forbidden" || f.code == "permission_missing") {
-		return domain.Secret{}, fmt.Errorf("minting runner token: %w: %s", domain.ErrGitHubPermissionMissing, domain.RunnerPermissionHint)
-	}
 	return tok, err
 }
 

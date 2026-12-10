@@ -531,3 +531,76 @@ func TestGuardAllowsOnlyTheExactRunnerWrites(t *testing.T) {
 		})
 	}
 }
+
+// Review fixes: a primary limit blocks only the credential that used it up; one call waits at most a minute in
+// total; a 5xx Retry-After is honoured; a retried DELETE that finds nothing succeeded; long listings are refused.
+func TestRateLimitScopeBudgetAndRetries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	other, _ := domain.NewSecret("ghs_other")
+
+	c, s, _ := runnerClient(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+		if r.Header.Get("Authorization") == "Bearer ghs_runner-token" {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(t0.Add(time.Hour).Unix(), 10))
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":1}`)
+	})
+	if _, err := c.Runner(ctx, runnerTok, "acme", "api", 1); !errors.Is(err, domain.ErrGitHubRateLimited) {
+		t.Fatalf("limited: %v", err)
+	}
+	if _, err := c.Runner(ctx, other, "acme", "api", 1); err != nil || s.count() != 2 {
+		t.Fatalf("another credential must not be blocked: %v (hits %d)", err, s.count())
+	}
+
+	// Two 40s Retry-After waits exceed the one-minute budget: the call gives up after the first.
+	budget, bs, bclk := runnerClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.Header().Set("Retry-After", "40")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	if _, err := budget.Runner(ctx, runnerTok, "acme", "api", 1); !errors.Is(err, domain.ErrGitHubRateLimited) || bs.count() != 2 || len(bclk.sleeps()) != 1 {
+		t.Fatalf("budget: %v, hits %d, sleeps %v", err, bs.count(), bclk.sleeps())
+	}
+
+	var mu sync.Mutex
+	n := 0
+	retry, _, rclk := runnerClient(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+		mu.Lock()
+		defer mu.Unlock()
+		n++
+		if n == 1 {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if r.Method == http.MethodDelete { // the first DELETE took effect; its answer was the 503
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":1}`)
+	})
+	if _, err := retry.RemoveRunnerLabel(ctx, runnerTok, "acme", "api", 1, "gpu"); err != nil {
+		t.Fatalf("retried delete: %v", err)
+	}
+	if sl := rclk.sleeps(); len(sl) != 1 || sl[0] < 7*time.Second || sl[0] > 9*time.Second {
+		t.Fatalf("5xx Retry-After not honoured: %v", sl)
+	}
+
+	endless, es, _ := runnerClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		items := strings.TrimSuffix(strings.Repeat(`{"id":1},`, 100), ",")
+		_, _ = fmt.Fprintf(w, `{"total_count":1000000,"runners":[%s]}`, items)
+	})
+	if _, err := endless.Runners(ctx, runnerTok, "acme", "api"); err == nil || !strings.Contains(err.Error(), "too_many") || es.count() != 100 {
+		t.Fatalf("endless listing: %v after %d pages", err, es.count())
+	}
+
+	plain, _, _ := runnerClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"message":"There is at least one repository that does not exist or is not accessible to the parent installation."}`)
+	})
+	if _, err := plain.RunnerToken(ctx, creds(t), 77, 1234); !errors.Is(err, domain.ErrGitHubUnprocessable) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
+		t.Fatalf("a 422 that is not about permissions: %v", err)
+	}
+}

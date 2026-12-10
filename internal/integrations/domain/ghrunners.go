@@ -90,7 +90,8 @@ type RunnerToken struct {
 const MaxRunnerLabels = 100
 
 // ValidateRunnerLabels checks a custom label set before it is sent: 1..100 labels, each 1..100 printable characters
-// without whitespace, commas or slashes (a slash would change the request path of a single-label delete).
+// without whitespace, commas or slashes, and not "." or ".." (either would change the request path of a
+// single-label delete).
 func ValidateRunnerLabels(labels []string) error {
 	if len(labels) == 0 || len(labels) > MaxRunnerLabels {
 		return invalid("labels", "labels_count")
@@ -105,7 +106,7 @@ func ValidateRunnerLabels(labels []string) error {
 
 // ValidateRunnerLabel checks one custom label (see ValidateRunnerLabels).
 func ValidateRunnerLabel(l string) error {
-	if l == "" || len(l) > 100 || strings.ContainsAny(l, ",/") {
+	if l == "" || l == "." || l == ".." || len(l) > 100 || strings.ContainsAny(l, ",/") {
 		return invalid("labels", "label_format")
 	}
 	for _, r := range l {

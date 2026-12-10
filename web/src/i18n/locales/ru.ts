@@ -1417,6 +1417,7 @@ export const ru: Messages = {
     disks: "Диски",
     workloadsTitle: "Управляемые нагрузки",
     workloadsHint: "Раннеры GitHub Actions, которыми Kindevai управляет на этом сервере, и их лимиты.",
+    workloadsManage: "Управлять этими раннерами GitHub",
     workloadsEmpty: "Управляемых нагрузок нет",
     workloadsEmptyHint: "Здесь появятся раннеры GitHub Actions, развёрнутые на этом сервере.",
     wlName: "Раннер",

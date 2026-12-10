@@ -1419,6 +1419,7 @@ export const en = {
     disks: "Disks",
     workloadsTitle: "Managed workloads",
     workloadsHint: "GitHub Actions runners Kindevai manages on this server, with the limits each one was given.",
+    workloadsManage: "Manage these GitHub runners",
     workloadsEmpty: "No managed workloads",
     workloadsEmptyHint: "GitHub Actions runners deployed to this server will show here.",
     wlName: "Runner",

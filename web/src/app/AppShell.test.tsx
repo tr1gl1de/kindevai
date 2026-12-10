@@ -413,7 +413,7 @@ describe("grouped navigation", () => {
     const labels = within(nav).getAllByRole("list").map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent);
     expect(labels).toEqual(["Work", "Infrastructure", "Administration"]);
     expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Tasks", "Approvals", "Alerts"]);
-    expect(groupLinks("Infrastructure")).toEqual(["Runners", "Agents", "Network", "Storage"]);
+    expect(groupLinks("Infrastructure")).toEqual(["Servers", "Runners", "Agents", "Network", "Storage"]);
     expect(groupLinks("Administration")).toEqual(["Users", "Integrations", "Telegram", "Maintenance", "Audit log"]);
     for (const link of within(nav).getAllByRole("link")) {
       const icons = link.querySelectorAll("svg.nav-icon");
@@ -467,7 +467,7 @@ describe("grouped navigation", () => {
     await renderApp("/", "ru");
     await screen.findByRole("heading", { level: 1, name: "Обзор" });
     expect(groupLinks("Работа", "Основное меню")).toEqual(["Обзор", "Проекты", "Задачи", "Согласования", "Алерты"]);
-    expect(groupLinks("Инфраструктура", "Основное меню")).toHaveLength(4);
+    expect(groupLinks("Инфраструктура", "Основное меню")).toHaveLength(5);
     expect(groupLinks("Администрирование", "Основное меню")).toHaveLength(5);
     expect(await screen.findByRole("link", { name: "Согласования 3 ждут решения" })).toBeInTheDocument();
     const user = userEvent.setup();

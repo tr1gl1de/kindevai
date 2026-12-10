@@ -101,6 +101,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         {me.role === "owner" && (
           <>
             <NavGroup label={t("nav.groupInfrastructure")}>
+              <NavItem to="/servers" page="servers" />
               <NavItem to="/runners" page="runners" />
               <NavItem to="/agents" page="agents" />
               <NavItem to="/network" page="network" />

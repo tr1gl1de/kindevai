@@ -168,3 +168,52 @@ func TestRecordStoreFailure(t *testing.T) {
 		t.Fatalf("got %+v", v)
 	}
 }
+
+// An absurd ageSeconds (valid per the contract: only >= 0) cannot push SampledAt out of range.
+func TestRecordClampsTheSampleAge(t *testing.T) {
+	t.Parallel()
+	f := newMetricsFixture(t)
+	m := sampleMetrics(1, nil)
+	m.AgeSeconds = 1 << 50
+	if err := f.n.Record(t.Context(), "r1", m); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := f.n.View(t.Context(), metricsOwner, "r1")
+	if got := f.now.Sub(v.Latest.SampledAt); got != protocol.MaxPolicySeconds*time.Second {
+		t.Fatalf("sampled %v before receipt", got)
+	}
+}
+
+// A sample carrying hardware is the first of a link (or a change): never dropped by the gap, or the inventory would
+// stay stale until the next reconnect.
+func TestRecordKeepsHardwareInsideTheGap(t *testing.T) {
+	t.Parallel()
+	f := newMetricsFixture(t)
+	if err := f.n.Record(t.Context(), "r1", sampleMetrics(1, &protocol.Hardware{Kernel: "6.8"})); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(5 * time.Second)
+	if err := f.n.Record(t.Context(), "r1", sampleMetrics(2, &protocol.Hardware{Kernel: "6.9"})); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := f.n.View(t.Context(), metricsOwner, "r1")
+	if v.Latest.Hardware.Kernel != "6.9" {
+		t.Fatalf("hardware %+v", v.Latest.Hardware)
+	}
+}
+
+func TestViewForgetsTheHistoryOfAnUnknownRunner(t *testing.T) {
+	t.Parallel()
+	f := newMetricsFixture(t)
+	if err := f.n.Record(t.Context(), "gone", sampleMetrics(1, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.n.View(t.Context(), metricsOwner, "gone"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	f.n.mu.Lock()
+	defer f.n.mu.Unlock()
+	if _, ok := f.n.history["gone"]; ok {
+		t.Fatal("history of a removed runner kept")
+	}
+}

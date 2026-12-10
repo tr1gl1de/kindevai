@@ -236,3 +236,47 @@ func TestReporterSendsNewSamplesWithHardwareOncePerLink(t *testing.T) {
 		t.Fatalf("sent %+v", conn.sent)
 	}
 }
+
+type fixedSource struct {
+	raws []domain.Raw
+	i    int
+}
+
+func (f *fixedSource) Read() domain.Raw          { f.i++; return f.raws[min(f.i, len(f.raws))-1] }
+func (f *fixedSource) Hardware() domain.Hardware { return domain.Hardware{} }
+
+// A sample the Control Plane would refuse (it closes the link on an invalid runner.metrics, the runner reconnects and
+// would send it again) is never offered for sending; the governor still sees it.
+func TestMetricsSkipASampleTheContractRefuses(t *testing.T) {
+	t.Parallel()
+	huge := []domain.Filesystem{{Mount: "/tank", Total: 1 << 51, Available: 1}}
+	c := &Collector{Source: &fixedSource{raws: []domain.Raw{{At: t0}, {At: t0.Add(15 * time.Second), Filesystems: huge}}},
+		Now: func() time.Time { return t0.Add(15 * time.Second) }}
+	c.Sample()
+	c.Sample()
+	if _, ok := c.Latest(); !ok {
+		t.Fatal("the governor's sample is kept")
+	}
+	if _, _, ok := c.Metrics(); ok {
+		t.Fatal("an invalid sample is offered for sending")
+	}
+}
+
+// After a suspend (or a paused WSL2 VM) the next reading's rates are averages over the sleep: no sample from it.
+func TestCollectorSkipsTheSampleAcrossASuspend(t *testing.T) {
+	t.Parallel()
+	c, _, now := newCollector()
+	c.Sample()
+	*now = now.Add(15 * time.Second)
+	c.Sample()
+	*now = now.Add(MaxSampleGap + time.Second)
+	c.Sample()
+	if s, _ := c.Latest(); !s.At.Equal(t0.Add(15 * time.Second)) {
+		t.Fatalf("latest from across the suspend: %v", s.At)
+	}
+	*now = now.Add(15 * time.Second)
+	c.Sample()
+	if s, _ := c.Latest(); s.Interval != 15*time.Second {
+		t.Fatalf("sampling did not resume: %+v", s)
+	}
+}

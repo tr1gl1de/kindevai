@@ -109,7 +109,8 @@ func (r *Reader) filesystems(mounts []string) []domain.Filesystem {
 	out := make([]domain.Filesystem, 0, len(mounts))
 	for _, m := range mounts {
 		u, err := r.Statfs(m)
-		if err != nil || u.TotalBytes <= 0 || u.AvailableBytes < 0 || u.AvailableBytes > u.TotalBytes {
+		if err != nil || u.TotalBytes <= 0 || u.TotalBytes > domain.MaxBytes || u.AvailableBytes < 0 ||
+			u.AvailableBytes > u.TotalBytes {
 			continue
 		}
 		out = append(out, domain.Filesystem{Mount: m, Total: u.TotalBytes, Available: u.AvailableBytes})
@@ -138,7 +139,7 @@ func (r *Reader) cgroup(rel string) *domain.Cgroup {
 		return nil
 	}
 	mem, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	if err != nil || mem < 0 {
+	if err != nil || mem < 0 || mem > domain.MaxBytes {
 		return nil
 	}
 	return &domain.Cgroup{UsageUsec: usec, MemoryBytes: mem}

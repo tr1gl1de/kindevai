@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
 // Node metrics (KIN-209, KB KIN-A-31 §3.6): the latest runner.metrics of every runner is stored (one row each,
@@ -55,13 +57,14 @@ func (n *NodeMetrics) Record(ctx context.Context, runnerID string, m protocol.Me
 	at := n.Now()
 	n.mu.Lock()
 	h := n.history[runnerID]
-	if len(h) > 0 && at.Sub(h[len(h)-1].ReceivedAt) < minMetricsGap {
+	if m.Hardware == nil && len(h) > 0 && at.Sub(h[len(h)-1].ReceivedAt) < minMetricsGap {
 		n.mu.Unlock()
 		return nil
 	}
 	n.mu.Unlock()
+	age := min(m.AgeSeconds, protocol.MaxPolicySeconds) // the contract bounds it only below
 	s := NodeMetricsSnapshot{RunnerID: runnerID, Metrics: m, Hardware: m.Hardware, ReceivedAt: at,
-		SampledAt: at.Add(-time.Duration(m.AgeSeconds) * time.Second)}
+		SampledAt: at.Add(-time.Duration(age) * time.Second)}
 	s.Metrics.Hardware = nil
 	if err := n.Repo.SaveNodeMetrics(ctx, s); err != nil {
 		return fmt.Errorf("storing node metrics: %w", err)
@@ -98,6 +101,11 @@ func (n *NodeMetrics) View(ctx context.Context, actor auth.Principal, runnerID s
 		return MetricsView{}, err
 	}
 	if _, err := n.Runners.Runner(ctx, runnerID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) { // removed: its samples go too
+			n.mu.Lock()
+			delete(n.history, runnerID)
+			n.mu.Unlock()
+		}
 		return MetricsView{}, err
 	}
 	latest, err := n.Repo.NodeMetrics(ctx, runnerID)

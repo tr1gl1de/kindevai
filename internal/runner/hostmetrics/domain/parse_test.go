@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -75,8 +77,8 @@ func TestParseDiskstatsKeepsWholeDisks(t *testing.T) {
  179       1 mmcblk0p1 1 0 2 0 1 0 4 0 0 0 0
 `
 	got := ParseDiskstats([]byte(in))
-	want := []Counter{{"dm-0", 8 * 512, 16 * 512}, {"mmcblk0", 2 * 512, 4 * 512}, {"nvme0n1", 100 * 512, 300 * 512},
-		{"sda", 2000 * 512, 4000 * 512}}
+	want := []Counter{{"mmcblk0", 2 * 512, 4 * 512}, {"nvme0n1", 100 * 512, 300 * 512}, {"sda", 2000 * 512, 4000 * 512},
+		{"dm-0", 8 * 512, 16 * 512}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
@@ -148,5 +150,26 @@ func TestParseCPUInfo(t *testing.T) {
 	model, cores, threads = ParseCPUInfo([]byte("processor\t: 0\nBogoMIPS\t: 50\n\nprocessor\t: 1\n"))
 	if model != "" || cores != 2 || threads != 2 {
 		t.Fatalf("arm: got %q %d %d", model, cores, threads)
+	}
+}
+
+// Physical disks come before device-mapper, md and other virtual block devices, so the cap never cuts them.
+func TestParseDiskstatsKeepsPhysicalDisksUnderTheCap(t *testing.T) {
+	t.Parallel()
+	var in strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&in, " 252 %d dm-%d 1 0 1 0 1 0 1 0 0 0 0\n", i, i)
+	}
+	in.WriteString(" 259 0 nvme0n1 1 0 1 0 1 0 1 0 0 0 0\n   8 0 sda 1 0 1 0 1 0 1 0 0 0 0\n")
+	got := ParseDiskstats([]byte(in.String()))
+	if len(got) != MaxDevices || got[0].Name != "nvme0n1" || got[1].Name != "sda" {
+		t.Fatalf("got %d, first %+v", len(got), got[:2])
+	}
+}
+
+func TestParseMeminfoRefusesImpossibleSizes(t *testing.T) {
+	t.Parallel()
+	if _, ok := ParseMeminfo([]byte("MemTotal: 9999999999999999 kB\nMemAvailable: 1 kB\n")); ok {
+		t.Fatal("a size beyond MaxBytes: want unknown")
 	}
 }

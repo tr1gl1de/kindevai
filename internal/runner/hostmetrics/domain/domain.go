@@ -13,6 +13,9 @@ import (
 // MaxNameLen bounds device, interface and mount names (protocol.MaxMetricNameLen); longer ones are skipped.
 const MaxNameLen = 64
 
+// MaxBytes bounds every size (protocol.MaxResourceBytes, 1 PiB): a larger one is left out as unknown.
+const MaxBytes = 1 << 50
+
 // Limits on the entries of one sample (protocol.MaxMetricsFilesystems, MaxMetricsDevices); the rest is dropped.
 const (
 	MaxFilesystems = 8

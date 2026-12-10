@@ -99,3 +99,15 @@ func BenchmarkRead(b *testing.B) {
 		_ = r.Read()
 	}
 }
+
+// A filesystem beyond the wire's size bound (a >1 PiB pool) is left out rather than sent and refused.
+func TestReadDropsFilesystemsBeyondTheBound(t *testing.T) {
+	t.Parallel()
+	r := fixture(t, "testdata/v2-psi")
+	r.Statfs = func(string) (diskusage.Usage, error) {
+		return diskusage.Usage{TotalBytes: domain.MaxBytes + 1, AvailableBytes: 1}, nil
+	}
+	if got := r.Read(); len(got.Filesystems) != 0 {
+		t.Fatalf("got %+v", got.Filesystems)
+	}
+}

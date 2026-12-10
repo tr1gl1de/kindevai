@@ -24,6 +24,10 @@ const (
 	DefaultHardwareEvery = time.Hour
 )
 
+// MaxSampleGap: two readings further apart (a suspend, a paused WSL2 VM, a clock jump) give no sample; the later
+// one starts afresh.
+const MaxSampleGap = time.Hour
+
 // Source reads the node (adapters/procfs).
 type Source interface {
 	Read() domain.Raw
@@ -90,7 +94,7 @@ func (c *Collector) Sample() {
 	}
 	if c.prev != nil {
 		s := domain.Compute(*c.prev, raw)
-		if s.Interval > 0 {
+		if s.Interval > 0 && s.Interval <= MaxSampleGap {
 			c.latest = &s
 		}
 	}
@@ -134,9 +138,18 @@ func (c *Collector) Metrics() (protocol.Metrics, time.Time, bool) {
 	c.mu.Unlock()
 	m := toProtocol(s, c.now())
 	if hw != nil && *hw != (domain.Hardware{}) {
+		mem := hw.MemoryBytes
+		if mem < 0 || mem > domain.MaxBytes {
+			mem = 0
+		}
 		m.Hardware = &protocol.Hardware{CPUModel: text(hw.CPUModel, 2*protocol.MaxMetricNameLen),
-			Cores: max(hw.Cores, 0), Threads: max(hw.Threads, 0), MemoryBytes: max(hw.MemoryBytes, 0),
+			Cores: max(hw.Cores, 0), Threads: max(hw.Threads, 0), MemoryBytes: mem,
 			Kernel: text(hw.Kernel, protocol.MaxMetricNameLen), CgroupV2: hw.CgroupV2}
+	}
+	// The Control Plane closes the link on an invalid runner.metrics and the runner would resend it after
+	// reconnecting: a sample the contract refuses is never offered (the governor still reads it via Latest).
+	if m.Validate() != nil {
+		return protocol.Metrics{}, time.Time{}, false
 	}
 	return m, s.At, true
 }

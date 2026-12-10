@@ -89,7 +89,7 @@ func ParseMeminfo(b []byte) (Memory, bool) {
 		}
 		return true
 	})
-	if seen != 3 || m.Available > m.Total || m.SwapFree > m.SwapTotal {
+	if seen != 3 || m.Available > m.Total || m.SwapFree > m.SwapTotal || m.Total > MaxBytes || m.SwapTotal > MaxBytes {
 		return Memory{}, false
 	}
 	return m, true
@@ -156,8 +156,21 @@ func ParseDiskstats(b []byte) []Counter {
 		}
 		return true
 	})
-	return capSorted(out)
+	// Physical disks first, then device-mapper, md and other virtual devices: the cap never cuts a real disk.
+	slices.SortFunc(out, func(a, b Counter) int {
+		if pa, pb := physical.MatchString(a.Name), physical.MatchString(b.Name); pa != pb {
+			if pa {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out[:min(len(out), MaxDevices)]
 }
+
+// physical matches whole physical disks (SCSI/SATA, virtio, Xen, IDE, NVMe, MMC).
+var physical = regexp.MustCompile(`^((s|v|xv|h)d[a-z]+|nvme\d+n\d+|mmcblk\d+)$`)
 
 // ParseNetDev reads /proc/net/dev: bytes received and transmitted per interface; loopback and the veth pairs of
 // containers are skipped, sorted by name, at most MaxDevices.

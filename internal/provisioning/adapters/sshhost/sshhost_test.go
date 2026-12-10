@@ -55,12 +55,12 @@ func sudoHost(cmd string, in []byte) (string, uint32) {
 
 func TestScanAndHostKeyVerification(t *testing.T) {
 	t.Parallel()
-	s := sshtest.New(t, "deploy", "pw", nil, sudoHost)
+	s := sshtest.New(t, "deploy", "pass", nil, sudoHost)
 	got, err := (sshhost.Connector{}).ScanHostKey(t.Context(), "127.0.0.1", s.Port())
 	if err != nil || got != sshhost.KeyOf(s.Key.PublicKey()) || !strings.HasPrefix(got.Fingerprint, "SHA256:") {
 		t.Fatalf("scan = %+v, %v", got, err)
 	}
-	creds, _ := domain.NewCredentials(domain.AuthPassword, "pw", "", "", "")
+	creds, _ := domain.NewCredentials(domain.AuthPassword, "pass", "", "", "")
 	wrong := known(t, s)
 	wrong.Key.Fingerprint = "SHA256:AAAAg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
 	if _, err := (sshhost.Connector{}).Connect(t.Context(), target(t, s, "deploy"), creds, wrong); !errors.Is(err, domain.ErrHostKeyMismatch) {
@@ -94,7 +94,7 @@ func TestAuthModes(t *testing.T) {
 		{"key", domain.AuthKey, "", string(pem.EncodeToMemory(plain)), "", "", nil},
 		{"key with passphrase", domain.AuthKey, "", string(pem.EncodeToMemory(enc)), "key-phrase", "", nil},
 		{"key without its passphrase", domain.AuthKey, "", string(pem.EncodeToMemory(enc)), "", "", domain.ErrAuth},
-		{"key with a wrong passphrase", domain.AuthKey, "", string(pem.EncodeToMemory(enc)), "bad", "", domain.ErrAuth},
+		{"key with a wrong passphrase", domain.AuthKey, "", string(pem.EncodeToMemory(enc)), "bad-phrase", "", domain.ErrAuth},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

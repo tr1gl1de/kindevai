@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"bytes"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -17,6 +18,7 @@ const (
 
 // MaxSecretLen bounds a password or passphrase; MaxKeyLen bounds a PEM/OpenSSH private key.
 const (
+	MinSecretLen = 4 // shorter values could not be scrubbed from output without mangling it
 	MaxSecretLen = 1024
 	MaxKeyLen    = 12 << 10
 )
@@ -53,6 +55,9 @@ func NewCredentials(method AuthMethod, password, privateKey, passphrase, sudoPas
 		return Credentials{}, fmt.Errorf("%w: unknown login method", ErrInvalidCredentials)
 	}
 	for _, s := range []string{password, passphrase, sudoPassword} {
+		if s != "" && len(s) < MinSecretLen {
+			return Credentials{}, fmt.Errorf("%w: a password must have at least %d characters", ErrInvalidCredentials, MinSecretLen)
+		}
 		if len(s) > MaxSecretLen || strings.ContainsAny(s, "\r\n\x00") {
 			return Credentials{}, fmt.Errorf("%w: a password must be one line of at most %d bytes", ErrInvalidCredentials, MaxSecretLen)
 		}
@@ -75,12 +80,18 @@ func (c Credentials) SudoPasswordFor() []byte {
 	return nil
 }
 
-// Secrets lists every secret value, so output can be scrubbed of them before it is kept or shown.
+// Secrets lists every secret value, so output can be scrubbed of them before it is kept or shown. A private key is
+// also listed line by line, since output is scrubbed one line at a time.
 func (c Credentials) Secrets() [][]byte {
 	var out [][]byte
 	for _, s := range [][]byte{c.Password, c.PrivateKey, c.Passphrase, c.SudoPassword} {
 		if len(s) > 0 {
 			out = append(out, s)
+		}
+	}
+	for _, l := range bytes.Split(c.PrivateKey, []byte("\n")) {
+		if l = bytes.TrimSpace(l); len(l) >= 16 && !bytes.HasPrefix(l, []byte("-----")) {
+			out = append(out, l)
 		}
 	}
 	return out

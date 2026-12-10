@@ -61,6 +61,8 @@ type InstallInput struct {
 // TokenIssuer issues one-time runner enrollment tokens (the runners context).
 type TokenIssuer interface {
 	IssueEnrollmentToken(ctx context.Context, actor auth.Principal) (id string, token []byte, err error)
+	// RevokeEnrollmentToken revokes an unused token (after a failed install); a used one stays as it is.
+	RevokeEnrollmentToken(ctx context.Context, actor auth.Principal, id string) error
 }
 
 // AuditLog records audit events.

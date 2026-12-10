@@ -263,3 +263,29 @@ func TestJobLifecycle(t *testing.T) {
 		t.Fatalf("log kept %d lines, first %q", len(blocked.Log), blocked.Log[0])
 	}
 }
+
+// Review findings (KIN-210): short secrets could not be scrubbed, a private key is scrubbed line by line, and an
+// existing runner unit without --ci-workloads blocks the plan instead of silently staying without CI workloads.
+func TestScrubbableSecretsAndCIWorkloadsBlocker(t *testing.T) {
+	t.Parallel()
+	if _, err := domain.NewCredentials(domain.AuthPassword, "abc", "", "", ""); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("3-character password: %v", err)
+	}
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+	c, err := domain.NewCredentials(domain.AuthKey, "", key, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := domain.Scrub("echo b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ", c.Secrets()); strings.Contains(got, "b3Blbn") {
+		t.Fatalf("a private key line survived: %q", got)
+	}
+	p, _ := domain.ParsePreflight(goodPreflight)
+	p.AgentInstalled = true
+	if b := p.Blockers(); len(b) != 1 || b[0] != "agent_without_ci_workloads" {
+		t.Fatalf("blockers = %v", b)
+	}
+	p.AgentCIWorkloads = true
+	if b := p.Blockers(); len(b) != 0 {
+		t.Fatalf("blockers = %v", b)
+	}
+}

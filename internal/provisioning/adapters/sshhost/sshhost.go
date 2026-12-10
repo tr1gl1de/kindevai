@@ -215,7 +215,7 @@ func (h *Host) exec(ctx context.Context, cmd string, stdin io.Reader, out io.Wri
 	defer stop()
 	if err := s.Run(cmd); err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return fmt.Errorf("%w (the command is stopped on the server by its own timeout)", ctx.Err())
 		}
 		msg := domain.Scrub(lastLines(errBuf.String(), 5), h.creds.Secrets())
 		return fmt.Errorf("%w: %s", err, msg)
@@ -236,8 +236,15 @@ func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 
 // asRoot is the command line that runs script as root with args, and the stdin prefix it needs: the sudo password
 // line for sudo with a password (-k: always asked, so the line is never left over for the script; -p ”: no prompt).
-func (h *Host) asRoot(script string, args ...string) (string, []byte) {
-	cmd := "sh -c " + Quote(script) + " kindevai"
+//
+// The script runs under the server's own `timeout`, so it ends there too when the Control Plane gives up (closing
+// the SSH session does not stop a command without a terminal).
+func (h *Host) asRoot(ctx context.Context, script string, args ...string) (string, []byte) {
+	limit := 20 * time.Minute
+	if d, ok := ctx.Deadline(); ok {
+		limit = time.Until(d) - 15*time.Second
+	}
+	cmd := fmt.Sprintf("timeout -k 15 %d sh -c ", max(int(limit/time.Second), 1)) + Quote(script) + " kindevai"
 	for _, a := range args {
 		cmd += " " + Quote(a)
 	}
@@ -280,7 +287,7 @@ func (h *Host) Privilege(ctx context.Context) (domain.Privilege, error) {
 
 // Preflight implements app.Host.
 func (h *Host) Preflight(ctx context.Context) (string, error) {
-	cmd, in := h.asRoot(PreflightScript)
+	cmd, in := h.asRoot(ctx, PreflightScript)
 	defer clear(in)
 	var out limitedBuffer
 	if err := h.exec(ctx, cmd, bytes.NewReader(in), &out); err != nil {
@@ -297,15 +304,17 @@ var (
 
 // Install implements app.Host: stdin carries the sudo password line (if any), the token line, then the installer.
 func (h *Host) Install(ctx context.Context, in app.InstallInput, line func(string)) error {
-	if !urlRe.MatchString(in.Server) || !versionRe.MatchString(in.Version) || !pkgsRe.MatchString(in.Packages) ||
-		bytes.ContainsAny(in.Token, "\r\n") {
+	switch {
+	case !urlRe.MatchString(in.Server):
+		return fmt.Errorf("the Control Plane URL %q cannot be passed to the installer", in.Server)
+	case !versionRe.MatchString(in.Version), !pkgsRe.MatchString(in.Packages), bytes.ContainsAny(in.Token, "\r\n"):
 		return errors.New("invalid install input")
 	}
 	enroll := "no"
 	if in.Token != nil {
 		enroll = "yes"
 	}
-	cmd, prefix := h.asRoot(InstallScript, in.Server, in.Version, in.Packages, enroll)
+	cmd, prefix := h.asRoot(ctx, InstallScript, in.Server, in.Version, in.Packages, enroll)
 	stdin := make([]byte, 0, len(prefix)+len(in.Token)+1+len(in.Installer))
 	stdin = append(append(append(append(stdin, prefix...), in.Token...), '\n'), in.Installer...)
 	defer clear(stdin)

@@ -41,6 +41,7 @@ type Service struct {
 	ConfirmTTL, CheckTimeout, InstallTimeout time.Duration
 
 	once sync.Once
+	wg   sync.WaitGroup
 	sem  chan struct{}
 	mu   sync.Mutex
 	live map[string]*live
@@ -49,7 +50,10 @@ type Service struct {
 
 // live is a job that is running in this process, with its credentials in memory.
 type live struct {
+	id      string        // never changes
+	target  domain.Target // never changes
 	mu      sync.Mutex
+	saved   time.Time // when the log was last written to the store
 	job     domain.Job
 	actor   auth.Principal
 	confirm chan struct{}
@@ -196,6 +200,15 @@ func (s *Service) Start(ctx context.Context, actor auth.Principal, t domain.Targ
 		}
 		return domain.Job{}, err
 	}
+	s.mu.Lock()
+	for _, l := range s.live {
+		if l.target.Host == t.Host && l.target.Port == t.Port {
+			s.mu.Unlock()
+			c.Wipe()
+			return domain.Job{}, fmt.Errorf("%w: a job for %s is still running", domain.ErrBusy, t.Address())
+		}
+	}
+	s.mu.Unlock()
 	select {
 	case s.sem <- struct{}{}:
 	default:
@@ -210,13 +223,16 @@ func (s *Service) Start(ctx context.Context, actor auth.Principal, t domain.Targ
 	}
 	s.audit(ctx, actor, KindStarted, "provisioning_job:"+j.ID, map[string]string{"target": t.String(), "auth": string(c.Method)})
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	l := &live{job: j, actor: actor, confirm: make(chan struct{}, 1), cancel: cancel}
+	l := &live{id: j.ID, target: t, job: j, actor: actor, confirm: make(chan struct{}, 1), cancel: cancel}
 	s.mu.Lock()
 	s.live[j.ID] = l
 	s.mu.Unlock()
-	go s.run(runCtx, l, c, known)
+	s.wg.Go(func() { s.run(runCtx, l, c, known) })
 	return j, nil
 }
+
+// Wait blocks until every job goroutine has finished its clean-up (credentials wiped, slot released).
+func (s *Service) Wait() { s.wg.Wait() }
 
 // run is the job's goroutine; it owns c and wipes it on every way out.
 func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known domain.KnownHost) {
@@ -280,8 +296,19 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 	select {
 	case <-l.confirm:
 	case <-timer.C:
-		fail(domain.FailExpired, errors.New("the plan was not confirmed in time; the credentials were dropped"))
-		return
+		const msg = "the plan was not confirmed in time; the credentials were dropped"
+		if s.update(ctx, l, func(j *domain.Job) error {
+			if j.Status != domain.StatusAwaiting {
+				return domain.ErrJobState // confirmed at this very moment: install
+			}
+			return j.Fail(domain.FailExpired, msg, s.Now())
+		}) {
+			s.audit(ctx, l.actor, KindFailed, subject, map[string]string{"code": domain.FailExpired})
+			return
+		}
+		if s.snapshot(l).Status != domain.StatusInstalling {
+			return
+		}
 	case <-ctx.Done():
 		return // cancelled: Cancel already recorded it
 	}
@@ -291,6 +318,10 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 	plan := *s.snapshot(l).Plan
 	in := InstallInput{Server: s.Server, Version: releaseVersion(s.Version), Packages: plan.Packages(), Installer: s.Installer}
 	if plan.Runs(domain.StepEnroll) {
+		if s.Tokens == nil {
+			fail(domain.FailEnrollment, errors.New("enrollment tokens are not available"))
+			return
+		}
 		id, tok, err := s.Tokens.IssueEnrollmentToken(installCtx, l.actor)
 		if err != nil {
 			fail(domain.FailEnrollment, err)
@@ -301,11 +332,15 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 		in.Token = tok
 		s.update(ctx, l, func(j *domain.Job) error { j.TokenID = id; return nil })
 	}
-	err = host.Install(installCtx, in, func(line string) {
-		line = domain.Scrub(line, secrets)
-		s.update(ctx, l, func(j *domain.Job) error { j.AddLog(line); return nil })
-	})
+	err = host.Install(installCtx, in, func(line string) { s.log(ctx, l, domain.Scrub(line, secrets)) })
 	if err != nil {
+		// The token was handed to a server in an unknown state: revoke it before the job ends. A token the runner
+		// already used is not revocable and stays as it is.
+		if id := s.snapshot(l).TokenID; id != "" {
+			if rerr := s.Tokens.RevokeEnrollmentToken(ctx, l.actor, id); rerr != nil {
+				s.Logger.Info("enrollment token of a failed provisioning job not revoked", "job", start.ID, "err", rerr)
+			}
+		}
 		fail(domain.FailInstall, err)
 		return
 	}
@@ -333,6 +368,25 @@ func releaseVersion(v string) string {
 		return ""
 	}
 	return "v" + strings.TrimPrefix(v, "v")
+}
+
+// logFlush is how often install output is written to the store; watchers see each line at once.
+const logFlush = time.Second
+
+// log appends a line of install output; the job is saved at most once per logFlush (the next status change saves
+// the rest), so a chatty apt-get does not turn into a database write per line.
+func (s *Service) log(ctx context.Context, l *live, line string) {
+	l.mu.Lock()
+	l.job.AddLog(line)
+	if now := time.Now(); now.Sub(l.saved) >= logFlush {
+		l.saved = now
+		// Saved under the lock, like update, so an older snapshot never overwrites a newer status.
+		if err := s.Jobs.SaveJob(ctx, l.job); err != nil {
+			s.Logger.Error("saving provisioning job", "job", l.id, "err", err)
+		}
+	}
+	l.mu.Unlock()
+	s.notify(l.id)
 }
 
 // update changes the live job under its lock and saves it; false when the change was refused or not saved.

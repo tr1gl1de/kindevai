@@ -52,7 +52,12 @@ else
   kv docker ''
   kv compose ''
 fi
-if [ -f /etc/systemd/system/kindevai-runner.service ]; then kv agent_installed yes; else kv agent_installed no; fi
+if [ -f /etc/systemd/system/kindevai-runner.service ]; then
+  kv agent_installed yes
+  if grep -q -- '--ci-workloads' /etc/systemd/system/kindevai-runner.service; then kv agent_ci_workloads yes; else kv agent_ci_workloads no; fi
+else
+  kv agent_installed no
+fi
 if [ -f /var/lib/kindevai-runner/config.json ]; then kv agent_enrolled yes; else kv agent_enrolled no; fi
 kv agent_state "$(t systemctl is-active kindevai-runner || true)"
 reach() {

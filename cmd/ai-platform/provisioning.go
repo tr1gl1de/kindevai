@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -33,6 +34,9 @@ func newProvisioning(ctx context.Context, inst *bootstrap.Installation, audit *a
 			svc.Tokens = enrollmentTokens{h.Service}
 		}
 	}
+	if svc.Tokens == nil {
+		return nil, errors.New("provisioning: the runners module is not wired")
+	}
 	if err := svc.Recover(ctx); err != nil {
 		return nil, err
 	}
@@ -48,4 +52,8 @@ func (e enrollmentTokens) IssueEnrollmentToken(ctx context.Context, actor auth.P
 		return "", nil, err
 	}
 	return tok.ID, []byte(plain), nil
+}
+
+func (e enrollmentTokens) RevokeEnrollmentToken(ctx context.Context, actor auth.Principal, id string) error {
+	return e.svc.RevokeToken(ctx, actor, id)
 }

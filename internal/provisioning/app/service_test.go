@@ -152,7 +152,15 @@ func (h *fakeHost) Install(_ context.Context, in app.InstallInput, line func(str
 	return nil
 }
 
-type fakeTokens struct{ n int }
+type fakeTokens struct {
+	n       int
+	revoked []string
+}
+
+func (f *fakeTokens) RevokeEnrollmentToken(_ context.Context, _ auth.Principal, id string) error {
+	f.revoked = append(f.revoked, id)
+	return nil
+}
 
 func (f *fakeTokens) IssueEnrollmentToken(context.Context, auth.Principal) (string, []byte, error) {
 	f.n++
@@ -354,6 +362,7 @@ func TestProvisioningKeepsSecretsOutOfStoreAndLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	j = waitFinal(t, f.svc, j.ID)
+	f.svc.Wait()
 	if j.Status != domain.StatusSucceeded || j.TokenID != "tok1" || len(j.Log) != 2 {
 		t.Fatalf("job = %s %s %q", j.Status, j.Error, j.Log)
 	}
@@ -389,8 +398,13 @@ func TestFailedInstallIsScrubbedToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	j = waitFinal(t, f.svc, j.ID)
+	f.svc.Wait()
 	if j.ErrorCode != domain.FailInstall || strings.Contains(j.Error, "sudo-pw-secret") || !strings.Contains(j.Error, "apt failed") {
 		t.Fatalf("job = %s %q", j.ErrorCode, j.Error)
+	}
+	// The token handed to a server whose install failed is revoked (review finding, KIN-210).
+	if len(f.tokens.revoked) != 1 || f.tokens.revoked[0] != j.TokenID {
+		t.Fatalf("revoked = %v, token %s", f.tokens.revoked, j.TokenID)
 	}
 }
 
@@ -399,14 +413,16 @@ func TestReprovisioningDoesNotEnrollAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.confirmKey(t)
-	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_enrolled=yes", 1)
+	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_ci_workloads=yes\nagent_enrolled=yes", 1)
 	f.net.preflight = strings.Replace(f.net.preflight, "missing=git\n", "", 1)
 	j, _ := f.svc.Start(t.Context(), owner, target(t), creds(t))
 	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
 	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, false); err != nil {
 		t.Fatal(err) // nothing dangerous left to confirm
 	}
-	if j = waitFinal(t, f.svc, j.ID); j.Status != domain.StatusSucceeded || j.TokenID != "" || f.tokens.n != 0 {
+	j = waitFinal(t, f.svc, j.ID)
+	f.svc.Wait()
+	if j.Status != domain.StatusSucceeded || j.TokenID != "" || f.tokens.n != 0 {
 		t.Fatalf("job = %s token %q issued %d", j.Status, j.TokenID, f.tokens.n)
 	}
 	if in := f.net.installs[0]; in.Token != nil || in.Packages != "" {
@@ -427,9 +443,14 @@ func TestCancelExpireBusyAndRecover(t *testing.T) {
 	if _, err := f.svc.Start(t.Context(), owner, target(t), creds(t)); !errors.Is(err, domain.ErrBusy) {
 		t.Fatalf("second job: %v", err)
 	}
+	f.svc.MaxRunning = 5
+	if _, err := f.svc.Start(t.Context(), owner, target(t), creds(t)); !errors.Is(err, domain.ErrBusy) {
+		t.Fatalf("second job for the same server: %v", err)
+	}
 	if j = waitFinal(t, f.svc, j.ID); j.ErrorCode != domain.FailExpired {
 		t.Fatalf("unconfirmed job = %s %s", j.Status, j.ErrorCode)
 	}
+	f.svc.Wait()
 
 	f.svc.ConfirmTTL = time.Hour
 	j, err = waitStart(t, f.svc)

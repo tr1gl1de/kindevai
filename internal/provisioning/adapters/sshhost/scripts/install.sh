@@ -10,12 +10,24 @@ IFS= read -r token || token=''
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cat >"$dir/installer.sh"
-if [ -n "$packages" ]; then
-  echo "kindevai: installing $packages from the distribution's repositories"
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -q
+# The plan was made at the preflight; install only what is still missing now (e.g. Docker installed meanwhile).
+todo=''
+for p in $packages; do
+  case $p in
+    docker.io) command -v docker >/dev/null 2>&1 && continue ;;
+    ca-certificates) [ -r /etc/ssl/certs/ca-certificates.crt ] && continue ;;
+    *) command -v "$p" >/dev/null 2>&1 && continue ;;
+  esac
+  todo="$todo $p"
+done
+if [ -n "$todo" ]; then
+  echo "kindevai: installing$todo from the distribution's repositories"
+  # No prompts, keep changed configuration files, wait for a running unattended-upgrades, and never let needrestart
+  # restart services (that could restart an existing Docker daemon).
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
+  apt-get -q -o DPkg::Lock::Timeout=300 update
   # shellcheck disable=SC2086 # a list of validated package names
-  apt-get install -y -q --no-install-recommends $packages
+  apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold $todo
 fi
 set -- runner --ci-workloads
 [ -z "$version" ] || set -- "$@" --version "$version"
@@ -26,4 +38,9 @@ fi
 token=''
 echo "kindevai: installing the runner"
 sh "$dir/installer.sh" "$@"
+unit=/etc/systemd/system/kindevai-runner.service
+if [ -e "$unit" ] && ! grep -q -- '--ci-workloads' "$unit"; then
+  echo "kindevai: $unit was kept and has no --ci-workloads; add it to ExecStart (and SupplementaryGroups=docker)"
+  exit 1
+fi
 echo "kindevai: provisioning finished"

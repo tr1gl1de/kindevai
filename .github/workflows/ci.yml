@@ -84,6 +84,9 @@ jobs:
       - run: make test-integration
         env:
           KINDEV_REQUIRE_SANDBOX: "1" # the sandbox tests must run here, never skip
+          KINDEV_REQUIRE_DOCKER: "1" # CI workloads Docker adapter (KIN-212): real daemon
+          KINDEV_REQUIRE_CGROUP_LIMITS: "1" # runner slice limits, set through passwordless sudo
+          GO_TEST_TIMEOUT: 15m # cold pulls of the runner and dind images
 
   vuln:
     runs-on: ubuntu-latest

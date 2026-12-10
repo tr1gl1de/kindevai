@@ -382,8 +382,9 @@ func TestConflictingOperationIsRejected(t *testing.T) {
 	if len(acts) != 1 || acts[0].Op != protocol.OpStop {
 		t.Fatalf("actions %+v", acts)
 	}
-	// KIN-221: the action expires with the operation lock; a node offline longer refuses it instead of acting late.
-	if acts[0].ExpiresAt != f.now.Add(domain.OpLockTTL).UnixMilli() {
+	// KIN-221: the action expires (with the agent's skew allowance) no later than the operation lock; a node
+	// offline longer refuses it instead of acting late.
+	if exp := time.UnixMilli(acts[0].ExpiresAt); !exp.Add(protocol.ActionClockSkew).Equal(f.now.Add(domain.OpLockTTL)) {
 		t.Fatalf("action expiry %d", acts[0].ExpiresAt)
 	}
 	a := f.cmds.applies(t, "nodea")

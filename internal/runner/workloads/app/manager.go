@@ -405,8 +405,8 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 
 var errClosing = errors.New("the workload manager is shutting down")
 
-// ActionClockSkew is how far the node's clock may lag behind the Control Plane's before an action counts as expired.
-const ActionClockSkew = 5 * time.Minute
+// ActionClockSkew: see protocol.ActionClockSkew.
+const ActionClockSkew = protocol.ActionClockSkew
 
 // queue keeps an action result for the next status: one per action id, at most MaxUnsentActions (oldest dropped).
 func (m *Manager) queue(r protocol.WorkloadActionResult) {

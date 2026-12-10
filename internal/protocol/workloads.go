@@ -285,6 +285,10 @@ type WorkloadsAction struct {
 // ActionCodeExpired: the action arrived after its ExpiresAt; nothing was done.
 const ActionCodeExpired = "expired"
 
+// ActionClockSkew is how far the node's clock may lag behind the Control Plane's: the agent refuses an action only
+// after ExpiresAt+ActionClockSkew, so the Control Plane sets ExpiresAt that much before it stops waiting.
+const ActionClockSkew = 5 * time.Minute
+
 // Actual states of a runner (KIN-A-31 §3.8).
 const (
 	ActualProvisioning = "provisioning"

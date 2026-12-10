@@ -31,6 +31,8 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/nsbox"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/adapters/procfs"
+	hostmetrics "github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
@@ -427,7 +429,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal},
+	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
+	metrics := &hostmetrics.Collector{Source: procfs.New()}
+	go func() { _ = metrics.Run(ctx) }()
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
+		&hostmetrics.Reporter{Source: metrics}},
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
 	return conn.Run(ctx, en, id)
 }

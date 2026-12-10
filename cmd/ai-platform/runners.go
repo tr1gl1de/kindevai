@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -29,9 +30,10 @@ func newRunnerGateway(inst *bootstrap.Installation, hub *runnersapp.Hub, tel *ru
 		Gateway: &runnersapp.Gateway{Runners: runnersdb.New(inst.DB), Hub: hub, Rand: rand.Reader, Now: time.Now,
 			NewID: rand.Text, Logger: logger},
 		// Reconnects back off from 1s to 60s, so 30 attempts a minute per address leaves room for NAT-shared runners.
-		Limiter:  ratelimit.New(ratelimit.Config{Burst: 30, Every: 2 * time.Second, MaxKeys: 10_000}, time.Now),
-		Config:   runnersgw.Config{PlainPeers: plainPeers, Audiences: audiences},
-		Messages: runnersgw.TelemetryMessages(tel, time.Now, logger), // KIN-20 heartbeat, capabilities, storage
+		Limiter: ratelimit.New(ratelimit.Config{Burst: 30, Every: 2 * time.Second, MaxKeys: 10_000}, time.Now),
+		Config:  runnersgw.Config{PlainPeers: plainPeers, Audiences: audiences},
+		// KIN-20 heartbeat, capabilities, storage; KIN-209 runner.metrics (which also grants "metrics").
+		Messages: mergeMessages(runnersgw.TelemetryMessages(tel, time.Now, logger), runnersgw.MetricsMessages(tel.Metrics, logger)),
 		Logger:   logger,
 	}
 }
@@ -40,7 +42,16 @@ func newRunnerGateway(inst *bootstrap.Installation, hub *runnersapp.Hub, tel *ru
 func newTelemetry(inst *bootstrap.Installation, msg *messagingModule, logger *slog.Logger) *runnersapp.Telemetry {
 	repo := runnersdb.New(inst.DB)
 	return &runnersapp.Telemetry{Repo: repo, Runners: repo, Tx: db.Transactor{DB: inst.DB}, Outbox: msg.Outbox, Now: time.Now,
-		Logger: logger}
+		Logger: logger, Metrics: &runnersapp.NodeMetrics{Repo: repo, Runners: repo, Now: time.Now}}
+}
+
+// mergeMessages joins gateway message sets; each type belongs to one set.
+func mergeMessages(sets ...map[string]runnersgw.MessageFunc) map[string]runnersgw.MessageFunc {
+	out := map[string]runnersgw.MessageFunc{}
+	for _, s := range sets {
+		maps.Copy(out, s)
+	}
+	return out
 }
 
 // startTelemetry runs the unreachable sweep, the Control Plane's own storage metrics (its data directory) and the

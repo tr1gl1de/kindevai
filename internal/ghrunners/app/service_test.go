@@ -267,6 +267,7 @@ func TestLabelsRequest(t *testing.T) {
 		t.Fatalf("unregistered: %+v", got)
 	}
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 77})
+	f.gh.runners[1] = []GitHubRunner{{ID: 77, Name: r.Name}}
 	_ = f.svc.LabelsRequest(t.Context(), "nodea", protocol.WorkloadsLabelsRequest{RequestID: "l2", RunnerID: r.ID, Op: protocol.LabelsRemove})
 	_ = f.svc.HandleLabels(t.Context(), delivery(f.out.topic(TopicLabels)[1]))
 	_ = f.svc.LabelsRequest(t.Context(), "nodea", protocol.WorkloadsLabelsRequest{RequestID: "l3", RunnerID: r.ID, Op: protocol.LabelsRestore})

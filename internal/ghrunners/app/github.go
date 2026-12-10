@@ -99,9 +99,10 @@ func (s *Service) HandleLabels(ctx context.Context, d messaging.Delivery) error 
 	case err != nil:
 		return err
 	default:
-		if p.Op == protocol.LabelsRestore {
+		err = s.ownRegistration(ctx, r)
+		if err == nil && p.Op == protocol.LabelsRestore {
 			err = s.GitHub.SetLabels(ctx, r.Repo, r.GitHubRunnerID, r.Spec.Labels)
-		} else {
+		} else if err == nil {
 			err = s.GitHub.RemoveLabels(ctx, r.Repo, r.GitHubRunnerID)
 		}
 		if err != nil {
@@ -116,6 +117,24 @@ func (s *Service) HandleLabels(ctx context.Context, d messaging.Delivery) error 
 	}
 	answer.OK = answer.Code == ""
 	return s.sendLive(ctx, p.NodeID, protocol.TypeWorkloadsLabelsResult, answer)
+}
+
+// ownRegistration checks that GitHub lists the runner's registration id under the runner's own name. The id comes
+// from the agent (the runner's .runner file, which a workflow could rewrite): labels are changed only on a runner
+// that is this one, never on another runner of the repository (KIN-221). ErrGitHubNotFound: not this runner's.
+func (s *Service) ownRegistration(ctx context.Context, r domain.Runner) error {
+	listed, err := s.GitHub.Runners(ctx, r.Repo)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(listed, func(g GitHubRunner) bool { return g.ID == r.GitHubRunnerID && g.Name == r.Name }) {
+		return nil
+	}
+	if slices.ContainsFunc(listed, func(g GitHubRunner) bool { return g.ID == r.GitHubRunnerID }) {
+		s.logger().Warn("refusing a labels change on a GitHub runner whose name is not the runner's", "runner", r.ID,
+			"githubRunnerId", r.GitHubRunnerID)
+	}
+	return ErrGitHubNotFound
 }
 
 // HandleSync reconciles with GitHub (every 5 minutes and on the Owner's refresh): the App's repositories by id
@@ -258,9 +277,11 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 }
 
 func (s *Service) syncRegistrations(ctx context.Context, repoID int64, known map[string]int64, listed []GitHubRunner) error {
-	ids := make([]int64, 0, len(listed))
+	// A registration counts only under the runner's own name: an id the agent reported that GitHub lists under
+	// another name (another runner's) is lost, and the agent registers the runner again (KIN-221).
+	names := make(map[int64]string, len(listed))
 	for _, g := range listed {
-		ids = append(ids, g.ID)
+		names[g.ID] = g.Name
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		rs, err := s.Repo.Runners(ctx, "")
@@ -269,7 +290,8 @@ func (s *Service) syncRegistrations(ctx context.Context, repoID int64, known map
 		}
 		nodes := map[string]bool{}
 		for _, r := range rs {
-			if r.Repo.ID != repoID || slices.Contains(ids, r.GitHubRunnerID) || known[r.ID] != r.GitHubRunnerID {
+			name, listedID := names[r.GitHubRunnerID]
+			if r.Repo.ID != repoID || listedID && name == r.Name || known[r.ID] != r.GitHubRunnerID {
 				continue
 			}
 			lost := r.GitHubRunnerID

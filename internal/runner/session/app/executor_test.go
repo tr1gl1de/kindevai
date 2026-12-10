@@ -503,6 +503,23 @@ func TestUnknownCommandKindIsAcknowledged(t *testing.T) {
 	}
 }
 
+// TestWorkloadsCommandsAcknowledgedByOlderRunner: a runner without a workload manager (every runner before KIN-213)
+// takes workloads.apply and workloads.action as unknown kinds — applied as no-ops, so the channel ACKs them and the
+// command stream never stalls (KIN-208 compatibility).
+func TestWorkloadsCommandsAcknowledgedByOlderRunner(t *testing.T) {
+	t.Parallel()
+	x, _, _, _ := newExecutor(domain.Policy{})
+	for _, kind := range []string{protocol.CommandWorkloadsApply, protocol.CommandWorkloadsAction} {
+		cmd := protocol.Command{Epoch: "e", Seq: 1, ID: kind + "/1", Kind: kind, Body: []byte(`{"generation":1,"runners":[]}`)}
+		if err := cmd.Validate(); err != nil {
+			t.Fatalf("%s: not a valid command: %v", kind, err)
+		}
+		if err := x.Command(t.Context(), cmd); err != nil {
+			t.Fatalf("%s: %v (the channel would re-send it forever)", kind, err)
+		}
+	}
+}
+
 // A finished attempt's assignment re-delivered later (lost ACK, restored cursor) never runs again.
 func TestFinishedAttemptIsNotRunAgain(t *testing.T) {
 	t.Parallel()

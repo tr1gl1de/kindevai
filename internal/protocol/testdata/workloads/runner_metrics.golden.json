@@ -1,0 +1,71 @@
+{
+  "intervalSec": 15,
+  "ageSeconds": 2,
+  "cpu": {
+    "usagePercent": 37.5,
+    "cores": 8
+  },
+  "memory": {
+    "totalBytes": 17179869184,
+    "availableBytes": 9663676416,
+    "swapTotalBytes": 2147483648,
+    "swapUsedBytes": 1048576
+  },
+  "pressure": {
+    "cpu": {
+      "someAvg10": 1.5,
+      "someAvg60": 0.8,
+      "fullAvg10": 0,
+      "fullAvg60": 0
+    },
+    "memory": {
+      "someAvg10": 0.1,
+      "someAvg60": 0.05,
+      "fullAvg10": 0,
+      "fullAvg60": 0
+    },
+    "io": {
+      "someAvg10": 0,
+      "someAvg60": 2,
+      "fullAvg10": 0,
+      "fullAvg60": 1
+    }
+  },
+  "filesystems": [
+    {
+      "mount": "/",
+      "totalBytes": 107374182400,
+      "availableBytes": 42949672960
+    }
+  ],
+  "disks": [
+    {
+      "device": "sda",
+      "readBytesPerSec": 1024,
+      "writeBytesPerSec": 4096
+    }
+  ],
+  "network": [
+    {
+      "interface": "eth0",
+      "rxBytesPerSec": 2048,
+      "txBytesPerSec": 512
+    }
+  ],
+  "workloads": {
+    "cpuPercent": 12.5,
+    "memoryBytes": 2147483648
+  },
+  "ai": {
+    "cpuPercent": 3,
+    "memoryBytes": 536870912
+  },
+  "hardware": {
+    "cpuModel": "AMD EPYC 7B13",
+    "cores": 4,
+    "threads": 8,
+    "memoryBytes": 17179869184,
+    "kernel": "6.8.0-49-generic",
+    "cgroupV2": true
+  }
+}

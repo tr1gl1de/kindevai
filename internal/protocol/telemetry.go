@@ -55,6 +55,9 @@ type Capabilities struct {
 	// Terminal reports that the runner's operator started it with --allow-terminal (KIN-138). Informational: the
 	// Control Plane shows it read-only and cannot change it.
 	Terminal bool `json:"terminal,omitempty"`
+	// Workloads is present only on a runner started with --ci-workloads (KIN-208, owner decision 3): what it can
+	// run as GitHub Actions runners. A Control Plane that predates it ignores the field.
+	Workloads *WorkloadsCapability `json:"workloads,omitempty"`
 }
 
 // Volume roles of runner.storage.

@@ -222,6 +222,17 @@ in the runner's own Docker volume. Stopping a runner first removes its labels on
 job (the drain timeout then kills it, logged as `job_force_terminated`). AI attempts on such a runner run only in the
 strict egress sandbox; a host without Docker, manageable slices or the strict sandbox reports why and runs nothing.
 
+**Resource Governor.** On such a runner the agent also watches the whole OS (CPU, MemAvailable, PSI, free disk on
+Docker's filesystem) every check interval of the node's resource policy, without the Control Plane. Sustained load
+over the policy's thresholds suspends managed runners one at a time — idle before busy, lower priority first; a busy
+one finishes its job first and is killed only in a critical memory state when the policy allows `forceStop`. Once
+the recovery thresholds have held for their window, suspended runners start again one at a time, `startupIntervalSec`
+apart. On small nodes absolute memory minimums apply on top of the percentages. A runner stopped by hand, or held
+for any other reason, is never started by the governor, and nothing starts without fresh metrics. Third-party
+applications, AI sessions and the agent itself are never touched. Each decision is written to
+`<data dir>/workloads/governor-decisions.jsonl` (reason, metrics, threshold, policy, outcome; 1000 lines, one rotated
+file) and reported to the Control Plane.
+
 ### Runner daemon (`ai-runner`)
 
 `ai-runner` is the second binary (`cmd/ai-runner`, linux/darwin × amd64/arm64, release archives

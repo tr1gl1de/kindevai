@@ -64,6 +64,7 @@ const (
 	WorkDir      = RunnerHome + "/_work"
 	ExternalsDir = RunnerHome + "/externals"
 	SocketDir    = "/run/kindevai-docker"
+	DindRunDir   = "/run" // the sidecar's tmpfs (SocketDir, a volume, is mounted inside it)
 	DockerHost   = "unix://" + SocketDir + "/docker.sock"
 	RunnerUser   = "runner"
 	RunnerUID    = 1001
@@ -319,6 +320,7 @@ type Host struct {
 const (
 	MountVolume = "volume"
 	MountBind   = "bind"
+	MountTmpfs  = "tmpfs" // the dind sidecar's /run only (KIN-217)
 )
 
 // Mount is one mount of a container.
@@ -424,7 +426,8 @@ func NewPlan(h Host, s Spec) (Plan, error) {
 		dind := ContainerSpec{Role: RoleDind, Name: ContainerName(s.ID, RoleDind), Image: s.SidecarImage.Pinned(),
 			Cmd: []string{"dockerd", "--host=" + DockerHost, "--group=" + strconv.Itoa(DockerGID)},
 			Env: []string{"DOCKER_TLS_CERTDIR="}, Labels: Labels(h.Node, s.ID, RoleDind),
-			Mounts: []Mount{work, ext, sock, data}, Privileged: true, CgroupnsPrivate: true,
+			// /run is a tmpfs: pid files of the inner dockerd/containerd never survive a stop (KIN-217).
+			Mounts: []Mount{{Type: MountTmpfs, Target: DindRunDir}, work, ext, sock, data}, Privileged: true, CgroupnsPrivate: true,
 			CgroupParent: h.CgroupParent, NanoCPUs: cpus, Memory: mem, MemorySwap: memSwap, Network: net.Name,
 			StopTimeout: StopTimeoutSec}
 		p.Containers = []ContainerSpec{runner, dind}

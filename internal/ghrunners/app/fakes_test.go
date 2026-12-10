@@ -347,6 +347,10 @@ func (f *fakeGitHub) RemoveLabels(_ context.Context, _ domain.Repository, id int
 	return nil
 }
 
+func (f *fakeGitHub) DeleteRunner(_ context.Context, _ domain.Repository, id int64) error {
+	return f.call(fmt.Sprintf("delete runner %d", id))
+}
+
 type liveMsg struct {
 	Type    string
 	Payload any

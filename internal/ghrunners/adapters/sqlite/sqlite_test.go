@@ -99,6 +99,7 @@ func TestNodeAndDecisions(t *testing.T) {
 	n.Next()
 	n.ReportedGeneration, n.Refused, n.BudgetCPUMillis, n.PolicyJSON, n.PolicyUpdatedBy = 1, "not_enabled", 2000, "{}", "u1"
 	n.PolicyUpdatedAt, n.StatusAt = &t0, &t0
+	n.SetCriticalApps(true, "u1", t0) // KIN-217
 	if err := r.SaveNode(ctx, n); err != nil {
 		t.Fatal(err)
 	}

@@ -83,6 +83,7 @@ type Manager struct {
 	unsent    []protocol.WorkloadActionResult
 	decisions []protocol.GovernorDecision
 	budgetGen int64
+	disk      map[string]time.Time // runner id → its last dind disk check (KIN-217)
 	changed   chan struct{}
 	kick      chan struct{}
 	ops       sync.WaitGroup
@@ -604,6 +605,7 @@ func (m *Manager) Reconcile(ctx context.Context) {
 			ctx, done := m.begin(id)
 			defer done()
 			_ = m.step(ctx, id) // a failure is in the runner's state; the next pass retries
+			m.tidyDisk(ctx, id)
 		}()
 	}
 }

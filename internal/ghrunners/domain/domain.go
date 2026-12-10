@@ -361,6 +361,11 @@ type Node struct {
 	PolicyUpdatedBy   string
 	PolicyUpdatedAt   *time.Time
 	StatusAt          *time.Time
+	// CriticalApps: the Owner flagged the node as hosting critical third-party applications (KIN-217): host-socket
+	// runners need an explicit confirmation there.
+	CriticalApps   bool
+	CriticalAppsBy string
+	CriticalAppsAt *time.Time
 }
 
 // Next bumps the node's generation for a new desired state.

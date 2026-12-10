@@ -203,6 +203,9 @@ func (m *Manager) build(ctx context.Context, id string) error {
 	if err := m.Slices.Apply(ctx, id, domainResources(r.Spec.Resources)); err != nil {
 		return err
 	}
+	if err := prepareHostWorkDir(p); err != nil {
+		return err
+	}
 	if err := m.Engine.Create(ctx, p); err != nil {
 		return err
 	}
@@ -224,6 +227,9 @@ func (m *Manager) provision(ctx context.Context, id string) error {
 	if err := m.pull(ctx, r.Spec); err != nil {
 		return err
 	}
+	// The containers are gone, and their config volume may be too: the registration is read from the volume again
+	// (adopted when it survived), never assumed from the state (a listener would wait forever for its files).
+	m.update(id, func(x *Runner) { x.GitHubRunnerID = 0 })
 	if err := m.build(ctx, id); err != nil {
 		return err
 	}
@@ -378,7 +384,13 @@ func (m *Manager) register(ctx context.Context, id string) error {
 	}
 	tok, err := m.CP.Token(ctx, id, protocol.TokenRegistration)
 	if err != nil {
-		return withReason(reasonOf(err), fmt.Errorf("registration token: %w", err))
+		reason := reasonOf(err)
+		if code(err) == protocol.TokenCodeNotPermitted && r.Spec.GitHubRunnerID != 0 {
+			// The Control Plane counts the runner registered, but its registration (config volume) is gone here:
+			// registration_lost makes it send reregister, which permits a new token (KIN-217).
+			reason = protocol.ReasonRegistrationLost
+		}
+		return withReason(reason, fmt.Errorf("registration token: %w", err))
 	}
 	out, err := m.exec(ctx, id, cmd, domain.TokenEnv(tok.Token))
 	if err != nil {
@@ -600,15 +612,18 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	m.cleanHostWorkDir(ctx, id, r)
 	if err := m.Engine.Remove(ctx, id, true); err != nil {
 		return err
 	}
+	m.removeHostWorkDir(r)
 	if err := m.Slices.Remove(ctx, id); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	delete(m.st.Runners, id)
 	delete(m.locks, id) // the caller still holds the old lock; a recreated runner gets a new one
+	delete(m.disk, id)
 	if err := m.saveLocked(); err != nil {
 		m.log().Error("workloads state not saved", "err", err)
 	}

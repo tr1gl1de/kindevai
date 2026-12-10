@@ -68,6 +68,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 			byID[rs[i].ID] = &rs[i]
 		}
 		dirty := map[string]bool{}
+		var lost []string
 		if !stale {
 			reported := map[string]bool{}
 			for _, x := range st.Runners {
@@ -75,6 +76,9 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				r := byID[x.ID]
 				if r == nil {
 					continue
+				}
+				if lostReport(x) {
+					lost = append(lost, x.ID)
 				}
 				// A registration the sync found lost is cleared by the next generation: a report that predates it
 				// must not bring the old id back.
@@ -112,6 +116,12 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 		}
 		for id := range dirty {
 			if err := s.Repo.SaveRunner(ctx, *byID[id]); err != nil {
+				return err
+			}
+		}
+		// After the saves: the reregister locks the stored runner.
+		for _, id := range lost {
+			if err := s.reregisterLost(ctx, id); err != nil {
 				return err
 			}
 		}
@@ -167,8 +177,12 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 	if err := s.Repo.DeleteRunner(ctx, r.ID); err != nil {
 		return err
 	}
+	if err := s.deleteRegistration(ctx, r); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	delete(s.logs, r.ID)
+	delete(s.rereg, r.ID)
 	s.mu.Unlock()
 	for _, k := range []string{AlertSuspended, AlertProblem} {
 		if err := s.clear(ctx, r, k, r.Status.Reason); err != nil {

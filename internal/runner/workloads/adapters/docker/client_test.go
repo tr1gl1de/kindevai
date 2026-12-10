@@ -325,3 +325,35 @@ func TestTopReturnsCommandLines(t *testing.T) {
 		t.Fatalf("requests = %v", s)
 	}
 }
+
+// KIN-217: only running containers without a Kindevai owner label count as other applications on the node.
+func TestForeignContainersCountsRunningUnlabelled(t *testing.T) {
+	t.Parallel()
+	var filter string
+	c, _ := serve(t, "1.47", func(w http.ResponseWriter, r *http.Request) {
+		filter = r.URL.Query().Get("filters")
+		_, _ = io.WriteString(w, `[{"Id":"a","Labels":{}},{"Id":"b","Labels":{"app":"db"}},
+			{"Id":"c","Labels":{"io.kindevai.owner":"node1"}},{"Id":"d","Labels":{"io.kindevai.owner":"other"}}]`)
+	})
+	e, _ := NewEngine(c, "node1", func(string) bool { return true })
+	n, err := e.ForeignContainers(t.Context())
+	if err != nil || n != 2 || !strings.Contains(filter, `"running"`) {
+		t.Fatalf("foreign = %d %v (filter %s)", n, err, filter)
+	}
+}
+
+// The dind disk check and prune go only into an owned runner's sidecar: an unknown runner gets no request at all.
+func TestDindPruneIsRefusedForUnknownRunners(t *testing.T) {
+	t.Parallel()
+	c, f := serve(t, "1.47", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `[]`) })
+	e, _ := NewEngine(c, "node1", func(id string) bool { return id == "r1" })
+	if err := e.PruneDind(t.Context(), "r2"); !errors.Is(err, ErrNotOwned) {
+		t.Fatalf("prune: %v", err)
+	}
+	if _, _, err := e.DindDisk(t.Context(), "r2"); !errors.Is(err, ErrNotOwned) {
+		t.Fatalf("disk: %v", err)
+	}
+	if got := f.seen(); len(got) != 0 {
+		t.Fatalf("requests: %v", got)
+	}
+}

@@ -513,6 +513,7 @@ func TestCapabilitiesWorkloads(t *testing.T) {
 		"duplicate mode":               mut(func(w *WorkloadsCapability) { w.Modes = []string{DockerModeIsolated, DockerModeIsolated} }),
 		"unknown driver":               mut(func(w *WorkloadsCapability) { w.CgroupDriver = "lxc" }),
 		"version control chars":        mut(func(w *WorkloadsCapability) { w.DockerVersion = "1\x00" }),
+		"negative foreign containers":  mut(func(w *WorkloadsCapability) { n := -1; w.ForeignContainers = &n }),
 	} {
 		expectInvalid(t, name, err)
 	}

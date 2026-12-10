@@ -77,6 +77,8 @@ type DeployInput struct {
 	Spec         SpecInput
 	// ConfirmOversubscription is the Owner's explicit consent to limits beyond the node's capacity.
 	ConfirmOversubscription bool
+	// ConfirmCriticalApps is the Owner's explicit consent to host-socket on a node hosting third-party applications.
+	ConfirmCriticalApps bool
 }
 
 // checkWire validates a runner against the wire contract (formats, limits).
@@ -155,6 +157,11 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 				return err
 			}
 			info := infos[nodeID]
+			if sp.DockerMode == protocol.DockerModeHostSocket {
+				if err := s.checkHostSocket(ctx, info, repo, in.ConfirmCriticalApps); err != nil {
+					return err
+				}
+			}
 			add := make([]domain.Resources, in.Count)
 			for i := range add {
 				add[i] = sp.Resources
@@ -178,8 +185,9 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 					Subject: subject(r.ID), Details: map[string]string{"node": nodeID, "name": r.Name,
 						"repository": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10),
 						"dockerMode": Wire(r).EffectiveDockerMode(), "cpuMillis": strconv.FormatInt(sp.Resources.CPUMillis, 10),
-						"memoryBytes":   strconv.FormatInt(sp.Resources.MemoryBytes, 10),
-						"oversubscribe": strconv.FormatBool(in.ConfirmOversubscription)}}); err != nil {
+						"memoryBytes":         strconv.FormatInt(sp.Resources.MemoryBytes, 10),
+						"oversubscribe":       strconv.FormatBool(in.ConfirmOversubscription),
+						"confirmCriticalApps": strconv.FormatBool(in.ConfirmCriticalApps)}}); err != nil {
 					return err
 				}
 				out = append(out, r)
@@ -328,6 +336,11 @@ func (s *Service) Operate(ctx context.Context, actor auth.Principal, id, op stri
 }
 
 func (s *Service) operate(ctx context.Context, actor auth.Principal, id, op string) (domain.Runner, error) {
+	return s.operateAs(ctx, auditapp.UserActor(actor), id, op)
+}
+
+// operateAs runs op on behalf of actor (the Owner, or the system for an automatic reregister).
+func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op string) (domain.Runner, error) {
 	r, err := s.Repo.Runner(ctx, id)
 	if err != nil {
 		return domain.Runner{}, err
@@ -356,7 +369,7 @@ func (s *Service) operate(ctx context.Context, actor auth.Principal, id, op stri
 	if op == domain.OpRemove {
 		kind = KindRemoveRequested
 	}
-	if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: kind, Subject: subject(r.ID),
+	if err := s.Audit.Record(ctx, auditapp.Entry{Actor: actor, Kind: kind, Subject: subject(r.ID),
 		Details: map[string]string{"op": op, "action": actionID, "name": r.Name, "node": r.NodeID}}); err != nil {
 		return domain.Runner{}, err
 	}

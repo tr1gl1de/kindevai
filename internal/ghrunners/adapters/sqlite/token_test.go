@@ -35,6 +35,7 @@ func (tokenGitHub) Token(context.Context, domain.Repository, string) (string, ti
 }
 func (tokenGitHub) SetLabels(context.Context, domain.Repository, int64, []string) error { return nil }
 func (tokenGitHub) RemoveLabels(context.Context, domain.Repository, int64) error        { return nil }
+func (tokenGitHub) DeleteRunner(context.Context, domain.Repository, int64) error        { return nil }
 
 type workloadsNode struct{}
 

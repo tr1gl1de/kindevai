@@ -204,7 +204,10 @@ func (e *Engine) checkPlan(p domain.Plan) error {
 			if m.Type == domain.MountBind && p.Mode != domain.ModeHostSocket {
 				return bad("bind mount in " + c.Name)
 			}
-			if m.Type != domain.MountBind && m.Type != domain.MountVolume {
+			if m.Type == domain.MountTmpfs && (c.Role != domain.RoleDind || m.Target != domain.DindRunDir || m.Source != "") {
+				return bad("tmpfs in " + c.Name)
+			}
+			if m.Type != domain.MountBind && m.Type != domain.MountVolume && m.Type != domain.MountTmpfs {
 				return bad("mount type in " + c.Name)
 			}
 		}
@@ -499,4 +502,45 @@ func (e *Engine) Inventory(ctx context.Context) ([]Object, error) {
 		add("network", n.Name, "", n.Labels)
 	}
 	return out, nil
+}
+
+// ForeignContainers counts the running containers on the daemon that carry no Kindevai owner label: other
+// applications on the node (KIN-217). The Control Plane refuses host-socket there unless the Owner confirms.
+func (e *Engine) ForeignContainers(ctx context.Context) (int, error) {
+	cs, err := e.c.ListRunning(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, c := range cs {
+		if c.Labels[domain.LabelOwner] == "" {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// DindDisk measures the filesystem under the runner's dind sidecar's data volume (total, available bytes).
+func (e *Engine) DindDisk(ctx context.Context, id string) (total, avail int64, err error) {
+	code, out, err := e.Exec(ctx, id, domain.RoleDind, ExecSpec{Cmd: domain.DfCmd(), User: "root"}, 4<<10)
+	if err != nil {
+		return 0, 0, err
+	}
+	if code != 0 {
+		return 0, 0, fmt.Errorf("df in the %s sidecar: exit %d", id, code)
+	}
+	return domain.ParseDf(out)
+}
+
+// PruneDind prunes the runner's own inner Docker daemon (inside its sidecar); the host's daemon and every other
+// volume stay untouched.
+func (e *Engine) PruneDind(ctx context.Context, id string) error {
+	code, out, err := e.Exec(ctx, id, domain.RoleDind, ExecSpec{Cmd: domain.PruneCmd(), User: "root"}, 4<<10)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("pruning the %s sidecar: exit %d: %s", id, code, strings.ToValidUTF8(string(out[:min(len(out), 256)]), ""))
+	}
+	return nil
 }

@@ -222,6 +222,18 @@ in the runner's own Docker volume. Stopping a runner first removes its labels on
 job (the drain timeout then kills it, logged as `job_force_terminated`). AI attempts on such a runner run only in the
 strict egress sandbox; a host without Docker, manageable slices or the strict sandbox reports why and runs nothing.
 
+**Docker modes of a CI runner and their risks.** Treat every workflow as code with high access to the server.
+- `dind` (default, recommended): a per-runner privileged `docker:dind` sidecar in the runner's slice. The slice
+  limits CPU and memory of everything the job starts (containers, `docker build` steps) — verified by integration
+  tests. Privileged: it is not a security boundary against malicious workflows; use it for trusted private
+  repositories. When the disk runs low the agent prunes only that sidecar's own daemon between jobs; removing the
+  runner deletes its volumes. The host's Docker and other containers are never touched.
+- `isolated`: no Docker in the job (no `container:`, `services:` or `docker build`); the safest mode.
+- `host-socket` (trusted opt-in only): the host's Docker socket in the runner. The job is root on the node and
+  containers it starts run outside the runner's limits — **no resource guarantee**. Needs the trusted flag and a
+  step-up, is never allowed for a public repository, and on a server flagged as hosting critical applications or
+  running other containers it needs an explicit confirmation.
+
 ### Runner daemon (`ai-runner`)
 
 `ai-runner` is the second binary (`cmd/ai-runner`, linux/darwin × amd64/arm64, release archives

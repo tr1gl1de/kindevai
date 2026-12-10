@@ -81,6 +81,7 @@ type workloadsJSON struct {
 	PSI           bool     `json:"psi"`
 	StrictSandbox bool     `json:"strictSandbox"`
 	Modes         []string `json:"modes,omitempty"`
+	Foreign       *int     `json:"foreignContainers,omitempty"` // KIN-217
 }
 
 type toolJSON struct {
@@ -94,7 +95,8 @@ func (r *Repository) SaveCapabilities(ctx context.Context, runnerID string, c do
 		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal}
 	if w := c.Workloads; w != nil {
 		j.Workloads = &workloadsJSON{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
-			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes,
+			Foreign: w.ForeignContainers}
 	}
 	for _, t := range c.Tools {
 		j.Tools = append(j.Tools, toolJSON(t))
@@ -154,7 +156,8 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal}
 	if w := j.Workloads; w != nil {
 		c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
-			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes,
+			ForeignContainers: w.Foreign}
 	}
 	if c.SeededRepos == nil {
 		c.SeededRepos = []string{}

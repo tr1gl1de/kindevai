@@ -42,6 +42,8 @@ type fakeEngine struct {
 	known    func(string) bool
 	topFails int
 	execHang chan struct{} // non-nil: config.sh blocks until closed or ctx ends
+	// KIN-217: the filesystem under the dind volume (0 total: 100 GiB with half free).
+	diskTotal, diskAvail int64
 }
 
 func newEngine() *fakeEngine { return &fakeEngine{boxes: map[string]*fakeBox{}, nextID: 100} }
@@ -240,6 +242,23 @@ func (f *fakeEngine) Exec(ctx context.Context, id string, cmd, env []string, use
 	return 0, nil, nil
 }
 
+func (f *fakeEngine) DindDisk(_ context.Context, id string) (int64, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("df " + id)
+	if f.diskTotal == 0 {
+		return 100 << 30, 50 << 30, nil
+	}
+	return f.diskTotal, f.diskAvail, nil
+}
+
+func (f *fakeEngine) PruneDind(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("prune " + id)
+	return nil
+}
+
 func (f *fakeEngine) Logs(_ context.Context, id string, tail, maxBytes int) ([]byte, error) {
 	return []byte("line 1\nline 2\n"), nil
 }
@@ -317,6 +336,7 @@ type fakeCP struct {
 	tokens    []string // kinds requested
 	labels    []string // ops
 	labelsErr error
+	tokenErr  error // KIN-217: the Control Plane refuses tokens
 	logs      []protocol.WorkloadsLogs
 	n         int
 }
@@ -326,6 +346,9 @@ func (c *fakeCP) Token(_ context.Context, runnerID, kind string) (protocol.Workl
 	defer c.mu.Unlock()
 	if c.down {
 		return protocol.WorkloadsToken{}, ErrUnavailable
+	}
+	if c.tokenErr != nil {
+		return protocol.WorkloadsToken{}, c.tokenErr
 	}
 	c.n++
 	c.tokens = append(c.tokens, kind)

@@ -510,7 +510,13 @@ type WorkloadsCapability struct {
 	PSI           bool     `json:"psi"`
 	StrictSandbox bool     `json:"strictSandbox"`
 	Modes         []string `json:"modes,omitempty"`
+	// ForeignContainers counts the containers on the node's Docker daemon that Kindevai does not own (KIN-217): the
+	// Control Plane refuses host-socket there unless the Owner confirms. Absent: unknown (Docker unreachable).
+	ForeignContainers *int `json:"foreignContainers,omitempty"`
 }
+
+// MaxForeignContainers bounds WorkloadsCapability.ForeignContainers.
+const MaxForeignContainers = 1 << 20
 
 // Supports reports whether the runner can run mode (nil: no workloads at all).
 func (w *WorkloadsCapability) Supports(mode string) bool {
@@ -524,6 +530,9 @@ func (w WorkloadsCapability) Validate() error {
 	}
 	if w.CgroupDriver != "" && w.CgroupDriver != CgroupDriverSystemd && w.CgroupDriver != CgroupDriverCgroupfs {
 		return wErr("cgroupDriver")
+	}
+	if f := w.ForeignContainers; f != nil && (*f < 0 || *f > MaxForeignContainers) {
+		return wErr("foreignContainers")
 	}
 	if len(w.Modes) > 0 && !w.StrictSandbox {
 		return wErr("modes: workloads need the strict sandbox")

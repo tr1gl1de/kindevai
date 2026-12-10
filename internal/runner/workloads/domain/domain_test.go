@@ -238,6 +238,12 @@ func TestPlanDind(t *testing.T) {
 	if dm["/var/lib/docker"] != "kindevai-ghr-r1-docker" || rm["/var/lib/docker"] != "" {
 		t.Fatal("docker data volume")
 	}
+	// KIN-217: the sidecar's /run is a fresh tmpfs on every start — a stale containerd/dockerd pid file in the
+	// container's layer (a recycled pid) otherwise keeps the inner daemon from starting after a stop.
+	if !slices.Contains(dind.Mounts, Mount{Type: MountTmpfs, Target: "/run"}) ||
+		slices.ContainsFunc(run.Mounts, func(m Mount) bool { return m.Type == MountTmpfs }) {
+		t.Fatalf("dind /run tmpfs: %+v", dind.Mounts)
+	}
 	if p.WorkDir != WorkDir {
 		t.Fatalf("work dir %q", p.WorkDir)
 	}

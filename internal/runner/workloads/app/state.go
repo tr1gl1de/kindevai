@@ -43,10 +43,12 @@ type Runner struct {
 	RegisteredRepo int64    `json:"registeredRepo,omitempty"` // the repository the registration belongs to
 	Labels         []string `json:"labels,omitempty"`         // the labels put on GitHub last
 	LabelsRemoved  bool     `json:"labelsRemoved,omitempty"`  // drained: GitHub assigns it no job
-	Drained        bool     `json:"drained,omitempty"`        // a drain action: stays up without labels
-	Hold           string   `json:"hold,omitempty"`           // HoldManual, or the governor's reason (KIN-215)
-	Deployed       string   `json:"deployed,omitempty"`       // Fingerprint of the spec its containers come from
-	Removed        bool     `json:"removed,omitempty"`        // a remove action ran; not recreated before a new spec
+	LabelsFailures int      `json:"labelsFailures,omitempty"`
+	LabelsRetryAt  int64    `json:"labelsRetryAt,omitempty"` // unix ms; no labels restore before
+	Drained        bool     `json:"drained,omitempty"`       // a drain action: stays up without labels
+	Hold           string   `json:"hold,omitempty"`          // HoldManual, or the governor's reason (KIN-215)
+	Deployed       string   `json:"deployed,omitempty"`      // Fingerprint of the spec its containers come from
+	Removed        bool     `json:"removed,omitempty"`       // a remove action ran; not recreated before a new spec
 
 	Failures int `json:"failures,omitempty"`
 	// UnregisterFailures counts failed attempts to remove the GitHub registration; after MaxUnregisterTries the

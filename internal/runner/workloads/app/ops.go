@@ -300,7 +300,8 @@ func (m *Manager) ensure(ctx context.Context, id string) error {
 	if r.Drained {
 		return nil
 	}
-	if r.LabelsRemoved || !sameLabels(r.Labels, r.Spec.Labels) {
+	// A failed restore is retried with backoff: the Control Plane limits token and labels requests per node.
+	if (r.LabelsRemoved || !sameLabels(r.Labels, r.Spec.Labels)) && m.now().UnixMilli() >= r.LabelsRetryAt {
 		err := m.CP.Labels(ctx, id, protocol.LabelsRestore)
 		switch {
 		case code(err) == protocol.LabelsCodeRunnerNotFound:
@@ -308,8 +309,15 @@ func (m *Manager) ensure(ctx context.Context, id string) error {
 			return withReason(protocol.ReasonRegistrationLost, m.reregister(ctx, id, true))
 		case err != nil:
 			m.log().Warn("workloads: labels not restored yet", "runner", id, "err", err)
+			m.update(id, func(x *Runner) {
+				x.LabelsFailures++
+				x.LabelsRetryAt = m.now().Add(domain.FailureBackoff(x.LabelsFailures)).UnixMilli()
+			})
 		default:
-			m.update(id, func(x *Runner) { x.LabelsRemoved, x.Labels = false, append([]string(nil), x.Spec.Labels...) })
+			m.update(id, func(x *Runner) {
+				x.LabelsRemoved, x.Labels = false, append([]string(nil), x.Spec.Labels...)
+				x.LabelsFailures, x.LabelsRetryAt = 0, 0
+			})
 		}
 	}
 	return m.observe(ctx, id)

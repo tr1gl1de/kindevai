@@ -517,3 +517,32 @@ func TestUnsentResultsAreBounded(t *testing.T) {
 		t.Fatalf("%d unsent results kept", n)
 	}
 }
+
+// KIN-214 limits token and labels requests per node: a failing labels restore is retried with backoff, not on
+// every reconcile pass.
+func TestLabelsRestoreBacksOff(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.deploy(t, 1, runnerSpec("r1"))
+	h.action(t, "a1", "r1", protocol.OpStop)
+	h.cp.mu.Lock()
+	h.cp.labelsErr = &CodeError{Code: protocol.LabelsCodeRateLimited}
+	h.cp.mu.Unlock()
+	h.action(t, "a2", "r1", protocol.OpStart)
+	_, before := h.cp.snapshot()
+	h.reconcile(t)
+	h.reconcile(t)
+	if _, after := h.cp.snapshot(); len(after) != len(before) {
+		t.Fatalf("labels retried without backoff: %v", after)
+	}
+	h.cp.mu.Lock()
+	h.cp.labelsErr = nil
+	h.cp.mu.Unlock()
+	h.clock.mu.Lock()
+	h.clock.t = h.clock.t.Add(domain.BackoffMax)
+	h.clock.mu.Unlock()
+	h.reconcile(t)
+	if _, after := h.cp.snapshot(); after[len(after)-1] != protocol.LabelsRestore || len(after) != len(before)+1 {
+		t.Fatalf("labels not restored after the backoff: %v", after)
+	}
+}

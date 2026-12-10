@@ -237,6 +237,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "отозвать всё выбранное в проверке безопасности"
 	case scope.Action() == "review" && scope.Target() == "revoke_all":
 		what = "revoke everything selected in the security review"
+	case scope.Action() == "provision" && ru: // KIN-210
+		what = "установить Docker и раннер Kindevai на сервер по SSH (задание " + scope.Target() + ")"
+	case scope.Action() == "provision":
+		what = "install Docker and the Kindevai runner on a server over SSH (job " + scope.Target() + ")"
 	case ru:
 		what = "действие " + string(scope)
 	default:

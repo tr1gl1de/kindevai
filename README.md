@@ -176,6 +176,43 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 `POST /api/runners/enrollment-tokens/{id}/revoke`, `GET /api/runners`, `GET /api/runners/{id}`,
 `POST /api/runners/{id}/{approve|disable|enable|revoke}`, `PUT /api/runners/{id}/projects`.
 
+#### Provisioning a server over SSH
+
+Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (KIN-210;
+the "Add server" wizard comes with KIN-218, the API is there now). It needs `--public-url`, because the new runner
+connects back to it.
+
+1. **Host key.** `POST /api/provisioning/hostkey {host, port}` connects without logging in and returns the server's key
+   type and `SHA256:` fingerprint. Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server,
+   then confirm it: `POST /api/provisioning/known-hosts {host, port, keyType, fingerprint}`. Every later connection
+   accepts only that key; a different key fails the job and is never replaced silently (after a reinstall,
+   `POST /api/provisioning/known-hosts/forget` and confirm again).
+2. **Job.** `POST /api/provisioning/jobs` with the address (IPv4, IPv6 or a name), the port, the user and the login:
+   `auth: "password"` with `password`, or `auth: "key"` with `privateKey` (and `passphrase`). Root, a user with
+   passwordless sudo, or a user whose sudo asks for a password (`sudoPassword`, else the login password) all work.
+   The credentials stay **only in the memory** of that job: they are never stored, logged, sent through the outbox or
+   put on a command line (the sudo password and the enrollment token go over the encrypted session's stdin), and they
+   are wiped when the job ends, after 15 minutes without a confirmation, or when the Control Plane restarts (the job then
+   fails as `interrupted`; start it again). At most two jobs run at once.
+3. **Preflight and plan.** The job runs a read-only check as root: OS and version, kernel, CPU, memory, swap, disk, load,
+   disk and network throughput, Docker and Compose, cgroup v2, an existing Kindevai runner, GitHub and ghcr.io
+   reachability, running and Kindevai-managed containers. It changes nothing on the server. The job then waits in
+   `awaiting_confirmation` with the preflight and the plan: missing tools (`curl`, `git`, `tar`, `ca-certificates`),
+   `docker.io` from the distribution's repository if Docker is missing, the runner, and its registration. Steps that
+   change the system (packages, Docker) are marked dangerous.
+4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous}` needs a step-up (scope
+   `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. The Control Plane issues a
+   one-time enrollment token and runs its own `install.sh runner --ci-workloads --token-file <0600 file>`; the runner
+   then appears on the Runners page for the usual fingerprint check and approval. Progress: `GET
+   /api/provisioning/jobs/{id}` or the server-sent events of `GET /api/provisioning/jobs/{id}/events`; `POST
+   /api/provisioning/jobs/{id}/cancel` stops a job before the install.
+
+Running it again is safe: Docker is installed only if missing, an enrolled runner is upgraded but not registered again,
+and its service file is kept. Provisioning never restarts or reconfigures an existing Docker daemon, never touches
+other containers, volumes, networks or Compose projects, the firewall, routing, the SSH configuration, never upgrades
+the OS and never reboots. With `--ci-workloads` the runner's service also joins the `docker` group, which is
+root-equivalent on that server.
+
 ### Runner daemon (`ai-runner`)
 
 `ai-runner` is the second binary (`cmd/ai-runner`, linux/darwin × amd64/arm64, release archives

@@ -459,3 +459,12 @@ func TestServiceTemplatesLeaveAttemptsRunning(t *testing.T) {
 		}
 	}
 }
+
+// KIN-210: the unit SSH provisioning writes starts the runner with --ci-workloads, so the flag must be accepted.
+func TestRunAcceptsCIWorkloads(t *testing.T) {
+	t.Parallel()
+	r := cli(t.Context(), t.TempDir(), "", nil, "run", "--ci-workloads")
+	if !errors.Is(r.err, domain.ErrNotEnrolled) {
+		t.Fatalf("err = %v, want the not-enrolled error (the flag parsed)", r.err)
+	}
+}

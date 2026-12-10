@@ -255,10 +255,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)             // KIN-168 mirror sizes and prune
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)            // KIN-168 mirror sizes and prune
+	prov, err := newProvisioning(ctx, inst, audit, stepUp.HTTP.RequireStepUp, modules, *publicURL, logger) // KIN-210 SSH provisioning
+	if err != nil {
+		return err
+	}
 	ghr := wireGHRunners(inst, msg, audit, integ, hub, channel, gateway, stepUp.HTTP.RequireStepUp, logger) // KIN-214
-	modules = append(modules, ghr.HTTP)
-	modules = append(modules, term.HTTP, gateway)
+	modules = append(modules, term.HTTP, gateway, prov, ghr.HTTP)
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first

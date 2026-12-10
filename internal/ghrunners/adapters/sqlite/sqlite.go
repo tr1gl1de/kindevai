@@ -1,4 +1,4 @@
-// Package sqlite stores the ghrunners context (migration 0058). Every statement runs on db.Conn, so a use case's
+// Package sqlite stores the ghrunners context (migration 0059). Every statement runs on db.Conn, so a use case's
 // writes, its runner commands, outbox messages and audit record commit together.
 package sqlite
 

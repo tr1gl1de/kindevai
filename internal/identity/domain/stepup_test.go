@@ -173,6 +173,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на раннере r1") {
 		t.Fatalf("mirrors_prune prompt (ru) = %q", p.Text)
 	}
+	// KIN-210: installing on a server over SSH.
+	if p := domain.NewStepUpPrompt("en", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "install Docker and the Kindevai runner on a server over SSH (job j1)") {
+		t.Fatalf("provision prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "установить Docker и раннер Kindevai") {
+		t.Fatalf("provision prompt (ru) = %q", p.Text)
+	}
 	if pw := domain.NewStepUpPrompt("en", "account:password", "owner", "x"); !strings.Contains(pw.Text, "set a password for account owner") {
 		t.Fatalf("account:password prompt = %q", pw.Text)
 	}

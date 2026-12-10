@@ -266,3 +266,35 @@ func TestHostSocketModesAPI(t *testing.T) {
 		t.Fatalf("unknown node: %d", code)
 	}
 }
+
+// KIN-216: the node's schedule + on_boot policy and a runner's schedule override.
+func TestScheduleAPI(t *testing.T) {
+	t.Parallel()
+	srv, _ := setup(t)
+	code, out := do(t, srv, "GET", "/api/runners/nodea/schedule", "", false)
+	if code != http.StatusOK || out["schedule"] != nil || out["onBoot"] != "respect_policy" {
+		t.Fatalf("default: %d %v", code, out)
+	}
+	body := `{"schedule":{"timezone":"Europe/Berlin","windows":[{"days":["fri"],"start":"22:00","stop":"06:00"}]},"onBoot":"stay_off"}`
+	code, out = do(t, srv, "PUT", "/api/runners/nodea/schedule", body, false)
+	if code != http.StatusOK || out["onBoot"] != "stay_off" || out["schedule"].(map[string]any)["timezone"] != "Europe/Berlin" {
+		t.Fatalf("set: %d %v", code, out)
+	}
+	code, out = do(t, srv, "PUT", "/api/runners/nodea/schedule", `{"schedule":{"timezone":"Nowhere/Land","windows":[]}}`, false)
+	if code != http.StatusUnprocessableEntity || out["field"] != "schedule" {
+		t.Fatalf("invalid: %d %v", code, out)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":500}`, false)
+	if code != http.StatusCreated {
+		t.Fatalf("deploy: %d %v", code, out)
+	}
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	code, out = do(t, srv, "PUT", "/api/ghrunners/"+id+"/schedule", `{"schedule":{"timezone":"UTC","windows":[]}}`, false)
+	if code != http.StatusOK || out["schedule"].(map[string]any)["timezone"] != "UTC" {
+		t.Fatalf("runner schedule: %d %v", code, out)
+	}
+	code, out = do(t, srv, "PUT", "/api/ghrunners/"+id+"/schedule", `{"schedule":null}`, false)
+	if code != http.StatusOK || out["schedule"] != nil {
+		t.Fatalf("cleared: %d %v", code, out)
+	}
+}

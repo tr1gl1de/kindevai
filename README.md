@@ -245,6 +245,16 @@ applications, AI sessions and the agent itself are never touched. Each decision 
 `<data dir>/workloads/governor-decisions.jsonl` (reason, metrics, threshold, policy, outcome; 1000 lines, one rotated
 file) and reported to the Control Plane.
 
+**Schedules and reboots.** A node's schedule (`GET/PUT /api/runners/{id}/schedule`: IANA time zone, weekly windows
+of days + start/stop, a window may cross midnight) or a runner's own (`PUT /api/ghrunners/{id}/schedule`) runs on the
+node without the Control Plane. Outside its windows a runner is stopped (a busy one after its job); when a window
+opens it starts only through the governor (fresh metrics, no overload, budget, one at a time). A manual stop and the
+governor's protection always win over the schedule. After a host reboot the agent restores the last desired state
+from disk, waits 120 s for the node to settle and starts the allowed runners one by one; `onBoot` chooses
+`respect_policy` (default: what was running comes back), `resume` (every runner not stopped by hand) or `stay_off`
+(until started by hand). A runner stopped by hand stays stopped. With `--ci-workloads` the service is
+`Restart=always` with `TimeoutStopSec=90s`; on a host shutdown the agent stops its runners within 60 s.
+
 ### Runner daemon (`ai-runner`)
 
 `ai-runner` is the second binary (`cmd/ai-runner`, linux/darwin × amd64/arm64, release archives

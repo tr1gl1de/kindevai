@@ -411,6 +411,7 @@ type harness struct {
 	store  *memStore
 	cp     *fakeCP
 	clock  *clock
+	boot   string // the host's boot id the next manager sees ("" unknown)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -426,6 +427,9 @@ func (h *harness) manager(t *testing.T) *Manager {
 	t.Helper()
 	m := &Manager{Node: "node1", Engine: h.engine, Slices: h.slices, Store: h.store, CP: h.cp,
 		Host: Host{DindSupported: true}, Now: h.clock.Now, Sleep: h.clock.Sleep, DrainPoll: 5 * time.Second}
+	if boot := h.boot; boot != "" {
+		m.BootID = func() string { return boot }
+	}
 	if err := m.Open(); err != nil {
 		t.Fatal(err)
 	}

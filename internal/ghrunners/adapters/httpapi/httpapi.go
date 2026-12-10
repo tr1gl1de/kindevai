@@ -54,6 +54,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/runners/{id}/governor-decisions", h.decisions)
 	mux.HandleFunc("GET /api/runners/{id}/docker-modes", h.dockerModes)
 	mux.HandleFunc("PUT /api/runners/{id}/critical-apps", h.setCriticalApps)
+	mux.HandleFunc("GET /api/runners/{id}/schedule", h.schedule)
+	mux.HandleFunc("PUT /api/runners/{id}/schedule", h.setSchedule)
+	mux.HandleFunc("PUT /api/ghrunners/{id}/schedule", h.setRunnerSchedule)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -190,8 +193,10 @@ type RunnerView struct {
 	ReportedAt        *time.Time      `json:"reportedAt"`
 	Usage             json.RawMessage `json:"usage,omitempty"`
 	Operation         *OperationView  `json:"operation"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	UpdatedAt         time.Time       `json:"updatedAt"`
+	// Schedule overrides the node's schedule (null: the node's, KIN-216).
+	Schedule  *protocol.Schedule `json:"schedule"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
 }
 
 func view(x domain.Runner, now time.Time) RunnerView {
@@ -205,6 +210,7 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	if x.Status.UsageJSON != "" {
 		v.Usage = json.RawMessage(x.Status.UsageJSON)
 	}
+	v.Schedule, _ = app.RunnerSchedule(x) // validated when stored
 	if x.Locked(now) {
 		v.Operation = &OperationView{ID: x.Op.ID, Op: x.Op.Kind, Since: x.Op.At}
 	}
@@ -682,4 +688,64 @@ func (h *Handler) setCriticalApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeModes(w, r, p)
+}
+
+// ScheduleView is a node's schedule (null: always on) and its policy after a host boot (KIN-216).
+type ScheduleView struct {
+	Schedule *protocol.Schedule `json:"schedule"`
+	OnBoot   string             `json:"onBoot"`
+}
+
+func (h *Handler) schedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	v, err := h.Service.Schedule(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, ScheduleView{Schedule: v.Schedule, OnBoot: v.OnBoot})
+}
+
+// ScheduleRequest replaces a node's schedule (null: always on) and on_boot ("" = respect_policy), or a runner's
+// schedule override (null: the node's; onBoot is not used there).
+type ScheduleRequest struct {
+	Schedule *protocol.Schedule `json:"schedule"`
+	OnBoot   string             `json:"onBoot"`
+}
+
+func (h *Handler) setSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req ScheduleRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	v, err := h.Service.SetSchedule(r.Context(), p, r.PathValue("id"), req.Schedule, req.OnBoot)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, ScheduleView{Schedule: v.Schedule, OnBoot: v.OnBoot})
+}
+
+func (h *Handler) setRunnerSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req ScheduleRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	x, err := h.Service.SetRunnerSchedule(r.Context(), p, r.PathValue("id"), req.Schedule)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
 }

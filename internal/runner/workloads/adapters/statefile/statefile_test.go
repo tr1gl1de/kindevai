@@ -51,3 +51,22 @@ func TestCorruptFileIsMovedAside(t *testing.T) {
 		t.Fatal("corrupt file not kept aside")
 	}
 }
+
+// KIN-216: a power loss in the middle of a save leaves a half-written temp file next to the last complete state;
+// the agent starts from that state (boot id and holds included) and the temp file is never read.
+func TestPowerLossDuringASaveKeepsTheLastCompleteState(t *testing.T) {
+	t.Parallel()
+	f := File{Path: filepath.Join(t.TempDir(), "state.json")}
+	st := app.State{Version: app.StateVersion, Spec: &protocol.WorkloadsApply{Generation: 7}, BootID: "boot-1",
+		Runners: map[string]*app.Runner{"r1": {Actual: "disabled", Hold: app.HoldManual}}}
+	if err := f.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.Path+".tmp123", []byte(`{"version":1,"spec":{"gener`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := f.Load()
+	if err != nil || !ok || got.Spec.Generation != 7 || got.BootID != "boot-1" || got.Runners["r1"].Hold != app.HoldManual {
+		t.Fatalf("load = %+v %v %v", got, ok, err)
+	}
+}

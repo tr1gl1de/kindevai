@@ -62,7 +62,8 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 	logger *slog.Logger) (*ciWorkloads, error) {
 	logger = logger.With("component", "workloads")
 	m := &workloads.Manager{Node: node, Store: statefile.File{Path: workloadsStatePath(d)}, Logger: logger,
-		ShuttingDown: hostStopping}
+		ShuttingDown: hostStopping, BootID: func() string { return readBootID(bootIDPath) },
+		ShutdownGrace: shutdownGrace(os.Getenv(shutdownGraceEnv))}
 	l := &link.Link{Status: m}
 	m.CP = l
 	if err := m.Open(); err != nil {
@@ -403,6 +404,37 @@ func socketGID(p string) int {
 		return int(st.Gid)
 	}
 	return 0
+}
+
+// shutdownGraceEnv is the runners' stop budget on a host shutdown, set by the unit install.sh writes (KIN-216) to
+// stay below its TimeoutStopSec.
+const shutdownGraceEnv = "KINDEV_RUNNER_SHUTDOWN_GRACE"
+
+// shutdownGrace parses it (a Go duration, 5 s..10 min); anything else: the manager's default.
+func shutdownGrace(v string) time.Duration {
+	d, err := time.ParseDuration(strings.TrimSpace(v))
+	if err != nil || d < 5*time.Second || d > 10*time.Minute {
+		return 0
+	}
+	return d
+}
+
+// bootIDPath is the kernel's random id of the current boot (Linux): another id than the stored one means the host
+// rebooted (KIN-216).
+const bootIDPath = "/proc/sys/kernel/random/boot_id"
+
+// readBootID returns the boot id at path ("" unknown: no boot detection, the runners are reconciled as after an
+// agent restart).
+func readBootID(path string) string {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a fixed kernel file
+	if err != nil {
+		return ""
+	}
+	id := strings.TrimSpace(string(b))
+	if len(id) > 64 {
+		return ""
+	}
+	return id
 }
 
 // hostStopping reports a host shutdown (systemd is stopping), when the agent stops its runners itself.

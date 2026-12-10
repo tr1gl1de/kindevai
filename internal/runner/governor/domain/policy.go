@@ -19,6 +19,15 @@ const (
 	ReasonIOPressure     = "io_pressure"
 	ReasonUnknownMetrics = "unknown_metrics"
 	ReasonRecovered      = "recovered"
+	ReasonSchedule       = "schedule"      // outside its schedule (KIN-216)
+	ReasonHostShutdown   = "host_shutdown" // down since the host stopped; starts after the boot settles
+)
+
+// Holds that the governor does not own but sequences (KIN-216): a schedule start and a start after a boot go
+// through the same checks as a recovery (fresh metrics, no overload, resources, budget, one at a time).
+const (
+	HoldSchedule = ReasonSchedule // outside its schedule: started when a window opens and resources allow
+	HoldBoot     = "boot"         // the host booted: started after the stabilization period, one by one
 )
 
 // GovernorReason reports whether a hold reason is one the governor sets (and so may lift). Every other hold —

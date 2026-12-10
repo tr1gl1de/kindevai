@@ -3027,6 +3027,7 @@ export const en = {
       ghrunner_github_call_failed: "GitHub call for a runner failed",
       ghrunner_repositories_refresh_requested: "GitHub repositories refresh requested",
       ghrunner_critical_apps_changed: "Server's critical apps flag changed (CI host-socket)",
+      ghrunner_schedule_changed: "CI runner schedule changed",
       integration_youtrack_task_created: "Task created from YouTrack",
       integration_youtrack_issue_rejected: "YouTrack issue not taken",
       integration_youtrack_run_requested: "YouTrack issue run by ID",

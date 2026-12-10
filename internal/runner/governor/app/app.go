@@ -84,6 +84,7 @@ type Governor struct {
 	Logger   *slog.Logger
 
 	engine *domain.Governor
+	zones  map[string]*time.Location
 }
 
 func (g *Governor) now() time.Time {
@@ -144,15 +145,52 @@ func (g *Governor) Tick(ctx context.Context) {
 	if v.Budget != nil {
 		in.Budget = domain.Budget{CPUMillis: v.Budget.CPUMillis, MemoryBytes: v.Budget.MemoryBytes}
 	}
+	in.SettleUntil = v.SettleUntil
 	for _, r := range v.Runners {
 		if r.Spec.Desired == protocol.DesiredRemoved {
 			continue
 		}
-		in.Runners = append(in.Runners, toRunner(r, v.Policy))
+		dr := toRunner(r, v.Policy)
+		sched := v.Schedule
+		if r.Spec.Schedule != nil {
+			sched = r.Spec.Schedule
+		}
+		dr.ScheduleOff = !g.schedule(sched).Allows(in.Now)
+		in.Runners = append(in.Runners, dr)
 	}
 	for _, d := range g.engine.Evaluate(in) {
 		g.carry(ctx, in.Now, d)
 	}
+}
+
+// schedule converts a wire schedule (validated on apply; nil: always). A zone the binary cannot load (never with
+// the embedded tzdata) counts as UTC.
+func (g *Governor) schedule(p *protocol.Schedule) *domain.Schedule {
+	if p == nil {
+		return nil
+	}
+	if g.zones == nil {
+		g.zones = map[string]*time.Location{}
+	}
+	loc, ok := g.zones[p.Timezone]
+	if !ok {
+		var err error
+		if loc, err = time.LoadLocation(p.Timezone); err != nil {
+			g.log().Warn("governor: unknown schedule time zone, using UTC", "timezone", p.Timezone)
+			loc = time.UTC
+		}
+		g.zones[p.Timezone] = loc
+	}
+	s := &domain.Schedule{Location: loc}
+	for _, w := range p.Windows {
+		dw, err := domain.NewWindow(w.Days, w.Start, w.Stop)
+		if err != nil {
+			g.log().Warn("governor: invalid schedule window skipped", "err", err)
+			continue
+		}
+		s.Windows = append(s.Windows, dw)
+	}
+	return s
 }
 
 func (g *Governor) diskPath() string {
@@ -170,8 +208,11 @@ func (g *Governor) carry(ctx context.Context, at time.Time, d domain.Decision) {
 		err = g.Workloads.Suspend(d.RunnerID, d.Reason, false)
 	case domain.ActForceStop:
 		err = g.Workloads.Suspend(d.RunnerID, d.Reason, true)
-	case domain.ActResume:
+	case domain.ActResume, domain.ActStart:
 		err = g.Workloads.Resume(d.RunnerID, d.Lifts)
+	}
+	if err != nil && d.Reason == domain.ReasonSchedule && d.Action != domain.ActStart {
+		g.engine.Forget(d.RunnerID) // the schedule stop is tried again at the next check
 	}
 	e := Entry{ID: newID(), At: at, Node: g.Node, RunnerID: d.RunnerID, Action: string(d.Action), Reason: d.Reason,
 		Detail: d.Detail, Threshold: d.Threshold, Critical: d.Critical, Metrics: d.Metrics.Snapshot(),

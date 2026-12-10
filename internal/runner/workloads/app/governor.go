@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/workloads/domain"
@@ -19,16 +20,31 @@ import (
 var governorReasons = []string{protocol.ReasonCPUPressure, protocol.ReasonMemoryPressure, protocol.ReasonDiskPressure,
 	protocol.ReasonIOPressure, protocol.ReasonNetworkPressure}
 
+// sequenced are the holds the governor does not own but lifts when it starts runners (KIN-216): a schedule window
+// that opened, a boot that settled. The schedule's hold is set through Suspend as well.
+var sequenced = []string{HoldSchedule, HoldBoot}
+
+func suspendable(reason string) bool {
+	return slices.Contains(governorReasons, reason) || reason == HoldSchedule
+}
+
+func liftable(reason string) bool {
+	return slices.Contains(governorReasons, reason) || slices.Contains(sequenced, reason)
+}
+
 // ErrNotGoverned: the runner is not one the governor may suspend or resume now (unknown, off by hand, held by
 // someone else, or its hold changed since the governor looked).
 var ErrNotGoverned = errors.New("runner not under the governor's control")
 
-// Governed is what the governor needs: the node's policy and CI budget from the last valid desired state, and the
-// runners.
+// Governed is what the governor needs: the node's policy, CI budget and schedule from the last valid desired
+// state, the end of a boot's stabilization period, and the runners.
 type Governed struct {
-	Policy  protocol.ResourcePolicy
-	Budget  *protocol.WorkloadBudget
-	Runners []GovernedRunner
+	Policy   protocol.ResourcePolicy
+	Budget   *protocol.WorkloadBudget
+	Schedule *protocol.Schedule // the node's (a runner's Spec.Schedule overrides it); nil: always
+	// SettleUntil: no boot-held runner starts before (zero: the host did not just boot).
+	SettleUntil time.Time
+	Runners     []GovernedRunner
 }
 
 // GovernedRunner is one runner's spec and state.
@@ -46,7 +62,8 @@ func (m *Manager) Governed() (Governed, bool) {
 	if m.st.Spec == nil {
 		return Governed{}, false
 	}
-	g := Governed{Policy: m.st.Spec.Policy, Budget: m.st.Spec.Budget}
+	g := Governed{Policy: m.st.Spec.Policy, Budget: m.st.Spec.Budget, Schedule: m.st.Spec.Schedule,
+		SettleUntil: m.settle}
 	for _, r := range m.st.Runners {
 		g.Runners = append(g.Runners, GovernedRunner{Spec: r.Spec, Actual: r.Actual, Hold: r.Hold, ChangedAt: r.ChangedAt})
 	}
@@ -58,25 +75,30 @@ func (m *Manager) Governed() (Governed, bool) {
 // stops it. With force (a critical state the policy allows to kill in) the runner is killed at once, interrupting
 // whatever operation holds it — also one the governor already holds (its job draining). The kill happens only if
 // the governor's hold is still in place when the runner's lock is taken (a start or a manual stop in between wins).
+//
+// The schedule's hold (HoldSchedule, never forced) takes a runner the boot holds over; nothing else holds over the
+// boot's or the schedule's hold (the runner is stopped anyway).
 func (m *Manager) Suspend(id, reason string, force bool) error {
-	if !slices.Contains(governorReasons, reason) {
+	if !suspendable(reason) || force && reason == HoldSchedule {
 		return fmt.Errorf("%w: %q is not a governor reason", ErrNotGoverned, reason)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closing {
+		return errClosing
+	}
 	r, ok := m.st.Runners[id]
 	switch {
 	case !ok:
 		return fmt.Errorf("%w: unknown runner %s", ErrNotGoverned, id)
 	case !runnable(r):
 		return fmt.Errorf("%w: %s is off by its desired state", ErrNotGoverned, id)
+	case r.Hold == HoldBoot && reason == HoldSchedule:
 	case r.Hold != "" && (!force || !slices.Contains(governorReasons, r.Hold)):
 		return fmt.Errorf("%w: %s is held (%s)", ErrNotGoverned, id, r.Hold)
-	case m.closing:
-		return errClosing
 	}
 	hold := r.Hold
-	if hold == "" {
+	if hold == "" || hold == HoldBoot {
 		prevHold, prevDrained := r.Hold, r.Drained
 		r.Hold, r.Drained = reason, false
 		if err := m.saveLocked(); err != nil {
@@ -130,8 +152,10 @@ func (m *Manager) heldBy(id, reason string) bool {
 }
 
 // Resume lifts the governor's hold reason from the runner (and only that hold), so the reconcile loop starts it.
+//
+// It also lifts the schedule's and the boot's hold (KIN-216): the governor starts those runners after its checks.
 func (m *Manager) Resume(id, reason string) error {
-	if !slices.Contains(governorReasons, reason) {
+	if !liftable(reason) {
 		return fmt.Errorf("%w: %q is not a governor reason", ErrNotGoverned, reason)
 	}
 	m.mu.Lock()

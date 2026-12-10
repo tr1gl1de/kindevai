@@ -54,6 +54,8 @@ type sim struct {
 	now time.Time
 	rs  []Runner
 	b   Budget
+	// settle is when a boot's stabilization period ends (KIN-216; zero: no boot).
+	settle time.Time
 }
 
 func newSim(t *testing.T, rs ...Runner) *sim {
@@ -67,7 +69,7 @@ func (s *sim) at(d time.Duration, m func(time.Time) *Metrics) []Decision {
 	if m != nil {
 		mm = m(s.now)
 	}
-	ds := s.g.Evaluate(Input{Now: s.now, Metrics: mm, MaxAge: 30 * time.Second, Runners: s.rs, Budget: s.b})
+	ds := s.g.Evaluate(Input{Now: s.now, Metrics: mm, MaxAge: 30 * time.Second, Runners: s.rs, Budget: s.b, SettleUntil: s.settle})
 	for _, x := range ds {
 		for k := range s.rs {
 			if s.rs[k].ID != x.RunnerID {
@@ -76,7 +78,7 @@ func (s *sim) at(d time.Duration, m func(time.Time) *Metrics) []Decision {
 			switch x.Action {
 			case ActSuspend, ActDrain, ActForceStop:
 				s.rs[k].Hold, s.rs[k].State, s.rs[k].Since = x.Reason, StateStopped, s.now
-			case ActResume:
+			case ActResume, ActStart:
 				s.rs[k].Hold, s.rs[k].State, s.rs[k].Since = "", StateIdle, s.now
 			}
 		}

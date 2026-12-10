@@ -103,6 +103,10 @@ export function useAlertText() {
         });
       case "owner_recovered":
         return t("alerts.kind_owner_recovered", { subject });
+      case "ghrunner_suspended":
+        return t("alerts.kind_ghrunner_suspended", { subject, reason: a.details.reason ?? "?" });
+      case "ghrunner_problem":
+        return t("alerts.kind_ghrunner_problem", { subject, reason: a.details.reason ?? "?" });
       case "runner_terminal_opened":
         return t("alerts.kind_runner_terminal_opened", { subject, login: a.details.login ?? "?" });
       case "passkey_clone_suspected":

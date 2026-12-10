@@ -341,6 +341,12 @@ func (s *GitHubService) credentials(ctx context.Context) (AppCredentials, error)
 	return AppCredentials{AppID: a.AppID, PrivateKey: key}, nil
 }
 
+// AppCredentials loads the App's credentials for a trusted adapter acting on its own (the ghrunners outbox workers,
+// KIN-214); domain.ErrNotConfigured when no App is connected. Never pass them to a request handler.
+func (s *GitHubService) AppCredentials(ctx context.Context) (AppCredentials, error) {
+	return s.credentials(ctx)
+}
+
 // scrub is a safety net: the client must not put credentials into results; mask anything that looks like one.
 func scrub(r domain.CheckResult) domain.CheckResult {
 	r.Detail, r.Code = redact.Text(r.Detail), redact.Text(r.Code)

@@ -86,6 +86,7 @@ function SetupGuide() {
             <li>{t("github.permPullRequests")}</li>
             <li>{t("github.permChecks")}</li>
             <li>{t("github.permMetadata")}</li>
+            <li>{t("github.permAdministration")}</li>
           </ul>
           {t("github.permNot")}
         </li>

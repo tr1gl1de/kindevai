@@ -490,3 +490,38 @@ func TestCLIUsageLimitHitRaisesAndResolves(t *testing.T) {
 		}
 	}
 }
+
+// KIN-214: a GitHub runner's alert is raised once per runner and reason and resolves on recovery.
+func TestGHRunnerAlertsAreDeduplicatedAndCleared(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	key := "ghrunner.suspended:abc:cpu_pressure"
+	ev := map[string]any{"dedupKey": key, "kind": "suspended", "runnerId": "abc", "nodeId": "n1", "name": "kdv-n1-abc",
+		"repository": "acme/app", "reason": "cpu_pressure"}
+	for range 2 {
+		if err := e.deliver(t, e.h.GHRunnerRaised, "alerts.ghrunner_raised", ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, ok := e.active(t, key)
+	if !ok || a.Kind != domain.KindGHRunnerSuspended || a.Subject != "kdv-n1-abc" || a.Occurrences != 2 ||
+		a.Details["reason"] != "cpu_pressure" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	if runners, _ := a.Refs(); len(runners) != 1 || runners[0] != "n1" {
+		t.Fatalf("refs %v", runners)
+	}
+	if err := e.deliver(t, e.h.GHRunnerCleared, "alerts.ghrunner_cleared", map[string]any{"dedupKey": key}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.active(t, key); ok {
+		t.Fatal("the alert did not resolve")
+	}
+	ev["kind"] = "other"
+	if err := e.deliver(t, e.h.GHRunnerRaised, "alerts.ghrunner_raised", ev); !messaging.IsPermanent(err) {
+		t.Fatalf("unknown kind: %v", err)
+	}
+	if err := e.deliver(t, e.h.GHRunnerCleared, "alerts.ghrunner_cleared", map[string]any{"dedupKey": "runner/x"}); !messaging.IsPermanent(err) {
+		t.Fatalf("foreign key: %v", err)
+	}
+}

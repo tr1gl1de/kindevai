@@ -79,6 +79,10 @@ const (
 	KindPasskeyCloneSuspected Kind = "passkey_clone_suspected" //nolint:gosec // G101: an alert kind, not a credential
 	// KIN-134: Telegram gave up on returned files sent to a user (they got a link into the app instead).
 	KindArtifactTelegramFailed Kind = "artifact_telegram_failed"
+	// KIN-214: a GitHub Actions runner was suspended by its node's governor, or needs attention (failed, its
+	// registration was lost, its repository is unavailable). Subject is the runner's GitHub name.
+	KindGHRunnerSuspended Kind = "ghrunner_suspended"
+	KindGHRunnerProblem   Kind = "ghrunner_problem"
 )
 
 // Limits of stored alert fields.
@@ -191,6 +195,8 @@ func (a Alert) Refs() (runners, tasks []string) {
 		}
 	case KindCLIHeld, KindCLIUsageLimitHit, KindCLIUsageHigh:
 		runners = []string{a.Details["runnerId"]}
+	case KindGHRunnerSuspended, KindGHRunnerProblem:
+		runners = []string{a.Details["nodeId"]}
 	case KindTaskBlocked:
 		tasks = []string{a.Subject}
 	}

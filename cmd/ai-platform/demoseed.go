@@ -185,6 +185,7 @@ type demoRunner struct {
 	Total, Avail   int64 // workspaces volume, bytes (none for the offline machine: an old report would read as stale)
 	Terminal       bool  // the operator allowed the admin terminal (KIN-183: the demo answers it with a simulated shell)
 	Mirrors        bool  // measures its space consumers, mirrors included (KIN-168)
+	CIWorkloads    bool  // started with --ci-workloads: runs GitHub runners in every Docker mode (KIN-221)
 	Usage          []demoCLIUsage
 }
 
@@ -240,7 +241,7 @@ const gib = int64(1) << 30
 
 var demoRunners = []demoRunner{
 	{Host: "build-01", OS: "linux", Arch: "amd64", State: "online", Total: 512 * gib, Avail: 341 * gib, Terminal: true,
-		Mirrors: true,
+		Mirrors: true, CIWorkloads: true,
 		Tools: []runners.Tool{{Name: "claude", Version: "2.0.14"}, {Name: "codex", Version: "0.46.0"}, {Name: "git", Version: "2.47.1"},
 			{Name: "docker", Version: "27.3.1"}}, // KIN-218: the Servers pages show Docker
 		Usage: []demoCLIUsage{
@@ -263,7 +264,7 @@ var demoRunners = []demoRunner{
 				{"primary", 12, 4*time.Hour + 32*time.Minute, fiveHours},
 				{"secondary", 34, 5 * day, week}}},
 		}},
-	{Host: "win-ws-07", OS: "linux", Arch: "amd64", WSL: true, State: "offline",
+	{Host: "win-ws-07", OS: "linux", Arch: "amd64", WSL: true, State: "offline", CIWorkloads: true,
 		Tools: []runners.Tool{{Name: "claude", Version: "2.0.9"}, {Name: "git", Version: "2.43.0"}},
 		Usage: []demoCLIUsage{{CLI: "claude", Status: "allowed", Source: "stream", Windows: []demoWindow{
 			{"five_hour", 35, 3 * time.Hour, fiveHours}, {"seven_day", 58, 2 * day, week}}}}},
@@ -717,8 +718,12 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 		return err
 	}
 	if len(r.Tools) > 0 {
-		if err := tel.Capabilities(s.ctx, id, session, runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL,
-			Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now()}); err != nil {
+		c := runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL, Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now()}
+		if r.CIWorkloads {
+			c.Workloads = &runners.WorkloadsSupport{Docker: true, DockerVersion: "27.3.1", CgroupV2: true, CgroupDriver: "systemd",
+				PSI: true, Modes: []string{protocol.DockerModeDind, protocol.DockerModeIsolated, protocol.DockerModeHostSocket}}
+		}
+		if err := tel.Capabilities(s.ctx, id, session, c); err != nil {
 			return err
 		}
 	}

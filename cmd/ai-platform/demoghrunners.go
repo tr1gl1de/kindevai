@@ -96,9 +96,10 @@ func (s *demoSeeder) ghRunners(now time.Time) error {
 		}
 		r := ghrunners.Runner{ID: g.ID, NodeID: node, Name: ghrunners.RunnerName(g.Host, g.ID),
 			Repo: ghrunners.Repository{ID: demoRepoID(g.Repo), InstallationID: 5_120_334, FullName: g.Repo},
-			Spec: ghrunners.Spec{Labels: g.Labels, Image: "ghcr.io/actions/actions-runner:2.321.0", DockerMode: protocol.DockerModeDind,
-				Resources: ghrunners.Resources{CPUMillis: g.CPUMillis, MemoryBytes: g.MemoryBytes, CPUWeight: 100},
-				Priority:  g.Priority, DrainTimeoutSec: 3600},
+			Spec: ghrunners.Spec{Labels: g.Labels, Image: ghrunnersapp.DefaultImage,
+				SidecarImage: ghrunnersapp.DefaultSidecarImage, // dind, as Deploy stores it (KIN-221: apply refuses unpinned images)
+				Resources:    ghrunners.Resources{CPUMillis: g.CPUMillis, MemoryBytes: g.MemoryBytes, CPUWeight: 100},
+				Priority:     g.Priority, DrainTimeoutSec: 3600},
 			Desired: ghrunners.DesiredEnabled, ManualOff: g.ManualOff, Registration: ghrunners.RegistrationRegistered,
 			GitHubRunnerID: g.GitHubRunnerNumber,
 			Status: ghrunners.Status{Actual: g.Actual, Reason: g.Reason, ReasonDetail: g.Detail, ChangedAt: &reported,

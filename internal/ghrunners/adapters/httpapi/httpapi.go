@@ -26,7 +26,8 @@ func RemoveScope(id string) string    { return "ghrunner_remove:" + id }
 func ForceStopScope(id string) string { return "ghrunner_force_stop:" + id }
 func BulkScope(op string) string      { return "ghrunners_bulk:" + op }
 
-const HostSocketScope = "ghrunners_host_socket"
+// HostSocketScope guards a host-socket deploy. Step-up scopes are "<action>:<target>" (identity refuses others, KIN-221).
+const HostSocketScope = "ghrunners_host_socket:deploy"
 
 // Handler serves the API.
 type Handler struct {

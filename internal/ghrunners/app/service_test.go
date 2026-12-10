@@ -382,6 +382,10 @@ func TestConflictingOperationIsRejected(t *testing.T) {
 	if len(acts) != 1 || acts[0].Op != protocol.OpStop {
 		t.Fatalf("actions %+v", acts)
 	}
+	// KIN-221: the action expires with the operation lock; a node offline longer refuses it instead of acting late.
+	if acts[0].ExpiresAt != f.now.Add(domain.OpLockTTL).UnixMilli() {
+		t.Fatalf("action expiry %d", acts[0].ExpiresAt)
+	}
 	a := f.cmds.applies(t, "nodea")
 	if !a[len(a)-1].Runners[0].ManualOff {
 		t.Fatal("stop did not set manual off in the desired state")

@@ -358,7 +358,9 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 			return domain.Runner{}, err
 		}
 	}
-	act := protocol.WorkloadsAction{ActionID: actionID, RunnerID: r.ID, Op: op}
+	// It expires with the operation lock: a node offline longer refuses it instead of acting late (KIN-221).
+	act := protocol.WorkloadsAction{ActionID: actionID, RunnerID: r.ID, Op: op,
+		ExpiresAt: s.Now().Add(domain.OpLockTTL).UnixMilli()}
 	if err := act.Validate(); err != nil {
 		return domain.Runner{}, err
 	}

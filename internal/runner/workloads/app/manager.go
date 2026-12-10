@@ -377,6 +377,9 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 		At: m.now().UnixMilli(), Pending: true}
 	_, known := m.st.Runners[a.RunnerID]
 	switch {
+	case a.ExpiresAt > 0 && m.now().After(time.UnixMilli(a.ExpiresAt).Add(ActionClockSkew)):
+		m.log().Warn("workloads.action refused: expired", "action", a.ActionID, "op", a.Op, "runner", a.RunnerID)
+		rec.Pending, rec.Result, rec.Code = false, protocol.ActionRejected, protocol.ActionCodeExpired
 	case refused != "":
 		rec.Pending, rec.Result, rec.Code = false, protocol.ActionRejected, refused
 	case !known:
@@ -401,6 +404,9 @@ func (m *Manager) Action(ctx context.Context, a protocol.WorkloadsAction) error 
 }
 
 var errClosing = errors.New("the workload manager is shutting down")
+
+// ActionClockSkew is how far the node's clock may lag behind the Control Plane's before an action counts as expired.
+const ActionClockSkew = 5 * time.Minute
 
 // queue keeps an action result for the next status: one per action id, at most MaxUnsentActions (oldest dropped).
 func (m *Manager) queue(r protocol.WorkloadActionResult) {

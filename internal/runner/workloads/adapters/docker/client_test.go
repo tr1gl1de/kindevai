@@ -307,3 +307,21 @@ func TestCreateRefusesATamperedPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestTopReturnsCommandLines(t *testing.T) {
+	t.Parallel()
+	c, f := serve(t, "1.47", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Titles": []string{"UID", "PID", "CMD"},
+			"Processes": [][]string{{"runner", "1", "/home/runner/bin/Runner.Listener run"}, {"runner", "9", "Runner.Worker spawnclient"}}})
+	})
+	got, err := c.Top(t.Context(), "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1] != "Runner.Worker spawnclient" {
+		t.Fatalf("Top = %q", got)
+	}
+	if s := f.seen(); len(s) != 1 || s[0] != "GET /v1.47/containers/abc/top" {
+		t.Fatalf("requests = %v", s)
+	}
+}

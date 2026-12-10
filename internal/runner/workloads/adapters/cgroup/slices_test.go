@@ -177,3 +177,16 @@ func equal(a, b [][]string) bool {
 type tempFS struct{ OSFS }
 
 func (tempFS) Rmdir(p string) error { return os.RemoveAll(p) }
+
+func TestSystemdRemoveMarksAFailedRevert(t *testing.T) {
+	t.Parallel()
+	denied := errors.New("access denied")
+	s := &Systemd{Systemctl: (&recorder{fail: map[string]error{"revert": denied}}).run}
+	if err := s.Remove(t.Context(), "r1"); !errors.Is(err, ErrRevert) || !errors.Is(err, denied) {
+		t.Fatalf("err = %v", err)
+	}
+	s = &Systemd{Systemctl: (&recorder{fail: map[string]error{"stop": denied}}).run}
+	if err := s.Remove(t.Context(), "r1"); err == nil || errors.Is(err, ErrRevert) {
+		t.Fatalf("a failed stop must not look like a failed revert: %v", err)
+	}
+}

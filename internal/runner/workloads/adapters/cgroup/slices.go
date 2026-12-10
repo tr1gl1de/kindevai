@@ -24,6 +24,10 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/workloads/domain"
 )
 
+// ErrRevert: the slice stopped, but its runtime drop-ins stay until a reboot (`systemctl revert` needs
+// manage-unit-files, which the polkit rule of a non-root agent does not grant). The caller may go on.
+var ErrRevert = errors.New("slice stopped; its runtime properties were not reverted")
+
 // Manager manages runner slices.
 type Manager interface {
 	// Parent is the --cgroup-parent for the runner's containers.
@@ -120,7 +124,7 @@ func (s *Systemd) Remove(ctx context.Context, id string) error {
 		return fmt.Errorf("stopping %s: %w", unit, err)
 	}
 	if err := s.Systemctl(ctx, "revert", "--", unit); err != nil {
-		return fmt.Errorf("reverting %s: %w", unit, err)
+		return fmt.Errorf("%w: %s: %w", ErrRevert, unit, err)
 	}
 	return nil
 }

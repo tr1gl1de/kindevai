@@ -274,12 +274,18 @@ func (e *Engine) Start(ctx context.Context, p domain.Plan) error {
 		return fmt.Errorf("starting %s: %w", p.ID, err)
 	}
 	owner := fmt.Sprintf("%d:%d", domain.RunnerUID, domain.DockerGID)
-	code, out, err := e.c.Exec(ctx, run.ID, []string{"chown", owner, p.WorkDir}, nil, "root", 1<<10)
-	if err != nil {
-		return err
+	prep := [][]string{{"chown", owner, p.WorkDir}}
+	if p.ConfigDir != "" { // the registration (KIN-213): the runner user's alone
+		prep = append(prep, []string{"chown", owner, p.ConfigDir}, []string{"chmod", "0700", p.ConfigDir})
 	}
-	if code != 0 {
-		return fmt.Errorf("preparing %s work dir: exit %d: %s", p.ID, code, out)
+	for _, cmd := range prep {
+		code, out, err := e.c.Exec(ctx, run.ID, cmd, nil, "root", 1<<10)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("preparing %s directories: exit %d: %s", p.ID, code, out)
+		}
 	}
 	return nil
 }
@@ -418,6 +424,15 @@ func (e *Engine) Stats(ctx context.Context, id, role string) (Stats, error) {
 		return Stats{}, err
 	}
 	return e.c.Stats(ctx, cid)
+}
+
+// Processes returns the command lines of the processes in one container of the runner.
+func (e *Engine) Processes(ctx context.Context, id, role string) ([]string, error) {
+	cid, err := e.container(ctx, id, role)
+	if err != nil {
+		return nil, err
+	}
+	return e.c.Top(ctx, cid)
 }
 
 // ExecSpec is a command for a runner's container; Env may carry a secret (the registration token) and goes only

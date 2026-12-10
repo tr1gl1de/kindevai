@@ -610,6 +610,7 @@ function ReviewStep({
   const nodes = useRunners();
   const repos = useRepositories("");
   const budget = useNodeBudget(form.nodeId);
+  const modes = useDockerModes(form.nodeId);
   const [ask, setAsk] = useState<"oversubscribed" | "critical_apps" | null>(null);
   const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; confirm: Confirm } | null>(null);
   const [error, setError] = useState<string>();
@@ -621,6 +622,17 @@ function ReviewStep({
   const req = toDeployRequest(form);
   const fit = budget.data ? planFit(budget.data, req.count, req.cpuMillis, req.memoryBytes) : null;
   const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+
+  // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
+  // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.
+  function start(confirm: Confirm) {
+    if (form.dockerMode === "host-socket") {
+      confirmed.current = confirm;
+      if (modes.data?.protected && !confirm.criticalApps) return setAsk("critical_apps");
+      if (fit?.over && !confirm.oversubscription) return setAsk("oversubscribed");
+    }
+    void run(confirm);
+  }
 
   async function run(confirm: Confirm) {
     setError(undefined);
@@ -651,6 +663,8 @@ function ReviewStep({
   const labels = parseLabels(form.labels).labels;
   const runsOn = `runs-on: [${labels.join(", ")}]`;
   const busy = deploy.isPending || scheduling;
+  // A host-socket deploy waits for what start() needs to ask its confirmations before the step-up.
+  const checking = form.dockerMode === "host-socket" && (modes.isPending || budget.isPending);
   return (
     <>
       <p className="muted">{t("ghDeploy.reviewIntro")}</p>
@@ -693,7 +707,7 @@ function ReviewStep({
       </div>
       <FormAlert message={error} />
       <div className="form-actions gh-nav">
-        <Button variant="primary" loading={busy} loadingText={t("ghDeploy.deploying")} onClick={() => void run({ oversubscription: false, criticalApps: false })}>
+        <Button variant="primary" loading={busy} loadingText={t("ghDeploy.deploying")} disabled={checking} onClick={() => start({ oversubscription: false, criticalApps: false })}>
           {t("ghDeploy.deploy", { count: req.count })}
         </Button>
         <Button onClick={onBack} disabled={busy}>
@@ -711,7 +725,7 @@ function ReviewStep({
           onConfirm={() => {
             const c = { ...confirmed.current, ...(ask === "oversubscribed" ? { oversubscription: true } : { criticalApps: true }) };
             setAsk(null);
-            void run(c);
+            start(c);
           }}
         />
       )}

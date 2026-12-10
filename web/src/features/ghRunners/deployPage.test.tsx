@@ -193,10 +193,10 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
       http.post("/api/ghrunners", async ({ request }) => {
         posts++;
         bodies.push((await request.json()) as { dockerMode: string; trustedHostSocket: boolean });
-        if (posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "ghrunners_host_socket", methods: ["password"] }, 403);
+        if (posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "ghrunners_host_socket:deploy", methods: ["password"] }, 403);
         return json({ runners: [ghRunner({ id: "r1" })] }, 201);
       }),
-      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunners_host_socket", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunners_host_socket:deploy", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/new");
@@ -218,6 +218,50 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(posts).toBe(2));
     expect(bodies[1]).toMatchObject({ dockerMode: "host-socket", trustedHostSocket: true });
+  });
+
+  // KIN-221 regression: the step-up grant is used up by the request it confirms. When the server then refused the
+  // host-socket deploy for the server's other applications, confirming that asked for a second step-up.
+  it("asks about the server's other applications before the step-up, so one step-up deploys", async () => {
+    serve();
+    server.use(http.get("/api/runners/:id/docker-modes", () => json({ ...modes, protected: true })));
+    let grants = 0;
+    let stepUps = 0;
+    const bodies: { confirmCriticalApps?: boolean }[] = [];
+    server.use(
+      http.post("/api/ghrunners", async ({ request }) => {
+        const body = (await request.json()) as { confirmCriticalApps?: boolean };
+        bodies.push(body);
+        if (grants === 0) return json({ error: "step_up_required", message: "confirm", scope: "ghrunners_host_socket:deploy", methods: ["password"] }, 403);
+        grants--;
+        if (!body.confirmCriticalApps) return json({ error: "critical_apps", message: "confirm" }, 409);
+        return json({ runners: [ghRunner({ id: "r1" })] }, 201);
+      }),
+      http.post("/api/auth/step-up", () => {
+        stepUps++;
+        grants++;
+        return json({ status: "granted", scope: "ghrunners_host_socket:deploy", method: "password", expiresAt: "2026-12-01T09:05:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByText("Advanced settings"));
+    await user.click(screen.getByRole("radio", { name: /Server's Docker/ }));
+    await user.click(screen.getByRole("checkbox", { name: /I trust every workflow/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Deploy 1 runner" }));
+    const critical = await screen.findByRole("alertdialog", { name: "Deploy next to the server's other applications?" });
+    await user.click(within(critical).getByRole("button", { name: "Deploy with the server's Docker" }));
+    const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Deployment" })).toBeInTheDocument();
+    expect(stepUps).toBe(1);
+    expect(bodies.at(-1)).toMatchObject({ confirmCriticalApps: true });
   });
 
   it("explains what the GitHub App needs when it reaches no repository", async () => {

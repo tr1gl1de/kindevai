@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/app"
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
+	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
@@ -296,5 +297,17 @@ func TestScheduleAPI(t *testing.T) {
 	code, out = do(t, srv, "PUT", "/api/ghrunners/"+id+"/schedule", `{"schedule":null}`, false)
 	if code != http.StatusOK || out["schedule"] != nil {
 		t.Fatalf("cleared: %d %v", code, out)
+	}
+}
+
+// Regression (KIN-221): every step-up scope this API asks for is one identity accepts ("<action>:<target>"); the
+// host-socket scope had no target, so its step-up could never be granted.
+func TestStepUpScopesAreValidForIdentity(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{httpapi.HostSocketScope, httpapi.RemoveScope("demoghbuild2aaac"), httpapi.ForceStopScope("7jms6nd4tg3g7pud"),
+		httpapi.BulkScope(domain.OpForceStop), httpapi.BulkScope(domain.OpRemove)} {
+		if _, err := identity.NewStepUpScope(s); err != nil {
+			t.Errorf("step-up scope %q: %v", s, err)
+		}
 	}
 }

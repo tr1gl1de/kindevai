@@ -175,8 +175,11 @@ func TestGovernorSuspendsUnderRealLoadAndResumesWithoutTheControlPlane(t *testin
 	if out, err := docker(ctx, "rm", "-f", name); err != nil {
 		t.Fatalf("removing the load: %v: %s", err, out)
 	}
-	waitFor(t, "the resume", 90*time.Second, func() bool {
-		return slices.Contains(w.snapshot(), "resume r1 "+protocol.ReasonMemoryPressure)
+	waitFor(t, "the resume and its decision", 90*time.Second, func() bool {
+		w.mu.Lock()
+		n := len(w.decisions)
+		w.mu.Unlock()
+		return slices.Contains(w.snapshot(), "resume r1 "+protocol.ReasonMemoryPressure) && n >= 2
 	})
 	if calls := w.snapshot(); !slices.Equal(calls, []string{"suspend r1 memory_pressure", "resume r1 memory_pressure"}) {
 		t.Fatalf("calls = %v", calls)

@@ -30,7 +30,7 @@ func (nodes) Node(_ context.Context, id string) (app.NodeInfo, error) {
 	if id != "nodea" {
 		return app.NodeInfo{}, domain.ErrNotFound
 	}
-	return app.NodeInfo{ID: id, Approved: true, Workloads: true, Modes: protocol.DockerModes, Threads: 4, MemoryBytes: 8 << 30}, nil
+	return app.NodeInfo{ID: id, Approved: true, Online: true, Workloads: true, Modes: protocol.DockerModes, Threads: 4, MemoryBytes: 8 << 30}, nil
 }
 
 type commands struct{}

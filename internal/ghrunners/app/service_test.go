@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -196,7 +198,7 @@ func TestTokenIsNeverStored(t *testing.T) {
 		t.Fatalf("foreign runner: %+v", got)
 	}
 	f.gh.err = ErrGitHubPermission
-	_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: "req3", RunnerID: r.ID, Kind: protocol.TokenRemove})
+	_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: "req3", RunnerID: r.ID, Kind: protocol.TokenRegistration})
 	if err := f.svc.HandleToken(t.Context(), delivery(f.out.topic(TopicToken)[1])); err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +207,50 @@ func TestTokenIsNeverStored(t *testing.T) {
 	}
 	if f.audit.count(KindGitHubCallFailed) != 1 {
 		t.Fatal("the GitHub failure was not audited")
+	}
+}
+
+// A node cannot ask for tokens its runner's state does not justify, nor flood GitHub with requests.
+func TestTokenRequestsAreCheckedAndLimited(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 5})
+	code := func(i int) string { return f.liveMsgs("nodea")[i].Payload.(protocol.WorkloadsToken).Code }
+	for i, kind := range []string{protocol.TokenRemove, protocol.TokenRegistration} { // healthy and registered
+		_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: "q" + kind, RunnerID: r.ID, Kind: kind})
+		if code(i) != protocol.TokenCodeNotPermitted {
+			t.Fatalf("%s token for a healthy runner: %q", kind, code(i))
+		}
+	}
+	if len(f.out.topic(TopicToken)) != 0 {
+		t.Fatal("a refused request reached GitHub's queue")
+	}
+	// Re-registering justifies both; removal justifies a remove token.
+	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpReregister); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{protocol.TokenRemove, protocol.TokenRegistration} {
+		_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: "r" + kind, RunnerID: r.ID, Kind: kind})
+	}
+	if n := len(f.out.topic(TopicToken)); n != 2 {
+		t.Fatalf("%d token jobs during reregister", n)
+	}
+	for i := range MaxNodeRequests {
+		_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: fmt.Sprintf("x%d", i), RunnerID: r.ID,
+			Kind: protocol.TokenRegistration})
+	}
+	live := f.liveMsgs("nodea")
+	if last := live[len(live)-1].Payload.(protocol.WorkloadsToken); last.Code != protocol.TokenCodeRateLimited {
+		t.Fatalf("over the limit: %+v", last)
+	}
+	if n := len(f.out.topic(TopicToken)); n != MaxNodeRequests {
+		t.Fatalf("%d token jobs queued, limit %d", n, MaxNodeRequests)
+	}
+	f.now = f.now.Add(RequestWindow)
+	_ = f.svc.TokenRequest(t.Context(), "nodea", protocol.WorkloadsTokenRequest{RequestID: "later", RunnerID: r.ID, Kind: protocol.TokenRegistration})
+	if n := len(f.out.topic(TopicToken)); n != MaxNodeRequests+1 {
+		t.Fatal("the next window was refused")
 	}
 }
 
@@ -481,5 +527,180 @@ func TestScheduleSyncOncePerSlot(t *testing.T) {
 	_ = f.svc.ScheduleSync(t.Context())
 	if n := len(f.out.topic(TopicSync)); n != 2 {
 		t.Fatalf("%d syncs after the next slot", n)
+	}
+}
+
+// Review findings (KIN-214): bogus generations, foreign decisions, sync races and robustness, retries.
+func TestStatusOfAGenerationNeverSentIsIgnored(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	f.status(t, "nodea", 1_000_000, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualFailed})
+	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle})
+	if got, _ := f.repo.Runner(t.Context(), r.ID); got.Status.Actual != protocol.ActualIdle {
+		t.Fatalf("a bogus generation froze the runner: %s", got.Status.Actual)
+	}
+}
+
+func TestDecisionsNeverNameAnotherNodesRunner(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	b := f.deploy(t, 1, 1, "nodeb")[0]
+	f.deploy(t, 1, 1, "nodea")
+	_ = f.svc.Status(t.Context(), "nodea", protocol.WorkloadsStatus{Generation: 1, Decisions: []protocol.GovernorDecision{
+		{ID: "d1", At: t0.UnixMilli(), RunnerID: b.ID, Action: protocol.DecisionSuspend, Reason: protocol.ReasonCPUPressure}}})
+	ds, _ := f.svc.Decisions(t.Context(), owner, "nodea", 0)
+	if len(ds) != 1 || ds[0].RunnerID != "" {
+		t.Fatalf("decisions %+v", ds)
+	}
+	for _, e := range f.audit.entries {
+		if e.Kind == KindAutoSuspended && e.Subject != "runner:nodea" {
+			t.Fatalf("audited on %s", e.Subject)
+		}
+	}
+}
+
+// racyGitHub registers a runner while GitHub is being asked.
+type racyGitHub struct {
+	*fakeGitHub
+	during func()
+}
+
+func (g racyGitHub) Runners(ctx context.Context, repo domain.Repository) ([]GitHubRunner, error) {
+	g.during()
+	return g.fakeGitHub.Runners(ctx, repo)
+}
+
+func TestSyncDoesNotLoseARegistrationMadeDuringTheListing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rs := f.deploy(t, 1, 2, "nodea")
+	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: rs[0].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11})
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}}
+	f.gh.runners[1] = []GitHubRunner{{ID: 11}}
+	f.svc.GitHub = racyGitHub{f.gh, func() {
+		f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: rs[1].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 12})
+	}}
+	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.repo.Runner(t.Context(), rs[1].ID); r.Registration != domain.RegistrationRegistered || r.GitHubRunnerID != 12 {
+		t.Fatalf("a fresh registration was marked lost: %+v", r)
+	}
+}
+
+func TestLostRegistrationIsNotRevivedByAnOlderReport(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11})
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}}
+	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync}); err != nil {
+		t.Fatal(err)
+	}
+	// The agent has not applied generation 2 yet: its report still carries the old id.
+	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11})
+	if got, _ := f.repo.Runner(t.Context(), r.ID); got.Registration != domain.RegistrationLost {
+		t.Fatalf("revived: %+v", got)
+	}
+	f.status(t, "nodea", 2, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 13})
+	if got, _ := f.repo.Runner(t.Context(), r.ID); got.Registration != domain.RegistrationRegistered || got.GitHubRunnerID != 13 {
+		t.Fatalf("re-registration not taken: %+v", got)
+	}
+}
+
+// failingRunners refuses one repository's runner listing.
+type failingRunners struct {
+	*fakeGitHub
+	repo int64
+	err  error
+}
+
+func (g failingRunners) Runners(ctx context.Context, repo domain.Repository) ([]GitHubRunner, error) {
+	if repo.ID == g.repo {
+		return nil, g.err
+	}
+	return g.fakeGitHub.Runners(ctx, repo)
+}
+
+func TestSyncGoesOnPastOneRepositorysFailure(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	a := f.deploy(t, 1, 1, "nodea")[0]
+	b := f.deploy(t, 2, 1, "nodea")[0]
+	f.status(t, "nodea", 2, protocol.WorkloadRunnerStatus{ID: a.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 1},
+		protocol.WorkloadRunnerStatus{ID: b.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 2})
+	_, _ = f.repo.RecordDecision(t.Context(), Decision{NodeID: "nodea", ID: "old", ReceivedAt: t0.Add(-DecisionRetention - time.Hour)})
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	for _, c := range []struct {
+		err   error
+		retry bool
+	}{{ErrGitHubPermission, false}, {ErrGitHubRateLimited, true}} {
+		f.svc.GitHub = failingRunners{f.gh, 1, c.err}
+		err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
+		if (err != nil) != c.retry {
+			t.Fatalf("%v: err = %v", c.err, err)
+		}
+	}
+	if got, _ := f.repo.Runner(t.Context(), b.ID); got.Registration != domain.RegistrationLost {
+		t.Fatal("the other repository was not checked")
+	}
+	if ds, _ := f.repo.Decisions(t.Context(), "nodea", 10); len(ds) != 0 {
+		t.Fatal("old decisions were not purged")
+	}
+}
+
+func TestRepositoryBackReenablesItsRunners(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	f.gh.repos = []domain.Repository{{ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	_ = f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
+	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpStart); !errors.Is(err, domain.ErrRepoUnavailable) {
+		t.Fatalf("start on a gone repository: %v", err)
+	}
+	f.gh.repos = append(f.gh.repos, domain.Repository{ID: 1, InstallationID: 9, FullName: "acme/app"})
+	_ = f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
+	got, _ := f.repo.Runner(t.Context(), r.ID)
+	if got.Desired != domain.DesiredEnabled || got.Status.Reason != "" || got.Repo.Gone {
+		t.Fatalf("not re-enabled: %+v", got)
+	}
+	if len(f.out.topic(TopicAlertCleared)) == 0 {
+		t.Fatal("the repo_unavailable alert was not cleared")
+	}
+}
+
+func TestFailedRemovalCanBeRetried(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpRemove); err != nil {
+		t.Fatal(err)
+	}
+	act := f.cmds.actions("nodea")[0]
+	_ = f.svc.Status(t.Context(), "nodea", protocol.WorkloadsStatus{Generation: 2, Runners: []protocol.WorkloadRunnerStatus{
+		{ID: r.ID, Actual: protocol.ActualFailed}}, Actions: []protocol.WorkloadActionResult{
+		{ActionID: act.ActionID, RunnerID: r.ID, Result: protocol.ActionFailed, Code: "github_unavailable"}}})
+	gens := len(f.cmds.applies(t, "nodea"))
+	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpRemove); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if len(f.cmds.actions("nodea")) != 2 || len(f.cmds.applies(t, "nodea")) != gens {
+		t.Fatal("a retry must re-send the action without a new generation")
+	}
+	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpStart); !errors.Is(err, domain.ErrInvalidState) {
+		t.Fatalf("start on a removed runner: %v", err)
+	}
+}
+
+func TestLogsNeedAnOnlineNode(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	n := f.nodes["nodea"]
+	n.Online = false
+	f.nodes["nodea"] = n
+	if _, err := f.svc.RequestLogs(t.Context(), owner, r.ID, 10); !errors.Is(err, domain.ErrNodeOffline) {
+		t.Fatalf("offline: %v", err)
 	}
 }

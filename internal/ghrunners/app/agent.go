@@ -40,7 +40,13 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 		if err != nil {
 			return err
 		}
-		stale := st.Generation < n.ReportedGeneration
+		// A report older than one already taken is stale; one newer than the Control Plane ever sent is bogus (a
+		// confused or compromised agent, or a restored database): neither may move the runners' state.
+		stale := st.Generation < n.ReportedGeneration || st.Generation > n.Generation
+		if st.Generation > n.Generation {
+			s.logger().Warn("ignoring a workloads status of a generation never sent", "node", nodeID,
+				"reported", st.Generation, "sent", n.Generation)
+		}
 		if !stale {
 			if st.Refused != "" && st.Refused != n.Refused {
 				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindWorkloadsRefused,
@@ -69,6 +75,11 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				r := byID[x.ID]
 				if r == nil {
 					continue
+				}
+				// A registration the sync found lost is cleared by the next generation: a report that predates it
+				// must not bring the old id back.
+				if r.Registration == domain.RegistrationLost && st.Generation < n.Generation {
+					x.GitHubRunnerID = 0
 				}
 				if err := s.report(ctx, r, x, now); err != nil {
 					return err
@@ -104,7 +115,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				return err
 			}
 		}
-		return s.decisions(ctx, nodeID, st.Decisions, now)
+		return s.decisions(ctx, nodeID, byID, st.Decisions, now)
 	})
 }
 
@@ -156,6 +167,9 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 	if err := s.Repo.DeleteRunner(ctx, r.ID); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.logs, r.ID)
+	s.mu.Unlock()
 	for _, k := range []string{AlertSuspended, AlertProblem} {
 		if err := s.clear(ctx, r, k, r.Status.Reason); err != nil {
 			return err
@@ -165,8 +179,12 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 		Details: map[string]string{"name": r.Name, "node": r.NodeID, "repository": r.Repo.FullName}})
 }
 
-func (s *Service) decisions(ctx context.Context, nodeID string, ds []protocol.GovernorDecision, now time.Time) error {
+func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*domain.Runner, ds []protocol.GovernorDecision,
+	now time.Time) error {
 	for _, d := range ds {
+		if own[d.RunnerID] == nil {
+			d.RunnerID = "" // not this node's runner: kept as a node decision, never attributed to another node's runner
+		}
 		fresh, err := s.Repo.RecordDecision(ctx, Decision{NodeID: nodeID, ID: d.ID, RunnerID: d.RunnerID,
 			At: time.UnixMilli(d.At).UTC(), Action: d.Action, Reason: d.Reason, Detail: d.Detail, ReceivedAt: now})
 		if err != nil {
@@ -227,6 +245,37 @@ func (s *Service) RecordLogs(ctx context.Context, nodeID string, l protocol.Work
 	return nil
 }
 
+// Agent requests that cost a GitHub call are limited per node: at most MaxNodeRequests per RequestWindow.
+const (
+	MaxNodeRequests = 30
+	RequestWindow   = time.Minute
+)
+
+type requestWindow struct {
+	start time.Time
+	count int
+}
+
+// allowRequest counts one token or labels request of the node against its window.
+func (s *Service) allowRequest(nodeID string) bool {
+	now := s.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.requests == nil {
+		s.requests = map[string]requestWindow{}
+	}
+	w := s.requests[nodeID]
+	if now.Sub(w.start) >= RequestWindow || now.Before(w.start) {
+		w = requestWindow{start: now}
+	}
+	if w.count >= MaxNodeRequests {
+		return false
+	}
+	w.count++
+	s.requests[nodeID] = w
+	return true
+}
+
 // requestPayload is the outbox payload of a token or labels request: ids only, never a token.
 type requestPayload struct {
 	NodeID    string `json:"nodeId"`
@@ -239,10 +288,17 @@ type requestPayload struct {
 // TokenRequest queues the agent's just-in-time token request for the outbox worker (GitHub is never called on the
 // agent's connection). A runner the node does not have is answered at once with unknown_runner.
 func (s *Service) TokenRequest(ctx context.Context, nodeID string, req protocol.WorkloadsTokenRequest) error {
+	answer := func(code string) error {
+		return s.sendLive(ctx, nodeID, protocol.TypeWorkloadsToken, protocol.WorkloadsToken{RequestID: req.RequestID, Code: code})
+	}
 	r, err := s.Repo.Runner(ctx, req.RunnerID)
-	if err != nil || r.NodeID != nodeID {
-		return s.sendLive(ctx, nodeID, protocol.TypeWorkloadsToken,
-			protocol.WorkloadsToken{RequestID: req.RequestID, Code: protocol.TokenCodeUnknownRunner})
+	switch {
+	case err != nil || r.NodeID != nodeID:
+		return answer(protocol.TokenCodeUnknownRunner)
+	case !r.TokenAllowed(req.Kind, s.Now()):
+		return answer(protocol.TokenCodeNotPermitted)
+	case !s.allowRequest(nodeID):
+		return answer(protocol.TokenCodeRateLimited)
 	}
 	return s.enqueueGitHub(ctx, TopicToken, "ghrunner-token/"+nodeID+"/"+req.RequestID,
 		requestPayload{NodeID: nodeID, RunnerID: req.RunnerID, RequestID: req.RequestID, Kind: req.Kind})
@@ -254,6 +310,10 @@ func (s *Service) LabelsRequest(ctx context.Context, nodeID string, req protocol
 	if err != nil || r.NodeID != nodeID {
 		return s.sendLive(ctx, nodeID, protocol.TypeWorkloadsLabelsResult,
 			protocol.WorkloadsLabelsResult{RequestID: req.RequestID, Code: protocol.LabelsCodeRunnerNotFound})
+	}
+	if !s.allowRequest(nodeID) {
+		return s.sendLive(ctx, nodeID, protocol.TypeWorkloadsLabelsResult,
+			protocol.WorkloadsLabelsResult{RequestID: req.RequestID, Code: protocol.LabelsCodeRateLimited})
 	}
 	return s.enqueueGitHub(ctx, TopicLabels, "ghrunner-labels/"+nodeID+"/"+req.RequestID,
 		requestPayload{NodeID: nodeID, RunnerID: req.RunnerID, RequestID: req.RequestID, Op: req.Op})

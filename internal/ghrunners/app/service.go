@@ -166,9 +166,10 @@ type Service struct {
 	Logger   *slog.Logger
 
 	mu       sync.Mutex
-	sessions map[string]liveSession // node id → its live session
-	logs     map[string]LogsView    // runner id → the latest logs answer
-	pending  map[string]string      // logs action id → runner id
+	sessions map[string]liveSession   // node id → its live session
+	logs     map[string]LogsView      // runner id → the latest logs answer
+	pending  map[string]string        // logs action id → runner id
+	requests map[string]requestWindow // node id → its token/labels requests in the current window
 }
 
 type liveSession struct {

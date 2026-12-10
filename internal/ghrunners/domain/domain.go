@@ -24,6 +24,7 @@ var (
 	ErrNodeUnavailable      = errors.New("the node is not approved")
 	ErrRepoUnavailable      = errors.New("the repository is not available to the GitHub App")
 	ErrInvalidState         = errors.New("not possible in the runner's state")
+	ErrNodeOffline          = errors.New("the node is not connected")
 )
 
 // ValidationError is an invalid input field with a stable code.
@@ -220,17 +221,21 @@ func (r Runner) Locked(now time.Time) bool { return r.Op != nil && now.Sub(r.Op.
 
 // Begin starts op (id = its action id) at now and applies its effect on the desired state; it reports whether the
 // desired state changed (the node then needs a new generation). A locking op while another one is in flight is
-// ErrOperationInProgress; any op on a removed runner is ErrInvalidState.
+// ErrOperationInProgress. A removed runner takes only remove again (a retry after a failed removal); starting a
+// runner whose repository is gone is ErrRepoUnavailable.
 func (r *Runner) Begin(op, id string, now time.Time) (desiredChanged bool, err error) {
-	if r.Removed() {
-		return false, ErrInvalidState
-	}
 	locking := slices.Contains(LockingOps, op)
 	if !locking && op != OpLogs {
 		return false, invalid("op", "unknown")
 	}
+	if r.Removed() && op != OpRemove {
+		return false, ErrInvalidState
+	}
 	if locking && r.Locked(now) {
 		return false, ErrOperationInProgress
+	}
+	if op == OpStart && r.Repo.Gone {
+		return false, ErrRepoUnavailable
 	}
 	switch op {
 	case OpStart:
@@ -240,7 +245,7 @@ func (r *Runner) Begin(op, id string, now time.Time) (desiredChanged bool, err e
 		desiredChanged = !r.ManualOff
 		r.ManualOff = true
 	case OpRemove:
-		desiredChanged = true
+		desiredChanged = !r.Removed()
 		r.Desired = DesiredRemoved
 	}
 	if locking {
@@ -257,6 +262,30 @@ func (r *Runner) Finish(actionID string) bool {
 	}
 	r.Op = nil
 	return true
+}
+
+// Token kinds (protocol.TokenRegistration, protocol.TokenRemove).
+const (
+	TokenRegistration = "registration"
+	TokenRemove       = "remove"
+)
+
+// TokenAllowed reports whether the runner's state justifies the agent's request for a token of kind at now: a
+// registration token only for a runner not registered yet (or lost, or being re-registered), a remove token only
+// for one being removed or re-registered. Anything else is refused, so a confused or compromised node cannot
+// deregister healthy runners or mint registrations at will.
+func (r Runner) TokenAllowed(kind string, now time.Time) bool {
+	op := ""
+	if r.Locked(now) {
+		op = r.Op.Kind
+	}
+	switch kind {
+	case TokenRegistration:
+		return !r.Removed() && (r.Registration != RegistrationRegistered || op == OpReregister)
+	case TokenRemove:
+		return r.Removed() || op == OpRemove || op == OpReregister
+	}
+	return false
 }
 
 // Update changes the Owner-editable spec; refused while an operation runs or after removal.
@@ -296,8 +325,8 @@ func (r *Runner) LoseRegistration(now time.Time) bool {
 }
 
 // RepoChanged applies the repository's latest listing: a rename updates the name (kept by id); a repository gone
-// from the App disables the runner with reason repo_unavailable (local data is kept). It reports a rename and
-// whether the desired state changed.
+// from the App disables the runner with reason repo_unavailable (local data is kept), and its return enables the
+// runners it disabled again. It reports a rename and whether the desired state changed.
 func (r *Runner) RepoChanged(repo Repository, now time.Time) (renamed, desiredChanged bool) {
 	if repo.ID != r.Repo.ID {
 		return false, false
@@ -308,6 +337,10 @@ func (r *Runner) RepoChanged(repo Repository, now time.Time) (renamed, desiredCh
 	if repo.Gone && !wasGone && !r.Removed() && r.Desired == DesiredEnabled {
 		r.Desired, desiredChanged = DesiredDisabled, true
 		r.Status.Reason, r.Status.ReasonDetail = ReasonRepoUnavailable, ""
+	}
+	if !repo.Gone && wasGone && !r.Removed() && r.Desired == DesiredDisabled && r.Status.Reason == ReasonRepoUnavailable {
+		r.Desired, desiredChanged = DesiredEnabled, true
+		r.Status.Reason, r.Status.ReasonDetail = "", ""
 	}
 	if renamed || desiredChanged {
 		r.UpdatedAt = now

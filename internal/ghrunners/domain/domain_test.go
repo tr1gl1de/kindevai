@@ -202,3 +202,47 @@ func TestNodeGeneration(t *testing.T) {
 		t.Fatal("generations must grow from 1")
 	}
 }
+
+func TestTokenAllowed(t *testing.T) {
+	t.Parallel()
+	r := newRunner(t)
+	if !r.TokenAllowed(TokenRegistration, t0) || r.TokenAllowed(TokenRemove, t0) || r.TokenAllowed("admin", t0) {
+		t.Fatal("pending runner")
+	}
+	r.Report("idle", "", "", nil, "", 5, t0)
+	if r.TokenAllowed(TokenRegistration, t0) || r.TokenAllowed(TokenRemove, t0) {
+		t.Fatal("a registered, healthy runner needs no token")
+	}
+	_, _ = r.Begin(OpReregister, "a", t0)
+	if !r.TokenAllowed(TokenRegistration, t0) || !r.TokenAllowed(TokenRemove, t0) {
+		t.Fatal("re-registering needs both")
+	}
+	if r.TokenAllowed(TokenRemove, t0.Add(OpLockTTL)) {
+		t.Fatal("an expired operation still justifies a token")
+	}
+	r.Finish("a")
+	_, _ = r.Begin(OpRemove, "b", t0)
+	if !r.TokenAllowed(TokenRemove, t0) || r.TokenAllowed(TokenRegistration, t0) {
+		t.Fatal("removal needs a remove token only")
+	}
+}
+
+func TestRepositoryBackReenables(t *testing.T) {
+	t.Parallel()
+	r := newRunner(t)
+	r.RepoChanged(Repository{ID: 42, FullName: "acme/app", Gone: true}, t0)
+	if _, err := r.Begin(OpStart, "a", t0); !errors.Is(err, ErrRepoUnavailable) {
+		t.Fatalf("start: %v", err)
+	}
+	_, changed := r.RepoChanged(Repository{ID: 42, FullName: "acme/app"}, t0)
+	if !changed || r.Desired != DesiredEnabled || r.Status.Reason != "" {
+		t.Fatalf("back: %v %+v", changed, r)
+	}
+	// A runner the Owner disabled for another reason stays as it is.
+	o := newRunner(t)
+	o.Desired = DesiredDisabled
+	o.RepoChanged(Repository{ID: 42, FullName: "acme/app", Gone: true}, t0)
+	if _, changed := o.RepoChanged(Repository{ID: 42, FullName: "acme/app"}, t0); changed {
+		t.Fatal("re-enabled a runner the repository did not disable")
+	}
+}

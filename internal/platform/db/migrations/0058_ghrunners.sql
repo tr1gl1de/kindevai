@@ -35,7 +35,8 @@ CREATE TABLE ghrunner_repos (
 -- (the RFC's ghrunner_status, kept on the same row: one aggregate, one write). No token is ever stored.
 CREATE TABLE ghrunners (
   id                  TEXT PRIMARY KEY,
-  node_id             TEXT NOT NULL REFERENCES runners(id) ON DELETE CASCADE,
+  -- RESTRICT: a node's runners leave through the remove flow (GitHub deregistration, audit), never silently.
+  node_id             TEXT NOT NULL REFERENCES runners(id) ON DELETE RESTRICT,
   repo_id             INTEGER NOT NULL,
   installation_id     INTEGER NOT NULL,
   repo_full_name      TEXT NOT NULL,

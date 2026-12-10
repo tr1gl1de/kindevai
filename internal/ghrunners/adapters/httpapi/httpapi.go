@@ -92,6 +92,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		conflict("repo_unavailable", "the repository is not available to the GitHub App")
 	case errors.Is(err, domain.ErrInvalidState):
 		conflict("invalid_state", "not possible in the runner's state")
+	case errors.Is(err, domain.ErrNodeOffline):
+		conflict("node_offline", "the node is not connected")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
 	default:

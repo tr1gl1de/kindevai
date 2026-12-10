@@ -414,6 +414,12 @@ func (s *Service) RequestLogs(ctx context.Context, actor auth.Principal, id stri
 		if err != nil {
 			return err
 		}
+		// Logs are a live question: never queued for a node that is away (its answer would be stale anyway).
+		if info, err := s.node(ctx, r.NodeID); err != nil {
+			return err
+		} else if !info.Online {
+			return domain.ErrNodeOffline
+		}
 		if _, err := r.Begin(domain.OpLogs, actionID, s.Now()); err != nil {
 			return err
 		}

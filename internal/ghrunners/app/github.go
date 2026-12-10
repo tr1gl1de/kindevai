@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -62,6 +63,8 @@ func (s *Service) HandleToken(ctx context.Context, d messaging.Delivery) error {
 		answer.Code = protocol.TokenCodeUnknownRunner
 	case err != nil:
 		return err
+	case !r.TokenAllowed(p.Kind, s.Now()): // the state changed since the request
+		answer.Code = protocol.TokenCodeNotPermitted
 	case r.Repo.Gone:
 		answer.Code = protocol.TokenCodeRepoUnavailable
 	default:
@@ -137,24 +140,40 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if err != nil {
 		return err
 	}
-	checked := map[int64]bool{}
+	// The registrations known before each listing: only these can be found lost by it (a runner registering while
+	// GitHub is asked is not).
+	known := map[int64]map[string]int64{}
+	byRepo := map[int64]domain.Repository{}
 	for _, r := range rs {
-		if r.Registration != domain.RegistrationRegistered || r.Repo.Gone || r.Removed() || checked[r.Repo.ID] {
+		if r.Registration != domain.RegistrationRegistered || r.Repo.Gone || r.Removed() {
 			continue
 		}
-		checked[r.Repo.ID] = true
-		listed, err := s.GitHub.Runners(ctx, r.Repo)
-		if errors.Is(err, ErrGitHubNotFound) {
+		if known[r.Repo.ID] == nil {
+			known[r.Repo.ID], byRepo[r.Repo.ID] = map[string]int64{}, r.Repo
+		}
+		known[r.Repo.ID][r.ID] = r.GitHubRunnerID
+	}
+	var retry error
+	for _, id := range slices.Sorted(maps.Keys(known)) {
+		listed, err := s.GitHub.Runners(ctx, byRepo[id])
+		switch {
+		case errors.Is(err, ErrGitHubNotFound):
 			continue // the repository vanished since the listing: the next sync marks it gone
+		case errors.Is(err, ErrGitHubPermission):
+			s.logger().Warn("GitHub refused listing a repository's runners", "repository", byRepo[id].FullName, "err", err)
+			continue // one repository's permission problem does not stop the others
+		case err != nil:
+			retry = errors.Join(retry, err) // rate limit or outage: the rest go on, the outbox retries later
+			continue
 		}
-		if err != nil {
-			return err
-		}
-		if err := s.syncRegistrations(ctx, r.Repo.ID, listed); err != nil {
+		if err := s.syncRegistrations(ctx, id, known[id], listed); err != nil {
 			return err
 		}
 	}
-	return s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention))
+	if err := s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention)); err != nil {
+		return err
+	}
+	return retry
 }
 
 func (s *Service) syncRepositories(ctx context.Context, listed []domain.Repository) error {
@@ -209,7 +228,12 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 					return err
 				}
 			}
-			if disabled {
+			if disabled && !repo.Gone { // the repository is back: the runners it disabled run again
+				if err := s.clear(ctx, r, AlertProblem, domain.ReasonRepoUnavailable); err != nil {
+					return err
+				}
+			}
+			if disabled && repo.Gone {
 				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoUnavailable, Subject: subject(r.ID),
 					Details: map[string]string{"repository": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10)}}); err != nil {
 					return err
@@ -223,7 +247,7 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 	})
 }
 
-func (s *Service) syncRegistrations(ctx context.Context, repoID int64, listed []GitHubRunner) error {
+func (s *Service) syncRegistrations(ctx context.Context, repoID int64, known map[string]int64, listed []GitHubRunner) error {
 	ids := make([]int64, 0, len(listed))
 	for _, g := range listed {
 		ids = append(ids, g.ID)
@@ -235,7 +259,7 @@ func (s *Service) syncRegistrations(ctx context.Context, repoID int64, listed []
 		}
 		nodes := map[string]bool{}
 		for _, r := range rs {
-			if r.Repo.ID != repoID || slices.Contains(ids, r.GitHubRunnerID) {
+			if r.Repo.ID != repoID || slices.Contains(ids, r.GitHubRunnerID) || known[r.ID] != r.GitHubRunnerID {
 				continue
 			}
 			lost := r.GitHubRunnerID

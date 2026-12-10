@@ -118,7 +118,7 @@ func newFixture(t *testing.T) *fixture {
 	systemctl, fs, ok := privilegedHost(t)
 	f.privileged = ok
 	if f.mgr, err = cgroup.New(f.host, systemctl); err != nil {
-		t.Skipf("cgroup setup: %v", err)
+		skipUnlessRequired(t, "KINDEV_REQUIRE_CGROUP_LIMITS", "cgroup setup: %v", err)
 	}
 	if cf, isFS := f.mgr.(*cgroup.Cgroupfs); isFS {
 		cf.FS = fs
@@ -182,6 +182,15 @@ func oomKilled(events string) bool {
 		}
 	}
 	return false
+}
+
+// skipUnlessRequired skips, or fails when env (set in CI) demands that the test runs.
+func skipUnlessRequired(t *testing.T, env, format string, args ...any) {
+	t.Helper()
+	if os.Getenv(env) == "1" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
 }
 
 func requirePrivileged(t *testing.T, f *fixture) {
@@ -393,7 +402,7 @@ func TestDindRunnerIsConfinedToItsSlice(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if !domain.DindSupported(f.host.Version, f.host.SecurityOptions) {
-		t.Skip("dind unsupported on this host (fails closed)")
+		skipUnlessRequired(t, "KINDEV_REQUIRE_CGROUP_LIMITS", "dind unsupported on this host (fails closed)")
 	}
 	pull(t, f.e, itRunnerImage)
 	pull(t, f.e, itSidecarImage)

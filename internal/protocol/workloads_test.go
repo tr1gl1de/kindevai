@@ -549,3 +549,14 @@ func TestWorkloadsKindsAndGrants(t *testing.T) {
 		t.Fatal("Granted")
 	}
 }
+
+// KIN-217: the foreign container count in a status is bounded.
+func TestWorkloadsStatusForeignContainers(t *testing.T) {
+	t.Parallel()
+	for n, ok := range map[int]bool{0: true, 3: true, -1: false, MaxForeignContainers + 1: false} {
+		st := WorkloadsStatus{Runners: []WorkloadRunnerStatus{}, ForeignContainers: &n}
+		if err := st.Validate(); (err == nil) != ok {
+			t.Errorf("%d: %v", n, err)
+		}
+	}
+}

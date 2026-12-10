@@ -27,6 +27,7 @@ type API interface {
 	RemoveToken(ctx context.Context, tok idomain.Secret, owner, name string) (idomain.RunnerToken, error)
 	SetRunnerLabels(ctx context.Context, tok idomain.Secret, owner, name string, id int64, set []string) ([]idomain.RunnerLabel, error)
 	RemoveRunnerLabels(ctx context.Context, tok idomain.Secret, owner, name string, id int64) ([]idomain.RunnerLabel, error)
+	DeleteRunner(ctx context.Context, tok idomain.Secret, owner, name string, id int64) error
 }
 
 // Adapter implements app.GitHub.
@@ -162,4 +163,13 @@ func (a *Adapter) RemoveLabels(ctx context.Context, repo domain.Repository, id i
 	}
 	_, err = a.API.RemoveRunnerLabels(ctx, tok, owner, name, id)
 	return mapErr(err)
+}
+
+// DeleteRunner implements app.GitHub (the client takes 404 as done).
+func (a *Adapter) DeleteRunner(ctx context.Context, repo domain.Repository, id int64) error {
+	tok, owner, name, err := a.token(ctx, repo)
+	if err != nil {
+		return err
+	}
+	return mapErr(a.API.DeleteRunner(ctx, tok, owner, name, id))
 }

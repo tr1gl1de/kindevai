@@ -70,6 +70,8 @@ const (
 	ReasonRegistrationLost = "registration_lost"
 	ReasonRepoUnavailable  = "repo_unavailable"
 	ReasonManual           = "manual"
+	// ReasonPublicRepository: a host-socket runner whose repository became public (KIN-217).
+	ReasonPublicRepository = "public_repository"
 )
 
 // Operations on one runner (protocol.Op*, with the HTTP spelling force-stop mapped to force_stop).
@@ -237,6 +239,9 @@ func (r *Runner) Begin(op, id string, now time.Time) (desiredChanged bool, err e
 	if op == OpStart && r.Repo.Gone {
 		return false, ErrRepoUnavailable
 	}
+	if op == OpStart && r.Spec.DockerMode == ModeHostSocket && !r.Repo.Private {
+		return false, ErrPublicRepository
+	}
 	switch op {
 	case OpStart:
 		desiredChanged = r.Desired != DesiredEnabled || r.ManualOff
@@ -332,8 +337,15 @@ func (r *Runner) RepoChanged(repo Repository, now time.Time) (renamed, desiredCh
 		return false, false
 	}
 	renamed = repo.FullName != "" && repo.FullName != r.Repo.FullName
-	wasGone := r.Repo.Gone
+	wasGone, wasPrivate := r.Repo.Gone, r.Repo.Private
 	r.Repo = repo
+	// A host-socket runner's repository turned public: its workflows (pull requests from forks) are untrusted now,
+	// and the job is root on the node. Disabled until the Owner decides (KIN-217); never re-enabled by itself.
+	if wasPrivate && !repo.Private && !repo.Gone && r.Spec.DockerMode == ModeHostSocket && !r.Removed() &&
+		r.Desired == DesiredEnabled {
+		r.Desired, desiredChanged = DesiredDisabled, true
+		r.Status.Reason, r.Status.ReasonDetail = ReasonPublicRepository, ""
+	}
 	if repo.Gone && !wasGone && !r.Removed() && r.Desired == DesiredEnabled {
 		r.Desired, desiredChanged = DesiredDisabled, true
 		r.Status.Reason, r.Status.ReasonDetail = ReasonRepoUnavailable, ""
@@ -361,6 +373,15 @@ type Node struct {
 	PolicyUpdatedBy   string
 	PolicyUpdatedAt   *time.Time
 	StatusAt          *time.Time
+	// CriticalApps: the Owner flagged the node as hosting critical third-party applications (KIN-217): host-socket
+	// runners need an explicit confirmation there.
+	CriticalApps   bool
+	CriticalAppsBy string
+	CriticalAppsAt *time.Time
+	// ForeignContainers is the agent's last count of containers on the node's Docker daemon that Kindevai does not
+	// own (nil: unknown), reported at ForeignAt.
+	ForeignContainers *int
+	ForeignAt         *time.Time
 }
 
 // Next bumps the node's generation for a new desired state.

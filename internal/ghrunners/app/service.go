@@ -36,14 +36,18 @@ const (
 	KindWorkloadsRefused   = "ghrunner.workloads_refused"
 	KindGitHubCallFailed   = "ghrunner.github_call_failed"
 	KindReposSyncRequested = "ghrunner.repositories_refresh_requested"
+	// KindCriticalAppsChanged: the Owner flagged (or unflagged) a node as hosting critical third-party applications.
+	KindCriticalAppsChanged = "ghrunner.critical_apps_changed"
 )
 
 // Outbox topics. The GitHub ones run under the "github" adapter, so its circuit breaker gates them.
 const (
-	AdapterGitHub     = "github"
-	TopicToken        = "github.runner_token"
-	TopicLabels       = "github.runner_labels"
-	TopicSync         = "github.runners_sync"
+	AdapterGitHub = "github"
+	TopicToken    = "github.runner_token"
+	TopicLabels   = "github.runner_labels"
+	TopicSync     = "github.runners_sync"
+	// TopicDeleteRunner deletes a removed runner's leftover GitHub registration (KIN-217).
+	TopicDeleteRunner = "github.runner_delete"
 	AdapterAlerts     = "alerts"
 	TopicAlertRaised  = "alerts.ghrunner_raised"
 	TopicAlertCleared = "alerts.ghrunner_cleared"
@@ -79,6 +83,8 @@ type GitHub interface {
 	Token(ctx context.Context, repo domain.Repository, kind string) (token string, expiresAt time.Time, err error)
 	SetLabels(ctx context.Context, repo domain.Repository, githubRunnerID int64, labels []string) error
 	RemoveLabels(ctx context.Context, repo domain.Repository, githubRunnerID int64) error
+	// DeleteRunner deletes a registration (ErrGitHubNotFound: already gone).
+	DeleteRunner(ctx context.Context, repo domain.Repository, githubRunnerID int64) error
 }
 
 // Decision is one governor decision as stored.
@@ -170,6 +176,7 @@ type Service struct {
 	logs     map[string]LogsView      // runner id → the latest logs answer
 	pending  map[string]string        // logs action id → runner id
 	requests map[string]requestWindow // node id → its token/labels requests in the current window
+	rereg    map[string]time.Time     // runner id → its last automatic reregister
 }
 
 type liveSession struct {

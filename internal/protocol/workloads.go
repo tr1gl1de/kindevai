@@ -365,6 +365,10 @@ type WorkloadsStatus struct {
 	Runners    []WorkloadRunnerStatus `json:"runners"`
 	Decisions  []GovernorDecision     `json:"decisions,omitempty"`
 	Actions    []WorkloadActionResult `json:"actions,omitempty"`
+	// ForeignContainers counts the containers (running or not) on the node's Docker daemon that Kindevai does not
+	// own (KIN-217), sampled at most every minute: the Control Plane refuses host-socket there unless the Owner
+	// confirms. Absent: unknown (Docker unreachable, an older agent).
+	ForeignContainers *int `json:"foreignContainers,omitempty"`
 }
 
 // WorkloadRunnerStatus is one runner's actual state.
@@ -511,6 +515,9 @@ type WorkloadsCapability struct {
 	StrictSandbox bool     `json:"strictSandbox"`
 	Modes         []string `json:"modes,omitempty"`
 }
+
+// MaxForeignContainers bounds WorkloadsCapability.ForeignContainers.
+const MaxForeignContainers = 1 << 20
 
 // Supports reports whether the runner can run mode (nil: no workloads at all).
 func (w *WorkloadsCapability) Supports(mode string) bool {
@@ -777,6 +784,9 @@ func (s WorkloadsStatus) Validate() error {
 	}
 	if s.Refused != "" && !slices.Contains(Refusals, s.Refused) {
 		return wErr("refused")
+	}
+	if f := s.ForeignContainers; f != nil && (*f < 0 || *f > MaxForeignContainers) {
+		return wErr("foreignContainers")
 	}
 	if len(s.Runners) > MaxWorkloadRunners || len(s.Decisions) > MaxStatusDecisions || len(s.Actions) > MaxStatusActions {
 		return wErr("too many entries")

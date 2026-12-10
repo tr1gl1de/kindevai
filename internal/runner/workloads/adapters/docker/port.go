@@ -43,3 +43,11 @@ func (p Port) Exec(ctx context.Context, id string, cmd, env []string, user strin
 func (p Port) Logs(ctx context.Context, id string, tail, maxBytes int) ([]byte, error) {
 	return p.Engine.Logs(ctx, id, domain.RoleRunner, tail, maxBytes)
 }
+
+// DindDisk implements app.Engine.
+func (p Port) DindDisk(ctx context.Context, id string) (int64, int64, error) {
+	return p.Engine.DindDisk(ctx, id)
+}
+
+// PruneDind implements app.Engine.
+func (p Port) PruneDind(ctx context.Context, id string) error { return p.Engine.PruneDind(ctx, id) }

@@ -64,10 +64,13 @@ func b2i(b bool) int {
 // Node implements app.Repo.
 func (r *Repository) Node(ctx context.Context, id string) (domain.Node, error) {
 	n := domain.Node{ID: id}
-	var refused, policy, by, at, statusAt sql.NullString
+	var refused, policy, by, at, statusAt, critBy, critAt, foreignAt sql.NullString
+	var foreign sql.NullInt64
 	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT generation, reported_generation, refused, budget_cpu_millis,
-		budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at FROM ghrunner_nodes WHERE node_id = ?`, id).
-		Scan(&n.Generation, &n.ReportedGeneration, &refused, &n.BudgetCPUMillis, &n.BudgetMemoryBytes, &policy, &by, &at, &statusAt)
+		budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at, critical_apps, critical_apps_by,
+		critical_apps_at, foreign_containers, foreign_at FROM ghrunner_nodes WHERE node_id = ?`, id).
+		Scan(&n.Generation, &n.ReportedGeneration, &refused, &n.BudgetCPUMillis, &n.BudgetMemoryBytes, &policy, &by, &at,
+			&statusAt, &n.CriticalApps, &critBy, &critAt, &foreign, &foreignAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, nil
 	}
@@ -81,20 +84,36 @@ func (r *Repository) Node(ctx context.Context, id string) (domain.Node, error) {
 	if n.StatusAt, err = parseNullTS(statusAt); err != nil {
 		return n, err
 	}
+	n.CriticalAppsBy = critBy.String
+	if n.CriticalAppsAt, err = parseNullTS(critAt); err != nil {
+		return n, err
+	}
+	if foreign.Valid {
+		c := int(foreign.Int64)
+		n.ForeignContainers = &c
+	}
+	if n.ForeignAt, err = parseNullTS(foreignAt); err != nil {
+		return n, err
+	}
 	return n, nil
 }
 
 // SaveNode implements app.Repo.
 func (r *Repository) SaveNode(ctx context.Context, n domain.Node) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO ghrunner_nodes(node_id, generation, reported_generation,
-		refused, budget_cpu_millis, budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET generation = excluded.generation,
+		refused, budget_cpu_millis, budget_memory_bytes, policy, policy_updated_by, policy_updated_at, status_at,
+		critical_apps, critical_apps_by, critical_apps_at, foreign_containers, foreign_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET generation = excluded.generation,
 		reported_generation = excluded.reported_generation, refused = excluded.refused,
 		budget_cpu_millis = excluded.budget_cpu_millis, budget_memory_bytes = excluded.budget_memory_bytes,
 		policy = excluded.policy, policy_updated_by = excluded.policy_updated_by,
-		policy_updated_at = excluded.policy_updated_at, status_at = excluded.status_at`,
+		policy_updated_at = excluded.policy_updated_at, status_at = excluded.status_at,
+		critical_apps = excluded.critical_apps, critical_apps_by = excluded.critical_apps_by,
+		critical_apps_at = excluded.critical_apps_at, foreign_containers = excluded.foreign_containers,
+		foreign_at = excluded.foreign_at`,
 		n.ID, n.Generation, n.ReportedGeneration, nullStr(n.Refused), n.BudgetCPUMillis, n.BudgetMemoryBytes,
-		nullStr(n.PolicyJSON), nullStr(n.PolicyUpdatedBy), nullTS(n.PolicyUpdatedAt), nullTS(n.StatusAt))
+		nullStr(n.PolicyJSON), nullStr(n.PolicyUpdatedBy), nullTS(n.PolicyUpdatedAt), nullTS(n.StatusAt),
+		n.CriticalApps, nullStr(n.CriticalAppsBy), nullTS(n.CriticalAppsAt), nullInt(n.ForeignContainers), nullTS(n.ForeignAt))
 	if db.IsForeignKeyViolation(err) {
 		return domain.ErrNotFound
 	}
@@ -347,4 +366,11 @@ func (r *Repository) PurgeDecisions(ctx context.Context, before time.Time) error
 		return fmt.Errorf("purging decisions: %w", err)
 	}
 	return nil
+}
+
+func nullInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }

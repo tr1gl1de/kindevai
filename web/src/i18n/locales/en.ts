@@ -1488,6 +1488,8 @@ export const en = {
     decisionsEmpty: "No automatic restrictions so far: the Resource Governor has not limited this server’s workloads.",
   },
   provision: {
+    notConnected: "The runner has not registered yet. Check the server can reach Kindevai, then check again.",
+    checkAgain: "Check again",
     status_checking: "Checking",
     status_awaiting_confirmation: "Waiting for your confirmation",
     status_installing: "Installing",

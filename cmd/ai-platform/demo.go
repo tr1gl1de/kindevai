@@ -394,7 +394,7 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 		t := time.NewTicker(demoHeartbeatEvery)
 		defer t.Stop()
 		hosts := demoOnlineHosts()
-		first := true
+		hwSent := map[string]bool{}
 		for {
 			for i, id := range ids {
 				if err := tel.Heartbeat(ctx, id, "demo"); err != nil && ctx.Err() == nil {
@@ -411,15 +411,19 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 				if err == nil {
 					err = reportDemoStorage(ctx, tel, id, "demo", hosts[i], time.Now())
 				}
-				// KIN-218: the Servers pages show a live machine (hardware with the first sample, as a runner does).
-				if m := demoNodeMetrics(hosts[i], first); err == nil && m != nil && tel.Metrics != nil {
-					err = tel.Metrics.Record(ctx, id, *m)
+				// KIN-218: the Servers pages show a live machine; its hardware goes with each sample until one is stored
+				// (a runner sends it on the first sample of a link), on its own so a failed report cannot hold it back.
+				if m := demoNodeMetrics(hosts[i], !hwSent[id]); m != nil && tel.Metrics != nil {
+					if merr := tel.Metrics.Record(ctx, id, *m); merr == nil {
+						hwSent[id] = true
+					} else if err == nil {
+						err = merr
+					}
 				}
 				if err != nil && ctx.Err() == nil {
 					logger.Warn("demo runner usage", "runner", id, "err", err)
 				}
 			}
-			first = false
 			select {
 			case <-ctx.Done():
 				return

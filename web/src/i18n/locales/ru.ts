@@ -1486,6 +1486,8 @@ export const ru: Messages = {
     decisionsEmpty: "Автоматических ограничений пока не было: регулятор ресурсов не ограничивал нагрузки этого сервера.",
   },
   provision: {
+    notConnected: "Раннер ещё не зарегистрировался. Проверьте, что сервер видит Kindevai, и проверьте снова.",
+    checkAgain: "Проверить снова",
     status_checking: "Проверка",
     status_awaiting_confirmation: "Ждёт вашего подтверждения",
     status_installing: "Установка",

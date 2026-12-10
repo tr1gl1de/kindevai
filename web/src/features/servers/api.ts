@@ -128,15 +128,30 @@ export function useProvisioningJob(id: string | null, pollMs = 1_500) {
   return q;
 }
 
-/** The enrollment token a succeeded job used, polled until the new runner shows up on it. */
+/** Whether to keep asking for the runner of an enrollment token. */
+export function enrolledWaiting(tok: EnrollmentToken | null | undefined, polls: number): boolean {
+  if (polls >= ENROLL_POLLS) return false;
+  if (tok === undefined) return true;
+  return tok !== null && !tok.runnerId && (tok.state === "pending" || tok.state === "used");
+}
+
+const ENROLL_POLLS = 40;
+
+/** The enrollment token a succeeded job used, polled until the new runner shows up on it; waiting says whether it still is. */
 export function useEnrolledRunner(tokenId: string | undefined) {
-  return useQuery<EnrollmentToken | null>({
-    queryKey: ["runner-enrollment-tokens", "for", tokenId],
+  const qc = useQueryClient();
+  const key = ["runner-enrollment-tokens", "for", tokenId] as const;
+  // Until the runner shows up on the token, for about two minutes; a token that is gone, revoked or expired, or a
+  // runner that never connects, ends the wait (the page offers to check again).
+  const q = useQuery<EnrollmentToken | null>({
+    queryKey: key,
     enabled: tokenId !== undefined,
-    refetchInterval: (q) => (q.state.data?.runnerId ? false : 3_000),
+    refetchInterval: (query) => (enrolledWaiting(query.state.data, query.state.dataUpdateCount) ? 3_000 : false),
     queryFn: ({ signal }) =>
       api<EnrollmentToken[]>("GET", "/api/runners/enrollment-tokens", undefined, signal).then(
         (ts) => ts.find((t) => t.id === tokenId) ?? null,
       ),
   });
+  const waiting = q.isFetching || enrolledWaiting(q.data, qc.getQueryState(key)?.dataUpdateCount ?? 0);
+  return { ...q, waiting };
 }

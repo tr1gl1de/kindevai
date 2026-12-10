@@ -334,9 +334,10 @@ describe("add server via SSH", () => {
     expect(started).toEqual({ host: "203.0.113.10", port: 22, user: "root", auth: "password", password: "s3cret-pass" });
 
     // Step 4: checks, then the plan with its system-changing step.
-    const review = await screen.findByRole("region", { name: "Review the plan" });
+    expect(await screen.findByText("Ubuntu 24.04.1 LTS")).toBeInTheDocument();
+    const review = screen.getByRole("region", { name: "Review the plan" });
+    expect(within(review).getByRole("heading", { name: "Review the plan" })).toHaveFocus(); // moved to the plan
     expect(screen.queryByDisplayValue("s3cret-pass")).not.toBeInTheDocument();
-    expect(await within(review).findByText("Ubuntu 24.04.1 LTS")).toBeInTheDocument();
     const docker = within(review).getByText("Install Docker").closest("li")!;
     expect(within(docker).getByText("Changes the system")).toBeInTheDocument();
     expect(within(docker).getByText("docker.io")).toBeInTheDocument();
@@ -411,6 +412,23 @@ describe("add server via SSH", () => {
     await userEvent.setup().click(within(review).getByRole("button", { name: "Cancel and forget the credentials" }));
     await waitFor(() => expect(cancelled).toBe(true));
     expect(await screen.findByText("Cancelled. The credentials were dropped.")).toBeInTheDocument();
+  });
+
+  it("stops waiting for a runner whose enrollment token is gone and offers to check again", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/provisioning/jobs/j1", () => json({ ...awaiting, status: "succeeded", enrollmentTokenId: "t1", log: ["enroll: done"] })),
+      http.get("/api/runners/enrollment-tokens", () => {
+        calls++;
+        return json([{ id: "t1", state: "revoked", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T10:10:00Z" }]);
+      }),
+    );
+    await renderApp("/servers/add?job=j1");
+    const done = await screen.findByRole("region", { name: "Installation" });
+    await userEvent.setup().click(await within(done).findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(calls).toBe(2));
+    expect(within(done).getByText(/has not registered yet/)).toBeInTheDocument();
   });
 
   it("explains a failed sign-in and lets the Owner start again", async () => {

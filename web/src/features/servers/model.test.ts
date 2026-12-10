@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { enrolledWaiting } from "./api";
 import { cpuPercent, filesystemPercent, keyFile, mainFilesystem, memoryPercent, shareOf } from "./model";
 
 describe("server metrics read-outs", () => {
@@ -27,5 +28,18 @@ describe("server metrics read-outs", () => {
     expect(keyFile("ssh-ed25519")).toBe("ed25519");
     expect(keyFile("ssh-rsa")).toBe("rsa");
     expect(keyFile("ecdsa-sha2-nistp256")).toBe("ecdsa");
+  });
+});
+
+describe("waiting for the enrolled runner", () => {
+  const tok = (state: "pending" | "used" | "revoked" | "expired", runnerId?: string) =>
+    ({ id: "t", state, createdAt: "", expiresAt: "", ...(runnerId ? { runnerId } : {}) });
+  it("waits while the token may still bring a runner, and not forever", () => {
+    expect(enrolledWaiting(undefined, 0)).toBe(true);
+    expect(enrolledWaiting(tok("used"), 3)).toBe(true);
+    expect(enrolledWaiting(tok("used", "r9"), 3)).toBe(false);
+    expect(enrolledWaiting(tok("revoked"), 3)).toBe(false);
+    expect(enrolledWaiting(null, 3)).toBe(false);
+    expect(enrolledWaiting(tok("pending"), 40)).toBe(false);
   });
 });

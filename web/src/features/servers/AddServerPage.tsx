@@ -521,14 +521,14 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
 
   if (j.status === "checking" || !plan) {
     return (
-      <StepPanel title={t("provision.reviewTitle")} busy>
+      <StepPanel key="checking" title={t("provision.reviewTitle")} busy>
         <Loading label={t("provision.checking", { host: j.host })} />
         <JobLog job={j} />
       </StepPanel>
     );
   }
   return (
-    <StepPanel title={t("provision.reviewTitle")}>
+    <StepPanel key="plan" title={t("provision.reviewTitle")}>
       <FormAlert message={error} />
       {p && (
         <>
@@ -691,8 +691,13 @@ function Succeeded({ job: j }: { job: ProvisioningJob }) {
             {t("provision.openServer")}
           </Link>
         </div>
+      ) : !j.enrollmentTokenId ? null : token.waiting ? (
+        <Loading label={t("provision.waitingRunner")} />
       ) : (
-        j.enrollmentTokenId && <Loading label={t("provision.waitingRunner")} />
+        <div className="form-actions">
+          <p className="muted">{t("provision.notConnected")}</p>
+          <Button onClick={() => void token.refetch()}>{t("provision.checkAgain")}</Button>
+        </div>
       )}
     </>
   );

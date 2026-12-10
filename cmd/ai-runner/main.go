@@ -332,6 +332,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"refresh Claude Code's usage limits with its zero-token `claude -p /usage` (KIN-141); off: passive only")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
+	// KIN-208/210: the opt-in to CI workloads in Docker (owner decision 3). SSH provisioning installs the runner with
+	// it; the workload manager that acts on it arrives with KIN-213, until then the flag is accepted and changes nothing.
+	_ = fs.Bool("ci-workloads", false,
+		"run CI workloads in Docker for the Control Plane (needs Docker access, which is root-equivalent)")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")

@@ -110,8 +110,9 @@ GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
-lint-sh: ## shellcheck the installer and the release script
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/visual-baselines.sh; \
+lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/visual-baselines.sh && \
+	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 
 lint: web-deps lint-sh ## go vet + golangci-lint + shellcheck + oxlint + stylelint + TypeScript typecheck

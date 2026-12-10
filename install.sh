@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 # Everything is in functions and main is the last line, so a truncated download runs nothing.
-# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY} exist for the tests (scripts/install.test.sh).
+# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY,GROUP_FILE} exist for the tests (scripts/install.test.sh).
 set -eu
 
 REPO=tr1gl1de/kindevai
@@ -13,8 +13,9 @@ UNIT_DIR=${KINDEV_INSTALL_UNIT_DIR:-/etc/systemd/system}
 STATE_DIR=${KINDEV_INSTALL_STATE_DIR:-/var/lib}
 CADDY_DIR=${KINDEV_INSTALL_CADDY_DIR:-/etc/caddy}
 TTY=${KINDEV_INSTALL_TTY:-/dev/tty}
+GROUP_FILE=${KINDEV_INSTALL_GROUP_FILE:-/etc/group}
 
-COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0
+COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0 CI_WORKLOADS=0
 SERVER='' TOKEN_FILE=''
 LISTEN='' PUBLIC_URL='' TRUSTED_PROXIES='' CADDY=''
 TMP=''
@@ -49,6 +50,8 @@ control-plane:
 runner:
   --server URL             enroll with this Control Plane; asks for the one-time token (input hidden)
   --token-file FILE        read the token from a file with mode 0600 instead
+  --ci-workloads           Linux: also run CI workloads in Docker (ai-runner run --ci-workloads). Docker must be
+                           installed; the system service joins the docker group, which is root-equivalent
 
 As root the service runs as its own system user; otherwise as a systemd user service (launchd on macOS).
 Run the same command again to upgrade. An existing service file is never overwritten.
@@ -87,6 +90,10 @@ parse_args() {
         ;;
       --no-service) SERVICE=0 && shift && continue ;;
       --verify-attestation) REQUIRE_ATTESTATION=1 && shift && continue ;;
+      --ci-workloads)
+        [ "$COMPONENT" = runner ] || die "--ci-workloads is a runner option"
+        CI_WORKLOADS=1 && shift && continue
+        ;;
       -h | --help)
         usage
         exit 0
@@ -371,6 +378,19 @@ write_unit() { # stdin -> $UNIT; an existing file is kept as it is
   fi
 }
 
+# The CI workloads opt-in (KIN-208, KIN-210): the flag, start after Docker and, for the system user, the docker group.
+ci_unit() {
+  if [ "$CI_WORKLOADS" = 1 ]; then
+    awk -v sys="$([ "$MODE" = system ] && echo 1)" '
+      /^ExecStart=/ { print $0 " --ci-workloads"; next }
+      /^After=/ { print $0 " docker.service"; next }
+      /^Group=/ && sys { print; print "SupplementaryGroups=docker"; next }
+      { print }'
+  else
+    cat
+  fi
+}
+
 runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
@@ -421,7 +441,15 @@ setup_runner() {
   elif [ -n "$SERVER" ]; then
     enroll || die "enrollment failed; $EXE is installed, fix the problem and run this again"
   fi
-  [ "$MODE" = none ] || { runner_unit >"$TMP/runner-unit" && write_unit <"$TMP/runner-unit"; }
+  if [ "$CI_WORKLOADS" = 1 ]; then
+    [ "$OS" = linux ] || die "--ci-workloads needs Linux"
+    have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
+    if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
+    if [ -n "$UNIT" ] && [ -e "$UNIT" ] && ! grep -q -- '--ci-workloads' "$UNIT"; then
+      warn "the existing $UNIT is kept as it is, without --ci-workloads; add the flag to its ExecStart by hand"
+    fi
+  fi
+  [ "$MODE" = none ] || { runner_unit | ci_unit >"$TMP/runner-unit" && write_unit <"$TMP/runner-unit"; }
   if [ ! -e "$DATA_DIR/config.json" ]; then
     say "Next: in the Dashboard open Runners -> Add runner, then run this again with --server, or:"
     if [ "$MODE" = system ]; then

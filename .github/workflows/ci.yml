@@ -84,6 +84,7 @@ jobs:
       - run: make test-integration
         env:
           KINDEV_REQUIRE_SANDBOX: "1" # the sandbox tests must run here, never skip
+          KINDEV_REQUIRE_DOCKER: "1" # KIN-210: the SSH provisioning tests against a disposable sshd container
 
   vuln:
     runs-on: ubuntu-latest

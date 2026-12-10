@@ -89,13 +89,10 @@ export function GHRunnersPage() {
     {
       key: "name",
       header: t("ghRunners.colName"),
-      className: "cell-main gh-col-name",
+      // Not the ellipsis "cell-main": a runner name is kdv-<server>-<id>, the id is what tells runners apart.
+      className: "gh-col-name",
       sortValue: (r) => r.name,
-      render: (r) => (
-        <Link to={`/github-runners/${encodeURIComponent(r.id)}`}>
-          <Name>{r.name}</Name>
-        </Link>
-      ),
+      render: (r) => <Link to={`/github-runners/${encodeURIComponent(r.id)}`}>{r.name}</Link>,
     },
     {
       key: "repo",

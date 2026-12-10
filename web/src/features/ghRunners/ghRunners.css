@@ -60,6 +60,9 @@
 .gh-table td.gh-col-reason {
   min-width: 13rem;
 }
+.gh-table td.gh-col-name {
+  min-width: 10rem;
+}
 .gh-table td.gh-col-name a {
   overflow-wrap: anywhere;
 }

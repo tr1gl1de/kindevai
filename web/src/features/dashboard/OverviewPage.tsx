@@ -8,6 +8,7 @@ import { errorMessage } from "../../ui/errors";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
+import { GHRunnersTile } from "../ghRunners/GHRunnersTile";
 import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
 import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
@@ -122,6 +123,7 @@ export function OverviewPage() {
             {/* KIN-185: limits and integrations pair up in one row; storage, a line per machine, spans the row under them. */}
             <CliLimitsCard />
             <IntegrationsCard />
+            <GHRunnersTile />
             <StorageOverviewCard />
           </div>
         )}

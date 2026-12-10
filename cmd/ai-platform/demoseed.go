@@ -570,6 +570,9 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	if err := s.finish(now, tel); err != nil {
 		return err
 	}
+	if err := s.ghRunners(now); err != nil {
+		return fmt.Errorf("GitHub runners: %w", err)
+	}
 	// KIN-183: the demo is set up end to end (its fakes stand in for GitHub, YouTrack and the runners), so the Owner
 	// has done with the "Finish setup" guide.
 	guide := &identityapp.SetupGuideService{Store: identitydb.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},

@@ -216,6 +216,9 @@ describe("server page", () => {
     const row = await screen.findByRole("row", { name: /kindevai-build-01-1/ });
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
     expect(within(row).getByText("Memory pressure")).toBeInTheDocument();
+    // KIN-219: each runner opens its GitHub runner page; the card opens the GitHub runners list filtered to the server.
+    expect(within(row).getByRole("link", { name: "kindevai-build-01-1" })).toHaveAttribute("href", expect.stringMatching(/^\/github-runners\/[^/?]+$/));
+    expect(screen.getByRole("link", { name: "Manage these GitHub runners" })).toHaveAttribute("href", "/github-runners?server=r1");
   });
 
   it("shows the applied policy and the restriction reasons", async () => {

@@ -56,4 +56,6 @@ export const CORE_KEYS = [
   "intake.not_bound",
   "approvals.err_",
   "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
+  "ghRunners.tile", // KIN-219: the Overview tile of GitHub runners and the reasons it names
+  "ghRunners.reason_",
 ] as const;

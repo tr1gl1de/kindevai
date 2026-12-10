@@ -22,6 +22,8 @@ const ALLOWED_LATIN = new Set([
   // abbreviations and formats
   "CLI", "CI", "PR", "IP", "IPv4", "IPv6", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
   "CSV", "CIDR", "PIN", "UI", "README", "SHA-256", "Ed25519", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
+  // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
+  "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",
   // git branch names and keyboard keys
   "main", "master", "dev", "Ctrl", "Cmd", "Enter", "Esc",
   // single-word values and labels of other products, always «quoted» in the text

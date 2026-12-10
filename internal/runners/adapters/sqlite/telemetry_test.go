@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"crypto/rand"
+	"reflect"
 	"testing"
 	"time"
 
@@ -81,6 +82,8 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 	c, _ = c.WithMaxParallelSteps(4)
 	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
 	c.Terminal = true                              // KIN-138
+	c.Workloads = &domain.WorkloadsSupport{Docker: true, CgroupV2: true, CgroupDriver: "systemd", PSI: true,
+		StrictSandbox: true, Modes: []string{"dind", "isolated"}} // KIN-214
 	if err := r.SaveCapabilities(ctx, "r1", c); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +91,8 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 	got := tel["r1"].Capabilities
 	if got == nil || got.Arch != "arm64" || !got.WSL || len(got.Tools) != 2 || got.Tools[1].Version != "2.43" ||
 		!got.ReportedAt.Equal(t0) || got.MaxParallelSteps != 4 ||
-		len(got.SeededRepos) != 1 || got.SeededRepos[0] != "acme/api" || !got.Terminal {
+		len(got.SeededRepos) != 1 || got.SeededRepos[0] != "acme/api" || !got.Terminal ||
+		!reflect.DeepEqual(got.Workloads, c.Workloads) {
 		t.Fatalf("capabilities = %+v", got)
 	}
 	if tel["r1"].LastHeartbeatAt == nil {

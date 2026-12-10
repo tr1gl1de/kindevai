@@ -61,8 +61,22 @@ type Capabilities struct {
 	SeededRepos []string
 	// Terminal: the runner's operator enabled the admin terminal (ai-runner run --allow-terminal, KIN-138). Shown
 	// read-only; nothing on the Control Plane can change it.
-	Terminal   bool
+	Terminal bool
+	// Workloads is what a runner started with --ci-workloads can run (KIN-208/KIN-214); nil: no CI workloads. The
+	// Control Plane sends workloads.* commands only to a runner whose Modes are not empty.
+	Workloads  *WorkloadsSupport
 	ReportedAt time.Time
+}
+
+// WorkloadsSupport is Capabilities.Workloads as reported (protocol.WorkloadsCapability, validated by the gateway).
+type WorkloadsSupport struct {
+	Docker        bool
+	DockerVersion string
+	CgroupV2      bool
+	CgroupDriver  string
+	PSI           bool
+	StrictSandbox bool
+	Modes         []string // Docker modes it can run now; empty: it refuses workloads
 }
 
 // MaxSeededRepos bounds the seeded repositories a runner reports.

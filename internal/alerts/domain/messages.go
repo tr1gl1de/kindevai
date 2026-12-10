@@ -110,6 +110,18 @@ func RenderAlert(l Language, a Alert) string {
 			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
 			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
 		}[l]
+	case KindGHRunnerSuspended:
+		reason := clip(a.Details["reason"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("GitHub runner %s was suspended (%s).", subject, reason),
+			LangRU: fmt.Sprintf("GitHub-раннер %s приостановлен (%s).", subject, reason),
+		}[l]
+	case KindGHRunnerProblem:
+		reason := clip(a.Details["reason"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("GitHub runner %s needs attention (%s).", subject, reason),
+			LangRU: fmt.Sprintf("GitHub-раннер %s требует внимания (%s).", subject, reason),
+		}[l]
 	case KindTerminalOpened:
 		login := clip(a.Details["login"])
 		body = map[Language]string{

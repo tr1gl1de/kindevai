@@ -277,7 +277,8 @@ describe("GitHub App (owner)", () => {
     expect(await within(section).findByText("No GitHub App configured")).toBeInTheDocument();
     await user.click(within(section).getByText("How to set up the GitHub App"));
     expect(within(section).getByText("Contents: read and write")).toBeInTheDocument();
-    expect(within(section).getByText(/Do not grant Administration or Workflows/)).toBeInTheDocument();
+    expect(within(section).getByText(/^Administration: read and write — only for the GitHub Actions runners/)).toBeInTheDocument();
+    expect(within(section).getByText(/Do not grant Workflows/)).toBeInTheDocument();
     expect(within(section).getByText(`${window.location.origin}/api/webhooks/github`)).toBeInTheDocument();
     await expectAccessible(container);
 

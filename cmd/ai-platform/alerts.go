@@ -17,6 +17,7 @@ import (
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	approvals "github.com/tr1gl1de/kindevai/internal/approvals/domain"
+	ghrunnersapp "github.com/tr1gl1de/kindevai/internal/ghrunners/app"
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
@@ -77,6 +78,8 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 	msg.Outbox.Handle(runnersapp.TopicStorageLevel, ev.StorageLevel)
 	// KIN-60 sources.
 	msg.Outbox.Handle(runnersapp.TopicStorageRecovered, ev.StorageRecovered)
+	msg.Outbox.Handle(ghrunnersapp.TopicAlertRaised, ev.GHRunnerRaised)   // KIN-214
+	msg.Outbox.Handle(ghrunnersapp.TopicAlertCleared, ev.GHRunnerCleared) // KIN-214
 	msg.Outbox.Handle(networkapp.TopicEgressCheckFailed, ev.EgressCheckFailed)
 	msg.Outbox.Handle(networkapp.TopicEgressCheckPassed, ev.EgressCheckPassed)
 	msg.Outbox.Handle(integrationsapp.TopicCIFailed, ev.CIFailed)

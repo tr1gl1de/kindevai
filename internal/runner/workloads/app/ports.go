@@ -42,6 +42,10 @@ type Engine interface {
 	Exec(ctx context.Context, id string, cmd, env []string, user string) (int, []byte, error)
 	// Logs is the tail of the runner container's log.
 	Logs(ctx context.Context, id string, tail, maxBytes int) ([]byte, error)
+	// DindDisk measures the filesystem under the dind sidecar's own data volume (total, available bytes).
+	DindDisk(ctx context.Context, id string) (total, avail int64, err error)
+	// PruneDind prunes the sidecar's inner daemon only (never the host's).
+	PruneDind(ctx context.Context, id string) error
 }
 
 // Slices is the cgroup side (adapters/cgroup.Manager).

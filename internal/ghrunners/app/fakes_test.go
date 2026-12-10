@@ -173,9 +173,13 @@ type sentCommand struct {
 type fakeCommands struct {
 	mu   sync.Mutex
 	sent []sentCommand
+	fail error // KIN-217: Send fails
 }
 
 func (f *fakeCommands) Send(_ context.Context, node, id, kind string, body any) error {
+	if f.fail != nil {
+		return f.fail
+	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -345,6 +349,10 @@ func (f *fakeGitHub) RemoveLabels(_ context.Context, _ domain.Repository, id int
 	defer f.mu.Unlock()
 	f.labels[id] = nil
 	return nil
+}
+
+func (f *fakeGitHub) DeleteRunner(_ context.Context, _ domain.Repository, id int64) error {
+	return f.call(fmt.Sprintf("delete runner %d", id))
 }
 
 type liveMsg struct {

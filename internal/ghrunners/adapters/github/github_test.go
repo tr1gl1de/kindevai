@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -59,6 +60,11 @@ func (f *fakeAPI) RemoveRunnerLabels(context.Context, idomain.Secret, string, st
 	return nil, f.err
 }
 
+func (f *fakeAPI) DeleteRunner(_ context.Context, _ idomain.Secret, owner, name string, id int64) error {
+	f.got = fmt.Sprintf("delete %s/%s %d", owner, name, id)
+	return f.err
+}
+
 func adapter(api *fakeAPI, credErr error) *Adapter {
 	return &Adapter{API: api, Credentials: func(context.Context) (iapp.AppCredentials, error) {
 		return iapp.AppCredentials{AppID: 1}, credErr
@@ -87,6 +93,20 @@ func TestRepositoriesAndTokens(t *testing.T) {
 	runners, err := a.Runners(t.Context(), repo)
 	if err != nil || len(runners) != 1 || runners[0].ID != 7 || api.got != "acme/app" {
 		t.Fatalf("runners %+v %v %s", runners, err, api.got)
+	}
+}
+
+// KIN-217: a removed runner's leftover registration is deleted with the runner-only installation token.
+func TestDeleteRunner(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	repo := domain.Repository{ID: 42, InstallationID: 5, FullName: "acme/app"}
+	if err := adapter(api, nil).DeleteRunner(t.Context(), repo, 9); err != nil || api.got != "delete acme/app 9" ||
+		api.tokenRepo != 42 || api.tokenInst != 5 {
+		t.Fatalf("delete: %v %q %d/%d", err, api.got, api.tokenInst, api.tokenRepo)
+	}
+	if err := adapter(&fakeAPI{err: idomain.ErrGitHubRateLimited}, nil).DeleteRunner(t.Context(), repo, 9); !errors.Is(err, app.ErrGitHubRateLimited) {
+		t.Fatalf("rate limited: %v", err)
 	}
 }
 

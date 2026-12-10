@@ -256,6 +256,12 @@ func (c *Client) ListContainers(ctx context.Context, labels map[string]string) (
 	return out, c.do(ctx, http.MethodGet, "/containers/json", q, nil, &out)
 }
 
+// ListAll lists every container of the daemon, running or not (Kindevai's or not; used only to count).
+func (c *Client) ListAll(ctx context.Context) ([]ContainerSummary, error) {
+	var out []ContainerSummary
+	return out, c.do(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}}, nil, &out)
+}
+
 // MountSpec is HostConfig.Mounts[i].
 type MountSpec struct {
 	Type   string `json:"Type"`

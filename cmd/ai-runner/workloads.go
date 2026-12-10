@@ -70,7 +70,7 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 	}
 	n := &dockerNode{sock: dockerSocket(), node: node, known: m.Known, workRoot: filepath.Join(d.Path(), "ghr"),
 		systemctl: cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...), logger: logger}
-	m.Engine, m.Slices, m.HostFn = lazyEngine{n}, lazySlices{n}, n.hostInfo
+	m.Engine, m.Slices, m.HostFn, m.Foreign = lazyEngine{n}, lazySlices{n}, n.hostInfo, n.foreign
 	m.Refusal = func(ctx context.Context) string {
 		if r := n.check(ctx); r != "" {
 			return r
@@ -116,6 +116,9 @@ type dockerNode struct {
 	slices  cgroup.Manager
 	host    workloads.Host
 	capab   protocol.WorkloadsCapability
+	// the last count of other applications' containers (foreign)
+	foreignN  *int
+	foreignAt time.Time
 }
 
 // check returns the node's refusal ("" ready), connecting again while it refuses (at most every recheckEvery).
@@ -185,6 +188,39 @@ func (n *dockerNode) capability() protocol.WorkloadsCapability {
 	c := n.capab
 	c.Modes = append([]string(nil), n.capab.Modes...)
 	return c
+}
+
+// foreignEvery: how long a count of other applications' containers is reused (statuses go out every minute and on
+// every change).
+const foreignEvery = 30 * time.Second
+
+// foreign counts the containers of other applications on the daemon (nil: unknown, which the Control Plane treats
+// as present, KIN-217).
+func (n *dockerNode) foreign(ctx context.Context) *int {
+	e, _, err := n.ready()
+	if err != nil {
+		return nil
+	}
+	n.mu.Lock()
+	if !n.foreignAt.IsZero() && time.Since(n.foreignAt) < foreignEvery {
+		c := n.foreignN
+		n.mu.Unlock()
+		return c
+	}
+	n.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var out *int
+	if c, err := e.ForeignContainers(ctx); err != nil {
+		n.logger.Warn("CI workloads: other containers on the node not counted", "err", err)
+	} else {
+		c = min(c, protocol.MaxForeignContainers)
+		out = &c
+	}
+	n.mu.Lock()
+	n.foreignN, n.foreignAt = out, time.Now()
+	n.mu.Unlock()
+	return out
 }
 
 func (n *dockerNode) hostInfo() workloads.Host {
@@ -301,6 +337,22 @@ func (l lazyEngine) Logs(ctx context.Context, id string, tail, maxBytes int) ([]
 		return nil, err
 	}
 	return e.Logs(ctx, id, tail, maxBytes)
+}
+
+func (l lazyEngine) DindDisk(ctx context.Context, id string) (int64, int64, error) {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return 0, 0, err
+	}
+	return e.DindDisk(ctx, id)
+}
+
+func (l lazyEngine) PruneDind(ctx context.Context, id string) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.PruneDind(ctx, id)
 }
 
 // lazySlices is the manager's slice side before and after the slices became manageable.

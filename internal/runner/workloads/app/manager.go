@@ -54,6 +54,9 @@ type Manager struct {
 	Host   Host
 	// HostFn, when set, is asked instead of Host (the node's Docker facts can arrive after the agent started).
 	HostFn func() Host
+	// Foreign counts the node's containers Kindevai does not own, reported with every status (nil func or result:
+	// unknown), KIN-217.
+	Foreign func(ctx context.Context) *int
 	// Refusal is why the node runs no workloads now (protocol.Refused*; "" none): checked on every apply, action
 	// and reconcile, so a node that loses the strict sandbox stops its runners (fail closed).
 	Refusal func(ctx context.Context) string
@@ -83,6 +86,7 @@ type Manager struct {
 	unsent    []protocol.WorkloadActionResult
 	decisions []protocol.GovernorDecision
 	budgetGen int64
+	disk      map[string]time.Time // runner id → its last dind disk check (KIN-217)
 	changed   chan struct{}
 	kick      chan struct{}
 	ops       sync.WaitGroup
@@ -498,24 +502,21 @@ func detail(s string) string {
 func (m *Manager) decide(runnerID, action, reason, why string) {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	d := protocol.GovernorDecision{ID: "agent-" + hex.EncodeToString(b[:]), At: m.now().UnixMilli(), RunnerID: runnerID,
-		Action: action, Reason: reason, Detail: detail(why)}
-	m.mu.Lock()
-	m.decisions = append(m.decisions, d)
-	if n := len(m.decisions) - 4*protocol.MaxStatusDecisions; n > 0 {
-		m.decisions = slices.Delete(m.decisions, 0, n) // the oldest are dropped while the Control Plane is away
-	}
-	m.mu.Unlock()
-	m.notify()
+	m.Record(protocol.GovernorDecision{ID: "agent-" + hex.EncodeToString(b[:]), At: m.now().UnixMilli(),
+		RunnerID: runnerID, Action: action, Reason: reason, Detail: why})
 }
 
 // Status is the current runner.workloads.status with the unsent action results and decisions (at most the
 // protocol's bounds); Sent drops what a delivered status carried.
 func (m *Manager) Status(ctx context.Context) (protocol.WorkloadsStatus, Sent) {
 	refused := m.refusal(ctx)
+	var foreign *int
+	if m.Foreign != nil {
+		foreign = m.Foreign(ctx)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := protocol.WorkloadsStatus{Refused: refused, Runners: []protocol.WorkloadRunnerStatus{}}
+	s := protocol.WorkloadsStatus{Refused: refused, Runners: []protocol.WorkloadRunnerStatus{}, ForeignContainers: foreign}
 	if m.st.Spec != nil {
 		s.Generation = m.st.Spec.Generation
 	}
@@ -604,6 +605,7 @@ func (m *Manager) Reconcile(ctx context.Context) {
 			ctx, done := m.begin(id)
 			defer done()
 			_ = m.step(ctx, id) // a failure is in the runner's state; the next pass retries
+			m.tidyDisk(ctx, id)
 		}()
 	}
 }

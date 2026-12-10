@@ -52,6 +52,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/runners/{id}/resource-policy", h.setPolicy)
 	mux.HandleFunc("GET /api/runners/{id}/budget", h.budget)
 	mux.HandleFunc("GET /api/runners/{id}/governor-decisions", h.decisions)
+	mux.HandleFunc("GET /api/runners/{id}/docker-modes", h.dockerModes)
+	mux.HandleFunc("PUT /api/runners/{id}/critical-apps", h.setCriticalApps)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -94,6 +96,11 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		conflict("invalid_state", "not possible in the runner's state")
 	case errors.Is(err, domain.ErrNodeOffline):
 		conflict("node_offline", "the node is not connected")
+	case errors.Is(err, domain.ErrCriticalApps):
+		conflict("critical_apps", "the node hosts other applications: host-socket gives jobs root on the node and no "+
+			"resource limit; confirm to deploy anyway")
+	case errors.Is(err, domain.ErrPublicRepository):
+		conflict("public_repository", "host-socket is never allowed for a public repository")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
 	default:
@@ -157,35 +164,40 @@ type OperationView struct {
 
 // RunnerView is a runner as the Owner sees it.
 type RunnerView struct {
-	ID              string          `json:"id"`
-	NodeID          string          `json:"nodeId"`
-	Name            string          `json:"name"`
-	RepositoryID    int64           `json:"repositoryId"`
-	Repository      string          `json:"repository"`
-	RepositoryGone  bool            `json:"repositoryGone"`
-	Labels          []string        `json:"labels"`
-	Image           string          `json:"image"`
-	DockerMode      string          `json:"dockerMode"`
-	Resources       ResourcesView   `json:"resources"`
-	Priority        int             `json:"priority"`
-	DrainTimeoutSec int64           `json:"drainTimeoutSec"`
-	Desired         string          `json:"desired"`
-	ManualOff       bool            `json:"manualOff"`
-	Registration    string          `json:"registration"`
-	GitHubRunnerID  int64           `json:"githubRunnerId,omitempty"`
-	Actual          string          `json:"actual"`
-	Reason          string          `json:"reason,omitempty"`
-	ReasonDetail    string          `json:"reasonDetail,omitempty"`
-	ReportedAt      *time.Time      `json:"reportedAt"`
-	Usage           json.RawMessage `json:"usage,omitempty"`
-	Operation       *OperationView  `json:"operation"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
+	ID             string   `json:"id"`
+	NodeID         string   `json:"nodeId"`
+	Name           string   `json:"name"`
+	RepositoryID   int64    `json:"repositoryId"`
+	Repository     string   `json:"repository"`
+	RepositoryGone bool     `json:"repositoryGone"`
+	Labels         []string `json:"labels"`
+	Image          string   `json:"image"`
+	DockerMode     string   `json:"dockerMode"`
+	// TrustedHostSocket: the Owner's trusted opt-in (host-socket). ResourceGuarantee is false then: containers the
+	// job starts through the host socket are outside the runner's limits (the UI warns, KIN-217).
+	TrustedHostSocket bool            `json:"trustedHostSocket"`
+	ResourceGuarantee bool            `json:"resourceGuarantee"`
+	Resources         ResourcesView   `json:"resources"`
+	Priority          int             `json:"priority"`
+	DrainTimeoutSec   int64           `json:"drainTimeoutSec"`
+	Desired           string          `json:"desired"`
+	ManualOff         bool            `json:"manualOff"`
+	Registration      string          `json:"registration"`
+	GitHubRunnerID    int64           `json:"githubRunnerId,omitempty"`
+	Actual            string          `json:"actual"`
+	Reason            string          `json:"reason,omitempty"`
+	ReasonDetail      string          `json:"reasonDetail,omitempty"`
+	ReportedAt        *time.Time      `json:"reportedAt"`
+	Usage             json.RawMessage `json:"usage,omitempty"`
+	Operation         *OperationView  `json:"operation"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
 }
 
 func view(x domain.Runner, now time.Time) RunnerView {
 	v := RunnerView{ID: x.ID, NodeID: x.NodeID, Name: x.Name, RepositoryID: x.Repo.ID, Repository: x.Repo.FullName,
 		RepositoryGone: x.Repo.Gone, Labels: x.Spec.Labels, Image: x.Spec.Image, DockerMode: app.Wire(x).EffectiveDockerMode(),
+		TrustedHostSocket: x.Spec.TrustedHostSocket, ResourceGuarantee: app.Wire(x).EffectiveDockerMode() != protocol.DockerModeHostSocket,
 		Resources: ResourcesView(x.Spec.Resources), Priority: x.Spec.Priority, DrainTimeoutSec: x.Spec.DrainTimeoutSec,
 		Desired: x.Desired, ManualOff: x.ManualOff, Registration: x.Registration, GitHubRunnerID: x.GitHubRunnerID,
 		Actual: x.Status.Actual, Reason: x.Status.Reason, ReasonDetail: x.Status.ReasonDetail, ReportedAt: x.Status.ReportedAt,
@@ -253,6 +265,8 @@ type DeployRequest struct {
 	Priority                *int     `json:"priority"`
 	DrainTimeoutSec         int64    `json:"drainTimeoutSec"`
 	ConfirmOversubscription bool     `json:"confirmOversubscription"`
+	// ConfirmCriticalApps: host-socket on a node hosting other applications (409 critical_apps otherwise).
+	ConfirmCriticalApps bool `json:"confirmCriticalApps"`
 }
 
 func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
@@ -267,6 +281,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 	run := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rs, err := h.Service.Deploy(r.Context(), p, app.DeployInput{NodeIDs: req.NodeIDs, Count: req.Count,
 			RepositoryID: req.RepositoryID, ConfirmOversubscription: req.ConfirmOversubscription,
+			ConfirmCriticalApps: req.ConfirmCriticalApps,
 			Spec: app.SpecInput{Labels: req.Labels, Image: req.Image, DockerMode: req.DockerMode,
 				TrustedHostSocket: req.TrustedHostSocket, CPUMillis: req.CPUMillis, MemoryBytes: req.MemoryBytes,
 				SwapBytes: req.SwapBytes, CPUWeight: req.CPUWeight, Priority: req.Priority, DrainTimeoutSec: req.DrainTimeoutSec}})
@@ -599,4 +614,72 @@ func (h *Handler) decisions(w http.ResponseWriter, r *http.Request) {
 			Detail: d.Detail, ReceivedAt: d.ReceivedAt})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"decisions": out})
+}
+
+// ModeProfileView is one Docker mode's risk profile on a node (KIN-217).
+type ModeProfileView struct {
+	Mode              string `json:"mode"`
+	Available         bool   `json:"available"`
+	Recommended       bool   `json:"recommended"`
+	ResourceGuarantee bool   `json:"resourceGuarantee"`
+	SecurityBoundary  bool   `json:"securityBoundary"`
+	Trusted           bool   `json:"trusted"`
+	NeedsConfirmation bool   `json:"needsConfirmation"`
+	Risk              string `json:"risk"`
+}
+
+// DockerModesView is GET /api/runners/{id}/docker-modes.
+type DockerModesView struct {
+	NodeID            string            `json:"nodeId"`
+	CriticalApps      bool              `json:"criticalApps"`
+	CriticalAppsBy    string            `json:"criticalAppsBy,omitempty"`
+	CriticalAppsAt    *time.Time        `json:"criticalAppsAt,omitempty"`
+	ForeignContainers *int              `json:"foreignContainers"` // null: unknown (counts as protected)
+	ForeignAt         *time.Time        `json:"foreignAt,omitempty"`
+	Protected         bool              `json:"protected"`
+	Modes             []ModeProfileView `json:"modes"`
+}
+
+func (h *Handler) writeModes(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	v, err := h.Service.DockerModes(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := DockerModesView{NodeID: v.NodeID, CriticalApps: v.CriticalApps, CriticalAppsBy: v.CriticalAppsBy,
+		CriticalAppsAt: v.CriticalAppsAt, ForeignContainers: v.ForeignContainers, ForeignAt: v.ForeignAt, Protected: v.Protected,
+		Modes: make([]ModeProfileView, 0, len(v.Modes))}
+	for _, m := range v.Modes {
+		out.Modes = append(out.Modes, ModeProfileView(m))
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) dockerModes(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	h.writeModes(w, r, p)
+}
+
+// CriticalAppsRequest sets the Owner's flag that a node hosts critical third-party applications.
+type CriticalAppsRequest struct {
+	CriticalApps bool `json:"criticalApps"`
+}
+
+func (h *Handler) setCriticalApps(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req CriticalAppsRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.Service.SetCriticalApps(r.Context(), p, r.PathValue("id"), req.CriticalApps); err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.writeModes(w, r, p)
 }

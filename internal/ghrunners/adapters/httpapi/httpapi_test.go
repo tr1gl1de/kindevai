@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,9 @@ func setup(t *testing.T) (*httptest.Server, *stepUp) {
 	insertNode(t, d)
 	repo := sqlite.New(d)
 	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 1, InstallationID: 2, FullName: "acme/app", SyncedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 2, InstallationID: 2, FullName: "acme/private", Private: true, SyncedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
 	n := 0
@@ -211,5 +215,54 @@ func TestPolicyAndRepositories(t *testing.T) {
 	}
 	if code, out := do(t, srv, "GET", "/api/runners/nodea/governor-decisions", "", false); code != http.StatusOK || out["decisions"] == nil {
 		t.Fatalf("decisions: %d %v", code, out)
+	}
+}
+
+// AC (KIN-217): host-socket needs the step-up and the trusted flag, is refused for a public repository and, on a
+// node hosting other applications (here: the agent reported no container count), without confirmCriticalApps.
+func TestHostSocketModesAPI(t *testing.T) {
+	t.Parallel()
+	srv, su := setup(t)
+	su.granted[httpapi.HostSocketScope] = true
+	deploy := func(repo int, extra string) (int, map[string]any) {
+		return do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":`+strconv.Itoa(repo)+
+			`,"dockerMode":"host-socket","cpuMillis":500`+extra+`}`, false)
+	}
+	if code, out := deploy(2, ``); code != http.StatusUnprocessableEntity || out["field"] != "trustedHostSocket" {
+		t.Fatalf("without the trusted flag: %d %v", code, out)
+	}
+	if code, out := deploy(1, `,"trustedHostSocket":true,"confirmCriticalApps":true`); code != http.StatusConflict || out["error"] != "public_repository" {
+		t.Fatalf("public repository: %d %v", code, out)
+	}
+	if code, out := deploy(2, `,"trustedHostSocket":true`); code != http.StatusConflict || out["error"] != "critical_apps" {
+		t.Fatalf("protected node: %d %v", code, out)
+	}
+	code, out := deploy(2, `,"trustedHostSocket":true,"confirmCriticalApps":true`)
+	if code != http.StatusCreated {
+		t.Fatalf("confirmed: %d %v", code, out)
+	}
+	r := out["runners"].([]any)[0].(map[string]any)
+	if r["trustedHostSocket"] != true || r["resourceGuarantee"] != false {
+		t.Fatalf("runner view %v", r)
+	}
+
+	code, out = do(t, srv, "GET", "/api/runners/nodea/docker-modes", "", false)
+	if code != http.StatusOK || out["protected"] != true || out["foreignContainers"] != nil || out["criticalApps"] != false {
+		t.Fatalf("docker modes: %d %v", code, out)
+	}
+	modes := out["modes"].([]any)
+	hs := modes[2].(map[string]any)
+	if len(modes) != 3 || hs["mode"] != "host-socket" || hs["resourceGuarantee"] != false || hs["trusted"] != true ||
+		hs["needsConfirmation"] != true || hs["risk"] != "host_socket_root" || modes[0].(map[string]any)["recommended"] != true {
+		t.Fatalf("modes %v", modes)
+	}
+	if code, out = do(t, srv, "PUT", "/api/runners/nodea/critical-apps", `{"criticalApps":true}`, false); code != http.StatusOK || out["criticalApps"] != true {
+		t.Fatalf("flag: %d %v", code, out)
+	}
+	if code, _ = do(t, srv, "PUT", "/api/runners/nodea/critical-apps", `{"criticalApps":true}`, true); code != http.StatusForbidden {
+		t.Fatalf("member flag: %d", code)
+	}
+	if code, _ = do(t, srv, "GET", "/api/runners/nope/docker-modes", "", false); code != http.StatusNotFound {
+		t.Fatalf("unknown node: %d", code)
 	}
 }

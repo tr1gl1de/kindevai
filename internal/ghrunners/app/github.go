@@ -233,6 +233,16 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 					return err
 				}
 			}
+			if disabled && r.Status.Reason == domain.ReasonPublicRepository {
+				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoUnavailable, Subject: subject(r.ID),
+					Details: map[string]string{"repository": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10),
+						"reason": domain.ReasonPublicRepository}}); err != nil {
+					return err
+				}
+				if err := s.raise(ctx, r, AlertProblem, domain.ReasonPublicRepository); err != nil {
+					return err
+				}
+			}
 			if disabled && repo.Gone {
 				if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoUnavailable, Subject: subject(r.ID),
 					Details: map[string]string{"repository": repo.FullName, "repositoryId": strconv.FormatInt(repo.ID, 10)}}); err != nil {

@@ -34,7 +34,9 @@ const DecisionRetention = 30 * 24 * time.Hour
 // the newest generation the agent reported: an older one is stale), the governor's decisions (once each), the
 // results of operations (releasing their locks) and the removal of runners the agent no longer has.
 func (s *Service) Status(ctx context.Context, nodeID string, st protocol.WorkloadsStatus) error {
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+	var lost []string
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		lost = nil
 		now := s.Now()
 		n, err := s.Repo.Node(ctx, nodeID)
 		if err != nil {
@@ -55,6 +57,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				}
 			}
 			n.ReportedGeneration, n.Refused, n.StatusAt = st.Generation, st.Refused, &now
+			n.ReportForeign(st.ForeignContainers, now)
 			if err := s.Repo.SaveNode(ctx, n); err != nil {
 				return err
 			}
@@ -75,6 +78,9 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				r := byID[x.ID]
 				if r == nil {
 					continue
+				}
+				if lostReport(x) {
+					lost = append(lost, x.ID)
 				}
 				// A registration the sync found lost is cleared by the next generation: a report that predates it
 				// must not bring the old id back.
@@ -117,6 +123,11 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 		}
 		return s.decisions(ctx, nodeID, byID, st.Decisions, now)
 	})
+	if err != nil {
+		return err
+	}
+	s.reregisterAll(ctx, lost)
+	return nil
 }
 
 func (s *Service) report(ctx context.Context, r *domain.Runner, x protocol.WorkloadRunnerStatus, now time.Time) error {
@@ -167,8 +178,12 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 	if err := s.Repo.DeleteRunner(ctx, r.ID); err != nil {
 		return err
 	}
+	if err := s.deleteRegistration(ctx, r); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	delete(s.logs, r.ID)
+	delete(s.rereg, r.ID)
 	s.mu.Unlock()
 	for _, k := range []string{AlertSuspended, AlertProblem} {
 		if err := s.clear(ctx, r, k, r.Status.Reason); err != nil {

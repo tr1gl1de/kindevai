@@ -57,6 +57,7 @@ func wireGHRunners(inst *bootstrap.Installation, msg *messagingModule, audit *au
 	msg.Outbox.Handle(ghrunnersapp.TopicToken, svc.HandleToken)
 	msg.Outbox.Handle(ghrunnersapp.TopicLabels, svc.HandleLabels)
 	msg.Outbox.Handle(ghrunnersapp.TopicSync, svc.HandleSync)
+	msg.Outbox.Handle(ghrunnersapp.TopicDeleteRunner, svc.HandleDeleteRunner)
 	if gw.Messages == nil {
 		gw.Messages = map[string]runnersgw.MessageFunc{}
 	}
@@ -131,5 +132,9 @@ func (noGitHub) SetLabels(context.Context, ghrunners.Repository, int64, []string
 }
 
 func (noGitHub) RemoveLabels(context.Context, ghrunners.Repository, int64) error {
+	return ghrunnersapp.ErrGitHubNotSetUp
+}
+
+func (noGitHub) DeleteRunner(context.Context, ghrunners.Repository, int64) error {
 	return ghrunnersapp.ErrGitHubNotSetUp
 }

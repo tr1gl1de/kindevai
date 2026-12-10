@@ -365,6 +365,10 @@ type WorkloadsStatus struct {
 	Runners    []WorkloadRunnerStatus `json:"runners"`
 	Decisions  []GovernorDecision     `json:"decisions,omitempty"`
 	Actions    []WorkloadActionResult `json:"actions,omitempty"`
+	// ForeignContainers counts the containers (running or not) on the node's Docker daemon that Kindevai does not
+	// own (KIN-217), sampled at most every minute: the Control Plane refuses host-socket there unless the Owner
+	// confirms. Absent: unknown (Docker unreachable, an older agent).
+	ForeignContainers *int `json:"foreignContainers,omitempty"`
 }
 
 // WorkloadRunnerStatus is one runner's actual state.
@@ -510,9 +514,6 @@ type WorkloadsCapability struct {
 	PSI           bool     `json:"psi"`
 	StrictSandbox bool     `json:"strictSandbox"`
 	Modes         []string `json:"modes,omitempty"`
-	// ForeignContainers counts the containers on the node's Docker daemon that Kindevai does not own (KIN-217): the
-	// Control Plane refuses host-socket there unless the Owner confirms. Absent: unknown (Docker unreachable).
-	ForeignContainers *int `json:"foreignContainers,omitempty"`
 }
 
 // MaxForeignContainers bounds WorkloadsCapability.ForeignContainers.
@@ -530,9 +531,6 @@ func (w WorkloadsCapability) Validate() error {
 	}
 	if w.CgroupDriver != "" && w.CgroupDriver != CgroupDriverSystemd && w.CgroupDriver != CgroupDriverCgroupfs {
 		return wErr("cgroupDriver")
-	}
-	if f := w.ForeignContainers; f != nil && (*f < 0 || *f > MaxForeignContainers) {
-		return wErr("foreignContainers")
 	}
 	if len(w.Modes) > 0 && !w.StrictSandbox {
 		return wErr("modes: workloads need the strict sandbox")
@@ -786,6 +784,9 @@ func (s WorkloadsStatus) Validate() error {
 	}
 	if s.Refused != "" && !slices.Contains(Refusals, s.Refused) {
 		return wErr("refused")
+	}
+	if f := s.ForeignContainers; f != nil && (*f < 0 || *f > MaxForeignContainers) {
+		return wErr("foreignContainers")
 	}
 	if len(s.Runners) > MaxWorkloadRunners || len(s.Decisions) > MaxStatusDecisions || len(s.Actions) > MaxStatusActions {
 		return wErr("too many entries")

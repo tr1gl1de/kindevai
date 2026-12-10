@@ -77,8 +77,6 @@ type WorkloadsSupport struct {
 	PSI           bool
 	StrictSandbox bool
 	Modes         []string // Docker modes it can run now; empty: it refuses workloads
-	// ForeignContainers: containers on its Docker daemon Kindevai does not own (nil: unknown), KIN-217.
-	ForeignContainers *int
 }
 
 // MaxSeededRepos bounds the seeded repositories a runner reports.

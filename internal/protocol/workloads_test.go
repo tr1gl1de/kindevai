@@ -513,7 +513,6 @@ func TestCapabilitiesWorkloads(t *testing.T) {
 		"duplicate mode":               mut(func(w *WorkloadsCapability) { w.Modes = []string{DockerModeIsolated, DockerModeIsolated} }),
 		"unknown driver":               mut(func(w *WorkloadsCapability) { w.CgroupDriver = "lxc" }),
 		"version control chars":        mut(func(w *WorkloadsCapability) { w.DockerVersion = "1\x00" }),
-		"negative foreign containers":  mut(func(w *WorkloadsCapability) { n := -1; w.ForeignContainers = &n }),
 	} {
 		expectInvalid(t, name, err)
 	}
@@ -548,5 +547,16 @@ func TestWorkloadsKindsAndGrants(t *testing.T) {
 	}
 	if !Granted([]string{GrantMetrics}, GrantMetrics) || Granted([]string{}, GrantWorkloads) || Granted(nil, GrantMetrics) {
 		t.Fatal("Granted")
+	}
+}
+
+// KIN-217: the foreign container count in a status is bounded.
+func TestWorkloadsStatusForeignContainers(t *testing.T) {
+	t.Parallel()
+	for n, ok := range map[int]bool{0: true, 3: true, -1: false, MaxForeignContainers + 1: false} {
+		st := WorkloadsStatus{Runners: []WorkloadRunnerStatus{}, ForeignContainers: &n}
+		if err := st.Validate(); (err == nil) != ok {
+			t.Errorf("%d: %v", n, err)
+		}
 	}
 }

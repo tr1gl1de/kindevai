@@ -70,7 +70,7 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 	}
 	n := &dockerNode{sock: dockerSocket(), node: node, known: m.Known, workRoot: filepath.Join(d.Path(), "ghr"),
 		systemctl: cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...), logger: logger}
-	m.Engine, m.Slices, m.HostFn = lazyEngine{n}, lazySlices{n}, n.hostInfo
+	m.Engine, m.Slices, m.HostFn, m.Foreign = lazyEngine{n}, lazySlices{n}, n.hostInfo, n.foreign
 	m.Refusal = func(ctx context.Context) string {
 		if r := n.check(ctx); r != "" {
 			return r
@@ -88,7 +88,6 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 		if !c.StrictSandbox {
 			c.Modes = nil
 		}
-		c.ForeignContainers = n.foreign(ctx)
 		return &c
 	}
 	refused := n.check(ctx)
@@ -117,6 +116,9 @@ type dockerNode struct {
 	slices  cgroup.Manager
 	host    workloads.Host
 	capab   protocol.WorkloadsCapability
+	// the last count of other applications' containers (foreign)
+	foreignN  *int
+	foreignAt time.Time
 }
 
 // check returns the node's refusal ("" ready), connecting again while it refuses (at most every recheckEvery).
@@ -188,22 +190,37 @@ func (n *dockerNode) capability() protocol.WorkloadsCapability {
 	return c
 }
 
-// foreign counts the containers of other applications on the daemon now (nil: unknown, which the Control Plane
-// treats as present, KIN-217).
+// foreignEvery: how long a count of other applications' containers is reused (statuses go out every minute and on
+// every change).
+const foreignEvery = 30 * time.Second
+
+// foreign counts the containers of other applications on the daemon (nil: unknown, which the Control Plane treats
+// as present, KIN-217).
 func (n *dockerNode) foreign(ctx context.Context) *int {
 	e, _, err := n.ready()
 	if err != nil {
 		return nil
 	}
+	n.mu.Lock()
+	if !n.foreignAt.IsZero() && time.Since(n.foreignAt) < foreignEvery {
+		c := n.foreignN
+		n.mu.Unlock()
+		return c
+	}
+	n.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := e.ForeignContainers(ctx)
-	if err != nil {
+	var out *int
+	if c, err := e.ForeignContainers(ctx); err != nil {
 		n.logger.Warn("CI workloads: other containers on the node not counted", "err", err)
-		return nil
+	} else {
+		c = min(c, protocol.MaxForeignContainers)
+		out = &c
 	}
-	c = min(c, protocol.MaxForeignContainers)
-	return &c
+	n.mu.Lock()
+	n.foreignN, n.foreignAt = out, time.Now()
+	n.mu.Unlock()
+	return out
 }
 
 func (n *dockerNode) hostInfo() workloads.Host {

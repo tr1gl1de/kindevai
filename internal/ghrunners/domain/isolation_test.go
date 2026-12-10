@@ -3,33 +3,40 @@ package domain
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func intp(n int) *int { return &n }
 
 // AC (KIN-217): host-socket is refused on nodes hosting third-party applications unless confirmed, never for a
-// public repository; an unknown container count fails closed.
+// public repository; an unknown or stale container count fails closed.
 func TestCheckHostSocket(t *testing.T) {
 	t.Parallel()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	fresh, stale := now.Add(-time.Minute), now.Add(-ForeignFresh-time.Second)
 	private, public := Repository{ID: 1, FullName: "a/b", Private: true}, Repository{ID: 2, FullName: "a/c"}
+	node := func(critical bool, foreign *int, at *time.Time) Node {
+		return Node{ID: "n", CriticalApps: critical, ForeignContainers: foreign, ForeignAt: at}
+	}
 	cases := []struct {
 		name      string
 		repo      Repository
-		critical  bool
-		foreign   *int
+		node      Node
 		confirmed bool
 		want      error
 	}{
-		{"clean node", private, false, intp(0), false, nil},
-		{"foreign containers", private, false, intp(3), false, ErrCriticalApps},
-		{"foreign containers confirmed", private, false, intp(3), true, nil},
-		{"flagged node", private, true, intp(0), false, ErrCriticalApps},
-		{"flagged node confirmed", private, true, intp(0), true, nil},
-		{"unknown count fails closed", private, false, nil, false, ErrCriticalApps},
-		{"public repository", public, false, intp(0), true, ErrPublicRepository},
+		{"clean node", private, node(false, intp(0), &fresh), false, nil},
+		{"foreign containers", private, node(false, intp(3), &fresh), false, ErrCriticalApps},
+		{"foreign containers confirmed", private, node(false, intp(3), &fresh), true, nil},
+		{"flagged node", private, node(true, intp(0), &fresh), false, ErrCriticalApps},
+		{"flagged node confirmed", private, node(true, intp(0), &fresh), true, nil},
+		{"unknown count fails closed", private, node(false, nil, &fresh), false, ErrCriticalApps},
+		{"never reported", private, node(false, nil, nil), false, ErrCriticalApps},
+		{"stale count fails closed", private, node(false, intp(0), &stale), false, ErrCriticalApps},
+		{"public repository", public, node(false, intp(0), &fresh), true, ErrPublicRepository},
 	}
 	for _, c := range cases {
-		err := CheckHostSocket(c.repo, HostProtected(c.critical, c.foreign), c.confirmed)
+		err := CheckHostSocket(c.repo, c.node.HostProtected(now), c.confirmed)
 		if !errors.Is(err, c.want) || (c.want == nil && err != nil) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}

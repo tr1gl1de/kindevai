@@ -173,9 +173,13 @@ type sentCommand struct {
 type fakeCommands struct {
 	mu   sync.Mutex
 	sent []sentCommand
+	fail error // KIN-217: Send fails
 }
 
 func (f *fakeCommands) Send(_ context.Context, node, id, kind string, body any) error {
+	if f.fail != nil {
+		return f.fail
+	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err

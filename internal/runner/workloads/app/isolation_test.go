@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -127,5 +128,19 @@ func TestDindDiskIsPrunedBetweenJobsOnly(t *testing.T) {
 	h.reconcile(t)
 	if h.engine.count("prune r1") != 2 {
 		t.Fatalf("pruned with enough free space: %v", h.engine.calls)
+	}
+}
+
+// KIN-217: every status carries the current count of other applications' containers (nil: unknown).
+func TestStatusCarriesTheForeignContainerCount(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	if s := h.status(t); s.ForeignContainers != nil {
+		t.Fatalf("unknown count reported as %v", *s.ForeignContainers)
+	}
+	n := 3
+	h.m.Foreign = func(context.Context) *int { return &n }
+	if s := h.status(t); s.ForeignContainers == nil || *s.ForeignContainers != 3 {
+		t.Fatalf("status %+v", s)
 	}
 }

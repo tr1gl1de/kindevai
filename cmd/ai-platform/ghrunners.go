@@ -100,7 +100,7 @@ func (n ghrunnerNodes) Node(ctx context.Context, id string) (ghrunnersapp.NodeIn
 		return ghrunnersapp.NodeInfo{}, err
 	}
 	if c := tel[id].Capabilities; c != nil && c.Workloads != nil {
-		info.Workloads, info.Modes, info.ForeignContainers = true, c.Workloads.Modes, c.Workloads.ForeignContainers
+		info.Workloads, info.Modes = true, c.Workloads.Modes
 	}
 	m, err := n.repo.NodeMetrics(ctx, id)
 	if err != nil {

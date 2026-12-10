@@ -23,11 +23,22 @@ var (
 	ErrPublicRepository = errors.New("host-socket is never allowed for a public repository")
 )
 
-// HostProtected reports whether host-socket on a node needs the Owner's confirmation: the Owner flagged it as
-// hosting critical third-party applications, or its Docker daemon runs containers Kindevai does not own, or the agent
-// did not report that count (foreign nil: an older agent, or Docker unreachable) — fail closed.
-func HostProtected(criticalApps bool, foreign *int) bool {
-	return criticalApps || foreign == nil || *foreign > 0
+// ForeignFresh is how old the agent's count of foreign containers may be (it comes with every status, at least
+// every minute); an older count is unknown.
+const ForeignFresh = 5 * time.Minute
+
+// HostProtected reports whether host-socket on the node needs the Owner's confirmation: the Owner flagged it as
+// hosting critical third-party applications, or its Docker daemon has containers Kindevai does not own, or the
+// agent's count is missing or older than ForeignFresh (an older agent, Docker unreachable, the node away) — fail
+// closed.
+func (n Node) HostProtected(now time.Time) bool {
+	f := n.ForeignContainers
+	return n.CriticalApps || f == nil || *f > 0 || n.ForeignAt == nil || now.Sub(*n.ForeignAt) > ForeignFresh
+}
+
+// ReportForeign records the agent's count of foreign containers (nil: unknown).
+func (n *Node) ReportForeign(count *int, now time.Time) {
+	n.ForeignContainers, n.ForeignAt = count, &now
 }
 
 // CheckHostSocket decides whether a host-socket runner of repo may go on a node (protected: HostProtected). The

@@ -34,7 +34,9 @@ const DecisionRetention = 30 * 24 * time.Hour
 // the newest generation the agent reported: an older one is stale), the governor's decisions (once each), the
 // results of operations (releasing their locks) and the removal of runners the agent no longer has.
 func (s *Service) Status(ctx context.Context, nodeID string, st protocol.WorkloadsStatus) error {
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+	var lost []string
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		lost = nil
 		now := s.Now()
 		n, err := s.Repo.Node(ctx, nodeID)
 		if err != nil {
@@ -55,6 +57,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				}
 			}
 			n.ReportedGeneration, n.Refused, n.StatusAt = st.Generation, st.Refused, &now
+			n.ReportForeign(st.ForeignContainers, now)
 			if err := s.Repo.SaveNode(ctx, n); err != nil {
 				return err
 			}
@@ -68,7 +71,6 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 			byID[rs[i].ID] = &rs[i]
 		}
 		dirty := map[string]bool{}
-		var lost []string
 		if !stale {
 			reported := map[string]bool{}
 			for _, x := range st.Runners {
@@ -119,14 +121,13 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				return err
 			}
 		}
-		// After the saves: the reregister locks the stored runner.
-		for _, id := range lost {
-			if err := s.reregisterLost(ctx, id); err != nil {
-				return err
-			}
-		}
 		return s.decisions(ctx, nodeID, byID, st.Decisions, now)
 	})
+	if err != nil {
+		return err
+	}
+	s.reregisterAll(ctx, lost)
+	return nil
 }
 
 func (s *Service) report(ctx context.Context, r *domain.Runner, x protocol.WorkloadRunnerStatus, now time.Time) error {

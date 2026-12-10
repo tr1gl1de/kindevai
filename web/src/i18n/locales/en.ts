@@ -1450,6 +1450,7 @@ export const en = {
     reason_connectivity: "No connection",
     reason_image_pull_failed: "Image download failed",
     reason_repo_unavailable: "Repository unavailable",
+    reason_public_repository: "Repository became public (host socket disabled)",
     reason_recovered: "Load back to normal",
     reason_job_force_terminated: "Job stopped after the drain timeout",
     action_suspend: "Suspend",

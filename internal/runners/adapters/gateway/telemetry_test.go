@@ -76,10 +76,8 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		"usage": []protocol.UsageSnapshot{{CLI: "codex", Source: "rollout", Status: "allowed", AgeSeconds: 60,
 			ObservedAt: "1999-01-01T00:00:00Z", Windows: []protocol.UsageWindow{{Kind: "five_hour", UsedPercent: 12,
 				ResetsAt: "2026-11-24T14:00:00Z"}}}}})
-	foreign := 2
 	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
-		Workloads: &protocol.WorkloadsCapability{Docker: true, CgroupV2: true, StrictSandbox: true, Modes: []string{"dind"},
-			ForeignContainers: &foreign},
+		Workloads:   &protocol.WorkloadsCapability{Docker: true, CgroupV2: true, StrictSandbox: true, Modes: []string{"dind"}},
 		SeededRepos: []string{"acme/web", "acme/api"}, Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
@@ -91,8 +89,7 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	}
 	if got := s.caps[0]; !got.WSL || len(got.Tools) != 2 || !got.ReportedAt.Equal(now) || got.MaxParallelSteps != 3 ||
 		!slices.Equal(got.SeededRepos, []string{"acme/api", "acme/web"}) ||
-		!got.Terminal || got.Workloads == nil || !slices.Equal(got.Workloads.Modes, []string{"dind"}) || !got.Workloads.StrictSandbox ||
-		got.Workloads.ForeignContainers == nil || *got.Workloads.ForeignContainers != 2 {
+		!got.Terminal || got.Workloads == nil || !slices.Equal(got.Workloads.Modes, []string{"dind"}) || !got.Workloads.StrictSandbox {
 		t.Fatalf("capabilities = %+v", got)
 	}
 	if got := s.vols[0][0]; got.AvailableBytes != 40 || !got.ReportedAt.Equal(now) || got.Role != domain.RoleWorkspaces {

@@ -83,8 +83,7 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
 	c.Terminal = true                              // KIN-138
 	c.Workloads = &domain.WorkloadsSupport{Docker: true, CgroupV2: true, CgroupDriver: "systemd", PSI: true,
-		StrictSandbox: true, Modes: []string{"dind", "isolated"}, ForeignContainers: new(int)} // KIN-214, KIN-217
-	*c.Workloads.ForeignContainers = 3
+		StrictSandbox: true, Modes: []string{"dind", "isolated"}} // KIN-214
 	if err := r.SaveCapabilities(ctx, "r1", c); err != nil {
 		t.Fatal(err)
 	}

@@ -158,7 +158,7 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 			}
 			info := infos[nodeID]
 			if sp.DockerMode == protocol.DockerModeHostSocket {
-				if err := s.checkHostSocket(ctx, info, repo, in.ConfirmCriticalApps); err != nil {
+				if err := s.checkHostSocket(ctx, nodeID, repo, in.ConfirmCriticalApps); err != nil {
 					return err
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -26,6 +27,7 @@ type DockerModesView struct {
 	CriticalAppsBy    string
 	CriticalAppsAt    *time.Time
 	ForeignContainers *int // nil: not reported (counts as protected)
+	ForeignAt         *time.Time
 	Protected         bool // host-socket needs ConfirmCriticalApps here
 	Modes             []domain.ModeProfile
 }
@@ -43,9 +45,9 @@ func (s *Service) DockerModes(ctx context.Context, actor auth.Principal, nodeID 
 	if err != nil {
 		return DockerModesView{}, err
 	}
-	protected := domain.HostProtected(n.CriticalApps, info.ForeignContainers)
+	protected := n.HostProtected(s.Now())
 	return DockerModesView{NodeID: nodeID, CriticalApps: n.CriticalApps, CriticalAppsBy: n.CriticalAppsBy,
-		CriticalAppsAt: n.CriticalAppsAt, ForeignContainers: info.ForeignContainers, Protected: protected,
+		CriticalAppsAt: n.CriticalAppsAt, ForeignContainers: n.ForeignContainers, ForeignAt: n.ForeignAt, Protected: protected,
 		Modes: domain.ModeProfiles(info.Modes, protected)}, nil
 }
 
@@ -75,12 +77,12 @@ func (s *Service) SetCriticalApps(ctx context.Context, actor auth.Principal, nod
 }
 
 // checkHostSocket gates a host-socket deploy of repo on the node (inside the deploy's transaction).
-func (s *Service) checkHostSocket(ctx context.Context, info NodeInfo, repo domain.Repository, confirmed bool) error {
-	n, err := s.Repo.Node(ctx, info.ID)
+func (s *Service) checkHostSocket(ctx context.Context, nodeID string, repo domain.Repository, confirmed bool) error {
+	n, err := s.Repo.Node(ctx, nodeID)
 	if err != nil {
 		return err
 	}
-	return domain.CheckHostSocket(repo, domain.HostProtected(n.CriticalApps, info.ForeignContainers), confirmed)
+	return domain.CheckHostSocket(repo, n.HostProtected(s.Now()), confirmed)
 }
 
 type deletePayload struct {
@@ -116,7 +118,20 @@ func (s *Service) HandleDeleteRunner(ctx context.Context, d messaging.Delivery) 
 	if repo.Gone {
 		return nil
 	}
-	err = s.GitHub.DeleteRunner(ctx, repo, p.GitHubRunnerID)
+	// The id came from the agent (the runner's .runner file, which a workflow could rewrite): delete only a runner
+	// GitHub lists under this runner's own name, never another runner of the repository.
+	listed, err := s.GitHub.Runners(ctx, repo)
+	if err == nil {
+		match := slices.ContainsFunc(listed, func(g GitHubRunner) bool { return g.ID == p.GitHubRunnerID && g.Name == p.Name })
+		if !match {
+			if slices.ContainsFunc(listed, func(g GitHubRunner) bool { return g.ID == p.GitHubRunnerID }) {
+				s.logger().Warn("not deleting a GitHub runner whose name is not the removed runner's", "runner", p.RunnerID,
+					"githubRunnerId", p.GitHubRunnerID)
+			}
+			return nil
+		}
+		err = s.GitHub.DeleteRunner(ctx, repo, p.GitHubRunnerID)
+	}
 	switch {
 	case err == nil, errors.Is(err, ErrGitHubNotFound):
 		return nil
@@ -146,21 +161,32 @@ func (s *Service) reregisterLost(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	last, seen := s.rereg[id]
+	s.mu.Unlock()
 	if seen && now.Sub(last) < AutoReregisterQuiet {
-		s.mu.Unlock()
 		return nil
 	}
+	s.logger().Warn("the agent lost the runner's registration; sending reregister", "runner", id)
+	if _, err = s.operateAs(ctx, auditapp.System(), id, domain.OpReregister); err != nil {
+		return err
+	}
+	s.mu.Lock()
 	if s.rereg == nil {
 		s.rereg = map[string]time.Time{}
 	}
 	s.rereg[id] = now
 	s.mu.Unlock()
-	s.logger().Warn("the agent lost the runner's registration; sending reregister", "runner", id)
-	_, err = s.operateAs(ctx, auditapp.System(), id, domain.OpReregister)
-	if errors.Is(err, domain.ErrOperationInProgress) || errors.Is(err, domain.ErrInvalidState) {
-		return nil
+	return nil
+}
+
+// reregisterAll sends the automatic reregisters, each in its own transaction after the status was stored: one
+// that fails (node away, a race) is logged and tried again on a later report, never undoing the status.
+func (s *Service) reregisterAll(ctx context.Context, ids []string) {
+	for _, id := range ids {
+		if err := s.Tx.InTx(ctx, func(ctx context.Context) error { return s.reregisterLost(ctx, id) }); err != nil &&
+			!errors.Is(err, domain.ErrOperationInProgress) && !errors.Is(err, domain.ErrInvalidState) {
+			s.logger().Warn("automatic reregister not sent", "runner", id, "err", err)
+		}
 	}
-	return err
 }
 
 // lostReport reports whether x says the runner's registration is lost (the reason, never a free-text detail).

@@ -635,6 +635,7 @@ type DockerModesView struct {
 	CriticalAppsBy    string            `json:"criticalAppsBy,omitempty"`
 	CriticalAppsAt    *time.Time        `json:"criticalAppsAt,omitempty"`
 	ForeignContainers *int              `json:"foreignContainers"` // null: unknown (counts as protected)
+	ForeignAt         *time.Time        `json:"foreignAt,omitempty"`
 	Protected         bool              `json:"protected"`
 	Modes             []ModeProfileView `json:"modes"`
 }
@@ -646,7 +647,7 @@ func (h *Handler) writeModes(w http.ResponseWriter, r *http.Request, p auth.Prin
 		return
 	}
 	out := DockerModesView{NodeID: v.NodeID, CriticalApps: v.CriticalApps, CriticalAppsBy: v.CriticalAppsBy,
-		CriticalAppsAt: v.CriticalAppsAt, ForeignContainers: v.ForeignContainers, Protected: v.Protected,
+		CriticalAppsAt: v.CriticalAppsAt, ForeignContainers: v.ForeignContainers, ForeignAt: v.ForeignAt, Protected: v.Protected,
 		Modes: make([]ModeProfileView, 0, len(v.Modes))}
 	for _, m := range v.Modes {
 		out.Modes = append(out.Modes, ModeProfileView(m))

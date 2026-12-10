@@ -504,10 +504,10 @@ func (e *Engine) Inventory(ctx context.Context) ([]Object, error) {
 	return out, nil
 }
 
-// ForeignContainers counts the running containers on the daemon that carry no Kindevai owner label: other
-// applications on the node (KIN-217). The Control Plane refuses host-socket there unless the Owner confirms.
+// ForeignContainers counts the containers on the daemon, running or stopped, that carry no Kindevai owner label:
+// other applications on the node (KIN-217). The Control Plane refuses host-socket there unless the Owner confirms.
 func (e *Engine) ForeignContainers(ctx context.Context) (int, error) {
-	cs, err := e.c.ListRunning(ctx)
+	cs, err := e.c.ListAll(ctx)
 	if err != nil {
 		return 0, err
 	}

@@ -1448,6 +1448,7 @@ export const ru: Messages = {
     reason_connectivity: "Нет связи",
     reason_image_pull_failed: "Не удалось скачать образ",
     reason_repo_unavailable: "Репозиторий недоступен",
+    reason_public_repository: "Репозиторий стал публичным (сокет хоста отключён)",
     reason_recovered: "Нагрузка в норме",
     reason_job_force_terminated: "Задание прервано по таймауту",
     action_suspend: "Приостановка",

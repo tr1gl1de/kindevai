@@ -128,9 +128,6 @@ type NodeInfo struct {
 	Workloads   bool // Capabilities.Workloads present
 	Threads     int
 	MemoryBytes int64
-	// ForeignContainers is the agent's count of containers on the node's Docker daemon that Kindevai does not own
-	// (nil: not reported — an older agent or Docker unreachable).
-	ForeignContainers *int
 }
 
 // Nodes reads the runners context.

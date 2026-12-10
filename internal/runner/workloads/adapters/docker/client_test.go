@@ -326,19 +326,19 @@ func TestTopReturnsCommandLines(t *testing.T) {
 	}
 }
 
-// KIN-217: only running containers without a Kindevai owner label count as other applications on the node.
-func TestForeignContainersCountsRunningUnlabelled(t *testing.T) {
+// KIN-217: containers (running or stopped) without a Kindevai owner label count as other applications on the node.
+func TestForeignContainersCountsUnlabelled(t *testing.T) {
 	t.Parallel()
-	var filter string
+	var all string
 	c, _ := serve(t, "1.47", func(w http.ResponseWriter, r *http.Request) {
-		filter = r.URL.Query().Get("filters")
+		all = r.URL.Query().Get("all")
 		_, _ = io.WriteString(w, `[{"Id":"a","Labels":{}},{"Id":"b","Labels":{"app":"db"}},
 			{"Id":"c","Labels":{"io.kindevai.owner":"node1"}},{"Id":"d","Labels":{"io.kindevai.owner":"other"}}]`)
 	})
 	e, _ := NewEngine(c, "node1", func(string) bool { return true })
 	n, err := e.ForeignContainers(t.Context())
-	if err != nil || n != 2 || !strings.Contains(filter, `"running"`) {
-		t.Fatalf("foreign = %d %v (filter %s)", n, err, filter)
+	if err != nil || n != 2 || all != "1" {
+		t.Fatalf("foreign = %d %v (all=%s)", n, err, all)
 	}
 }
 

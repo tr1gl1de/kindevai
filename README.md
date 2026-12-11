@@ -1145,8 +1145,8 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 
 What happens:
 
-1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the runner's service file
-   is still brought up to date and nothing else changes.
+1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the binary stays; the
+   runner's service file is still brought up to date (and the runner restarted and checked only if it changed).
 2. It downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
    in it also checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run
    (`version`) before it replaces anything.
@@ -1160,7 +1160,8 @@ What happens:
 5. It restarts the service and checks it. **Control Plane**: `/api/health` must answer within 30 s; before migrating,
    the Control Plane itself writes the [pre-migration backup](#automatic-backup-before-migrations). **Runner**: the
    service must stay active, with no automatic restart, for 15 s.
-6. **On failure it rolls back on its own**: the previous binary (and the runner's previous service file) come back and
+6. **On failure it rolls back on its own** (systemd services; a macOS launchd runner is only replaced and restarted,
+   and an install without a service just gets the new binary): the previous binary (and the runner's previous service file) come back and
    the service restarts. If the previous Control Plane then refuses a database the new one already migrated, the
    installer prints the newest pre-migration backup and the commands to restore it.
 

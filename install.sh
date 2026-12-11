@@ -21,6 +21,7 @@ COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0 C
 SERVER='' TOKEN_FILE='' UPGRADE=0 DRY_RUN=0 ASSUME_YES=0
 INSTALLED=0 CURRENT='' SAME=0 REPLACED=0 UNIT_BACKUP='' UNIT_CHANGED=0
 HEALTH_SECONDS=${KINDEV_INSTALL_HEALTH_SECONDS:-15}
+case $HEALTH_SECONDS in '' | *[!0-9]*) HEALTH_SECONDS=15 ;; esac
 LISTEN='' PUBLIC_URL='' TRUSTED_PROXIES='' CADDY=''
 TMP=''
 
@@ -243,9 +244,11 @@ service_mode() {
 existing_paths() {
   case $MODE in system | user) ;; *) return 0 ;; esac
   [ -f "$UNIT" ] || return 0
-  line=$(sed -n 's/^ExecStart=//p' "$UNIT" | head -n 1)
+  line=$(sed -n 's/^ExecStart=//p' "$UNIT" | grep -v '^[[:space:]]*$' | tail -n 1)
+  set -f # split the line into words, never expand globs from it
   # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
   set -- $line
+  set +f
   case ${1:-} in */"$BIN") [ -n "$BIN_DIR" ] || BIN_DIR=${1%/*} ;; esac
   while [ $# -gt 0 ]; do
     case $1 in
@@ -257,8 +260,25 @@ existing_paths() {
     esac
     shift
   done
-  case $BIN_DIR in '' | /*) ;; *) BIN_DIR='' ;; esac
-  case $DATA_DIR in '' | /*) ;; *) DATA_DIR='' ;; esac
+  plain_dir "$BIN_DIR" || BIN_DIR=''
+  plain_dir "$DATA_DIR" || DATA_DIR=''
+}
+
+# plain_dir <path>: an absolute path without .. that is not / or a top-level system directory.
+plain_dir() {
+  case $1 in
+    / | /bin | /boot | /dev | /etc | /lib | /lib64 | /proc | /root | /run | /sbin | /sys | /usr | /var | /home | /tmp) return 1 ;;
+    */../* | */.. | */./* | */.) return 1 ;;
+    /*) return 0 ;;
+  esac
+  return 1
+}
+
+# bin_version <binary>: the release it reports (`ai-runner version` prints "ai-runner X.Y.Z os/arch", `ai-platform
+# version` "X.Y.Z"); "" when it does not run.
+bin_version() {
+  "$1" version 2>/dev/null | awk 'NR == 1 { v = ($1 == "ai-runner" || $1 == "ai-platform") ? $2 : $1; print v }' |
+    tr -cd 'A-Za-z0-9.+-'
 }
 
 fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$2" "$1"; }
@@ -267,7 +287,7 @@ fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$2" "
 detect_installed() {
   [ -x "$EXE" ] || { [ -z "$UNIT" ] || [ ! -e "$UNIT" ] || INSTALLED=1; return 0; }
   INSTALLED=1
-  CURRENT=$("$EXE" version 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9.+-') || CURRENT=''
+  CURRENT=$(bin_version "$EXE") || CURRENT=''
 }
 
 resolve_version() {
@@ -305,11 +325,6 @@ download() {
   mkdir "$TMP/x"
   tar -xzf "$TMP/$file" -C "$TMP/x"
   if [ ! -f "$TMP/x/$BIN" ] || [ -L "$TMP/x/$BIN" ]; then die "$file does not contain $BIN"; fi
-  chmod 0755 "$TMP/x/$BIN"
-  # A binary that does not run on this machine (wrong build, damaged) never replaces a working one.
-  got=$("$TMP/x/$BIN" version 2>/dev/null) || die "the downloaded $BIN $VERSION does not run on this machine; nothing was changed"
-  got=$(printf '%s\n' "$got" | head -n 1)
-  [ "$got" = "${VERSION#v}" ] || warn "the downloaded $BIN reports version '$(printf '%s' "$got" | tr -cd 'A-Za-z0-9.+-')', expected ${VERSION#v}"
 }
 
 # The checksums come from the same place as the archive, so provenance is the stronger check: when the GitHub CLI can
@@ -335,6 +350,14 @@ install_binary() {
   [ -w "$BIN_DIR" ] || die "cannot write to $BIN_DIR; choose another --bin-dir"
   cp "$TMP/x/$BIN" "$EXE.new"
   chmod 0755 "$EXE.new"
+  # A binary that does not run here (wrong build, damaged) never replaces a working one. It runs from the binary
+  # directory, not from a temporary one that may be mounted noexec.
+  if ! "$EXE.new" version >/dev/null 2>&1; then
+    rm -f "$EXE.new"
+    die "the downloaded $BIN $VERSION does not run on this machine; nothing was changed"
+  fi
+  got=$(bin_version "$EXE.new")
+  [ "$got" = "${VERSION#v}" ] || warn "the downloaded $BIN reports version '$got', expected ${VERSION#v}"
   if [ -f "$EXE" ] && [ ! -L "$EXE" ]; then
     cp -p "$EXE" "$EXE.prev" # kept for the rollback (and by hand: mv <bin>.prev <bin>)
     REPLACED=1
@@ -482,6 +505,7 @@ merge_unit() {
       if ($0 ~ /^[ \t]*([#;]|$)/) next
       k = key($0); if (k == "") next
       if (k == "Environment") { n = envname(val($0)); if (!((sec, n) in oenv)) ord[sec, ++cnt[sec]] = "Environment:" n; oenv[sec, n] = $0; next }
+      if (k == "ExecStart" && val($0) != "") lastexec[sec] = $0 # "ExecStart=" alone resets the list
       if (!((sec, k) in old)) { ord[sec, ++cnt[sec]] = k; old[sec, k] = $0 } else old[sec, k] = old[sec, k] "\n" $0
       next
     }
@@ -495,7 +519,7 @@ merge_unit() {
       if (k == "") { print; next }
       if (k == "Environment") { n = envname(val($0)); uenv[sec, n] = 1; print (((sec, n) in oenv) ? oenv[sec, n] : $0); next }
       used[sec, k] = 1
-      if (k == "ExecStart") { split(old[sec, k], first, "\n"); print exec($0, first[1]); next }
+      if (k == "ExecStart") { print exec($0, lastexec[sec]); next }
       if ((k in managed) || !((sec, k) in old)) { print; next }
       if (k == "After" || k == "Wants") { print union($0, old[sec, k]); next }
       print old[sec, k]
@@ -516,7 +540,7 @@ install_runner_unit() {
     if [ "$DRY_RUN" = 1 ]; then say "Would write $UNIT"; else write_unit <"$1"; fi
     return
   fi
-  merge_unit "$UNIT" "$1" >"$TMP/merged"
+  if [ -s "$UNIT" ]; then merge_unit "$UNIT" "$1" >"$TMP/merged"; else cp "$1" "$TMP/merged"; fi
   if [ "$(unit_settings "$UNIT")" = "$(unit_settings "$TMP/merged")" ]; then
     say "$UNIT is up to date"
     return
@@ -655,13 +679,18 @@ runner_healthy() {
 }
 
 rollback_runner() {
+  if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
+  if [ "$REPLACED" = 0 ] && [ -z "$UNIT_BACKUP" ]; then
+    die "the runner did not stay up after the restart and there is nothing to roll back; see: $logs -u $NAME"
+  fi
   warn "the new runner did not stay up; rolling back"
   [ "$REPLACED" = 0 ] || mv -f "$EXE.prev" "$EXE"
   [ -z "$UNIT_BACKUP" ] || cp -p "$UNIT_BACKUP" "$UNIT"
   ctl daemon-reload || true
-  ctl restart "$NAME" || true
-  if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
-  die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}; see: $logs -u $NAME"
+  if ctl restart "$NAME" && runner_healthy; then
+    die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}, which is running; see: $logs -u $NAME"
+  fi
+  die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}, but that does not stay up either; see: $logs -u $NAME"
 }
 
 setup_runner() {
@@ -697,10 +726,13 @@ setup_runner() {
   elif [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
     done_ok "Nothing to do: the runner is already $VERSION"
     return
+  elif [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
+    if ! start_service || ! runner_healthy; then rollback_runner; fi
+    [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
+    return
   else
     start_service
-    if [ "$INSTALLED" = 1 ]; then
-      runner_healthy || rollback_runner
+    if [ "$INSTALLED" = 1 ]; then # launchd: no health check, no rollback (README)
       [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
       return
     fi
@@ -773,7 +805,10 @@ setup_control_plane() {
       done_ok "Nothing to do: the Control Plane is already $VERSION"
       return
     fi
-    start_service
+    if ! start_service && [ "$REPLACED" = 1 ]; then
+      if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
+      rollback_control_plane
+    fi
     wait_healthy
     if [ "$INSTALLED" = 1 ]; then
       done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"

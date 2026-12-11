@@ -25,7 +25,7 @@ case \$1 in
   enroll)
     [ -z "\${FAKE_ENROLL_FAIL:-}" ] || exit 1
     while [ \$# -gt 0 ]; do [ "\$1" = --data-dir ] && mkdir -p "\$2" && echo {} >"\$2/config.json"; shift; done ;;
-  version) [ -z "${2:-}" ] || exit 1; echo "$1" ;;
+  version) [ -z "${2:-}" ] || exit 1; [ "$b" = ai-runner ] && echo "ai-runner $1 linux/amd64" || echo "$1" ;;
   health) [ "\${FAKE_UNHEALTHY:-}" != "$1" ] && [ "\${FAKE_UNHEALTHY:-}" != all ] || exit 1 ;;
 esac
 exit 0
@@ -329,14 +329,15 @@ fresh; run control-plane --with-caddy x.example --public-url https://y.example; 
 fresh; run runner --with-caddy x.example; fails "caddy on a runner"
 
 # ---- upgrades (KIN-234) ----
+ver() { "$1" version | awk '{ print ($1 == "ai-runner") ? $2 : $1 }'; }
 latest() { export FAKE_LATEST="https://github.com/tr1gl1de/kindevai/releases/tag/v$1"; }
 rbin() { echo "$HOME/.local/bin/ai-runner"; }
 restarts() { grep -c "systemctl --user restart $1\$" "$FAKE_LOG"; }
 fresh; run runner --upgrade; fails "--upgrade without an install"; says "--upgrade without an install" "nothing to upgrade"
 fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; ok "runner 1.2.3"
 latest 1.2.4; run runner --upgrade; ok "runner upgrade"; says "current -> target" "1.2.3 -> 1.2.4"
-[ "$("$(rbin)" version)" = 1.2.4 ] || bad "runner upgrade: binary not replaced"
-[ "$("$(rbin).prev" version)" = 1.2.3 ] || bad "runner upgrade: previous binary not kept"
+[ "$(ver "$(rbin)")" = 1.2.4 ] || bad "runner upgrade: binary not replaced"
+[ "$(ver "$(rbin).prev")" = 1.2.3 ] || bad "runner upgrade: previous binary not kept"
 called "health: active" "systemctl --user is-active --quiet kindevai-runner"; says "upgraded" "Upgraded"
 quiet "no colour without a terminal" "$(printf '\033')"
 r=$(restarts kindevai-runner); run runner; ok "same version again"; says "same version" "already"
@@ -347,18 +348,18 @@ fresh; run runner; ok "runner for rollback"; u=$(user_unit kindevai-runner); cp 
 mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
 sed -i 's/^TimeoutStopSec=.*/TimeoutStopSec=5s/' "$u"; cp "$u" "$tmp/unit-before"
 latest 1.2.4; export FAKE_INACTIVE=1; run runner --upgrade; fails "unhealthy runner"; says "unhealthy runner" "rolled back"
-[ "$("$(rbin)" version)" = 1.2.3 ] || bad "rollback: the old binary is not back"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "rollback: the old binary is not back"
 cmp -s "$u" "$tmp/unit-before" || bad "rollback: the old unit is not back"
 unset FAKE_INACTIVE
 fresh; run runner; ok "runner, then a restart loop"; mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
 latest 1.2.4; export FAKE_NRESTARTS=1; run runner --upgrade; ok "restart counter steady"; unset FAKE_NRESTARTS
 # A downloaded binary that does not run never replaces the installed one.
 fresh; run runner; latest 1.2.5; run runner --upgrade; fails "broken binary"; says "broken binary" "does not run"
-[ "$("$(rbin)" version)" = 1.2.3 ] || bad "broken binary installed"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "broken binary installed"
 # Dry run: download and verify, show the plan, change nothing.
 fresh; run runner; latest 1.2.4; cp "$(user_unit kindevai-runner)" "$tmp/u0"; : >"$FAKE_LOG"
 run runner --upgrade --dry-run; ok "dry run"; says "dry run" "Dry run"; says "dry run plan" "1.2.3 -> 1.2.4"
-[ "$("$(rbin)" version)" = 1.2.3 ] || bad "dry run replaced the binary"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "dry run replaced the binary"
 notcalled "dry run: no restart" "systemctl --user restart"; notcalled "dry run: no reload" "daemon-reload"; cmp -s "$(user_unit kindevai-runner)" "$tmp/u0" || bad "dry run changed the unit"
 fresh; run runner --dry-run; ok "dry run of a fresh install"; [ ! -e "$(rbin)" ] || bad "dry run installed"
 fresh; run runner --yes; ok "--yes"
@@ -392,6 +393,7 @@ sed -e 's#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_H
   -e 's#^\[Service\]$#[Service]\nEnvironment=HTTPS_PROXY=http://proxy.internal:3128\nCPUQuota=200%#' -e '/^Wants=/d' \
   -e 's/^After=.*/After=network-online.target vpn.service/' "$sys_new" >"$sys_old"
 printf '\n[X-Local]\nNote=kept\n' >>"$sys_old"
+sed -i 's#^\(ExecStart=/usr/local/bin/ai-runner run .*\)$#ExecStart=\n\1#' "$sys_old" # a reset line first
 (EXE=/opt/b/ai-runner; . "$tmp/merge.sh"; merge_unit "$sys_old" "$sys_new") >"$tmp/sys-merged" 2>"$tmp/out"
 m="$tmp/sys-merged"
 has "system merge: exec" "$m" "^ExecStart=/opt/b/ai-runner run --data-dir=/srv/runner --allow-terminal\$"
@@ -400,12 +402,15 @@ has "system merge: proxy" "$m" "^Environment=HTTPS_PROXY=http://proxy.internal:3
 has "system merge: managed kill mode" "$m" "^KillMode=process\$"; has "system merge: after union" "$m" "^After=network-online.target vpn.service\$"
 has "system merge: template key added" "$m" "^Wants=network-online.target\$"; has "system merge: own section" "$m" "^Note=kept\$"
 [ "$(grep -c '^Environment=KINDEV_RUNNER_CLI_HOME' "$m")" = 1 ] || bad "system merge: one CLI home"
+# An empty unit file is replaced by the template.
+fresh; run runner; ok "runner for an empty unit"; : >"$(user_unit kindevai-runner)"; run runner; ok "empty unit"
+has "empty unit: template" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir"
 # Control Plane: upgrade, health check, rollback with the backup hint.
 fresh; run control-plane; ok "cp 1.2.3"; latest 1.2.4; run control-plane --upgrade; ok "cp upgrade"
 says "cp: current -> target" "1.2.3 -> 1.2.4"; says "cp: backup note" "backups"
-[ "$("$HOME/.local/bin/ai-platform" version)" = 1.2.4 ] || bad "cp upgrade: binary not replaced"
+[ "$(ver "$HOME/.local/bin/ai-platform")" = 1.2.4 ] || bad "cp upgrade: binary not replaced"
 fresh; run control-plane; latest 1.2.4; export FAKE_UNHEALTHY=1.2.4; run control-plane --upgrade; fails "unhealthy cp"
-says "unhealthy cp" "rolled back"; [ "$("$HOME/.local/bin/ai-platform" version)" = 1.2.3 ] || bad "cp rollback"
+says "unhealthy cp" "rolled back"; [ "$(ver "$HOME/.local/bin/ai-platform")" = 1.2.3 ] || bad "cp rollback"
 fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$HOME/.local/share/kindevai/backups/pre-migration-20261211T170405Z-v0061-to-v0062.db"
 latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
 says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"

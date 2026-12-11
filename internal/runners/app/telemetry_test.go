@@ -607,7 +607,7 @@ func TestCapabilitiesAuditTheAgentUpdateResultOnce(t *testing.T) {
 	t.Parallel()
 	f := newTelFixture(t)
 	r := f.approved(t, keyA)
-	f.tel.AgentUpdates = &AgentUpdates{Runners: f.repo, Caps: telCaps{f.trepo}, Audit: f.audit}
+	f.tel.AgentUpdates = &AgentUpdates{Runners: f.repo, Caps: telCaps{f.trepo}, Audit: f.audit, Log: &memUpdateLog{}}
 	c := domain.Capabilities{OS: "linux", Update: &domain.AgentUpdateResult{RequestID: "q1", Version: "1.5.0", From: "1.4.0",
 		Status: "updated", At: f.clock.Now()}}
 	before := len(f.audit.entries)

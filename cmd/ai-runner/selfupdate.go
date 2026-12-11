@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
@@ -112,8 +111,8 @@ func selfUpdateCmd(ctx context.Context, args []string, e *env) error {
 	if *stateDir == "" {
 		return errors.New("--state-dir is required")
 	}
-	if *timeout < 10*time.Second || *timeout > 30*time.Minute {
-		return errors.New("--timeout must be between 10s and 30m")
+	if err := domain.CheckTimeout(*timeout); err != nil {
+		return err
 	}
 	exe, err := os.Executable()
 	if err == nil {

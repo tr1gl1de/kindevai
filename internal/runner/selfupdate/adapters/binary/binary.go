@@ -46,10 +46,14 @@ type Binary struct {
 func (b Binary) newPath() string  { return b.Exe + ".new" }
 func (b Binary) prevPath() string { return b.Exe + ".prev" }
 
+// downloadPattern names the archive files Stage creates in TempDir.
+const downloadPattern = "kindevai-runner-update-*.tar.gz"
+
 // Stage downloads the archive through fill into a temp file, checks its SHA-256 against want and extracts ai-runner
-// to <Exe>.new (mode 0755).
+// to <Exe>.new (mode 0755). Archives an earlier, killed download left in TempDir are removed first (KIN-259).
 func (b Binary) Stage(ctx context.Context, want [32]byte, fill func(io.Writer) error) error {
-	f, err := os.CreateTemp(b.TempDir, "kindevai-runner-update-*.tar.gz")
+	b.removeStale()
+	f, err := os.CreateTemp(b.TempDir, downloadPattern)
 	if err != nil {
 		return fmt.Errorf("creating the download file: %w", err)
 	}
@@ -65,6 +69,19 @@ func (b Binary) Stage(ctx context.Context, want [32]byte, fill func(io.Writer) e
 		return err
 	}
 	return b.extract(ctx, f)
+}
+
+// removeStale removes leftover downloads in TempDir (only the update unit's own directory: the shared system temp
+// dir is never swept). os.Remove deletes a planted link itself, never its target. Only one updater runs at a time
+// (a oneshot unit), so nothing in use is removed.
+func (b Binary) removeStale() {
+	if b.TempDir == "" {
+		return
+	}
+	old, _ := filepath.Glob(filepath.Join(b.TempDir, downloadPattern))
+	for _, p := range old {
+		_ = os.Remove(p)
+	}
 }
 
 func (b Binary) extract(ctx context.Context, r io.Reader) error {
@@ -141,10 +158,14 @@ func (b Binary) Smoke(ctx context.Context, v protocol.Version) error {
 	return nil
 }
 
-// Swap keeps the installed binary as <Exe>.prev and renames <Exe>.new over it.
-func (b Binary) Swap() error {
+// Swap keeps the installed binary as <Exe>.prev, runs before (the updater records its pending marker there, KIN-259:
+// .prev is then the binary a recovery restores) and renames <Exe>.new over it; an error of before stops the swap.
+func (b Binary) Swap(before func() error) error {
 	if err := copyFile(b.Exe, b.prevPath()); err != nil {
 		return fmt.Errorf("keeping the previous binary: %w", err)
+	}
+	if err := before(); err != nil {
+		return err
 	}
 	if err := os.Rename(b.newPath(), b.Exe); err != nil {
 		return fmt.Errorf("replacing %s: %w", b.Exe, err)

@@ -174,11 +174,15 @@ type Service struct {
 	Logger   *slog.Logger
 
 	mu       sync.Mutex
-	sessions map[string]liveSession   // node id → its live session
-	logs     map[string]LogsView      // runner id → the latest logs answer
-	pending  map[string]string        // logs action id → runner id
-	requests map[string]requestWindow // node id → its token/labels requests in the current window
-	rereg    map[string]time.Time     // runner id → its last automatic reregister
+	sessions map[string]liveSession    // node id → its live session
+	logs     map[string]LogsView       // runner id → the latest logs answer
+	pending  map[string]string         // logs action id → runner id
+	requests map[string]requestWindow  // node id → its token/labels requests in the current window
+	rereg    map[string]time.Time      // runner id → its last automatic reregister
+	decided  map[string]decisionWindow // node id → its governor decisions in the current window (KIN-224)
+	dropped  map[string]int64          // node id → governor decisions dropped over the limit since start
+	audited  map[string]string         // node id + runner id → the last audited decision class and reason
+	statusMu map[string]*sync.Mutex    // node id → serializes its statuses
 }
 
 type liveSession struct {

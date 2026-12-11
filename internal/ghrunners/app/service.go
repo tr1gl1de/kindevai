@@ -182,6 +182,7 @@ type Service struct {
 	decided  map[string]decisionWindow // node id → its governor decisions in the current window (KIN-224)
 	dropped  map[string]int64          // node id → governor decisions dropped over the limit since start
 	audited  map[string]string         // node id + runner id → the last audited decision class and reason
+	statusMu map[string]*sync.Mutex    // node id → serializes its statuses
 }
 
 type liveSession struct {

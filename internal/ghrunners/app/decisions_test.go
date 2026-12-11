@@ -2,10 +2,13 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
@@ -107,5 +110,94 @@ func TestDecisionAuditOnlyOnTransitions(t *testing.T) {
 	send(rs[0].ID, protocol.DecisionSuspend, protocol.ReasonMemoryPressure)
 	if s, r := f.audit.count(KindAutoSuspended), f.audit.count(KindAutoResumed); s != 5 || r != 1 {
 		t.Fatalf("transitions audited: suspended %d resumed %d", s, r)
+	}
+}
+
+// rollbackTx runs the use case and then fails, as a commit that did not happen.
+type rollbackTx struct{}
+
+func (rollbackTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	return errors.New("commit failed")
+}
+
+func TestDecisionBudgetIsSpentOnlyByNewCommittedDecisions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.deploy(t, 1, 1, "nodea")[0]
+	batch := func(prefix string, n int) []protocol.GovernorDecision {
+		var ds []protocol.GovernorDecision
+		for i := range n {
+			ds = append(ds, protocol.GovernorDecision{ID: fmt.Sprintf("%s%d", prefix, i), At: f.now.UnixMilli(), RunnerID: r.ID,
+				Action: protocol.DecisionSuspend, Reason: protocol.ReasonCPUPressure})
+		}
+		return ds
+	}
+	// A status whose transaction fails spends nothing.
+	f.svc.Tx = rollbackTx{}
+	for i := range 3 {
+		if err := f.svc.Status(t.Context(), "nodea", decisionStatus(batch(fmt.Sprintf("lost%d-", i), protocol.MaxStatusDecisions)...)); err == nil {
+			t.Fatal("the failed commit was not reported")
+		}
+	}
+	f.svc.Tx = directTx{}
+	before := f.audit.count(KindAutoSuspended) // the fake audit keeps what a real rollback would undo
+	// The agent resends unacknowledged decisions: duplicates spend nothing either.
+	first := batch("a", protocol.MaxStatusDecisions)
+	for range 4 {
+		if err := f.svc.Status(t.Context(), "nodea", decisionStatus(first...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.Status(t.Context(), "nodea", decisionStatus(batch("b", MaxNodeDecisions-protocol.MaxStatusDecisions)...)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.DroppedDecisions("nodea"); got != 0 {
+		t.Fatalf("%d decisions dropped within the budget", got)
+	}
+	ds, _ := f.repo.Decisions(t.Context(), "nodea", 1000)
+	stored := 0
+	for _, d := range ds {
+		if d.ID[0] == 'a' || d.ID[0] == 'b' {
+			stored++
+		}
+	}
+	if stored != MaxNodeDecisions {
+		t.Fatalf("%d of the new decisions stored", stored)
+	}
+	// The audit saw one suspension for the runner, however many decisions repeated it.
+	if got := f.audit.count(KindAutoSuspended) - before; got != 1 {
+		t.Fatalf("%d audit entries", got)
+	}
+}
+
+func TestDecisionWindowRestartsWhenTheClockGoesBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	n := 0
+	send := func() {
+		var ds []protocol.GovernorDecision
+		for range protocol.MaxStatusDecisions {
+			n++
+			ds = append(ds, protocol.GovernorDecision{ID: fmt.Sprintf("d%d", n), At: f.now.UnixMilli(),
+				Action: protocol.DecisionSuspend, Reason: protocol.ReasonCPUPressure})
+		}
+		if err := f.svc.Status(t.Context(), "nodeb", decisionStatus(ds...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.deploy(t, 1, 1, "nodeb")
+	for range 3 {
+		send()
+	}
+	if got := f.svc.DroppedDecisions("nodeb"); got != 3*protocol.MaxStatusDecisions-MaxNodeDecisions {
+		t.Fatalf("dropped %d", got)
+	}
+	f.now = f.now.Add(-time.Second)
+	send()
+	if got := f.svc.DroppedDecisions("nodeb"); got != 3*protocol.MaxStatusDecisions-MaxNodeDecisions {
+		t.Fatalf("a clock step back kept the spent window: dropped %d", got)
 	}
 }

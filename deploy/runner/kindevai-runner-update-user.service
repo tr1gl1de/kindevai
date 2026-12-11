@@ -12,6 +12,10 @@ Documentation=https://github.com/tr1gl1de/kindevai
 Type=oneshot
 ExecStart=%h/.local/bin/ai-runner self-update --data-dir %h/.local/share/kindevai-runner --state-dir %S/kindevai-runner-update --unit kindevai-runner --user
 StateDirectory=kindevai-runner-update
-TimeoutStartSec=15min
+# KIN-259: the download (at most 15 min), the wait for the new agent (--timeout, at most 10 min), a recovery and the
+# restarts fit in TimeoutStartSec; a stop ends the wait and leaves TimeoutStopSec for the rollback and the restart.
+# Killed anyway (a reboot, the OOM killer), it leaves a marker the next run, started by the runner, finishes from.
+TimeoutStartSec=45min
+TimeoutStopSec=5min
 UMask=0077
 NoNewPrivileges=yes

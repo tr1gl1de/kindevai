@@ -561,6 +561,16 @@ install_runner_unit() {
   chmod 0644 "$UNIT"
   UNIT_CHANGED=1
   say "Updated $UNIT (Kindevai's settings; your flags and settings were kept; previous file: $UNIT_BACKUP)"
+  self_update_notice "$UNIT_BACKUP" "$UNIT"
+}
+
+# KIN-259: the merge opts a runner unit from before KIN-232 in to agent updates from the Dashboard; say so, once.
+self_update_notice() {
+  grep '^ExecStart=' "$1" | grep -q -- ' --self-update' && return 0
+  flag=$(grep '^ExecStart=' "$2" | grep -o -- '--self-update=[a-z]*') || return 0
+  say "Note: $2: opted in to agent updates from the Dashboard ($flag). The Owner can then install the Control"
+  say "  Plane's release on this server (GitHub releases only, SHA-256 verified, rolled back if the new agent does not"
+  say "  connect). To opt out, set --self-update= (empty) on its ExecStart and restart the runner."
 }
 
 write_unit() { # stdin -> $UNIT; an existing file is kept as it is

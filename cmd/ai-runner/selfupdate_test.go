@@ -40,6 +40,11 @@ func TestSelfUpdateFlags(t *testing.T) {
 	if r := cli(t.Context(), t.TempDir(), "", nil, "self-update"); r.err == nil || !strings.Contains(r.err.Error(), "--state-dir") {
 		t.Fatalf("self-update without --state-dir: %v", r.err)
 	}
+	// KIN-259: the wait for the new agent stays within 10 minutes (inside the unit's TimeoutStartSec).
+	if r := cli(t.Context(), t.TempDir(), "", nil, "self-update", "--state-dir", t.TempDir(), "--timeout", "11m"); r.err == nil ||
+		!strings.Contains(r.err.Error(), "--timeout") {
+		t.Fatalf("--timeout 11m: %v", r.err)
+	}
 	if got := defaultUpdateStateDir(sudomain.ModeUser, "/home/u", ""); got != "/home/u/.local/state/kindevai-runner-update" {
 		t.Fatalf("user state dir %s", got)
 	}

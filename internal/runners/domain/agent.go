@@ -127,6 +127,37 @@ type AgentUpdateResult struct {
 	At        time.Time
 }
 
+// AgentUpdateRequest is an agent update the Control Plane asked a runner for (KIN-259). Status is the latest outcome
+// the runner reported for it, FinishedAt when the first arrived (unset: no outcome yet).
+type AgentUpdateRequest struct {
+	RequestID, RunnerID, From, To string
+	RequestedAt                   time.Time
+	Status                        string
+	FinishedAt                    *time.Time
+}
+
+// Integrity flags of a reported self-update outcome (KIN-259). The runner's own user can write the files the outcome
+// comes from, so the Control Plane checks it against what it asked for and audits a mismatch instead of trusting it.
+const (
+	UpdateUnsolicited          = "unsolicited"            // no such request for this runner
+	UpdateTargetMismatch       = "target_mismatch"        // another version than the one asked for
+	UpdateAgentVersionMismatch = "agent_version_mismatch" // "updated", but the runner reports another agent version
+)
+
+// Integrity checks an outcome against the request it names (nil: never issued) and the agent version the runner
+// reported with it; "" when it is consistent.
+func (r *AgentUpdateResult) Integrity(req *AgentUpdateRequest, agentVersion string) string {
+	switch {
+	case req == nil:
+		return UpdateUnsolicited
+	case r.Version != req.To:
+		return UpdateTargetMismatch
+	case r.Status == "updated" && agentVersion != r.Version:
+		return UpdateAgentVersionMismatch
+	}
+	return ""
+}
+
 // Same reports whether two results are the same outcome of the same request (audited once).
 func (r *AgentUpdateResult) Same(o *AgentUpdateResult) bool {
 	return r != nil && o != nil && r.RequestID == o.RequestID && r.Status == o.Status

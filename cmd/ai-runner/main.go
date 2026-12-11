@@ -414,6 +414,9 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return err
 	}
+	if updates != nil {
+		updates.Resume(ctx) // KIN-259: finish an update whose updater was killed while it waited for this agent
+	}
 	ch, closeSpool, err := commandChannel(d, logger)
 	if err != nil {
 		return err

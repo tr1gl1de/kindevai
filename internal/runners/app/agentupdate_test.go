@@ -41,11 +41,52 @@ func (g *gatedCommands) Send(ctx context.Context, runnerID, id, kind string, bod
 	return g.memCommands.Send(ctx, runnerID, id, kind, body)
 }
 
+// memUpdateLog is the requests the Control Plane issued (KIN-259).
+type memUpdateLog struct {
+	mu   sync.Mutex
+	reqs map[string]domain.AgentUpdateRequest
+}
+
+func (m *memUpdateLog) RecordAgentUpdate(_ context.Context, r domain.AgentUpdateRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reqs == nil {
+		m.reqs = map[string]domain.AgentUpdateRequest{}
+	}
+	m.reqs[r.RequestID] = r
+	return nil
+}
+
+func (m *memUpdateLog) AgentUpdateRequest(_ context.Context, runnerID, requestID string) (*domain.AgentUpdateRequest, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.reqs[requestID]
+	if !ok || r.RunnerID != runnerID {
+		return nil, nil
+	}
+	return &r, nil
+}
+
+func (m *memUpdateLog) FinishAgentUpdate(_ context.Context, runnerID, requestID, status string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.reqs[requestID]
+	if ok && r.RunnerID == runnerID {
+		r.Status = status
+		if r.FinishedAt == nil {
+			r.FinishedAt = &at
+		}
+		m.reqs[requestID] = r
+	}
+	return nil
+}
+
 type agentUpdateFixture struct {
 	a     *AgentUpdates
 	caps  *memCaps
 	cmds  *gatedCommands
 	audit *memAudit
+	log   *memUpdateLog
 }
 
 func newAgentUpdateFixture(version string) *agentUpdateFixture {
@@ -62,10 +103,11 @@ func newAgentUpdateFixture(version string) *agentUpdateFixture {
 		"r4": {AgentVersion: "1.4.0", Commands: upd},                              // disabled
 		// r5 never connected
 	}}
-	f := &agentUpdateFixture{caps: caps, cmds: &gatedCommands{caps: caps}, audit: &memAudit{}}
+	f := &agentUpdateFixture{caps: caps, cmds: &gatedCommands{caps: caps}, audit: &memAudit{}, log: &memUpdateLog{}}
 	n := 0
-	f.a = &AgentUpdates{Runners: runners, Caps: caps, Commands: f.cmds, Tx: fakeTx{}, Audit: f.audit, Version: version,
-		NewID: func() string { n++; return "req" + string(rune('0'+n)) }}
+	f.a = &AgentUpdates{Runners: runners, Caps: caps, Commands: f.cmds, Tx: fakeTx{}, Audit: f.audit, Log: f.log, Version: version,
+		NewID: func() string { n++; return "req" + string(rune('0'+n)) },
+		Now:   func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }}
 	return f
 }
 
@@ -158,22 +200,83 @@ func TestAgentUpdateBulk(t *testing.T) {
 func TestAgentUpdateResultAudited(t *testing.T) {
 	t.Parallel()
 	f := newAgentUpdateFixture("1.5.0")
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	res := &domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateRolledBack,
 		Error: "the new agent did not connect", At: at}
-	if err := f.a.Observe(t.Context(), "r1", res); err != nil {
+	if err := f.a.Observe(t.Context(), "r1", "1.4.0", res); err != nil {
 		t.Fatal(err)
 	}
 	e := f.audit.last()
 	if e.Kind != KindAgentUpdateResult || e.Actor.ID != "r1" || e.Subject != "runner:r1" || e.Details["status"] != "rolled_back" ||
-		e.Details["to"] != "1.5.0" || e.Details["from"] != "1.4.0" || e.Details["error"] != "the new agent did not connect" {
+		e.Details["to"] != "1.5.0" || e.Details["from"] != "1.4.0" || e.Details["error"] != "the new agent did not connect" ||
+		e.Details["integrity"] != "" {
 		t.Fatalf("audit %+v", e)
 	}
+	if r := f.log.reqs["req1"]; r.Status != protocol.UpdateRolledBack || r.FinishedAt == nil {
+		t.Fatalf("request not finished: %+v", r)
+	}
 	f.caps.caps["r1"].Update = res // stored with the capabilities
-	if err := f.a.Observe(t.Context(), "r1", res); err != nil || len(f.audit.entries) != 1 {
+	if err := f.a.Observe(t.Context(), "r1", "1.4.0", res); err != nil || len(f.audit.entries) != 2 {
 		t.Fatalf("re-reported outcome audited again: %d", len(f.audit.entries))
 	}
-	if err := f.a.Observe(t.Context(), "r1", nil); err != nil || len(f.audit.entries) != 1 {
+	if err := f.a.Observe(t.Context(), "r1", "1.4.0", nil); err != nil || len(f.audit.entries) != 2 {
 		t.Fatal("nil result audited")
+	}
+}
+
+// KIN-259: every issued request is recorded, so a reported outcome can be checked against it.
+func TestAgentUpdateRequestRecorded(t *testing.T) {
+	t.Parallel()
+	f := newAgentUpdateFixture("1.5.0")
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := f.log.reqs["req1"]
+	if !ok || r.RunnerID != "r1" || r.From != "1.4.0" || r.To != "1.5.0" || r.RequestedAt.IsZero() || r.FinishedAt != nil {
+		t.Fatalf("recorded %+v", r)
+	}
+	g := newAgentUpdateFixture("1.5.0")
+	if _, err := g.a.Request(t.Context(), updOwner, "r2"); err == nil || len(g.log.reqs) != 0 {
+		t.Fatalf("a refused request was recorded: %v %+v", err, g.log.reqs)
+	}
+}
+
+// KIN-259: the runner's user can forge the result it reports. Outcomes the Control Plane never asked for, or that do not
+// match the request or the agent version reported with them, are audited with an integrity flag and never finish a
+// request.
+func TestAgentUpdateResultIntegrity(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		runner, agent string
+		res           domain.AgentUpdateResult
+		want          string
+	}{
+		"never issued":       {"r1", "1.5.0", domain.AgentUpdateResult{RequestID: "forged", Version: "1.5.0", Status: "updated", At: at}, "unsolicited"},
+		"another runner's":   {"r3", "1.5.0", domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", Status: "updated", At: at}, "unsolicited"},
+		"another version":    {"r1", "1.6.0", domain.AgentUpdateResult{RequestID: "req1", Version: "1.6.0", Status: "updated", At: at}, "target_mismatch"},
+		"updated, old agent": {"r1", "1.4.0", domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", Status: "updated", At: at}, "agent_version_mismatch"},
+		"updated, new agent": {"r1", "1.5.0", domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", Status: "updated", At: at}, ""},
+		"failed, old agent":  {"r1", "1.4.0", domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", Status: "failed", At: at}, ""},
+	} {
+		f := newAgentUpdateFixture("1.5.0")
+		if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+			t.Fatal(err)
+		}
+		res := tc.res
+		if err := f.a.Observe(t.Context(), tc.runner, tc.agent, &res); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		e := f.audit.last()
+		if e.Kind != KindAgentUpdateResult || e.Details["integrity"] != tc.want {
+			t.Errorf("%s: audit %+v", name, e)
+		}
+		if finished := f.log.reqs["req1"].FinishedAt != nil; finished != (tc.want == "") {
+			t.Errorf("%s: finished = %v", name, finished)
+		}
 	}
 }

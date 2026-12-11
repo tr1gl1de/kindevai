@@ -101,3 +101,37 @@ func TestStatusAndResult(t *testing.T) {
 		t.Fatal("no state dir: no result")
 	}
 }
+
+// KIN-259: the pending marker lives in the updater's state dir (root's on a system install), readable by the daemon,
+// and is removed once the outcome is final.
+func TestPendingMarker(t *testing.T) {
+	t.Parallel()
+	f := files(t)
+	if p, err := f.Pending(); p != nil || err != nil {
+		t.Fatalf("no marker: %v %v", p, err)
+	}
+	if err := f.ClearPending(); err != nil {
+		t.Fatalf("clearing a missing marker: %v", err)
+	}
+	want := protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateUpdated,
+		At: "2026-12-11T10:00:00Z"}
+	if err := f.SavePending(want); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := os.Stat(filepath.Join(f.StateDir, domain.PendingFile))
+	if st.Mode().Perm() != 0o644 {
+		t.Fatalf("marker mode %v", st.Mode())
+	}
+	if got, err := f.Pending(); err != nil || got == nil || *got != want {
+		t.Fatalf("Pending = %+v, %v", got, err)
+	}
+	if err := f.ClearPending(); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := f.Pending(); p != nil || err != nil {
+		t.Fatalf("cleared marker: %v %v", p, err)
+	}
+	if p, err := (Files{DataDir: f.DataDir}).Pending(); p != nil || err != nil {
+		t.Fatal("no state dir: no marker")
+	}
+}

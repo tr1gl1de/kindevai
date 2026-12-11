@@ -53,6 +53,22 @@ func TestLeaksFindsCopiesOfAttachmentsInTheWork(t *testing.T) {
 	if got, err := e.git.Leaks(ctx, e.mirror, "dev", head, nil); err != nil || got != nil {
 		t.Fatalf("nothing to check: %v %v", got, err)
 	}
+	if _, err := e.git.Leaks(ctx, e.mirror, "release", head, files); err == nil {
+		t.Fatal("a base the cache does not hold was not refused")
+	}
+	// Without a common history only what the base's tree does not hold counts: README.md is the base's own.
+	other := t.TempDir()
+	sh(t, other, "init", "-q", "-b", "x")
+	write(t, filepath.Join(other, "README.md"), "hello\n")
+	write(t, filepath.Join(other, "leak.env"), secret)
+	sh(t, other, "add", "-A")
+	sh(t, other, "commit", "-q", "-m", "unrelated")
+	sh(t, e.mirror, "fetch", "-q", other, "+refs/heads/x:refs/heads/x")
+	unrelated := sh(t, other, "rev-parse", "HEAD")
+	got, err = e.git.Leaks(ctx, e.mirror, "dev", unrelated, []domain.FileDigest{digest(secret), digest("hello\n")})
+	if err != nil || len(got) != 1 || got[0] != "leak.env" {
+		t.Fatalf("unrelated history: %v %v", got, err)
+	}
 	for _, bad := range [][2]string{{"-x", head}, {"dev", "HEAD"}} {
 		if _, err := e.git.Leaks(ctx, e.mirror, bad[0], bad[1], files); err == nil {
 			t.Fatalf("%v accepted", bad)

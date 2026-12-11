@@ -496,11 +496,13 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 	lim := s.attachmentLimits()
 	removed := 0
 	var failed []error
+	progress := 0 // files marked in the current batch: a batch that marks none ends its loop (no spinning)
 	purge := func(taskID string, reason domain.PurgeReason, pick func(domain.Attachment) bool, check func(domain.Task) bool) error {
 		files, err := s.purgeTask(ctx, taskID, reason, now, pick, check)
 		if err != nil {
 			return err
 		}
+		progress += len(files)
 		for _, a := range files {
 			if err := s.AttachmentFiles.Remove(a.TaskID, a.ID); err != nil {
 				failed = append(failed, err)
@@ -512,6 +514,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 	}
 	finishedBefore := now.Add(-lim.TerminalGrace)
 	for {
+		progress = 0
 		tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, finishedBefore, sweepBatch)
 		if err != nil {
 			return removed, failed, err
@@ -523,7 +526,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 				return removed, failed, err
 			}
 		}
-		if len(tasks) < sweepBatch {
+		if len(tasks) < sweepBatch || progress == 0 {
 			break
 		}
 	}
@@ -532,6 +535,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 	}
 	before := now.Add(-lim.MaxAge)
 	for {
+		progress = 0
 		old, err := s.Attachments.ExpiredAttachments(ctx, before, sweepBatch)
 		if err != nil {
 			return removed, failed, err
@@ -547,7 +551,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 				return removed, failed, err
 			}
 		}
-		if len(old) < sweepBatch {
+		if len(old) < sweepBatch || progress == 0 {
 			break
 		}
 	}

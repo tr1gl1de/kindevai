@@ -90,11 +90,13 @@ type FileDigest struct {
 	Size   int64
 }
 
-// maxForbiddenFiles bounds Assignment.ForbiddenFiles (the runner refuses more: protocol.MaxForbiddenFiles).
-const maxForbiddenFiles = 1000
+// maxForbiddenFiles bounds Assignment.ForbiddenFiles (protocol.MaxForbiddenFiles: a publish assignment must fit one
+// channel message). A task's chat holds far fewer by default (20 messages × 10 files); past the bound the newest
+// files are checked.
+const maxForbiddenFiles = 500
 
-// attachmentDigests are the distinct digests of the task's sent plan chat attachments, ordered (none when
-// attachments are off).
+// attachmentDigests are the distinct digests of the task's sent plan chat attachments, newest first up to
+// maxForbiddenFiles, then ordered (none when attachments are off).
 func (s *Service) attachmentDigests(ctx context.Context, taskID string) ([]FileDigest, error) {
 	if s.Attachments == nil {
 		return nil, nil
@@ -103,17 +105,26 @@ func (s *Service) attachmentDigests(ctx context.Context, taskID string) ([]FileD
 	if err != nil {
 		return nil, fmt.Errorf("attachments of %s: %w", taskID, err)
 	}
-	var out []FileDigest
+	var all []domain.Attachment
 	for _, list := range byMessage {
-		for _, a := range list {
-			out = append(out, FileDigest{SHA256: a.SHA256, Size: a.Size})
+		all = append(all, list...)
+	}
+	slices.SortFunc(all, func(a, b domain.Attachment) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	seen := map[FileDigest]bool{}
+	var out []FileDigest
+	for _, a := range all {
+		d := FileDigest{SHA256: a.SHA256, Size: a.Size}
+		if !seen[d] && len(out) < maxForbiddenFiles {
+			seen[d] = true
+			out = append(out, d)
 		}
 	}
 	slices.SortFunc(out, func(a, b FileDigest) int {
 		return cmp.Or(strings.Compare(a.SHA256, b.SHA256), cmp.Compare(a.Size, b.Size))
 	})
-	out = slices.Compact(out)
-	return out[:min(len(out), maxForbiddenFiles)], nil
+	return out, nil
 }
 
 // TestCommands gives the test command configured for a project's repository (KIN-35; "" when none is).

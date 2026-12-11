@@ -195,6 +195,7 @@
 .attachment-purged {
   color: var(--muted);
   font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }
 
 /* KIN-155: a downloadable attachment's name is a 44 px touch target on touch screens and phones. */

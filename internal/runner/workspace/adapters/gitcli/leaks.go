@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,24 +66,32 @@ func (g *Git) Leaks(ctx context.Context, mirror, base, head string, files []doma
 	return leaked, nil
 }
 
-// changedBlobs maps the blob ids head added or changed since its merge base with the base branch to their paths
-// (every file of head when the cache has no merge base).
+// changedBlobs maps the blob ids head added or changed since its merge base with the base branch to their paths.
+// Without a common history every blob of head the base's tree does not hold counts; a base the cache does not hold
+// is an error (nothing is pushed unchecked).
 func (g *Git) changedBlobs(ctx context.Context, mirror, base, head string) (map[string][]string, error) {
 	ref := "refs/remotes/origin/" + base
-	blobs := map[string][]string{}
+	if _, err := g.mirrorRun(ctx, mirror, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err != nil {
+		return nil, fmt.Errorf("the repository cache does not hold %s: %w", base, err)
+	}
 	mb, err := g.mirrorRun(ctx, mirror, nil, "merge-base", "--end-of-options", ref, head)
 	if err != nil {
-		out, err := g.mirrorRun(ctx, mirror, nil, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", head)
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 { // 1: no common ancestor
+			return nil, err
+		}
+		inBase, err := g.treeBlobs(ctx, mirror, ref)
 		if err != nil {
 			return nil, err
 		}
-		for e := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
-			meta, path, ok := bytes.Cut(e, []byte{'\t'})
-			if f := strings.Fields(string(meta)); ok && len(f) == 3 && f[1] == "blob" {
-				blobs[f[2]] = append(blobs[f[2]], string(path))
-			}
+		all, err := g.treeBlobs(ctx, mirror, head)
+		if err != nil {
+			return nil, err
 		}
-		return blobs, nil
+		for id := range inBase {
+			delete(all, id)
+		}
+		return all, nil
 	}
 	out, err := g.mirrorRun(ctx, mirror, nil, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff",
 		"--no-textconv", "--diff-filter=AMT", "--end-of-options", strings.TrimSpace(string(mb)), head)
@@ -93,6 +102,7 @@ func (g *Git) changedBlobs(ctx context.Context, mirror, base, head string) (map[
 	if len(f)%2 != 0 {
 		return nil, errors.New("malformed git diff --raw output")
 	}
+	blobs := map[string][]string{}
 	for i := 0; i < len(f); i += 2 {
 		meta := strings.Fields(strings.TrimPrefix(string(f[i]), ":"))
 		if len(meta) != 5 {
@@ -102,6 +112,22 @@ func (g *Git) changedBlobs(ctx context.Context, mirror, base, head string) (map[
 			continue
 		}
 		blobs[meta[3]] = append(blobs[meta[3]], string(f[i+1]))
+	}
+	return blobs, nil
+}
+
+// treeBlobs maps every blob id of rev's tree to its paths.
+func (g *Git) treeBlobs(ctx context.Context, mirror, rev string) (map[string][]string, error) {
+	out, err := g.mirrorRun(ctx, mirror, nil, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", rev)
+	if err != nil {
+		return nil, err
+	}
+	blobs := map[string][]string{}
+	for e := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
+		meta, path, ok := bytes.Cut(e, []byte{'\t'})
+		if f := strings.Fields(string(meta)); ok && len(f) == 3 && f[1] == "blob" {
+			blobs[f[2]] = append(blobs[f[2]], string(path))
+		}
 	}
 	return blobs, nil
 }

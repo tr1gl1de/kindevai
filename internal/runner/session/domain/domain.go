@@ -108,7 +108,7 @@ type FileDigest struct {
 }
 
 // MaxForbiddenFiles bounds Assignment.ForbiddenFiles.
-const MaxForbiddenFiles = 1000
+const MaxForbiddenFiles = 500
 
 // RoleReviewer is the platform role of a reviewer attempt: its CLI runs read-only (KIN-35).
 const RoleReviewer = "reviewer"

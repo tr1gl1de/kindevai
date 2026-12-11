@@ -175,8 +175,8 @@ type FileDigest struct {
 	Size   int64  `json:"size"`
 }
 
-// MaxForbiddenFiles bounds Assign.ForbiddenFiles.
-const MaxForbiddenFiles = 1000
+// MaxForbiddenFiles bounds Assign.ForbiddenFiles: a publish assignment with that many stays below MaxBodyBytes.
+const MaxForbiddenFiles = 500
 
 // AttachmentRef is one file an attempt's CLI gets (KIN-124).
 type AttachmentRef struct {

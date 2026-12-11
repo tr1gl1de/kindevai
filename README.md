@@ -460,8 +460,8 @@ ai-runner fingerprint                                    # compare with the runn
   size and SHA-256: the chat shows it as removed with the reason, its download answers 410, and every removal is
   audited (once per task for the sweep). On the runner the copies live in the attempt's state directory and are
   removed when the attempt ends. Before publishing a work branch the runner refuses the push if a file the work
-  added or changed is a copy (same size and SHA-256) of one of the task's attachments; runners older than KIN-229
-  skip this check.
+  added or changed is an exact byte copy (same size and SHA-256) of one of the task's attachments (files unpacked
+  from an attached archive or edited copies are not detected); runners older than KIN-229 skip this check.
 - Agent artifacts (KIN-131): files an agent returns from a plan chat turn or a task step are uploaded by the runner
   (`POST /runner/outputs`, a per-attempt token, accepted only while the attempt is current) and stored under
   `<data>/artifacts/outputs` (included in `ai-platform export`); typed by their bytes (unknown types are download

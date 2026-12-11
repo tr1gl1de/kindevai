@@ -169,7 +169,7 @@ type taskIndex = map[string]domain.Task
 
 // queueTasks loads the tasks of running executions and active planning runs, the READY tasks and the held ones.
 func (r *Repository) queueTasks(ctx context.Context, c db.Executor) (queueTasks, error) {
-	rows, err := c.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE state = 'READY' OR `+heldTasks+`
+	rows, err := c.QueryContext(ctx, `SELECT `+taskSelect+` FROM tasks t WHERE state = 'READY' OR `+heldTasks+`
 		OR id IN (SELECT task_id FROM executions WHERE state = 'RUNNING')
 		OR id IN (SELECT task_id FROM planning_runs WHERE `+activePlanning+`)
 		ORDER BY created_at, id`)

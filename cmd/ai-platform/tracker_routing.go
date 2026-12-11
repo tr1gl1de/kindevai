@@ -4,8 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/server"
+	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
+	trackerwf "github.com/tr1gl1de/kindevai/internal/tracker/adapters/workflow"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -129,6 +134,22 @@ func (r trackerRouter) IssueContext(ctx context.Context, projectID string, issue
 		return workflow.PlanningContext{IssueText: text}, err
 	}
 	return workflow.PlanningContext{}, workflowapp.ErrContextUnavailable
+}
+
+// wireTrackerWorkflow joins the tracker and the workflow (KIN-242): cards show and start their workflow task (Run
+// with agent, the auto-run column, cancel on a confirmed move), the provider switch sees the active tasks, and the
+// workflow writes back to local cards. Call it after wireWriteBack, wirePlanner and wireDemoWriteBack. It returns
+// the Run with agent route.
+func wireTrackerWorkflow(trk *trackerModule, wf *workflowapp.Service, logger *slog.Logger) server.Module {
+	adapter := trackerwf.Adapter{WF: wf, Cancel: func(ctx context.Context, p auth.Principal, taskID, reason string) error {
+		_, err := wf.CancelTaskAs(ctx, p, taskID, reason)
+		return err
+	}}
+	svc := trk.Service
+	runs := &trackerapp.Runs{Repo: svc.Repo, Access: svc.Access, Audit: svc.Audit, Workflow: adapter, Tx: svc.Tx}
+	svc.Workflow, svc.Runs = adapter, runs
+	wireTrackerRouting(wf, &trackerapp.AgentSync{Repo: svc.Repo, NewID: svc.NewID, Now: svc.Now})
+	return &trackerhttp.RunHandler{Runs: runs, Logger: logger}
 }
 
 // wireTrackerRouting routes the workflow's write-back and planner context by provider. Call it after

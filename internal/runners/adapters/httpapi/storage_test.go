@@ -194,3 +194,35 @@ func TestStorageOverviewCountsAgentArtifacts(t *testing.T) {
 		t.Fatalf("artifacts = %+v", a)
 	}
 }
+
+// KIN-231: the runner view carries the agent version it reported on its last connect and how it compares with the
+// Control Plane's release; the advertised command kinds are part of the capabilities.
+func TestRunnerViewShowsAgentVersionAndStatus(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	id := e.approvedRunner(t)
+	v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil))
+	if v.AgentStatus != "unknown" || v.ControlPlaneVersion != "1.5.0" {
+		t.Fatalf("before any report = %q %q", v.AgentStatus, v.ControlPlaneVersion)
+	}
+	now := *e.now.Load()
+	_ = e.tel.Heartbeat(t.Context(), id, "s1")
+	c, _ := domain.NewCapabilities("linux", "amd64", false, false, nil, now)
+	if err := e.tel.Capabilities(t.Context(), id, "s1", c); err != nil { // a runner from before KIN-231
+		t.Fatal(err)
+	}
+	if v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil)); v.AgentStatus != "outdated" {
+		t.Fatalf("legacy runner status = %q", v.AgentStatus)
+	}
+	later := now.Add(time.Hour) // telemetry reports are rate-limited per session
+	e.now.Store(&later)
+	c, _ = c.WithAgent("1.4.2", []string{"execution.assign"})
+	if err := e.tel.Capabilities(t.Context(), id, "s2", c); err != nil {
+		t.Fatal(err)
+	}
+	v = decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil))
+	if v.AgentVersion != "1.4.2" || v.AgentStatus != "outdated" || v.Capabilities == nil ||
+		len(v.Capabilities.Commands) != 1 || v.Capabilities.Commands[0] != "execution.assign" {
+		t.Fatalf("view = %q %q %+v", v.AgentVersion, v.AgentStatus, v.Capabilities)
+	}
+}

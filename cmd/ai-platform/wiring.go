@@ -285,6 +285,7 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		Logger:    logger,
 		Telemetry: tel,         // KIN-20: runner liveness/capabilities and GET /api/storage/overview
 		Metrics:   tel.Metrics, // KIN-209: GET /api/runners/{id}/metrics
+		Version:   version,     // KIN-231: runner agents are compared with this release
 	}
 	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}
 }

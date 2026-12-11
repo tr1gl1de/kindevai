@@ -19,6 +19,7 @@ import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../a
 import type { TFunction } from "i18next";
 import { useRunner } from "../runners/api";
 import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics, useNodePolicy } from "./api";
+import { AgentVersion } from "./AgentVersion";
 import { ConnectionBadge } from "./ConnectionBadge";
 import { cores, cpuPercent, dockerVersion, filesystemPercent, memoryPercent, shareOf } from "./model";
 import { percentText, UsageMeter } from "./NodeMeters";
@@ -303,7 +304,7 @@ function InventoryTab({ runner: r, metrics }: { runner: Runner; metrics: Metrics
                   { key: "os", label: t("servers.platform"), value: `${r.os}/${r.arch}` },
                   { key: "kernel", label: t("servers.kernel"), value: hw?.kernel || "—", mono: true },
                   { key: "cgroup", label: t("servers.cgroup"), value: hw ? (hw.cgroupV2 ? t("servers.yes") : t("servers.no")) : "—" },
-                  { key: "agent", label: t("servers.agent"), value: r.version || t("servers.unknown") },
+                  { key: "agent", label: t("servers.agent"), value: <AgentVersion runner={r} /> },
                   { key: "docker", label: t("servers.docker"), value: docker === null ? t("servers.notReported") : docker || t("servers.dockerPresent") },
                 ]}
               />

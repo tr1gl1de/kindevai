@@ -88,6 +88,9 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
 	conflict := func(code, msg string) { httpx.WriteError(w, http.StatusConflict, code, msg) }
 	switch {
+	case errors.Is(err, protocol.ErrAgentUpdateRequired): // KIN-231
+		httpx.WriteError(w, http.StatusConflict, "agent_update_required",
+			"the runner's agent does not support this yet; update the agent on the server first")
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrNotFound):
@@ -469,6 +472,8 @@ func bulkCode(err error) string {
 		return ""
 	case errors.Is(err, domain.ErrNotFound):
 		return "not_found"
+	case errors.Is(err, protocol.ErrAgentUpdateRequired): // KIN-231
+		return "agent_update_required"
 	case errors.Is(err, domain.ErrOperationInProgress):
 		return "operation_in_progress"
 	case errors.Is(err, domain.ErrInvalidState):

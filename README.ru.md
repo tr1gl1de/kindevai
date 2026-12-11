@@ -182,6 +182,13 @@ Owner добавляет машину на странице **Раннеры**: 
 `POST/GET /api/runners/enrollment-tokens`, `POST /api/runners/enrollment-tokens/{id}/revoke`, `GET /api/runners`,
 `GET /api/runners/{id}`, `POST /api/runners/{id}/{approve|disable|enable|revoke}`, `PUT /api/runners/{id}/projects`.
 
+**Версия агента и проверка команд** (KIN-231). При каждом подключении раннер сообщает версию агента и список типов
+команд, которые он выполняет. `GET /api/runners` возвращает `agentVersion`, `agentStatus` (`current`; `outdated` —
+старше релиза Control Plane или выпущен до появления отчёта о версии; `newer`; `unknown` — dev-сборка или раннер ещё не
+подключался) и `controlPlaneVersion`; на странице **Серверы** устаревший агент отмечен. Control Plane не ставит в
+очередь команду, которую агент не объявил (старый агент молча проигнорировал бы её): действие завершается ошибкой
+`409 agent_update_required`. Раннеры, выпущенные до этого релиза, выполняют команды, существовавшие на тот момент.
+
 #### Подготовка сервера по SSH
 
 Вместо ручной установки Owner может поручить Control Plane подготовить сервер на **Ubuntu или Debian** (x86_64 или

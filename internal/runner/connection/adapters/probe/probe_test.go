@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,5 +153,17 @@ func TestCapabilitiesReportWorkloadsOnlyWhenEnabled(t *testing.T) {
 	}
 	if c := p.Capabilities(t.Context()); !c.Workloads.Supports(protocol.DockerModeDind) {
 		t.Fatalf("workloads = %+v", c.Workloads)
+	}
+}
+
+// KIN-231: the runner reports its agent version and the command kinds it implements on every connect.
+func TestCapabilitiesReportAgentVersionAndCommands(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	p.AgentVersion = "1.4.0"
+	p.Commands = []string{"execution.assign", "execution.cancel"}
+	c := p.Capabilities(t.Context())
+	if c.AgentVersion != "1.4.0" || !slices.Equal(c.Commands, []string{"execution.assign", "execution.cancel"}) {
+		t.Fatalf("capabilities = %q %v", c.AgentVersion, c.Commands)
 	}
 }

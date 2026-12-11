@@ -446,10 +446,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
-	pr.SeededRepos = ws.SeededRepos                      // KIN-167: names only
-	pr.Terminal = terminal.Enabled                       // KIN-138: advertised read-only; the Control Plane cannot change it
-	rep := &app.Reporter{Probe: pr, Usage: usage.Report} // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
-	if *measureSpace {                                   // KIN-55: only with the operator's explicit permission
+	pr.SeededRepos = ws.SeededRepos                                       // KIN-167: names only
+	pr.Terminal = terminal.Enabled                                        // KIN-138: advertised read-only; the Control Plane cannot change it
+	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil) // KIN-231
+	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
+	if *measureSpace {                                                    // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.

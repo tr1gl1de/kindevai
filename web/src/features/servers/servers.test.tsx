@@ -142,6 +142,28 @@ describe("servers list", () => {
     await expectAccessible(container);
   });
 
+  it("flags an agent older than the Control Plane on the list and the server page (KIN-231)", async () => {
+    const old: Runner = { ...runner, agentVersion: "0.9.0", agentStatus: "outdated", controlPlaneVersion: "1.0.0" };
+    serveNode();
+    server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
+    const { container } = await renderApp("/servers");
+    await screen.findByRole("heading", { level: 1, name: "Servers" });
+    const row = (await within(screen.getByRole("main")).findByRole("link", { name: "build-01" })).closest("tr")!;
+    expect(within(row).getByText("0.9.0")).toBeInTheDocument();
+    expect(within(row).getByText("Agent outdated")).toHaveAttribute("title", "The Control Plane runs 1.0.0. Update the agent on this server.");
+    const other = within(screen.getByRole("main")).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
+    expect(within(other).queryByText("Agent outdated")).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("flags an outdated agent on the server page, in Russian too (KIN-231)", async () => {
+    const old: Runner = { ...runner, agentVersion: "0.9.0", agentStatus: "outdated", controlPlaneVersion: "1.0.0" };
+    serveNode();
+    server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
+    await renderApp("/servers/r1?tab=inventory", "ru");
+    expect(await screen.findByText("Агент устарел")).toHaveAttribute("title", "Панель управления работает на версии 1.0.0. Обновите агент на этом сервере.");
+  });
+
   it("shows the next step when there is no server yet", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/provisioning/jobs", () => json({ jobs: [] })));
     await renderApp("/servers");

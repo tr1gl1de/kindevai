@@ -181,6 +181,13 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 `POST /api/runners/enrollment-tokens/{id}/revoke`, `GET /api/runners`, `GET /api/runners/{id}`,
 `POST /api/runners/{id}/{approve|disable|enable|revoke}`, `PUT /api/runners/{id}/projects`.
 
+**Agent version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
+kinds it implements. `GET /api/runners` returns `agentVersion`, `agentStatus` (`current`, `outdated` — older than the
+Control Plane's release, or from before version reporting — `newer`, `unknown` for dev builds or a runner that never
+connected) and `controlPlaneVersion`; **Servers** marks an outdated agent. The Control Plane never queues a command the
+agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
+instead. Runners from before this release implement the commands that existed then.
+
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or

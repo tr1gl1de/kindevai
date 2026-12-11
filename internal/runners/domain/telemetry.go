@@ -64,8 +64,12 @@ type Capabilities struct {
 	Terminal bool
 	// Workloads is what a runner started with --ci-workloads can run (KIN-208/KIN-214); nil: no CI workloads. The
 	// Control Plane sends workloads.* commands only to a runner whose Modes are not empty.
-	Workloads  *WorkloadsSupport
-	ReportedAt time.Time
+	Workloads *WorkloadsSupport
+	// AgentVersion and Commands are the runner's agent release and the command kinds it implements (KIN-231, see
+	// WithAgent); "" / nil for a runner that predates reporting them.
+	AgentVersion string
+	Commands     []string
+	ReportedAt   time.Time
 }
 
 // WorkloadsSupport is Capabilities.Workloads as reported (protocol.WorkloadsCapability, validated by the gateway).

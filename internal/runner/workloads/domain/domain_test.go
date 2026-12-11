@@ -267,7 +267,8 @@ func TestPlanIsolatedHasNoDocker(t *testing.T) {
 
 func TestPlanHostSocketNeedsTrustAndIdenticalWorkPath(t *testing.T) {
 	t.Parallel()
-	h := Host{Node: "node1", CgroupParent: "kindevai-ghr-r1.slice", HostSocketPath: "/var/run/docker.sock", HostSocketGID: 989}
+	h := Host{Node: "node1", CgroupParent: "kindevai-ghr-r1.slice", HostSocketPath: "/var/run/docker.sock", HostSocketGID: 989,
+		AllowHostSocket: true}
 	s := spec(ModeHostSocket)
 	s.HostWorkDir = "/var/lib/kindevai-runner/ghr/r1/work"
 	if _, err := NewPlan(h, s); !errors.Is(err, ErrInvalidSpec) {
@@ -316,5 +317,89 @@ func TestPlanRefusals(t *testing.T) {
 	}
 	if _, err := NewPlan(Host{Node: "node1", CgroupParent: "x.slice"}, spec(ModeDind)); !errors.Is(err, ErrCgroupUnsupported) {
 		t.Fatalf("dind without cgroup support: %v", err)
+	}
+}
+
+// KIN-225: the node owner's local opt-in (ai-runner run --allow-host-socket) is needed on top of the Owner's trust
+// in the Control Plane: without it the agent plans no host-socket runner (fail closed).
+func TestPlanHostSocketNeedsTheNodesLocalOptIn(t *testing.T) {
+	t.Parallel()
+	h := Host{Node: "node1", CgroupParent: "kindevai-ghr-r1.slice", HostSocketPath: "/var/run/docker.sock", HostSocketGID: 989}
+	s := spec(ModeHostSocket)
+	s.HostWorkDir, s.TrustedHostSocket = "/var/lib/kindevai-runner/ghr/r1/work", true
+	if _, err := NewPlan(h, s); !errors.Is(err, ErrHostSocketNotAllowed) {
+		t.Fatalf("host-socket without the node's opt-in: %v", err)
+	}
+	h.AllowHostSocket = true
+	if _, err := NewPlan(h, s); err != nil {
+		t.Fatal(err)
+	}
+	h.AllowHostSocket = false
+	if _, err := NewPlan(h, spec(ModeIsolated)); err != nil {
+		t.Fatalf("isolated needs no opt-in: %v", err)
+	}
+}
+
+// KIN-225: the privileged dind sidecar runs only an official docker:*-dind image pinned by digest (or one of the
+// repositories the node owner listed with --dind-image-repos), whatever the Control Plane sends.
+func TestDindSidecarImageAllowlist(t *testing.T) {
+	t.Parallel()
+	const d = "@sha256:3f3c01aaaebf7cce837356b688b7c059a4749f10bd7660dec7c58fc454a283f0"
+	for ref, want := range map[string]bool{
+		"docker:29.8.1-dind" + d:                     true,
+		"docker.io/library/docker:28.0-dind" + d:     true,
+		"index.docker.io/library/docker:27-dind" + d: true,
+		"docker:29.8.1" + d:                          false, // not a dind tag
+		"docker:dind-rootless" + d:                   false,
+		"docker" + d:                                 false, // no tag: unknown flavour
+		"evil/docker:29.8.1-dind" + d:                false,
+		"ghcr.io/evil/docker:29.8.1-dind" + d:        false,
+		"docker.io/library/dockerx:29.8.1-dind" + d:  false,
+		"mirror.example.com/docker:29.8.1-dind" + d:  false, // not listed by default
+		"ubuntu:24.04-dind" + d:                      false,
+	} {
+		r, err := ParseImageRef(ref)
+		if err != nil {
+			t.Fatalf("%s: %v", ref, err)
+		}
+		if got := DindImageAllowed(r, nil); got != want {
+			t.Errorf("%s: allowed = %v, want %v", ref, got, want)
+		}
+	}
+	mirror, _ := ParseImageRef("mirror.example.com/docker:29.8.1-dind" + d)
+	official, _ := ParseImageRef("docker:29.8.1-dind" + d)
+	repos := []string{"mirror.example.com/docker"}
+	if !DindImageAllowed(mirror, repos) || DindImageAllowed(official, repos) {
+		t.Fatal("a configured list replaces the default")
+	}
+	if DindImageAllowed(ImageRef{Repository: "docker", Tag: "29-dind"}, nil) {
+		t.Fatal("an unpinned image is never allowed")
+	}
+
+	h := Host{Node: "node1", CgroupParent: "kindevai-ghr-r1.slice", DindSupported: true}
+	s := spec(ModeDind)
+	s.SidecarImage, _ = ParseImageRef("evil/docker:29.8.1-dind" + d)
+	if _, err := NewPlan(h, s); !errors.Is(err, ErrSidecarImageNotAllowed) {
+		t.Fatalf("foreign sidecar image planned: %v", err)
+	}
+	h.DindImageRepos = []string{"docker.io/evil/docker"}
+	if _, err := NewPlan(h, s); err != nil {
+		t.Fatalf("listed repository refused: %v", err)
+	}
+}
+
+func TestParseDindImageRepos(t *testing.T) {
+	t.Parallel()
+	got, err := ParseDindImageRepos(" docker , mirror.example.com:5000/library/docker,")
+	if err != nil || !slices.Equal(got, []string{"docker.io/library/docker", "mirror.example.com:5000/library/docker"}) {
+		t.Fatalf("repos = %v, %v", got, err)
+	}
+	if got, err := ParseDindImageRepos(""); err != nil || got != nil {
+		t.Fatalf("empty = %v, %v (nil: the default)", got, err)
+	}
+	for _, bad := range []string{"Docker", "docker:29-dind", "docker@sha256:x", "a b", "/docker", "docker/"} {
+		if _, err := ParseDindImageRepos(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

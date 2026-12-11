@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -54,11 +55,39 @@ func systemctlPrefix(euid int) []string {
 	return []string{"systemctl", "--no-ask-password"}
 }
 
+// ciOptions are the node owner's local workload settings (ai-runner run flags, KIN-225).
+type ciOptions struct {
+	allowHostSocket bool     // --allow-host-socket: host-socket runners may run here
+	dindRepos       []string // --dind-image-repos (nil: domain.DefaultDindImageRepos)
+}
+
+func ciOptionsFrom(allowHostSocket bool, dindRepos string) (ciOptions, error) {
+	repos, err := domain.ParseDindImageRepos(dindRepos)
+	if err != nil {
+		return ciOptions{}, fmt.Errorf("--dind-image-repos: %w", err)
+	}
+	return ciOptions{allowHostSocket: allowHostSocket, dindRepos: repos}, nil
+}
+
+// workloadModes are the Docker modes the node offers: dind where the host confines it, isolated always,
+// host-socket only with the node owner's opt-in (KIN-225).
+func workloadModes(dindSupported, allowHostSocket bool) []string {
+	var modes []string
+	if dindSupported {
+		modes = append(modes, protocol.DockerModeDind)
+	}
+	modes = append(modes, protocol.DockerModeIsolated)
+	if allowHostSocket {
+		modes = append(modes, protocol.DockerModeHostSocket)
+	}
+	return modes
+}
+
 // newCIWorkloads builds the manager. What the node can run is checked now and, while it refuses, again every
 // minute (Docker may come up after the agent): a missing piece is a refusal reported to the Control Plane (fail
 // closed), never a reason for the daemon to stop: Docker unreachable (docker_unavailable), slices that cannot be
 // managed (cgroup_unsupported), or AI sessions that would not run in the strict sandbox (strict_sandbox_required).
-func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict func(ctx context.Context) bool,
+func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, opts ciOptions, strict func(ctx context.Context) bool,
 	logger *slog.Logger) (*ciWorkloads, error) {
 	logger = logger.With("component", "workloads")
 	m := &workloads.Manager{Node: node, Store: statefile.File{Path: workloadsStatePath(d)}, Logger: logger,
@@ -70,7 +99,7 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 		return nil, err
 	}
 	n := &dockerNode{sock: dockerSocket(), node: node, known: m.Known, workRoot: filepath.Join(d.Path(), "ghr"),
-		systemctl: cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...), logger: logger}
+		systemctl: cgroup.ExecSystemctl(systemctlPrefix(os.Geteuid())...), logger: logger, opts: opts}
 	m.Engine, m.Slices, m.HostFn, m.Foreign = lazyEngine{n}, lazySlices{n}, n.hostInfo, n.foreign
 	m.Refusal = func(ctx context.Context) string {
 		if r := n.check(ctx); r != "" {
@@ -93,6 +122,10 @@ func newCIWorkloads(ctx context.Context, d *datadir.Dir, node string, strict fun
 	}
 	refused := n.check(ctx)
 	logger.Info("CI workloads enabled (--ci-workloads)", "modes", n.capability().Modes, "refused", refused)
+	if opts.allowHostSocket {
+		logger.Warn("host-socket runners allowed (--allow-host-socket): a job of such a runner is root on this host " +
+			"and its containers are not limited")
+	}
 	return w, nil
 }
 
@@ -108,6 +141,7 @@ type dockerNode struct {
 	known                func(string) bool
 	systemctl            cgroup.Systemctl
 	logger               *slog.Logger
+	opts                 ciOptions
 
 	mu      sync.Mutex
 	checked time.Time
@@ -174,11 +208,9 @@ func (n *dockerNode) connect(ctx context.Context) string {
 	}
 	n.engine, n.slices = docker.Port{Engine: engine}, revertTolerant{Manager: slices, log: n.logger}
 	n.host = workloads.Host{DindSupported: domain.DindSupported(host.Version, host.SecurityOptions),
-		HostSocketPath: n.sock, HostSocketGID: socketGID(n.sock), HostWorkRoot: n.workRoot}
-	n.capab.Modes = []string{protocol.DockerModeIsolated, protocol.DockerModeHostSocket}
-	if n.host.DindSupported {
-		n.capab.Modes = append([]string{protocol.DockerModeDind}, n.capab.Modes...)
-	}
+		HostSocketPath: n.sock, HostSocketGID: socketGID(n.sock), HostWorkRoot: n.workRoot,
+		AllowHostSocket: n.opts.allowHostSocket, DindImageRepos: n.opts.dindRepos}
+	n.capab.Modes = workloadModes(n.host.DindSupported, n.opts.allowHostSocket)
 	n.logger.Info("CI workloads: Docker and runner slices ready", "docker", n.capab.DockerVersion, "modes", n.capab.Modes)
 	return ""
 }
@@ -354,6 +386,14 @@ func (l lazyEngine) PruneDind(ctx context.Context, id string) error {
 		return err
 	}
 	return e.PruneDind(ctx, id)
+}
+
+func (l lazyEngine) CleanHostDir(ctx context.Context, id, image, dir string) error {
+	e, _, err := l.n.ready()
+	if err != nil {
+		return err
+	}
+	return e.CleanHostDir(ctx, id, image, dir)
 }
 
 // lazySlices is the manager's slice side before and after the slices became manageable.

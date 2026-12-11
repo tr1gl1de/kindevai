@@ -339,6 +339,13 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ciFlag := fs.Bool("ci-workloads", false,
 		"run CI workloads (GitHub Actions runners) in Docker for the Control Plane (needs Docker access, which is "+
 			"root-equivalent; AI attempts then run only in the strict egress sandbox)")
+	// KIN-225: the node owner's own opt-ins, which the Control Plane cannot change.
+	allowHostSocket := fs.Bool("allow-host-socket", false,
+		"(with --ci-workloads) allow host-socket GitHub runners on this host: their jobs reach the host's Docker "+
+			"socket, which is root on this host, and their containers are not limited; off by default")
+	dindRepos := fs.String("dind-image-repos", "",
+		"(with --ci-workloads) comma-separated repositories the privileged dind sidecar image may come from "+
+			"(docker:<version>-dind@sha256 tags only); default docker.io/library/docker")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
@@ -352,6 +359,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		return err
 	}
 	seeds, err := repoSeeds(seedVals, os.Getenv(repoSeedsEnv))
+	if err != nil {
+		return err
+	}
+	ciOpts, err := ciOptionsFrom(*allowHostSocket, *dindRepos)
 	if err != nil {
 		return err
 	}
@@ -420,9 +431,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
 	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
-	var ci *ciWorkloads                               // KIN-213 the CI workload manager, only with --ci-workloads
+	if !*ciFlag && (*allowHostSocket || *dindRepos != "") {
+		logger.Warn("--allow-host-socket and --dind-image-repos take effect only with --ci-workloads")
+	}
+	var ci *ciWorkloads // KIN-213 the CI workload manager, only with --ci-workloads
 	if *ciFlag {
-		if ci, err = newCIWorkloads(ctx, d, en.RunnerID, func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok },
+		if ci, err = newCIWorkloads(ctx, d, en.RunnerID, ciOpts, func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok },
 			logger); err != nil {
 			return fmt.Errorf("CI workloads: %w", err)
 		}

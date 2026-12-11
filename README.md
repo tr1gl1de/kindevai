@@ -234,9 +234,17 @@ strict egress sandbox; a host without Docker, manageable slices or the strict sa
 - `host-socket` (trusted opt-in only): the host's Docker socket in the runner. The job is root on the node and
   containers it starts run outside the runner's limits — **no resource guarantee**. Needs the trusted flag and a
   step-up, is never allowed for a public repository, and on a server flagged as hosting critical applications or
-  running other containers it needs an explicit confirmation. Containers a job started on the host's daemon are not
-  stopped with the runner, and files they leave as root in `<data dir>/ghr/<id>` may stay after removal when the
-  agent is not root (KIN-225).
+  running other containers it needs an explicit confirmation. The server's owner must also allow it locally: the
+  runner offers `host-socket` only when started with `ai-runner run --ci-workloads --allow-host-socket` (off by
+  default; add the flag to `ExecStart` of the service file). Without it the agent refuses such runners and stops
+  running ones (fail closed). Containers a job started on the host's daemon are not stopped with the runner. Files
+  they leave as root in `<data dir>/ghr/<id>` are removed with the runner by a short-lived helper container from the
+  runner's own pinned image (no network, only that directory mounted). The agent never follows a symlink there.
+
+The agent checks the privileged `dind` sidecar image itself, whatever the Control Plane sends: only
+`docker:<version>-dind@sha256:…`, from `docker.io/library/docker` by default. A mirror is allowed with
+`--dind-image-repos registry.example.com/library/docker` (comma-separated; the list replaces the default). Any other
+image fails the runner before anything is pulled.
 
 **Resource Governor.** On such a runner the agent also watches the whole OS (CPU, MemAvailable, PSI, free disk on
 Docker's filesystem) every check interval of the node's resource policy, without the Control Plane. Sustained load
@@ -358,6 +366,8 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
+| `host-socket` is "Not available on this server", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
+| A `dind` runner fails with "dind sidecar image not allowed" | The sidecar image is not `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
 | `409 public_repository` / `409 critical_apps` | `host-socket` is never allowed for a public repository; on a server with other containers or marked as hosting critical apps it needs an explicit confirmation. |
 | Runner `suspended` with a pressure reason | The governor protects the server; the runner page names the threshold and what brings it back. Decisions: `<data dir>/workloads/governor-decisions.jsonl` and the runner page. |
 | Runner `suspended` / `schedule` or `host_shutdown` | Outside its schedule window, or the server is shutting down or has just booted (120 s settle). No alert is raised. |

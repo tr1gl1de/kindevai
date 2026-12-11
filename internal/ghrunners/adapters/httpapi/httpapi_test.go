@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -65,8 +66,12 @@ func setup(t *testing.T) (*httptest.Server, *stepUp) {
 	d := dbtest.Open(t)
 	insertNode(t, d)
 	repo := sqlite.New(d)
-	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 1, InstallationID: 2, FullName: "acme/app", SyncedAt: t0}); err != nil {
-		t.Fatal(err)
+	// 1 and 2 are private (the UI deploys only on those); 3 is public.
+	for _, x := range []domain.Repository{{ID: 1, InstallationID: 2, FullName: "acme/app", Private: true, SyncedAt: t0},
+		{ID: 3, InstallationID: 2, FullName: "acme/oss", SyncedAt: t0}} {
+		if err := repo.SaveRepository(t.Context(), x); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 2, InstallationID: 2, FullName: "acme/private", Private: true, SyncedAt: t0}); err != nil {
 		t.Fatal(err)
@@ -232,7 +237,7 @@ func TestHostSocketModesAPI(t *testing.T) {
 	if code, out := deploy(2, ``); code != http.StatusUnprocessableEntity || out["field"] != "trustedHostSocket" {
 		t.Fatalf("without the trusted flag: %d %v", code, out)
 	}
-	if code, out := deploy(1, `,"trustedHostSocket":true,"confirmCriticalApps":true`); code != http.StatusConflict || out["error"] != "public_repository" {
+	if code, out := deploy(3, `,"trustedHostSocket":true,"confirmCriticalApps":true`); code != http.StatusConflict || out["error"] != "public_repository" {
 		t.Fatalf("public repository: %d %v", code, out)
 	}
 	if code, out := deploy(2, `,"trustedHostSocket":true`); code != http.StatusConflict || out["error"] != "critical_apps" {
@@ -305,9 +310,88 @@ func TestScheduleAPI(t *testing.T) {
 func TestStepUpScopesAreValidForIdentity(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{httpapi.HostSocketScope, httpapi.RemoveScope("demoghbuild2aaac"), httpapi.ForceStopScope("7jms6nd4tg3g7pud"),
-		httpapi.BulkScope(domain.OpForceStop), httpapi.BulkScope(domain.OpRemove)} {
+		httpapi.BulkScope(domain.OpForceStop), httpapi.BulkScope(domain.OpRemove), httpapi.PublicDindScope,
+		httpapi.PublicDindStartScope("7jms6nd4tg3g7pud")} {
 		if _, err := identity.NewStepUpScope(s); err != nil {
 			t.Errorf("step-up scope %q: %v", s, err)
 		}
+	}
+}
+
+// AC (KIN-223): dind for a public repository — deploy and start — is 409 public_repository_dind without
+// confirmPublicDind, and the confirmation needs a step-up; a bulk start reports it per runner. Private repositories
+// (dind and host-socket, loaded from SQLite) start without any of it.
+func TestPublicDindAPI(t *testing.T) {
+	t.Parallel()
+	srv, su := setup(t)
+	const pub = `{"nodeIds":["nodea"],"count":1,"repositoryId":3,"cpuMillis":500`
+	if code, out := do(t, srv, "POST", "/api/ghrunners", pub+`}`, false); code != http.StatusConflict || out["error"] != "public_repository_dind" {
+		t.Fatalf("unconfirmed deploy: %d %v", code, out)
+	}
+	if code, out := do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false); code != http.StatusForbidden || out["error"] != "step_up_required" {
+		t.Fatalf("confirmed deploy without step-up: %d %v", code, out)
+	}
+	su.granted[httpapi.PublicDindScope] = true
+	code, out := do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false)
+	if code != http.StatusCreated {
+		t.Fatalf("confirmed deploy: %d %v", code, out)
+	}
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", "", false); code != http.StatusConflict || out["error"] != "public_repository_dind" {
+		t.Fatalf("unconfirmed start: %d %v", code, out)
+	}
+	code, out = do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`"],"op":"start"}`, false)
+	if code != http.StatusOK || out["results"].([]any)[0].(map[string]any)["error"] != "public_repository_dind" {
+		t.Fatalf("bulk start: %d %v", code, out)
+	}
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false); code != http.StatusForbidden || out["error"] != "step_up_required" {
+		t.Fatalf("confirmed start without step-up: %d %v", code, out)
+	}
+	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, true); code != http.StatusForbidden {
+		t.Fatalf("member confirmed start: %d", code)
+	}
+	su.granted[httpapi.PublicDindStartScope(id)] = true
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false); code != http.StatusAccepted {
+		t.Fatalf("confirmed start: %d %v", code, out)
+	}
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":"yes"}`, false); code != http.StatusBadRequest {
+		t.Fatalf("bad body: %d %v", code, out)
+	}
+	// Regression: a private repository's runners start (the privacy used to be lost when loading from SQLite).
+	_, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":500}`, false)
+	priv := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+priv+"/start", "", false); code != http.StatusAccepted {
+		t.Fatalf("private dind start: %d %v", code, out)
+	}
+	su.granted[httpapi.HostSocketScope] = true
+	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":2,"dockerMode":"host-socket",`+
+		`"trustedHostSocket":true,"confirmCriticalApps":true,"confirmOversubscription":true,"cpuMillis":500}`, false)
+	if code != http.StatusCreated {
+		t.Fatalf("host-socket deploy: %d %v", code, out)
+	}
+	hs := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	if code, out := do(t, srv, "POST", "/api/ghrunners/"+hs+"/start", "", false); code != http.StatusAccepted {
+		t.Fatalf("private host-socket start: %d %v", code, out)
+	}
+}
+
+// Review finding (KIN-223): a start with an empty chunked body (no Content-Length) is a plain start, not a 400.
+func TestStartWithAnEmptyChunkedBody(t *testing.T) {
+	t.Parallel()
+	srv, _ := setup(t)
+	_, out := do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":500}`, false)
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	req, err := http.NewRequestWithContext(t.Context(), "POST", srv.URL+"/api/ghrunners/"+id+"/start", io.NopCloser(strings.NewReader("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = -1
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("chunked empty start: %d", res.StatusCode)
 	}
 }

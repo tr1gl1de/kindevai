@@ -166,7 +166,7 @@ func (s *Service) reregisterLost(ctx context.Context, id string) error {
 		return nil
 	}
 	s.logger().Warn("the agent lost the runner's registration; sending reregister", "runner", id)
-	if _, err = s.operateAs(ctx, auditapp.System(), id, domain.OpReregister); err != nil {
+	if _, err = s.operateAs(ctx, auditapp.System(), id, domain.OpReregister, false); err != nil {
 		return err
 	}
 	s.mu.Lock()

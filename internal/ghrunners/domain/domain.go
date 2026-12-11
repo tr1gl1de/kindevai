@@ -228,6 +228,12 @@ func (r Runner) Locked(now time.Time) bool { return r.Op != nil && now.Sub(r.Op.
 // ErrOperationInProgress. A removed runner takes only remove again (a retry after a failed removal); starting a
 // runner whose repository is gone is ErrRepoUnavailable.
 func (r *Runner) Begin(op, id string, now time.Time) (desiredChanged bool, err error) {
+	return r.BeginConfirmed(op, id, now, false)
+}
+
+// BeginConfirmed is Begin with the Owner's confirmation to start a dind runner of a public repository (KIN-223):
+// without it that start is ErrPublicRepositoryDind.
+func (r *Runner) BeginConfirmed(op, id string, now time.Time, confirmPublicDind bool) (desiredChanged bool, err error) {
 	locking := slices.Contains(LockingOps, op)
 	if !locking && op != OpLogs {
 		return false, invalid("op", "unknown")
@@ -243,6 +249,11 @@ func (r *Runner) Begin(op, id string, now time.Time) (desiredChanged bool, err e
 	}
 	if op == OpStart && r.Spec.DockerMode == ModeHostSocket && !r.Repo.Private {
 		return false, ErrPublicRepository
+	}
+	if op == OpStart {
+		if err := CheckPublicDind(r.Spec.DockerMode, r.Repo, confirmPublicDind); err != nil {
+			return false, err
+		}
 	}
 	switch op {
 	case OpStart:

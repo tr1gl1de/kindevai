@@ -58,7 +58,7 @@ func TestSyncFindsAStolenRegistrationIDLost(t *testing.T) {
 	theirs := f.deploy(t, 1, 1, "nodeb")[0]
 	f.status(t, "nodeb", 1, protocol.WorkloadRunnerStatus{ID: theirs.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 501})
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: mine.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 501})
-	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true}, {ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}}
 	f.gh.runners[1] = []GitHubRunner{{ID: 501, Name: theirs.Name}}
 	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync}); err != nil {
 		t.Fatal(err)

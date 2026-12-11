@@ -51,7 +51,7 @@ func TestHostSocketDeployGuards(t *testing.T) {
 		in   DeployInput
 		want error
 	}{
-		{"public repository", hostSocketDeploy("clean", 1, true), domain.ErrPublicRepository},
+		{"public repository", hostSocketDeploy("clean", 3, true), domain.ErrPublicRepository},
 		{"foreign containers", hostSocketDeploy("busy", 7, false), domain.ErrCriticalApps},
 		{"unknown count", hostSocketDeploy("unknown", 7, false), domain.ErrCriticalApps},
 		{"flagged node", hostSocketDeploy("flagged", 7, false), domain.ErrCriticalApps},
@@ -266,7 +266,7 @@ func TestHostSocketRunnerOfARepositoryTurnedPublicIsDisabled(t *testing.T) {
 	}
 	public := secret
 	public.Private = false
-	f.gh.repos = []domain.Repository{public, {ID: 1, InstallationID: 9, FullName: "acme/app"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	f.gh.repos = []domain.Repository{public, {ID: 1, InstallationID: 9, FullName: "acme/app", Private: true}, {ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}}
 	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{}); err != nil {
 		t.Fatal(err)
 	}

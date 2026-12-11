@@ -40,6 +40,9 @@ const (
 	KindCriticalAppsChanged = "ghrunner.critical_apps_changed"
 	// KindScheduleChanged: a node's schedule / on_boot policy or a runner's schedule override changed (KIN-216).
 	KindScheduleChanged = "ghrunner.schedule_changed"
+	// KindRepoPublic: the repository of a dind runner turned public (KIN-223): the runner keeps running, the Owner is
+	// warned (problem alert, reason ReasonPublicRepositoryDind).
+	KindRepoPublic = "ghrunner.repo_public"
 )
 
 // Outbox topics. The GitHub ones run under the "github" adapter, so its circuit breaker gates them.
@@ -59,6 +62,12 @@ const (
 const (
 	AlertSuspended = "suspended" // the governor suspended the runner (resource pressure, schedule, …)
 	AlertProblem   = "problem"   // failed, registration lost, repository unavailable
+)
+
+// ReasonPublicRepositoryDind is the problem alert's reason for a dind runner of a repository that turned public
+// (KIN-223); the runner's own status is unchanged.
+const (
+	ReasonPublicRepositoryDind = "public_repository_dind"
 )
 
 // GitHub port errors: the adapter wraps every failure in one of these.

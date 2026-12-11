@@ -68,3 +68,57 @@ func TestModeProfiles(t *testing.T) {
 		t.Error("an unprotected node needs no confirmation")
 	}
 }
+
+// AC (KIN-223): dind (privileged sidecar) for a public repository needs the Owner's explicit confirmation; private
+// repositories and the other modes are unaffected (host-socket has its own, stricter rule).
+func TestCheckPublicDind(t *testing.T) {
+	t.Parallel()
+	private, public := Repository{ID: 1, FullName: "a/b", Private: true}, Repository{ID: 2, FullName: "a/c"}
+	cases := []struct {
+		name      string
+		mode      string
+		repo      Repository
+		confirmed bool
+		want      error
+	}{
+		{"private repository", ModeDind, private, false, nil},
+		{"default mode is dind", "", public, false, ErrPublicRepositoryDind},
+		{"public repository", ModeDind, public, false, ErrPublicRepositoryDind},
+		{"public repository confirmed", ModeDind, public, true, nil},
+		{"isolated on a public repository", ModeIsolated, public, false, nil},
+	}
+	for _, c := range cases {
+		err := CheckPublicDind(c.mode, c.repo, c.confirmed)
+		if !errors.Is(err, c.want) || (c.want == nil && err != nil) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+// AC (KIN-223): starting a dind runner of a public repository needs the confirmation; stopping it never does.
+func TestStartingAPublicDindRunnerNeedsConfirmation(t *testing.T) {
+	t.Parallel()
+	pub := Repository{ID: 2, FullName: "a/c"}
+	r, err := NewRunner("abc", "NODE1", pub, Spec{Resources: Resources{CPUMillis: 1000, MemoryBytes: 1 << 30}}, "u1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.PublicDind() {
+		t.Fatal("PublicDind false for a dind runner of a public repository")
+	}
+	if _, err := r.Begin(OpStop, "a", time.Now()); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	r.Finish("a")
+	if _, err := r.Begin(OpStart, "b", time.Now()); !errors.Is(err, ErrPublicRepositoryDind) {
+		t.Fatalf("start without confirmation: %v", err)
+	}
+	if changed, err := r.BeginConfirmed(OpStart, "c", time.Now(), true); err != nil || !changed || r.ManualOff {
+		t.Fatalf("confirmed start: changed=%v err=%v", changed, err)
+	}
+	priv := r
+	priv.Repo.Private = true
+	if priv.PublicDind() {
+		t.Fatal("PublicDind true for a private repository")
+	}
+}

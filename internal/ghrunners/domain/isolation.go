@@ -21,6 +21,9 @@ var (
 	// ErrPublicRepository: host-socket for a public repository, whose workflows (pull requests from forks) are not
 	// trusted. Never allowed.
 	ErrPublicRepository = errors.New("host-socket is never allowed for a public repository")
+	// ErrPublicRepositoryDind: dind for a public repository without the Owner's explicit confirmation (KIN-223). The
+	// sidecar is privileged: a workflow from a fork's pull request can take root on the node through it.
+	ErrPublicRepositoryDind = errors.New("dind for a public repository needs explicit confirmation")
 )
 
 // ForeignFresh is how old the agent's count of foreign containers may be (it comes with every status, at least
@@ -51,6 +54,20 @@ func CheckHostSocket(repo Repository, protected, confirmed bool) error {
 		return ErrCriticalApps
 	}
 	return nil
+}
+
+// CheckPublicDind decides whether a runner of mode ("" = dind) may run for repo: dind for a public repository needs
+// the Owner's confirmation (KIN-223); everything else is decided elsewhere (CheckHostSocket).
+func CheckPublicDind(mode string, repo Repository, confirmed bool) error {
+	if (mode == "" || mode == ModeDind) && !repo.Private && !repo.Gone && !confirmed { // a gone one: ErrRepoUnavailable
+		return ErrPublicRepositoryDind
+	}
+	return nil
+}
+
+// PublicDind reports whether the runner is a dind runner of a public repository (KIN-223).
+func (r Runner) PublicDind() bool {
+	return (r.Spec.DockerMode == "" || r.Spec.DockerMode == ModeDind) && !r.Repo.Private && !r.Repo.Gone
 }
 
 // ModeProfile is what the Owner must know about a Docker mode on one node (the UI shows it before a deploy).

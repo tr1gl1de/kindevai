@@ -3,8 +3,10 @@
 package httpapi
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -28,6 +30,12 @@ func BulkScope(op string) string      { return "ghrunners_bulk:" + op }
 
 // HostSocketScope guards a host-socket deploy. Step-up scopes are "<action>:<target>" (identity refuses others, KIN-221).
 const HostSocketScope = "ghrunners_host_socket:deploy"
+
+// PublicDindScope guards a confirmed dind deploy for a public repository, PublicDindStartScope a confirmed start of
+// such a runner (KIN-223: the privileged sidecar is reachable from workflows of forks' pull requests).
+const PublicDindScope = "ghrunners_public_dind:deploy"
+
+func PublicDindStartScope(id string) string { return "ghrunner_public_dind:" + id }
 
 // Handler serves the API.
 type Handler struct {
@@ -105,6 +113,9 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 			"resource limit; confirm to deploy anyway")
 	case errors.Is(err, domain.ErrPublicRepository):
 		conflict("public_repository", "host-socket is never allowed for a public repository")
+	case errors.Is(err, domain.ErrPublicRepositoryDind):
+		conflict("public_repository_dind", "the repository is public: a workflow from a fork's pull request can take "+
+			"root on the node through the privileged dind sidecar; confirm (confirmPublicDind) or use isolated mode")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
 	default:
@@ -274,6 +285,8 @@ type DeployRequest struct {
 	ConfirmOversubscription bool     `json:"confirmOversubscription"`
 	// ConfirmCriticalApps: host-socket on a node hosting other applications (409 critical_apps otherwise).
 	ConfirmCriticalApps bool `json:"confirmCriticalApps"`
+	// ConfirmPublicDind: dind for a public repository (409 public_repository_dind otherwise; needs a step-up).
+	ConfirmPublicDind bool `json:"confirmPublicDind"`
 }
 
 func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
@@ -288,7 +301,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 	run := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rs, err := h.Service.Deploy(r.Context(), p, app.DeployInput{NodeIDs: req.NodeIDs, Count: req.Count,
 			RepositoryID: req.RepositoryID, ConfirmOversubscription: req.ConfirmOversubscription,
-			ConfirmCriticalApps: req.ConfirmCriticalApps,
+			ConfirmCriticalApps: req.ConfirmCriticalApps, ConfirmPublicDind: req.ConfirmPublicDind,
 			Spec: app.SpecInput{Labels: req.Labels, Image: req.Image, DockerMode: req.DockerMode,
 				TrustedHostSocket: req.TrustedHostSocket, CPUMillis: req.CPUMillis, MemoryBytes: req.MemoryBytes,
 				SwapBytes: req.SwapBytes, CPUWeight: req.CPUWeight, Priority: req.Priority, DrainTimeoutSec: req.DrainTimeoutSec}})
@@ -300,6 +313,10 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 	})
 	if req.DockerMode == protocol.DockerModeHostSocket {
 		h.guard(func(*http.Request) string { return HostSocketScope }, run).ServeHTTP(w, r)
+		return
+	}
+	if req.ConfirmPublicDind {
+		h.guard(func(*http.Request) string { return PublicDindScope }, run).ServeHTTP(w, r)
 		return
 	}
 	run.ServeHTTP(w, r)
@@ -346,7 +363,11 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) runOp(w http.ResponseWriter, r *http.Request, p auth.Principal, id, op string) {
-	x, err := h.Service.Operate(r.Context(), p, id, op)
+	h.runOpConfirmed(w, r, p, id, op, false)
+}
+
+func (h *Handler) runOpConfirmed(w http.ResponseWriter, r *http.Request, p auth.Principal, id, op string, confirmPublicDind bool) {
+	x, err := h.Service.OperateConfirmed(r.Context(), p, id, op, confirmPublicDind)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -380,6 +401,10 @@ func (h *Handler) operate(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown operation")
 		return
 	}
+	if op == domain.OpStart {
+		h.start(w, r, p, id)
+		return
+	}
 	if op != domain.OpForceStop {
 		h.runOp(w, r, p, id, op)
 		return
@@ -390,6 +415,38 @@ func (h *Handler) operate(w http.ResponseWriter, r *http.Request) {
 	}
 	h.guard(func(*http.Request) string { return ForceStopScope(id) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.runOp(w, r, p, id, op)
+	})).ServeHTTP(w, r)
+}
+
+// StartRequest is the optional body of a start: confirmPublicDind starts a dind runner of a public repository
+// (409 public_repository_dind otherwise; needs a step-up).
+type StartRequest struct {
+	ConfirmPublicDind bool `json:"confirmPublicDind"`
+}
+
+func (h *Handler) start(w http.ResponseWriter, r *http.Request, p auth.Principal, id string) {
+	var req StartRequest
+	// The body is optional: none (also a chunked empty one) is a plain start.
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); err == nil {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{body, r.Body}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+	}
+	if !req.ConfirmPublicDind {
+		h.runOp(w, r, p, id, domain.OpStart)
+		return
+	}
+	if !p.Owner { // refused before the step-up, so a refusal does not use up a grant
+		h.fail(w, domain.ErrForbidden)
+		return
+	}
+	h.guard(func(*http.Request) string { return PublicDindStartScope(id) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.runOpConfirmed(w, r, p, id, domain.OpStart, true)
 	})).ServeHTTP(w, r)
 }
 
@@ -416,6 +473,12 @@ func bulkCode(err error) string {
 		return "operation_in_progress"
 	case errors.Is(err, domain.ErrInvalidState):
 		return "invalid_state"
+	case errors.Is(err, domain.ErrPublicRepositoryDind): // a bulk start never confirms (KIN-223)
+		return "public_repository_dind"
+	case errors.Is(err, domain.ErrPublicRepository):
+		return "public_repository"
+	case errors.Is(err, domain.ErrRepoUnavailable):
+		return "repo_unavailable"
 	}
 	return "failed"
 }

@@ -198,6 +198,16 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 func (s *Service) syncRepositories(ctx context.Context, listed []domain.Repository) error {
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		now := s.Now()
+		// The privacy before this listing: a runner's repository privacy is read from the stored listing, which is
+		// about to change, and a change is what the runners react to (KIN-217 host-socket, KIN-223 dind).
+		before, err := s.Repo.Repositories(ctx)
+		if err != nil {
+			return err
+		}
+		wasPrivate := make(map[int64]bool, len(before))
+		for _, r := range before {
+			wasPrivate[r.ID] = r.Private
+		}
 		seen := map[int64]domain.Repository{}
 		for _, r := range listed {
 			r.Gone, r.SyncedAt = false, now
@@ -231,7 +241,14 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 			}
 			wasGone := r.Repo.Gone
 			old := r.Repo.FullName
+			r.Repo.Private = wasPrivate[r.Repo.ID]
+			wasPublicDind := r.PublicDind()
 			renamed, disabled := r.RepoChanged(repo, now)
+			if !r.Removed() && wasPublicDind != r.PublicDind() {
+				if err := s.publicDindChanged(ctx, r); err != nil {
+					return err
+				}
+			}
 			if !renamed && !disabled && wasGone == repo.Gone && r.Repo.InstallationID == repo.InstallationID {
 				continue
 			}
@@ -274,6 +291,21 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 		}
 		return s.applyAll(ctx, nodes)
 	})
+}
+
+// publicDindChanged warns the Owner that a dind runner's repository turned public (its privileged sidecar is
+// reachable from workflows of forks' pull requests), or withdraws the warning. The runner keeps running: stopping
+// working deployments is the Owner's call (KIN-223).
+func (s *Service) publicDindChanged(ctx context.Context, r domain.Runner) error {
+	if !r.PublicDind() {
+		return s.clear(ctx, r, AlertProblem, ReasonPublicRepositoryDind)
+	}
+	if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRepoPublic, Subject: subject(r.ID),
+		Details: map[string]string{"repository": r.Repo.FullName, "repositoryId": strconv.FormatInt(r.Repo.ID, 10),
+			"dockerMode": domain.ModeDind}}); err != nil {
+		return err
+	}
+	return s.raise(ctx, r, AlertProblem, ReasonPublicRepositoryDind)
 }
 
 func (s *Service) syncRegistrations(ctx context.Context, repoID int64, known map[string]int64, listed []GitHubRunner) error {

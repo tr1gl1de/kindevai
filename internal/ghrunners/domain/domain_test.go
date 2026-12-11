@@ -9,7 +9,9 @@ import (
 
 var t0 = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 
-func repo() Repository { return Repository{ID: 42, InstallationID: 7, FullName: "acme/app"} }
+func repo() Repository {
+	return Repository{ID: 42, InstallationID: 7, FullName: "acme/app", Private: true}
+}
 
 func spec() Spec {
 	return Spec{Labels: []string{"linux"}, Resources: Resources{CPUMillis: 2000, MemoryBytes: 4 << 30}, Priority: 50}

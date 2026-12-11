@@ -1,6 +1,6 @@
 // Package release downloads files of a GitHub release over HTTPS only (KIN-232): the base URL is fixed by the
-// caller (domain.ReleaseBase in production), redirects may only lead to other https:// URLs, and every download is
-// bounded in size and time. The system proxy settings (HTTPS_PROXY, NO_PROXY) apply.
+// caller (domain.ReleaseBase in production), redirects may only lead to https:// URLs on the base host or GitHub's
+// release asset hosts (KIN-259), and every download is bounded in size and time. The system proxy settings (HTTPS_PROXY, NO_PROXY) apply.
 package release
 
 import (
@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -22,7 +23,36 @@ var (
 	ErrInsecure = errors.New("release downloads use https only")
 	ErrTooLarge = errors.New("release file is larger than allowed")
 	ErrStatus   = errors.New("release file not available")
+	// ErrRedirectHost: a redirect left the base host and GitHub's release asset hosts.
+	ErrRedirectHost = errors.New("release download redirected to a host that is not allowed")
 )
+
+// assetHosts are the hosts GitHub redirects release downloads to (release-assets.githubusercontent.com since 2025,
+// objects.githubusercontent.com before). Nothing else is followed, not even another *.githubusercontent.com.
+var assetHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+// allowedRedirect reports whether a redirect to host (host[:port]) may be followed from a client of baseHost.
+func allowedRedirect(baseHost, host string) bool {
+	name := func(h string) string {
+		if n, _, err := net.SplitHostPort(h); err == nil {
+			h = n
+		}
+		return strings.ToLower(strings.TrimSuffix(h, "."))
+	}
+	h := name(host)
+	if h == "" {
+		return false
+	}
+	if h == name(baseHost) {
+		return true
+	}
+	for _, a := range assetHosts {
+		if h == a {
+			return true
+		}
+	}
+	return false
+}
 
 // Client downloads release files from Base.
 type Client struct {
@@ -54,6 +84,9 @@ func New(base string, transport *http.Transport) (*Client, error) {
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if req.URL.Scheme != "https" {
 				return fmt.Errorf("%w: redirect to %s", ErrInsecure, req.URL.Scheme)
+			}
+			if !allowedRedirect(u.Host, req.URL.Host) {
+				return fmt.Errorf("%w: %s", ErrRedirectHost, req.URL.Hostname())
 			}
 			if len(via) >= 10 {
 				return errors.New("too many redirects")

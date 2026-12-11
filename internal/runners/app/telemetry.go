@@ -229,7 +229,7 @@ func (t *Telemetry) Capabilities(ctx context.Context, runnerID, session string, 
 			return t.Repo.SaveCapabilities(ctx, runnerID, c)
 		}
 		return t.Tx.InTx(ctx, func(ctx context.Context) error { // audited once: compared with the stored report
-			if err := t.AgentUpdates.Observe(ctx, runnerID, c.Update); err != nil {
+			if err := t.AgentUpdates.Observe(ctx, runnerID, c.AgentVersion, c.Update); err != nil {
 				return err
 			}
 			return t.Repo.SaveCapabilities(ctx, runnerID, c)

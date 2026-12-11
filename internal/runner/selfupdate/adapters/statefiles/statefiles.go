@@ -1,5 +1,5 @@
 // Package statefiles stores the self-update's shared files (KIN-232): the daemon's request and status in its data
-// directory, the updater's result in the update unit's state directory. Reads never follow a symlink and are
+// directory, the updater's result and pending marker (KIN-259) in the update unit's state directory. Reads never follow a symlink and are
 // bounded; writes are atomic (temp file + rename in the same directory).
 package statefiles
 
@@ -100,11 +100,37 @@ func (f Files) WriteStatus(s domain.AgentStatus) error {
 }
 
 // Result reads the last self-update result; nil when there is none.
-func (f Files) Result() (*protocol.AgentUpdateResult, error) {
+func (f Files) Result() (*protocol.AgentUpdateResult, error) { return f.readResult(domain.ResultFile) }
+
+// SaveResult writes the result atomically with mode 0644: the daemon (another user for a system install) reads it.
+func (f Files) SaveResult(r protocol.AgentUpdateResult) error {
+	return f.writeResult(domain.ResultFile, r)
+}
+
+// Pending reads the marker of an update whose new agent is not confirmed yet (KIN-259); nil when there is none.
+func (f Files) Pending() (*protocol.AgentUpdateResult, error) {
+	return f.readResult(domain.PendingFile)
+}
+
+// SavePending writes the marker (mode 0644: the daemon checks for it when it starts).
+func (f Files) SavePending(r protocol.AgentUpdateResult) error {
+	return f.writeResult(domain.PendingFile, r)
+}
+
+// ClearPending removes the marker (none: nothing to do).
+func (f Files) ClearPending() error {
+	err := os.Remove(filepath.Join(f.StateDir, domain.PendingFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (f Files) readResult(name string) (*protocol.AgentUpdateResult, error) {
 	if f.StateDir == "" {
 		return nil, nil
 	}
-	b, ok, err := readFile(filepath.Join(f.StateDir, domain.ResultFile), domain.MaxStateFile)
+	b, ok, err := readFile(filepath.Join(f.StateDir, name), domain.MaxStateFile)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -115,18 +141,17 @@ func (f Files) Result() (*protocol.AgentUpdateResult, error) {
 	return &r, nil
 }
 
-// SaveResult writes the result atomically with mode 0644: the daemon (another user for a system install) reads it.
-func (f Files) SaveResult(r protocol.AgentUpdateResult) error {
+func (f Files) writeResult(name string, r protocol.AgentUpdateResult) error {
 	b, err := domain.EncodeResult(r)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(f.StateDir, domain.ResultFile)
-	tmp, err := os.CreateTemp(f.StateDir, domain.ResultFile+".tmp*")
+	path := filepath.Join(f.StateDir, name)
+	tmp, err := os.CreateTemp(f.StateDir, name+".tmp*")
 	if err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	name := tmp.Name()
+	name = tmp.Name()
 	_, werr := tmp.Write(b)
 	cherr := tmp.Chmod(0o644) //nolint:gosec // G302: the daemon's user reads the result; it holds no secret
 	serr := tmp.Sync()

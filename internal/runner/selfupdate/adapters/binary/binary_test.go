@@ -136,3 +136,40 @@ func TestSmoke(t *testing.T) {
 		}
 	}
 }
+
+// KIN-259: a download killed mid-way leaves its archive in the state dir; the next Stage removes such leftovers
+// (only this updater's own pattern, never other files, and never through a link).
+func TestStageRemovesStaleDownloads(t *testing.T) {
+	t.Parallel()
+	b := install(t)
+	stale := filepath.Join(b.TempDir, "kindevai-runner-update-123.tar.gz")
+	keep := filepath.Join(b.TempDir, "update-result.json")
+	outside := filepath.Join(t.TempDir(), "victim")
+	for _, p := range []string{stale, keep, outside} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(b.TempDir, "kindevai-runner-update-link.tar.gz")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	a := archive(t, entry{"ai-runner", tar.TypeReg, "new"})
+	if err := b.Stage(context.Background(), sha256.Sum256(a), feed(a)); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{stale, link} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left behind: %v", filepath.Base(p), err)
+		}
+	}
+	for _, p := range []string{keep, outside} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s removed: %v", p, err)
+		}
+	}
+	left, _ := filepath.Glob(filepath.Join(b.TempDir, "kindevai-runner-update-*"))
+	if len(left) != 0 {
+		t.Fatalf("downloads left: %v", left)
+	}
+}

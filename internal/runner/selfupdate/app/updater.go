@@ -37,12 +37,18 @@ type RunnerUnit interface {
 	TryRestart(ctx context.Context, unit string) error
 }
 
-// UpdaterFiles are the files the updater reads (the daemon's request and status) and writes (the result).
+// UpdaterFiles are the files the updater reads (the daemon's request and status) and writes (the result and the
+// pending marker).
 type UpdaterFiles interface {
 	Request() (protocol.AgentUpdate, error)
 	Status() (domain.AgentStatus, error)
 	Result() (*protocol.AgentUpdateResult, error)
 	SaveResult(protocol.AgentUpdateResult) error
+	// Pending is the update whose new agent is not confirmed yet (KIN-259): written after the swap, cleared once
+	// the outcome is final. A marker left over means an updater was killed while it waited.
+	Pending() (*protocol.AgentUpdateResult, error)
+	SavePending(protocol.AgentUpdateResult) error
+	ClearPending() error
 }
 
 // Updater is `ai-runner self-update`, run by the update unit (as root for a system install).
@@ -60,12 +66,17 @@ type Updater struct {
 	Logger         *slog.Logger
 }
 
-// Run performs the requested update once and returns its result (nil when there was nothing to do). An error
-// means the request could not be read; every other failure is a result.
+// Run first finishes an update an earlier, killed run left pending, then performs the requested update once. It
+// returns the outcome of the request, or of the recovered update when the request needs nothing (nil: nothing was
+// done). An error means the request could not be read; every other failure is a result.
 func (u *Updater) Run(ctx context.Context) (*protocol.AgentUpdateResult, error) {
 	u.defaults()
+	recovered := u.recover(ctx)
 	req, err := u.Files.Request()
 	if err != nil {
+		if recovered != nil {
+			return recovered, nil
+		}
 		return nil, fmt.Errorf("reading the update request: %w", err)
 	}
 	prev, err := u.Files.Result()
@@ -74,39 +85,99 @@ func (u *Updater) Run(ctx context.Context) (*protocol.AgentUpdateResult, error) 
 	}
 	if prev != nil && prev.RequestID == req.RequestID {
 		u.Logger.Info("update request already handled", "request", req.RequestID, "status", prev.Status)
-		return nil, nil
+		return recovered, nil
 	}
 	target, _ := protocol.ParseVersion(req.Version) // validated by Request
 	res := protocol.AgentUpdateResult{RequestID: req.RequestID, Version: target.String(), From: protocol.SanitizeUpdateError(u.Version)}
 	if len(res.From) > 64 {
 		res.From = res.From[:64]
 	}
+	if u.tooSoon(prev) {
+		return u.finish(ctx, res, protocol.UpdateFailed, domain.ErrTooSoon, false), nil
+	}
 	if err := u.install(ctx, target); err != nil {
 		u.Binary.Discard()
 		return u.finish(ctx, res, protocol.UpdateFailed, err, false), nil
 	}
-	// Recorded before the restart: the new agent reports it on its first connect.
-	u.save(u.stamp(res, protocol.UpdateUpdated, nil))
+	// Recorded before the restart: the new agent reports it on its first connect. The marker stays until the outcome
+	// is final, so an updater killed while it waits is finished by the next run.
+	updated := u.stamp(res, protocol.UpdateUpdated, nil)
+	if err := u.Files.SavePending(updated); err != nil {
+		u.Logger.Error("saving the pending update marker", "err", err)
+	}
+	u.save(updated)
 	since := u.Now()
-	// The restart, the wait and the rollback finish even if the unit is being stopped: a rollback that restores the
-	// binary but cannot restart the daemon would leave the new binary running.
+	return u.confirm(ctx, res, target, since, true), nil
+}
+
+// confirm waits until the daemon reports target authorized after since (restarting it first when restart is set)
+// and rolls the binary back if it does not within the timeout or the unit is stopped meanwhile.
+func (u *Updater) confirm(ctx context.Context, res protocol.AgentUpdateResult, target protocol.Version, since time.Time,
+	restart bool) *protocol.AgentUpdateResult {
+	// The restart and the rollback finish even if the unit is being stopped (TimeoutStopSec leaves them time): a
+	// rollback that restores the binary but cannot restart the daemon would leave the new binary running. The wait
+	// itself ends with the stop.
 	tail, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.Timeout+2*time.Minute)
 	defer cancel()
-	ctx = tail
-	err = u.Units.Restart(ctx, u.Unit)
+	var err error
+	if restart {
+		err = u.Units.Restart(tail, u.Unit)
+	}
 	if err == nil {
-		err = u.await(ctx, target, since)
+		err = u.await(ctx, target, since, u.Now().Add(u.Timeout))
 	}
 	if err == nil {
 		u.Logger.Info("agent updated", "from", res.From, "to", res.Version)
 		r := u.stamp(res, protocol.UpdateUpdated, nil)
-		return &r, nil
+		if !restart { // recovered: the result on disk may be older than the marker
+			u.save(r)
+		}
+		u.clearPending()
+		return &r
 	}
 	u.Logger.Warn("the new agent did not come up; rolling back", "err", err)
 	if rerr := u.Binary.Rollback(); rerr != nil {
-		return u.finish(ctx, res, protocol.UpdateFailed, fmt.Errorf("%w; restoring the previous binary failed: %w", err, rerr), true), nil
+		return u.finish(tail, res, protocol.UpdateFailed, fmt.Errorf("%w; restoring the previous binary failed: %w", err, rerr), true)
 	}
-	return u.finish(ctx, res, protocol.UpdateRolledBack, err, true), nil
+	return u.finish(tail, res, protocol.UpdateRolledBack, err, true)
+}
+
+// recover finishes an update a killed updater left pending: the daemon (which may have started this run) gets the
+// whole timeout to report the new version, else the previous binary is restored. nil: nothing was pending.
+func (u *Updater) recover(ctx context.Context) *protocol.AgentUpdateResult {
+	p, err := u.Files.Pending()
+	if err != nil || p == nil {
+		if err != nil {
+			u.Logger.Warn("reading the pending update marker; ignoring it", "err", err)
+			u.clearPending()
+		}
+		return nil
+	}
+	target, ok := protocol.ParseVersion(p.Version)
+	since, terr := time.Parse(time.RFC3339, p.At)
+	if !ok || terr != nil || p.RequestID == "" {
+		u.Logger.Warn("ignoring an invalid pending update marker")
+		u.clearPending()
+		return nil
+	}
+	u.Logger.Warn("an earlier agent update was interrupted; checking the new agent", "request", p.RequestID, "to", p.Version)
+	res := protocol.AgentUpdateResult{RequestID: p.RequestID, Version: target.String(), From: p.From}
+	return u.confirm(ctx, res, target, since, false)
+}
+
+// tooSoon reports whether the previous outcome is less than domain.Cooldown old.
+func (u *Updater) tooSoon(prev *protocol.AgentUpdateResult) bool {
+	if prev == nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, prev.At)
+	return err == nil && u.Now().Sub(at) < domain.Cooldown
+}
+
+func (u *Updater) clearPending() {
+	if err := u.Files.ClearPending(); err != nil {
+		u.Logger.Error("removing the pending update marker", "err", err)
+	}
 }
 
 func (u *Updater) defaults() {
@@ -141,6 +212,8 @@ func (u *Updater) defaults() {
 
 // install checks the target, downloads and verifies the archive, stages and smoke-tests the binary and swaps it in.
 func (u *Updater) install(ctx context.Context, target protocol.Version) error {
+	ctx, cancel := context.WithTimeout(ctx, domain.InstallTimeout)
+	defer cancel()
 	if err := domain.CheckTarget(u.Version, target); err != nil {
 		return err
 	}
@@ -167,11 +240,10 @@ func (u *Updater) install(ctx context.Context, target protocol.Version) error {
 	return u.Binary.Swap()
 }
 
-// await waits until the daemon reports target authorized after since, or the timeout. The status file is the
+// await waits until the daemon reports target authorized after since, or the deadline, or a stop of the unit. The status file is the
 // runner user's: a compromised runner could fake it and keep a bad update, which it could break anyway; the updater
 // only reads it (no link, regular, bounded), so it never widens what that user can do.
-func (u *Updater) await(ctx context.Context, target protocol.Version, since time.Time) error {
-	deadline := since.Add(u.Timeout)
+func (u *Updater) await(ctx context.Context, target protocol.Version, since, deadline time.Time) error {
 	for {
 		if s, err := u.Files.Status(); err == nil && s.Confirms(target, since) {
 			return nil
@@ -204,6 +276,9 @@ func (u *Updater) save(res protocol.AgentUpdateResult) {
 func (u *Updater) finish(ctx context.Context, res protocol.AgentUpdateResult, status string, cause error, replaced bool) *protocol.AgentUpdateResult {
 	r := u.stamp(res, status, cause)
 	u.save(r)
+	if replaced {
+		u.clearPending()
+	}
 	u.Logger.Warn("agent update did not complete", "status", status, "err", cause)
 	if errors.Is(cause, domain.ErrNotNewer) || errors.Is(cause, domain.ErrDevBuild) {
 		return &r // the daemon never asks for these: nothing to report by restarting it

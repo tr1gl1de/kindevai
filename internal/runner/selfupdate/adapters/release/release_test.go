@@ -69,3 +69,40 @@ func TestHTTPSOnly(t *testing.T) {
 		t.Fatalf("redirect to http: %v", err)
 	}
 }
+
+// KIN-259: a redirect may lead only to the base host or GitHub's release asset hosts, never to any https host.
+func TestRedirectHostAllowlist(t *testing.T) {
+	t.Parallel()
+	for host, ok := range map[string]bool{
+		"release-assets.githubusercontent.com": true,
+		"objects.githubusercontent.com":        true,
+		"github.com":                           false, // not the base host here (the test server is)
+		"evil.example":                         false,
+		"githubusercontent.com.evil.example":   false,
+		"raw.githubusercontent.com":            false,
+	} {
+		if got := allowedRedirect("127.0.0.1:443", host); got != ok {
+			t.Errorf("allowedRedirect(%q) = %v, want %v", host, got, ok)
+		}
+	}
+	if !allowedRedirect("github.com", "github.com") || !allowedRedirect("GitHub.com", "github.com:443") {
+		t.Error("the base host is allowed")
+	}
+	// End to end: the test server redirects to another https host, which the client refuses before connecting.
+	c, _ := client(t, http.RedirectHandler("https://evil.example/x", http.StatusFound))
+	if err := c.Download(context.Background(), v150, "SHA256SUMS", 100, &bytes.Buffer{}); !errors.Is(err, ErrRedirectHost) {
+		t.Fatalf("redirect to another host: %v", err)
+	}
+	// A redirect to the base host itself is followed.
+	c2, _ := client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			_, _ = w.Write([]byte("sums"))
+			return
+		}
+		http.Redirect(w, r, "https://"+r.Host+"/moved", http.StatusFound)
+	}))
+	var b bytes.Buffer
+	if err := c2.Download(context.Background(), v150, "SHA256SUMS", 100, &b); err != nil || b.String() != "sums" {
+		t.Fatalf("same-host redirect = %q, %v", b.String(), err)
+	}
+}

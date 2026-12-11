@@ -114,6 +114,20 @@ L2/L3, and follow the steps: implement → tests → review → pull request int
 Want tasks to come from YouTrack instead? Connect it on **Integrations** and tag an issue with `kindevai` — see
 [Installation → Connect YouTrack](installation.md#connect-youtrack).
 
+## Keep it up to date { #upgrade }
+
+Upgrade the Control Plane first, then the runners to the same release. The Control Plane backs its database up to
+`<data-dir>/backups` before it migrates, and the installer rolls a failed upgrade back by itself:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
+# Docker: export KINDEV_IMAGE_TAG=X.Y.Z && docker compose pull && docker compose up -d
+```
+
+Runners marked **Agent outdated** on **Servers** can also be updated there with **Update agent**. Details:
+[Upgrading and backups](upgrading.md#upgrade).
+
 ## Next steps
 
 - [Installation](installation.md) — production setup with HTTPS.

@@ -1229,7 +1229,7 @@ Control Plane does not start** — free disk space or fix the directory's permis
 holds secrets encrypted with the installation key, which it does not contain: restore it on the same installation.
 
 To roll back an upgrade with it (Docker paths shown; for a binary install use the data directory, e.g.
-`/var/lib/kindevai/data`):
+`/var/lib/kindevai`):
 
 1. Stop the Control Plane: `docker compose stop cp` (or `systemctl stop kindevai`).
 2. Replace the database with the copy and drop the old WAL files (the image has no shell):

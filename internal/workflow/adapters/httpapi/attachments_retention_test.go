@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -155,6 +156,88 @@ func TestAttachmentsZeroGracePurgesAtOnce(t *testing.T) {
 	e.later(time.Second)
 	if n := e.sweep(); n != 1 || e.stored(files[0]) {
 		t.Fatalf("swept %d", n)
+	}
+}
+
+// fail moves the task to FAILED now, as a failed step or planning attempt would.
+func (e *retentionEnv) fail() {
+	e.t.Helper()
+	repo := e.svc.Repo.(*sqlite.Repository)
+	task, err := repo.Task(e.t.Context(), e.task)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	task.State, task.UpdatedAt = domain.TaskFailed, e.svc.Now()
+	if err := repo.SaveTask(e.t.Context(), &task); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// AC 2 (KIN-256): a FAILED task may be retried, so its files stay for the failed grace (default 7 days), not the
+// terminal grace; then the sweep removes them like a finished task's (reason task_finished, audited once).
+func TestAttachmentsOfFailedTaskKeptForFailedGrace(t *testing.T) {
+	t.Parallel()
+	e := newRetentionEnv(t, domain.DefaultAttachmentLimits())
+	files := e.send("a.txt")
+	e.fail()
+	e.later(2 * time.Hour)
+	e.sweep()
+	e.later(6 * 24 * time.Hour)
+	if e.sweep(); !e.stored(files[0]) || e.log.count(app.KindDiscussionAttachmentsPurged) != 0 {
+		t.Fatal("a failed task's file removed within the failed grace")
+	}
+	e.later(23 * time.Hour)
+	if n := e.sweep(); n != 1 || e.stored(files[0]) {
+		t.Fatalf("swept %d after the failed grace", n)
+	}
+	if a := e.thread()[files[0].ID]; a.PurgeReason != string(domain.PurgeTaskFinished) ||
+		e.log.count(app.KindDiscussionAttachmentsPurged) != 1 {
+		t.Fatalf("purged %+v", a)
+	}
+}
+
+// AC 2 (KIN-256): a failed grace of 0 means the terminal grace. (AC 1, CANCELLED keeping the 1 h terminal grace with
+// the 7-day failed grace of the defaults: TestAttachmentsPurgedAfterTaskFinished.)
+func TestAttachmentsFailedGraceZeroFollowsTerminalGrace(t *testing.T) {
+	t.Parallel()
+	lim := domain.DefaultAttachmentLimits()
+	lim.FailedGrace = 0
+	e := newRetentionEnv(t, lim)
+	files := e.send("a.txt")
+	e.fail()
+	e.later(30 * time.Minute)
+	if e.sweep(); !e.stored(files[0]) {
+		t.Fatal("removed within the terminal grace")
+	}
+	e.later(31 * time.Minute)
+	if n := e.sweep(); n != 1 {
+		t.Fatalf("swept %d", n)
+	}
+}
+
+// AC 3 (KIN-256): retrying a FAILED task (it leaves FAILED) cancels the pending purge; failing again restarts the
+// failed grace.
+func TestRetriedFailedTaskKeepsAttachments(t *testing.T) {
+	t.Parallel()
+	e := newRetentionEnv(t, domain.DefaultAttachmentLimits())
+	files := e.send("a.txt")
+	e.fail()
+	e.later(6 * 24 * time.Hour)
+	if _, err := e.svc.RetryTask(t.Context(), auth.Principal{UserID: "owner", Owner: true}, e.task); err != nil {
+		t.Fatal(err)
+	}
+	e.later(3 * 24 * time.Hour)
+	if e.sweep(); !e.stored(files[0]) {
+		t.Fatal("a retried task's file removed")
+	}
+	e.fail()
+	e.later(6 * 24 * time.Hour)
+	if e.sweep(); !e.stored(files[0]) {
+		t.Fatal("the failed grace did not start over")
+	}
+	e.later(25 * time.Hour)
+	if n := e.sweep(); n != 1 || e.stored(files[0]) {
+		t.Fatalf("swept %d after failing again", n)
 	}
 }
 

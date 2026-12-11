@@ -107,16 +107,26 @@ type AttachmentLimits struct {
 	Quota           int64 // all stored attachments of the installation; 0 turns uploads off
 	// Retention (KIN-229): files are needed only while their task is worked on. TerminalGrace is how long they stay
 	// after the task reached a terminal state (0: removed by the next sweep); MaxAge removes sent files of a task
-	// still open once they are older (0: off).
+	// still open once they are older (0: off). A FAILED task may be retried (KIN-256), so its files stay FailedGrace
+	// instead (0: TerminalGrace).
 	TerminalGrace time.Duration
+	FailedGrace   time.Duration
 	MaxAge        time.Duration
 }
 
+// FailedTaskGrace is how long a FAILED task's files stay: FailedGrace, or TerminalGrace when it is 0 (KIN-256).
+func (l AttachmentLimits) FailedTaskGrace() time.Duration {
+	if l.FailedGrace > 0 {
+		return l.FailedGrace
+	}
+	return l.TerminalGrace
+}
+
 // DefaultAttachmentLimits fit the 1 vCPU / 1 GB Control Plane: 20 MiB per file, 50 MiB and 10 files per message,
-// 2 GiB in all; files go 1 h after their task finished, or after 30 days.
+// 2 GiB in all; files go 1 h after their task finished (7 days after it failed: it may be retried), or after 30 days.
 func DefaultAttachmentLimits() AttachmentLimits {
 	return AttachmentLimits{MaxFileBytes: 20 << 20, MaxMessageBytes: 50 << 20, MaxFiles: 10, Quota: 2 << 30,
-		TerminalGrace: time.Hour, MaxAge: 30 * 24 * time.Hour}
+		TerminalGrace: time.Hour, FailedGrace: 7 * 24 * time.Hour, MaxAge: 30 * 24 * time.Hour}
 }
 
 // Validate checks the limits' consistency.
@@ -132,6 +142,8 @@ func (l AttachmentLimits) Validate() error {
 		return invalid("quota", "out_of_range")
 	case l.TerminalGrace < 0:
 		return invalid("terminalGrace", "out_of_range")
+	case l.FailedGrace < 0:
+		return invalid("failedGrace", "out_of_range")
 	case l.MaxAge < 0:
 		return invalid("maxAge", "out_of_range")
 	}

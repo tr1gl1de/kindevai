@@ -31,7 +31,8 @@ const attachmentSweepEvery = 10 * time.Minute
 // maxAttachmentQuotaMB bounds the flag (1 TiB).
 const maxAttachmentQuotaMB = 1 << 20
 
-// Retention flag bounds (KIN-229): the grace after a task finished up to 30 days, the maximum age up to 10 years.
+// Retention flag bounds (KIN-229): the grace after a task finished (or failed, KIN-256) up to 30 days, the maximum
+// age up to 10 years.
 const (
 	maxAttachmentTerminalGrace = 30 * 24 * time.Hour
 	maxAttachmentMaxAgeDays    = 3650
@@ -39,14 +40,15 @@ const (
 
 type attachmentFlags struct {
 	quotaMB, maxAgeDays *int64
-	grace               *time.Duration
+	grace, failedGrace  *time.Duration
 	badEnv              string // an environment value that does not parse
 }
 
 // addAttachmentFlags declares --attachments-quota-mb (KINDEV_ATTACHMENTS_QUOTA_MB): the total size of stored
 // attachments, 0 turns uploads off; and the retention (KIN-229): --attachments-terminal-grace
-// (KINDEV_ATTACHMENTS_TERMINAL_GRACE, a duration; 0 = with the next sweep) and --attachments-max-age-days
-// (KINDEV_ATTACHMENTS_MAX_AGE_DAYS; 0 = off).
+// (KINDEV_ATTACHMENTS_TERMINAL_GRACE, a duration; 0 = with the next sweep), --attachments-failed-grace
+// (KINDEV_ATTACHMENTS_FAILED_GRACE, KIN-256: a FAILED task's files, default 7 days; 0 = the terminal grace) and
+// --attachments-max-age-days (KINDEV_ATTACHMENTS_MAX_AGE_DAYS; 0 = off).
 func addAttachmentFlags(fset *flag.FlagSet, getenv func(string) string) attachmentFlags {
 	d := workflow.DefaultAttachmentLimits()
 	var f attachmentFlags
@@ -62,20 +64,26 @@ func addAttachmentFlags(fset *flag.FlagSet, getenv func(string) string) attachme
 		}
 		return v
 	}
-	grace := d.TerminalGrace
-	if s := getenv("KINDEV_ATTACHMENTS_TERMINAL_GRACE"); s != "" {
-		if v, err := time.ParseDuration(s); err == nil {
-			grace = v
-		} else if v, err := strconv.ParseInt(s, 10, 64); err == nil && v == 0 {
-			grace = 0
-		} else {
-			f.badEnv = "KINDEV_ATTACHMENTS_TERMINAL_GRACE"
+	envDuration := func(key string, def time.Duration) time.Duration {
+		s := getenv(key)
+		if s == "" {
+			return def
 		}
+		if v, err := time.ParseDuration(s); err == nil {
+			return v
+		}
+		if v, err := strconv.ParseInt(s, 10, 64); err == nil && v == 0 {
+			return 0
+		}
+		f.badEnv = key
+		return def
 	}
 	f.quotaMB = fset.Int64("attachments-quota-mb", envInt("KINDEV_ATTACHMENTS_QUOTA_MB", d.Quota>>20),
 		"total size of plan chat attachments stored on this Control Plane, in MiB (0 turns uploads off)")
-	f.grace = fset.Duration("attachments-terminal-grace", grace,
-		"remove a task's plan chat attachment files this long after the task finished (0 = with the next sweep)")
+	f.grace = fset.Duration("attachments-terminal-grace", envDuration("KINDEV_ATTACHMENTS_TERMINAL_GRACE", d.TerminalGrace),
+		"remove a COMPLETED or CANCELLED task's plan chat attachment files this long after it finished (0 = with the next sweep)")
+	f.failedGrace = fset.Duration("attachments-failed-grace", envDuration("KINDEV_ATTACHMENTS_FAILED_GRACE", d.FailedGrace),
+		"remove a FAILED task's plan chat attachment files this long after it failed, unless it is retried (0 = the terminal grace)")
 	f.maxAgeDays = fset.Int64("attachments-max-age-days", envInt("KINDEV_ATTACHMENTS_MAX_AGE_DAYS", int64(d.MaxAge/(24*time.Hour))),
 		"remove sent plan chat attachment files older than this many days while their task goes on (0 = off)")
 	return f
@@ -90,11 +98,14 @@ func (f attachmentFlags) limits() (workflow.AttachmentLimits, error) {
 		return l, fmt.Errorf("--attachments-quota-mb: must be 0..%d", maxAttachmentQuotaMB)
 	case *f.grace < 0 || *f.grace > maxAttachmentTerminalGrace:
 		return l, fmt.Errorf("--attachments-terminal-grace: must be 0..%s", maxAttachmentTerminalGrace)
+	case *f.failedGrace < 0 || *f.failedGrace > maxAttachmentTerminalGrace:
+		return l, fmt.Errorf("--attachments-failed-grace: must be 0..%s", maxAttachmentTerminalGrace)
 	case *f.maxAgeDays < 0 || *f.maxAgeDays > maxAttachmentMaxAgeDays:
 		return l, fmt.Errorf("--attachments-max-age-days: must be 0..%d", maxAttachmentMaxAgeDays)
 	}
 	l.Quota = *f.quotaMB << 20
 	l.TerminalGrace = *f.grace
+	l.FailedGrace = *f.failedGrace
 	l.MaxAge = time.Duration(*f.maxAgeDays) * 24 * time.Hour
 	return l, l.Validate()
 }

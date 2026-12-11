@@ -6,6 +6,7 @@ script="$here/release-notes.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+unset GITHUB_SERVER_URL GITHUB_REPOSITORY # in Actions these would become the default -r
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 fail=0
 check() { # check <description> <haystack> <needle>

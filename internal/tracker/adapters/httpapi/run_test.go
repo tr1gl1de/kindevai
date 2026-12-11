@@ -56,6 +56,16 @@ func TestRunEndpoint(t *testing.T) {
 	if len(r.calls) != 2 || r.calls[0] != "u1 DEMO-3" || r.calls[1] != "u1 DEMO-3 force" {
 		t.Fatalf("calls %v", r.calls)
 	}
+	// A client that sends no body (chunked, unknown length) runs without force.
+	mux := http.NewServeMux()
+	(&RunHandler{Runs: r}).Register(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/issues/DEMO-3/run", http.NoBody)
+	req.ContentLength = -1
+	req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{UserID: "u1"}))
+	chunked := httptest.NewRecorder()
+	if mux.ServeHTTP(chunked, req); chunked.Code != http.StatusOK || r.calls[len(r.calls)-1] != "u1 DEMO-3" {
+		t.Fatalf("no body: %d %v", chunked.Code, r.calls)
+	}
 	if rec := runRequest(t, &RunHandler{Runs: r}, "", false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", rec.Code)
 	}

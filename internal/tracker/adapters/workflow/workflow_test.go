@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -40,11 +42,17 @@ func TestAdapterStartsAndTranslatesErrors(t *testing.T) {
 		t.Fatalf("start %s %v %+v", id, err, wf.runs)
 	}
 	for in, want := range map[error]error{workflowapp.ErrIssueTaskActive: trackerapp.ErrRunActive,
-		workflowapp.ErrPlannerUnavailable: trackerapp.ErrAgentUnavailable} {
+		workflowapp.ErrPlannerUnavailable: trackerapp.ErrAgentUnavailable, domain.ErrNotFound: tracker.ErrNotFound} {
 		wf.err = in
 		if _, err := a.StartForIssue(t.Context(), trackerapp.RunRequest{}); !errors.Is(err, want) {
 			t.Errorf("%v -> %v, want %v", in, err, want)
 		}
+	}
+	_, verr := domain.NewTask("t", "p1", "", "", "u1", time.Time{})
+	wf.err = verr
+	var ve *tracker.ValidationError
+	if _, err := a.StartForIssue(t.Context(), trackerapp.RunRequest{}); !errors.As(err, &ve) || ve.Field != "title" {
+		t.Errorf("validation -> %v", err)
 	}
 }
 

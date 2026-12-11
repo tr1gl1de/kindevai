@@ -259,6 +259,19 @@ func TestAutoRunColumn(t *testing.T) {
 	if len(wf.starts) != 1 || audit.entries[0].Details["trigger"] != "auto_run_column" {
 		t.Fatalf("starts %+v audit %+v", wf.starts, audit.entries)
 	}
+	// Without the planner (or racing another run) the move stands and nothing starts.
+	for _, e := range []error{ErrAgentUnavailable, ErrRunActive} {
+		other := m.addCard(6, "wip", domain.AssigneeAgent)
+		wf.mu.Lock()
+		wf.err = e
+		wf.mu.Unlock()
+		if _, ok, err := r.AutoRun(t.Context(), adminActor, st, other); ok || err != nil {
+			t.Fatalf("%v: started=%v %v", e, ok, err)
+		}
+	}
+	wf.mu.Lock()
+	wf.err = nil
+	wf.mu.Unlock()
 	m.addCard(2, "todo", "")
 	m.links = []domain.Link{{From: "i2", To: "i5", Kind: domain.LinkBlocks}}
 	blocked := m.addCard(5, "wip", domain.AssigneeAgent)

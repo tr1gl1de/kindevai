@@ -43,7 +43,10 @@ func (r trackerRouter) provider(ctx context.Context, projectID string) (tracker.
 // route picks the write-back for the issue: the YouTrack one, the local one (local true), or none.
 func (r trackerRouter) route(ctx context.Context, projectID string, issue workflow.IssueRef) (yt bool, local bool, err error) {
 	p, err := r.provider(ctx, projectID)
-	if err != nil {
+	switch {
+	case err != nil && issue.Provider == workflow.IssueProviderYouTrack:
+		p = "" // a tracker read error never stops the YouTrack write-back (its behaviour stays as before)
+	case err != nil:
 		return false, false, err
 	}
 	switch issue.Provider {

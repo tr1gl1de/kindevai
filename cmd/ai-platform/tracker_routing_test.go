@@ -24,6 +24,9 @@ type routeStore struct {
 }
 
 func (s *routeStore) Settings(_ context.Context, projectID string) (tracker.Settings, error) {
+	if projectID == "broken" {
+		return tracker.Settings{}, errors.New("disk I/O error")
+	}
 	p, ok := s.providers[projectID]
 	if !ok {
 		return tracker.Settings{}, tracker.ErrNotFound
@@ -109,7 +112,8 @@ func TestTrackerRouterRoutesByProvider(t *testing.T) {
 	wf, yt, store := newRoute(t)
 	ctx := t.Context()
 	ytRef, card := workflow.YouTrackRef("KIN-7"), workflow.LocalRef("DEMO-3")
-	for _, project := range []string{"yt", "none"} { // a project without tracker settings keeps the YouTrack path
+	// A project without tracker settings, or whose settings cannot be read, keeps the YouTrack path.
+	for _, project := range []string{"yt", "none", "broken"} {
 		if err := wf.IssueSync.State(ctx, "k1", "t1", project, ytRef, "RUNNING"); err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +124,8 @@ func TestTrackerRouterRoutesByProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := "k1 KIN-7 RUNNING|k2 KIN-7 Plan|k3 KIN-7 KIN-A-1 S|k1 KIN-7 RUNNING|k2 KIN-7 Plan|k3 KIN-7 KIN-A-1 S"
+	want := strings.Repeat("k1 KIN-7 RUNNING|k2 KIN-7 Plan|k3 KIN-7 KIN-A-1 S|", 3)
+	want = strings.TrimSuffix(want, "|")
 	if got := strings.Join(yt.writes, "|"); got != want {
 		t.Fatalf("youtrack writes\n got %s\nwant %s", got, want)
 	}

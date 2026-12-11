@@ -67,7 +67,7 @@ func (s *Service) syncIssue(ctx context.Context, stored, t domain.Task) error {
 	if stored.State != t.State {
 		key := prefix + "v" + strconv.FormatInt(t.Version, 10) + "/state"
 		if err := s.IssueSync.State(ctx, key, t.ID, t.ProjectID, t.Issue(), string(t.State)); err != nil {
-			return fmt.Errorf("youtrack state: %w", err)
+			return fmt.Errorf("issue state: %w", err)
 		}
 	}
 	if t.PlanRevision != stored.PlanRevision && (t.State == domain.TaskReady || t.State == domain.TaskAwaitingApproval) {
@@ -90,7 +90,7 @@ func (s *Service) planComment(ctx context.Context, key string, t domain.Task) er
 	text := domain.PlanComment(domain.PlanNote{Revision: rev.Number(), Summary: p.Summary, Risk: rev.Risk(),
 		Steps: len(p.Steps), NeedsApproval: t.State == domain.TaskAwaitingApproval, Link: s.taskLink(t.ID)})
 	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.Issue(), text); err != nil {
-		return fmt.Errorf("youtrack plan comment: %w", err)
+		return fmt.Errorf("issue plan comment: %w", err)
 	}
 	return nil
 }
@@ -116,7 +116,7 @@ func (s *Service) finalComment(ctx context.Context, key string, t domain.Task, d
 	}
 	n.AgentTime = times[t.ID].Agent
 	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.Issue(), domain.FinalComment(n)); err != nil {
-		return fmt.Errorf("youtrack final comment: %w", err)
+		return fmt.Errorf("issue final comment: %w", err)
 	}
 	return nil
 }
@@ -159,7 +159,7 @@ func (s *Service) decideDocs(ctx context.Context, t domain.Task, writeBack bool)
 	for i, a := range d.Articles {
 		key := "task/" + t.ID + "/" + e.ID + "/article/" + strconv.Itoa(i)
 		if err := s.IssueSync.Article(ctx, key, t.ID, t.ProjectID, t.Issue(), a.Article, a.Section, a.Content); err != nil {
-			return nil, fmt.Errorf("youtrack article: %w", err)
+			return nil, fmt.Errorf("issue article: %w", err)
 		}
 	}
 	return &d, nil

@@ -65,7 +65,7 @@ const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, bl
 // taskSelect reads a task with its local card's key (KIN-242): the key "<KEY>-<n>" is derived from the tracker's
 // card number and project key, both immutable once the card exists, so it is read, never stored with the task.
 const taskSelect = taskCols + `, (SELECT s.key || '-' || i.number FROM tracker_issues i
-	JOIN tracker_settings s ON s.project_id = i.project_id WHERE i.id = local_issue_id)`
+	JOIN tracker_settings s ON s.project_id = i.project_id WHERE i.id = t.local_issue_id)`
 
 func scanTask(row scanner) (domain.Task, error) {
 	var t domain.Task
@@ -127,7 +127,7 @@ func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 
 // TaskByLocalIssue loads a local card's task (KIN-242).
 func (r *Repository) TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks WHERE local_issue_id = ?",
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE local_issue_id = ?",
 		issueID))
 }
 
@@ -145,13 +145,13 @@ func (r *Repository) UnlinkLocalIssue(ctx context.Context, taskID string) error 
 
 // Task loads a task.
 func (r *Repository) Task(ctx context.Context, id string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks WHERE id = ?", id))
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE id = ?", id))
 }
 
 // TaskByIssue loads the project's task for a YouTrack issue.
 func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) {
 	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+
-		" FROM tasks WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
+		" FROM tasks t WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
 }
 
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.

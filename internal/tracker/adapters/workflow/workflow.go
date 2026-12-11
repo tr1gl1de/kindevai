@@ -5,11 +5,14 @@ package workflow
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // Service is the part of the workflow service the tracker uses.
@@ -36,11 +39,16 @@ func principal(a projects.Actor) auth.Principal {
 func (a Adapter) StartForIssue(ctx context.Context, r trackerapp.RunRequest) (string, error) {
 	id, err := a.WF.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID,
 		IssueKey: r.IssueKey, Title: r.Title, Principal: principal(r.Actor)})
+	var ve *workflow.ValidationError
 	switch {
 	case errors.Is(err, workflowapp.ErrIssueTaskActive):
 		return "", trackerapp.ErrRunActive
 	case errors.Is(err, workflowapp.ErrPlannerUnavailable):
 		return "", trackerapp.ErrAgentUnavailable
+	case errors.Is(err, workflow.ErrNotFound):
+		return "", fmt.Errorf("%w: %w", tracker.ErrNotFound, err)
+	case errors.As(err, &ve):
+		return "", &tracker.ValidationError{Field: ve.Field, Code: ve.Code}
 	}
 	return id, err
 }

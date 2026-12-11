@@ -38,7 +38,7 @@ func (h *RunHandler) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req RunIssueRequest
-	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &req) {
+	if (r.ContentLength > 0 || r.Header.Get("Content-Type") != "") && !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, err := h.Runs.Run(r.Context(), projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner},

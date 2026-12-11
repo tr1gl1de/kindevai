@@ -116,7 +116,8 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 
 // AutoRun starts the agent for a card just moved into a column, if that is the project's auto-run column, the
 // card is assigned to the agent, the mover may run the agent and no open card blocks it. It reports whether it
-// started; a card whose task is already active is left alone. Call it in the move's transaction.
+// started; a card whose task is already active, or a process without the planner, leaves the move standing
+// without a run. Call it in the move's transaction.
 func (r *Runs) AutoRun(ctx context.Context, actor projects.Actor, st domain.Settings, card domain.Issue) (string, bool, error) {
 	if st.Provider != domain.ProviderLocal || st.AutoRunColumnID == "" || card.ColumnID != st.AutoRunColumnID ||
 		!card.Assignee.IsAgent() {
@@ -140,6 +141,9 @@ func (r *Runs) AutoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 	key := card.Key(st.Key).String()
 	taskID, err := r.Workflow.StartForIssue(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID, IssueKey: key,
 		Title: card.Title, Actor: actor})
+	if errors.Is(err, ErrAgentUnavailable) || errors.Is(err, ErrRunActive) {
+		return "", false, nil // the move stands; the card just does not start
+	}
 	if err != nil {
 		return "", false, err
 	}

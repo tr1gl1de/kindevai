@@ -256,7 +256,9 @@ echo run >>/var/lib/kindevai-runner/installs
 echo "installer ran"
 `
 
-func (c *countingTokens) RevokeEnrollmentToken(context.Context, auth.Principal, string) error { return nil }
+func (c *countingTokens) RevokeEnrollmentToken(context.Context, auth.Principal, string) error {
+	return nil
+}
 
 type countingTokens struct {
 	mu sync.Mutex

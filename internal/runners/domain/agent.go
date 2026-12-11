@@ -2,10 +2,12 @@ package domain
 
 import (
 	"cmp"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Agent version and commands (KIN-231). A runner reports its agent version and the command kinds it implements on
@@ -98,4 +100,34 @@ func AgentStatusOf(c *Capabilities, controlPlane string) AgentStatus {
 		return AgentNewer
 	}
 	return AgentCurrent
+}
+
+// Updating an agent from the panel (KIN-232). The Control Plane asks an outdated runner that advertised
+// agent.update to update itself to the Control Plane's own release; the runner reports the outcome in its next
+// capability report.
+
+var (
+	// ErrNoReleaseVersion: the Control Plane is a development build; it has no release to update agents to.
+	ErrNoReleaseVersion = errors.New("the Control Plane is not a release build")
+	// ErrAgentCurrent: the runner's agent is not older than the Control Plane (or its version is unknown).
+	ErrAgentCurrent = errors.New("the runner's agent is not outdated")
+)
+
+// MaxAgentUpdates bounds one bulk update.
+const MaxAgentUpdates = 100
+
+// AgentUpdateResult is the last self-update a runner reported (validated by the gateway): updated, rolled_back or
+// failed.
+type AgentUpdateResult struct {
+	RequestID string
+	Version   string
+	From      string
+	Status    string
+	Error     string
+	At        time.Time
+}
+
+// Same reports whether two results are the same outcome of the same request (audited once).
+func (r *AgentUpdateResult) Same(o *AgentUpdateResult) bool {
+	return r != nil && o != nil && r.RequestID == o.RequestID && r.Status == o.Status
 }

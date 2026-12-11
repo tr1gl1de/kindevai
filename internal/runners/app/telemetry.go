@@ -99,6 +99,9 @@ type Telemetry struct {
 	Usage *Usage
 	// Metrics holds the runners' node metrics (KIN-209); the gateway feeds it, the runners API serves it.
 	Metrics *NodeMetrics
+	// AgentUpdates audits the self-update outcomes runners report with their capabilities (KIN-232); nil: not
+	// audited.
+	AgentUpdates *AgentUpdates
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message
@@ -222,7 +225,15 @@ func (t *Telemetry) Sweep(ctx context.Context) error {
 // Capabilities stores the capability report of a runner session.
 func (t *Telemetry) Capabilities(ctx context.Context, runnerID, session string, c domain.Capabilities) error {
 	return t.guarded("capabilities", runnerID, session, minReportGap, t.Now(), func() error {
-		return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		if t.AgentUpdates == nil || c.Update == nil {
+			return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		}
+		return t.Tx.InTx(ctx, func(ctx context.Context) error { // audited once: compared with the stored report
+			if err := t.AgentUpdates.Observe(ctx, runnerID, c.Update); err != nil {
+				return err
+			}
+			return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		})
 	})
 }
 

@@ -19,7 +19,10 @@ Group=kindevai-runner
 # The AI CLIs' logins; never inside the data directory. Log in with:
 #   sudo -u kindevai-runner ai-runner cli-login claude --cli-home /var/lib/kindevai-runner-home
 Environment=KINDEV_RUNNER_CLI_HOME=/var/lib/kindevai-runner-home
-ExecStart=/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner
+# KIN-232: --self-update=system lets the Owner update this agent from the Dashboard: the daemon may only start
+# kindevai-runner-update.service (polkit rule from install.sh), which downloads the release from GitHub, verifies
+# its SHA-256 and rolls back if the new agent does not connect. Remove the flag to update only with install.sh.
+ExecStart=/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner --self-update=system
 StateDirectory=kindevai-runner
 StateDirectoryMode=0700
 UMask=0077

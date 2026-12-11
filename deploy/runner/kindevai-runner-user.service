@@ -11,7 +11,9 @@ Documentation=https://github.com/tr1gl1de/kindevai
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/ai-runner run --data-dir %h/.local/share/kindevai-runner
+# KIN-232: --self-update=user lets the Owner update this agent from the Dashboard through
+# kindevai-runner-update.service (user unit). Remove the flag to update only with install.sh.
+ExecStart=%h/.local/bin/ai-runner run --data-dir %h/.local/share/kindevai-runner --self-update=user
 UMask=0077
 Restart=on-failure
 RestartSec=5s

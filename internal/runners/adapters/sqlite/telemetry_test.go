@@ -232,3 +232,30 @@ func TestAdvertisedCommandsOfACorruptReportFallBackToLegacy(t *testing.T) {
 		t.Fatalf("AdvertisedCommands = %v, %v; want nil (legacy), no error", cmds, err)
 	}
 }
+
+// KIN-232: the self-update outcome is stored with the capabilities and read back per runner.
+func TestRunnerCapabilitiesWithUpdateResult(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	ctx := t.Context()
+	runnerWith(t, r, "r1", true)
+	if c, err := r.RunnerCapabilities(ctx, "r1"); c != nil || err != nil {
+		t.Fatalf("before a report: %+v, %v", c, err)
+	}
+	c, _ := domain.NewCapabilities("linux", "amd64", false, false, nil, t0)
+	c, _ = c.WithAgent("1.5.0", []string{"agent.update"})
+	c.Update = &domain.AgentUpdateResult{RequestID: "q1", Version: "1.5.0", From: "1.4.0", Status: "rolled_back",
+		Error: "did not connect", At: t0}
+	if err := r.SaveCapabilities(ctx, "r1", c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.RunnerCapabilities(ctx, "r1")
+	if err != nil || got == nil || got.AgentVersion != "1.5.0" || !reflect.DeepEqual(got.Update, c.Update) {
+		t.Fatalf("RunnerCapabilities = %+v, %v", got, err)
+	}
+	tel, _ := r.Telemetry(ctx)
+	if !reflect.DeepEqual(tel["r1"].Capabilities.Update, c.Update) {
+		t.Fatalf("telemetry update %+v", tel["r1"].Capabilities.Update)
+	}
+}

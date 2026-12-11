@@ -1,0 +1,121 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+	"github.com/tr1gl1de/kindevai/internal/runner/selfupdate/domain"
+)
+
+// ErrNotUpdateCommand: the command is not agent.update (the next handler takes it).
+var ErrNotUpdateCommand = errors.New("not an agent.update command")
+
+// AgentFiles are the files the daemon writes (request, status) and reads (the updater's result).
+type AgentFiles interface {
+	SaveRequest(protocol.AgentUpdate) error
+	WriteStatus(domain.AgentStatus) error
+	Result() (*protocol.AgentUpdateResult, error)
+}
+
+// UpdateUnit starts the update unit without waiting for it (adapters/systemctl).
+type UpdateUnit interface {
+	StartNoBlock(ctx context.Context, unit string) error
+}
+
+// Agent is the daemon's side of the self-update, enabled with ai-runner run --self-update.
+type Agent struct {
+	Version string // this binary's release
+	Files   AgentFiles
+	Units   UpdateUnit
+	Now     func() time.Time
+	Logger  *slog.Logger
+
+	mu    sync.Mutex
+	local *protocol.AgentUpdateResult // a request this process could not hand to the update unit
+}
+
+func (a *Agent) logger() *slog.Logger {
+	if a.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return a.Logger
+}
+
+func (a *Agent) now() time.Time {
+	if a.Now == nil {
+		return time.Now()
+	}
+	return a.Now()
+}
+
+// Command takes agent.update: it validates the body, ignores a version that is not newer than its own (or any
+// update of a development build) and a request it already handled, writes the request for the updater and starts
+// the update unit. It never fails the command: a malformed or refused one would only be re-sent.
+func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
+	if c.Kind != protocol.CommandAgentUpdate {
+		return ErrNotUpdateCommand
+	}
+	log := a.logger().With("command", c.ID)
+	var req protocol.AgentUpdate
+	d := json.NewDecoder(bytes.NewReader(c.Body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil || req.Validate() != nil {
+		log.Warn("ignoring a malformed agent.update")
+		return nil
+	}
+	target, _ := protocol.ParseVersion(req.Version)
+	if err := domain.CheckTarget(a.Version, target); err != nil {
+		log.Info("ignoring agent.update", "version", req.Version, "reason", err)
+		return nil
+	}
+	if res, err := a.Files.Result(); err == nil && res != nil && res.RequestID == req.RequestID {
+		log.Info("agent.update already handled", "request", req.RequestID, "status", res.Status)
+		return nil
+	}
+	err := a.Files.SaveRequest(req)
+	if err == nil {
+		err = a.Units.StartNoBlock(ctx, domain.UpdateUnit)
+	}
+	if err != nil {
+		log.Error("cannot start the agent update", "err", err)
+		a.mu.Lock()
+		a.local = &protocol.AgentUpdateResult{RequestID: req.RequestID, Version: target.String(),
+			From: protocol.SanitizeUpdateError(a.Version), Status: protocol.UpdateFailed,
+			Error: protocol.SanitizeUpdateError("could not start " + domain.UpdateUnit + ": " + err.Error()),
+			At:    a.now().UTC().Format(time.RFC3339)}
+		a.mu.Unlock()
+		return nil
+	}
+	log.Info("agent update started", "from", a.Version, "to", target.String(), "unit", domain.UpdateUnit)
+	return nil
+}
+
+// Authorized records that the Control Plane authorized this agent (the updater waits for it after a restart).
+func (a *Agent) Authorized() {
+	if err := a.Files.WriteStatus(domain.AgentStatus{Version: a.Version, AuthorizedAt: a.now()}); err != nil {
+		a.logger().Warn("writing the agent status", "err", err)
+	}
+}
+
+// LastResult is the last self-update outcome to report in Capabilities.Update (nil: none).
+func (a *Agent) LastResult() *protocol.AgentUpdateResult {
+	a.mu.Lock()
+	local := a.local
+	a.mu.Unlock()
+	if local != nil {
+		r := *local
+		return &r
+	}
+	res, err := a.Files.Result()
+	if err != nil {
+		a.logger().Warn("reading the update result", "err", err)
+		return nil
+	}
+	return res
+}

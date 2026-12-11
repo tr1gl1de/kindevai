@@ -129,6 +129,9 @@ commands:
                ai-runner cli-login codex [-- <codex login flags>]   run ` + "`codex login`" + ` with HOME=<cli home>
                ai-runner cli-login status   show what each CLI is logged in with
   version      print the version
+  self-update  (run by kindevai-runner-update.service) apply the update the daemon was asked for from the
+               Dashboard (ai-runner run --self-update): GitHub release only, SHA-256 verified, rolled back if the
+               new agent does not connect
 
 common flags:
   --data-dir   runner data directory (default /var/lib/kindevai-runner as root,
@@ -169,6 +172,8 @@ func run(ctx context.Context, args []string, e *env) error {
 			return exitError(code)
 		}
 		return nil
+	case "self-update": // run by kindevai-runner-update.service (KIN-232), not by users
+		return selfUpdateCmd(ctx, args[1:], e)
 	case "test-network":
 		return testNetwork(ctx, args[1:], e)
 	case "cli-login":
@@ -355,7 +360,18 @@ func daemon(ctx context.Context, args []string, e *env) error {
 			"OUTSIDE any task sandbox; off by default and only this flag enables it")
 	fs.StringVar(&term.shell, "terminal-shell", "", "the terminal's shell (default: $SHELL, else /bin/sh)")
 	fs.IntVar(&term.sessions, "terminal-sessions", 1, "concurrent terminal sessions (1 to 3)")
+	// KIN-232: the opt-in to updates from the panel; install.sh sets it with the update unit it installs.
+	selfUpdateMode := fs.String("self-update", os.Getenv(selfUpdateEnv),
+		"system or user: let the Owner update this agent from the Dashboard through kindevai-runner-update.service "+
+			"(systemd only; the release comes only from the project's GitHub releases, SHA-256 verified, rolled back if "+
+			"the new agent does not connect); empty: off")
+	updateStateDir := fs.String("update-state-dir", os.Getenv(updateStateDirEnv),
+		"(with --self-update) the update unit's state directory, where it leaves the result (default "+
+			systemUpdateState+" or ~/.local/state/kindevai-runner-update)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := checkSelfUpdateMode(*selfUpdateMode, runtime.GOOS); err != nil { // before anything else starts
 		return err
 	}
 	seeds, err := repoSeeds(seedVals, os.Getenv(repoSeedsEnv))
@@ -393,6 +409,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if terminal.Enabled {
 		logger.Warn("terminal enabled (--allow-terminal): the Owner can open a shell on this host as this user, outside "+
 			"any task sandbox", "shell", terminal.Shell.Path, "sessions", terminal.Limits.MaxSessions)
+	}
+	updates, err := selfUpdateAgent(*selfUpdateMode, *updateStateDir, d.Path(), runtime.GOOS, logger)
+	if err != nil {
+		return err
 	}
 	ch, closeSpool, err := commandChannel(d, logger)
 	if err != nil {
@@ -442,15 +462,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		}
 		defer ci.closeDocker()
 	}
-	ch.Commands = withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands))))
+	ch.Commands = withSelfUpdate(updates, withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))))
 	pr := probe.New(d.Path())
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
-	pr.SeededRepos = ws.SeededRepos                                       // KIN-167: names only
-	pr.Terminal = terminal.Enabled                                        // KIN-138: advertised read-only; the Control Plane cannot change it
-	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil) // KIN-231
-	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
-	if *measureSpace {                                                    // KIN-55: only with the operator's explicit permission
+	pr.SeededRepos = ws.SeededRepos                                                       // KIN-167: names only
+	pr.Terminal = terminal.Enabled                                                        // KIN-138: advertised read-only; the Control Plane cannot change it
+	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil) // KIN-231
+	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
+	if *measureSpace {                                                                    // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
@@ -458,6 +478,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	go func() { _ = metrics.Run(ctx) }()
 	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
 		&hostmetrics.Reporter{Source: metrics}}
+	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
+		pr.Update = updates.LastResult
+		handlers = append(handlers, selfUpdateLink{updates})
+	}
 	ciDone := make(chan struct{})
 	ciCtx, stopCI := context.WithCancel(ctx) // the manager also ends when the connector stops on a fatal error
 	defer stopCI()

@@ -114,6 +114,20 @@ flowchart LR
 Хотите, чтобы задачи приходили из YouTrack? Подключите его на странице **Интеграции** и поставьте задаче тег
 `kindevai` — см. [Установка → YouTrack](installation.md#connect-youtrack).
 
+## Обновления { #upgrade }
+
+Сначала обновите Control Plane, затем раннеры до того же релиза. Перед миграциями Control Plane делает бэкап базы в
+`<data-dir>/backups`, а неудачное обновление установщик откатывает сам:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
+# Docker: export KINDEV_IMAGE_TAG=X.Y.Z && docker compose pull && docker compose up -d
+```
+
+Раннеры с меткой **Агент устарел** на странице **Серверы** можно обновить и там — кнопкой **Обновить агент**.
+Подробности: [Обновление и бэкапы](upgrading.md#upgrade).
+
 ## Что дальше
 
 - [Установка](installation.md) — продакшен с HTTPS.

@@ -81,10 +81,13 @@ Open `https://ai.example.com`, enter the setup token and create the Owner (passw
     | `--public-url URL` | control-plane: the `https://` origin users and runners open |
     | `--trusted-proxies CIDRS` | control-plane: proxies whose `X-Forwarded-*` headers are believed |
     | `--with-caddy DOMAIN` | control-plane: behind a Caddy on this host |
+    | `--upgrade` | upgrade an existing installation in place; fails if there is none |
+    | `--dry-run` | download and verify, print the plan; change nothing |
+    | `--yes`, `-y` | do not ask before upgrading |
 
     As root the service runs as its own system user (`kindevai`); otherwise as a systemd user service. Run the
-    same command again to upgrade; **an existing service file is never overwritten**. `… | sh -s -- --help` lists
-    everything.
+    same command again (or with `--upgrade`) to upgrade: health check and automatic rollback, the Control Plane's
+    service file is kept as it is — see [Upgrading](upgrading.md#upgrade). `… | sh -s -- --help` lists everything.
 
 ### Behind a reverse proxy { #reverse-proxy }
 
@@ -148,4 +151,4 @@ can only tighten, never relax. **Test the network** checks a profile from a runn
 - [ ] GitHub App with the minimal permissions, installed on the platform's repositories only; `dev` exists; CI runs on pull requests.
 - [ ] YouTrack integration user with a permanent token, projects linked, users mapped.
 - [ ] Runners verified by fingerprint, approved for explicit projects, CLIs logged in, `ai-runner test-network` passes.
-- [ ] Regular `ai-platform export`.
+- [ ] Regular `ai-platform export`; pre-migration backups left on (`--pre-migration-backups`, default 3).

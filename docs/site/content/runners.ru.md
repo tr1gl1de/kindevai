@@ -33,7 +33,9 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 - **От root**: системный сервис `kindevai-runner` со своим пользователем, данные в `/var/lib/kindevai-runner` и
   отдельный домашний каталог для CLI. **От пользователя**: пользовательский сервис systemd (WSL2 — CLI используют
   ваши логины) или агент launchd на macOS.
-- Повторный запуск обновляет; регистрация и существующий файл сервиса сохраняются.
+- Повторный запуск с `--upgrade` обновляет: регистрация сохраняется, файл сервиса объединяется (ваши флаги остаются,
+  прежний файл — `<unit>.bak`), а раннер, который не поднялся, откатывается. С systemd раннер потом можно обновлять
+  из панели — см. [Обновление раннеров](#update).
 
 !!! tip "Чтобы пользовательский сервис работал после выхода из системы"
     `sudo loginctl enable-linger "$(id -un)"`
@@ -116,8 +118,27 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
     С `--ci-workloads` сервис раннера входит в группу `docker`, а это эквивалент root на этом хосте. ИИ-попытки там
     выполняются только в строгой песочнице, которая скрывает от них Docker.
 
-На уже установленном раннере установщик пишет правило polkit, но сохраняет ваш файл сервиса — см.
+На уже установленном раннере та же команда пишет правило polkit и добавляет настройки CI в файл сервиса — см.
 [Обновление → включить CI-нагрузки](upgrading.md#ci-workloads). Всё остальное: [Раннеры GitHub Actions](github-runners.md).
+
+## Обновление раннеров { #update }
+
+Держите раннеры на релизе Control Plane. **Инфраструктура → Серверы** помечает старый агент меткой
+**Агент устарел**; действие, которое он не поддерживает, отклоняется с `agent_update_required`.
+
+=== "Из панели"
+
+    **Обновить агент** на странице сервера или **Обновить устаревшие агенты (n)** в списке (владелец, подтверждение
+    и step-up, аудит). Раннер скачивает релиз Control Plane с GitHub, сверяет SHA-256, подменяет бинарник и
+    откатывается, если новый агент не переподключится за 2 минуты. Нужен раннер, установленный или обновлённый через
+    `install.sh` на Linux с systemd — подробности в [Обновление → обновление агентов](upgrading.md#update-agent).
+
+=== "На хосте"
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
+    # системный сервис: ... | sudo sh -s -- runner --upgrade   опции: --version X.Y.Z --dry-run --yes --verify-attestation
+    ```
 
 ## Полезные флаги `ai-runner run`
 
@@ -129,6 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 | `--measure-space` | отчёт о потребителях места для страницы «Хранилище» (раз в 6 ч) |
 | `--usage-probe` | обновлять лимиты Claude Code запросом без расхода токенов |
 | `--repo-seed owner/name=/abs/path` | заполнить первое зеркало большого репозитория из локальной копии |
+| `--self-update=system\|user` | разрешить **Обновить агент** из панели (ставит `install.sh` с systemd; пустое значение выключает) |
 | `--allow-terminal` | разрешить владельцу открыть shell на этом хосте из панели (по умолчанию выключено; **вне песочницы**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | раннеры GitHub Actions, см. [Раннеры GitHub Actions](github-runners.md) |
 

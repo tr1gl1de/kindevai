@@ -60,7 +60,7 @@ Go (version in `go.mod`), Node.js 24+ and npm (only to build the web UI), `make`
 
 One command, on Linux, WSL2 or macOS (amd64, arm64). It installs the latest release after checking its SHA256 (and
 its build provenance when `gh` is logged in) and sets up a systemd service (on macOS a launchd agent for the runner; the Control Plane there is started by hand). No root needed; as root it installs
-system-wide. Run the same command to upgrade; an existing service file is never overwritten.
+system-wide. To upgrade, run it again with `--upgrade` (see [Upgrading with one command](#upgrading-with-one-command)).
 
 ```bash
 # Control Plane on http://127.0.0.1:8080
@@ -1144,6 +1144,57 @@ and never run two Control Planes on the same data. To upgrade, export first, the
 `docker compose --profile https pull && docker compose --profile https up -d`. Migrations run on start. Then
 upgrade the runners.
 
+#### Upgrading with one command
+
+The same `install.sh` upgrades an existing installation in place. It detects the installation (binary, service file,
+and the data directory named in it) even without `--upgrade`. With `--upgrade` it refuses to run when nothing is
+installed:
+
+```bash
+# Control Plane (binary install), then each runner machine; add --version X.Y.Z to pin a release
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
+# as root for system services: ... | sudo sh -s -- runner --upgrade
+# see what would change first, or run without a question (automation):
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade --dry-run
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade --yes
+```
+
+What happens:
+
+1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the binary stays; the
+   runner's service file is still brought up to date (and the runner restarted and checked only if it changed).
+2. It downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
+   in it also checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run
+   (`version`) before it replaces anything.
+3. On a terminal it asks before upgrading; `--yes` skips the question, and without a terminal none is asked. It then
+   keeps the old binary as `<binary>.prev` and swaps in the new one with a rename.
+4. **Runner**: it merges the service file instead of keeping it as it is. Kindevai's own settings come from the new
+   release (`Restart`, `TimeoutStopSec`, `KillMode`, the hardening options, the CI settings). Everything that is yours
+   stays: every flag on the `ExecStart` line (`--max-parallel-steps`, `--allow-terminal`, `--ci-workloads`, …),
+   `Environment=` variables (proxy, CLI home), `User=` and any other setting or section. Comments come from the
+   template. The previous file is kept as `<unit>.bak`. When nothing changes, the file is not touched.
+5. It restarts the service and checks it. **Control Plane**: `/api/health` must answer within 30 s; before migrating,
+   the Control Plane itself writes the [pre-migration backup](#automatic-backup-before-migrations). **Runner**: the
+   service must stay active, with no automatic restart, for 15 s.
+6. **On failure it rolls back on its own** (systemd services; a macOS launchd runner is only replaced and restarted,
+   and an install without a service just gets the new binary): the previous binary (and the runner's previous service file) come back and
+   the service restarts. If the previous Control Plane then refuses a database the new one already migrated, the
+   installer prints the newest pre-migration backup and the commands to restore it.
+
+**Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
+an export as well is still a good idea:
+
+```bash
+docker compose exec cp ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # optional
+sed -i 's/^KINDEV_IMAGE_TAG=.*/KINDEV_IMAGE_TAG=X.Y.Z/' .env       # or export KINDEV_IMAGE_TAG=X.Y.Z
+docker compose --profile https pull && docker compose --profile https up -d
+docker compose logs cp | grep -E 'backed up before applying migrations|control plane listening'
+```
+
+To roll back, set the previous tag again. If the new release migrated the database, restore the pre-migration backup
+first (below). Then upgrade the runners with `install.sh runner --upgrade`.
+
 #### Automatic backup before migrations
 
 Migrations are forward-only and run when a new Control Plane starts. Before it applies pending migrations to an
@@ -1185,7 +1236,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
 
    No existing table or column changes; they run when the new Control Plane starts.
 2. **Upgrade the Control Plane** (new `KINDEV_IMAGE_TAG`, `pull`, `up -d`), then **the runners** to the same release:
-   run `install.sh runner` again on each machine (it upgrades the binary and keeps the enrollment and the service file).
+   run `install.sh runner --upgrade` on each machine (it upgrades the binary, keeps the enrollment and merges the service file).
    Older runners keep working with a newer Control Plane; they just get no metrics or CI workloads.
 3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write** and
    approve it on each installation. Until then the existing integration works as before; only runner registration is
@@ -1193,8 +1244,8 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
 4. **Enable CI workloads on a server**: new servers added with **Add server via SSH** get it automatically. On an
    existing runner, run as root `install.sh runner --ci-workloads` — it writes the polkit rule
    `/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules` (the `kindevai-runner` user may only `set-property`, `start`
-   and `stop` the `kindevai-ghr*.slice` units) but **keeps an existing service file**, so add these settings to it by
-   hand (`systemctl edit --full kindevai-runner`), or delete the file before running the installer:
+   and `stop` the `kindevai-ghr*.slice` units) and merges these settings into the existing service file, keeping your
+   own flags (releases before KIN-234 kept the file as it was; add them by hand there: `systemctl edit --full kindevai-runner`):
    ```ini
    [Unit]
    After=network-online.target docker.service
@@ -1205,7 +1256,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
    TimeoutStopSec=90s
    Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s
    ```
-   then `systemctl daemon-reload && systemctl restart kindevai-runner`. Without the last two lines the agent stops
+   The installer reloads and restarts the service itself. Without the last two lines the agent stops
    its runners within 25 s on a shutdown. Requirements: Linux with Docker and the `docker` group, systemd, and a
    working strict egress sandbox — on such a server AI attempts run only in the strict sandbox (an attempt with a
    non-strict network profile is refused), because the runner's user can reach Docker.

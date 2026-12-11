@@ -1,0 +1,43 @@
+/* Kindevai Brand System v1.0 (docs/brand): Honey #FFB928 (main action), Charcoal #242420 (text),
+   Cream #F9F6EC (background), Sage #899680 (supporting graphics). Fonts are never loaded from a CDN. */
+:root {
+  --md-text-font: "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #242420;
+  --md-primary-fg-color--light: #3a3a34;
+  --md-primary-fg-color--dark: #161614;
+  --md-primary-bg-color: #F9F6EC;
+  --md-primary-bg-color--light: #F9F6ECb3;
+  --md-accent-fg-color: #b57a00;
+  --md-accent-fg-color--transparent: #FFB9281a;
+  --md-default-bg-color: #FFFDF7;
+  --md-default-fg-color: #242420;
+  --md-typeset-a-color: #8a5d00;
+}
+[data-md-color-scheme="slate"] {
+  --md-hue: 60;
+  --md-primary-fg-color: #242420;
+  --md-primary-fg-color--light: #3a3a34;
+  --md-primary-fg-color--dark: #161614;
+  --md-primary-bg-color: #F9F6EC;
+  --md-accent-fg-color: #FFB928;
+  --md-accent-fg-color--transparent: #FFB9281a;
+  --md-default-bg-color: #1b1b18;
+  --md-typeset-a-color: #FFB928;
+}
+.md-header, .md-tabs { background-color: #242420; }
+.md-typeset .md-button--primary {
+  background-color: #FFB928; border-color: #FFB928; color: #242420;
+}
+.md-typeset .md-button--primary:hover { background-color: #e6a51f; border-color: #e6a51f; color: #242420; }
+.md-typeset .md-button { border-radius: .6rem; }
+.kv-hero { text-align: center; margin: 1rem 0 2rem; }
+.kv-hero img { max-width: 360px; width: 80%; }
+.kv-hero .kv-tagline { font-size: 1.1rem; color: #899680; margin-top: .4rem; }
+.md-typeset .grid.cards > ul > li { border-radius: .8rem; }
+.md-typeset h1.kv-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}

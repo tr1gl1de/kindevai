@@ -3,8 +3,10 @@
 package httpapi
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -424,8 +426,16 @@ type StartRequest struct {
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request, p auth.Principal, id string) {
 	var req StartRequest
-	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &req) {
-		return
+	// The body is optional: none (also a chunked empty one) is a plain start.
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); err == nil {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{body, r.Body}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
 	}
 	if !req.ConfirmPublicDind {
 		h.runOp(w, r, p, id, domain.OpStart)

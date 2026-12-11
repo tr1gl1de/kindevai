@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -346,6 +347,9 @@ func TestPublicDindAPI(t *testing.T) {
 	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false); code != http.StatusForbidden || out["error"] != "step_up_required" {
 		t.Fatalf("confirmed start without step-up: %d %v", code, out)
 	}
+	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, true); code != http.StatusForbidden {
+		t.Fatalf("member confirmed start: %d", code)
+	}
 	su.granted[httpapi.PublicDindStartScope(id)] = true
 	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false); code != http.StatusAccepted {
 		t.Fatalf("confirmed start: %d %v", code, out)
@@ -368,5 +372,26 @@ func TestPublicDindAPI(t *testing.T) {
 	hs := out["runners"].([]any)[0].(map[string]any)["id"].(string)
 	if code, out := do(t, srv, "POST", "/api/ghrunners/"+hs+"/start", "", false); code != http.StatusAccepted {
 		t.Fatalf("private host-socket start: %d %v", code, out)
+	}
+}
+
+// Review finding (KIN-223): a start with an empty chunked body (no Content-Length) is a plain start, not a 400.
+func TestStartWithAnEmptyChunkedBody(t *testing.T) {
+	t.Parallel()
+	srv, _ := setup(t)
+	_, out := do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":500}`, false)
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	req, err := http.NewRequestWithContext(t.Context(), "POST", srv.URL+"/api/ghrunners/"+id+"/start", io.NopCloser(strings.NewReader("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = -1
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("chunked empty start: %d", res.StatusCode)
 	}
 }

@@ -194,6 +194,11 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 			return err
 		}
 	}
+	if r.PublicDind() { // the public-repository warning is not the runner's status reason (KIN-223)
+		if err := s.clear(ctx, r, AlertProblem, ReasonPublicRepositoryDind); err != nil {
+			return err
+		}
+	}
 	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindRemoved, Subject: subject(r.ID),
 		Details: map[string]string{"name": r.Name, "node": r.NodeID, "repository": r.Repo.FullName}})
 }

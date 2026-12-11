@@ -130,3 +130,29 @@ func TestDindRunnerOfARepositoryTurnedPublicIsReported(t *testing.T) {
 		t.Fatalf("%d cleared", len(cleared))
 	}
 }
+
+// Review finding (KIN-223): removing a dind runner of a public repository withdraws its public-repository alert.
+func TestRemovingAPublicDindRunnerClearsItsAlert(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rs, err := f.svc.Deploy(t.Context(), owner, dindDeploy(3, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Operate(t.Context(), owner, rs[0].ID, domain.OpRemove); err != nil {
+		t.Fatal(err)
+	}
+	applies := f.cmds.applies(t, "nodea")
+	f.status(t, "nodea", applies[len(applies)-1].Generation)
+	if _, err := f.repo.Runner(t.Context(), rs[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("not removed: %v", err)
+	}
+	want := AlertKey(AlertProblem, rs[0].ID, ReasonPublicRepositoryDind)
+	for _, m := range f.out.topic(TopicAlertCleared) {
+		var p map[string]string
+		if json.Unmarshal(m.Payload, &p) == nil && p["dedupKey"] == want {
+			return
+		}
+	}
+	t.Fatalf("%s not cleared", want)
+}

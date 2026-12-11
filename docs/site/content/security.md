@@ -1,0 +1,104 @@
+# Security model
+
+Kindevai lets AI agents change your code. Its design assumes that **task text, repository files and CLI output are
+untrusted** and must never widen anyone's permissions.
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+  subgraph trusted["Trusted"]
+    O["Owner<br/>(passkey / password / Telegram,<br/>step-up for dangerous actions)"]
+    CP["Control Plane<br/>policy, approvals, guards, vault"]
+    GHR["GitHub rulesets<br/>on main/master"]
+  end
+  subgraph semi["Your machines"]
+    R["ai-runner daemon<br/>Ed25519 identity, approved per project"]
+  end
+  subgraph untrusted["Untrusted"]
+    T["Task text, YouTrack issue,<br/>KB articles"]
+    REPO["Repository files<br/>(AGENTS.md, CLAUDE.md, …)"]
+    AI["AI CLI process<br/>and its output"]
+  end
+  O --> CP
+  CP -- "signed commands over WSS" --> R
+  R -- "sandbox: worktree, no HOME,<br/>egress via allowlist proxy" --> AI
+  T -. "fenced as data" .-> AI
+  REPO -. "reported with SHA-256" .-> CP
+  AI -. "masked, size-capped output" .-> CP
+```
+
+## Layers of protection
+
+| Layer | What it does |
+|---|---|
+| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. L2/L3 plans and their merges wait for the Owner. Approvals are bound to a plan revision and its hash. |
+| **Scope check** | A step that changes files outside its approved scope (or above the approved risk) is stopped until the Owner approves the extra files. |
+| **Independent review and real tests** | The runner runs the repository's test command itself; a separate reviewer (another CLI when possible, read-only) must approve. |
+| **CI and merge gate** | Only green CI merges, as a merge commit pinned to the expected head SHA. A repository without CI is never merged automatically. |
+| **`main`/`master` guard** | Every GitHub request passes a default-deny guard in code: only the platform's known writes are allowed and any write targeting `main`/`master` is refused. Plus the required [rulesets](installation.md#protect-main). |
+| **Least-privilege GitHub tokens** | Installation tokens are minted per repository with minimal permissions, cached in memory only, and handed to git through a credential helper — never in arguments, environment, files or remote URLs. Agents never get *Administration*. |
+| **Encrypted vault** | Credentials (GitHub App key, YouTrack and Telegram tokens, proxy passwords) are encrypted with AES-256-GCM under `master.key` and are write-only in the API. |
+| **Audit log** | Append-only (database triggers refuse changes), values that look like secrets stored as `[redacted]`. |
+
+## The runner sandbox { #sandbox }
+
+On Linux and WSL2, a step whose network profile is `strict` runs in a **per-attempt sandbox** built by the runner
+without root:
+
+- **Network**: new user, network and mount namespaces; nftables rejects everything except the runner's local proxy
+  adapter, which applies the allowlist and goes through your upstream proxy. Direct TCP, DNS and UDP are blocked.
+- **Filesystem**: system directories read-only; only the attempt's worktree and state directory writable; the
+  repository mirror read-only; a private `/tmp`; a private `HOME` with **copies** of the CLI login files only. The
+  runner's real `HOME` (SSH keys), its data directory and key, `/run` (Docker socket), `/mnt` (Windows drives) are
+  absent.
+- **Preflight**: before the CLI starts, a check inside the sandbox must prove the proxy works, the egress IP is as
+  expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
+  direct fallback.
+- **Permission bypass** (`--dangerously-skip-permissions` and the like) is granted **only** inside a verified sandbox.
+
+!!! warning "Without the sandbox"
+    On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what
+    that user can (SSH keys, other repositories). The permission bypass then stays off and the CLI asks before
+    acting. Use strict egress for untrusted tasks.
+
+## Runner identity
+
+- Enrollment uses a one-time token (256 bits, 10 minutes, only its SHA-256 stored) read from a hidden prompt or a
+  0600 file — never from argv.
+- The runner's Ed25519 key never leaves the host. Every connection is a challenge-response bound to the connection
+  and the Control Plane's address; a relay cannot reuse a signature. Only **approved** runners receive work, and only
+  for the projects you granted.
+- TLS is always verified; plain `ws://` is accepted only from loopback (and the local Compose network).
+- Disabling or revoking a runner cuts its connection at once and fails its running attempts, which retry elsewhere.
+
+## Secrets in output
+
+Runners mask the secrets they hold and secret-shaped strings (tokens, API keys, passwords in URLs, PEM keys)
+before output is spooled; the Control Plane masks every chunk again before storing it and once more when the UI
+reads it.
+
+## Accounts and sessions { #accounts }
+
+- First Owner via a one-time setup token from the host; then sign-in by **passkey**, **Telegram** or
+  **password** (12+ characters). Server-side sessions: HttpOnly, SameSite=Strict cookies, 12 h idle / 7 days max.
+- Dangerous actions (removing GitHub runners, provisioning, the runner terminal…) require a fresh **step-up**.
+- Lost the Owner account? Whoever can run commands on the host is trusted to recover it:
+
+    ```bash
+    ai-platform recover-owner --data-dir ./data --public-url https://kindevai.example.com
+    # Docker: docker compose exec cp ai-platform recover-owner --public-url https://kindevai.example.com
+    ```
+
+    It prints a one-time link valid for 15 minutes, is audited and raises a critical alert. Afterwards, check
+    **Audit log → Review recent security changes**.
+
+## Optional features that widen access
+
+| Feature | Default | Risk |
+|---|---|---|
+| Runner terminal (`ai-runner run --allow-terminal`) | **off**, only the runner host can enable it | An Owner shell on the runner host **outside the sandbox**; step-up, audited, time-limited. |
+| CI workloads (`--ci-workloads`) | off | The runner joins the `docker` group (root-equivalent). AI attempts then run only in the strict sandbox. |
+| `host-socket` GitHub runners (`--allow-host-socket`) | off | Jobs reach the host's Docker socket — root on the node, no resource limits. Never for public repositories. |
+| Artifact share links | on (needs HTTPS) | Anyone with the link can download one file; one-time and 24 h by default. Turn off with `--artifact-shares=false`. |
+

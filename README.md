@@ -11,6 +11,10 @@
 
 [Русская версия](README.ru.md)
 
+> **Documentation: [tr1gl1de.github.io/kindevai](https://tr1gl1de.github.io/kindevai/)** — quick start, installation,
+> runners, how it works, security model, configuration reference, upgrades and troubleshooting (EN/RU). Sources in
+> [`docs/site/`](docs/site/); this README keeps the full reference.
+
 Kindevai is a self-hosted platform that turns YouTrack tasks into code changes executed by AI CLIs (Codex, Claude
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
@@ -44,6 +48,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `internal/` | Go packages of the Control Plane (`internal/runner/...`: the runner, `internal/protocol`: shared wire messages) |
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
+| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
 | `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` load measurement) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 
@@ -873,7 +878,8 @@ Owner reads the log on the **Audit log** page or at `GET /api/audit?actor=&proje
 
 ### Backup, restore and moving the installation
 
-Automatic backups are not part of the MVP; `export`/`import` move an installation by hand. The Control Plane is a
+Besides the automatic copy taken before migrations (see [Backups and upgrades](#9-backups-and-upgrades)),
+`export`/`import` back up and move an installation by hand. The Control Plane is a
 single instance: besides the lock file `data/ai-platform.lock` it keeps an instance record (host, pid, heartbeat) in
 the database, so a second process on the same data refuses to start — even over a network file system. A restart on the same
 host takes the record over at once; from another host it expires 30 seconds after the last heartbeat, and an instance
@@ -1105,8 +1111,8 @@ YouTrack hosts. The **network test** checks the profile from a runner before you
 
 ### 9. Backups and upgrades
 
-There are no automatic backups in the MVP. Copy the encryption key once and keep it apart from the archives (it
-never changes), then export regularly. Export works while the Control Plane is serving:
+The only automatic backup is the pre-migration copy described below. Copy the encryption key once and keep it apart
+from the archives (it never changes), then export regularly. Export works while the Control Plane is serving:
 
 ```bash
 docker compose cp cp:/data/secrets/master.key ./kindevai-master.key && chmod 600 ./kindevai-master.key  # once
@@ -1120,6 +1126,30 @@ To move or restore, follow [Backup, restore and moving the installation](#backup
 and never run two Control Planes on the same data. To upgrade, export first, then set the new `KINDEV_IMAGE_TAG`,
 `docker compose --profile https pull && docker compose --profile https up -d`. Migrations run on start. Then
 upgrade the runners.
+
+#### Automatic backup before migrations
+
+Migrations are forward-only and run when a new Control Plane starts. Before it applies pending migrations to an
+existing database it writes a consistent copy (SQLite `VACUUM INTO`) to `<data-dir>/backups/`, named
+`pre-migration-<UTC time>-v<from>-to-v<to>.db` (mode 0600), and logs `database backed up before applying migrations
+path=…`. Nothing is written when the schema is already current. The newest 3 copies are kept
+(`ai-platform serve --pre-migration-backups N` or `KINDEV_PRE_MIGRATION_BACKUPS=N`; `0` turns them off and logs a
+warning); other files in that directory are never touched. **If the backup fails, nothing is migrated and the
+Control Plane does not start** — free disk space or fix the directory's permissions and start it again. The copy
+holds secrets encrypted with the installation key, which it does not contain: restore it on the same installation.
+
+To roll back an upgrade with it (Docker paths shown; for a binary install use the data directory, e.g.
+`/var/lib/kindevai/data`):
+
+1. Stop the Control Plane: `docker compose stop cp` (or `systemctl stop kindevai`).
+2. Replace the database with the copy and drop the old WAL files (the image has no shell):
+   ```bash
+   b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # ls the backups directory to pick one
+   docker run --rm -v kindevai_data:/data busybox sh -c \
+     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+   ```
+3. Start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again instead would
+   back the restored database up and migrate it once more.
 
 #### Upgrading an existing installation
 

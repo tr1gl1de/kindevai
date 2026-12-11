@@ -1,0 +1,136 @@
+# Kindevai documentation site (KIN-235): user and operator docs, EN + RU, published to GitHub Pages by
+# .github/workflows/docs.yml. Specs stay in the YouTrack Knowledge Base. Build: make docs.
+site_name: Kindevai
+site_description: Self-hosted platform that turns YouTrack tasks into reviewed, merged code changes made by AI CLIs.
+site_url: https://tr1gl1de.github.io/kindevai/
+repo_url: https://github.com/tr1gl1de/kindevai
+repo_name: tr1gl1de/kindevai
+edit_uri: edit/dev/docs/site/content/
+docs_dir: content
+site_dir: build
+strict: true
+
+theme:
+  name: material
+  logo: assets/mark-dark.svg
+  favicon: assets/app-light.svg
+  font: false # no third-party font CDN (brand rule); the stylesheet names the brand fonts with system fallbacks
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle: { icon: material/brightness-auto, name: Switch to light mode }
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/brightness-7, name: Switch to dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/brightness-4, name: Switch to system preference }
+  features:
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+
+extra_css:
+  - assets/brand.css
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          name: English
+          build: true
+          default: true
+        - locale: ru
+          name: Русский
+          build: true
+          site_description: Self-hosted платформа, которая превращает задачи YouTrack в проверенные изменения кода от AI CLI.
+          nav_translations:
+            Get started: Начало
+            Home: Главная
+            Quick start: Быстрый старт
+            Installation: Установка
+            Connecting runners: Подключение раннеров
+            Concepts: Как устроено
+            How it works: Как это работает
+            Security model: Модель безопасности
+            Integrations: Интеграции
+            GitHub App: GitHub App
+            GitHub Actions runners: Раннеры GitHub Actions
+            Telegram and Mini App: Telegram и Mini App
+            Operations: Эксплуатация
+            Configuration reference: Справочник настроек
+            Upgrading and backups: Обновление и бэкапы
+            Troubleshooting and FAQ: Проблемы и FAQ
+
+nav:
+  - Get started:
+      - Home: index.md
+      - Quick start: quick-start.md
+      - Installation: installation.md
+      - Connecting runners: runners.md
+  - Concepts:
+      - How it works: how-it-works.md
+      - Security model: security.md
+  - Integrations:
+      - GitHub App: github.md
+      - GitHub Actions runners: github-runners.md
+      - Telegram and Mini App: telegram.md
+  - Operations:
+      - Configuration reference: configuration.md
+      - Upgrading and backups: upgrading.md
+      - Troubleshooting and FAQ: troubleshooting.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - footnotes
+  - def_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/tr1gl1de/kindevai
+  generator: false
+
+copyright: Kindevai — collective intelligence, individual care.

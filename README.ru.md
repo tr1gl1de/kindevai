@@ -11,6 +11,10 @@
 
 [English version](README.md)
 
+> **Документация: [tr1gl1de.github.io/kindevai/ru](https://tr1gl1de.github.io/kindevai/ru/)** — быстрый старт, установка,
+> раннеры, как это работает, модель безопасности, справочник настроек, обновления и решение проблем (RU/EN).
+> Исходники — в [`docs/site/`](docs/site/); этот README остаётся полным справочником.
+
 Kindevai — self-hosted платформа, которая превращает задачи YouTrack в изменения кода. Код пишут AI CLI (Codex, Claude
 Code, ZCode) на внешних runners по правилам согласования владельца. Проект в активной разработке; спецификация
 находится в Knowledge Base YouTrack (проект `KIN`, корневая статья `KIN-A-1`).
@@ -44,6 +48,7 @@ Code, ZCode) на внешних runners по правилам согласов�
 | `internal/` | Go-пакеты Control Plane (`internal/runner/...` — раннер, `internal/protocol` — общие wire-сообщения) |
 | `web/` | Dashboard на React + TypeScript (Vite); `web/embed.go` встраивает сборку |
 | `docs/brand/` | Фирменные материалы: логотип Kindevai, знак и wordmark (SVG; светлый, тёмный, монохромный); аватар Telegram-бота, фото Mini App и тексты бота в `telegram/` |
+| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его |
 | `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замер нагрузки `measure-cp.sh`) |
 | `.claude/` | Правила, агенты и skills Claude Code для разработки репозитория |
 
@@ -887,7 +892,8 @@ ai-runner cli-login status --cli-home <dir>                    # чем зало
 
 ### Резервное копирование, восстановление и перенос
 
-Автоматических бэкапов в MVP нет; `export`/`import` переносят установку вручную. Control Plane — единственный
+Кроме автоматической копии перед миграциями (см. [Резервные копии и обновления](#9-резервные-копии-и-обновления)),
+`export`/`import` вручную сохраняют и переносят установку. Control Plane — единственный
 экземпляр: кроме lock-файла `data/ai-platform.lock` он держит в базе запись экземпляра (хост, pid, heartbeat), поэтому
 второй процесс на тех же данных не стартует — даже через сетевую ФС. Перезапуск на том же хосте
 забирает запись сразу; для другого хоста она истекает через 30 секунд после последнего heartbeat, а экземпляр,
@@ -1122,8 +1128,8 @@ sudo sysctl --system
 
 ### 9. Резервные копии и обновления
 
-Автоматических резервных копий в MVP нет. Один раз скопируйте ключ шифрования и храните его отдельно от архивов
-(он не меняется), затем регулярно делайте export. Export работает, пока Control Plane обслуживает запросы:
+Единственная автоматическая копия — копия перед миграциями (см. ниже). Один раз скопируйте ключ шифрования и храните
+его отдельно от архивов (он не меняется), затем регулярно делайте export. Export работает, пока Control Plane обслуживает запросы:
 
 ```bash
 docker compose cp cp:/data/secrets/master.key ./kindevai-master.key && chmod 600 ./kindevai-master.key  # один раз
@@ -1138,6 +1144,30 @@ docker run --rm -v kindevai_data:/data busybox rm /data/$f   # в образе �
 запускайте два Control Plane на одних данных. Для обновления сначала сделайте export, затем задайте новый
 `KINDEV_IMAGE_TAG` и выполните `docker compose --profile https pull && docker compose --profile https up -d`.
 Миграции применяются при запуске. Затем обновите runners.
+
+#### Автоматическая копия перед миграциями
+
+Миграции только прямые и применяются при запуске нового Control Plane. Перед применением ожидающих миграций к
+существующей базе он записывает согласованную копию (SQLite `VACUUM INTO`) в `<data-dir>/backups/` с именем
+`pre-migration-<время UTC>-v<from>-to-v<to>.db` (права 0600) и пишет в лог `database backed up before applying
+migrations path=…`. Если схема уже актуальна, ничего не записывается. Хранятся 3 последние копии
+(`ai-platform serve --pre-migration-backups N` или `KINDEV_PRE_MIGRATION_BACKUPS=N`; `0` отключает их с
+предупреждением в логе); другие файлы в каталоге не трогаются. **Если копию сделать не удалось, миграции не
+применяются и Control Plane не запускается** — освободите место или исправьте права каталога и запустите снова.
+Секреты в копии зашифрованы ключом установки, которого в ней нет: восстанавливайте её в ту же установку.
+
+Откат обновления с её помощью (пути для Docker; для установки бинарником — каталог данных, например
+`/var/lib/kindevai/data`):
+
+1. Остановите Control Plane: `docker compose stop cp` (или `systemctl stop kindevai`).
+2. Замените базу копией и удалите старые WAL-файлы (в образе нет shell):
+   ```bash
+   b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # выберите копию: ls каталога backups
+   docker run --rm -v kindevai_data:/data busybox sh -c \
+     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+   ```
+3. Запустите **предыдущий релиз** (его `KINDEV_IMAGE_TAG` или бинарник). Если вместо этого снова запустить новый
+   релиз, он ещё раз сделает копию и применит миграции к восстановленной базе.
 
 #### Обновление существующей установки
 

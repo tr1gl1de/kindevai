@@ -189,8 +189,8 @@ func (r *Repository) AdvertisedCommands(ctx context.Context, runnerID string) ([
 		return nil, fmt.Errorf("reading runner capabilities: %w", err)
 	}
 	var j capsJSON
-	if err := json.Unmarshal([]byte(caps.String), &j); err != nil {
-		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	if json.Unmarshal([]byte(caps.String), &j) != nil {
+		return nil, nil // unreadable: the legacy set, never a runner no command can reach (the next report replaces it)
 	}
 	return j.Commands, nil
 }

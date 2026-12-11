@@ -216,3 +216,19 @@ func TestSpaceConsumersReplaceAndMachineHistory(t *testing.T) {
 		t.Fatalf("history = %+v", h)
 	}
 }
+
+// KIN-231 review finding: an unreadable capability report falls back to the legacy command set instead of failing
+// every command to that runner (including execution.assign and cancel).
+func TestAdvertisedCommandsOfACorruptReportFallBackToLegacy(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	runnerWith(t, r, "r1", true)
+	if _, err := d.ExecContext(t.Context(), `INSERT INTO runner_telemetry(runner_id, capabilities, capabilities_at)
+		VALUES ('r1', '{not json', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if cmds, err := r.AdvertisedCommands(t.Context(), "r1"); err != nil || cmds != nil {
+		t.Fatalf("AdvertisedCommands = %v, %v; want nil (legacy), no error", cmds, err)
+	}
+}

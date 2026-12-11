@@ -354,7 +354,13 @@ func (s *Service) applyAll(ctx context.Context, nodes map[string]bool) error {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if err := s.apply(ctx, id); err != nil {
+		err := s.apply(ctx, id)
+		if errors.Is(err, protocol.ErrAgentUpdateRequired) { // KIN-231: one outdated agent never wedges the sync
+			s.logger().Warn("skipping a node whose agent does not implement workloads.apply; update the agent",
+				"node", id, "err", err)
+			continue
+		}
+		if err != nil {
 			return err
 		}
 	}

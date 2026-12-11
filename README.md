@@ -179,6 +179,12 @@ project admin delete cards and configure columns, WIP limits, the key and the pr
 `GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
 `GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
 
+**Run with agent** (`POST /api/issues/{key}/run`, Owner and project admin) creates the card's one workflow task and
+starts planning with the card's description, comments and links as untrusted context; a card blocked by a card that
+is not done does not start unless the Owner forces it (`{"force": true}`, audited). Moving an agent's card into the
+auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
+done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
+
 ### Runners
 
 The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid

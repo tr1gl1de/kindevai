@@ -15,8 +15,8 @@ const MaxPromptBytes = 32 << 10
 func StepPrompt(t Task, p Plan, s PlanStep) string {
 	var head, tail strings.Builder
 	fmt.Fprintf(&head, "# Task: %s\n", t.Title)
-	if t.YouTrackIssue != "" {
-		fmt.Fprintf(&head, "YouTrack issue: %s\n", t.YouTrackIssue)
+	if r := t.Issue(); !r.IsZero() {
+		fmt.Fprintf(&head, "%s: %s\n", r.Label(), r.Key)
 	}
 	fmt.Fprintf(&tail, "\n## Your step: %s\n", s.Title)
 	fmt.Fprintf(&tail, "Step key: %s\nRepository: %s (the working directory is its checkout)\n", s.Key, s.Repository)
@@ -73,8 +73,8 @@ const verdictSchema = `{"verdict": "approve" | "changes_requested", "summary": "
 // stepFacts are the trusted facts of a plan step: the untrusted task title and plan text are fenced.
 func stepFacts(t Task, p Plan, s PlanStep, b *strings.Builder) {
 	fmt.Fprintf(b, "# Task %s", t.ID)
-	if t.YouTrackIssue != "" {
-		fmt.Fprintf(b, " (YouTrack issue %s)", t.YouTrackIssue)
+	if r := t.Issue(); !r.IsZero() {
+		fmt.Fprintf(b, " (%s %s)", r.Label(), r.Key)
 	}
 	b.WriteString("\n")
 	b.WriteString(fence("task", "title", t.Title))

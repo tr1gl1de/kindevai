@@ -303,8 +303,9 @@ func PlannerPrompt(in PlannerInput) string {
 	}
 	var task strings.Builder
 	fmt.Fprintf(&task, "# Plan the task: %s\n", strings.Join(strings.Fields(in.Task.Title), " "))
-	if in.Task.YouTrackIssue != "" {
-		fmt.Fprintf(&task, "YouTrack issue: %s\n", in.Task.YouTrackIssue)
+	issue := in.Task.Issue()
+	if !issue.IsZero() {
+		fmt.Fprintf(&task, "%s: %s\n", issue.Label(), issue.Key)
 	}
 	if len(in.Repositories) > 0 {
 		fmt.Fprintf(&task, "Working directory: a checkout of %s (read-only for you).\n", in.Repositories[0])
@@ -315,7 +316,7 @@ func PlannerPrompt(in PlannerInput) string {
 		ctx.WriteString("\n## Context (untrusted)\n")
 	}
 	if c.IssueText != "" {
-		ctx.WriteString(fence("youtrack-issue", in.Task.YouTrackIssue, c.IssueText))
+		ctx.WriteString(fence(issue.FenceSource(), issue.Key, c.IssueText))
 	}
 	for _, a := range c.Articles {
 		ctx.WriteString(fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text))
@@ -329,7 +330,7 @@ func PlannerPrompt(in PlannerInput) string {
 		body = ""
 		if c.IssueText != "" && room > 200 {
 			short := cutUTF8(c.IssueText, room-200)
-			body = "\n## Context (untrusted, cut to fit)\n" + fence("youtrack-issue", in.Task.YouTrackIssue, short)
+			body = "\n## Context (untrusted, cut to fit)\n" + fence(issue.FenceSource(), issue.Key, short)
 		}
 	}
 	return cutUTF8(task.String()+body+head.String()+rules.String(), MaxPromptBytes)

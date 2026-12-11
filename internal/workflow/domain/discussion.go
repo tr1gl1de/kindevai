@@ -324,8 +324,8 @@ func DiscussionPrompt(in DiscussionInput) string {
 
 	var head strings.Builder
 	fmt.Fprintf(&head, "# Plan discussion — task: %s\n", strings.Join(strings.Fields(in.Task.Title), " "))
-	if in.Task.YouTrackIssue != "" {
-		fmt.Fprintf(&head, "YouTrack issue: %s\n", in.Task.YouTrackIssue)
+	if r := in.Task.Issue(); !r.IsZero() {
+		fmt.Fprintf(&head, "%s: %s\n", r.Label(), r.Key)
 	}
 	if len(in.Repositories) > 0 {
 		fmt.Fprintf(&head, "Working directory: a checkout of %s (read-only for you).\n", in.Repositories[0])
@@ -398,7 +398,7 @@ func contextBlock(t Task, c PlanningContext, room int) string {
 	var b strings.Builder
 	b.WriteString("\n## Context (untrusted)\n")
 	if c.IssueText != "" {
-		b.WriteString(fence("youtrack-issue", t.YouTrackIssue, cutUTF8(c.IssueText, room-200)))
+		b.WriteString(fence(t.Issue().FenceSource(), t.Issue().Key, cutUTF8(c.IssueText, room-200)))
 	}
 	for _, a := range c.Articles {
 		f := fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text)

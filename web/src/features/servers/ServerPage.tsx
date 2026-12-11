@@ -19,6 +19,7 @@ import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../a
 import type { TFunction } from "i18next";
 import { useRunner } from "../runners/api";
 import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics, useNodePolicy } from "./api";
+import { AgentUpdateCard } from "./AgentUpdate";
 import { AgentVersion } from "./AgentVersion";
 import { ConnectionBadge } from "./ConnectionBadge";
 import { cores, cpuPercent, dockerVersion, filesystemPercent, memoryPercent, shareOf } from "./model";
@@ -69,6 +70,7 @@ function ServerView({ runner: r }: { runner: Runner }) {
       <p className="muted server-links">
         {t("servers.runnerCardHint")} <Link to={`/runners/${encodeURIComponent(r.id)}`}>{t("servers.runnerCard")}</Link>
       </p>
+      <AgentUpdateCard runner={r} />
       <Tabs
         label={t("servers.tabsLabel")}
         selected={tab}

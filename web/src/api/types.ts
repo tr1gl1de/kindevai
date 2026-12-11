@@ -2356,3 +2356,40 @@ export interface AgentQueues {
   queue: QueueItem[];
   truncated: boolean;
 }
+
+/** A card's file (KIN-250): the plan chat attachment's shape plus its uploader. */
+export interface CardAttachment {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  kind: AttachmentKind;
+  createdAt: string;
+  uploadedBy: string;
+  uploaderName?: string;
+  /** Set once the file was removed: only its name and size are left; the download answers 410. */
+  purgedAt?: string;
+  purgeReason?: CardAttachmentPurgeReason;
+  /** The viewer may delete it (its uploader or a tracker manager). */
+  canDelete: boolean;
+}
+
+/** Why a card's file was removed: its task finished, the card sat in a done column, it expired, or it was deleted. */
+export type CardAttachmentPurgeReason = "task_finished" | "card_done" | "expired" | "deleted";
+
+/** GET /api/issues/{key}/attachments. */
+export interface CardAttachments {
+  attachments: CardAttachment[];
+  limits: { maxFileBytes: number; maxCardBytes: number; maxCardFiles: number };
+  canUpload: boolean;
+}
+
+/** Codes of a refused card file (the error field of the response). */
+export type CardAttachmentErrorCode =
+  | "file_too_large"
+  | "card_too_large"
+  | "too_many_files"
+  | "unsupported_type"
+  | "empty_file"
+  | "quota_exceeded"
+  | "upload_busy";

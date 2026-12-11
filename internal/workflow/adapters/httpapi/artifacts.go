@@ -136,7 +136,7 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = d.File.Close() }()
 	a, f := d.Artifact, d.File
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadTimeout))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpx.DownloadTimeout))
 	disposition, ct := "attachment", a.ContentType
 	if a.Kind == domain.ArtifactBinary || a.Kind == domain.ArtifactArchive || a.Kind == domain.ArtifactOffice {
 		ct = "application/octet-stream"

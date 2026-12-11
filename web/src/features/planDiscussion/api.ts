@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
   AttachmentErrorCode,
   DiscussionAttachment,
@@ -76,46 +77,11 @@ export function attachmentError(e: unknown): { code: AttachmentErrorCode; limit:
 }
 
 /** An upload in progress: abort() cancels it. */
-export interface Upload {
-  done: Promise<DiscussionAttachment>;
-  abort: () => void;
-}
+export type Upload = UploadOf<DiscussionAttachment>;
 
-/**
- * Uploads one file as a draft (multipart, field "file"). XMLHttpRequest rather than fetch: it reports upload
- * progress (0..1). Errors are ApiErrors like api()'s (status 0: network or aborted).
- */
+/** Uploads one file as a draft (multipart, field "file"), reporting progress (0..1). */
 export function uploadAttachment(taskId: string, file: File, onProgress?: (p: number) => void): Upload {
-  const xhr = new XMLHttpRequest();
-  const done = new Promise<DiscussionAttachment>((resolve, reject) => {
-    xhr.open("POST", `${path(taskId)}/attachments`);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader("Accept", "application/json");
-    xhr.responseType = "text";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-    };
-    xhr.onload = () => {
-      let data: Record<string, unknown> | undefined;
-      try {
-        data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : undefined;
-      } catch {
-        data = undefined;
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data) {
-        resolve(data as unknown as DiscussionAttachment);
-        return;
-      }
-      const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-      reject(new ApiError(xhr.status, str(data?.error) ?? "unknown", str(data?.field), str(data?.message), data));
-    };
-    xhr.onerror = () => reject(new ApiError(0, "network"));
-    xhr.onabort = () => reject(new ApiError(0, "aborted"));
-    const form = new FormData();
-    form.append("file", file, file.name);
-    xhr.send(form);
-  });
-  return { done, abort: () => xhr.abort() };
+  return uploadFile<DiscussionAttachment>(`${path(taskId)}/attachments`, file, onProgress);
 }
 
 /** Removes a draft before it is sent. */

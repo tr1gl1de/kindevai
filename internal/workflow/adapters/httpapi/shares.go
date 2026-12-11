@@ -290,7 +290,7 @@ func (h *Handler) shareDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadTimeout))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpx.DownloadTimeout))
 	sharePageHeaders(w)
 	hd := w.Header()
 	hd.Set("Content-Type", "application/octet-stream") // never rendered, whatever the bytes

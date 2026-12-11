@@ -117,10 +117,11 @@ func (w *fakeWorkflow) CancelForIssue(_ context.Context, issueID string, _ proje
 }
 
 type env struct {
-	t  *testing.T
-	h  http.Handler
-	db *sql.DB
-	wf *fakeWorkflow
+	t   *testing.T
+	h   http.Handler
+	db  *sql.DB
+	wf  *fakeWorkflow
+	svc *app.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -153,7 +154,7 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{t: t, h: h, db: d, wf: wf}
+	return &env{t: t, h: h, db: d, wf: wf, svc: svc}
 }
 
 func (e *env) do(user, method, path string, body any, hdr ...string) *httptest.ResponseRecorder {

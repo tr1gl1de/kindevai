@@ -23,10 +23,14 @@ type Service struct {
 	People   People
 	Workflow Workflow
 	Runs     AutoRunner // optional (KIN-242)
-	Tx       TxRunner
-	Audit    AuditLog
-	Now      func() time.Time
-	NewID    func() string
+	// AttachmentRows, Files and Intake keep card attachments (KIN-250); any of them nil: attachments are off.
+	AttachmentRows AttachmentRepository
+	Files          FileStore
+	Intake         FileIntake
+	Tx             TxRunner
+	Audit          AuditLog
+	Now            func() time.Time
+	NewID          func() string
 }
 
 var errNotWired = errors.New("tracker: transactions or audit log not configured")

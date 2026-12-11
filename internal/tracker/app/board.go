@@ -1,0 +1,140 @@
+package app
+
+import (
+	"context"
+	"strings"
+
+	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
+	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
+)
+
+// DefaultDoneLimit is how many of the newest cards a done column shows (RFC §6).
+const DefaultDoneLimit = 50
+
+// BoardQuery is GET /api/projects/{id}/board's filter as the client sends it.
+type BoardQuery struct {
+	Assignee string // "agent", "user:<id>", "none" or ""
+	LabelID  string
+	Priority string
+	Blocked  bool
+	Query    string
+}
+
+// Board is a project's board: columns with counts, the filtered cards in column and rank order, and what each
+// card shows of its blockers, task and assignee. Version is the ETag.
+type Board struct {
+	Settings      domain.Settings
+	Columns       []domain.Column
+	Counts        map[string]int
+	Issues        []domain.Issue
+	BlockedBy     map[string][]string // card id -> keys of open cards blocking it
+	Tasks         map[string]TaskSummary
+	Labels        []domain.Label
+	Names         map[string]string
+	DoneTruncated bool
+}
+
+// BoardVersion returns the board's current version for a conditional GET without loading the cards.
+func (s *Service) BoardVersion(ctx context.Context, a projects.Actor, projectID string) (int64, error) {
+	p, err := s.open(ctx, a, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return p.settings.BoardVersion, nil
+}
+
+// Board is GET /api/projects/{id}/board. It runs a fixed number of queries whatever the number of cards.
+func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string, q BoardQuery) (Board, error) {
+	p, err := s.open(ctx, a, projectID)
+	if err != nil {
+		return Board{}, err
+	}
+	f := BoardFilter{ProjectID: projectID, LabelID: q.LabelID, BlockedOnly: q.Blocked, DoneLimit: DefaultDoneLimit}
+	switch q.Assignee {
+	case "":
+	case "none":
+		f.Unassigned = true
+	default:
+		f.Assignee = domain.Assignee(q.Assignee)
+		if err := f.Assignee.Validate(); err != nil {
+			return Board{}, err
+		}
+	}
+	if q.Priority != "" {
+		if f.Priority = domain.Priority(q.Priority); !f.Priority.Valid() {
+			return Board{}, &domain.ValidationError{Field: "priority", Code: "priority"}
+		}
+	}
+	text := strings.TrimSpace(q.Query)
+	if len(text) > 200 {
+		return Board{}, &domain.ValidationError{Field: "q", Code: "query_too_long"}
+	}
+	if k, err := domain.ParseIssueKey(strings.ToUpper(text)); err == nil && k.Key == p.settings.Key {
+		f.Number = k.Number
+	} else {
+		f.Query = text
+	}
+	b := Board{Settings: p.settings}
+	if b.Columns, err = s.Repo.Columns(ctx, projectID); err != nil {
+		return Board{}, err
+	}
+	if b.Counts, err = s.Repo.ColumnCounts(ctx, projectID); err != nil {
+		return Board{}, err
+	}
+	if b.Issues, err = s.Repo.Board(ctx, f); err != nil {
+		return Board{}, err
+	}
+	if b.Labels, err = s.Repo.Labels(ctx, projectID); err != nil {
+		return Board{}, err
+	}
+	shown := map[string]int{}
+	ids := make([]string, len(b.Issues))
+	users := []string{}
+	for n, i := range b.Issues {
+		ids[n] = i.ID
+		shown[i.ColumnID]++
+		if u := i.Assignee.UserID(); u != "" {
+			users = append(users, u)
+		}
+	}
+	for _, c := range b.Columns {
+		if c.Category == domain.CategoryDone && shown[c.ID] >= DefaultDoneLimit && b.Counts[c.ID] > shown[c.ID] {
+			b.DoneTruncated = true
+		}
+	}
+	if b.BlockedBy, err = s.blockerKeys(ctx, p.settings.Key, ids); err != nil {
+		return Board{}, err
+	}
+	if b.Tasks, err = s.tasks(ctx, ids); err != nil {
+		return Board{}, err
+	}
+	b.Names, err = s.People.Names(ctx, uniq(users))
+	return b, err
+}
+
+// blockerKeys maps cards onto the keys of the open cards blocking them (one query for the blockers' numbers).
+func (s *Service) blockerKeys(ctx context.Context, key domain.Key, ids []string) (map[string][]string, error) {
+	open, err := s.Repo.OpenBlockers(ctx, ids)
+	if err != nil || len(open) == 0 {
+		return map[string][]string{}, err
+	}
+	var all []string
+	for _, bs := range open {
+		all = append(all, bs...)
+	}
+	blockers, err := s.Repo.IssuesByIDs(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string]string, len(blockers))
+	for _, b := range blockers {
+		keys[b.ID] = b.Key(key).String()
+	}
+	out := make(map[string][]string, len(open))
+	for id, bs := range open {
+		for _, b := range bs {
+			out[id] = append(out[id], keys[b])
+		}
+	}
+	return out, nil
+}

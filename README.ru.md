@@ -169,6 +169,17 @@ Owner создаёт проекты и выдаёт участие (`project_adm
 `GET/POST /api/projects`, `GET /api/projects/{id}`, `GET /api/projects/{id}/members`,
 `PUT/DELETE /api/projects/{id}/members/{login}`.
 
+### Локальный трекер (канбан)
+
+У каждого проекта своя доска карточек (`<KEY>-<n>`, ключ из slug проекта) с колонками, приоритетами, исполнителем
+(участник или агент), метками, оценкой, описанием в Markdown, комментариями, связями `blocks`/`relates` (циклы
+запрещены) и историей карточки. Участники создают, правят, двигают и комментируют карточки; Owner и администратор
+проекта удаляют карточки и настраивают колонки, WIP-лимиты, ключ и провайдера. Изменения передают `version`
+карточки (`409`, если устарела); доска отвечает `304` на `If-None-Match`. API: `GET /api/projects/{id}/board`,
+`POST /api/projects/{id}/issues`, `GET/PATCH/DELETE /api/issues/{key}`, `POST /api/issues/{key}/move`,
+`GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
+`GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
+
 ### Раннеры
 
 Owner добавляет машину на странице **Раннеры**: **Добавить раннер** показывает одноразовый токен регистрации (256 бит,

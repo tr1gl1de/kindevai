@@ -3,6 +3,7 @@
   "provider": "local",
   "key": "DEMO",
   "keyLocked": true,
+  "version": 7,
   "autoRunColumnId": "c-doing",
   "stateMap": {
     "VERIFYING": "review"

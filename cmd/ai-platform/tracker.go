@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"time"
+
+	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
+	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
+	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
+	"github.com/tr1gl1de/kindevai/internal/server"
+	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
+	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
+	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+)
+
+// trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
+// workflow wiring (KIN-242); until then cards show no agent task.
+type trackerModule struct {
+	Service *trackerapp.Service
+	HTTP    server.Module
+}
+
+func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditModule, logger *slog.Logger) *trackerModule {
+	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB), Users: userDirectory{id.Users},
+		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
+	tp := trackerProjects{svc: projectsSvc, youtrack: integrationsdb.New(inst.DB), users: userDirectory{id.Users}}
+	svc := &trackerapp.Service{Repo: trackerdb.New(inst.DB), Access: tp, Projects: tp, People: tp,
+		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
+	return &trackerModule{Service: svc, HTTP: &trackerhttp.Handler{Service: svc, Logger: logger,
+		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}}
+}
+
+// trackerProjects gives the tracker the projects and identity contexts' app APIs, translating their errors.
+type trackerProjects struct {
+	svc      *projectsapp.Service
+	youtrack *integrationsdb.Repository
+	users    userDirectory
+}
+
+func (p trackerProjects) Access(ctx context.Context, a projects.Actor, projectID string) (projects.Access, error) {
+	acc, err := p.svc.Access(ctx, a, projectID)
+	if errors.Is(err, projects.ErrNotFound) {
+		return projects.Access{}, tracker.ErrNotFound
+	}
+	return acc, err
+}
+
+func (p trackerProjects) Project(ctx context.Context, id string) (trackerapp.ProjectInfo, error) {
+	pr, err := p.svc.Lookup(ctx, id)
+	if errors.Is(err, projects.ErrNotFound) {
+		return trackerapp.ProjectInfo{}, tracker.ErrNotFound
+	}
+	if err != nil {
+		return trackerapp.ProjectInfo{}, err
+	}
+	sn, err := p.youtrack.ProjectYouTrack(ctx, id)
+	if err != nil {
+		return trackerapp.ProjectInfo{}, err
+	}
+	return trackerapp.ProjectInfo{Slug: string(pr.Slug), YouTrack: sn != ""}, nil
+}
+
+func (p trackerProjects) Names(ctx context.Context, ids []string) (map[string]string, error) {
+	us, err := p.users.ByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(us))
+	for id, u := range us {
+		out[id] = u.Login
+	}
+	return out, nil
+}
+
+func (p trackerProjects) CanAssign(ctx context.Context, projectID, userID string) (bool, error) {
+	return p.svc.CanView(ctx, projectID, userID)
+}

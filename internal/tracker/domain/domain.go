@@ -30,6 +30,20 @@ var (
 	// ErrBlockedByOpenIssue: a blocking card is not done, so the agent does not start (owner decision §12-5);
 	// the Owner may override.
 	ErrBlockedByOpenIssue = errors.New("blocked by an issue that is not done")
+	// ErrForbidden: the actor sees the project but may not do this (HTTP 403).
+	ErrForbidden = errors.New("forbidden")
+	// ErrKeyTaken: another project already uses the key.
+	ErrKeyTaken = errors.New("project key is taken")
+	// ErrActiveTask: the card's workflow task is active, so it is not deleted, nor moved to backlog/todo/done
+	// without cancelling the task (RFC §3.5).
+	ErrActiveTask = errors.New("card has an active agent task")
+	// ErrWorkflowUnavailable: the workflow context is not wired (yet), so the tracker cannot tell or change the
+	// state of agent tasks.
+	ErrWorkflowUnavailable = errors.New("workflow is not available")
+	// ErrLinkExists: the two cards are already linked that way.
+	ErrLinkExists = errors.New("link exists")
+	// ErrTooManyIssues: the project reached MaxIssuesPerProject.
+	ErrTooManyIssues = errors.New("project has too many issues")
 )
 
 // ValidationError reports invalid input for one field with a stable code (API error {error, message, field}).

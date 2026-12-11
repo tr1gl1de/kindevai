@@ -1,0 +1,83 @@
+package app
+
+import (
+	"context"
+	"strings"
+
+	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
+	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
+)
+
+// MaxLabelsPerProject bounds a project's labels.
+const MaxLabelsPerProject = 200
+
+// Labels is GET /api/projects/{id}/labels.
+func (s *Service) Labels(ctx context.Context, a projects.Actor, projectID string) ([]domain.Label, error) {
+	if _, err := s.open(ctx, a, projectID); err != nil {
+		return nil, err
+	}
+	return s.Repo.Labels(ctx, projectID)
+}
+
+// SaveLabel is POST /api/projects/{id}/labels (id "") and PATCH …/labels/{id}: any project member; a name taken in
+// the project (case-insensitive) is domain.ErrConflict.
+func (s *Service) SaveLabel(ctx context.Context, a projects.Actor, projectID, id, name, color string) (domain.Label, error) {
+	var l domain.Label
+	err := s.inTx(ctx, func(ctx context.Context) error {
+		p, err := s.open(ctx, a, projectID)
+		if err != nil {
+			return err
+		}
+		if !p.access.CanEditIssues() {
+			return domain.ErrForbidden
+		}
+		ls, err := s.Repo.Labels(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		l = domain.Label{ID: id, ProjectID: projectID, Name: strings.TrimSpace(name), Color: strings.ToLower(color)}
+		if id == "" {
+			if len(ls) >= MaxLabelsPerProject {
+				return &domain.ValidationError{Field: "name", Code: "too_many_labels"}
+			}
+			l.ID = s.NewID()
+		} else if !hasLabel(ls, id) {
+			return domain.ErrNotFound
+		}
+		if err := l.Validate(); err != nil {
+			return err
+		}
+		if err := s.Repo.SaveLabel(ctx, l); err != nil {
+			return err
+		}
+		return s.Repo.BumpBoard(ctx, projectID)
+	})
+	return l, err
+}
+
+func hasLabel(ls []domain.Label, id string) bool {
+	for _, l := range ls {
+		if l.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// DeleteLabel is DELETE /api/projects/{id}/labels/{labelId}: the Owner and the project admin; the label leaves
+// every card.
+func (s *Service) DeleteLabel(ctx context.Context, a projects.Actor, projectID, id string) error {
+	return s.inTx(ctx, func(ctx context.Context) error {
+		p, err := s.open(ctx, a, projectID)
+		if err != nil {
+			return err
+		}
+		if !p.access.CanManageTracker() {
+			return domain.ErrForbidden
+		}
+		if err := s.Repo.DeleteLabel(ctx, projectID, id); err != nil {
+			return err
+		}
+		return s.Repo.BumpBoard(ctx, projectID)
+	})
+}

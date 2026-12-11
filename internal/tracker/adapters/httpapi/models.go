@@ -125,6 +125,7 @@ type TrackerSettingsView struct {
 	Provider        string            `json:"provider"` // local | youtrack
 	Key             string            `json:"key"`
 	KeyLocked       bool              `json:"keyLocked"` // the project has cards
+	Version         int64             `json:"version"`   // the board version; PUT sends it back (409 when stale)
 	AutoRunColumnID string            `json:"autoRunColumnId,omitempty"`
 	StateMap        map[string]string `json:"stateMap"` // workflow task state -> column category
 	Columns         []ColumnView      `json:"columns"`
@@ -182,4 +183,31 @@ type AddLinkRequest struct {
 // CommentRequest is POST /api/issues/{key}/comments and PATCH …/comments/{id}.
 type CommentRequest struct {
 	Body string `json:"body"`
+}
+
+// ColumnRequest is one column of PUT /api/projects/{id}/tracker: an existing column keeps its id, a new one has
+// none; the position is the column's place in the list. WIPLimit 0 = no limit.
+type ColumnRequest struct {
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	WIPLimit int    `json:"wipLimit,omitempty"`
+}
+
+// TrackerSettingsRequest is PUT /api/projects/{id}/tracker (Owner / project admin): the whole configuration.
+// Columns left out are deleted (only empty ones); the key changes only while the project has no cards; Version is
+// the board version read with the settings (409 when stale).
+type TrackerSettingsRequest struct {
+	Version         int64             `json:"version"`
+	Provider        string            `json:"provider"`
+	Key             string            `json:"key"`
+	AutoRunColumnID string            `json:"autoRunColumnId,omitempty"`
+	StateMap        map[string]string `json:"stateMap,omitempty"`
+	Columns         []ColumnRequest   `json:"columns"`
+}
+
+// LabelRequest is POST /api/projects/{id}/labels and PATCH …/labels/{labelId}.
+type LabelRequest struct {
+	Name  string `json:"name"`
+	Color string `json:"color"` // #rrggbb, lower case
 }

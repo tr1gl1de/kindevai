@@ -34,6 +34,8 @@ type BoardFilter struct {
 	BlockedOnly bool
 	Query       string // case-insensitive substring of the title or the key
 	DoneLimit   int    // the newest cards shown in done columns (default 50)
+	Unassigned  bool   // only cards without an assignee (KIN-241)
+	Number      int    // only the card with this number (a search for its key, KIN-241)
 }
 
 // Repository stores the tracker's aggregates (adapters/sqlite, KIN-241). Every method runs on db.Conn(ctx), so it
@@ -71,6 +73,55 @@ type Repository interface {
 
 	AppendEvents(ctx context.Context, events []domain.IssueEvent) error
 	Events(ctx context.Context, issueID string, limit int) ([]domain.IssueEvent, error)
+
+	// Added by KIN-241.
+
+	// SettingsByKey finds a project by its issue key prefix (GET /api/issues/{key}).
+	SettingsByKey(ctx context.Context, key domain.Key) (domain.Settings, error)
+	// BumpBoard advances the board version (the board's ETag) after a change of its cards.
+	BumpBoard(ctx context.Context, projectID string) error
+	CountIssues(ctx context.Context, projectID string) (int, error)
+	// ColumnCounts is the number of cards per column of a project (before filters).
+	ColumnCounts(ctx context.Context, projectID string) (map[string]int, error)
+	// IssuesByIDs loads cards without descriptions (link ends, names of blockers).
+	IssuesByIDs(ctx context.Context, ids []string) ([]domain.Issue, error)
+	// BlocksGraph is a project's blocks links: card id -> the cards it blocks (cycle check).
+	BlocksGraph(ctx context.Context, projectID string) (map[string][]string, error)
+	Comment(ctx context.Context, id string) (domain.Comment, error)
+	// CommentsPage lists a card's comments oldest first.
+	CommentsPage(ctx context.Context, issueID string, offset, limit int) ([]domain.Comment, error)
+	// DeleteLabel removes a label from the project and from its cards.
+	DeleteLabel(ctx context.Context, projectID, id string) error
+}
+
+// TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
+type TxRunner interface {
+	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// ProjectInfo is what the tracker needs of a project to set up its board.
+type ProjectInfo struct {
+	Slug     string
+	YouTrack bool // bound to a YouTrack project: its provider starts as youtrack
+}
+
+// ProjectCatalog looks projects up for the lazy tracker bootstrap (domain.ErrNotFound for an unknown project).
+type ProjectCatalog interface {
+	Project(ctx context.Context, id string) (ProjectInfo, error)
+}
+
+// People resolves the users a card names (assignee, author) through the identity and projects contexts.
+type People interface {
+	// Names maps user ids to logins; unknown ids are left out.
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// CanAssign reports whether the user may be a card's assignee: an enabled account that sees the project.
+	CanAssign(ctx context.Context, projectID, userID string) (bool, error)
+}
+
+// TaskCanceller is implemented by a Workflow adapter that can cancel a card's task: a move to
+// backlog/todo/done with cancelTask (RFC §3.5). Without it such a move is refused with domain.ErrActiveTask.
+type TaskCanceller interface {
+	CancelForIssue(ctx context.Context, issueID string, actor projects.Actor) error
 }
 
 // Access resolves an actor's standing in a project (the projects context): CanView, CanEditIssues,
@@ -115,4 +166,10 @@ type Workflow interface {
 	// ActiveTasks lists the project's workflow tasks in a non-terminal state (the provider switch refuses while
 	// there are any: owner decision §12-3, domain.ErrActiveTasks).
 	ActiveTasks(ctx context.Context, projectID string) ([]string, error)
+}
+
+// AutoRunner starts the agent when a card enters the project's auto-run column (KIN-242 implements it: it checks
+// the assignee, the actor's right to run and the blockers). It runs in the move's transaction.
+type AutoRunner interface {
+	AutoRun(ctx context.Context, a projects.Actor, s domain.Settings, i domain.Issue) error
 }

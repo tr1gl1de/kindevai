@@ -2186,6 +2186,8 @@ export interface TrackerSettings {
   provider: TrackerProvider;
   key: string;
   keyLocked: boolean;
+  /** The board version; PUT sends it back (409 when stale). */
+  version: number;
   autoRunColumnId?: string;
   stateMap: Partial<Record<TaskState, ColumnCategory>>;
   columns: BoardColumn[];
@@ -2230,6 +2232,30 @@ export interface RunIssueRequest {
 
 export interface RunIssueResponse {
   taskId: string;
+}
+
+/** One column of PUT /api/projects/{id}/tracker: an existing column keeps its id; position = order in the list. */
+export interface ColumnRequest {
+  id?: string;
+  name: string;
+  category: ColumnCategory;
+  wipLimit?: number;
+}
+
+/** PUT /api/projects/{id}/tracker (Owner / project admin); left-out columns are deleted (only empty ones). */
+export interface TrackerSettingsRequest {
+  version: number;
+  provider: TrackerProvider;
+  key: string;
+  autoRunColumnId?: string;
+  stateMap?: Partial<Record<TaskState, ColumnCategory>>;
+  columns: ColumnRequest[];
+}
+
+/** POST /api/projects/{id}/labels, PATCH …/labels/{labelId}. */
+export interface LabelRequest {
+  name: string;
+  color: string;
 }
 
 /** POST|DELETE /api/issues/{key}/links. */

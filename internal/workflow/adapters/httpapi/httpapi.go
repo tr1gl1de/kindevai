@@ -33,13 +33,28 @@ type TaskView struct {
 	ID            string    `json:"id"`
 	ProjectID     string    `json:"projectId"`
 	Title         string    `json:"title"`
-	YouTrackIssue string    `json:"youtrackIssue,omitempty"`
+	YouTrackIssue string    `json:"youtrackIssue,omitempty"` // deprecated: read issue (kept for one release)
+	Issue         *IssueRef `json:"issue,omitempty"`
 	State         string    `json:"state"`
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// IssueRef is the tracker issue a task came from (KIN-240): provider youtrack or local and the issue's key.
+type IssueRef struct {
+	Provider string `json:"provider"`
+	Key      string `json:"key"`
+	Href     string `json:"href,omitempty"`
+}
+
+func issueRef(r domain.IssueRef) *IssueRef {
+	if r.IsZero() {
+		return nil
+	}
+	return &IssueRef{Provider: string(r.Provider), Key: r.Key}
 }
 
 // AgentTimeView is a sum of agent time: milliseconds and none | running | complete | incomplete.
@@ -578,7 +593,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 }
 
 func taskView(t domain.Task) TaskView {
-	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue, State: string(t.State),
+	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
+		Issue: issueRef(t.Issue()), State: string(t.State),
 		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
 }

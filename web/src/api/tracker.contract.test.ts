@@ -1,0 +1,159 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type {
+  AddLinkRequest,
+  Board,
+  BoardColumn,
+  CommentRequest,
+  CreateIssueRequest,
+  IssueCard,
+  IssueComment,
+  IssueDetail,
+  IssueEvent,
+  IssueRef,
+  MoveIssueRequest,
+  PatchIssueRequest,
+  RunIssueRequest,
+  RunIssueResponse,
+  TrackerSettings,
+} from "./types";
+
+// KIN-240: the tracker's wire models are pinned by Go golden files (internal/tracker/adapters/httpapi/testdata).
+// Each sample below is typed with `satisfies`, so the typecheck fails when a field is missing, extra or of the wrong
+// type, and the test fails when the Go output differs from the sample. Change models.go, the goldens (go test
+// -update), types.ts and this file together.
+const goldenDir = join(dirname(fileURLToPath(import.meta.url)), "../../../internal/tracker/adapters/httpapi/testdata");
+
+function golden(name: string): unknown {
+  return JSON.parse(readFileSync(join(goldenDir, `${name}.golden.json`), "utf8"));
+}
+
+const at = "2026-12-11T09:00:00Z";
+
+const columns = [
+  { id: "c-todo", name: "To do", position: 0, category: "todo", count: 1 },
+  { id: "c-doing", name: "In progress", position: 1, category: "in_progress", wipLimit: 3, count: 1 },
+  { id: "c-done", name: "Done", position: 2, category: "done", count: 0 },
+] satisfies BoardColumn[];
+
+const card = {
+  id: "i-2",
+  key: "DEMO-2",
+  number: 2,
+  columnId: "c-doing",
+  rank: "i",
+  title: "Add login page",
+  priority: "high",
+  assignee: "agent",
+  assigneeName: "Kindevai agent",
+  labelIds: ["l-ui"],
+  estimateMinutes: 120,
+  blockedNote: "waiting for the design",
+  blockedBy: ["DEMO-1"],
+  task: { id: "t-9", state: "BLOCKED", blockReason: "runner" },
+  updatedAt: at,
+  version: 4,
+} satisfies IssueCard;
+
+const samples = {
+  issue_ref: { provider: "local", key: "DEMO-2", href: "/issues/DEMO-2" } satisfies IssueRef,
+  board: {
+    projectId: "p1",
+    provider: "local",
+    version: 7,
+    columns,
+    issues: [
+      {
+        id: "i-1",
+        key: "DEMO-1",
+        number: 1,
+        columnId: "c-todo",
+        rank: "a",
+        title: "Design",
+        priority: "normal",
+        labelIds: [],
+        updatedAt: at,
+        version: 4,
+      },
+      card,
+    ],
+    labels: [{ id: "l-ui", name: "ui", color: "#3b82f6" }],
+    doneTruncated: true,
+  } satisfies Board,
+  issue: {
+    ...card,
+    projectId: "p1",
+    description: "## Goal\nA login page.",
+    createdBy: "u1",
+    createdByName: "Max",
+    createdAt: at,
+    links: [
+      { kind: "blocked_by", issue: { id: "i-1", key: "DEMO-1", title: "Design", done: false } },
+      { kind: "relates", issue: { id: "i-3", key: "DEMO-3", title: "Docs", done: true } },
+    ],
+    canRun: true,
+    canManage: true,
+  } satisfies IssueDetail,
+  comments: [
+    {
+      id: "m1",
+      authorKind: "user",
+      authorId: "u1",
+      authorName: "Max",
+      body: "Please add SSO.",
+      createdAt: at,
+      editedAt: "2026-12-11T10:00:00Z",
+      deleted: false,
+    },
+    { id: "m2", authorKind: "agent", taskId: "t-9", body: "Plan is ready.", createdAt: at, deleted: false },
+    { id: "m3", authorKind: "system", body: "", createdAt: at, deleted: true },
+  ] satisfies IssueComment[],
+  history: [{ at, actor: "user:u1", field: "column", old: "To do", new: "In progress" }] satisfies IssueEvent[],
+  settings: {
+    projectId: "p1",
+    provider: "local",
+    key: "DEMO",
+    keyLocked: true,
+    autoRunColumnId: "c-doing",
+    stateMap: { VERIFYING: "review" },
+    columns,
+  } satisfies TrackerSettings,
+  create_issue: {
+    title: "Add login",
+    description: "## Goal",
+    columnId: "c-todo",
+    priority: "high",
+    assignee: "agent",
+    labelIds: ["l-ui"],
+    estimateMinutes: 120,
+  } satisfies CreateIssueRequest,
+  patch_issue: {
+    version: 4,
+    title: "Add login",
+    description: "## Goal",
+    priority: "critical",
+    assignee: "user:u1",
+    labelIds: ["l-ui"],
+    estimateMinutes: 120,
+    blockedNote: "",
+  } satisfies PatchIssueRequest,
+  move_issue: {
+    columnId: "c-done",
+    afterId: "i-1",
+    beforeId: "i-3",
+    version: 4,
+    cancelTask: true,
+  } satisfies MoveIssueRequest,
+  run_issue: { force: true } satisfies RunIssueRequest,
+  run_response: { taskId: "t-9" } satisfies RunIssueResponse,
+  add_link: { kind: "blocked_by", issueKey: "DEMO-1" } satisfies AddLinkRequest,
+  comment: { body: "LGTM" } satisfies CommentRequest,
+};
+
+describe("tracker API contract", () => {
+  it.each(Object.entries(samples))("%s matches the Go golden file", (name, sample) => {
+    expect(golden(name)).toEqual(sample);
+  });
+});

@@ -60,25 +60,28 @@ func parseNullTS(s sql.NullString) (*time.Time, error) {
 type scanner interface{ Scan(dest ...any) error }
 
 const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, blocked_from, reason, plan_revision,
-	created_by, created_at, updated_at, version`
+	created_by, created_at, updated_at, local_issue_id, blocked_at, version`
 
 func scanTask(row scanner) (domain.Task, error) {
 	var t domain.Task
-	var issue, blockReason, blockedFrom, createdBy sql.NullString
+	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt sql.NullString
 	var created, updated string
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Title, &issue, &t.State, &blockReason, &blockedFrom, &t.Reason.Detail,
-		&t.PlanRevision, &createdBy, &created, &updated, &t.Version)
+		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, domain.ErrNotFound
 	}
 	if err != nil {
 		return t, fmt.Errorf("reading task: %w", err)
 	}
-	t.YouTrackIssue, t.CreatedBy = issue.String, createdBy.String
+	t.YouTrackIssue, t.CreatedBy, t.LocalIssueID = issue.String, createdBy.String, localIssue.String
 	t.BlockReason, t.BlockedFrom = domain.WaitReason(blockReason.String), domain.TaskState(blockedFrom.String)
 	t.Reason.Code = t.BlockReason
 	if t.CreatedAt, err = parseTS(created); err == nil {
 		t.UpdatedAt, err = parseTS(updated)
+	}
+	if err == nil && blockedAt.Valid {
+		t.BlockedAt, err = parseTS(blockedAt.String)
 	}
 	if err != nil {
 		return t, fmt.Errorf("reading task %s: %w", t.ID, err)
@@ -86,14 +89,24 @@ func scanTask(row scanner) (domain.Task, error) {
 	return t, nil
 }
 
+// blockedAt stores the time a task became BLOCKED (NULL when it is not).
+func blockedAt(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return ts(t)
+}
+
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
-		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt))
+		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
+		blockedAt(t.BlockedAt))
 	switch {
-	case db.IsUniqueViolation(err) && strings.Contains(err.Error(), "youtrack_issue"):
+	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
+		strings.Contains(err.Error(), "local_issue_id")):
 		return app.ErrDuplicateIssue
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -120,9 +133,9 @@ func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue s
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SaveTask(ctx context.Context, t *domain.Task) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE tasks SET title = ?, state = ?, block_reason = ?, blocked_from = ?,
-		reason = ?, plan_revision = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
 		t.Title, t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom), t.Reason.Detail, t.PlanRevision,
-		ts(t.UpdatedAt), t.ID, t.Version)
+		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.ID, t.Version)
 	if err := oneRow(res, err, "saving task"); err != nil {
 		return err
 	}

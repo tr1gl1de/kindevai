@@ -1,0 +1,11 @@
+{
+  "title": "Add login",
+  "description": "## Goal",
+  "columnId": "c-todo",
+  "priority": "high",
+  "assignee": "agent",
+  "labelIds": [
+    "l-ui"
+  ],
+  "estimateMinutes": 120
+}

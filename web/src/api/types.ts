@@ -937,7 +937,10 @@ export interface Task {
   id: string;
   projectId: string;
   title: string;
+  /** Deprecated (KIN-240): read `issue`; kept for one release. */
   youtrackIssue?: string;
+  /** The tracker issue the task came from (KIN-240); absent for a manual task without a card. */
+  issue?: IssueRef;
   state: TaskState;
   blockReason?: WaitReason;
   reason?: string;
@@ -2035,4 +2038,181 @@ export interface DockerModes {
   foreignAt?: string;
   protected: boolean;
   modes: DockerModeProfile[];
+}
+
+/* ---- Local tracker (epic KIN-237, RFC KB KIN-A-34 §7). Mirrors internal/tracker/adapters/httpapi/models.go;
+   tracker.contract.test.ts checks these against the Go golden files. ---- */
+
+export type TrackerProvider = "local" | "youtrack";
+export type ColumnCategory = "backlog" | "todo" | "in_progress" | "review" | "blocked" | "done";
+export type IssuePriority = "critical" | "high" | "normal" | "low";
+/** "agent" (the platform's agent under the current routing) or "user:<id>". */
+export type IssueAssignee = "agent" | `user:${string}`;
+export type CommentAuthorKind = "user" | "agent" | "system";
+export type IssueLinkKind = "blocks" | "blocked_by" | "relates";
+
+/** A workflow task's tracker issue; href links to YouTrack or /issues/<key> when known. */
+export interface IssueRef {
+  provider: TrackerProvider;
+  key: string;
+  href?: string;
+}
+
+/** A board column; count = its cards before filters; no wipLimit = no limit. */
+export interface BoardColumn {
+  id: string;
+  name: string;
+  position: number;
+  category: ColumnCategory;
+  wipLimit?: number;
+  count: number;
+}
+
+export interface IssueLabel {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface IssueTask {
+  id: string;
+  state: TaskState;
+  blockReason?: WaitReason;
+}
+
+/** A card on the board (no description). blockedBy = keys of open cards blocking it. */
+export interface IssueCard {
+  id: string;
+  key: string;
+  number: number;
+  columnId: string;
+  rank: string;
+  title: string;
+  priority: IssuePriority;
+  assignee?: IssueAssignee;
+  assigneeName?: string;
+  labelIds: string[];
+  estimateMinutes?: number;
+  blockedNote?: string;
+  blockedBy?: string[];
+  task?: IssueTask;
+  updatedAt: string;
+  version: number;
+}
+
+/** GET /api/projects/{id}/board — version is the ETag; done columns show their newest cards only. */
+export interface Board {
+  projectId: string;
+  provider: TrackerProvider;
+  version: number;
+  columns: BoardColumn[];
+  issues: IssueCard[];
+  labels: IssueLabel[];
+  doneTruncated: boolean;
+}
+
+export interface LinkedIssue {
+  id: string;
+  key: string;
+  title: string;
+  done: boolean;
+}
+
+export interface IssueLink {
+  kind: IssueLinkKind;
+  issue: LinkedIssue;
+}
+
+/** GET /api/issues/{key}. */
+export interface IssueDetail extends IssueCard {
+  projectId: string;
+  description: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdAt: string;
+  links: IssueLink[];
+  canRun: boolean;
+  canManage: boolean;
+}
+
+export interface IssueComment {
+  id: string;
+  authorKind: CommentAuthorKind;
+  authorId?: string;
+  authorName?: string;
+  taskId?: string;
+  body: string;
+  createdAt: string;
+  editedAt?: string;
+  deleted: boolean;
+}
+
+export interface IssueEvent {
+  at: string;
+  actor: string;
+  field: string;
+  old: string;
+  new: string;
+}
+
+/** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category. */
+export interface TrackerSettings {
+  projectId: string;
+  provider: TrackerProvider;
+  key: string;
+  keyLocked: boolean;
+  autoRunColumnId?: string;
+  stateMap: Partial<Record<TaskState, ColumnCategory>>;
+  columns: BoardColumn[];
+}
+
+/** POST /api/projects/{id}/issues. */
+export interface CreateIssueRequest {
+  title: string;
+  description?: string;
+  columnId?: string;
+  priority?: IssuePriority;
+  assignee?: IssueAssignee;
+  labelIds?: string[];
+  estimateMinutes?: number;
+}
+
+/** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */
+export interface PatchIssueRequest {
+  version: number;
+  title?: string;
+  description?: string;
+  priority?: IssuePriority;
+  assignee?: IssueAssignee | "";
+  labelIds?: string[];
+  estimateMinutes?: number;
+  blockedNote?: string;
+}
+
+/** POST /api/issues/{key}/move; cancelTask confirms cancelling the agent's task (backlog/todo/done). */
+export interface MoveIssueRequest {
+  columnId: string;
+  afterId?: string;
+  beforeId?: string;
+  version: number;
+  cancelTask?: boolean;
+}
+
+/** POST /api/issues/{key}/run; force (Owner) starts despite open blocking cards. */
+export interface RunIssueRequest {
+  force?: boolean;
+}
+
+export interface RunIssueResponse {
+  taskId: string;
+}
+
+/** POST|DELETE /api/issues/{key}/links. */
+export interface AddLinkRequest {
+  kind: IssueLinkKind;
+  issueKey: string;
+}
+
+export interface CommentRequest {
+  body: string;
 }

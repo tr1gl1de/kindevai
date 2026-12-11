@@ -84,6 +84,11 @@ func TestTrackerMigrationsBackfillProvidersColumnsAndCards(t *testing.T) {
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('lo', 'my-app', 'My app', '2026-01-02T00:00:00Z')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('l2', 'myapp', 'Clash', '2026-01-03T00:00:00Z')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('l3', '42-very-long-slug', 'Digits', '2026-01-04T00:00:00Z')",
+		// l5 ("p-5") clashes with l4 ("p5"); its suffixed key P52 and its fallback P<rowid 52> are both taken by l6
+		// ("p52"): it gets a random K key
+		"INSERT INTO projects(id, slug, name, created_at) VALUES ('l4', 'p5', 'P5', '2026-01-05T00:00:00Z')",
+		"INSERT INTO projects(id, slug, name, created_at) VALUES ('l6', 'p52', 'P52', '2026-01-05T00:00:01Z')",
+		"INSERT INTO projects(rowid, id, slug, name, created_at) VALUES (52, 'l5', 'p-5', 'Clash too', '2026-01-06T00:00:00Z')",
 		"INSERT INTO project_youtrack(project_id, short_name, updated_at) VALUES ('yt', 'KIN', 'x')",
 		// a YouTrack task and a manual one in the YouTrack project: neither gets a card (decision §12-2)
 		`INSERT INTO tasks(id, project_id, title, youtrack_issue, state, created_at, updated_at, version)
@@ -101,6 +106,9 @@ func TestTrackerMigrationsBackfillProvidersColumnsAndCards(t *testing.T) {
 		 VALUES ('t4', 'lo', 'Fourth', 'CREATED', '2026-03-06T00:00:00Z', '2026-03-06T00:00:00Z', 1)`,
 		`INSERT INTO tasks(id, project_id, title, state, created_at, updated_at, version)
 		 VALUES ('t5', 'lo', 'Fifth', 'ANALYZING', '2026-03-07T00:00:00Z', '2026-03-07T00:00:00Z', 1)`,
+		// a legacy row with an empty title still gets a card
+		`INSERT INTO tasks(id, project_id, title, state, created_at, updated_at, version)
+		 VALUES ('t6', 'lo', '', 'CANCELLED', '2026-03-08T00:00:00Z', '2026-03-08T00:00:00Z', 1)`,
 	)
 	if _, err := Migrate(ctx, d, Migrations()); err != nil {
 		t.Fatal(err)
@@ -116,8 +124,11 @@ func TestTrackerMigrationsBackfillProvidersColumnsAndCards(t *testing.T) {
 		}
 	}
 
+	if k := settings["l5"]; !strings.HasPrefix(k, "local:K") || len(k) != len("local:K")+9 {
+		t.Errorf("a project whose keys all clash = %q, want a random K key", k)
+	}
 	var columns int
-	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM tracker_columns`).Scan(&columns); err != nil || columns != 4*6 {
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM tracker_columns`).Scan(&columns); err != nil || columns != 7*6 {
 		t.Fatalf("columns = %d (%v), want 6 per project", columns, err)
 	}
 	var cats string
@@ -133,7 +144,8 @@ func TestTrackerMigrationsBackfillProvidersColumnsAndCards(t *testing.T) {
 	got := pairs(t, d, `SELECT t.id, i.number || ':' || c.category || ':' || i.title || ':' || i.assignee
 		FROM tasks t JOIN tracker_issues i ON i.id = t.local_issue_id JOIN tracker_columns c ON c.id = i.column_id`)
 	wantCards := map[string]string{"t1": "1:done:First:agent", "t2": "2:blocked:Second:agent",
-		"t3": "3:review:Third:agent", "t4": "4:todo:Fourth:agent", "t5": "5:in_progress:Fifth:agent"}
+		"t3": "3:review:Third:agent", "t4": "4:todo:Fourth:agent", "t5": "5:in_progress:Fifth:agent",
+		"t6": "6:done:(untitled):agent"}
 	if len(got) != len(wantCards) {
 		t.Fatalf("cards = %v, want %v", got, wantCards)
 	}
@@ -143,8 +155,8 @@ func TestTrackerMigrationsBackfillProvidersColumnsAndCards(t *testing.T) {
 		}
 	}
 	var next int
-	if err := d.QueryRowContext(ctx, "SELECT next_seq FROM tracker_settings WHERE project_id = 'lo'").Scan(&next); err != nil || next != 6 {
-		t.Fatalf("next_seq = %d (%v), want 6", next, err)
+	if err := d.QueryRowContext(ctx, "SELECT next_seq FROM tracker_settings WHERE project_id = 'lo'").Scan(&next); err != nil || next != 7 {
+		t.Fatalf("next_seq = %d (%v), want 7", next, err)
 	}
 	var blockedAt sql.NullString
 	if err := d.QueryRowContext(ctx, "SELECT blocked_at FROM tasks WHERE id = 't2'").Scan(&blockedAt); err != nil ||

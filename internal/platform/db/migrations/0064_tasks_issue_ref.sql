@@ -42,6 +42,11 @@ INSERT OR IGNORE INTO tracker_settings(project_id, provider, key, updated_at)
 SELECT id, CASE WHEN id IN (SELECT project_id FROM project_youtrack) THEN 'youtrack' ELSE 'local' END,
   'P' || rowid, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 FROM projects WHERE id NOT IN (SELECT project_id FROM tracker_settings);
+-- that one taken too (a slug like "p5"): a random key K<9 hex digits>
+INSERT OR IGNORE INTO tracker_settings(project_id, provider, key, updated_at)
+SELECT id, CASE WHEN id IN (SELECT project_id FROM project_youtrack) THEN 'youtrack' ELSE 'local' END,
+  'K' || substr(hex(randomblob(5)), 1, 9), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM projects WHERE id NOT IN (SELECT project_id FROM tracker_settings);
 
 INSERT INTO tracker_columns(id, project_id, name, position, category, created_at)
 SELECT lower(hex(randomblob(16))), s.project_id, d.name, d.position, d.category, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -58,21 +63,23 @@ ORDER BY s.project_id, d.position;
 
 UPDATE tasks SET local_issue_id = lower(hex(randomblob(16)))
 WHERE local_issue_id IS NULL AND youtrack_issue IS NULL
-  AND project_id IN (SELECT project_id FROM tracker_settings WHERE provider = 'local');
+  AND project_id IN (SELECT project_id FROM tracker_settings WHERE provider = 'local')
+  AND project_id IN (SELECT project_id FROM tracker_columns);
 
 INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, priority, assignee, created_by,
   created_at, updated_at)
 SELECT n.local_issue_id, n.project_id, n.number,
-  (SELECT c.id FROM tracker_columns c WHERE c.project_id = n.project_id AND c.category = CASE
+  COALESCE((SELECT c.id FROM tracker_columns c WHERE c.project_id = n.project_id AND c.category = CASE
      WHEN n.state = 'CREATED' THEN 'todo'
      WHEN n.state IN ('ANALYZING', 'READY', 'AWAITING_APPROVAL', 'RUNNING') THEN 'in_progress'
      WHEN n.state = 'VERIFYING' THEN 'review'
      WHEN n.state IN ('BLOCKED', 'FAILED') THEN 'blocked'
      ELSE 'done' END
    ORDER BY c.position LIMIT 1),
+   (SELECT c.id FROM tracker_columns c WHERE c.project_id = n.project_id ORDER BY c.position LIMIT 1)),
   'i' || printf('%09d', n.number) || 'i', n.title, 'normal', 'agent', n.created_by, n.created_at, n.updated_at
 FROM (
-  SELECT t.local_issue_id, t.project_id, t.state, substr(t.title, 1, 200) AS title, t.created_by, t.created_at,
+  SELECT t.local_issue_id, t.project_id, t.state, COALESCE(NULLIF(trim(substr(t.title, 1, 200)), ''), '(untitled)') AS title, t.created_by, t.created_at,
     t.updated_at,
     s.next_seq - 1 + row_number() OVER (PARTITION BY t.project_id ORDER BY t.created_at, t.id) AS number
   FROM tasks t JOIN tracker_settings s ON s.project_id = t.project_id

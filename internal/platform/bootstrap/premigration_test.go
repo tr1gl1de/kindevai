@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -201,5 +202,19 @@ func TestPreMigrationBackupCanBeDisabled(t *testing.T) {
 	}
 	if got := backups(t, dir); len(got) != 0 || inst.PreMigrationBackup != "" {
 		t.Fatalf("backups = %v (%q), want none", got, inst.PreMigrationBackup)
+	}
+}
+
+func TestPruneReportsAnUndeletableBackupWithoutStopping(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, n := range []string{"pre-migration-20260101T000000Z-v0001-to-v0002.db", "pre-migration-20260102T000000Z-v0002-to-v0003.db"} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := prune(dir, 1, func(string) error { return os.ErrPermission })
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("prune = %v, want the removal error", err)
 	}
 }

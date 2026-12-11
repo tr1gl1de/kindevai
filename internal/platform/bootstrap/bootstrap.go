@@ -47,6 +47,8 @@ type Installation struct {
 	Fresh bool // true when this run created the database
 	// PreMigrationBackup is the backup this run took before applying pending migrations ("" if none, KIN-230).
 	PreMigrationBackup string
+	// PreMigrationBackupWarning: the backup was taken, but older ones could not be removed (not fatal).
+	PreMigrationBackupWarning error
 
 	lease *leaseKeeper
 }
@@ -115,7 +117,7 @@ func Run(ctx context.Context, opts Options) (inst *Installation, err error) {
 	if migrations == nil {
 		migrations = db.Migrations()
 	}
-	backup, err := preMigrationBackup(ctx, sqldb, migrations, dir.Path(), opts.PreMigrationBackups, opts.Now())
+	backup, backupWarn, err := preMigrationBackup(ctx, sqldb, migrations, dir.Path(), opts.PreMigrationBackups, opts.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +137,8 @@ func Run(ctx context.Context, opts Options) (inst *Installation, err error) {
 		return nil, err
 	}
 	fresh := !established
-	return &Installation{Dir: dir, DB: sqldb, Box: box, ID: id, Fresh: fresh, PreMigrationBackup: backup, lease: lease}, nil
+	return &Installation{Dir: dir, DB: sqldb, Box: box, ID: id, Fresh: fresh, PreMigrationBackup: backup,
+		PreMigrationBackupWarning: backupWarn, lease: lease}, nil
 }
 
 // Lost is closed when the instance record was taken over by another instance or could not be renewed within its

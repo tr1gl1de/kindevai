@@ -171,6 +171,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if inst.PreMigrationBackup != "" {
 		logger.Info("database backed up before applying migrations", "path", inst.PreMigrationBackup)
 	}
+	if inst.PreMigrationBackupWarning != nil {
+		logger.Warn("pre-migration backups", "err", inst.PreMigrationBackupWarning)
+	}
 	defer func() {
 		if cerr := inst.Close(); cerr != nil {
 			logger.Error("closing installation", "err", cerr)

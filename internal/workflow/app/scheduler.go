@@ -1,10 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -77,6 +79,41 @@ type Assignment struct {
 	BranchHead string
 	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads them.
 	Attachments []domain.Attachment
+	// ForbiddenFiles are every plan chat attachment of the task (KIN-229; purged ones too): a publish attempt's
+	// runner refuses to push work that contains a copy of one.
+	ForbiddenFiles []FileDigest
+}
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string
+	Size   int64
+}
+
+// maxForbiddenFiles bounds Assignment.ForbiddenFiles (the runner refuses more: protocol.MaxForbiddenFiles).
+const maxForbiddenFiles = 1000
+
+// attachmentDigests are the distinct digests of the task's sent plan chat attachments, ordered (none when
+// attachments are off).
+func (s *Service) attachmentDigests(ctx context.Context, taskID string) ([]FileDigest, error) {
+	if s.Attachments == nil {
+		return nil, nil
+	}
+	byMessage, err := s.Attachments.MessageAttachments(ctx, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("attachments of %s: %w", taskID, err)
+	}
+	var out []FileDigest
+	for _, list := range byMessage {
+		for _, a := range list {
+			out = append(out, FileDigest{SHA256: a.SHA256, Size: a.Size})
+		}
+	}
+	slices.SortFunc(out, func(a, b FileDigest) int {
+		return cmp.Or(strings.Compare(a.SHA256, b.SHA256), cmp.Compare(a.Size, b.Size))
+	})
+	out = slices.Compact(out)
+	return out[:min(len(out), maxForbiddenFiles)], nil
 }
 
 // TestCommands gives the test command configured for a project's repository (KIN-35; "" when none is).
@@ -288,7 +325,13 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			if err := s.Dispatcher.Assign(ctx, c.ID, stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)); err != nil {
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)
+			if a.Role == domain.StepRolePublisher {
+				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t.ID); err != nil {
+					return err
+				}
+			}
+			if err := s.Dispatcher.Assign(ctx, c.ID, a); err != nil {
 				return fmt.Errorf("queueing the assignment: %w", err)
 			}
 			held[c.ID]++

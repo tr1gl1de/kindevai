@@ -185,6 +185,13 @@ type Change struct {
 	Status string
 }
 
+// FileDigest is a file the work must not contain (KIN-229: a plan chat attachment of the task), by size and hex
+// SHA-256.
+type FileDigest struct {
+	SHA256 string
+	Size   int64
+}
+
 // ParseNameStatus parses `git diff --name-status -z --no-renames`: status NUL path NUL, repeated.
 func ParseNameStatus(out []byte) ([]Change, error) {
 	if len(out) == 0 {

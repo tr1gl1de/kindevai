@@ -22,7 +22,8 @@ import (
 )
 
 // Plan chat attachments (KIN-123): stored under <data>/artifacts/attachments (so `ai-platform export` archives
-// them), bounded by the installation's quota; a sweep removes expired drafts and files without a row.
+// them), bounded by the installation's quota; a sweep removes expired drafts, files without a row and (KIN-229) the
+// files of finished tasks and sent files past the maximum age.
 
 // attachmentSweepEvery is how often the sweep runs.
 const attachmentSweepEvery = 10 * time.Minute
@@ -30,29 +31,71 @@ const attachmentSweepEvery = 10 * time.Minute
 // maxAttachmentQuotaMB bounds the flag (1 TiB).
 const maxAttachmentQuotaMB = 1 << 20
 
-type attachmentFlags struct{ quotaMB *int64 }
+// Retention flag bounds (KIN-229): the grace after a task finished up to 30 days, the maximum age up to 10 years.
+const (
+	maxAttachmentTerminalGrace = 30 * 24 * time.Hour
+	maxAttachmentMaxAgeDays    = 3650
+)
+
+type attachmentFlags struct {
+	quotaMB, maxAgeDays *int64
+	grace               *time.Duration
+	badEnv              string // an environment value that does not parse
+}
 
 // addAttachmentFlags declares --attachments-quota-mb (KINDEV_ATTACHMENTS_QUOTA_MB): the total size of stored
-// attachments; 0 turns uploads off.
+// attachments, 0 turns uploads off; and the retention (KIN-229): --attachments-terminal-grace
+// (KINDEV_ATTACHMENTS_TERMINAL_GRACE, a duration; 0 = with the next sweep) and --attachments-max-age-days
+// (KINDEV_ATTACHMENTS_MAX_AGE_DAYS; 0 = off).
 func addAttachmentFlags(fset *flag.FlagSet, getenv func(string) string) attachmentFlags {
-	def := workflow.DefaultAttachmentLimits().Quota >> 20
-	if s := getenv("KINDEV_ATTACHMENTS_QUOTA_MB"); s != "" {
-		if v, err := strconv.ParseInt(s, 10, 64); err == nil {
-			def = v
+	d := workflow.DefaultAttachmentLimits()
+	var f attachmentFlags
+	envInt := func(key string, def int64) int64 {
+		s := getenv(key)
+		if s == "" {
+			return def
+		}
+		v, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			f.badEnv = key
+			return def
+		}
+		return v
+	}
+	grace := d.TerminalGrace
+	if s := getenv("KINDEV_ATTACHMENTS_TERMINAL_GRACE"); s != "" {
+		if v, err := time.ParseDuration(s); err == nil {
+			grace = v
+		} else if v, err := strconv.ParseInt(s, 10, 64); err == nil && v == 0 {
+			grace = 0
 		} else {
-			def = -1 // refused by limits()
+			f.badEnv = "KINDEV_ATTACHMENTS_TERMINAL_GRACE"
 		}
 	}
-	return attachmentFlags{quotaMB: fset.Int64("attachments-quota-mb", def,
-		"total size of plan chat attachments stored on this Control Plane, in MiB (0 turns uploads off)")}
+	f.quotaMB = fset.Int64("attachments-quota-mb", envInt("KINDEV_ATTACHMENTS_QUOTA_MB", d.Quota>>20),
+		"total size of plan chat attachments stored on this Control Plane, in MiB (0 turns uploads off)")
+	f.grace = fset.Duration("attachments-terminal-grace", grace,
+		"remove a task's plan chat attachment files this long after the task finished (0 = with the next sweep)")
+	f.maxAgeDays = fset.Int64("attachments-max-age-days", envInt("KINDEV_ATTACHMENTS_MAX_AGE_DAYS", int64(d.MaxAge/(24*time.Hour))),
+		"remove sent plan chat attachment files older than this many days while their task goes on (0 = off)")
+	return f
 }
 
 func (f attachmentFlags) limits() (workflow.AttachmentLimits, error) {
 	l := workflow.DefaultAttachmentLimits()
-	if *f.quotaMB < 0 || *f.quotaMB > maxAttachmentQuotaMB {
+	switch {
+	case f.badEnv != "":
+		return l, fmt.Errorf("%s: not a valid value", f.badEnv)
+	case *f.quotaMB < 0 || *f.quotaMB > maxAttachmentQuotaMB:
 		return l, fmt.Errorf("--attachments-quota-mb: must be 0..%d", maxAttachmentQuotaMB)
+	case *f.grace < 0 || *f.grace > maxAttachmentTerminalGrace:
+		return l, fmt.Errorf("--attachments-terminal-grace: must be 0..%s", maxAttachmentTerminalGrace)
+	case *f.maxAgeDays < 0 || *f.maxAgeDays > maxAttachmentMaxAgeDays:
+		return l, fmt.Errorf("--attachments-max-age-days: must be 0..%d", maxAttachmentMaxAgeDays)
 	}
 	l.Quota = *f.quotaMB << 20
+	l.TerminalGrace = *f.grace
+	l.MaxAge = time.Duration(*f.maxAgeDays) * 24 * time.Hour
 	return l, l.Validate()
 }
 

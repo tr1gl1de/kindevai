@@ -2,6 +2,7 @@ package domain
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -37,7 +38,26 @@ type Attachment struct {
 	Kind        AttachmentKind
 	SHA256      string // hex
 	CreatedAt   time.Time
+	// PurgedAt is when the file was removed (KIN-229; zero while it is stored) and PurgeReason why: the row stays so
+	// the chat shows the file was there, and its digest still guards the task's commits.
+	PurgedAt    time.Time
+	PurgeReason PurgeReason
 }
+
+// Purged reports that the attachment's file was removed.
+func (a Attachment) Purged() bool { return !a.PurgedAt.IsZero() }
+
+// PurgeReason says why an attachment's file was removed (KIN-229).
+type PurgeReason string
+
+const (
+	PurgeTaskFinished PurgeReason = "task_finished" // the task reached a terminal state and the grace period passed
+	PurgeExpired      PurgeReason = "expired"       // older than the maximum age while the task went on
+	PurgeDeleted      PurgeReason = "deleted"       // a manager deleted it (e.g. a secret sent by mistake)
+)
+
+// ErrAttachmentPurged: the attachment's file was removed; only its metadata is left.
+var ErrAttachmentPurged = errors.New("attachment file was removed")
 
 // Attachment error codes (the UI words them in its language).
 const (
@@ -85,12 +105,18 @@ type AttachmentLimits struct {
 	MaxMessageBytes int64 // all files of one message
 	MaxFiles        int   // files of one message
 	Quota           int64 // all stored attachments of the installation; 0 turns uploads off
+	// Retention (KIN-229): files are needed only while their task is worked on. TerminalGrace is how long they stay
+	// after the task reached a terminal state (0: removed by the next sweep); MaxAge removes sent files of a task
+	// still open once they are older (0: off).
+	TerminalGrace time.Duration
+	MaxAge        time.Duration
 }
 
 // DefaultAttachmentLimits fit the 1 vCPU / 1 GB Control Plane: 20 MiB per file, 50 MiB and 10 files per message,
-// 2 GiB in all.
+// 2 GiB in all; files go 1 h after their task finished, or after 30 days.
 func DefaultAttachmentLimits() AttachmentLimits {
-	return AttachmentLimits{MaxFileBytes: 20 << 20, MaxMessageBytes: 50 << 20, MaxFiles: 10, Quota: 2 << 30}
+	return AttachmentLimits{MaxFileBytes: 20 << 20, MaxMessageBytes: 50 << 20, MaxFiles: 10, Quota: 2 << 30,
+		TerminalGrace: time.Hour, MaxAge: 30 * 24 * time.Hour}
 }
 
 // Validate checks the limits' consistency.
@@ -104,6 +130,10 @@ func (l AttachmentLimits) Validate() error {
 		return invalid("maxFiles", "out_of_range")
 	case l.Quota < 0:
 		return invalid("quota", "out_of_range")
+	case l.TerminalGrace < 0:
+		return invalid("terminalGrace", "out_of_range")
+	case l.MaxAge < 0:
+		return invalid("maxAge", "out_of_range")
 	}
 	return nil
 }

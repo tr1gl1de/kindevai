@@ -203,6 +203,11 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
 	}
+	if a.Agent == workflowdomain.AgentPublish { // KIN-229: the runner refuses to push a copy of the task's attachments
+		for _, f := range a.ForbiddenFiles {
+			body.ForbiddenFiles = append(body.ForbiddenFiles, protocol.FileDigest{SHA256: f.SHA256, Size: f.Size})
+		}
+	}
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead = "", "", "", ""

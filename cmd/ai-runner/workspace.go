@@ -145,10 +145,15 @@ func (w sessionWorkspaces) Diff(ctx context.Context, step string, fence int64, f
 	return w.m.Diff(ctx, step, fence, from, to, limit)
 }
 
-// Push publishes a step's reviewed work branch (KIN-36).
+// Push publishes a step's reviewed work branch (KIN-36), refused when the work holds a copy of one of the task's
+// plan chat attachments (KIN-229).
 func (w sessionWorkspaces) Push(ctx context.Context, r sessionapp.PushRequest) (protocol.WorkspacePushed, error) {
-	branch, err := w.m.Push(ctx, workspaceapp.PushRequest{Step: r.Step, Task: r.Task, Repository: r.Repository,
-		Head: r.Head, Token: workspaceapp.NewToken(r.Token.Reveal())})
+	req := workspaceapp.PushRequest{Step: r.Step, Task: r.Task, Repository: r.Repository, Head: r.Head,
+		Token: workspaceapp.NewToken(r.Token.Reveal()), Base: r.Base}
+	for _, f := range r.Forbidden {
+		req.Forbidden = append(req.Forbidden, workspacedomain.FileDigest{SHA256: f.SHA256, Size: f.Size})
+	}
+	branch, err := w.m.Push(ctx, req)
 	if err != nil {
 		return protocol.WorkspacePushed{}, err
 	}

@@ -1389,7 +1389,13 @@ export interface DiscussionAttachment {
   contentType: string;
   kind: AttachmentKind;
   createdAt: string;
+  /** Set once the file was removed (KIN-229): only its name and size are left; the download answers 410. */
+  purgedAt?: string;
+  purgeReason?: AttachmentPurgeReason;
 }
+
+/** Why an attachment's file was removed (KIN-229). */
+export type AttachmentPurgeReason = "task_finished" | "expired" | "deleted";
 
 /** The limits a message's attachments must keep. */
 export interface AttachmentLimits {
@@ -1427,6 +1433,8 @@ export interface DiscussionThread {
   drafts?: DiscussionAttachment[];
   /** Absent when attachments are off. */
   attachmentLimits?: AttachmentLimits;
+  /** The reader manages the project and may delete sent files (KIN-229). */
+  canDeleteAttachments?: boolean;
 }
 
 /** A 429 from the discussion: which limit refused the message and when the next one is allowed. */

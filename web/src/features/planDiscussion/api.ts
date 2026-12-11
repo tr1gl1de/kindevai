@@ -122,6 +122,15 @@ export function uploadAttachment(taskId: string, file: File, onProgress?: (p: nu
 export const removeAttachment = (taskId: string, id: string) =>
   api<void>("DELETE", `${path(taskId)}/attachments/${encodeURIComponent(id)}`);
 
+/** Deletes a sent file (KIN-229, a manager): its row stays, marked deleted. */
+export function useDeleteSentAttachment(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => removeAttachment(taskId, id),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.thread(taskId) }),
+  });
+}
+
 /** Sends the last FAILED message again (a new turn). */
 export const useRetryMessage = (taskId: string) =>
   useThreadAction(taskId, (id: string) =>

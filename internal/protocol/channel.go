@@ -164,7 +164,19 @@ type Assign struct {
 	// Channel.Prepare for CLI attempts like Credential, never stored; bound to the runner and the attempt (step, fence)
 	// and accepted only while the attempt is current.
 	OutputsToken string `json:"outputsToken,omitempty"`
+	// ForbiddenFiles are the task's plan chat attachments a publish attempt (KIN-229) must not push: the runner
+	// refuses when a file the work changed has one's size and SHA-256. Additive: a runner that predates it ignores it.
+	ForbiddenFiles []FileDigest `json:"forbiddenFiles,omitempty"`
 }
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+// MaxForbiddenFiles bounds Assign.ForbiddenFiles.
+const MaxForbiddenFiles = 1000
 
 // AttachmentRef is one file an attempt's CLI gets (KIN-124).
 type AttachmentRef struct {

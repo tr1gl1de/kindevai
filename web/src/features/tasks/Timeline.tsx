@@ -79,7 +79,8 @@ function TimelineView({ d, approvals, th, stale, chatState }: {
               </li>
             ) : r.kind === "message" ? (
               <MessageItem key={r.id} level={3} m={r.message} mine={r.message.author === me.data?.id} taskId={d.task.id}
-                retryable={r.message.id === retryable} currentRevision={d.task.planRevision} approvals={approvals} timeOnly />
+                retryable={r.message.id === retryable} currentRevision={d.task.planRevision} approvals={approvals} timeOnly
+                canDeleteFiles={th?.canDeleteAttachments} />
             ) : (
               <EventItem key={r.id} d={d} ev={r} />
             ),

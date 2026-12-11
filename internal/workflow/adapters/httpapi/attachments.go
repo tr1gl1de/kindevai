@@ -13,7 +13,7 @@ import (
 )
 
 // Plan chat attachments (KIN-123): upload a draft (multipart, one part "file", streamed — never parsed into memory
-// or temp files by net/http), remove a draft, download. Downloads are served as attachments (inline only for
+// or temp files by net/http), remove a draft (or, for a manager, delete a sent file: KIN-229), download. Downloads are served as attachments (inline only for
 // raster images, for previews) with nosniff and a sandbox CSP, so a stored file never runs as a page of this origin.
 
 // AttachmentView is one attachment.
@@ -24,6 +24,10 @@ type AttachmentView struct {
 	ContentType string    `json:"contentType"`
 	Kind        string    `json:"kind"` // image | video | text | document | archive
 	CreatedAt   time.Time `json:"createdAt"`
+	// PurgedAt is set once the file was removed (KIN-229) and PurgeReason says why (task_finished | expired |
+	// deleted): only the metadata is left, the download answers 410.
+	PurgedAt    *time.Time `json:"purgedAt,omitempty"`
+	PurgeReason string     `json:"purgeReason,omitempty"`
 }
 
 // AttachmentLimitsView is the attachment limits a message must keep.
@@ -52,8 +56,13 @@ const (
 )
 
 func attachmentView(a domain.Attachment) AttachmentView {
-	return AttachmentView{ID: a.ID, Name: a.Name, Size: a.Size, ContentType: a.ContentType, Kind: string(a.Kind),
+	v := AttachmentView{ID: a.ID, Name: a.Name, Size: a.Size, ContentType: a.ContentType, Kind: string(a.Kind),
 		CreatedAt: a.CreatedAt}
+	if a.Purged() {
+		at := a.PurgedAt
+		v.PurgedAt, v.PurgeReason = &at, string(a.PurgeReason)
+	}
+	return v
 }
 
 func attachmentViews(list []domain.Attachment) []AttachmentView {
@@ -96,6 +105,8 @@ func (h *Handler) attachmentFail(w http.ResponseWriter, err error) {
 		l := h.Service.AttachmentLimitsInUse()
 		httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, AttachmentErrorBody{Error: domain.AttachmentFileTooLarge,
 			Message: "the file is too large", Limit: l.MaxFileBytes})
+	case errors.Is(err, domain.ErrAttachmentPurged):
+		httpx.WriteError(w, http.StatusGone, "attachment_purged", "the file was removed; only its name and size are kept")
 	case errors.Is(err, app.ErrAttachmentsUnavailable):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "attachments_unavailable", "attachments are not configured")
 	default:

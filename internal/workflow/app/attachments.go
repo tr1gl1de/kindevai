@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,11 @@ type AttachmentRepository interface {
 	StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
 	AttachmentBytes(ctx context.Context) (int64, error)
 	AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error)
+	// Retention (KIN-229): tasks in a terminal state unchanged since before with sent files still stored; sent files
+	// stored since before; marking files removed (only those not yet: it reports how many it marked).
+	FinishedTasksWithFiles(ctx context.Context, before time.Time, limit int) ([]string, error)
+	ExpiredAttachments(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
+	PurgeAttachments(ctx context.Context, ids []string, reason domain.PurgeReason, at time.Time) (int, error)
 }
 
 // AttachmentReader reads a stored attachment.
@@ -68,6 +74,10 @@ var ErrAttachmentsUnavailable = errors.New("workflow: plan chat attachments not 
 const (
 	KindDiscussionAttachmentUploaded = "plan_discussion.attachment_uploaded"
 	KindDiscussionAttachmentRemoved  = "plan_discussion.attachment_removed"
+	// KindDiscussionAttachmentsPurged: the sweep removed a task's files (KIN-229): its task finished or they passed
+	// the maximum age. KindDiscussionAttachmentDeleted: a manager deleted a sent file.
+	KindDiscussionAttachmentsPurged = "plan_discussion.attachments_purged"
+	KindDiscussionAttachmentDeleted = "plan_discussion.attachment_deleted"
 )
 
 // Attachment housekeeping.
@@ -239,13 +249,17 @@ func (s *Service) UploadAttachment(ctx context.Context, p auth.Principal, taskID
 	return a, nil
 }
 
-// RemoveAttachment deletes p's draft attachment before it is sent (a sent one stays with its message: 409).
+// RemoveAttachment deletes p's draft attachment before it is sent. A sent one is deleted by a manager of the task's
+// project (KIN-229: a secret sent by mistake): its file goes, its row stays marked deleted; deleting it again changes
+// nothing.
 func (s *Service) RemoveAttachment(ctx context.Context, p auth.Principal, taskID, id string) error {
 	if err := s.attachmentsOn(); err != nil {
 		return err
 	}
 	var a domain.Attachment
+	removed := false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		removed = false
 		t, err := s.Repo.Task(ctx, taskID)
 		if err != nil {
 			return err
@@ -256,19 +270,29 @@ func (s *Service) RemoveAttachment(ctx context.Context, p auth.Principal, taskID
 		if a, err = s.Attachments.Attachment(ctx, id); err != nil {
 			return err
 		}
-		if a.TaskID != t.ID || a.UploadedBy != p.UserID {
+		switch {
+		case a.TaskID != t.ID || a.MessageID == "" && a.UploadedBy != p.UserID:
 			return domain.ErrNotFound
-		}
-		if a.MessageID != "" {
-			return fmt.Errorf("attachment %s was sent: %w", id, domain.ErrInvalidTransition)
+		case a.Purged():
+			return nil
+		case a.MessageID != "":
+			n, err := s.Attachments.PurgeAttachments(ctx, []string{a.ID}, domain.PurgeDeleted, s.now())
+			if err != nil || n == 0 {
+				return err
+			}
+			removed = true
+			return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionAttachmentDeleted,
+				ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"attachment": a.ID, "name": a.Name,
+					"size": strconv.FormatInt(a.Size, 10), "sha256": a.SHA256}})
 		}
 		if err := s.Attachments.DeleteAttachment(ctx, id); err != nil {
 			return err
 		}
+		removed = true
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionAttachmentRemoved,
 			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"attachment": a.ID, "name": a.Name}})
 	})
-	if err != nil {
+	if err != nil || !removed {
 		return err
 	}
 	_ = s.AttachmentFiles.Remove(a.TaskID, a.ID) // best effort: the orphan sweep removes a file left behind
@@ -298,6 +322,9 @@ func (s *Service) OpenAttachment(ctx context.Context, p auth.Principal, taskID, 
 	}
 	if a.TaskID != t.ID || a.MessageID == "" && a.UploadedBy != p.UserID {
 		return domain.Attachment{}, nil, domain.ErrNotFound
+	}
+	if a.Purged() {
+		return domain.Attachment{}, nil, domain.ErrAttachmentPurged
 	}
 	f, err := s.AttachmentFiles.Open(a.TaskID, a.ID)
 	if err != nil {
@@ -336,15 +363,19 @@ func (s *Service) draftsToSend(ctx context.Context, p auth.Principal, t domain.T
 	return out, nil
 }
 
-// SweepAttachments removes drafts older than DraftTTL and stored files without a row (their task or message was
-// deleted, or an upload never committed) older than an hour. It returns how many files it removed.
+// SweepAttachments removes the files of tasks that finished more than TerminalGrace ago and sent files older than
+// MaxAge (KIN-229: their rows stay, marked purged), drafts older than DraftTTL and stored files without a row (their
+// task or message was deleted, or an upload never committed) or of a purged row, older than an hour. It returns how
+// many files it removed.
 func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
 	if err := s.attachmentsOn(); err != nil {
 		return 0, err
 	}
 	now := s.now()
-	removed := 0
-	var failed []error
+	removed, failed, err := s.purgeRetained(ctx, now)
+	if err != nil {
+		return removed, err
+	}
 	for {
 		stale, err := s.Attachments.StaleDrafts(ctx, now.Add(-DraftTTL), sweepBatch)
 		if err != nil {
@@ -393,7 +424,7 @@ func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
 		batch = batch[:0]
 		return nil
 	}
-	err := s.AttachmentFiles.Walk(func(task, name string, mod time.Time) error {
+	err = s.AttachmentFiles.Walk(func(task, name string, mod time.Time) error {
 		if now.Sub(mod) < orphanGrace {
 			return nil
 		}
@@ -411,12 +442,17 @@ func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
 	return removed, errors.Join(failed...)
 }
 
-// MessageAttachments returns the attachments a message carries (none when attachments are off).
+// MessageAttachments returns the attachments a message carries whose files are still stored (none when attachments
+// are off).
 func (s *Service) MessageAttachments(ctx context.Context, messageID string) ([]domain.Attachment, error) {
 	if s.attachmentsOn() != nil {
 		return nil, nil
 	}
-	return s.Attachments.AttachmentsOf(ctx, messageID)
+	list, err := s.Attachments.AttachmentsOf(ctx, messageID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, domain.Attachment.Purged), nil
 }
 
 // CurrentPlanningAttempt reports whether runner still holds the planning attempt (step, fence), reading only: the
@@ -443,7 +479,7 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 	if err != nil {
 		return domain.Attachment{}, nil, err
 	}
-	if a.MessageID == "" {
+	if a.MessageID == "" || a.Purged() {
 		return domain.Attachment{}, nil, domain.ErrNotFound
 	}
 	f, err := s.AttachmentFiles.Open(a.TaskID, a.ID)
@@ -451,4 +487,113 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 		return domain.Attachment{}, nil, err
 	}
 	return a, f, nil
+}
+
+// purgeRetained removes the files retention no longer keeps (KIN-229): every sent file of a task that has been in a
+// terminal state for TerminalGrace, then (with MaxAge) sent files older than MaxAge. Each task's purge is one
+// audited transaction; the files are removed after it (one left behind goes with the orphan sweep).
+func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []error, error) {
+	lim := s.attachmentLimits()
+	removed := 0
+	var failed []error
+	purge := func(taskID string, reason domain.PurgeReason, pick func(domain.Attachment) bool, check func(domain.Task) bool) error {
+		files, err := s.purgeTask(ctx, taskID, reason, now, pick, check)
+		if err != nil {
+			return err
+		}
+		for _, a := range files {
+			if err := s.AttachmentFiles.Remove(a.TaskID, a.ID); err != nil {
+				failed = append(failed, err)
+				continue
+			}
+			removed++
+		}
+		return nil
+	}
+	finishedBefore := now.Add(-lim.TerminalGrace)
+	for {
+		tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, finishedBefore, sweepBatch)
+		if err != nil {
+			return removed, failed, err
+		}
+		for _, id := range tasks {
+			if err := purge(id, domain.PurgeTaskFinished, func(domain.Attachment) bool { return true }, func(t domain.Task) bool {
+				return t.State.Terminal() && t.UpdatedAt.Before(finishedBefore) // not retried meanwhile
+			}); err != nil {
+				return removed, failed, err
+			}
+		}
+		if len(tasks) < sweepBatch {
+			break
+		}
+	}
+	if lim.MaxAge <= 0 {
+		return removed, failed, nil
+	}
+	before := now.Add(-lim.MaxAge)
+	for {
+		old, err := s.Attachments.ExpiredAttachments(ctx, before, sweepBatch)
+		if err != nil {
+			return removed, failed, err
+		}
+		seen := map[string]bool{}
+		for _, a := range old {
+			if seen[a.TaskID] {
+				continue
+			}
+			seen[a.TaskID] = true
+			if err := purge(a.TaskID, domain.PurgeExpired, func(a domain.Attachment) bool { return a.CreatedAt.Before(before) },
+				func(domain.Task) bool { return true }); err != nil {
+				return removed, failed, err
+			}
+		}
+		if len(old) < sweepBatch {
+			break
+		}
+	}
+	return removed, failed, nil
+}
+
+// purgeTask marks the task's sent files pick selects as purged for reason and records it once (the system acts),
+// when check still holds for the task; it returns the attachments it purged.
+func (s *Service) purgeTask(ctx context.Context, taskID string, reason domain.PurgeReason, now time.Time,
+	pick func(domain.Attachment) bool, check func(domain.Task) bool) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		out = nil
+		t, err := s.Repo.Task(ctx, taskID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil // went with its project: the rows cascade, the orphan sweep removes the files
+		}
+		if err != nil || !check(t) {
+			return err
+		}
+		byMessage, err := s.Attachments.MessageAttachments(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		var ids, names []string
+		var size int64
+		for _, list := range byMessage {
+			for _, a := range list {
+				if !a.Purged() && pick(a) {
+					out, ids, names, size = append(out, a), append(ids, a.ID), append(names, a.Name), size+a.Size
+				}
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if _, err := s.Attachments.PurgeAttachments(ctx, ids, reason, now); err != nil {
+			return err
+		}
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDiscussionAttachmentsPurged,
+			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"reason": string(reason),
+				"count": strconv.Itoa(len(ids)), "size": strconv.FormatInt(size, 10), "attachments": strings.Join(ids, ","),
+				"names": truncateUTF8(strings.Join(names, ", "), 1000)}})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }

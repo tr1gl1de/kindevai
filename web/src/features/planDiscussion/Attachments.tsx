@@ -4,8 +4,12 @@ import { useTranslation } from "react-i18next";
 import type { AttachmentErrorCode, AttachmentLimits, DiscussionAttachment } from "../../api/types";
 import { isApiError } from "../../api/client";
 import { errorMessage } from "../../ui/errors";
+import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { FormAlert } from "../../ui/feedback";
 import { formatBytes } from "../../ui/format";
-import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, type Upload } from "./api";
+import { useNotify } from "../../ui/notify";
+import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, useDeleteSentAttachment, type Upload } from "./api";
 
 /**
  * Plan chat attachments in the UI (KIN-125 over the KIN-123 API): the composer's picker (file input with a label,
@@ -221,21 +225,74 @@ export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
   );
 }
 
-/** The files of a sent message: download links, image previews. */
-export function MessageAttachments({ taskId, files }: { taskId: string; files: DiscussionAttachment[] }) {
+/**
+ * The files of a sent message: download links, image previews. A removed file (KIN-229) keeps its name and size and
+ * says why it is gone; a manager may delete a stored one (confirmed first).
+ */
+export function MessageAttachments({ taskId, files, canDelete }: { taskId: string; files: DiscussionAttachment[]; canDelete?: boolean }) {
   const { t, i18n } = useTranslation();
+  const [confirming, setConfirming] = useState<DiscussionAttachment>();
   return (
-    <ul className="attachment-list message-attachments" aria-label={t("planDiscussion.attachments.title")}>
-      {files.map((a) => {
-        const url = attachmentUrl(taskId, a.id);
-        return (
-          <li key={a.id} className="attachment-item">
-            {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
-            <a href={url} download={a.name} className="attachment-name">{a.name}</a>
-            <span className="muted">{formatBytes(a.size, i18n.language)} · {kindLabel(t, a.kind)}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="attachment-list message-attachments" aria-label={t("planDiscussion.attachments.title")}>
+        {files.map((a) => {
+          const meta = `${formatBytes(a.size, i18n.language)} · ${kindLabel(t, a.kind)}`;
+          if (a.purgedAt) {
+            return (
+              <li key={a.id} className="attachment-item purged">
+                <span className="attachment-name">{a.name}</span>
+                <span className="muted">{meta}</span>
+                <span className="attachment-purged">{t(`planDiscussion.attachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
+              </li>
+            );
+          }
+          const url = attachmentUrl(taskId, a.id);
+          return (
+            <li key={a.id} className="attachment-item">
+              {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
+              <a href={url} download={a.name} className="attachment-name">{a.name}</a>
+              <span className="muted">{meta}</span>
+              {canDelete && (
+                <Button variant="danger" size="sm" aria-label={t("planDiscussion.attachments.deleteName", { name: a.name })}
+                  onClick={() => setConfirming(a)}>
+                  {t("planDiscussion.attachments.delete")}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {confirming && <DeleteSentDialog taskId={taskId} a={confirming} onClose={() => setConfirming(undefined)} />}
+    </>
+  );
+}
+
+/** Confirms deleting a sent file; a refused delete keeps the dialog open with the reason. */
+function DeleteSentDialog({ taskId, a, onClose }: { taskId: string; a: DiscussionAttachment; onClose: () => void }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const del = useDeleteSentAttachment(taskId);
+  const [error, setError] = useState<string>();
+  return (
+    <ConfirmDialog
+      title={t("planDiscussion.attachments.deleteTitle", { name: a.name })}
+      text={t("planDiscussion.attachments.deleteText")}
+      confirmLabel={t("planDiscussion.attachments.deleteConfirm")}
+      cancelLabel={t("planDiscussion.attachments.deleteKeep")}
+      busy={del.isPending}
+      onCancel={onClose}
+      onConfirm={() => {
+        setError(undefined);
+        del.mutate(a.id, {
+          onSuccess: () => {
+            onClose();
+            notify(t("planDiscussion.attachments.deleted", { name: a.name }));
+          },
+          onError: (e) => setError(errorMessage(t, e)),
+        });
+      }}
+    >
+      <FormAlert message={error} />
+    </ConfirmDialog>
   );
 }

@@ -138,6 +138,16 @@ func (g *Git) run(ctx context.Context, env, extraConfig []string, args ...string
 
 // runStdin is run with stdin fed from in (nil: none).
 func (g *Git) runStdin(ctx context.Context, in io.Reader, env, extraConfig []string, args ...string) ([]byte, error) {
+	stdout := &limited{max: maxOutput}
+	err := g.runTo(ctx, in, stdout, env, extraConfig, args...)
+	if err == nil && stdout.over {
+		err = fmt.Errorf("git %s: output too large", args[0])
+	}
+	return stdout.Bytes(), err
+}
+
+// runTo is run with stdout written to out (unbounded: out bounds or digests it).
+func (g *Git) runTo(ctx context.Context, in io.Reader, out io.Writer, env, extraConfig []string, args ...string) error {
 	timeout := g.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -152,17 +162,13 @@ func (g *Git) runStdin(ctx context.Context, in io.Reader, env, extraConfig []str
 	cmd := exec.CommandContext(ctx, g.program(), full...) //nolint:gosec // G204: fixed program, validated arguments
 	cmd.Env = environ(env...)
 	cmd.Stdin = in
-	stdout, stderr := &limited{max: maxOutput}, &limited{max: 2048}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	stderr := &limited{max: 2048}
+	cmd.Stdout, cmd.Stderr = out, stderr
 	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
-	if err == nil && stdout.over {
-		err = errors.New("output too large")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	if err != nil {
-		return stdout.Bytes(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.Bytes(), nil
+	return nil
 }
 
 func (g *Git) mirrorRun(ctx context.Context, mirror string, extraConfig []string, args ...string) ([]byte, error) {

@@ -271,6 +271,8 @@ type DiscussionThread struct {
 	Drafts      []domain.Attachment
 	// AttachmentLimits are the limits a new message's attachments must keep (zero when attachments are off).
 	AttachmentLimits domain.AttachmentLimits
+	// CanDeleteAttachments: p manages the project and may delete sent attachments (KIN-229).
+	CanDeleteAttachments bool
 	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
 	Artifacts map[string][]domain.Artifact
 }
@@ -317,6 +319,7 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 			return out, err
 		}
 		out.AttachmentLimits = s.attachmentLimits()
+		out.CanDeleteAttachments = p.Owner || role == RoleOwner || role == RoleProjectAdmin
 	}
 	if out.Artifacts, err = s.answerArtifacts(ctx, t.ID, out.Messages); err != nil {
 		return out, err

@@ -186,6 +186,16 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* KIN-229: a removed file keeps its name (struck through, muted) and says why it is gone. */
+.attachment-item.purged .attachment-name {
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.attachment-purged {
+  color: var(--muted);
+  font-size: var(--size-compact);
+}
 
 /* KIN-155: a downloadable attachment's name is a 44 px touch target on touch screens and phones. */
 @media (pointer: coarse), (max-width: 767.98px) {

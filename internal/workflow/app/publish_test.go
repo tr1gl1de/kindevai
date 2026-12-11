@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
@@ -352,5 +353,48 @@ func TestEveryRepositoryOfTheExecutionGetsItsPullRequest(t *testing.T) {
 	if len(arts) != 2 || arts[0].ExecutionID != arts[1].ExecutionID || arts[0].Repository == arts[1].Repository ||
 		arts[0].State != domain.ArtifactOpen || arts[1].State != domain.ArtifactOpen || arts[0].PRNumber == arts[1].PRNumber {
 		t.Fatalf("change set %+v", arts)
+	}
+}
+
+// taskAttachments is an attachment repository that knows the sent attachments of tasks.
+type taskAttachments struct {
+	AttachmentRepository
+	byTask map[string]map[string][]domain.Attachment
+}
+
+func (r taskAttachments) MessageAttachments(_ context.Context, taskID string) (map[string][]domain.Attachment, error) {
+	return r.byTask[taskID], nil
+}
+
+// AC 5 (KIN-229): the publish assignment lists every plan chat attachment of the task by size and SHA-256 (purged
+// ones too: their digest is kept), so the runner refuses to push a copy; other assignments carry none.
+func TestPublishAssignmentCarriesTheTasksAttachmentDigests(t *testing.T) {
+	t.Parallel()
+	e := newPublishEnv()
+	repo := taskAttachments{byTask: map[string]map[string][]domain.Attachment{}}
+	e.svc.Attachments = repo
+	task := e.task(t, onlyStep())
+	repo.byTask[task.ID] = map[string][]domain.Attachment{
+		"m1": {{ID: "a1", TaskID: task.ID, SHA256: "aa", Size: 3}},
+		"m2": {{ID: "a2", TaskID: task.ID, SHA256: "bb", Size: 5, PurgedAt: time.Now(), PurgeReason: domain.PurgeTaskFinished}},
+	}
+	e.pool.set("p1", cliRunner("r1", "claude", "codex"))
+	for _, answer := range []string{`{"summary":"did it"}`, approve} {
+		e.schedule(t)
+		for _, a := range e.disp.takeAssigned() {
+			if len(a.ForbiddenFiles) != 0 {
+				t.Fatalf("%s carries forbidden files", a.Role)
+			}
+		}
+		runAssigned(t, e.schedEnv, task.ID, "only", "r1", answer, nil, work)
+	}
+	e.schedule(t)
+	got := e.disp.takeAssigned()
+	if len(got) != 1 || got[0].Role != domain.StepRolePublisher {
+		t.Fatalf("publish assignments %+v", got)
+	}
+	want := []FileDigest{{SHA256: "aa", Size: 3}, {SHA256: "bb", Size: 5}}
+	if f := got[0].ForbiddenFiles; !slices.Equal(f, want) {
+		t.Fatalf("forbidden files %+v", f)
 	}
 }

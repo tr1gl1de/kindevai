@@ -59,6 +59,8 @@ type ThreadView struct {
 	// Drafts are the reader's uploaded attachments not sent yet; AttachmentLimits is absent when attachments are off.
 	Drafts           []AttachmentView      `json:"drafts"`
 	AttachmentLimits *AttachmentLimitsView `json:"attachmentLimits,omitempty"`
+	// CanDeleteAttachments: the reader manages the project and may delete sent files (KIN-229), in any task state.
+	CanDeleteAttachments bool `json:"canDeleteAttachments,omitempty"`
 }
 
 // PostMessageRequest is POST /api/tasks/{id}/discussion/messages.
@@ -127,7 +129,8 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
-		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts)}
+		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts),
+		CanDeleteAttachments: th.CanDeleteAttachments}
 	for _, m := range th.Messages {
 		v := messageView(m)
 		if list := th.Attachments[m.ID]; len(list) > 0 {

@@ -13,28 +13,33 @@ bad() { echo "FAIL: $1"; sed 's/^/    /' "$tmp/out"; fail=1; }
 
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# ---- fake release v1.2.3 for every platform ----
-rel="$tmp/www/v1.2.3"; mkdir -p "$rel"
-for b in ai-platform ai-runner; do
-  d="$tmp/pack-$b"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
-  cat >"$d/$b" <<'FAKE'
+# ---- fake releases for every platform: v1.2.3, v1.2.4 (an upgrade), v1.2.5 (a binary that does not run) ----
+release() { # release <version> [broken]
+  rel="$tmp/www/v$1"; mkdir -p "$rel"
+  for b in ai-platform ai-runner; do
+    d="$tmp/pack-$b-$1"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
+    cat >"$d/$b" <<FAKE
 #!/bin/sh
-echo "${0##*/} $*" >>"$FAKE_LOG"
-case $1 in
+echo "\${0##*/} \$*" >>"\$FAKE_LOG"
+case \$1 in
   enroll)
-    [ -z "${FAKE_ENROLL_FAIL:-}" ] || exit 1
-    while [ $# -gt 0 ]; do [ "$1" = --data-dir ] && mkdir -p "$2" && echo {} >"$2/config.json"; shift; done ;;
-  version) echo "1.2.3" ;;
+    [ -z "\${FAKE_ENROLL_FAIL:-}" ] || exit 1
+    while [ \$# -gt 0 ]; do [ "\$1" = --data-dir ] && mkdir -p "\$2" && echo {} >"\$2/config.json"; shift; done ;;
+  version) [ -z "${2:-}" ] || exit 1; echo "$1" ;;
+  health) [ "\${FAKE_UNHEALTHY:-}" != "$1" ] && [ "\${FAKE_UNHEALTHY:-}" != all ] || exit 1 ;;
 esac
 exit 0
 FAKE
-  chmod +x "$d/$b"
-  n=kindevai; [ "$b" = ai-runner ] && n=kindevai-runner
-  for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-    tar -C "$d" -czf "$rel/${n}_1.2.3_$p.tar.gz" "$b" deploy
+    chmod +x "$d/$b"
+    n=kindevai; [ "$b" = ai-runner ] && n=kindevai-runner
+    for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+      tar -C "$d" -czf "$rel/${n}_$1_$p.tar.gz" "$b" deploy
+    done
   done
-done
-(cd "$rel" && for f in *.tar.gz; do echo "$(sha "$f")  $f"; done >SHA256SUMS)
+  (cd "$rel" && for f in *.tar.gz; do echo "$(sha "$f")  $f"; done >SHA256SUMS)
+}
+release 1.2.3; release 1.2.4; release 1.2.5 broken
+rel="$tmp/www/v1.2.3"
 
 # ---- fakes ----
 mkdir -p "$tmp/bin"
@@ -69,7 +74,11 @@ FAKE
 mk systemctl <<'FAKE'
 #!/bin/sh
 echo "systemctl $*" >>"$FAKE_LOG"
-[ -z "${FAKE_NO_SYSTEMD:-}" ]
+[ -z "${FAKE_NO_SYSTEMD:-}" ] || exit 1
+case "$*" in
+  *is-active*) [ -z "${FAKE_INACTIVE:-}" ] || exit 3 ;;
+  *show*NRestarts*) echo "${FAKE_NRESTARTS:-0}" ;;
+esac
 FAKE
 mk launchctl <<'FAKE'
 #!/bin/sh
@@ -117,7 +126,7 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY NO_COLOR
   umask 077
   gh_fake 1 1 # not logged in, whatever the machine running the tests has
 }
@@ -255,8 +264,6 @@ fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_I
 fails "ci workloads without a docker group"
 fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(user_unit kindevai-runner)" " --ci-workloads\$"
 [ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user service wrote a polkit rule"
-fresh; run runner; ok "plain runner"; run runner --ci-workloads; ok "ci on an existing unit"
-says "existing unit kept" "without --ci-workloads"
 fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"
 fresh; run control-plane --ci-workloads; fails "ci workloads is a runner option"
 
@@ -320,6 +327,88 @@ fresh; run control-plane --with-caddy x.example --listen 0.0.0.0:8080; fails "ca
 fresh; run control-plane --with-caddy x.example --listen 127.evil.example.com:8080; fails "a name that looks like loopback"
 fresh; run control-plane --with-caddy x.example --public-url https://y.example; fails "caddy and another public url"
 fresh; run runner --with-caddy x.example; fails "caddy on a runner"
+
+# ---- upgrades (KIN-234) ----
+latest() { export FAKE_LATEST="https://github.com/tr1gl1de/kindevai/releases/tag/v$1"; }
+rbin() { echo "$HOME/.local/bin/ai-runner"; }
+restarts() { grep -c "systemctl --user restart $1\$" "$FAKE_LOG"; }
+fresh; run runner --upgrade; fails "--upgrade without an install"; says "--upgrade without an install" "nothing to upgrade"
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; ok "runner 1.2.3"
+latest 1.2.4; run runner --upgrade; ok "runner upgrade"; says "current -> target" "1.2.3 -> 1.2.4"
+[ "$("$(rbin)" version)" = 1.2.4 ] || bad "runner upgrade: binary not replaced"
+[ "$("$(rbin).prev" version)" = 1.2.3 ] || bad "runner upgrade: previous binary not kept"
+called "health: active" "systemctl --user is-active --quiet kindevai-runner"; says "upgraded" "Upgraded"
+quiet "no colour without a terminal" "$(printf '\033')"
+r=$(restarts kindevai-runner); run runner; ok "same version again"; says "same version" "already"
+[ "$(restarts kindevai-runner)" = "$r" ] || bad "same version: restarted anyway"
+[ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "upgrade enrolled again"
+# Health check fails after the restart: the previous binary and unit come back.
+fresh; run runner; ok "runner for rollback"; u=$(user_unit kindevai-runner); cp "$u" "$tmp/unit-before"
+mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+sed -i 's/^TimeoutStopSec=.*/TimeoutStopSec=5s/' "$u"; cp "$u" "$tmp/unit-before"
+latest 1.2.4; export FAKE_INACTIVE=1; run runner --upgrade; fails "unhealthy runner"; says "unhealthy runner" "rolled back"
+[ "$("$(rbin)" version)" = 1.2.3 ] || bad "rollback: the old binary is not back"
+cmp -s "$u" "$tmp/unit-before" || bad "rollback: the old unit is not back"
+unset FAKE_INACTIVE
+fresh; run runner; ok "runner, then a restart loop"; mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+latest 1.2.4; export FAKE_NRESTARTS=1; run runner --upgrade; ok "restart counter steady"; unset FAKE_NRESTARTS
+# A downloaded binary that does not run never replaces the installed one.
+fresh; run runner; latest 1.2.5; run runner --upgrade; fails "broken binary"; says "broken binary" "does not run"
+[ "$("$(rbin)" version)" = 1.2.3 ] || bad "broken binary installed"
+# Dry run: download and verify, show the plan, change nothing.
+fresh; run runner; latest 1.2.4; cp "$(user_unit kindevai-runner)" "$tmp/u0"; : >"$FAKE_LOG"
+run runner --upgrade --dry-run; ok "dry run"; says "dry run" "Dry run"; says "dry run plan" "1.2.3 -> 1.2.4"
+[ "$("$(rbin)" version)" = 1.2.3 ] || bad "dry run replaced the binary"
+notcalled "dry run: no restart" "systemctl --user restart"; notcalled "dry run: no reload" "daemon-reload"; cmp -s "$(user_unit kindevai-runner)" "$tmp/u0" || bad "dry run changed the unit"
+fresh; run runner --dry-run; ok "dry run of a fresh install"; [ ! -e "$(rbin)" ] || bad "dry run installed"
+fresh; run runner --yes; ok "--yes"
+# Unit merge: Kindevai-managed settings follow the template, the operator's flags and settings stay.
+fresh; run runner; ok "runner for merge"; u=$(user_unit kindevai-runner)
+sed -i -e 's#^\(ExecStart=.*\)$#\1 --max-parallel-steps 2 --measure-space#' -e 's/^TimeoutStopSec=.*/TimeoutStopSec=5s/' \
+  -e 's/^Restart=.*/Restart=no/' "$u"
+printf '%s\n' '[Service]' 'Environment=HTTPS_PROXY=http://proxy.internal:3128' 'LimitNOFILE=65536' >>"$u"
+latest 1.2.4; run runner --upgrade; ok "merge"
+has "merge: operator flags" "$u" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --max-parallel-steps 2 --measure-space\$"
+has "merge: managed stop timeout" "$u" "^TimeoutStopSec=60s\$"; has "merge: managed restart" "$u" "^Restart=on-failure\$"
+has "merge: operator env" "$u" "^Environment=HTTPS_PROXY=http://proxy.internal:3128\$"; has "merge: operator limit" "$u" "^LimitNOFILE=65536\$"
+[ "$(grep -c '^ExecStart=' "$u")" = 1 ] || bad "merge: one ExecStart"
+has "merge: backup" "$u.bak" "^TimeoutStopSec=5s\$"; says "merge: reported" "Updated $u"
+cp "$u" "$tmp/merged"; run runner; ok "merge again"; cmp -s "$u" "$tmp/merged" || bad "merge is not idempotent"
+says "merge: unchanged" "up to date"
+# --ci-workloads on an existing unit is merged in, once, and a later plain run keeps it.
+fresh; run runner; run runner --ci-workloads; ok "ci on an existing unit"; u=$(user_unit kindevai-runner)
+[ "$(grep -c -- '--ci-workloads' "$u")" = 1 ] || bad "ci flag not merged once"; has "ci merged: restart" "$u" "^Restart=always\$"
+run runner; ok "plain run on a ci unit"; [ "$(grep -c -- '--ci-workloads' "$u")" = 1 ] || bad "plain run dropped --ci-workloads"
+# The data directory and binary of an existing install come from its unit.
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok" --data-dir "$HOME/custom"; ok "custom data dir"
+run runner; ok "custom data dir again"; quiet "custom data dir: enrolled" "Next: in the Dashboard"
+has "custom data dir kept" "$(user_unit kindevai-runner)" "run --data-dir $HOME/custom"
+# merge_unit on the system template (a real upgrade as root cannot run here: the fake system user owns nothing).
+sed -n '/^merge_unit() {/,/^}/p' "$script" >"$tmp/merge.sh"
+sys_new="$tmp/sys-new"; sys_old="$tmp/sys-old"
+sed 's#ExecStart=.*#ExecStart=/opt/b/ai-runner run --data-dir /var/lib/kindevai-runner#' "$here/../deploy/runner/kindevai-runner.service" >"$sys_new"
+sed -e 's#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=/srv/cli-home#' -e 's/^KillMode=.*/KillMode=mixed/' \
+  -e 's/^User=.*/User=builder/' -e 's#^ExecStart=.*#ExecStart=/usr/local/bin/ai-runner run --data-dir=/srv/runner --allow-terminal#' \
+  -e 's#^\[Service\]$#[Service]\nEnvironment=HTTPS_PROXY=http://proxy.internal:3128\nCPUQuota=200%#' -e '/^Wants=/d' \
+  -e 's/^After=.*/After=network-online.target vpn.service/' "$sys_new" >"$sys_old"
+printf '\n[X-Local]\nNote=kept\n' >>"$sys_old"
+(EXE=/opt/b/ai-runner; . "$tmp/merge.sh"; merge_unit "$sys_old" "$sys_new") >"$tmp/sys-merged" 2>"$tmp/out"
+m="$tmp/sys-merged"
+has "system merge: exec" "$m" "^ExecStart=/opt/b/ai-runner run --data-dir=/srv/runner --allow-terminal\$"
+has "system merge: user" "$m" "^User=builder\$"; has "system merge: cli home" "$m" "^Environment=KINDEV_RUNNER_CLI_HOME=/srv/cli-home\$"
+has "system merge: proxy" "$m" "^Environment=HTTPS_PROXY=http://proxy.internal:3128\$"; has "system merge: quota" "$m" "^CPUQuota=200%\$"
+has "system merge: managed kill mode" "$m" "^KillMode=process\$"; has "system merge: after union" "$m" "^After=network-online.target vpn.service\$"
+has "system merge: template key added" "$m" "^Wants=network-online.target\$"; has "system merge: own section" "$m" "^Note=kept\$"
+[ "$(grep -c '^Environment=KINDEV_RUNNER_CLI_HOME' "$m")" = 1 ] || bad "system merge: one CLI home"
+# Control Plane: upgrade, health check, rollback with the backup hint.
+fresh; run control-plane; ok "cp 1.2.3"; latest 1.2.4; run control-plane --upgrade; ok "cp upgrade"
+says "cp: current -> target" "1.2.3 -> 1.2.4"; says "cp: backup note" "backups"
+[ "$("$HOME/.local/bin/ai-platform" version)" = 1.2.4 ] || bad "cp upgrade: binary not replaced"
+fresh; run control-plane; latest 1.2.4; export FAKE_UNHEALTHY=1.2.4; run control-plane --upgrade; fails "unhealthy cp"
+says "unhealthy cp" "rolled back"; [ "$("$HOME/.local/bin/ai-platform" version)" = 1.2.3 ] || bad "cp rollback"
+fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$HOME/.local/share/kindevai/backups/pre-migration-20261211T170405Z-v0061-to-v0062.db"
+latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
+says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"
 
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?

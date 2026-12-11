@@ -40,6 +40,8 @@ var (
 	// ErrWorkflowUnavailable: the workflow context is not wired (yet), so the tracker cannot tell or change the
 	// state of agent tasks.
 	ErrWorkflowUnavailable = errors.New("workflow is not available")
+	// ErrLinkExists: the two cards are already linked that way.
+	ErrLinkExists = errors.New("link exists")
 	// ErrTooManyIssues: the project reached MaxIssuesPerProject.
 	ErrTooManyIssues = errors.New("project has too many issues")
 )

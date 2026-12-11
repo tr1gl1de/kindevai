@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
@@ -38,7 +39,7 @@ func (s *Service) Comments(ctx context.Context, a projects.Actor, key string, of
 			ids = append(ids, c.AuthorID)
 		}
 	}
-	names, err := s.People.Names(ctx, nonEmpty(ids...))
+	names, err := s.People.Names(ctx, uniq(ids))
 	return CommentList{Comments: cs, Names: names}, err
 }
 
@@ -103,8 +104,17 @@ func (s *Service) DeleteComment(ctx context.Context, a projects.Actor, key, id s
 		if err := s.Repo.SaveComment(ctx, c); err != nil {
 			return err
 		}
-		return s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: c.IssueID, At: now, Actor: actorRef(a),
-			Field: "comment", New: "deleted"}})
+		if err := s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: c.IssueID, At: now, Actor: actorRef(a),
+			Field: "comment", New: "deleted"}}); err != nil {
+			return err
+		}
+		k, _ := domain.ParseIssueKey(strings.ToUpper(key))
+		st, err := s.Repo.SettingsByKey(ctx, k.Key)
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, a, KindCommentDeleted, st.ProjectID, "issue:"+k.String(),
+			map[string]string{"comment": c.ID, "author": c.AuthorID})
 	})
 }
 

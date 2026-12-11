@@ -108,7 +108,7 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 	if b.Tasks, err = s.tasks(ctx, ids); err != nil {
 		return Board{}, err
 	}
-	b.Names, err = s.People.Names(ctx, users)
+	b.Names, err = s.People.Names(ctx, uniq(users))
 	return b, err
 }
 

@@ -739,3 +739,71 @@ func TestLabels(t *testing.T) {
 		t.Fatalf("labels after delete = %v", got.LabelIDs)
 	}
 }
+
+// Review of KIN-241: the settings token changes only with the settings, so a busy board does not make the settings
+// form stale; a missing version is refused rather than overwriting someone else's columns.
+func TestSettingsVersionIgnoresCardChanges(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.settings("admin", "p1")
+	e.create("alice", "p1", CreateIssueRequest{Title: "busy board"})
+	if again := e.settings("admin", "p1"); again.Version != s.Version {
+		t.Fatalf("settings version moved with a card: %d -> %d", s.Version, again.Version)
+	}
+	req := TrackerSettingsRequest{Provider: "local", Key: "DEMO"}
+	for _, c := range s.Columns {
+		req.Columns = append(req.Columns, ColumnRequest{ID: c.ID, Name: c.Name, Category: c.Category})
+	}
+	if w := e.do("admin", "PUT", "/api/projects/p1/tracker", req); w.Code != http.StatusUnprocessableEntity ||
+		errCode(t, w) != "version:version_required" {
+		t.Fatalf("no version = %d %s", w.Code, w.Body)
+	}
+	req.Version = s.Version
+	req.Columns[0].Name = "Ideas"
+	var got TrackerSettingsView
+	e.ok(e.do("admin", "PUT", "/api/projects/p1/tracker", req), http.StatusOK, &got)
+	if got.Version == s.Version {
+		t.Fatal("the settings version did not change with the settings")
+	}
+}
+
+func TestBoardETagHonoursFiltersAndWeakValidators(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.create("alice", "p1", CreateIssueRequest{Title: "A", Priority: "high"})
+	all := e.do("alice", "GET", "/api/projects/p1/board", nil).Header().Get("ETag")
+	high := e.do("alice", "GET", "/api/projects/p1/board?priority=high", nil).Header().Get("ETag")
+	if all == high {
+		t.Fatalf("filtered boards share the ETag %s", all)
+	}
+	if w := e.do("alice", "GET", "/api/projects/p1/board?priority=high", nil, "If-None-Match", all); w.Code != http.StatusOK {
+		t.Fatalf("another view's validator = %d", w.Code)
+	}
+	if w := e.do("alice", "GET", "/api/projects/p1/board", nil, "If-None-Match", `"x", W/`+all); w.Code != http.StatusNotModified {
+		t.Fatalf("weak validator in a list = %d", w.Code)
+	}
+}
+
+func TestDeletesAreAuditedAndLinksNotDuplicated(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var l LabelView
+	e.ok(e.do("alice", "POST", "/api/projects/p1/labels", LabelRequest{Name: "ui", Color: "#3b82f6"}), http.StatusCreated, &l)
+	e.create("alice", "p1", CreateIssueRequest{Title: "A", LabelIDs: []string{l.ID}})
+	e.create("alice", "p1", CreateIssueRequest{Title: "B"})
+	var c CommentView
+	e.ok(e.do("alice", "POST", "/api/issues/demo-1/comments", CommentRequest{Body: "hi"}), http.StatusCreated, &c)
+	e.ok(e.do("admin", "DELETE", "/api/issues/DEMO-1/comments/"+c.ID, nil), http.StatusNoContent, nil)
+	e.ok(e.do("admin", "DELETE", "/api/projects/p1/labels/"+l.ID, nil), http.StatusNoContent, nil)
+	kinds := e.auditKinds()
+	if !contains(kinds, app.KindCommentDeleted) || !contains(kinds, app.KindLabelDeleted) {
+		t.Fatalf("audit = %v", kinds)
+	}
+	if !hasEvent(e.history("DEMO-1"), "labels") {
+		t.Fatal("a deleted label leaves no trace on its cards")
+	}
+	e.ok(e.do("alice", "POST", "/api/issues/DEMO-1/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-2"}), http.StatusNoContent, nil)
+	if w := e.do("alice", "POST", "/api/issues/DEMO-2/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-1"}); w.Code != http.StatusConflict || errCode(t, w) != "link_exists" {
+		t.Fatalf("duplicate link = %d %s", w.Code, w.Body)
+	}
+}

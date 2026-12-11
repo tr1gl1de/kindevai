@@ -23,6 +23,8 @@ const (
 	KindSettingsChanged  = "tracker.settings_changed"
 	KindProviderSwitched = "tracker.provider_switched"
 	KindColumnChanged    = "tracker.column_changed"
+	KindCommentDeleted   = "tracker.comment_deleted" // KIN-241
+	KindLabelDeleted     = "tracker.label_deleted"   // KIN-241
 )
 
 // BoardFilter selects the cards of a board (GET /api/projects/{id}/board); empty fields do not filter.
@@ -90,6 +92,8 @@ type Repository interface {
 	Comment(ctx context.Context, id string) (domain.Comment, error)
 	// CommentsPage lists a card's comments oldest first.
 	CommentsPage(ctx context.Context, issueID string, offset, limit int) ([]domain.Comment, error)
+	// LabelIssues lists the cards that carry a label.
+	LabelIssues(ctx context.Context, labelID string) ([]string, error)
 	// DeleteLabel removes a label from the project and from its cards.
 	DeleteLabel(ctx context.Context, projectID, id string) error
 }

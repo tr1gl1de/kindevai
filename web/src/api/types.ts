@@ -2186,7 +2186,7 @@ export interface TrackerSettings {
   provider: TrackerProvider;
   key: string;
   keyLocked: boolean;
-  /** The board version; PUT sends it back (409 when stale). */
+  /** Settings token (changes with settings and columns only); PUT sends it back, 409 when stale. */
   version: number;
   autoRunColumnId?: string;
   stateMap: Partial<Record<TaskState, ColumnCategory>>;

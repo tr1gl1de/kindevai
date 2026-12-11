@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -75,9 +76,38 @@ func (s *Service) DeleteLabel(ctx context.Context, a projects.Actor, projectID, 
 		if !p.access.CanManageTracker() {
 			return domain.ErrForbidden
 		}
+		ls, err := s.Repo.Labels(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		var name string
+		for _, l := range ls {
+			if l.ID == id {
+				name = l.Name
+			}
+		}
+		if name == "" {
+			return domain.ErrNotFound
+		}
+		cards, err := s.Repo.LabelIssues(ctx, id)
+		if err != nil {
+			return err
+		}
 		if err := s.Repo.DeleteLabel(ctx, projectID, id); err != nil {
 			return err
 		}
-		return s.Repo.BumpBoard(ctx, projectID)
+		now := s.Now()
+		events := make([]domain.IssueEvent, 0, len(cards))
+		for _, c := range cards { // the cards lose the label: their history says so
+			events = append(events, domain.IssueEvent{IssueID: c, At: now, Actor: actorRef(a), Field: "labels", Old: name})
+		}
+		if err := s.Repo.AppendEvents(ctx, events); err != nil {
+			return err
+		}
+		if err := s.Repo.BumpBoard(ctx, projectID); err != nil {
+			return err
+		}
+		return s.audit(ctx, a, KindLabelDeleted, projectID, "label:"+id,
+			map[string]string{"name": name, "cards": strconv.Itoa(len(cards))})
 	})
 }

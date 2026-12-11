@@ -125,7 +125,7 @@ type TrackerSettingsView struct {
 	Provider        string            `json:"provider"` // local | youtrack
 	Key             string            `json:"key"`
 	KeyLocked       bool              `json:"keyLocked"` // the project has cards
-	Version         int64             `json:"version"`   // the board version; PUT sends it back (409 when stale)
+	Version         int64             `json:"version"`   // the settings token; PUT sends it back (409 when stale)
 	AutoRunColumnID string            `json:"autoRunColumnId,omitempty"`
 	StateMap        map[string]string `json:"stateMap"` // workflow task state -> column category
 	Columns         []ColumnView      `json:"columns"`
@@ -196,7 +196,7 @@ type ColumnRequest struct {
 
 // TrackerSettingsRequest is PUT /api/projects/{id}/tracker (Owner / project admin): the whole configuration.
 // Columns left out are deleted (only empty ones); the key changes only while the project has no cards; Version is
-// the board version read with the settings (409 when stale).
+// the settings token read with them (required; 409 when stale).
 type TrackerSettingsRequest struct {
 	Version         int64             `json:"version"`
 	Provider        string            `json:"provider"`

@@ -526,6 +526,24 @@ func (r *Repository) SaveLabel(ctx context.Context, l domain.Label) error {
 	return nil
 }
 
+// LabelIssues lists the cards that carry a label.
+func (r *Repository) LabelIssues(ctx context.Context, labelID string) ([]string, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT issue_id FROM tracker_issue_labels WHERE label_id = ? ORDER BY issue_id", labelID)
+	if err != nil {
+		return nil, fmt.Errorf("listing labelled cards: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // DeleteLabel removes a label (and from its cards, by cascade).
 func (r *Repository) DeleteLabel(ctx context.Context, projectID, id string) error {
 	res, err := r.conn(ctx).ExecContext(ctx, "DELETE FROM tracker_labels WHERE project_id = ? AND id = ?", projectID, id)
@@ -561,12 +579,12 @@ func (r *Repository) Links(ctx context.Context, issueID string) ([]domain.Link, 
 	return out, rows.Err()
 }
 
-// AddLink stores a link; an existing one is domain.ErrConflict.
+// AddLink stores a link; an existing one is domain.ErrLinkExists.
 func (r *Repository) AddLink(ctx context.Context, l domain.Link) error {
 	_, err := r.conn(ctx).ExecContext(ctx, "INSERT INTO tracker_links(from_issue, to_issue, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
 		l.From, l.To, string(l.Kind), l.CreatedBy, ts(l.CreatedAt))
 	if db.IsUniqueViolation(err) {
-		return domain.ErrConflict
+		return domain.ErrLinkExists
 	}
 	if err != nil {
 		return fmt.Errorf("adding link: %w", err)

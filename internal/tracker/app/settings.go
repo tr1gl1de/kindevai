@@ -3,6 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"hash/fnv"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +20,9 @@ type TrackerSettings struct {
 	Columns   []domain.Column
 	Counts    map[string]int
 	KeyLocked bool
+	// Version is the optimistic token of PUT: a hash of the settings and the columns, so card changes on a busy
+	// board do not make an open settings form stale.
+	Version int64
 }
 
 // ColumnInput is one column of a settings update; ID "" adds a column.
@@ -26,7 +33,7 @@ type ColumnInput struct {
 	WIPLimit int
 }
 
-// SettingsUpdate is PUT /api/projects/{id}/tracker. Version 0 skips the staleness check.
+// SettingsUpdate is PUT /api/projects/{id}/tracker; Version is TrackerSettings.Version as read (required).
 type SettingsUpdate struct {
 	Version         int64
 	Provider        domain.Provider
@@ -58,7 +65,21 @@ func (s *Service) trackerSettings(ctx context.Context, st domain.Settings) (Trac
 	for _, n := range counts {
 		total += n
 	}
-	return TrackerSettings{Settings: st, Columns: cols, Counts: counts, KeyLocked: total > 0}, nil
+	return TrackerSettings{Settings: st, Columns: cols, Counts: counts, KeyLocked: total > 0,
+		Version: settingsToken(st, cols)}, nil
+}
+
+// settingsToken hashes what PUT replaces; it fits a JavaScript number (53 bits) and is never 0.
+func settingsToken(st domain.Settings, cols []domain.Column) int64 {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%s|%s|%s|", st.Provider, st.Key, st.AutoRunColumnID)
+	for _, k := range slices.Sorted(maps.Keys(st.StateMap)) {
+		fmt.Fprintf(h, "%s=%s;", k, st.StateMap[k])
+	}
+	for _, c := range cols {
+		fmt.Fprintf(h, "|%s:%q:%d:%s:%d", c.ID, c.Name, c.Position, c.Category, c.WIPLimit)
+	}
+	return int64(h.Sum64()&(1<<53-1)) | 1
 }
 
 // UpdateSettings is PUT /api/projects/{id}/tracker: the Owner and the project admin change the key (only while the
@@ -78,7 +99,10 @@ func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectI
 		if err != nil {
 			return err
 		}
-		if in.Version != 0 && in.Version != p.settings.BoardVersion {
+		if in.Version == 0 {
+			return &domain.ValidationError{Field: "version", Code: "version_required"}
+		}
+		if in.Version != cur.Version {
 			return domain.ErrConflict
 		}
 		cols, colsChanged, err := s.nextColumns(projectID, cur, in.Columns)

@@ -187,6 +187,9 @@ func (s *Service) rankAt(ctx context.Context, columnID, self, after, before stri
 			}
 			continue
 		}
+		if errors.Is(err, domain.ErrRankExhausted) { // still no room after a respread: the client's view is stale
+			return "", domain.ErrConflict
+		}
 		if errors.Is(err, domain.ErrRankOrder) {
 			return "", &domain.ValidationError{Field: "beforeId", Code: "neighbours_order"}
 		}
@@ -323,8 +326,12 @@ func otherEnd(l domain.Link, id string) string {
 	return l.From
 }
 
-func nonEmpty(ids ...string) []string {
-	return slices.DeleteFunc(slices.Compact(ids), func(s string) bool { return s == "" })
+func nonEmpty(ids ...string) []string { return uniq(ids) }
+
+// uniq returns the distinct non-empty ids, sorted.
+func uniq(ids []string) []string {
+	out := slices.Compact(slices.Sorted(slices.Values(ids)))
+	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }
 
 // PatchIssue is PATCH /api/issues/{key}: any project member; a stale version is domain.ErrConflict.

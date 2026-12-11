@@ -153,7 +153,7 @@ func candidateKeys(slug string, newID func() string) []domain.Key {
 
 // issueByKey resolves "<KEY>-<n>" for the actor; an unknown key or an invisible project is domain.ErrNotFound.
 func (s *Service) issueByKey(ctx context.Context, a projects.Actor, key string) (project, domain.Issue, error) {
-	k, err := domain.ParseIssueKey(key)
+	k, err := domain.ParseIssueKey(strings.ToUpper(strings.TrimSpace(key)))
 	if err != nil {
 		return project{}, domain.Issue{}, domain.ErrNotFound
 	}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"hash/fnv"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -82,6 +83,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "key_locked", "the key changes only while the project has no cards")
 	case errors.Is(err, domain.ErrKeyTaken):
 		httpx.WriteError(w, http.StatusConflict, "key_taken", "another project uses this key")
+	case errors.Is(err, domain.ErrLinkExists):
+		httpx.WriteError(w, http.StatusConflict, "link_exists", "the cards are already linked")
 	case errors.Is(err, domain.ErrTooManyIssues):
 		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, domain.ErrWorkflowUnavailable):
@@ -103,7 +106,26 @@ func intParam(r *http.Request, name string, def int) int {
 
 // ---- board
 
-func etag(version int64) string { return `"b` + strconv.FormatInt(version, 10) + `"` }
+// etag is the board's validator: its version and the filter, so each filtered view has its own.
+func etag(version int64, r *http.Request) string {
+	q := r.URL.Query()
+	h := fnv.New32a()
+	for _, k := range []string{"assignee", "label", "priority", "blocked", "q"} {
+		_, _ = h.Write([]byte(k + "=" + q.Get(k) + "&"))
+	}
+	return `"b` + strconv.FormatInt(version, 10) + "-" + strconv.FormatUint(uint64(h.Sum32()), 36) + `"`
+}
+
+// matches reports whether an If-None-Match list names the tag (weak comparison, RFC 9110 §13.1.2).
+func matches(header, tag string) bool {
+	for _, v := range strings.Split(header, ",") {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
+		if v == tag || v == "*" {
+			return true
+		}
+	}
+	return false
+}
 
 func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 	a, ok := actor(w, r)
@@ -118,8 +140,8 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, err)
 			return
 		}
-		if inm == etag(v) {
-			w.Header().Set("ETag", etag(v))
+		if tag := etag(v, r); matches(inm, tag) {
+			w.Header().Set("ETag", tag)
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -141,7 +163,7 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Issues = append(out.Issues, cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names))
 	}
-	w.Header().Set("ETag", etag(b.Settings.BoardVersion))
+	w.Header().Set("ETag", etag(b.Settings.BoardVersion, r))
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -411,7 +433,7 @@ func settingsView(s app.TrackerSettings) TrackerSettingsView {
 		sm[k] = string(v)
 	}
 	return TrackerSettingsView{ProjectID: s.Settings.ProjectID, Provider: string(s.Settings.Provider),
-		Key: string(s.Settings.Key), KeyLocked: s.KeyLocked, Version: s.Settings.BoardVersion,
+		Key: string(s.Settings.Key), KeyLocked: s.KeyLocked, Version: s.Version,
 		AutoRunColumnID: s.Settings.AutoRunColumnID, StateMap: sm, Columns: columnViews(s.Columns, s.Counts)}
 }
 

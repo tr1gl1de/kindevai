@@ -16,12 +16,14 @@ import (
 // project; comments only by default) and the outcome. The integrations context delivers through the outbox; the
 // keys below are the writes' correlation ids, unique per change, so a repeated use case never writes twice.
 
-// IssueSync is the integrations context's write-back as the workflow needs it; the request methods join the
-// caller's transaction.
+// IssueSync is the tracker write-back as the workflow needs it; the request methods join the caller's transaction.
+// The composition root routes each write by the issue's provider (KIN-242): YouTrack issues through the
+// integrations context's outbox, local cards to the tracker context (comments, state-map moves) in the same
+// transaction.
 type IssueSync interface {
-	Comment(ctx context.Context, key, taskID, projectID, issueID, text string) error
-	State(ctx context.Context, key, taskID, projectID, issueID, taskState string) error
-	Article(ctx context.Context, key, taskID, projectID, issueID, articleID, section, content string) error
+	Comment(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, text string) error
+	State(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, taskState string) error
+	Article(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, articleID, section, content string) error
 	Publication(ctx context.Context, taskID string) (Publication, error)
 }
 
@@ -50,7 +52,7 @@ func (s *Service) taskLink(taskID string) string {
 // syncIssue writes back the change of a saved task (from the stored one): its state, a new plan revision, the end.
 // The documentation decision of a completed run is taken (and stored) for every task, with or without an issue.
 func (s *Service) syncIssue(ctx context.Context, stored, t domain.Task) error {
-	writeBack := s.IssueSync != nil && t.YouTrackIssue != ""
+	writeBack := s.IssueSync != nil && !t.Issue().IsZero()
 	var docs *domain.DocsDecision
 	if stored.State != t.State && t.State == domain.TaskCompleted && (s.Docs != nil || writeBack) {
 		var err error
@@ -64,7 +66,7 @@ func (s *Service) syncIssue(ctx context.Context, stored, t domain.Task) error {
 	prefix := "task/" + t.ID + "/"
 	if stored.State != t.State {
 		key := prefix + "v" + strconv.FormatInt(t.Version, 10) + "/state"
-		if err := s.IssueSync.State(ctx, key, t.ID, t.ProjectID, t.YouTrackIssue, string(t.State)); err != nil {
+		if err := s.IssueSync.State(ctx, key, t.ID, t.ProjectID, t.Issue(), string(t.State)); err != nil {
 			return fmt.Errorf("youtrack state: %w", err)
 		}
 	}
@@ -87,7 +89,7 @@ func (s *Service) planComment(ctx context.Context, key string, t domain.Task) er
 	p := rev.Plan()
 	text := domain.PlanComment(domain.PlanNote{Revision: rev.Number(), Summary: p.Summary, Risk: rev.Risk(),
 		Steps: len(p.Steps), NeedsApproval: t.State == domain.TaskAwaitingApproval, Link: s.taskLink(t.ID)})
-	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.YouTrackIssue, text); err != nil {
+	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.Issue(), text); err != nil {
 		return fmt.Errorf("youtrack plan comment: %w", err)
 	}
 	return nil
@@ -113,7 +115,7 @@ func (s *Service) finalComment(ctx context.Context, key string, t domain.Task, d
 		return err
 	}
 	n.AgentTime = times[t.ID].Agent
-	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.YouTrackIssue, domain.FinalComment(n)); err != nil {
+	if err := s.IssueSync.Comment(ctx, key, t.ID, t.ProjectID, t.Issue(), domain.FinalComment(n)); err != nil {
 		return fmt.Errorf("youtrack final comment: %w", err)
 	}
 	return nil
@@ -156,7 +158,7 @@ func (s *Service) decideDocs(ctx context.Context, t domain.Task, writeBack bool)
 	}
 	for i, a := range d.Articles {
 		key := "task/" + t.ID + "/" + e.ID + "/article/" + strconv.Itoa(i)
-		if err := s.IssueSync.Article(ctx, key, t.ID, t.ProjectID, t.YouTrackIssue, a.Article, a.Section, a.Content); err != nil {
+		if err := s.IssueSync.Article(ctx, key, t.ID, t.ProjectID, t.Issue(), a.Article, a.Section, a.Content); err != nil {
 			return nil, fmt.Errorf("youtrack article: %w", err)
 		}
 	}

@@ -1,0 +1,82 @@
+// Package workflow is the tracker's view of the workflow context (KIN-242): it starts a local card's task, reads
+// the tasks of cards and the project's active tasks, and cancels a card's task, through the workflow's app API.
+package workflow
+
+import (
+	"context"
+	"errors"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
+	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+)
+
+// Service is the part of the workflow service the tracker uses.
+type Service interface {
+	StartForLocalIssue(ctx context.Context, r workflowapp.LocalIssueRun) (string, error)
+	LocalIssueTasks(ctx context.Context, issueIDs []string) (map[string]workflowapp.LocalIssueTask, error)
+	ActiveTasks(ctx context.Context, projectID string) ([]string, error)
+}
+
+// Adapter implements trackerapp.Workflow.
+type Adapter struct {
+	WF Service
+	// Cancel cancels a task on behalf of the actor (the workflow's CancelTaskAs); nil: cancelling is not offered.
+	Cancel func(ctx context.Context, p auth.Principal, taskID, reason string) error
+}
+
+var _ trackerapp.Workflow = Adapter{}
+
+func principal(a projects.Actor) auth.Principal {
+	return auth.Principal{UserID: a.UserID, Login: a.Login, Owner: a.Owner}
+}
+
+// StartForIssue creates (or retries) the card's task and starts planning.
+func (a Adapter) StartForIssue(ctx context.Context, r trackerapp.RunRequest) (string, error) {
+	id, err := a.WF.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID,
+		IssueKey: r.IssueKey, Title: r.Title, Principal: principal(r.Actor)})
+	switch {
+	case errors.Is(err, workflowapp.ErrIssueTaskActive):
+		return "", trackerapp.ErrRunActive
+	case errors.Is(err, workflowapp.ErrPlannerUnavailable):
+		return "", trackerapp.ErrAgentUnavailable
+	}
+	return id, err
+}
+
+// Tasks returns the workflow task of each card that has one.
+func (a Adapter) Tasks(ctx context.Context, issueIDs []string) (map[string]trackerapp.TaskSummary, error) {
+	tasks, err := a.WF.LocalIssueTasks(ctx, issueIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]trackerapp.TaskSummary, len(tasks))
+	for id, t := range tasks {
+		out[id] = trackerapp.TaskSummary{TaskID: t.TaskID, State: string(t.State), BlockReason: string(t.BlockReason),
+			BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
+	}
+	return out, nil
+}
+
+// ActiveTasks lists the project's tasks in a non-terminal state.
+func (a Adapter) ActiveTasks(ctx context.Context, projectID string) ([]string, error) {
+	return a.WF.ActiveTasks(ctx, projectID)
+}
+
+// CancelForIssue cancels the card's active task (a person moved the card to backlog, to do or done and confirmed
+// the cancel, RFC §3.5). A card without an active task is left alone.
+func (a Adapter) CancelForIssue(ctx context.Context, issueID string, actor projects.Actor) error {
+	if a.Cancel == nil {
+		return trackerapp.ErrAgentUnavailable
+	}
+	tasks, err := a.WF.LocalIssueTasks(ctx, []string{issueID})
+	if err != nil {
+		return err
+	}
+	t, ok := tasks[issueID]
+	if !ok || t.State.Terminal() {
+		return nil
+	}
+	return a.Cancel(ctx, principal(actor), t.TaskID, "the card was moved out of the agent's columns")
+}

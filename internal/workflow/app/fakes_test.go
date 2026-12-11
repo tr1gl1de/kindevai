@@ -31,7 +31,8 @@ func (r *memRepo) CreateTask(_ context.Context, t *domain.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, o := range r.tasks {
-		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue {
+		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue ||
+			t.LocalIssueID != "" && o.LocalIssueID == t.LocalIssueID {
 			return ErrDuplicateIssue
 		}
 	}
@@ -49,6 +50,29 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 		}
 	}
 	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Task, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.tasks {
+		if t.LocalIssueID == issueID {
+			return t, nil
+		}
+	}
+	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) UnlinkLocalIssue(_ context.Context, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[taskID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	t.LocalIssueID, t.LocalIssueKey = "", ""
+	r.tasks[taskID] = t
+	return nil
 }
 
 func (r *memRepo) Task(_ context.Context, id string) (domain.Task, error) {

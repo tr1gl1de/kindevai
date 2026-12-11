@@ -864,12 +864,14 @@ func TestTaskTitlesInOneBatch(t *testing.T) {
 	}
 }
 
-// KIN-240: a task runs for at most one local tracker card; the link is stored with the task.
+// KIN-240: a task runs for at most one local tracker card; the link is stored with the task. KIN-242: the card's
+// key is read with the task.
 func TestTaskRoundTripWithTheLocalIssue(t *testing.T) {
 	t.Parallel()
 	d, _ := testDB(t)
 	ctx := t.Context()
 	for _, q := range []string{
+		"INSERT OR REPLACE INTO tracker_settings(project_id, provider, key, updated_at) VALUES ('p1', 'local', 'DEMO', 'x')",
 		"INSERT INTO tracker_columns(id, project_id, name, position, category, created_at) VALUES ('c1', 'p1', 'To do', 0, 'todo', 'x')",
 		`INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, created_at, updated_at)
 		 VALUES ('i1', 'p1', 1, 'c1', 'i', 'Card', 'x', 'x')`,
@@ -887,6 +889,7 @@ func TestTaskRoundTripWithTheLocalIssue(t *testing.T) {
 	if err := repo.CreateTask(ctx, &task); err != nil {
 		t.Fatal(err)
 	}
+	task.LocalIssueKey = "DEMO-1"
 	if got, err := repo.Task(ctx, "t1"); err != nil || got != task {
 		t.Fatalf("round trip\n got %+v (%v)\nwant %+v", got, err, task)
 	}

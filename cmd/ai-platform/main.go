@@ -110,6 +110,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		"also notify the Owner (info alert) when a runner's AI CLI uses 90% or more of a limit window (KIN-142); "+
 			"the limit-hit alert is always on")
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
+	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
+		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
 	demoPace := fset.Duration("demo-pace", defaultDemoPace,
 		"demo mode only (KIN-169): the pause of each phase the in-process demo runner plays")
 	if err := fset.Parse(args); err != nil {
@@ -119,6 +121,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
 	}
 	retention, err := retFlags.policy()
+	if err != nil {
+		return err
+	}
+	keepBackups, err := preMigrationBackups(*backupsKeep)
 	if err != nil {
 		return err
 	}
@@ -155,9 +161,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: *dataDir, KeyFile: *keyFile})
+	if keepBackups < 0 {
+		logger.Warn("pre-migration database backups are disabled (--pre-migration-backups 0)")
+	}
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: *dataDir, KeyFile: *keyFile, PreMigrationBackups: keepBackups})
 	if err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
+	}
+	if inst.PreMigrationBackup != "" {
+		logger.Info("database backed up before applying migrations", "path", inst.PreMigrationBackup)
 	}
 	defer func() {
 		if cerr := inst.Close(); cerr != nil {

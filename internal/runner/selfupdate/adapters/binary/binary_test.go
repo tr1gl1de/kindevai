@@ -76,7 +76,7 @@ func TestStageSwapRollback(t *testing.T) {
 	if read(t, b.Exe+".new") != "new" {
 		t.Fatal("not staged")
 	}
-	if err := b.Swap(); err != nil {
+	if err := b.Swap(func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, b.Exe) != "new" || read(t, b.Exe+".prev") != "old" {
@@ -171,5 +171,24 @@ func TestStageRemovesStaleDownloads(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(b.TempDir, "kindevai-runner-update-*"))
 	if len(left) != 0 {
 		t.Fatalf("downloads left: %v", left)
+	}
+}
+
+// KIN-259 review: the hook runs after the previous binary is kept and before the rename; its error stops the swap.
+func TestSwapHook(t *testing.T) {
+	t.Parallel()
+	b := install(t)
+	a := archive(t, entry{"ai-runner", tar.TypeReg, "new"})
+	if err := b.Stage(context.Background(), sha256.Sum256(a), feed(a)); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("no marker")
+	if err := b.Swap(func() error {
+		if read(t, b.Exe+".prev") != "old" || read(t, b.Exe) != "old" {
+			t.Error("hook ran at the wrong moment")
+		}
+		return boom
+	}); !errors.Is(err, boom) || read(t, b.Exe) != "old" {
+		t.Fatalf("Swap = %v, exe %q", err, read(t, b.Exe))
 	}
 }

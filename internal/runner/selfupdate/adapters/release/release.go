@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,27 +32,27 @@ var (
 // objects.githubusercontent.com before). Nothing else is followed, not even another *.githubusercontent.com.
 var assetHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
-// allowedRedirect reports whether a redirect to host (host[:port]) may be followed from a client of baseHost.
+// allowedRedirect reports whether a redirect to host (host[:port]) may be followed from a client of baseHost: the
+// base host on its own port, or an asset host on the default https port.
 func allowedRedirect(baseHost, host string) bool {
-	name := func(h string) string {
-		if n, _, err := net.SplitHostPort(h); err == nil {
-			h = n
+	split := func(h string) (string, string) {
+		port := ""
+		if n, p, err := net.SplitHostPort(h); err == nil {
+			h, port = n, p
 		}
-		return strings.ToLower(strings.TrimSuffix(h, "."))
+		if port == "443" {
+			port = ""
+		}
+		return strings.ToLower(strings.TrimSuffix(h, ".")), port
 	}
-	h := name(host)
+	h, port := split(host)
 	if h == "" {
 		return false
 	}
-	if h == name(baseHost) {
-		return true
+	if bh, bport := split(baseHost); h == bh {
+		return port == bport
 	}
-	for _, a := range assetHosts {
-		if h == a {
-			return true
-		}
-	}
-	return false
+	return port == "" && slices.Contains(assetHosts, h)
 }
 
 // Client downloads release files from Base.

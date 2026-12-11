@@ -158,10 +158,14 @@ func (b Binary) Smoke(ctx context.Context, v protocol.Version) error {
 	return nil
 }
 
-// Swap keeps the installed binary as <Exe>.prev and renames <Exe>.new over it.
-func (b Binary) Swap() error {
+// Swap keeps the installed binary as <Exe>.prev, runs before (the updater records its pending marker there, KIN-259:
+// .prev is then the binary a recovery restores) and renames <Exe>.new over it; an error of before stops the swap.
+func (b Binary) Swap(before func() error) error {
 	if err := copyFile(b.Exe, b.prevPath()); err != nil {
 		return fmt.Errorf("keeping the previous binary: %w", err)
+	}
+	if err := before(); err != nil {
+		return err
 	}
 	if err := os.Rename(b.newPath(), b.Exe); err != nil {
 		return fmt.Errorf("replacing %s: %w", b.Exe, err)

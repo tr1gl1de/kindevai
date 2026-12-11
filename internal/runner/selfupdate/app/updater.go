@@ -26,7 +26,8 @@ type Installer interface {
 	// Stage receives the archive through fill, checks it against want and extracts the new binary.
 	Stage(ctx context.Context, want [32]byte, fill func(io.Writer) error) error
 	Smoke(ctx context.Context, v protocol.Version) error
-	Swap() error
+	// Swap keeps the previous binary, runs before and replaces the binary (before's error stops it).
+	Swap(before func() error) error
 	Rollback() error
 	Discard()
 }
@@ -92,19 +93,22 @@ func (u *Updater) Run(ctx context.Context) (*protocol.AgentUpdateResult, error) 
 	if len(res.From) > 64 {
 		res.From = res.From[:64]
 	}
-	if u.tooSoon(prev) {
+	if u.tooSoon(prev) { // keeps the previous outcome's time: repeated attempts never extend the cooldown
+		res.At = prev.At
 		return u.finish(ctx, res, protocol.UpdateFailed, domain.ErrTooSoon, false), nil
 	}
-	if err := u.install(ctx, target); err != nil {
+	// The marker is written right before the binary is replaced and stays until the outcome is final, so an updater
+	// killed at any later point is finished by the next run; no marker, no swap.
+	updated := u.stamp(res, protocol.UpdateUpdated, nil)
+	marked := false
+	if err := u.install(ctx, target, func() error { marked = true; return u.Files.SavePending(updated) }); err != nil {
 		u.Binary.Discard()
+		if marked { // the swap itself failed: nothing was replaced
+			u.clearPending()
+		}
 		return u.finish(ctx, res, protocol.UpdateFailed, err, false), nil
 	}
-	// Recorded before the restart: the new agent reports it on its first connect. The marker stays until the outcome
-	// is final, so an updater killed while it waits is finished by the next run.
-	updated := u.stamp(res, protocol.UpdateUpdated, nil)
-	if err := u.Files.SavePending(updated); err != nil {
-		u.Logger.Error("saving the pending update marker", "err", err)
-	}
+	// Recorded before the restart: the new agent reports it on its first connect.
 	u.save(updated)
 	since := u.Now()
 	return u.confirm(ctx, res, target, since, true), nil
@@ -129,9 +133,7 @@ func (u *Updater) confirm(ctx context.Context, res protocol.AgentUpdateResult, t
 	if err == nil {
 		u.Logger.Info("agent updated", "from", res.From, "to", res.Version)
 		r := u.stamp(res, protocol.UpdateUpdated, nil)
-		if !restart { // recovered: the result on disk may be older than the marker
-			u.save(r)
-		}
+		u.save(r) // a recovery's result on disk may be older than the marker
 		u.clearPending()
 		return &r
 	}
@@ -143,7 +145,9 @@ func (u *Updater) confirm(ctx context.Context, res protocol.AgentUpdateResult, t
 }
 
 // recover finishes an update a killed updater left pending: the daemon (which may have started this run) gets the
-// whole timeout to report the new version, else the previous binary is restored. nil: nothing was pending.
+// whole timeout to report the new version, else the previous binary is restored. nil: nothing was pending. A stop
+// of the unit during a system shutdown also rolls back (it cannot be told from a deliberate stop): the previous
+// binary runs after the reboot and the outcome is rolled_back.
 func (u *Updater) recover(ctx context.Context) *protocol.AgentUpdateResult {
 	p, err := u.Files.Pending()
 	if err != nil || p == nil {
@@ -162,7 +166,11 @@ func (u *Updater) recover(ctx context.Context) *protocol.AgentUpdateResult {
 	}
 	u.Logger.Warn("an earlier agent update was interrupted; checking the new agent", "request", p.RequestID, "to", p.Version)
 	res := protocol.AgentUpdateResult{RequestID: p.RequestID, Version: target.String(), From: p.From}
-	return u.confirm(ctx, res, target, since, false)
+	// A daemon that does not run the target yet is restarted once: the updater may have been killed before its restart,
+	// and then the old daemon still runs and never asks for this run.
+	s, err := u.Files.Status()
+	restart := err != nil || s.Version != target.String()
+	return u.confirm(ctx, res, target, since, restart)
 }
 
 // tooSoon reports whether the previous outcome is less than domain.Cooldown old.
@@ -211,7 +219,7 @@ func (u *Updater) defaults() {
 }
 
 // install checks the target, downloads and verifies the archive, stages and smoke-tests the binary and swaps it in.
-func (u *Updater) install(ctx context.Context, target protocol.Version) error {
+func (u *Updater) install(ctx context.Context, target protocol.Version, mark func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, domain.InstallTimeout)
 	defer cancel()
 	if err := domain.CheckTarget(u.Version, target); err != nil {
@@ -237,7 +245,12 @@ func (u *Updater) install(ctx context.Context, target protocol.Version) error {
 	if err := u.Binary.Smoke(ctx, target); err != nil {
 		return err
 	}
-	return u.Binary.Swap()
+	return u.Binary.Swap(func() error {
+		if err := mark(); err != nil {
+			return fmt.Errorf("recording the pending update: %w", err)
+		}
+		return nil
+	})
 }
 
 // await waits until the daemon reports target authorized after since, or the deadline, or a stop of the unit. The status file is the
@@ -258,7 +271,10 @@ func (u *Updater) await(ctx context.Context, target protocol.Version, since, dea
 }
 
 func (u *Updater) stamp(res protocol.AgentUpdateResult, status string, err error) protocol.AgentUpdateResult {
-	res.Status, res.At = status, u.Now().UTC().Format(time.RFC3339)
+	res.Status = status
+	if res.At == "" {
+		res.At = u.Now().UTC().Format(time.RFC3339)
+	}
 	if err != nil {
 		res.Error = protocol.SanitizeUpdateError(err.Error())
 	}

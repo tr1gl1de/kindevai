@@ -106,3 +106,21 @@ func TestRedirectHostAllowlist(t *testing.T) {
 		t.Fatalf("same-host redirect = %q, %v", b.String(), err)
 	}
 }
+
+// KIN-259 review: only the default https port on GitHub's asset hosts, only the base's own port on the base host.
+func TestRedirectPorts(t *testing.T) {
+	t.Parallel()
+	for host, ok := range map[string]bool{
+		"objects.githubusercontent.com:443":  true,
+		"objects.githubusercontent.com:8443": false,
+		"github.com:443":                     true,
+		"github.com:8443":                    false,
+	} {
+		if got := allowedRedirect("github.com", host); got != ok {
+			t.Errorf("allowedRedirect(github.com, %q) = %v, want %v", host, got, ok)
+		}
+	}
+	if !allowedRedirect("127.0.0.1:4443", "127.0.0.1:4443") || allowedRedirect("127.0.0.1:4443", "127.0.0.1:5555") {
+		t.Error("the base host keeps its own port")
+	}
+}

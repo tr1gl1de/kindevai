@@ -21,6 +21,7 @@ type fakeFiles struct {
 	result  *protocol.AgentUpdateResult
 	saved   []protocol.AgentUpdateResult
 	saveErr error
+	pendErr error
 	// onStatus, if set, returns the status the daemon would have written by now.
 	onStatus func() *domain.AgentStatus
 	pending  *protocol.AgentUpdateResult
@@ -30,6 +31,9 @@ type fakeFiles struct {
 func (f *fakeFiles) Pending() (*protocol.AgentUpdateResult, error) { return f.pending, nil }
 
 func (f *fakeFiles) SavePending(r protocol.AgentUpdateResult) error {
+	if f.pendErr != nil {
+		return f.pendErr
+	}
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -126,7 +130,13 @@ func (b *fakeBinary) Smoke(context.Context, protocol.Version) error {
 	b.calls = append(b.calls, "smoke")
 	return b.smokeErr
 }
-func (b *fakeBinary) Swap() error     { b.calls = append(b.calls, "swap"); return nil }
+func (b *fakeBinary) Swap(before func() error) error {
+	if err := before(); err != nil {
+		return err
+	}
+	b.calls = append(b.calls, "swap")
+	return nil
+}
 func (b *fakeBinary) Rollback() error { b.calls = append(b.calls, "rollback"); return nil }
 func (b *fakeBinary) Discard()        { b.calls = append(b.calls, "discard") }
 
@@ -476,7 +486,7 @@ func TestUpdaterPendingMarker(t *testing.T) {
 }
 
 // KIN-259: an updater killed mid-wait (reboot, OOM, SIGKILL) left the marker; the next run confirms the new agent or
-// rolls it back, without restarting the daemon first (it is starting on its own, and may be what started this run).
+// rolls it back. A daemon that already runs the target is not restarted.
 func TestUpdaterRecoversInterruptedUpdate(t *testing.T) {
 	t.Parallel()
 	marker := func(at time.Time) *protocol.AgentUpdateResult {
@@ -514,7 +524,9 @@ func TestUpdaterRecoversInterruptedUpdate(t *testing.T) {
 		if waited := c.t.Sub(start); waited < u.Timeout { // the daemon gets the whole timeout from now
 			t.Fatalf("gave up after %s", waited)
 		}
-		if !slices.Equal(bin.calls, []string{"rollback"}) || !slices.Equal(units.calls, []string{"restart kindevai-runner"}) {
+		// The old status: restarted once before the wait (killed before its restart?), and again after the rollback.
+		if !slices.Equal(bin.calls, []string{"rollback"}) ||
+			!slices.Equal(units.calls, []string{"restart kindevai-runner", "restart kindevai-runner"}) {
 			t.Fatalf("binary %v, units %v", bin.calls, units.calls)
 		}
 		if files.pending != nil || files.result == nil || files.result.Status != protocol.UpdateRolledBack {
@@ -591,5 +603,98 @@ func TestAgentResumesInterruptedUpdate(t *testing.T) {
 	a.Resume(context.Background())
 	if !slices.Equal(units.calls, []string{"start kindevai-runner-update.service"}) {
 		t.Fatalf("units %v", units.calls)
+	}
+}
+
+// KIN-259 review: the marker is written before the binary is replaced, so no kill can leave a swapped binary without
+// one; without a marker there is no swap at all.
+func TestUpdaterMarkerBeforeSwap(t *testing.T) {
+	t.Parallel()
+	files := &fakeFiles{req: request()}
+	u, _, bin, _, _ := updater(files)
+	var swapped bool
+	u.Binary = &markerBinary{fakeBinary: bin, check: func() { swapped = files.pending != nil }}
+	_, _ = u.Run(context.Background())
+	if !swapped {
+		t.Fatal("swapped without a marker")
+	}
+	files = &fakeFiles{req: request(), pendErr: errors.New("read-only file system")}
+	u, _, bin, units, _ := updater(files)
+	res, err := u.Run(context.Background())
+	if err != nil || res.Status != protocol.UpdateFailed || slices.Contains(bin.calls, "swap") ||
+		!strings.Contains(res.Error, "read-only") || !slices.Equal(units.calls, []string{"try-restart kindevai-runner"}) {
+		t.Fatalf("Run = %+v, %v; binary %v, units %v", res, err, bin.calls, units.calls)
+	}
+}
+
+type markerBinary struct {
+	*fakeBinary
+	check func()
+}
+
+func (b *markerBinary) Swap(before func() error) error {
+	return b.fakeBinary.Swap(func() error {
+		if err := before(); err != nil {
+			return err
+		}
+		b.check()
+		return nil
+	})
+}
+
+// KIN-259 review: killed between the swap and the restart, the old daemon still runs and never starts the unit;
+// the next run restarts it once before it waits, instead of rolling back a healthy binary.
+func TestUpdaterRecoveryRestartsAnOldDaemon(t *testing.T) {
+	t.Parallel()
+	files := &fakeFiles{req: request()}
+	u, _, bin, units, c := updater(files)
+	u.Version = "1.5.0"
+	files.pending = &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateUpdated,
+		At: c.t.Add(-time.Hour).Format(time.RFC3339)}
+	files.status = &domain.AgentStatus{Version: "1.4.0", AuthorizedAt: c.t.Add(-30 * time.Minute)}
+	restarted := false
+	u.Units = &hookUnits{fakeUnits: units, onRestart: func() { restarted = true }}
+	files.onStatus = func() *domain.AgentStatus {
+		if restarted {
+			return &domain.AgentStatus{Version: "1.5.0", AuthorizedAt: c.t}
+		}
+		return nil
+	}
+	res, err := u.Run(context.Background())
+	if err != nil || res == nil || res.Status != protocol.UpdateUpdated || slices.Contains(bin.calls, "rollback") {
+		t.Fatalf("Run = %+v, %v; binary %v", res, err, bin.calls)
+	}
+	if !slices.Equal(units.calls, []string{"restart kindevai-runner"}) {
+		t.Fatalf("units %v", units.calls)
+	}
+}
+
+type hookUnits struct {
+	*fakeUnits
+	onRestart func()
+}
+
+func (u *hookUnits) Restart(ctx context.Context, unit string) error {
+	u.onRestart()
+	return u.fakeUnits.Restart(ctx, unit)
+}
+
+// KIN-259 review: a refused attempt keeps the previous outcome's time, so repeated attempts cannot extend the
+// cooldown forever.
+func TestUpdaterCooldownDoesNotExtend(t *testing.T) {
+	t.Parallel()
+	files := &fakeFiles{req: request()}
+	u, _, _, _, c := updater(files)
+	prevAt := c.t.Add(-30 * time.Second).Format(time.RFC3339)
+	files.result = &protocol.AgentUpdateResult{RequestID: "r0", Version: "1.5.0", Status: protocol.UpdateFailed, Error: "x", At: prevAt}
+	res, _ := u.Run(context.Background())
+	if res.Status != protocol.UpdateFailed || res.At != prevAt {
+		t.Fatalf("refused attempt %+v", res)
+	}
+	c.t = c.t.Add(40 * time.Second) // 70 s after the previous outcome
+	files.req = &protocol.AgentUpdate{RequestID: "r2", Version: "1.5.0"}
+	files.onStatus = func() *domain.AgentStatus { return &domain.AgentStatus{Version: "1.5.0", AuthorizedAt: c.t} }
+	if res, _ := u.Run(context.Background()); res.RequestID != "r2" || res.Status != protocol.UpdateUpdated {
+		t.Fatalf("after the cooldown %+v", res)
 	}
 }

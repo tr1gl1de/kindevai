@@ -31,6 +31,11 @@ type Options struct {
 	Now     func() time.Time
 	// LeaseTTL is the instance record's validity without a heartbeat (DefaultLeaseTTL when zero, KIN-41).
 	LeaseTTL time.Duration
+	// PreMigrationBackups is how many automatic pre-migration backups to keep in BackupDir (KIN-230):
+	// 0 = DefaultPreMigrationBackups, negative = take none.
+	PreMigrationBackups int
+	// Migrations overrides the binary's schema migrations (tests: an older release's schema).
+	Migrations fs.FS
 }
 
 // Installation is a running installation's storage. Close releases the database and the data dir lock.
@@ -40,6 +45,10 @@ type Installation struct {
 	Box   *secrets.Box
 	ID    string
 	Fresh bool // true when this run created the database
+	// PreMigrationBackup is the backup this run took before applying pending migrations ("" if none, KIN-230).
+	PreMigrationBackup string
+	// PreMigrationBackupWarning: the backup was taken, but older ones could not be removed (not fatal).
+	PreMigrationBackupWarning error
 
 	lease *leaseKeeper
 }
@@ -104,7 +113,15 @@ func Run(ctx context.Context, opts Options) (inst *Installation, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Migrate(ctx, sqldb, db.Migrations()); err != nil {
+	migrations := opts.Migrations
+	if migrations == nil {
+		migrations = db.Migrations()
+	}
+	backup, backupWarn, err := preMigrationBackup(ctx, sqldb, migrations, dir.Path(), opts.PreMigrationBackups, opts.Now())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Migrate(ctx, sqldb, migrations); err != nil {
 		return nil, fmt.Errorf("migrating database: %w", err)
 	}
 	id, err := initMeta(ctx, sqldb, box, opts.Now())
@@ -120,7 +137,8 @@ func Run(ctx context.Context, opts Options) (inst *Installation, err error) {
 		return nil, err
 	}
 	fresh := !established
-	return &Installation{Dir: dir, DB: sqldb, Box: box, ID: id, Fresh: fresh, lease: lease}, nil
+	return &Installation{Dir: dir, DB: sqldb, Box: box, ID: id, Fresh: fresh, PreMigrationBackup: backup,
+		PreMigrationBackupWarning: backupWarn, lease: lease}, nil
 }
 
 // Lost is closed when the instance record was taken over by another instance or could not be renewed within its

@@ -48,9 +48,10 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, install.sh), all against fakes
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh), all against fakes
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
+	scripts/release-notes.test.sh
 	scripts/install.test.sh
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
@@ -111,7 +112,7 @@ SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
 lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/visual-baselines.sh && \
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual-baselines.sh && \
 	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 

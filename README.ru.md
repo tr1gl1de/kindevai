@@ -1394,6 +1394,14 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 Автоматизация никогда не пушит в `main` и не создаёт PR в `main`. Dependabot еженедельно предлагает обновления в `dev`.
 Все сторонние actions и образы закреплены по SHA/digest.
 
+**Заметки к релизу.** Каждый GitHub Release перечисляет PR, слитые после предыдущего тега, по строке на задачу
+(суть, `KIN-n`, ссылки на PR), в разделах: Новое, Исправления, Улучшения, Безопасность, Обновление и свёрнутый список
+Обслуживание (Dependabot, CI, тесты). `scripts/release-notes.sh` относит PR к разделу по метке, если она есть
+(`feature`, `fix`, `improvement`, `security`, `maintenance`, `breaking`; их создаёт workflow **Labels**), иначе по
+префиксу Conventional Commits (`feat:`, `fix:`, `docs:`…) или первому глаголу заголовка. В «Обновление» попадают новые
+миграции БД, строки `BREAKING CHANGE:`, заголовки с `[major]` и строки `Upgrade note: …` из описания PR. Пробный релиз
+показывает заметки в сводке задания.
+
 **Обязательные настройки репозитория (владелец, один раз)** — workflow сами их обеспечить не могут:
 1. Ruleset на `main`: push и merge только вы (каждый push в `main` — это релиз).
 2. Environment `production` (Settings → Environments): deployment branches — **только `main`**. Добавьте себя

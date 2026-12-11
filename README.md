@@ -1368,6 +1368,14 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 Automation never pushes to `main` or opens PRs against it. Dependabot proposes weekly updates to `dev`.
 All third-party actions and images are pinned by commit SHA / digest.
 
+**Release notes.** Each GitHub Release lists the pull requests merged since the previous tag, one line per issue
+(summary, `KIN-n`, PR links), in sections: New features, Fixes, Improvements, Security, Upgrade notes and a collapsed
+Maintenance list (Dependabot, CI, tests). `scripts/release-notes.sh` sorts a PR by its label if it has one
+(`feature`, `fix`, `improvement`, `security`, `maintenance`, `breaking`; created by the **Labels** workflow), else by
+a Conventional prefix (`feat:`, `fix:`, `docs:`…) or the first verb of its title. Upgrade notes list new database
+migrations, `BREAKING CHANGE:` lines, `[major]` titles and `Upgrade note: …` lines from PR descriptions. The release
+dry run shows the notes in its job summary.
+
 **Required repository settings (owner, one-time)** — workflows cannot enforce these themselves:
 1. Ruleset on `main`: only you may push or merge (every push to `main` is a release).
 2. Environment `production` (Settings → Environments): deployment branches **`main` only**. Add yourself as a

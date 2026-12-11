@@ -13,6 +13,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/network/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
 // Handler serves the network API.
@@ -175,6 +176,9 @@ func (h *Handler) owner(w http.ResponseWriter, r *http.Request) (auth.Principal,
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
 	switch {
+	case errors.Is(err, protocol.ErrAgentUpdateRequired): // KIN-231
+		httpx.WriteError(w, http.StatusConflict, "agent_update_required",
+			"the runner's agent does not support this yet; update the agent on the server first")
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrNotFound):

@@ -34,6 +34,8 @@ type Handler struct {
 	StepUp  StepUpFunc
 	// Metrics serves the runners' node metrics (KIN-209).
 	Metrics *app.NodeMetrics
+	// Version is the Control Plane's release: runner agents are compared with it (KIN-231).
+	Version string
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -83,6 +85,11 @@ type RunnerView struct {
 	EffectiveMaxParallelSteps int  `json:"effectiveMaxParallelSteps"`
 	// KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported).
 	Usage []UsageSnapshotView `json:"usage"`
+	// KIN-231: the agent release the runner reported on its last connect (else the one it enrolled with), how it
+	// compares with the Control Plane's (current, outdated, newer, unknown) and the Control Plane's own version.
+	AgentVersion        string `json:"agentVersion"`
+	AgentStatus         string `json:"agentStatus"`
+	ControlPlaneVersion string `json:"controlPlaneVersion"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -153,6 +160,9 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
 	gone := func(code, msg string) { httpx.WriteError(w, http.StatusGone, code, msg) }
 	switch {
+	case errors.Is(err, protocol.ErrAgentUpdateRequired): // KIN-231
+		httpx.WriteError(w, http.StatusConflict, "agent_update_required",
+			"the runner's agent does not support this yet; update the agent on the server first")
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrNotFound):
@@ -255,7 +265,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	out := make([]RunnerView, 0, len(vs))
 	pr, us := h.presence(r.Context()), h.usage(r.Context())
 	for _, v := range vs {
-		out = append(out, withUsage(withPresence(runnerView(v), pr), us))
+		out = append(out, withUsage(h.withPresence(runnerView(v), pr), us))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

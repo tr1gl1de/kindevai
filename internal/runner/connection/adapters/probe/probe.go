@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -48,6 +49,10 @@ type Probe struct {
 	Terminal bool
 	// Workloads is what the runner can run as CI workloads (--ci-workloads, KIN-213); nil: not enabled.
 	Workloads func(ctx context.Context) *protocol.WorkloadsCapability
+	// AgentVersion is this binary's release and Commands the command kinds its handlers implement (KIN-231): the
+	// Control Plane sends no other kind.
+	AgentVersion string
+	Commands     []string
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -110,7 +115,8 @@ func versionLine(out []byte) string {
 // (it exists), with an empty version.
 func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 	c := protocol.Capabilities{OS: p.GOOS, Arch: p.GOARCH, WSL: p.IsWSL(), Tools: []protocol.Tool{},
-		MaxParallelSteps: p.MaxParallelSteps, Terminal: p.Terminal}
+		MaxParallelSteps: p.MaxParallelSteps, Terminal: p.Terminal, AgentVersion: p.AgentVersion,
+		Commands: slices.Clone(p.Commands)}
 	if p.StrictEgress != nil {
 		c.StrictEgress = p.StrictEgress(ctx)
 	}

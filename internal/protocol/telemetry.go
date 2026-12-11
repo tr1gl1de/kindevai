@@ -58,6 +58,10 @@ type Capabilities struct {
 	// Workloads is present only on a runner started with --ci-workloads (KIN-208, owner decision 3): what it can
 	// run as GitHub Actions runners. A Control Plane that predates it ignores the field.
 	Workloads *WorkloadsCapability `json:"workloads,omitempty"`
+	// AgentVersion is the runner's own release (ai-runner version, e.g. "1.4.0" or "dev-abc1234") and Commands the
+	// command kinds it implements (KIN-231, see SupportsCommand). Both absent: a runner that predates them.
+	AgentVersion string   `json:"agentVersion,omitempty"`
+	Commands     []string `json:"commands,omitempty"`
 }
 
 // Volume roles of runner.storage.

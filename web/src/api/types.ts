@@ -285,7 +285,14 @@ export interface Runner {
   effectiveMaxParallelSteps?: number;
   /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
   usage?: CLIUsageSnapshot[];
+  /** KIN-231: the agent release reported on the last connect (else the enrollment one), compared with the Control Plane's. */
+  agentVersion?: string;
+  agentStatus?: AgentStatus;
+  controlPlaneVersion?: string;
 }
+
+/** KIN-231: outdated = older than the Control Plane (or from before version reporting); unknown = dev build or never connected. */
+export type AgentStatus = "current" | "outdated" | "newer" | "unknown";
 
 /** KIN-142 window state: high ≥ 90% (routing prefers other runners), full = used up until resetsAt (held), reset =
  * the reset time passed (usage unknown until the next snapshot; usedPercent is null). */
@@ -343,6 +350,8 @@ export interface RunnerCapabilities {
   maxParallelSteps?: number;
   /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
   seededRepos?: string[];
+  /** KIN-231: the command kinds the agent implements; null for an agent from before advertising them. */
+  commands?: string[] | null;
   /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
   terminal?: boolean;
 }

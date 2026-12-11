@@ -77,7 +77,8 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 			ObservedAt: "1999-01-01T00:00:00Z", Windows: []protocol.UsageWindow{{Kind: "five_hour", UsedPercent: 12,
 				ResetsAt: "2026-11-24T14:00:00Z"}}}}})
 	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
-		Workloads:   &protocol.WorkloadsCapability{Docker: true, CgroupV2: true, StrictSandbox: true, Modes: []string{"dind"}},
+		Workloads:    &protocol.WorkloadsCapability{Docker: true, CgroupV2: true, StrictSandbox: true, Modes: []string{"dind"}},
+		AgentVersion: "1.4.0", Commands: []string{protocol.CommandCancel, protocol.CommandAssign}, // KIN-231
 		SeededRepos: []string{"acme/web", "acme/api"}, Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
@@ -89,6 +90,7 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	}
 	if got := s.caps[0]; !got.WSL || len(got.Tools) != 2 || !got.ReportedAt.Equal(now) || got.MaxParallelSteps != 3 ||
 		!slices.Equal(got.SeededRepos, []string{"acme/api", "acme/web"}) ||
+		got.AgentVersion != "1.4.0" || !slices.Equal(got.Commands, []string{protocol.CommandAssign, protocol.CommandCancel}) ||
 		!got.Terminal || got.Workloads == nil || !slices.Equal(got.Workloads.Modes, []string{"dind"}) || !got.Workloads.StrictSandbox {
 		t.Fatalf("capabilities = %+v", got)
 	}
@@ -208,6 +210,10 @@ func TestInvalidTelemetryClosesTheConnection(t *testing.T) {
 			MaxParallelSteps: protocol.MaxParallelSteps + 1}},
 		"seeded repository given as a path": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
 			SeededRepos: []string{"/home/dev/api"}}},
+		"malformed advertised command": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
+			Commands: []string{"rm -rf /"}}},
+		"agent version with a control character": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
+			AgentVersion: "1.0\x00rc"}},
 		"long version": {protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
 			Tools: []protocol.Tool{{Name: "git", Version: strings.Repeat("9", 200)}}}},
 	}

@@ -71,6 +71,8 @@ type capsJSON struct {
 	SeededRepos  []string       `json:"seededRepos,omitempty"`      // KIN-167
 	Terminal     bool           `json:"terminal,omitempty"`         // KIN-138
 	Workloads    *workloadsJSON `json:"workloads,omitempty"`        // KIN-214
+	AgentVersion string         `json:"agentVersion,omitempty"`     // KIN-231
+	Commands     []string       `json:"commands,omitempty"`         // KIN-231; absent: a legacy runner
 }
 
 type workloadsJSON struct {
@@ -91,7 +93,8 @@ type toolJSON struct {
 // SaveCapabilities stores the runner's last capability report.
 func (r *Repository) SaveCapabilities(ctx context.Context, runnerID string, c domain.Capabilities) error {
 	j := capsJSON{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, Tools: make([]toolJSON, 0, len(c.Tools)),
-		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal}
+		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal, AgentVersion: c.AgentVersion,
+		Commands: c.Commands}
 	if w := c.Workloads; w != nil {
 		j.Workloads = &workloadsJSON{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
 			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
@@ -151,7 +154,8 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 		return nil, err
 	}
 	c := domain.Capabilities{OS: j.OS, Arch: j.Arch, WSL: j.WSL, StrictEgress: j.StrictEgress, Tools: make([]domain.Tool, 0, len(j.Tools)),
-		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal}
+		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal, AgentVersion: j.AgentVersion,
+		Commands: j.Commands}
 	if w := j.Workloads; w != nil {
 		c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
 			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
@@ -170,6 +174,25 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 		c.ReportedAt = t
 	}
 	return &c, nil
+}
+
+// AdvertisedCommands returns the command kinds the runner advertised in its last capability report (KIN-231); nil
+// when it never reported them (a legacy runner or one that never connected).
+func (r *Repository) AdvertisedCommands(ctx context.Context, runnerID string) ([]string, error) {
+	var caps sql.NullString
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT capabilities FROM runner_telemetry WHERE runner_id = ?",
+		runnerID).Scan(&caps)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !caps.Valid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	}
+	var j capsJSON
+	if err := json.Unmarshal([]byte(caps.String), &j); err != nil {
+		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	}
+	return j.Commands, nil
 }
 
 const volumeCols = "machine_id, role, volume_id, path, total_bytes, available_bytes, free_bytes, reported_at"

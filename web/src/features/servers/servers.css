@@ -201,3 +201,11 @@
   align-items: center;
   min-height: var(--tap);
 }
+
+/* KIN-231: the agent release with the "outdated" badge beside it. */
+.agent-version {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 4);
+}

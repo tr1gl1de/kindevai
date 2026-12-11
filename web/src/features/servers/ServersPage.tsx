@@ -13,6 +13,7 @@ import { Intro } from "../../ui/Intro";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useRunners } from "../runners/api";
 import { finalStatus, useNodeMetrics, useProvisioningJobs } from "./api";
+import { AgentVersion } from "./AgentVersion";
 import { ConnectionBadge } from "./ConnectionBadge";
 import { cpuPercent, dockerVersion, filesystemPercent, listedServers, mainFilesystem, memoryPercent } from "./model";
 import { UsageMeter } from "./NodeMeters";
@@ -65,7 +66,7 @@ function useColumns(): Column<Runner>[] {
     { key: "cpu", header: t("servers.cpu"), render: (r) => <LoadCell id={r.id} kind="cpu" />, className: "server-meter-cell" },
     { key: "memory", header: t("servers.memory"), render: (r) => <LoadCell id={r.id} kind="memory" />, className: "server-meter-cell" },
     { key: "disk", header: t("servers.disk"), render: (r) => <LoadCell id={r.id} kind="disk" />, className: "server-meter-cell", hideBelow: 1100 },
-    { key: "agent", header: t("servers.agent"), render: (r) => r.version || t("servers.unknown"), hideBelow: 960, className: "cell-nowrap" },
+    { key: "agent", header: t("servers.agent"), render: (r) => <AgentVersion runner={r} />, hideBelow: 960, className: "cell-nowrap" },
     {
       key: "docker",
       header: t("servers.docker"),

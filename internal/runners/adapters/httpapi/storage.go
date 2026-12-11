@@ -33,6 +33,8 @@ type CapabilitiesView struct {
 	SeededRepos []string `json:"seededRepos"`
 	// Terminal is the runner's --allow-terminal (KIN-138): read-only, set only on the runner host.
 	Terminal bool `json:"terminal"`
+	// Commands are the command kinds the runner implements (KIN-231); null: a runner that predates advertising them.
+	Commands []string `json:"commands"`
 }
 
 func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
@@ -41,7 +43,7 @@ func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
 	}
 	v := &CapabilitiesView{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, ReportedAt: c.ReportedAt,
 		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps,
-		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal}
+		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal, Commands: c.Commands}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView(t))
 	}
@@ -61,11 +63,17 @@ func (h *Handler) presence(ctx context.Context) map[string]app.Presence {
 	return p
 }
 
-func withPresence(v RunnerView, p map[string]app.Presence) RunnerView {
+func (h *Handler) withPresence(v RunnerView, p map[string]app.Presence) RunnerView {
 	x, ok := p[v.ID]
 	v.Availability = string(domain.AvailabilityNever)
+	v.ControlPlaneVersion, v.AgentVersion = h.Version, v.Version
+	v.AgentStatus = string(domain.AgentStatusOf(nil, h.Version))
 	if ok {
 		v.Availability, v.LastHeartbeatAt, v.Capabilities = string(x.Availability), x.LastHeartbeatAt, capabilitiesView(x.Capabilities)
+		v.AgentStatus = string(domain.AgentStatusOf(x.Capabilities, h.Version)) // KIN-231
+		if x.Capabilities != nil && x.Capabilities.AgentVersion != "" {
+			v.AgentVersion = x.Capabilities.AgentVersion
+		}
 	}
 	owner, flag := 0, 0
 	if v.MaxParallelSteps != nil {

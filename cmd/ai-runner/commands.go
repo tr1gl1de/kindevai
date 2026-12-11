@@ -1,0 +1,14 @@
+package main
+
+import "github.com/tr1gl1de/kindevai/internal/protocol"
+
+// advertisedCommands are the command kinds this runner's handlers implement (KIN-231): the Control Plane sends no
+// other kind. Keep it in step with the handlers wired in run (ch.Commands).
+func advertisedCommands(ciWorkloads bool) []string {
+	kinds := []string{protocol.CommandAssign, protocol.CommandCancel, protocol.CommandConfigUpdate,
+		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune}
+	if ciWorkloads {
+		kinds = append(kinds, protocol.CommandWorkloadsApply, protocol.CommandWorkloadsAction)
+	}
+	return kinds
+}

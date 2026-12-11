@@ -84,6 +84,9 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			if err == nil {
 				c, err = c.WithSeededRepos(p.SeededRepos)
 			}
+			if err == nil { // KIN-231
+				c, err = c.WithAgent(p.AgentVersion, p.Commands)
+			}
 			c.Terminal = p.Terminal
 			if err != nil {
 				return err

@@ -69,7 +69,9 @@ type Capabilities struct {
 	// WithAgent); "" / nil for a runner that predates reporting them.
 	AgentVersion string
 	Commands     []string
-	ReportedAt   time.Time
+	// Update is the last self-update outcome the runner reported (KIN-232); nil: none.
+	Update     *AgentUpdateResult
+	ReportedAt time.Time
 }
 
 // WorkloadsSupport is Capabilities.Workloads as reported (protocol.WorkloadsCapability, validated by the gateway).

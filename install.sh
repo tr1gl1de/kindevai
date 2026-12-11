@@ -70,6 +70,10 @@ runner:
                            installed; the system service joins the docker group, which is root-equivalent
 
 As root the service runs as its own system user; otherwise as a systemd user service (launchd on macOS).
+With systemd the runner can also be updated from the Dashboard ("Update agent"): it runs with --self-update and may
+start only kindevai-runner-update.service, which installs the Control Plane's release from GitHub (SHA-256 verified)
+and rolls back if the new agent does not connect. To opt out, set --self-update= (empty) in the runner's unit:
+a removed flag comes back with the next upgrade.
 Run the same command again (or with --upgrade) to upgrade. The previous binary is kept as <binary>.prev and comes back
 when the new one fails its health check. The runner's service file is merged: Kindevai's settings are updated, your own
 flags and settings are kept (previous file: <unit>.bak). The Control Plane's service file is kept as it is; the Control
@@ -477,7 +481,8 @@ merge_unit() {
       for (i = 1; i <= n && nt[i] != "run"; i++) ;
       for (i++; i <= n; i++) {
         if (nt[i] == "--data-dir") { if (!("--data-dir" in seen)) out = out " --data-dir " nt[i + 1]; i++; continue }
-        if (!(nt[i] in seen)) out = out " " nt[i]
+        f = nt[i]; sub(/=.*/, "", f)
+        if (!(nt[i] in seen) && !(f in seen)) out = out " " nt[i] # --flag=value: one flag, whatever the value
       }
       return out
     }
@@ -613,6 +618,62 @@ EOF
   say "Wrote $rule (the runner manages its CI slices without root)"
 }
 
+# KIN-232: updates from the Dashboard. The runner's unit opts in (ai-runner run --self-update=system|user); the runner
+# may only start this oneshot unit, which runs `ai-runner self-update` (as root for a system install): GitHub release
+# only, SHA-256 verified, rolled back if the new agent does not connect. Kindevai manages the file. A release without
+# the template (before KIN-232) installs none. To opt out, set --self-update= (empty) on the runner's ExecStart: the
+# merge keeps it (a removed flag would come back from the template).
+update_unit_file() { echo "$(dirname "$UNIT")/$NAME-update.service"; }
+same_file() { [ -f "$1" ] && [ "$(cat "$1")" = "$(cat "$2")" ]; } # cmp is not on every minimal system
+
+update_unit() {
+  u=$TMP/x/deploy/runner
+  case $MODE in
+    system) sed -e "s#^ExecStart=/usr/local/bin/ai-runner self-update --data-dir /var/lib/kindevai-runner #ExecStart=$EXE self-update --data-dir $DATA_DIR #" "$u/kindevai-runner-update.service" ;;
+    user) sed -e "s#^ExecStart=%h/.local/bin/ai-runner self-update --data-dir %h/.local/share/kindevai-runner #ExecStart=$EXE self-update --data-dir $DATA_DIR #" "$u/kindevai-runner-update-user.service" ;;
+  esac
+}
+
+install_update_unit() {
+  case $MODE in system | user) ;; *) return 0 ;; esac
+  [ -f "$TMP/x/deploy/runner/kindevai-runner-update.service" ] || return 0
+  file=$(update_unit_file)
+  update_unit >"$TMP/update-unit"
+  if [ "$DRY_RUN" = 1 ]; then
+    if ! same_file "$file" "$TMP/update-unit"; then say "Would write $file (agent updates from the Dashboard)"; fi
+    return 0
+  fi
+  if ! same_file "$file" "$TMP/update-unit"; then
+    mkdir -p "$(dirname "$file")"
+    cp "$TMP/update-unit" "$file"
+    chmod 0644 "$file"
+    say "Wrote $file (agent updates from the Dashboard)"
+    ctl daemon-reload || true
+  fi
+  update_polkit
+}
+
+# KIN-232: the system runner user may start the update unit, and nothing else: one verb on one unit, for that user.
+update_polkit() {
+  [ "$MODE" = system ] || return 0
+  rule=$POLKIT_DIR/50-kindevai-runner-update.rules
+  mkdir -p "$POLKIT_DIR"
+  cat >"$TMP/polkit-update" <<EOF
+// Written by the Kindevai installer (KIN-232): $NAME may start $NAME-update.service (agent updates from the
+// Dashboard), nothing else. The update unit verifies the release itself; the runner only asks for it.
+polkit.addRule(function (action, subject) {
+  if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "$NAME" &&
+      action.lookup("unit") === "$NAME-update.service" && action.lookup("verb") === "start") {
+    return polkit.Result.YES;
+  }
+});
+EOF
+  if same_file "$rule" "$TMP/polkit-update"; then return 0; fi
+  cp "$TMP/polkit-update" "$rule"
+  chmod 0644 "$rule"
+  say "Wrote $rule (the runner may start its update unit)"
+}
+
 runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
@@ -711,6 +772,7 @@ setup_runner() {
     system | user) install_runner_unit "$TMP/runner-unit" ;;
     launchd) write_unit <"$TMP/runner-unit" ;;
   esac
+  install_update_unit
   ci_polkit
   if [ ! -e "$DATA_DIR/config.json" ]; then
     say "Next: in the Dashboard open Runners -> Add runner, then run this again with --server, or:"
@@ -920,7 +982,7 @@ confirm() {
 
 dry_run() {
   if [ "$COMPONENT" = runner ]; then
-    case $MODE in system | user) runner_template && install_runner_unit "$TMP/runner-unit" ;; esac
+    case $MODE in system | user) runner_template && install_runner_unit "$TMP/runner-unit" && install_update_unit ;; esac
   fi
   if [ "$SAME" = 1 ]; then say "Would change no binary"; else say "Would install $EXE ${VERSION#v} (the previous one kept as $EXE.prev)"; fi
   [ "$MODE" = none ] || [ "$INSTALLED" = 0 ] || say "Would restart $NAME and check its health, rolling back on failure"

@@ -62,6 +62,9 @@ type Capabilities struct {
 	// command kinds it implements (KIN-231, see SupportsCommand). Both absent: a runner that predates them.
 	AgentVersion string   `json:"agentVersion,omitempty"`
 	Commands     []string `json:"commands,omitempty"`
+	// Update is the last self-update the runner found (KIN-232; ai-runner run --self-update): the Control Plane
+	// audits a new outcome. Absent: none, or a runner that predates it.
+	Update *AgentUpdateResult `json:"update,omitempty"`
 }
 
 // Volume roles of runner.storage.

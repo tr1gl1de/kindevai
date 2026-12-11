@@ -209,3 +209,11 @@
   align-items: center;
   gap: calc(var(--space) / 4);
 }
+
+/* KIN-232: the list's actions (bulk agent update, add) side by side, wrapping on phones. */
+.page-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 2);
+}

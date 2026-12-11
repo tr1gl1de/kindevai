@@ -188,6 +188,21 @@ connected) and `controlPlaneVersion`; **Servers** marks an outdated agent. The C
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
+**Update agent** (KIN-232). On **Servers**, an outdated agent that can update itself gets an **Update agent** action on
+its server page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
+`runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
+release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
+(or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
+(for a system install a polkit rule allows the `kindevai-runner` user exactly that). The update unit downloads the
+release only from `https://github.com/tr1gl1de/kindevai/releases`, over HTTPS, derives the asset name itself and checks
+its SHA-256 against the release's `SHA256SUMS`; it refuses a version that is not newer than the installed one. It
+keeps the previous binary as `ai-runner.prev`, swaps in the new one with a rename and restarts the runner; if the new
+agent does not connect to the Control Plane within 2 minutes, the previous binary comes back and runs again. The
+outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build provenance is not checked here (that needs
+`gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
+command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
+`agent_update_required`, `agent_current`, or `no_release_version` for a development build of the Control Plane).
+
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
@@ -1181,6 +1196,13 @@ What happens:
    and an install without a service just gets the new binary): the previous binary (and the runner's previous service file) come back and
    the service restarts. If the previous Control Plane then refuses a database the new one already migrated, the
    installer prints the newest pre-migration backup and the commands to restore it.
+
+**From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
+**Servers** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
+rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
+`--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
+that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
+would come back from the template).
 
 **Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
 an export as well is still a good idea:

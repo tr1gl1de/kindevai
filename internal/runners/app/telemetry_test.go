@@ -589,3 +589,42 @@ func TestStorageRecoveryEventHasHysteresis(t *testing.T) {
 		t.Fatalf("alerts = %v, want %v", got, want)
 	}
 }
+
+// telCaps reads the capabilities memTelemetry stored (RunnerCapabilities).
+type telCaps struct{ m *memTelemetry }
+
+func (c telCaps) RunnerCapabilities(_ context.Context, id string) (*domain.Capabilities, error) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if x, ok := c.m.caps[id]; ok {
+		return &x, nil
+	}
+	return nil, nil
+}
+
+// KIN-232: a self-update outcome in a capability report is audited once, then stored with the capabilities.
+func TestCapabilitiesAuditTheAgentUpdateResultOnce(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	r := f.approved(t, keyA)
+	f.tel.AgentUpdates = &AgentUpdates{Runners: f.repo, Caps: telCaps{f.trepo}, Audit: f.audit}
+	c := domain.Capabilities{OS: "linux", Update: &domain.AgentUpdateResult{RequestID: "q1", Version: "1.5.0", From: "1.4.0",
+		Status: "updated", At: f.clock.Now()}}
+	before := len(f.audit.entries)
+	if err := f.tel.Capabilities(t.Context(), r.ID, "s1", c); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tel.Capabilities(t.Context(), r.ID, "s2", c); err != nil { // the next connect reports it again
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range f.audit.entries[before:] {
+		got = append(got, e.Kind)
+	}
+	if !slices.Equal(got, []string{KindAgentUpdateResult}) {
+		t.Fatalf("audited %v", got)
+	}
+	if f.trepo.caps[r.ID].Update == nil {
+		t.Fatal("the outcome was not stored")
+	}
+}

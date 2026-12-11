@@ -167,3 +167,17 @@ func TestCapabilitiesReportAgentVersionAndCommands(t *testing.T) {
 		t.Fatalf("capabilities = %q %v", c.AgentVersion, c.Commands)
 	}
 }
+
+// KIN-232: the last self-update outcome rides on the capability report.
+func TestCapabilitiesReportUpdateResult(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if p.Capabilities(t.Context()).Update != nil {
+		t.Fatal("update without a source")
+	}
+	res := &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", Status: protocol.UpdateRolledBack, At: "2026-12-11T10:00:00Z"}
+	p.Update = func() *protocol.AgentUpdateResult { return res }
+	if got := p.Capabilities(t.Context()).Update; got == nil || *got != *res {
+		t.Fatalf("update = %+v", got)
+	}
+}

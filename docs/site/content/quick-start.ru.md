@@ -86,6 +86,11 @@ flowchart LR
     ai-runner cli-login status
     ```
 
+!!! note "Установили от root?"
+    Тогда раннер работает от своего пользователя с данными в `/var/lib/kindevai-runner`: добавьте к командам
+    `sudo -u kindevai-runner` и `--data-dir /var/lib/kindevai-runner` (точные строки, включая `--cli-home` для
+    `cli-login`, печатает установщик).
+
 Другие варианты (системный сервис, WSL2, macOS, подготовка по SSH): [Подключение раннеров](runners.md).
 
 ## 4. Подключите репозиторий

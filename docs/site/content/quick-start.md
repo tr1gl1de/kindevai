@@ -86,6 +86,11 @@ On the same machine (it needs `git`, and `claude` and/or `codex` on the `PATH`):
     ai-runner cli-login status
     ```
 
+!!! note "Installed as root?"
+    The runner then runs as its own user with data in `/var/lib/kindevai-runner`: prefix the commands with
+    `sudo -u kindevai-runner` and add `--data-dir /var/lib/kindevai-runner` (the installer prints the exact lines,
+    including `--cli-home` for `cli-login`).
+
 More options (system service, WSL2, macOS, SSH provisioning): [Connecting runners](runners.md).
 
 ## 4. Connect a repository

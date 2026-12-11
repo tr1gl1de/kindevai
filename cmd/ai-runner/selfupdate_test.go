@@ -205,7 +205,8 @@ func TestSelfUpdateChecksumMismatchEndToEnd(t *testing.T) {
 	if _, err := os.Stat(x.exe + ".new"); err == nil {
 		t.Fatal("a staged binary was left behind")
 	}
-	if strings.Join(x.calls, ";") != "try-restart kindevai-runner" {
+	if len(x.calls) != 0 { // KIN-257: the daemon reports it without a restart
+
 		t.Fatalf("systemctl %v", x.calls)
 	}
 }

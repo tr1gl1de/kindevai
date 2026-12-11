@@ -92,6 +92,8 @@ type RunnerView struct {
 	AgentVersion        string `json:"agentVersion"`
 	AgentStatus         string `json:"agentStatus"`
 	ControlPlaneVersion string `json:"controlPlaneVersion"`
+	// KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile.
+	AgentUpdatePending *AgentUpdatePendingView `json:"agentUpdatePending"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -269,9 +271,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]RunnerView, 0, len(vs))
-	pr, us := h.presence(r.Context()), h.usage(r.Context())
+	pr, us, pu := h.presence(r.Context()), h.usage(r.Context()), h.pendingUpdates(r.Context())
 	for _, v := range vs {
-		out = append(out, withUsage(h.withPresence(runnerView(v), pr), us))
+		out = append(out, withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

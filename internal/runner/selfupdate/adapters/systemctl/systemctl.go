@@ -56,11 +56,6 @@ func (s Systemctl) StartNoBlock(ctx context.Context, unit string) error {
 // Restart restarts unit and waits for the job.
 func (s Systemctl) Restart(ctx context.Context, unit string) error { return s.do(ctx, "restart", unit) }
 
-// TryRestart restarts unit if it is running.
-func (s Systemctl) TryRestart(ctx context.Context, unit string) error {
-	return s.do(ctx, "try-restart", unit)
-}
-
 func execRun(ctx context.Context, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

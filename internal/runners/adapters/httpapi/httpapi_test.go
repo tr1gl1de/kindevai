@@ -102,6 +102,7 @@ func newEnv(t *testing.T, burst int) *env {
 	h.AgentUpdates = &app.AgentUpdates{Runners: sqlite.New(d), Caps: sqlite.New(d), Commands: e.cmds, Tx: db.Transactor{DB: d},
 		Audit: h.Service.Audit, Log: sqlite.New(d), Version: h.Version, NewID: func() string { return "q" + string(rune('a'+n.Add(1))) }} // KIN-232
 	e.updates = h.AgentUpdates
+	h.Telemetry.AgentUpdates = h.AgentUpdates // KIN-257: reported outcomes finish requests
 	e.metrics = h.Metrics
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

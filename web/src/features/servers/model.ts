@@ -53,7 +53,8 @@ export function keyFile(keyType: string): string {
 
 /** KIN-232: the server's agent is older than the Control Plane and can update itself (ai-runner run --self-update). */
 export function canUpdateAgent(r: Runner): boolean {
-  return r.status === "approved" && r.agentStatus === "outdated" && (r.capabilities?.commands ?? []).includes("agent.update");
+  return r.status === "approved" && r.agentStatus === "outdated" && !r.agentUpdatePending &&
+    (r.capabilities?.commands ?? []).includes("agent.update");
 }
 
 /** KIN-232: the one-command upgrade for an agent that cannot update itself from the panel. */

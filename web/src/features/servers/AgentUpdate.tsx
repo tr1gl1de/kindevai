@@ -55,18 +55,22 @@ export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
   const last = r.capabilities?.update ?? null;
   const outdated = r.agentStatus === "outdated";
   const done = pending && (r.agentVersion === pending.to || last?.requestId === pending.requestId);
+  const running = r.agentUpdatePending ?? undefined; // KIN-257: requested (maybe elsewhere), no outcome yet
 
-  // While an update runs, re-read the server until its agent reports the new version or the outcome arrives.
+  // While an update runs (requested here or reported running by the Control Plane), re-read the server until its
+  // agent reports the new version or the outcome arrives.
+  const runningId = running?.requestId;
   useEffect(() => {
-    if (!pending || done) return;
+    const mine = pending !== undefined && !done;
+    if (!mine && !runningId) return;
     const timer = window.setInterval(() => {
-      if (Date.now() > pending.until) setPending(undefined);
+      if (mine && Date.now() > pending.until) setPending(undefined);
       else void qc.invalidateQueries({ queryKey: ["runners", r.id], exact: true });
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [pending, done, qc, r.id]);
+  }, [pending, done, runningId, qc, r.id]);
 
-  if (!outdated && !last && !pending) return null;
+  if (!outdated && !last && !pending && !running) return null;
 
   async function run() {
     setError(undefined);
@@ -83,7 +87,8 @@ export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
     }
   }
 
-  const waiting = pending !== undefined && !done;
+  const waiting = (pending !== undefined && !done) || running !== undefined;
+  const waitingFor = pending && !done ? pending.to : running?.to;
   return (
     <Card title={t("servers.agentCardTitle")} className="page-section agent-update">
       {outdated && (
@@ -92,11 +97,11 @@ export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
       <FormAlert message={error} />
       {waiting && (
         <p className="muted">
-          <output>{t("servers.updatePending", { version: pending.to })}</output>
+          <output>{t("servers.updatePending", { version: waitingFor ?? "" })}</output>
         </p>
       )}
       {last && <LastUpdate u={last} />}
-      {outdated && canUpdateAgent(r) && (
+      {outdated && (canUpdateAgent(r) || running) && (
         <div className="form-actions">
           <Button
             variant="primary"
@@ -113,7 +118,7 @@ export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
           </span>
         </div>
       )}
-      {outdated && !canUpdateAgent(r) && (
+      {outdated && !canUpdateAgent(r) && !running && (
         <>
           <p className="muted">{t("servers.updateManual")}</p>
           <Command command={UPGRADE_COMMAND} copyLabel={t("servers.copyCommand")} failedHint={t("servers.copyFailed")} />

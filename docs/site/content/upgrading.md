@@ -141,7 +141,10 @@ Control Plane with **Agent outdated**.
   `kindevai-runner-update.service` downloads that release from `https://github.com/tr1gl1de/kindevai/releases`,
   checks the SHA-256 against `SHA256SUMS`, keeps `ai-runner.prev`, swaps the binary and restarts the runner. If the new
   agent does not connect within **2 minutes**, the previous binary comes back. The outcome (updated, rolled back,
-  failed) shows on the server page.
+  failed) shows on the server page; a failure before anything is replaced arrives within seconds, without restarting
+  the runner.
+- While an update has no outcome yet (at most 45 minutes), the server shows **Updating to …** and a second update of
+  that server is refused (`409 agent_update_running`).
 - It works for runners installed or upgraded by this `install.sh` on **Linux with systemd**: the installer adds the
   update unit, `--self-update=system|user` on the runner's `ExecStart` and, for a system install, a polkit rule that
   lets the `kindevai-runner` user start only that unit. Other agents show the `install.sh` command to run instead.

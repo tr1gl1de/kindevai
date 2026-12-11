@@ -67,6 +67,28 @@ func (m *memUpdateLog) AgentUpdateRequest(_ context.Context, runnerID, requestID
 	return &r, nil
 }
 
+func (m *memUpdateLog) PendingAgentUpdates(_ context.Context, since time.Time) (map[string]domain.AgentUpdateRequest, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]domain.AgentUpdateRequest{}
+	for _, r := range m.reqs {
+		if r.FinishedAt == nil && !r.RequestedAt.Before(since) {
+			if prev, ok := out[r.RunnerID]; !ok || r.RequestedAt.After(prev.RequestedAt) {
+				out[r.RunnerID] = r
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *memUpdateLog) PendingAgentUpdate(ctx context.Context, runnerID string, since time.Time) (*domain.AgentUpdateRequest, error) {
+	all, _ := m.PendingAgentUpdates(ctx, since)
+	if r, ok := all[runnerID]; ok {
+		return &r, nil
+	}
+	return nil, nil
+}
+
 func (m *memUpdateLog) FinishAgentUpdate(_ context.Context, runnerID, requestID, status string, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -87,6 +109,7 @@ type agentUpdateFixture struct {
 	cmds  *gatedCommands
 	audit *memAudit
 	log   *memUpdateLog
+	now   time.Time
 }
 
 func newAgentUpdateFixture(version string) *agentUpdateFixture {
@@ -103,11 +126,12 @@ func newAgentUpdateFixture(version string) *agentUpdateFixture {
 		"r4": {AgentVersion: "1.4.0", Commands: upd},                              // disabled
 		// r5 never connected
 	}}
-	f := &agentUpdateFixture{caps: caps, cmds: &gatedCommands{caps: caps}, audit: &memAudit{}, log: &memUpdateLog{}}
+	f := &agentUpdateFixture{caps: caps, cmds: &gatedCommands{caps: caps}, audit: &memAudit{}, log: &memUpdateLog{},
+		now: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)}
 	n := 0
 	f.a = &AgentUpdates{Runners: runners, Caps: caps, Commands: f.cmds, Tx: fakeTx{}, Audit: f.audit, Log: f.log, Version: version,
 		NewID: func() string { n++; return "req" + string(rune('0'+n)) },
-		Now:   func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }}
+		Now:   func() time.Time { return f.now }}
 	return f
 }
 
@@ -278,5 +302,47 @@ func TestAgentUpdateResultIntegrity(t *testing.T) {
 		if finished := f.log.reqs["req1"].FinishedAt != nil; finished != (tc.want == "") {
 			t.Errorf("%s: finished = %v", name, finished)
 		}
+	}
+}
+
+// KIN-257 AC: while a request has no outcome (within the update window), a second one for that runner is refused by
+// the Control Plane, before the step-up and in the transaction; an outcome or the end of the window frees the runner.
+func TestAgentUpdateRefusedWhileOneRuns(t *testing.T) {
+	t.Parallel()
+	f := newAgentUpdateFixture("1.5.0")
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.Check(t.Context(), updOwner, []string{"r1"}); !errors.Is(err, domain.ErrAgentUpdateRunning) {
+		t.Fatalf("check while running: %v", err)
+	}
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); !errors.Is(err, domain.ErrAgentUpdateRunning) {
+		t.Fatalf("second request: %v", err)
+	}
+	if len(f.cmds.cmds) != 1 {
+		t.Fatalf("commands %+v", f.cmds.cmds)
+	}
+	out, err := f.a.RequestMany(t.Context(), updOwner, []string{"r1"})
+	if err != nil || len(out) != 1 || !errors.Is(out[0].Err, domain.ErrAgentUpdateRunning) {
+		t.Fatalf("bulk: %+v, %v", out, err)
+	}
+	if p, _ := f.a.Pending(t.Context()); p["r1"].RequestID != "req1" || p["r1"].To != "1.5.0" {
+		t.Fatalf("pending %+v", p)
+	}
+	// The outcome arrives: the runner is free again.
+	res := &domain.AgentUpdateResult{RequestID: "req1", Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateFailed, At: f.now}
+	if err := f.a.Observe(t.Context(), "r1", "1.4.0", res); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := f.a.Pending(t.Context()); len(p) != 0 {
+		t.Fatalf("pending after the outcome %+v", p)
+	}
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+		t.Fatalf("after the outcome: %v", err)
+	}
+	// No outcome within the window: free again.
+	f.now = f.now.Add(domain.AgentUpdateWindow + time.Minute)
+	if _, err := f.a.Request(t.Context(), updOwner, "r1"); err != nil {
+		t.Fatalf("after the window: %v", err)
 	}
 }

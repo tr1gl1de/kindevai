@@ -60,7 +60,8 @@ func TestAttachmentQuotaFlag(t *testing.T) {
 
 // AC (KIN-229): files go 1 h after their task finished (--attachments-terminal-grace /
 // KINDEV_ATTACHMENTS_TERMINAL_GRACE, 0 = with the next sweep) and sent files of an open task after 30 days
-// (--attachments-max-age-days / KINDEV_ATTACHMENTS_MAX_AGE_DAYS, 0 = off).
+// (--attachments-max-age-days / KINDEV_ATTACHMENTS_MAX_AGE_DAYS, 0 = off). KIN-256: a FAILED task's files go after
+// --attachments-failed-grace / KINDEV_ATTACHMENTS_FAILED_GRACE (default 7 days, 0 = the terminal grace).
 func TestAttachmentRetentionFlags(t *testing.T) {
 	t.Parallel()
 	parse := func(env map[string]string, args ...string) (workflow.AttachmentLimits, error) {
@@ -74,17 +75,20 @@ func TestAttachmentRetentionFlags(t *testing.T) {
 	}
 	day := 24 * time.Hour
 	for _, c := range []struct {
-		env           map[string]string
-		args          []string
-		grace, maxAge time.Duration
+		env                   map[string]string
+		args                  []string
+		grace, failed, maxAge time.Duration
 	}{
-		{nil, nil, time.Hour, 30 * day},
-		{nil, []string{"--attachments-terminal-grace", "0", "--attachments-max-age-days", "0"}, 0, 0},
-		{nil, []string{"--attachments-terminal-grace", "15m", "--attachments-max-age-days", "7"}, 15 * time.Minute, 7 * day},
-		{map[string]string{"KINDEV_ATTACHMENTS_TERMINAL_GRACE": "2h", "KINDEV_ATTACHMENTS_MAX_AGE_DAYS": "90"}, nil, 2 * time.Hour, 90 * day},
+		{nil, nil, time.Hour, 7 * day, 30 * day},
+		{nil, []string{"--attachments-terminal-grace", "0", "--attachments-failed-grace", "0", "--attachments-max-age-days", "0"}, 0, 0, 0},
+		{nil, []string{"--attachments-terminal-grace", "15m", "--attachments-failed-grace", "48h", "--attachments-max-age-days", "7"},
+			15 * time.Minute, 48 * time.Hour, 7 * day},
+		{map[string]string{"KINDEV_ATTACHMENTS_TERMINAL_GRACE": "2h", "KINDEV_ATTACHMENTS_FAILED_GRACE": "72h",
+			"KINDEV_ATTACHMENTS_MAX_AGE_DAYS": "90"}, nil, 2 * time.Hour, 72 * time.Hour, 90 * day},
+		{map[string]string{"KINDEV_ATTACHMENTS_FAILED_GRACE": "0"}, nil, time.Hour, 0, 30 * day},
 	} {
 		l, err := parse(c.env, c.args...)
-		if err != nil || l.TerminalGrace != c.grace || l.MaxAge != c.maxAge {
+		if err != nil || l.TerminalGrace != c.grace || l.FailedGrace != c.failed || l.MaxAge != c.maxAge {
 			t.Errorf("%v %v: %+v %v", c.env, c.args, l, err)
 		}
 	}
@@ -94,6 +98,9 @@ func TestAttachmentRetentionFlags(t *testing.T) {
 	}{
 		{nil, []string{"--attachments-terminal-grace", "-1h"}},
 		{nil, []string{"--attachments-terminal-grace", "800h"}},
+		{nil, []string{"--attachments-failed-grace", "-1h"}},
+		{nil, []string{"--attachments-failed-grace", "800h"}},
+		{map[string]string{"KINDEV_ATTACHMENTS_FAILED_GRACE": "week"}, nil},
 		{nil, []string{"--attachments-max-age-days", "-1"}},
 		{nil, []string{"--attachments-max-age-days", "4000"}},
 		{map[string]string{"KINDEV_ATTACHMENTS_TERMINAL_GRACE": "soon"}, nil},

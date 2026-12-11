@@ -45,7 +45,8 @@ func TestAttachmentPurgeQueries(t *testing.T) {
 			}
 		}
 	}
-	got, err := r.FinishedTasksWithFiles(ctx, t0.Add(time.Minute), 10)
+	terminal := []domain.TaskState{domain.TaskCompleted, domain.TaskFailed, domain.TaskCancelled}
+	got, err := r.FinishedTasksWithFiles(ctx, terminal, t0.Add(time.Minute), 10)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("finished tasks %v %v", got, err)
 	}
@@ -54,8 +55,16 @@ func TestAttachmentPurgeQueries(t *testing.T) {
 			t.Fatalf("%s listed", id)
 		}
 	}
-	if got, err := r.FinishedTasksWithFiles(ctx, t0, 10); err != nil || len(got) != 0 {
+	if got, err := r.FinishedTasksWithFiles(ctx, terminal, t0, 10); err != nil || len(got) != 0 {
 		t.Fatalf("within the grace %v %v", got, err)
+	}
+	// KIN-256: FAILED tasks have their own grace, so the sweep asks for them apart.
+	if got, err := r.FinishedTasksWithFiles(ctx, []domain.TaskState{domain.TaskFailed}, t0.Add(time.Minute), 10); err != nil ||
+		len(got) != 1 || got[0] != "failed" {
+		t.Fatalf("failed tasks %v %v", got, err)
+	}
+	if got, err := r.FinishedTasksWithFiles(ctx, nil, t0.Add(time.Minute), 10); err != nil || len(got) != 0 {
+		t.Fatalf("no states %v %v", got, err)
 	}
 	old, err := r.ExpiredAttachments(ctx, t0.Add(time.Minute), 10)
 	if err != nil || len(old) != 4 {
@@ -73,7 +82,7 @@ func TestAttachmentPurgeQueries(t *testing.T) {
 		a.SHA256 != "ab" || !a.Purged() {
 		t.Fatalf("purged row %+v %v", a, err)
 	}
-	if got, _ := r.FinishedTasksWithFiles(ctx, t0.Add(time.Minute), 10); len(got) != 2 {
+	if got, _ := r.FinishedTasksWithFiles(ctx, terminal, t0.Add(time.Minute), 10); len(got) != 2 {
 		t.Fatalf("a purged task listed again %v", got)
 	}
 	if n, err := r.AttachmentBytes(ctx); err != nil || n != 60 {

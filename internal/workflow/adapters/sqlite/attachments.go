@@ -157,14 +157,22 @@ func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit in
 	return r.attachments(ctx, `WHERE message_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)
 }
 
-// FinishedTasksWithFiles returns at most limit tasks in a terminal state, unchanged since before, that still have
-// sent attachments with their files (KIN-229).
-func (r *Repository) FinishedTasksWithFiles(ctx context.Context, before time.Time, limit int) ([]string, error) {
+// FinishedTasksWithFiles returns at most limit tasks in one of states, unchanged since before, that still have
+// sent attachments with their files (KIN-229; KIN-256: FAILED tasks are asked for apart, with their own grace).
+func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before time.Time, limit int) ([]string, error) {
+	if len(states) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(states)+2)
+	for _, st := range states {
+		args = append(args, string(st))
+	}
+	args = append(args, ts(before), limit)
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT t.id FROM tasks t
-		WHERE t.state IN ('COMPLETED', 'FAILED', 'CANCELLED') AND t.updated_at < ? AND EXISTS (
+		WHERE t.state IN (?`+strings.Repeat(", ?", len(states)-1)+`) AND t.updated_at < ? AND EXISTS (
 			SELECT 1 FROM plan_discussion_attachments a
 			WHERE a.task_id = t.id AND a.message_id IS NOT NULL AND a.purged_at IS NULL)
-		ORDER BY t.updated_at LIMIT ?`, ts(before), limit)
+		ORDER BY t.updated_at LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading finished tasks with attachments: %w", err)
 	}

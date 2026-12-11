@@ -464,9 +464,11 @@ ai-runner fingerprint                                    # compare with the runn
   (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 turns uploads off). Files live under
   `<data>/artifacts/attachments` (included in `ai-platform export`); drafts never sent are removed after 24 hours and
   files go with their task.
-  Retention (KIN-229): files are needed only while the task is worked on. Once the task is COMPLETED, FAILED or
-  CANCELLED, the 10-minute sweep removes its files after `--attachments-terminal-grace` /
-  `KINDEV_ATTACHMENTS_TERMINAL_GRACE` (default `1h`, `0` = with the next sweep); sent files of a task still open go
+  Retention (KIN-229): files are needed only while the task is worked on. Once the task is COMPLETED or CANCELLED,
+  the 10-minute sweep removes its files after `--attachments-terminal-grace` / `KINDEV_ATTACHMENTS_TERMINAL_GRACE`
+  (default `1h`, `0` = with the next sweep). A FAILED task can be retried, so its files stay for
+  `--attachments-failed-grace` / `KINDEV_ATTACHMENTS_FAILED_GRACE` (default `168h` = 7 days, `0` = the terminal
+  grace; KIN-256); a retry cancels the pending removal and failing again starts the grace over. Sent files of a task still open go
   after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). The Owner or a
   project admin can delete a sent file at any time (e.g. a secret sent by mistake). A removed file keeps its name,
   size and SHA-256: the chat shows it as removed with the reason, its download answers 410, and every removal is

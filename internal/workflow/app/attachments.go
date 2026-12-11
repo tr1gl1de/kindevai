@@ -40,9 +40,9 @@ type AttachmentRepository interface {
 	StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
 	AttachmentBytes(ctx context.Context) (int64, error)
 	AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error)
-	// Retention (KIN-229): tasks in a terminal state unchanged since before with sent files still stored; sent files
+	// Retention (KIN-229): tasks in one of states unchanged since before with sent files still stored; sent files
 	// stored since before; marking files removed (only those not yet: it reports how many it marked).
-	FinishedTasksWithFiles(ctx context.Context, before time.Time, limit int) ([]string, error)
+	FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before time.Time, limit int) ([]string, error)
 	ExpiredAttachments(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
 	PurgeAttachments(ctx context.Context, ids []string, reason domain.PurgeReason, at time.Time) (int, error)
 }
@@ -363,8 +363,8 @@ func (s *Service) draftsToSend(ctx context.Context, p auth.Principal, t domain.T
 	return out, nil
 }
 
-// SweepAttachments removes the files of tasks that finished more than TerminalGrace ago and sent files older than
-// MaxAge (KIN-229: their rows stay, marked purged), drafts older than DraftTTL and stored files without a row (their
+// SweepAttachments removes the files of tasks that finished more than TerminalGrace ago (FAILED ones: the failed
+// grace, KIN-256) and sent files older than MaxAge (KIN-229: their rows stay, marked purged), drafts older than DraftTTL and stored files without a row (their
 // task or message was deleted, or an upload never committed) or of a purged row, older than an hour. It returns how
 // many files it removed.
 func (s *Service) SweepAttachments(ctx context.Context) (int, error) {
@@ -489,8 +489,10 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 	return a, f, nil
 }
 
-// purgeRetained removes the files retention no longer keeps (KIN-229): every sent file of a task that has been in a
-// terminal state for TerminalGrace, then (with MaxAge) sent files older than MaxAge. Each task's purge is one
+// purgeRetained removes the files retention no longer keeps (KIN-229): every sent file of a task that has been
+// COMPLETED or CANCELLED for TerminalGrace or FAILED for the failed grace (KIN-256: it may be retried; a retry leaves
+// FAILED, which cancels the purge, and failing again starts the grace over), then (with MaxAge) sent files older
+// than MaxAge. Each task's purge is one
 // audited transaction; the files are removed after it (one left behind goes with the orphan sweep).
 func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []error, error) {
 	lim := s.attachmentLimits()
@@ -512,22 +514,30 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 		}
 		return nil
 	}
-	finishedBefore := now.Add(-lim.TerminalGrace)
-	for {
-		progress = 0
-		tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, finishedBefore, sweepBatch)
-		if err != nil {
-			return removed, failed, err
-		}
-		for _, id := range tasks {
-			if err := purge(id, domain.PurgeTaskFinished, func(domain.Attachment) bool { return true }, func(t domain.Task) bool {
-				return t.State.Terminal() && t.UpdatedAt.Before(finishedBefore) // not retried meanwhile
-			}); err != nil {
+	for _, g := range []struct {
+		states []domain.TaskState
+		grace  time.Duration
+	}{
+		{[]domain.TaskState{domain.TaskCompleted, domain.TaskCancelled}, lim.TerminalGrace},
+		{[]domain.TaskState{domain.TaskFailed}, lim.FailedTaskGrace()},
+	} {
+		finishedBefore := now.Add(-g.grace)
+		for {
+			progress = 0
+			tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, g.states, finishedBefore, sweepBatch)
+			if err != nil {
 				return removed, failed, err
 			}
-		}
-		if len(tasks) < sweepBatch || progress == 0 {
-			break
+			for _, id := range tasks {
+				if err := purge(id, domain.PurgeTaskFinished, func(domain.Attachment) bool { return true }, func(t domain.Task) bool {
+					return slices.Contains(g.states, t.State) && t.UpdatedAt.Before(finishedBefore) // not retried meanwhile
+				}); err != nil {
+					return removed, failed, err
+				}
+			}
+			if len(tasks) < sweepBatch || progress == 0 {
+				break
+			}
 		}
 	}
 	if lim.MaxAge <= 0 {

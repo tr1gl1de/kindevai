@@ -287,6 +287,12 @@ type HostConfig struct {
 	NetworkMode   string        `json:"NetworkMode,omitempty"`
 	GroupAdd      []string      `json:"GroupAdd,omitempty"`
 	Init          *bool         `json:"Init,omitempty"`
+	// The cleanup helper's confinement (KIN-225).
+	CapDrop        []string `json:"CapDrop,omitempty"`
+	CapAdd         []string `json:"CapAdd,omitempty"`
+	SecurityOpt    []string `json:"SecurityOpt,omitempty"`
+	ReadonlyRootfs bool     `json:"ReadonlyRootfs,omitempty"`
+	PidsLimit      int64    `json:"PidsLimit,omitempty"`
 }
 
 // CreateContainer is the create request.
@@ -338,6 +344,23 @@ type ContainerInspect struct {
 func (c *Client) InspectContainer(ctx context.Context, id string) (ContainerInspect, error) {
 	var i ContainerInspect
 	return i, c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/json", nil, nil, &i)
+}
+
+// WaitContainer waits until a container stops and returns its exit code.
+func (c *Client) WaitContainer(ctx context.Context, id string) (int, error) {
+	var out struct {
+		StatusCode int `json:"StatusCode"`
+		Error      *struct {
+			Message string `json:"Message"`
+		} `json:"Error"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/wait", nil, nil, &out); err != nil {
+		return -1, err
+	}
+	if out.Error != nil && out.Error.Message != "" {
+		return -1, fmt.Errorf("waiting for container: %s", out.Error.Message)
+	}
+	return out.StatusCode, nil
 }
 
 // StartContainer starts a container (already running: no error).

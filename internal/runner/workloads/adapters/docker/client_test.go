@@ -357,3 +357,67 @@ func TestDindPruneIsRefusedForUnknownRunners(t *testing.T) {
 		t.Fatalf("requests: %v", got)
 	}
 }
+
+// KIN-225: the helper that empties a host-socket runner's directory as root is checked before any Docker call
+// (known runner, pinned image, an absolute clean directory named after the runner); it runs without network,
+// unprivileged, binds only that directory at the same path, carries the node's labels and is removed afterwards.
+func TestCleanHostDirRunsAConfinedHelper(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var created CreateContainer
+	c, f := serve(t, "1.47", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1.47/containers/json" || r.URL.Path == "/v1.47/networks":
+			_, _ = io.WriteString(w, `[]`)
+		case r.URL.Path == "/v1.47/volumes":
+			_, _ = io.WriteString(w, `{"Volumes":[]}`)
+		case r.URL.Path == "/v1.47/containers/create":
+			mu.Lock()
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"Id":"h1"}`)
+		case r.URL.Path == "/v1.47/containers/h1/wait":
+			_, _ = io.WriteString(w, `{"StatusCode":0}`)
+		case r.URL.Path == "/v1.47/containers/h1/start", r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(500)
+		}
+	})
+	e, _ := NewEngine(c, "node1", func(id string) bool { return id == "r1" })
+	const img = "busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+	for name, call := range map[string][3]string{
+		"unknown runner": {"r2", img, "/data/ghr/r2"},
+		"unpinned image": {"r1", "busybox:1", "/data/ghr/r1"},
+		"other dir":      {"r1", img, "/data/ghr/r2"},
+		"relative dir":   {"r1", img, "ghr/r1"},
+		"unclean dir":    {"r1", img, "/data/ghr/../r1"},
+		"top level":      {"r1", img, "/r1"},
+	} {
+		if err := e.CleanHostDir(t.Context(), call[0], call[1], call[2]); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if got := f.seen(); len(got) != 0 {
+		t.Fatalf("refused calls reached Docker: %v", got)
+	}
+	if err := e.CleanHostDir(t.Context(), "r1", img, "/data/ghr/r1"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	hc := created.HostConfig
+	if created.Image != img || created.User != "0:0" || hc.NetworkMode != "none" || hc.Privileged || hc.Memory == 0 ||
+		len(hc.Mounts) != 1 || hc.Mounts[0] != (MountSpec{Type: "bind", Source: "/data/ghr/r1", Target: "/data/ghr/r1"}) ||
+		strings.Join(append(created.Entrypoint, created.Cmd...), " ") != "find /data/ghr/r1 -mindepth 1 -delete" ||
+		strings.Join(hc.CapDrop, ",") != "ALL" || strings.Join(hc.CapAdd, ",") != "DAC_OVERRIDE,FOWNER" ||
+		strings.Join(hc.SecurityOpt, ",") != "no-new-privileges" || !hc.ReadonlyRootfs || hc.PidsLimit == 0 ||
+		created.Labels[domain.LabelOwner] != "node1" || created.Labels[domain.LabelRunner] != "r1" ||
+		created.Labels[domain.LabelRole] != domain.RoleCleanup {
+		t.Fatalf("helper = %+v", created)
+	}
+	seen := strings.Join(f.seen(), "\n")
+	if !strings.Contains(seen, "POST /v1.47/containers/h1/wait") || !strings.Contains(seen, "DELETE /v1.47/containers/h1") {
+		t.Fatalf("helper not awaited and removed: %v", f.seen())
+	}
+}

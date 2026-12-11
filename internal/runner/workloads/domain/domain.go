@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,11 @@ var (
 	// ErrCgroupUnsupported: the host cannot confine the mode to the runner's slice (cgroup v1 without a private
 	// cgroup namespace for dind, cgroup v1 with the cgroupfs driver): fail closed.
 	ErrCgroupUnsupported = errors.New("cgroup setup cannot confine this runner")
+	// ErrHostSocketNotAllowed: the node owner did not opt in to host-socket runners on this node (KIN-225).
+	ErrHostSocketNotAllowed = errors.New("host-socket runners are not allowed on this node (ai-runner run --allow-host-socket)")
+	// ErrSidecarImageNotAllowed: the privileged dind sidecar's image is not a docker:*-dind image of an allowed
+	// repository (KIN-225).
+	ErrSidecarImageNotAllowed = errors.New("dind sidecar image not allowed (docker:<version>-dind@sha256 only, see --dind-image-repos)")
 )
 
 // Labels on every Docker object the agent creates.
@@ -38,8 +44,10 @@ const (
 const (
 	RoleRunner = "runner" // the actions/runner container
 	RoleDind   = "dind"   // the per-runner docker:dind sidecar
-	roleNet    = "network"
-	roleVolume = "volume-"
+	// RoleCleanup is the short-lived helper that empties a host-socket runner's host directory as root (KIN-225).
+	RoleCleanup = "cleanup"
+	roleNet     = "network"
+	roleVolume  = "volume-"
 )
 
 // Volume kinds.
@@ -84,12 +92,16 @@ const (
 	maxCmd         = 64
 )
 
+// repoPattern is an image repository: registry[:port]/path, lower case.
+const repoPattern = `[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]{1,5})?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*`
+
 var (
 	runnerIDRE = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 	nodeIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	imageRE    = regexp.MustCompile(`^([a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]{1,5})?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)` +
+	imageRE    = regexp.MustCompile(`^(` + repoPattern + `)` +
 		`(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?@(sha256:[0-9a-f]{64})$`)
 	envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	repoRE    = regexp.MustCompile(`^` + repoPattern + `$`)
 )
 
 // ValidRunnerID reports whether id is a runner id ([a-z0-9]{1,32}; it names the systemd slice, so no '-').
@@ -147,7 +159,7 @@ func (o Owner) Owns(labels map[string]string) (id, role string, ok bool) {
 
 func validRole(r string) bool {
 	switch r {
-	case RoleRunner, RoleDind, roleNet:
+	case RoleRunner, RoleDind, RoleCleanup, roleNet:
 		return true
 	}
 	k, ok := strings.CutPrefix(r, roleVolume)
@@ -191,6 +203,58 @@ func (r ImageRef) String() string {
 		return r.Pinned()
 	}
 	return r.Repository + ":" + r.Tag + "@" + r.Digest
+}
+
+// DefaultDindImageRepos is where the dind sidecar's image may come from unless the node owner lists others with
+// ai-runner run --dind-image-repos (KIN-225): the official Docker image.
+var DefaultDindImageRepos = []string{"docker.io/library/docker"}
+
+// NormalizeRepository spells a Docker Hub repository the way the daemon does: docker → docker.io/library/docker,
+// index.docker.io/x/y → docker.io/x/y. Other registries are unchanged.
+func NormalizeRepository(repo string) string {
+	first, rest, ok := strings.Cut(repo, "/")
+	switch {
+	case !ok:
+		return "docker.io/library/" + repo
+	case first == "index.docker.io":
+		return NormalizeRepository("docker.io/" + rest)
+	case first != "docker.io" && !strings.ContainsAny(first, ".:") && first != "localhost":
+		return "docker.io/" + repo // a Docker Hub user's repository
+	case first == "docker.io" && !strings.Contains(rest, "/"):
+		return "docker.io/library/" + rest
+	}
+	return repo
+}
+
+// DindImageAllowed reports whether a dind sidecar may run r: pinned by digest, a *-dind tag, from one of repos
+// (nil: DefaultDindImageRepos), compared normalized. The sidecar is privileged, so the agent checks this itself
+// whatever the Control Plane sends (KIN-225).
+func DindImageAllowed(r ImageRef, repos []string) bool {
+	if !r.Valid() || len(r.Tag) <= len("-dind") || !strings.HasSuffix(r.Tag, "-dind") {
+		return false
+	}
+	if repos == nil {
+		repos = DefaultDindImageRepos
+	}
+	want := NormalizeRepository(r.Repository)
+	return slices.ContainsFunc(repos, func(x string) bool { return NormalizeRepository(x) == want })
+}
+
+// ParseDindImageRepos parses --dind-image-repos: comma-separated repositories without tag or digest, returned
+// normalized; empty means the default (nil).
+func ParseDindImageRepos(s string) ([]string, error) {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if len(f) > 255 || !repoRE.MatchString(f) {
+			return nil, fmt.Errorf("dind image repository %q: want registry/path, lower case, without tag or digest", f)
+		}
+		out = append(out, NormalizeRepository(f))
+	}
+	return out, nil
 }
 
 // Resources are a runner's limits: CPU in millicores, memory and swap in bytes, CPU weight 1..10000 (0: default).
@@ -314,6 +378,11 @@ type Host struct {
 	DindSupported  bool
 	HostSocketPath string // host-socket only
 	HostSocketGID  int    // host-socket only: the socket's group, added to the runner
+	// AllowHostSocket is the node owner's local opt-in to host-socket runners (ai-runner run --allow-host-socket,
+	// KIN-225), needed on top of the Owner's trust in the spec.
+	AllowHostSocket bool
+	// DindImageRepos are the repositories the dind sidecar's image may come from (nil: DefaultDindImageRepos).
+	DindImageRepos []string
 }
 
 // Mount types.
@@ -416,6 +485,9 @@ func NewPlan(h Host, s Spec) (Plan, error) {
 		if !s.SidecarImage.Valid() {
 			return Plan{}, fmt.Errorf("%w: sidecar image", ErrInvalidSpec)
 		}
+		if !DindImageAllowed(s.SidecarImage, h.DindImageRepos) {
+			return Plan{}, fmt.Errorf("%w: %s", ErrSidecarImageNotAllowed, s.SidecarImage)
+		}
 		if !h.DindSupported {
 			return Plan{}, ErrCgroupUnsupported
 		}
@@ -435,6 +507,8 @@ func NewPlan(h Host, s Spec) (Plan, error) {
 		switch {
 		case !s.TrustedHostSocket:
 			return Plan{}, fmt.Errorf("%w: host-socket needs the Owner's explicit trust", ErrInvalidSpec)
+		case !h.AllowHostSocket:
+			return Plan{}, ErrHostSocketNotAllowed
 		case !path.IsAbs(s.HostWorkDir) || path.Clean(s.HostWorkDir) != s.HostWorkDir || s.HostWorkDir == "/":
 			return Plan{}, fmt.Errorf("%w: host work dir", ErrInvalidSpec)
 		case !path.IsAbs(h.HostSocketPath) || h.HostSocketGID <= 0:

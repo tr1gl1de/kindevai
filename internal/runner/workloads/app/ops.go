@@ -41,10 +41,12 @@ func reasonFrom(err error) string {
 }
 
 // wanted reports whether the runner should run, and if not, how it is reported (event and reason).
-func wanted(r Runner, refused string) (bool, domain.Event, string, string) {
+func wanted(r Runner, refused string, host Host) (bool, domain.Event, string, string) {
 	switch {
 	case refused != "":
 		return false, domain.EvDisabled, "", "this node refuses workloads: " + refused
+	case r.Spec.EffectiveDockerMode() == protocol.DockerModeHostSocket && !host.AllowHostSocket:
+		return false, domain.EvDisabled, "", domain.ErrHostSocketNotAllowed.Error() // KIN-225: fail closed
 	case r.Spec.Desired != protocol.DesiredEnabled:
 		return false, domain.EvDisabled, protocol.ReasonManual, ""
 	case r.Spec.ManualOff || r.Hold == HoldManual:
@@ -98,7 +100,7 @@ func (m *Manager) step(ctx context.Context, id string) error {
 		return err
 	}
 	run := runnerContainer(cs)
-	want, ev, reason, why := wanted(r, m.refusal(ctx))
+	want, ev, reason, why := wanted(r, m.refusal(ctx), m.host())
 	if !want {
 		if anyRunning(cs) {
 			forced, err := m.drainStop(ctx, id, run != nil && run.Running)
@@ -172,19 +174,23 @@ func (m *Manager) plan(r Runner) (domain.Plan, error) {
 			return domain.Plan{}, err
 		}
 	}
-	host := m.Host
-	if m.HostFn != nil {
-		host = m.HostFn()
-	}
+	host := m.host()
 	if s.Mode == domain.ModeHostSocket && host.HostWorkRoot != "" {
 		s.HostWorkDir = path.Join(host.HostWorkRoot, r.Spec.ID, "work")
 	}
 	h := domain.Host{Node: m.Node, CgroupParent: m.Slices.Parent(r.Spec.ID), DindSupported: host.DindSupported,
-		HostSocketPath: host.HostSocketPath, HostSocketGID: host.HostSocketGID}
+		HostSocketPath: host.HostSocketPath, HostSocketGID: host.HostSocketGID, AllowHostSocket: host.AllowHostSocket,
+		DindImageRepos: host.DindImageRepos}
 	return domain.NewPlan(h, s)
 }
 
-func (m *Manager) pull(ctx context.Context, s protocol.WorkloadRunner) error {
+// pull pulls the runner's images once its spec plans on this node: nothing is pulled for a runner the agent
+// refuses (a sidecar image outside the allowlist, host-socket without the node's opt-in; KIN-225).
+func (m *Manager) pull(ctx context.Context, r Runner) error {
+	if _, err := m.plan(r); err != nil {
+		return err
+	}
+	s := r.Spec
 	refs := []string{s.Image}
 	if s.EffectiveDockerMode() == protocol.DockerModeDind {
 		refs = append(refs, s.SidecarImage)
@@ -228,7 +234,7 @@ func domainResources(r protocol.WorkloadResources) domain.Resources {
 func (m *Manager) provision(ctx context.Context, id string) error {
 	r, _ := m.get(id)
 	m.move(id, domain.EvProvision, "", "")
-	if err := m.pull(ctx, r.Spec); err != nil {
+	if err := m.pull(ctx, r); err != nil {
 		return err
 	}
 	// The containers are gone, and their config volume may be too: the registration is read from the volume again
@@ -470,7 +476,7 @@ func (m *Manager) reregister(ctx context.Context, id string, running bool) error
 // new image fills it again.
 func (m *Manager) recreate(ctx context.Context, id string, running bool) error {
 	r, _ := m.get(id)
-	if err := m.pull(ctx, r.Spec); err != nil {
+	if err := m.pull(ctx, r); err != nil {
 		return err
 	}
 	if running {
@@ -485,7 +491,7 @@ func (m *Manager) recreate(ctx context.Context, id string, running bool) error {
 	if err := m.Engine.RemoveVolume(ctx, id, domain.VolumeExternals); err != nil {
 		return err
 	}
-	if want, _, _, _ := wanted(r, ""); !want {
+	if want, _, _, _ := wanted(r, "", m.host()); !want {
 		m.update(id, func(x *Runner) { x.Deployed = "" }) // built on the next start
 		return nil
 	}
@@ -620,7 +626,7 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 	if err := m.Engine.Remove(ctx, id, true); err != nil {
 		return err
 	}
-	m.removeHostWorkDir(r)
+	m.removeHostWorkDir(ctx, r)
 	if err := m.Slices.Remove(ctx, id); err != nil {
 		return err
 	}

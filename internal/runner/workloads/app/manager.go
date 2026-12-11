@@ -49,6 +49,11 @@ type Host struct {
 	HostSocketGID  int
 	// HostWorkRoot holds the host-socket runners' work directories (<root>/<id>/work).
 	HostWorkRoot string
+	// AllowHostSocket is the node owner's opt-in to host-socket runners (ai-runner run --allow-host-socket,
+	// KIN-225); without it they are not started, and stopped when running (fail closed).
+	AllowHostSocket bool
+	// DindImageRepos are the repositories a dind sidecar's image may come from (nil: domain.DefaultDindImageRepos).
+	DindImageRepos []string
 }
 
 // Manager manages the node's runners. Open it, wire Engine.Known to Known, then Run it.

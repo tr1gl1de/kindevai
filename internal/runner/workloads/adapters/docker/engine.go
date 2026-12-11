@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -339,6 +340,9 @@ func (e *Engine) Remove(ctx context.Context, id string, volumes bool) error {
 			}
 		}
 	}
+	if err := e.removeHelpers(ctx, id); err != nil { // a cleanup helper an interrupted removal left (KIN-225)
+		return err
+	}
 	for _, n := range o.networks {
 		if err := e.c.RemoveNetwork(ctx, n.ID); err != nil {
 			return fmt.Errorf("removing %s network: %w", id, err)
@@ -518,6 +522,73 @@ func (e *Engine) ForeignContainers(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// Limits of the cleanup helper container (KIN-225).
+const (
+	cleanupMemory   = 256 << 20
+	cleanupNanoCPUs = 1e9
+)
+
+// CleanHostDir empties dir, a host-socket runner's own host directory (<root>/<id>), as root from a short-lived
+// helper container of image, the runner's image pinned by digest (already on the node): no network, unprivileged,
+// only dir bound (at the same path), labelled for this node and runner, removed afterwards. find -delete never
+// follows symlinks. Everything is checked before any Docker call (KIN-225).
+func (e *Engine) CleanHostDir(ctx context.Context, id, image, dir string) error {
+	if !domain.ValidRunnerID(id) || !e.owner.Known(id) {
+		return fmt.Errorf("%w: %q", ErrNotOwned, id)
+	}
+	if r, err := domain.ParseImageRef(image); err != nil || r.Pinned() != image {
+		return fmt.Errorf("%w: %w", domain.ErrInvalidSpec, domain.ErrImageNotPinned)
+	}
+	if !path.IsAbs(dir) || path.Clean(dir) != dir || path.Base(dir) != id || path.Dir(dir) == "/" {
+		return fmt.Errorf("%w: cleanup directory %q", domain.ErrInvalidSpec, dir)
+	}
+	name := domain.ContainerName(id, domain.RoleCleanup)
+	if err := e.removeHelpers(ctx, id); err != nil { // one left by an interrupted cleanup
+		return err
+	}
+	cid, err := e.c.CreateContainer(ctx, name, CreateContainer{Image: image, Entrypoint: []string{"find"},
+		Cmd: []string{dir, "-mindepth", "1", "-delete"}, User: "0:0", Labels: domain.Labels(e.owner.Node, id, domain.RoleCleanup),
+		HostConfig: HostConfig{Mounts: []MountSpec{{Type: domain.MountBind, Source: dir, Target: dir}}, NetworkMode: "none",
+			Memory: cleanupMemory, MemorySwap: cleanupMemory, NanoCPUs: cleanupNanoCPUs, RestartPolicy: RestartPolicy{Name: "no"},
+			// root only to override file permissions in dir: no other capability, no privilege gain, read-only image.
+			CapDrop: []string{"ALL"}, CapAdd: []string{"DAC_OVERRIDE", "FOWNER"}, SecurityOpt: []string{"no-new-privileges"},
+			ReadonlyRootfs: true, PidsLimit: 16}})
+	if errors.Is(err, ErrConflict) {
+		return fmt.Errorf("%w: container %s", ErrForeign, name)
+	} else if err != nil {
+		return err
+	}
+	defer func() { _ = e.c.RemoveContainer(context.WithoutCancel(ctx), cid) }()
+	if err := e.c.StartContainer(ctx, cid); err != nil {
+		return fmt.Errorf("starting the %s cleanup helper: %w", id, err)
+	}
+	code, err := e.c.WaitContainer(ctx, cid)
+	if err != nil {
+		return fmt.Errorf("waiting for the %s cleanup helper: %w", id, err)
+	}
+	if code != 0 {
+		return fmt.Errorf("the %s cleanup helper exited with code %d", id, code)
+	}
+	return nil
+}
+
+// removeHelpers removes the runner's cleanup helper containers (ours by labels, registry and name).
+func (e *Engine) removeHelpers(ctx context.Context, id string) error {
+	cs, err := e.c.ListContainers(ctx, e.selector(id))
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if role, ok := e.mine(id, c.Labels); ok && role == domain.RoleCleanup &&
+			slices.Contains(c.Names, "/"+domain.ContainerName(id, domain.RoleCleanup)) {
+			if err := e.c.RemoveContainer(ctx, c.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // DindDisk measures the filesystem under the runner's dind sidecar's data volume (total, available bytes).

@@ -147,11 +147,6 @@ func (u *fakeUnits) Restart(_ context.Context, unit string) error {
 	return nil
 }
 
-func (u *fakeUnits) TryRestart(_ context.Context, unit string) error {
-	u.calls = append(u.calls, "try-restart "+unit)
-	return nil
-}
-
 func (u *fakeUnits) StartNoBlock(_ context.Context, unit string) error {
 	u.calls = append(u.calls, "start "+unit)
 	return nil
@@ -265,11 +260,7 @@ func TestUpdaterFailsWithoutReplacing(t *testing.T) {
 		if tc.noFetch && len(rel.downloaded) > 0 {
 			t.Errorf("%s: downloaded %v", name, rel.downloaded)
 		}
-		wantUnits := []string{"try-restart kindevai-runner"}
-		if tc.noFetch && name != "platform" { // refused versions: the daemon never asks for them, no restart to report
-			wantUnits = nil
-		}
-		if !slices.Equal(units.calls, wantUnits) {
+		if len(units.calls) != 0 { // KIN-257: nothing was replaced, the daemon reports the result without a restart
 			t.Errorf("%s: units %v", name, units.calls)
 		}
 		if len(files.saved) != 1 || files.saved[0].Status != protocol.UpdateFailed {
@@ -360,8 +351,8 @@ func TestAgentReportsLocalFailureAndStatus(t *testing.T) {
 	}
 }
 
-// KIN-232 review: a second request while the update unit still runs is reported as failed (it would hang), and a
-// local failure does not hide the outcome of a later request.
+// KIN-232 review, KIN-257: a second request while the update unit still runs is ignored (it would hang, and a local
+// failure would hide the running update's outcome); once that one ended, a new request starts the unit again.
 func TestAgentSecondRequestWhileRunning(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
@@ -373,10 +364,10 @@ func TestAgentSecondRequestWhileRunning(t *testing.T) {
 	if len(units.calls) != 1 || files.req.RequestID != "r1" {
 		t.Fatalf("units %v, request %+v", units.calls, files.req)
 	}
-	if r := a.LastResult(); r == nil || r.RequestID != "r2" || r.Status != protocol.UpdateFailed || !strings.Contains(r.Error, "still running") {
+	if r := a.LastResult(); r != nil { // KIN-257: ignored (the Control Plane refuses overlaps); no local failure hides r1
 		t.Fatalf("LastResult = %+v", r)
 	}
-	// r1 ended (its result exists): r3 starts the unit again and the r2 failure is no longer the latest outcome.
+	// r1 ended (its result exists): r3 starts the unit again.
 	files.result = &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", Status: protocol.UpdateFailed, At: "2026-12-11T10:00:00Z"}
 	_ = a.Command(context.Background(), command(t, `{"requestId":"r3","version":"1.5.0"}`))
 	if len(units.calls) != 2 || files.req.RequestID != "r3" {
@@ -583,7 +574,7 @@ func TestUpdaterCooldown(t *testing.T) {
 			t.Errorf("%s: downloaded %v", name, rel.downloaded)
 		}
 		if !tc.download && (res.Status != protocol.UpdateFailed || !strings.Contains(res.Error, "less than a minute") ||
-			!slices.Equal(units.calls, []string{"try-restart kindevai-runner"})) {
+			len(units.calls) != 0) {
 			t.Errorf("%s: %+v, units %v", name, res, units.calls)
 		}
 	}
@@ -622,7 +613,7 @@ func TestUpdaterMarkerBeforeSwap(t *testing.T) {
 	u, _, bin, units, _ := updater(files)
 	res, err := u.Run(context.Background())
 	if err != nil || res.Status != protocol.UpdateFailed || slices.Contains(bin.calls, "swap") ||
-		!strings.Contains(res.Error, "read-only") || !slices.Equal(units.calls, []string{"try-restart kindevai-runner"}) {
+		!strings.Contains(res.Error, "read-only") || len(units.calls) != 0 {
 		t.Fatalf("Run = %+v, %v; binary %v, units %v", res, err, bin.calls, units.calls)
 	}
 }
@@ -696,5 +687,76 @@ func TestUpdaterCooldownDoesNotExtend(t *testing.T) {
 	files.onStatus = func() *domain.AgentStatus { return &domain.AgentStatus{Version: "1.5.0", AuthorizedAt: c.t} }
 	if res, _ := u.Run(context.Background()); res.RequestID != "r2" || res.Status != protocol.UpdateUpdated {
 		t.Fatalf("after the cooldown %+v", res)
+	}
+}
+
+// KIN-257: the daemon watches the result of the request it handed to the update unit and signals the reporter when
+// it appears, so a failure before the swap is reported without a restart; a local failure is signalled too.
+func TestAgentSignalsOutcome(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	files, units := &fakeFiles{}, &fakeUnits{}
+	a := &Agent{Version: "1.4.0", Files: files, Units: units, Now: func() time.Time { return at }}
+	signalled := func() bool {
+		select {
+		case <-a.Changed():
+			return true
+		default:
+			return false
+		}
+	}
+	a.poll()
+	if signalled() {
+		t.Fatal("nothing running: no signal")
+	}
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r1","version":"1.5.0"}`))
+	a.poll()
+	if signalled() {
+		t.Fatal("no result yet: no signal")
+	}
+	files.result = &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", Status: protocol.UpdateFailed, Error: "HTTP 404",
+		At: "2026-12-11T10:00:00Z"}
+	a.poll()
+	if !signalled() {
+		t.Fatal("the outcome was not signalled")
+	}
+	if r := a.LastResult(); r == nil || r.RequestID != "r1" || r.Status != protocol.UpdateFailed {
+		t.Fatalf("LastResult = %+v", r)
+	}
+	a.poll()
+	if signalled() {
+		t.Fatal("signalled twice")
+	}
+	// The request finished: a new one starts the unit again.
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r2","version":"1.5.0"}`))
+	if len(units.calls) != 2 {
+		t.Fatalf("units %v", units.calls)
+	}
+	// A local failure (the unit cannot start) is signalled at once.
+	files.saveErr = errors.New("disk full")
+	files.result = &protocol.AgentUpdateResult{RequestID: "r2", Version: "1.5.0", Status: protocol.UpdateFailed, At: "2026-12-11T10:01:00Z"}
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r3","version":"1.5.0"}`))
+	if !signalled() {
+		t.Fatal("a local failure was not signalled")
+	}
+}
+
+// KIN-257 review: a request the runner refuses (not newer, a dev build) is reported as failed, so the Control Plane
+// does not keep it running for the whole update window.
+func TestAgentReportsRefusedRequest(t *testing.T) {
+	t.Parallel()
+	for name, own := range map[string]string{"not newer": "1.5.0", "dev build": "dev-abc"} {
+		files, units := &fakeFiles{}, &fakeUnits{}
+		a := &Agent{Version: own, Files: files, Units: units}
+		_ = a.Command(context.Background(), command(t, `{"requestId":"r1","version":"1.5.0"}`))
+		r := a.LastResult()
+		if r == nil || r.RequestID != "r1" || r.Status != protocol.UpdateFailed || files.req != nil || len(units.calls) != 0 {
+			t.Errorf("%s: LastResult = %+v, units %v", name, r, units.calls)
+		}
+		select {
+		case <-a.Changed():
+		default:
+			t.Errorf("%s: not signalled", name)
+		}
 	}
 }

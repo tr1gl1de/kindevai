@@ -40,16 +40,18 @@ type Agent struct {
 	mu      sync.Mutex
 	local   *protocol.AgentUpdateResult // a request this process could not hand to the update unit
 	running *pendingUpdate              // the request handed to the update unit, until its result appears
+	changed chan struct{}               // a new outcome to report (KIN-257)
 }
 
-// pendingUpdate is a request the update unit is working on. Every outcome restarts the daemon, so it lives at most
-// until then; staleRunning bounds it if the updater died without a result.
+// pendingUpdate is a request the update unit is working on, until its result appears (Watch) or the daemon restarts;
+// staleRunning bounds it if the updater died without a result.
 type pendingUpdate struct {
 	requestID string
 	at        time.Time
 }
 
-const staleRunning = 30 * time.Minute
+// staleRunning matches the Control Plane's update window (and the update unit's TimeoutStartSec).
+const staleRunning = 45 * time.Minute
 
 func (a *Agent) logger() *slog.Logger {
 	if a.Logger == nil {
@@ -65,9 +67,11 @@ func (a *Agent) now() time.Time {
 	return a.Now()
 }
 
-// Command takes agent.update: it validates the body, ignores a version that is not newer than its own (or any
-// update of a development build) and a request it already handled, writes the request for the updater and starts
-// the update unit. It never fails the command: a malformed or refused one would only be re-sent.
+// Command takes agent.update: it validates the body, reports a version that is not newer than its own (or any
+// update of a development build) as failed without acting on it, ignores a request it already handled or one that
+// arrives while another runs (the Control Plane refuses overlaps; its update window bounds a lost one), writes the
+// request for the updater and starts the update unit. It never fails the command: a malformed or refused one would
+// only be re-sent.
 func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 	if c.Kind != protocol.CommandAgentUpdate {
 		return ErrNotUpdateCommand
@@ -81,8 +85,8 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 		return nil
 	}
 	target, _ := protocol.ParseVersion(req.Version)
-	if err := domain.CheckTarget(a.Version, target); err != nil {
-		log.Info("ignoring agent.update", "version", req.Version, "reason", err)
+	if err := domain.CheckTarget(a.Version, target); err != nil { // reported, so the Control Plane does not wait for it
+		a.fail(target, req.RequestID, err.Error())
 		return nil
 	}
 	res, _ := a.Files.Result()
@@ -100,8 +104,9 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 	if same {
 		return nil
 	}
-	if busy { // the unit is still updating: starting it again would do nothing, and the new request would hang
-		a.fail(target, req.RequestID, "another agent update is still running; try again when it has finished")
+	if busy { // the unit is still updating: the Control Plane refuses overlapping requests (KIN-257), so this is a
+		// re-sent or stale one; a local failure would only hide the running update's real outcome
+		log.Warn("ignoring agent.update: another agent update is still running", "request", req.RequestID, "running", run.requestID)
 		return nil
 	}
 	err := a.Files.SaveRequest(req)
@@ -146,6 +151,73 @@ func (a *Agent) fail(target protocol.Version, requestID, msg string) {
 	a.local = &protocol.AgentUpdateResult{RequestID: requestID, Version: target.String(),
 		From: protocol.SanitizeUpdateError(a.Version), Status: protocol.UpdateFailed,
 		Error: protocol.SanitizeUpdateError(msg), At: a.now().UTC().Format(time.RFC3339)}
+	a.signal()
+}
+
+// Changed is signalled when a new outcome is there to report (KIN-257): the capabilities reporter re-sends then.
+func (a *Agent) Changed() <-chan struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.changedLocked()
+}
+
+func (a *Agent) changedLocked() chan struct{} {
+	if a.changed == nil {
+		a.changed = make(chan struct{}, 1)
+	}
+	return a.changed
+}
+
+// signal notes a new outcome; call it with a.mu held.
+func (a *Agent) signal() {
+	select {
+	case a.changedLocked() <- struct{}{}:
+	default: // one pending signal is enough: the report reads the latest outcome
+	}
+}
+
+// WatchEvery is how often Watch checks for the result of a running update.
+const WatchEvery = 2 * time.Second
+
+// Watch checks for the result of the request handed to the update unit until ctx ends, so an outcome that needs
+// no restart (a failure before the swap) is reported at once (KIN-257).
+func (a *Agent) Watch(ctx context.Context) {
+	t := time.NewTicker(WatchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.poll()
+		}
+	}
+}
+
+// poll ends the running request when its result appeared (and signals it) or it went stale.
+func (a *Agent) poll() {
+	a.mu.Lock()
+	run := a.running
+	a.mu.Unlock()
+	if run == nil {
+		return
+	}
+	res, err := a.Files.Result()
+	if err != nil {
+		a.logger().Warn("reading the update result", "err", err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.running != run {
+		return
+	}
+	switch {
+	case res != nil && res.RequestID == run.requestID:
+		a.running = nil
+		a.signal()
+	case a.now().Sub(run.at) >= staleRunning:
+		a.running = nil
+	}
 }
 
 // Authorized records that the Control Plane authorized this agent (the updater waits for it after a restart).

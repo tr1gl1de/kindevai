@@ -37,6 +37,10 @@ type AgentUpdateLog interface {
 	RecordAgentUpdate(ctx context.Context, r domain.AgentUpdateRequest) error
 	// AgentUpdateRequest is the request requestID of runnerID; nil when it was never issued to that runner.
 	AgentUpdateRequest(ctx context.Context, runnerID, requestID string) (*domain.AgentUpdateRequest, error)
+	// PendingAgentUpdate is the runner's latest request without an outcome requested since since (nil: none).
+	PendingAgentUpdate(ctx context.Context, runnerID string, since time.Time) (*domain.AgentUpdateRequest, error)
+	// PendingAgentUpdates is PendingAgentUpdate of every runner that has one.
+	PendingAgentUpdates(ctx context.Context, since time.Time) (map[string]domain.AgentUpdateRequest, error)
 	// FinishAgentUpdate records an outcome of a request (the latest status; the time of the first).
 	FinishAgentUpdate(ctx context.Context, runnerID, requestID, status string, at time.Time) error
 }
@@ -111,7 +115,8 @@ func (a *AgentUpdates) CheckBulk(actor auth.Principal, runnerIDs []string) error
 	return nil
 }
 
-// eligible returns the runner's agent version if it is approved, outdated and advertises agent.update.
+// eligible returns the runner's agent version if it is approved, outdated, advertises agent.update and has no update
+// running (KIN-257).
 func (a *AgentUpdates) eligible(ctx context.Context, runnerID string) (string, error) {
 	r, err := a.Runners.Runner(ctx, runnerID)
 	if err != nil {
@@ -129,6 +134,13 @@ func (a *AgentUpdates) eligible(ctx context.Context, runnerID string) (string, e
 	}
 	if !protocol.SupportsCommand(c.Commands, protocol.CommandAgentUpdate) {
 		return "", &protocol.UnsupportedCommandError{RunnerID: runnerID, Kind: protocol.CommandAgentUpdate}
+	}
+	running, err := a.Log.PendingAgentUpdate(ctx, runnerID, a.now().Add(-domain.AgentUpdateWindow))
+	if err != nil {
+		return "", err
+	}
+	if running != nil {
+		return "", domain.ErrAgentUpdateRunning
 	}
 	return c.AgentVersion, nil
 }
@@ -189,10 +201,15 @@ func (a *AgentUpdates) RequestMany(ctx context.Context, actor auth.Principal, ru
 	return out, nil
 }
 
+// Pending is every runner's agent update that has no outcome yet, within the update window (KIN-257).
+func (a *AgentUpdates) Pending(ctx context.Context) (map[string]domain.AgentUpdateRequest, error) {
+	return a.Log.PendingAgentUpdates(ctx, a.now().Add(-domain.AgentUpdateWindow))
+}
+
 // refusal: an expected per-runner reason not to update (reported in a bulk result, not an internal error).
 func refusal(err error) bool {
 	return slices.ContainsFunc([]error{domain.ErrNotFound, domain.ErrInvalidTransition, domain.ErrAgentCurrent,
-		protocol.ErrAgentUpdateRequired}, func(t error) bool { return errors.Is(err, t) })
+		protocol.ErrAgentUpdateRequired, domain.ErrAgentUpdateRunning}, func(t error) bool { return errors.Is(err, t) })
 }
 
 // Observe audits a self-update outcome a runner reported, once per request and status (the runner reports its last

@@ -245,15 +245,15 @@ func TestAutoRunColumn(t *testing.T) {
 		"member":       {memberActor, st, card},
 		"no column":    {adminActor, m.settings["p1"], card},
 	} {
-		if _, ok, err := r.AutoRun(t.Context(), tc.actor, tc.st, tc.card); ok || err != nil {
+		if _, ok, err := r.autoRun(t.Context(), tc.actor, tc.st, tc.card); ok || err != nil {
 			t.Fatalf("%s: started=%v %v", name, ok, err)
 		}
 	}
-	id, ok, err := r.AutoRun(t.Context(), adminActor, st, card)
+	id, ok, err := r.autoRun(t.Context(), adminActor, st, card)
 	if err != nil || !ok || id != "t-DEMO-3" {
 		t.Fatalf("auto-run: %s %v %v", id, ok, err)
 	}
-	if _, ok, err := r.AutoRun(t.Context(), adminActor, st, card); ok || err != nil {
+	if _, ok, err := r.autoRun(t.Context(), adminActor, st, card); ok || err != nil {
 		t.Fatalf("second auto-run of an active task: %v %v", ok, err)
 	}
 	if len(wf.starts) != 1 || audit.entries[0].Details["trigger"] != "auto_run_column" {
@@ -265,7 +265,7 @@ func TestAutoRunColumn(t *testing.T) {
 		wf.mu.Lock()
 		wf.err = e
 		wf.mu.Unlock()
-		if _, ok, err := r.AutoRun(t.Context(), adminActor, st, other); ok || err != nil {
+		if _, ok, err := r.autoRun(t.Context(), adminActor, st, other); ok || err != nil {
 			t.Fatalf("%v: started=%v %v", e, ok, err)
 		}
 	}
@@ -275,7 +275,7 @@ func TestAutoRunColumn(t *testing.T) {
 	m.addCard(2, "todo", "")
 	m.links = []domain.Link{{From: "i2", To: "i5", Kind: domain.LinkBlocks}}
 	blocked := m.addCard(5, "wip", domain.AssigneeAgent)
-	if _, ok, err := r.AutoRun(t.Context(), ownerActor, st, blocked); ok || err != nil {
+	if _, ok, err := r.autoRun(t.Context(), ownerActor, st, blocked); ok || err != nil {
 		t.Fatalf("blocked auto-run: %v %v", ok, err)
 	}
 }

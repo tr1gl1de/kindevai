@@ -118,7 +118,13 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 // card is assigned to the agent, the mover may run the agent and no open card blocks it. It reports whether it
 // started; a card whose task is already active, or a process without the planner, leaves the move standing
 // without a run. Call it in the move's transaction.
-func (r *Runs) AutoRun(ctx context.Context, actor projects.Actor, st domain.Settings, card domain.Issue) (string, bool, error) {
+func (r *Runs) AutoRun(ctx context.Context, actor projects.Actor, st domain.Settings, card domain.Issue) error {
+	_, _, err := r.autoRun(ctx, actor, st, card)
+	return err
+}
+
+// autoRun is AutoRun reporting the started task.
+func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Settings, card domain.Issue) (string, bool, error) {
 	if st.Provider != domain.ProviderLocal || st.AutoRunColumnID == "" || card.ColumnID != st.AutoRunColumnID ||
 		!card.Assignee.IsAgent() {
 		return "", false, nil

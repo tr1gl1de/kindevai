@@ -1,0 +1,201 @@
+{
+  "generatedAt": "2026-12-11T09:00:00Z",
+  "paused": false,
+  "runners": [
+    {
+      "id": "r1",
+      "name": "build-box",
+      "availability": "online",
+      "maxParallel": 1,
+      "busy": 1,
+      "running": [
+        {
+          "id": "s1",
+          "kind": "step",
+          "taskId": "t1",
+          "taskTitle": "Login page",
+          "projectId": "p1",
+          "stepKey": "api",
+          "stepTitle": "API",
+          "phase": "implement",
+          "agent": "codex",
+          "status": "running",
+          "position": 0,
+          "runnerId": "r1",
+          "eligibleRunners": [],
+          "since": "2026-12-11T08:58:00Z",
+          "startedAt": "2026-12-11T08:58:00Z",
+          "elapsedMs": 120000,
+          "eta": {
+            "estimate": true,
+            "startInMs": 0,
+            "finishInMs": 180000,
+            "medianMs": 300000,
+            "samples": 12
+          }
+        }
+      ],
+      "queued": [
+        {
+          "id": "t2/web",
+          "kind": "task",
+          "taskId": "t2",
+          "taskTitle": "Docs",
+          "projectId": "p1",
+          "stepKey": "web",
+          "stepTitle": "UI",
+          "phase": "implement",
+          "agent": "codex",
+          "status": "waiting",
+          "position": 1,
+          "eligibleRunners": [
+            "r1"
+          ],
+          "waitReason": "runners_busy",
+          "waitDetail": "every runner is at its limit",
+          "since": "2026-12-11T09:00:00Z",
+          "elapsedMs": 0,
+          "eta": {
+            "estimate": true,
+            "startInMs": 300000,
+            "finishInMs": 600000,
+            "medianMs": 300000,
+            "samples": 12
+          }
+        }
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "agent": "codex",
+      "running": [
+        {
+          "id": "s1",
+          "kind": "step",
+          "taskId": "t1",
+          "taskTitle": "Login page",
+          "projectId": "p1",
+          "stepKey": "api",
+          "stepTitle": "API",
+          "phase": "implement",
+          "agent": "codex",
+          "status": "running",
+          "position": 0,
+          "runnerId": "r1",
+          "eligibleRunners": [],
+          "since": "2026-12-11T08:58:00Z",
+          "startedAt": "2026-12-11T08:58:00Z",
+          "elapsedMs": 120000,
+          "eta": {
+            "estimate": true,
+            "startInMs": 0,
+            "finishInMs": 180000,
+            "medianMs": 300000,
+            "samples": 12
+          }
+        }
+      ],
+      "queued": [
+        {
+          "id": "t2/web",
+          "kind": "task",
+          "taskId": "t2",
+          "taskTitle": "Docs",
+          "projectId": "p1",
+          "stepKey": "web",
+          "stepTitle": "UI",
+          "phase": "implement",
+          "agent": "codex",
+          "status": "waiting",
+          "position": 1,
+          "eligibleRunners": [
+            "r1"
+          ],
+          "waitReason": "runners_busy",
+          "waitDetail": "every runner is at its limit",
+          "since": "2026-12-11T09:00:00Z",
+          "elapsedMs": 0,
+          "eta": {
+            "estimate": true,
+            "startInMs": 300000,
+            "finishInMs": 600000,
+            "medianMs": 300000,
+            "samples": 12
+          }
+        }
+      ]
+    }
+  ],
+  "running": [
+    {
+      "id": "s1",
+      "kind": "step",
+      "taskId": "t1",
+      "taskTitle": "Login page",
+      "projectId": "p1",
+      "stepKey": "api",
+      "stepTitle": "API",
+      "phase": "implement",
+      "agent": "codex",
+      "status": "running",
+      "position": 0,
+      "runnerId": "r1",
+      "eligibleRunners": [],
+      "since": "2026-12-11T08:58:00Z",
+      "startedAt": "2026-12-11T08:58:00Z",
+      "elapsedMs": 120000,
+      "eta": {
+        "estimate": true,
+        "startInMs": 0,
+        "finishInMs": 180000,
+        "medianMs": 300000,
+        "samples": 12
+      }
+    }
+  ],
+  "queue": [
+    {
+      "id": "t2/web",
+      "kind": "task",
+      "taskId": "t2",
+      "taskTitle": "Docs",
+      "projectId": "p1",
+      "stepKey": "web",
+      "stepTitle": "UI",
+      "phase": "implement",
+      "agent": "codex",
+      "status": "waiting",
+      "position": 1,
+      "eligibleRunners": [
+        "r1"
+      ],
+      "waitReason": "runners_busy",
+      "waitDetail": "every runner is at its limit",
+      "since": "2026-12-11T09:00:00Z",
+      "elapsedMs": 0,
+      "eta": {
+        "estimate": true,
+        "startInMs": 300000,
+        "finishInMs": 600000,
+        "medianMs": 300000,
+        "samples": 12
+      }
+    },
+    {
+      "id": "t3",
+      "kind": "held",
+      "taskId": "t3",
+      "taskTitle": "Billing",
+      "projectId": "p1",
+      "status": "waiting",
+      "position": 0,
+      "eligibleRunners": [],
+      "waitReason": "approval",
+      "since": "2026-12-11T09:00:00Z",
+      "elapsedMs": 0,
+      "eta": null
+    }
+  ],
+  "truncated": false
+}

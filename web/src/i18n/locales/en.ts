@@ -3351,6 +3351,8 @@ export const en = {
       tracker_settings_changed: "Tracker settings changed",
       tracker_provider_switched: "Tracker provider switched",
       tracker_column_changed: "Board column changed",
+      tracker_comment_deleted: "Card comment deleted",
+      tracker_label_deleted: "Label deleted",
       plan_discussion_message_sent: "Plan discussion message sent",
       plan_discussion_answered: "AI answered in the plan discussion",
       plan_discussion_revision_created: "Plan revision created from the discussion",

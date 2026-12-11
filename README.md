@@ -168,6 +168,17 @@ manages memberships. Users see only projects they belong to — any other projec
 missing one. API: `GET/POST /api/projects`, `GET /api/projects/{id}`, `GET /api/projects/{id}/members`,
 `PUT/DELETE /api/projects/{id}/members/{login}`.
 
+### Local tracker (kanban)
+
+Every project has its own board of cards (`<KEY>-<n>`, key from the project slug) with columns, priorities,
+assignees (a member or the agent), labels, estimates, Markdown descriptions, comments, `blocks`/`relates` links
+(cycles are refused) and a per-card history. Members create, edit, move and comment on cards; the Owner and the
+project admin delete cards and configure columns, WIP limits, the key and the provider. Edits carry the card's
+`version` (`409` when stale); the board answers `304` to `If-None-Match`. API: `GET /api/projects/{id}/board`,
+`POST /api/projects/{id}/issues`, `GET/PATCH/DELETE /api/issues/{key}`, `POST /api/issues/{key}/move`,
+`GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
+`GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
+
 ### Runners
 
 The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid

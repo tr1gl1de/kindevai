@@ -3349,6 +3349,8 @@ export const ru: Messages = {
       tracker_settings_changed: "Настройки трекера изменены",
       tracker_provider_switched: "Провайдер трекера переключён",
       tracker_column_changed: "Колонка доски изменена",
+      tracker_comment_deleted: "Комментарий к карточке удалён",
+      tracker_label_deleted: "Метка удалена",
       plan_discussion_message_sent: "Сообщение в обсуждении плана",
       plan_discussion_answered: "ИИ ответил в обсуждении плана",
       plan_discussion_revision_created: "Ревизия плана создана из обсуждения",

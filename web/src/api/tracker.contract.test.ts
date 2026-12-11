@@ -13,11 +13,13 @@ import type {
   IssueDetail,
   IssueEvent,
   IssueRef,
+  LabelRequest,
   MoveIssueRequest,
   PatchIssueRequest,
   RunIssueRequest,
   RunIssueResponse,
   TrackerSettings,
+  TrackerSettingsRequest,
 } from "./types";
 
 // KIN-240: the tracker's wire models are pinned by Go golden files (internal/tracker/adapters/httpapi/testdata).
@@ -116,6 +118,7 @@ const samples = {
     provider: "local",
     key: "DEMO",
     keyLocked: true,
+    version: 7,
     autoRunColumnId: "c-doing",
     stateMap: { VERIFYING: "review" },
     columns,
@@ -150,6 +153,18 @@ const samples = {
   run_response: { taskId: "t-9" } satisfies RunIssueResponse,
   add_link: { kind: "blocked_by", issueKey: "DEMO-1" } satisfies AddLinkRequest,
   comment: { body: "LGTM" } satisfies CommentRequest,
+  settings_request: {
+    version: 7,
+    provider: "local",
+    key: "DEMO",
+    autoRunColumnId: "c-doing",
+    stateMap: { VERIFYING: "review" },
+    columns: [
+      { id: "c-todo", name: "To do", category: "todo" },
+      { name: "QA", category: "review", wipLimit: 2 },
+    ],
+  } satisfies TrackerSettingsRequest,
+  label: { name: "ui", color: "#3b82f6" } satisfies LabelRequest,
 };
 
 describe("tracker API contract", () => {

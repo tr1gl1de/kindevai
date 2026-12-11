@@ -304,6 +304,19 @@ func (s *Service) can(ctx context.Context, projectID, userID string, check func(
 	return check(domain.NewAccess(domain.Actor{UserID: u.ID, Login: u.Login, Owner: u.Owner}, m.Role, member)), nil
 }
 
+// Access returns an actor's standing in a visible project (domain.ErrNotFound otherwise): for other contexts' use
+// cases that check finer rights themselves (the local tracker, KIN-241).
+func (s *Service) Access(ctx context.Context, a domain.Actor, projectID string) (domain.Access, error) {
+	_, acc, err := s.access(ctx, a, projectID)
+	return acc, err
+}
+
+// CanView reports whether an account sees a project (the Owner or a member). Trusted, like CanRunAI: the tracker
+// checks that a card's assignee is one.
+func (s *Service) CanView(ctx context.Context, projectID, userID string) (bool, error) {
+	return s.can(ctx, projectID, userID, domain.Access.CanView)
+}
+
 // ValidateRole checks that role is a project role.
 func (s *Service) ValidateRole(role string) error {
 	_, err := domain.ParseRole(role)

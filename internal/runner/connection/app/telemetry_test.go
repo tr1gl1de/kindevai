@@ -517,3 +517,22 @@ func TestReporterRecheckRespectsTheGap(t *testing.T) {
 		t.Fatalf("re-sent after %s", waited)
 	}
 }
+
+// KIN-257 review: a signal left from while the link was down is covered by the capabilities sent on connect; it does
+// not cause a second report.
+func TestReporterDropsAStaleRecheck(t *testing.T) {
+	t.Parallel()
+	recheck := make(chan struct{}, 1)
+	recheck <- struct{}{}
+	s := newRecSender()
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick,
+		Recheck: recheck, RecheckGap: time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = r.Report(ctx, s) }()
+	s.await(t, protocol.TypeCapabilities)
+	time.Sleep(100 * time.Millisecond) // nothing to wait for: proving the absence of a report
+	if n := s.count(protocol.TypeCapabilities); n != 1 {
+		t.Fatalf("capabilities sent %d times", n)
+	}
+}

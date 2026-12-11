@@ -740,3 +740,23 @@ func TestAgentSignalsOutcome(t *testing.T) {
 		t.Fatal("a local failure was not signalled")
 	}
 }
+
+// KIN-257 review: a request the runner refuses (not newer, a dev build) is reported as failed, so the Control Plane
+// does not keep it running for the whole update window.
+func TestAgentReportsRefusedRequest(t *testing.T) {
+	t.Parallel()
+	for name, own := range map[string]string{"not newer": "1.5.0", "dev build": "dev-abc"} {
+		files, units := &fakeFiles{}, &fakeUnits{}
+		a := &Agent{Version: own, Files: files, Units: units}
+		_ = a.Command(context.Background(), command(t, `{"requestId":"r1","version":"1.5.0"}`))
+		r := a.LastResult()
+		if r == nil || r.RequestID != "r1" || r.Status != protocol.UpdateFailed || files.req != nil || len(units.calls) != 0 {
+			t.Errorf("%s: LastResult = %+v, units %v", name, r, units.calls)
+		}
+		select {
+		case <-a.Changed():
+		default:
+			t.Errorf("%s: not signalled", name)
+		}
+	}
+}

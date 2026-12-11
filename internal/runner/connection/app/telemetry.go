@@ -53,8 +53,8 @@ type Reporter struct {
 const MeterRetry = 30 * time.Minute
 
 // DefaultRecheckGap is the least time between two capabilities reports on a link: the Control Plane drops a report
-// sooner than 30 s after the previous one.
-const DefaultRecheckGap = 31 * time.Second
+// sooner than 30 s after the previous one (measured on its side: a margin for the network).
+const DefaultRecheckGap = 40 * time.Second
 
 // DefaultMeterEvery is how often space consumers are measured when allowed.
 const DefaultMeterEvery = 6 * time.Hour
@@ -155,6 +155,10 @@ func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) (del
 
 // capabilities sends the capabilities once per link, and again on every Recheck signal (after the gap).
 func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
+	select { // a signal from while the link was down: the report below carries that outcome
+	case <-r.Recheck:
+	default:
+	}
 	for {
 		sent, err := sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
 		if err != nil || !sent || r.Recheck == nil {

@@ -50,7 +50,8 @@ type pendingUpdate struct {
 	at        time.Time
 }
 
-const staleRunning = 30 * time.Minute
+// staleRunning matches the Control Plane's update window (and the update unit's TimeoutStartSec).
+const staleRunning = 45 * time.Minute
 
 func (a *Agent) logger() *slog.Logger {
 	if a.Logger == nil {
@@ -66,9 +67,11 @@ func (a *Agent) now() time.Time {
 	return a.Now()
 }
 
-// Command takes agent.update: it validates the body, ignores a version that is not newer than its own (or any
-// update of a development build) and a request it already handled, writes the request for the updater and starts
-// the update unit. It never fails the command: a malformed or refused one would only be re-sent.
+// Command takes agent.update: it validates the body, reports a version that is not newer than its own (or any
+// update of a development build) as failed without acting on it, ignores a request it already handled or one that
+// arrives while another runs (the Control Plane refuses overlaps; its update window bounds a lost one), writes the
+// request for the updater and starts the update unit. It never fails the command: a malformed or refused one would
+// only be re-sent.
 func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 	if c.Kind != protocol.CommandAgentUpdate {
 		return ErrNotUpdateCommand
@@ -82,8 +85,8 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 		return nil
 	}
 	target, _ := protocol.ParseVersion(req.Version)
-	if err := domain.CheckTarget(a.Version, target); err != nil {
-		log.Info("ignoring agent.update", "version", req.Version, "reason", err)
+	if err := domain.CheckTarget(a.Version, target); err != nil { // reported, so the Control Plane does not wait for it
+		a.fail(target, req.RequestID, err.Error())
 		return nil
 	}
 	res, _ := a.Files.Result()

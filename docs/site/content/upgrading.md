@@ -148,7 +148,13 @@ Control Plane with **Agent outdated**.
 - Build provenance is not checked here (that needs `gh`): use `install.sh runner --upgrade --verify-attestation` when
   you require it.
 - To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag would
-  come back from the template).
+  come back from the template). When the installer adds the flag to an existing runner it prints a notice.
+- Safety: downloads follow redirects only to `github.com` and GitHub's release asset hosts. If the update is
+  interrupted while it waits for the new agent (a reboot, the OOM killer), the runner finishes it when it starts again:
+  the new agent is confirmed or the previous binary comes back. Attempts are at least a minute apart.
+- The runner's own user can trigger its update unit, but only towards a newer official release. The Control Plane
+  checks every reported outcome against the requests it sent; one it never asked for, or one that contradicts the
+  request, is audited with an `integrity` flag (`unsolicited`, `target_mismatch`, `agent_version_mismatch`).
 
 ### Enable CI workloads on an existing runner { #ci-workloads }
 

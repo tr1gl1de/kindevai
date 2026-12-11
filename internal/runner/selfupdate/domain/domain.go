@@ -27,10 +27,13 @@ const (
 	// RunnerUnit is the daemon's own unit, restarted by the updater.
 	RunnerUnit = "kindevai-runner"
 	// RequestFile (data dir) is the update the daemon asks for; StatusFile (data dir) the daemon's version and its
-	// last authorization; ResultFile (the updater's state dir) the outcome the daemon reports.
+	// last authorization; ResultFile (the updater's state dir) the outcome the daemon reports. PendingFile (the
+	// updater's state dir, KIN-259) marks a swapped binary whose new agent is not confirmed yet: an updater that is
+	// killed while it waits (a reboot, the OOM killer) leaves it, and the next run finishes the update from it.
 	RequestFile = "update-request.json"
 	StatusFile  = "agent-status.json"
 	ResultFile  = "update-result.json"
+	PendingFile = "update-pending.json"
 )
 
 // Bounds of what the updater reads and downloads.
@@ -41,8 +44,29 @@ const (
 	MaxBinary    = 200 << 20 // ai-runner inside it
 )
 
-// DefaultTimeout is how long the new agent has to connect before the previous binary is restored.
-const DefaultTimeout = 120 * time.Second
+// Time bounds of one update (KIN-259). DefaultTimeout is how long the new agent has to connect before the previous
+// binary is restored; --timeout stays within [MinTimeout, MaxTimeout]. InstallTimeout bounds the download, check and
+// swap. Together with a recovery wait and the restarts they fit in the update units' TimeoutStartSec (45 min), so
+// systemd never kills an updater that is waiting for the new agent. Cooldown is the least time between two attempts:
+// the runner's user can write a request and start the unit itself, so it bounds how often that downloads a release.
+const (
+	DefaultTimeout = 120 * time.Second
+	MinTimeout     = 10 * time.Second
+	MaxTimeout     = 10 * time.Minute
+	InstallTimeout = 15 * time.Minute
+	Cooldown       = time.Minute
+)
+
+// ErrTooSoon: an update was attempted less than Cooldown after the previous one.
+var ErrTooSoon = errors.New("the previous agent update ended less than a minute ago; try again later")
+
+// CheckTimeout validates --timeout.
+func CheckTimeout(d time.Duration) error {
+	if d < MinTimeout || d > MaxTimeout {
+		return fmt.Errorf("--timeout must be between %s and %s", MinTimeout, MaxTimeout)
+	}
+	return nil
+}
 
 // Errors of the self-update rules.
 var (

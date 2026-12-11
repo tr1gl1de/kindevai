@@ -21,6 +21,7 @@ type AgentFiles interface {
 	SaveRequest(protocol.AgentUpdate) error
 	WriteStatus(domain.AgentStatus) error
 	Result() (*protocol.AgentUpdateResult, error)
+	Pending() (*protocol.AgentUpdateResult, error)
 }
 
 // UpdateUnit starts the update unit without waiting for it (adapters/systemctl).
@@ -117,6 +118,24 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 	a.mu.Unlock()
 	log.Info("agent update started", "from", a.Version, "to", target.String(), "unit", domain.UpdateUnit)
 	return nil
+}
+
+// Resume starts the update unit when an update is still pending (KIN-259): its updater was killed while it waited
+// for this agent (a reboot, the OOM killer), and the new run confirms this agent or rolls it back. Call it once when
+// the daemon starts; a unit that is already running is not started twice.
+func (a *Agent) Resume(ctx context.Context) {
+	p, err := a.Files.Pending()
+	if err != nil {
+		a.logger().Warn("reading the pending update marker", "err", err)
+		return
+	}
+	if p == nil {
+		return
+	}
+	a.logger().Warn("an agent update was interrupted; finishing it", "request", p.RequestID, "to", p.Version)
+	if err := a.Units.StartNoBlock(ctx, domain.UpdateUnit); err != nil {
+		a.logger().Error("cannot start the agent update", "err", err)
+	}
 }
 
 // fail keeps a failure of this process as the outcome to report.

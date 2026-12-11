@@ -410,10 +410,7 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		}
 		return c, choice, noRunner(cands, ps.Capabilities, held), ok, nil
 	}
-	key := [2]string{ps.StepRole(), author(e, ps)}
-	if st.Phase == domain.PhaseReview {
-		key = [2]string{domain.StepRoleReviewer, st.Author()} // the independent review of the step's own work
-	}
+	key := routeKey(e, ps, st)
 	r, cached := routes[key]
 	if !cached {
 		var err error
@@ -431,6 +428,14 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 	}
 	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
+}
+
+// routeKey is the role and author a step is routed by (route's cache key).
+func routeKey(e *domain.Execution, ps domain.PlanStep, st *domain.Step) [2]string {
+	if st.Phase == domain.PhaseReview {
+		return [2]string{domain.StepRoleReviewer, st.Author()} // the independent review of the step's own work
+	}
+	return [2]string{ps.StepRole(), author(e, ps)}
 }
 
 // author is the AI CLI that did the work a step reviews: the CLI the Control Plane assigned to the latest claim of

@@ -148,3 +148,17 @@ func TestModes(t *testing.T) {
 		t.Fatal("unknown mode passed")
 	}
 }
+
+// KIN-259: the wait for the new agent is bounded well inside the unit's TimeoutStartSec.
+func TestCheckTimeout(t *testing.T) {
+	t.Parallel()
+	for d, ok := range map[time.Duration]bool{9 * time.Second: false, 10 * time.Second: true, 2 * time.Minute: true,
+		10 * time.Minute: true, 10*time.Minute + time.Second: false, 30 * time.Minute: false} {
+		if err := CheckTimeout(d); (err == nil) != ok {
+			t.Errorf("CheckTimeout(%s) = %v", d, err)
+		}
+	}
+	if MaxTimeout+InstallTimeout+MaxTimeout+6*time.Minute > 45*time.Minute {
+		t.Fatal("recovery wait + install + wait + restarts exceed the units' TimeoutStartSec=45min")
+	}
+}

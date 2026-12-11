@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -30,6 +31,16 @@ type RunnerCapabilities interface {
 	RunnerCapabilities(ctx context.Context, runnerID string) (*domain.Capabilities, error)
 }
 
+// AgentUpdateLog keeps the agent updates the Control Plane asked for (KIN-259); every method joins the caller's
+// transaction.
+type AgentUpdateLog interface {
+	RecordAgentUpdate(ctx context.Context, r domain.AgentUpdateRequest) error
+	// AgentUpdateRequest is the request requestID of runnerID; nil when it was never issued to that runner.
+	AgentUpdateRequest(ctx context.Context, runnerID, requestID string) (*domain.AgentUpdateRequest, error)
+	// FinishAgentUpdate records an outcome of a request (the latest status; the time of the first).
+	FinishAgentUpdate(ctx context.Context, runnerID, requestID, status string, at time.Time) error
+}
+
 // AgentUpdates implements the agent update use cases.
 type AgentUpdates struct {
 	Runners  UsageRunners
@@ -37,9 +48,18 @@ type AgentUpdates struct {
 	Commands UsageCommands // the command channel; it refuses runners that did not advertise agent.update (KIN-231)
 	Tx       TxRunner
 	Audit    AuditLog
-	Version  string // the Control Plane's release
+	Log      AgentUpdateLog // the requests issued, to check what runners report (KIN-259)
+	Version  string         // the Control Plane's release
 	NewID    func() string
+	Now      func() time.Time
 	Logger   *slog.Logger
+}
+
+func (a *AgentUpdates) now() time.Time {
+	if a.Now == nil {
+		return time.Now()
+	}
+	return a.Now()
 }
 
 // AgentUpdateRequest is one queued agent.update.
@@ -134,6 +154,10 @@ func (a *AgentUpdates) Request(ctx context.Context, actor auth.Principal, runner
 			protocol.AgentUpdate{RequestID: req.RequestID, Version: req.To}); err != nil {
 			return err
 		}
+		if err := a.Log.RecordAgentUpdate(ctx, domain.AgentUpdateRequest{RequestID: req.RequestID, RunnerID: runnerID,
+			From: from, To: req.To, RequestedAt: a.now()}); err != nil {
+			return err
+		}
 		return a.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindAgentUpdateRequested,
 			Subject: runnerSubject(runnerID), Details: map[string]string{"request": req.RequestID, "from": from, "to": req.To}})
 	})
@@ -172,8 +196,11 @@ func refusal(err error) bool {
 }
 
 // Observe audits a self-update outcome a runner reported, once per request and status (the runner reports its last
-// outcome on every connect). Call it before the capabilities are stored, in the same transaction.
-func (a *AgentUpdates) Observe(ctx context.Context, runnerID string, res *domain.AgentUpdateResult) error {
+// outcome on every connect), with agentVersion, the agent version reported with it. The outcome comes from files the
+// runner's own user can write (KIN-259): one the Control Plane never asked for, or that contradicts the request or
+// agentVersion, is audited with an integrity flag and does not finish the request. Call it before the capabilities
+// are stored, in the same transaction.
+func (a *AgentUpdates) Observe(ctx context.Context, runnerID, agentVersion string, res *domain.AgentUpdateResult) error {
 	if res == nil {
 		return nil
 	}
@@ -188,10 +215,28 @@ func (a *AgentUpdates) Observe(ctx context.Context, runnerID string, res *domain
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
+	req, err := a.Log.AgentUpdateRequest(ctx, runnerID, res.RequestID)
+	if err != nil {
+		return err
+	}
 	d := map[string]string{"request": res.RequestID, "status": res.Status, "from": res.From, "to": res.Version}
 	if res.Error != "" {
 		d["error"] = res.Error
 	}
+	if flag := res.Integrity(req, agentVersion); flag != "" {
+		d["integrity"] = flag
+		a.logger().Warn("a runner reported an agent update outcome that does not match its request", "runner", runnerID,
+			"request", res.RequestID, "integrity", flag)
+	} else if err := a.Log.FinishAgentUpdate(ctx, runnerID, res.RequestID, res.Status, a.now()); err != nil {
+		return err
+	}
 	return a.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.Runner(runnerID, r.Metadata.Hostname), Kind: KindAgentUpdateResult,
 		Subject: runnerSubject(runnerID), Details: d})
+}
+
+func (a *AgentUpdates) logger() *slog.Logger {
+	if a.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return a.Logger
 }

@@ -2186,6 +2186,8 @@ export interface TrackerSettings {
   provider: TrackerProvider;
   key: string;
   keyLocked: boolean;
+  /** Settings token (changes with settings and columns only); PUT sends it back, 409 when stale. */
+  version: number;
   autoRunColumnId?: string;
   stateMap: Partial<Record<TaskState, ColumnCategory>>;
   columns: BoardColumn[];
@@ -2232,6 +2234,30 @@ export interface RunIssueResponse {
   taskId: string;
 }
 
+/** One column of PUT /api/projects/{id}/tracker: an existing column keeps its id; position = order in the list. */
+export interface ColumnRequest {
+  id?: string;
+  name: string;
+  category: ColumnCategory;
+  wipLimit?: number;
+}
+
+/** PUT /api/projects/{id}/tracker (Owner / project admin); left-out columns are deleted (only empty ones). */
+export interface TrackerSettingsRequest {
+  version: number;
+  provider: TrackerProvider;
+  key: string;
+  autoRunColumnId?: string;
+  stateMap?: Partial<Record<TaskState, ColumnCategory>>;
+  columns: ColumnRequest[];
+}
+
+/** POST /api/projects/{id}/labels, PATCH …/labels/{labelId}. */
+export interface LabelRequest {
+  name: string;
+  color: string;
+}
+
 /** POST|DELETE /api/issues/{key}/links. */
 export interface AddLinkRequest {
   kind: IssueLinkKind;
@@ -2240,4 +2266,93 @@ export interface AddLinkRequest {
 
 export interface CommentRequest {
   body: string;
+}
+
+// --- Agent queues (KIN-243, GET /api/agent-queues; RFC KB KIN-A-34 §5) ---
+
+export type QueueItemKind = "planning" | "step" | "task" | "held";
+export type QueueItemStatus = "running" | "next" | "waiting";
+export type QueuePhase = "plan" | "implement" | "review" | "publish";
+export type QueueWaitReason =
+  | "no_compatible_runner"
+  | "runners_busy"
+  | "runner_offline"
+  | "runner_disabled"
+  | "pinned_runner_busy"
+  | "pinned_runner_offline"
+  | "pinned_runner_disabled"
+  | "runner_lost"
+  | "execution_limit"
+  | "no_agent"
+  | "cli_limit"
+  | "network"
+  | "approval"
+  | "ci"
+  | "planning_context"
+  | "paused";
+export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
+
+/** An ETA estimate from the median agent time of the phase and CLI (estimate is always true: never a promise). */
+export interface QueueETA {
+  estimate: true;
+  startInMs: number;
+  finishInMs: number;
+  medianMs: number;
+  samples: number;
+}
+
+/** One piece of agent work: running, next to start, or waiting (waitReason). */
+export interface QueueItem {
+  id: string;
+  kind: QueueItemKind;
+  taskId: string;
+  taskTitle: string;
+  projectId: string;
+  stepKey?: string;
+  stepTitle?: string;
+  phase?: QueuePhase;
+  agent?: string;
+  status: QueueItemStatus;
+  /** 1-based start order; 0 for running and held items. */
+  position: number;
+  runnerId?: string;
+  pinnedRunner?: string;
+  eligibleRunners: string[];
+  waitReason?: QueueWaitReason;
+  waitDetail?: string;
+  since: string;
+  startedAt?: string;
+  elapsedMs: number;
+  /** null: no estimate (fewer than 5 samples, or the wait has no bound). */
+  eta: QueueETA | null;
+}
+
+export interface RunnerQueue {
+  id: string;
+  /** Host name; "" for members (runner names are the Owner's). */
+  name: string;
+  availability: QueueRunnerAvailability;
+  maxParallel: number;
+  /** Running items on the runner: every project's for the Owner, the visible ones for a member. */
+  busy: number;
+  running: QueueItem[];
+  queued: QueueItem[];
+}
+
+export interface AgentQueue {
+  agent: string;
+  running: QueueItem[];
+  queued: QueueItem[];
+}
+
+/** GET /api/agent-queues: poll every 5 s while visible (no event stream). */
+export interface AgentQueues {
+  generatedAt: string;
+  paused: boolean;
+  runners: RunnerQueue[];
+  agents: AgentQueue[];
+  running: QueueItem[];
+  /** Start order (position 1..n), then held items (position 0). */
+  queue: QueueItem[];
+  truncated: boolean;
 }

@@ -61,7 +61,7 @@ func TestWireModelsGolden(t *testing.T) {
 		},
 		"history": []IssueEventView{{At: at, Actor: "user:u1", Field: "column", Old: "To do", New: "In progress"}},
 		"settings": TrackerSettingsView{ProjectID: "p1", Provider: "local", Key: "DEMO", KeyLocked: true,
-			AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: sampleColumns()},
+			Version: 7, AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: sampleColumns()},
 		"create_issue": CreateIssueRequest{Title: "Add login", Description: "## Goal", ColumnID: "c-todo",
 			Priority: "high", Assignee: "agent", LabelIDs: []string{"l-ui"}, EstimateMinutes: &est},
 		"patch_issue": PatchIssueRequest{Version: 4, Title: &title, Description: &desc, Priority: &prio,
@@ -71,6 +71,10 @@ func TestWireModelsGolden(t *testing.T) {
 		"run_response": RunIssueResponse{TaskID: "t-9"},
 		"add_link":     AddLinkRequest{Kind: "blocked_by", IssueKey: "DEMO-1"},
 		"comment":      CommentRequest{Body: "LGTM"},
+		"settings_request": TrackerSettingsRequest{Version: 7, Provider: "local", Key: "DEMO",
+			AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: []ColumnRequest{
+				{ID: "c-todo", Name: "To do", Category: "todo"}, {Name: "QA", Category: "review", WIPLimit: 2}}},
+		"label": LabelRequest{Name: "ui", Color: "#3b82f6"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

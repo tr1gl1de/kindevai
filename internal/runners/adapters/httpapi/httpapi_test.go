@@ -100,7 +100,7 @@ func newEnv(t *testing.T, burst int) *env {
 	e.mirrors = h.Mirrors
 	h.Metrics = &app.NodeMetrics{Repo: sqlite.New(d), Runners: sqlite.New(d), Now: clock} // KIN-209
 	h.AgentUpdates = &app.AgentUpdates{Runners: sqlite.New(d), Caps: sqlite.New(d), Commands: e.cmds, Tx: db.Transactor{DB: d},
-		Audit: h.Service.Audit, Version: h.Version, NewID: func() string { return "q" + string(rune('a'+n.Add(1))) }} // KIN-232
+		Audit: h.Service.Audit, Log: sqlite.New(d), Version: h.Version, NewID: func() string { return "q" + string(rune('a'+n.Add(1))) }} // KIN-232
 	e.updates = h.AgentUpdates
 	e.metrics = h.Metrics
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {

@@ -132,7 +132,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
           <ol ref={listRef} className="discussion-list">
             {th.messages.map((m) => (
               <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
-                currentRevision={currentRevision} approvals={approvals} />
+                currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
             ))}
           </ol>
         </div>
@@ -173,7 +173,7 @@ export function retryableId(th: DiscussionThread): string | undefined {
   return th.canWrite && last?.status === "FAILED" ? last.id : undefined;
 }
 
-export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly }: {
+export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly, canDeleteFiles }: {
   level: 2 | 3;
   m: DiscussionMessage;
   mine: boolean;
@@ -183,6 +183,8 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
   approvals?: Approval[];
   /** Under a day header (the task timeline): the clock time only (KIN-186). */
   timeOnly?: boolean;
+  /** The reader may delete the message's sent files (KIN-229). */
+  canDeleteFiles?: boolean;
 }) {
   const { t } = useTranslation();
   if (m.role === "system") {
@@ -220,7 +222,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
         )}
       </div>
       {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
-      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} />}
+      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
       {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}

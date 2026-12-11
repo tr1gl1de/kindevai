@@ -58,6 +58,53 @@ func TestAttachmentQuotaFlag(t *testing.T) {
 	}
 }
 
+// AC (KIN-229): files go 1 h after their task finished (--attachments-terminal-grace /
+// KINDEV_ATTACHMENTS_TERMINAL_GRACE, 0 = with the next sweep) and sent files of an open task after 30 days
+// (--attachments-max-age-days / KINDEV_ATTACHMENTS_MAX_AGE_DAYS, 0 = off).
+func TestAttachmentRetentionFlags(t *testing.T) {
+	t.Parallel()
+	parse := func(env map[string]string, args ...string) (workflow.AttachmentLimits, error) {
+		fset := flag.NewFlagSet("t", flag.ContinueOnError)
+		fset.SetOutput(io.Discard)
+		f := addAttachmentFlags(fset, func(k string) string { return env[k] })
+		if err := fset.Parse(args); err != nil {
+			return workflow.AttachmentLimits{}, err
+		}
+		return f.limits()
+	}
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		env           map[string]string
+		args          []string
+		grace, maxAge time.Duration
+	}{
+		{nil, nil, time.Hour, 30 * day},
+		{nil, []string{"--attachments-terminal-grace", "0", "--attachments-max-age-days", "0"}, 0, 0},
+		{nil, []string{"--attachments-terminal-grace", "15m", "--attachments-max-age-days", "7"}, 15 * time.Minute, 7 * day},
+		{map[string]string{"KINDEV_ATTACHMENTS_TERMINAL_GRACE": "2h", "KINDEV_ATTACHMENTS_MAX_AGE_DAYS": "90"}, nil, 2 * time.Hour, 90 * day},
+	} {
+		l, err := parse(c.env, c.args...)
+		if err != nil || l.TerminalGrace != c.grace || l.MaxAge != c.maxAge {
+			t.Errorf("%v %v: %+v %v", c.env, c.args, l, err)
+		}
+	}
+	for _, c := range []struct {
+		env  map[string]string
+		args []string
+	}{
+		{nil, []string{"--attachments-terminal-grace", "-1h"}},
+		{nil, []string{"--attachments-terminal-grace", "800h"}},
+		{nil, []string{"--attachments-max-age-days", "-1"}},
+		{nil, []string{"--attachments-max-age-days", "4000"}},
+		{map[string]string{"KINDEV_ATTACHMENTS_TERMINAL_GRACE": "soon"}, nil},
+		{map[string]string{"KINDEV_ATTACHMENTS_MAX_AGE_DAYS": "x"}, nil},
+	} {
+		if _, err := parse(c.env, c.args...); err == nil {
+			t.Errorf("%v %v accepted", c.env, c.args)
+		}
+	}
+}
+
 // AC (KIN-124): a chat turn's execution.assign lists the message's attachments without a token in the command log;
 // the token is added right before sending, opens exactly that attachment for that runner while the attempt is
 // current, and nothing once the turn ended.
@@ -136,5 +183,19 @@ func TestMockAssignmentHasNoAttachments(t *testing.T) {
 	if b := assignBody(workflowapp.Assignment{StepID: "s", Fence: 1, Agent: "claude", Attachments: files}); len(b.Attachments) != 1 ||
 		b.Attachments[0].Token != "" {
 		t.Fatalf("cli %+v", b.Attachments)
+	}
+}
+
+// AC 5 (KIN-229): a publish attempt's execution.assign carries the task's attachment digests; a mock one none.
+func TestPublishAssignCarriesForbiddenFiles(t *testing.T) {
+	t.Parallel()
+	files := []workflowapp.FileDigest{{SHA256: strings.Repeat("ab", 32), Size: 9}}
+	body := assignBody(workflowapp.Assignment{StepID: "s", Fence: 1, Agent: workflow.AgentPublish,
+		Role: workflow.StepRolePublisher, DiffHead: "h", ForbiddenFiles: files})
+	if len(body.ForbiddenFiles) != 1 || body.ForbiddenFiles[0] != (protocol.FileDigest{SHA256: files[0].SHA256, Size: 9}) {
+		t.Fatalf("publish %+v", body.ForbiddenFiles)
+	}
+	if mock := assignBody(workflowapp.Assignment{StepID: "s", Fence: 1, ForbiddenFiles: files}); mock.ForbiddenFiles != nil {
+		t.Fatalf("mock %+v", mock.ForbiddenFiles)
 	}
 }

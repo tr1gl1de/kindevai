@@ -122,6 +122,10 @@ type PushRequest struct {
 	Repository string
 	Head       string // the commit the review approved
 	Token      domain.Secret
+	// Forbidden are the task's plan chat attachments the work must not contain (KIN-229), checked against what Head
+	// changed since its merge base with Base (the repository's integration branch).
+	Base      string
+	Forbidden []domain.FileDigest
 }
 
 // Pusher is implemented by Workspaces that can publish a step's work branch (KIN-36): it pushes Head from the
@@ -285,6 +289,9 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		for _, f := range a.Attachments {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
+		}
+		for _, f := range a.ForbiddenFiles { // KIN-229
+			as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
 		}
 		if a.TimeoutSec != 0 {
 			as.Timeout = time.Duration(min(max(a.TimeoutSec, -1), int64(domain.MaxAgentTimeout/time.Second)+1)) * time.Second
@@ -785,7 +792,7 @@ func (x *Executor) publish(ctx context.Context, r *run, a domain.Assignment) {
 		// workspace preparation, which renews the lease (KIN-71).
 		progress := x.startProgress(r)
 		pushed, err = p.Push(ctx, PushRequest{Step: a.Step, Task: a.Task, Repository: a.Repository, Head: a.DiffHead,
-			Token: a.Token})
+			Token: a.Token, Base: a.Base, Forbidden: a.ForbiddenFiles})
 		progress.end()
 	}
 	x.mu.Lock()

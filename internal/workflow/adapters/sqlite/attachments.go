@@ -15,18 +15,24 @@ import (
 
 var _ app.AttachmentRepository = (*Repository)(nil)
 
-const attachmentCols = `id, task_id, COALESCE(message_id, ''), uploaded_by, name, size, content_type, kind, sha256, created_at`
+const attachmentCols = `id, task_id, COALESCE(message_id, ''), uploaded_by, name, size, content_type, kind, sha256, created_at,
+	COALESCE(purged_at, ''), COALESCE(purge_reason, '')`
 
 func scanAttachment(row scanner) (domain.Attachment, error) {
 	var a domain.Attachment
-	var created string
+	var created, purged string
 	if err := row.Scan(&a.ID, &a.TaskID, &a.MessageID, &a.UploadedBy, &a.Name, &a.Size, &a.ContentType, &a.Kind, &a.SHA256,
-		&created); err != nil {
+		&created, &purged, &a.PurgeReason); err != nil {
 		return a, err
 	}
 	var err error
 	if a.CreatedAt, err = parseTS(created); err != nil {
 		return a, fmt.Errorf("attachment %s: %w", a.ID, err)
+	}
+	if purged != "" {
+		if a.PurgedAt, err = parseTS(purged); err != nil {
+			return a, fmt.Errorf("attachment %s: %w", a.ID, err)
+		}
 	}
 	return a, nil
 }
@@ -76,7 +82,8 @@ func (r *Repository) Attachment(ctx context.Context, id string) (domain.Attachme
 
 // DraftAttachments returns the user's drafts of the task, oldest first.
 func (r *Repository) DraftAttachments(ctx context.Context, taskID, userID string) ([]domain.Attachment, error) {
-	return r.attachments(ctx, `WHERE task_id = ? AND uploaded_by = ? AND message_id IS NULL ORDER BY created_at, id`, taskID, userID)
+	return r.attachments(ctx, `WHERE task_id = ? AND uploaded_by = ? AND message_id IS NULL AND purged_at IS NULL
+		ORDER BY created_at, id`, taskID, userID)
 }
 
 // MessageAttachments returns the task's sent attachments by message, oldest first.
@@ -139,7 +146,7 @@ func (r *Repository) DeleteDraft(ctx context.Context, id string) (bool, error) {
 func (r *Repository) UserDraftBytes(ctx context.Context, userID string) (int64, error) {
 	var n int64
 	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments
-		WHERE uploaded_by = ? AND message_id IS NULL`, userID).Scan(&n); err != nil {
+		WHERE uploaded_by = ? AND message_id IS NULL AND purged_at IS NULL`, userID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("summing drafts: %w", err)
 	}
 	return n, nil
@@ -150,16 +157,65 @@ func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit in
 	return r.attachments(ctx, `WHERE message_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)
 }
 
-// AttachmentBytes is the size of every stored attachment.
+// FinishedTasksWithFiles returns at most limit tasks in a terminal state, unchanged since before, that still have
+// sent attachments with their files (KIN-229).
+func (r *Repository) FinishedTasksWithFiles(ctx context.Context, before time.Time, limit int) ([]string, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT t.id FROM tasks t
+		WHERE t.state IN ('COMPLETED', 'FAILED', 'CANCELLED') AND t.updated_at < ? AND EXISTS (
+			SELECT 1 FROM plan_discussion_attachments a
+			WHERE a.task_id = t.id AND a.message_id IS NOT NULL AND a.purged_at IS NULL)
+		ORDER BY t.updated_at LIMIT ?`, ts(before), limit)
+	if err != nil {
+		return nil, fmt.Errorf("reading finished tasks with attachments: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("reading finished tasks with attachments: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// ExpiredAttachments returns at most limit sent attachments with their files uploaded before `before` (KIN-229).
+func (r *Repository) ExpiredAttachments(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error) {
+	return r.attachments(ctx, `WHERE message_id IS NOT NULL AND purged_at IS NULL AND created_at < ?
+		ORDER BY created_at, id LIMIT ?`, ts(before), limit)
+}
+
+// PurgeAttachments marks the attachments among ids whose files are still stored as purged at `at` for reason and
+// reports how many it marked (KIN-229).
+func (r *Repository) PurgeAttachments(ctx context.Context, ids []string, reason domain.PurgeReason, at time.Time) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	args := []any{ts(at), string(reason)}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE plan_discussion_attachments SET purged_at = ?, purge_reason = ?
+		WHERE purged_at IS NULL AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+	if err != nil {
+		return 0, fmt.Errorf("purging attachments: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// AttachmentBytes is the size of every stored attachment (purged ones have no file).
 func (r *Repository) AttachmentBytes(ctx context.Context) (int64, error) {
 	var n int64
-	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments`).Scan(&n); err != nil {
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments
+		WHERE purged_at IS NULL`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("summing attachments: %w", err)
 	}
 	return n, nil
 }
 
-// AttachmentIDs reports which of ids still have a row.
+// AttachmentIDs reports which of ids still have a row whose file is kept (not purged).
 func (r *Repository) AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	for len(ids) > 0 {
@@ -177,7 +233,7 @@ func (r *Repository) knownIDs(ctx context.Context, ids []string, out map[string]
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT id FROM plan_discussion_attachments WHERE id IN (?`+
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT id FROM plan_discussion_attachments WHERE purged_at IS NULL AND id IN (?`+
 		strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	if err != nil {
 		return fmt.Errorf("reading attachment ids: %w", err)

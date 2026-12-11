@@ -139,3 +139,18 @@ func TestAgentMessagesFitTheFrame(t *testing.T) {
 		t.Fatalf("assignment with the largest prompt is %d bytes, limit %d", len(a), MaxBodyBytes)
 	}
 }
+
+// KIN-229: a publish assignment with the most forbidden files (and long ids) fits one channel message.
+func TestMaximalForbiddenFilesFitTheChannel(t *testing.T) {
+	t.Parallel()
+	a := Assign{Step: strings.Repeat("s", MaxIDLen), Fence: 1 << 40, Execution: strings.Repeat("e", MaxIDLen),
+		Task: strings.Repeat("t", MaxIDLen), Project: strings.Repeat("p", MaxIDLen), Repository: strings.Repeat("r", 200),
+		Scope: []string{}, Adapter: AdapterPublish, Role: RolePublisher, Base: strings.Repeat("b", 250),
+		DiffHead: strings.Repeat("f", 64), Credential: &GitCredential{Token: strings.Repeat("x", 2048)}}
+	for range MaxForbiddenFiles {
+		a.ForbiddenFiles = append(a.ForbiddenFiles, FileDigest{SHA256: strings.Repeat("a", 64), Size: 1 << 40})
+	}
+	if b, _ := json.Marshal(a); len(b) > MaxBodyBytes {
+		t.Fatalf("a maximal publish assignment is %d bytes > %d", len(b), MaxBodyBytes)
+	}
+}

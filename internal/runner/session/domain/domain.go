@@ -97,7 +97,18 @@ type Assignment struct {
 	Attachments []AttachmentRef
 	// Delivered is where they were put (set by the executor before the launch).
 	Delivered Delivered
+	// ForbiddenFiles are the task's plan chat attachments a publish attempt must not push (KIN-229).
+	ForbiddenFiles []FileDigest
 }
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string
+	Size   int64
+}
+
+// MaxForbiddenFiles bounds Assignment.ForbiddenFiles.
+const MaxForbiddenFiles = 500
 
 // RoleReviewer is the platform role of a reviewer attempt: its CLI runs read-only (KIN-35).
 const RoleReviewer = "reviewer"
@@ -200,6 +211,9 @@ func CheckAssignment(a Assignment, p Policy) error {
 		return bad("role")
 	}
 	if err := checkAttachments(a); err != nil {
+		return err
+	}
+	if err := checkForbiddenFiles(a); err != nil {
 		return err
 	}
 	if len(p.Projects) > 0 && !slices.Contains(p.Projects, a.Project) {
@@ -322,4 +336,21 @@ type SandboxRef struct {
 type OutputOffsets struct {
 	Stdout int64 `json:"stdout,omitempty"`
 	Stderr int64 `json:"stderr,omitempty"`
+}
+
+// checkForbiddenFiles validates a publish assignment's forbidden files (KIN-229): only a publish attempt carries
+// them, bounded, each a lowercase hex SHA-256 of a non-empty file.
+func checkForbiddenFiles(a Assignment) error {
+	if len(a.ForbiddenFiles) == 0 {
+		return nil
+	}
+	if !a.Publish() || len(a.ForbiddenFiles) > MaxForbiddenFiles {
+		return bad("forbidden files")
+	}
+	for _, f := range a.ForbiddenFiles {
+		if f.Size < 1 || !sha256Re.MatchString(f.SHA256) {
+			return bad("forbidden file")
+		}
+	}
+	return nil
 }

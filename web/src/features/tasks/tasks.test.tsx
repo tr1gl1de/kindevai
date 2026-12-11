@@ -188,8 +188,10 @@ describe("task detail", () => {
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/tasks/t1", () => json(detail())),
+      // The task's approvals; the shell's pending-approvals badge (?state=pending) falls through to the default handler.
+      // Asserting inside the handler threw on that request (KIN-228); the link to a1 below proves the taskId query.
       http.get("/api/approvals", ({ request }) => {
-        expect(new URL(request.url).searchParams.get("taskId")).toBe("t1");
+        if (new URL(request.url).searchParams.get("taskId") !== "t1") return undefined;
         return json<Partial<Approval>[]>([{ id: "a1", scope: "execute", planRevision: 1, state: "approved" }]);
       }),
       http.get("/api/tasks/t1/steps/s1/attempts/2/events", ({ request }) => {

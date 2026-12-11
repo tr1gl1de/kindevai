@@ -296,17 +296,34 @@ describe("GitHub runner page", () => {
 
 describe("Overview GitHub runners tile", () => {
   it("counts online, idle, busy, offline, suspended and failed runners and names why capacity is unavailable", async () => {
-    serve([
+    const runners = [
       idle, busy, suspended,
       ghRunner({ id: "g4", actual: "offline", reason: "connectivity" }),
       ghRunner({ id: "g5", actual: "failed", reason: "image_pull_failed" }),
-    ]);
-    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    ];
+    serve(runners);
+    // KIN-228: the tile is on the page (loading) before the runner list arrives; hold the list until the test has seen
+    // that state, so the counts are always awaited instead of racing the response.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/api/overview", () => apiError(500, "internal")),
+      http.get("/api/ghrunners", async () => {
+        await held;
+        return json({ runners });
+      }),
+    );
     const { container } = await renderApp("/");
-    const tile = await screen.findByRole("region", { name: "GitHub runners" });
-    const counts = within(tile).getByRole("list", { name: "Runner states" });
+    let tile: HTMLElement;
+    try {
+      tile = await screen.findByRole("region", { name: "GitHub runners" });
+      expect(within(tile).getByText("Loading…")).toBeInTheDocument();
+    } finally {
+      release(); // never leave the request hanging past the test
+    }
+    const counts = await within(tile).findByRole("list", { name: "Runner states" });
     const value = (label: string) => within(counts).getByText(label).closest("li");
-    await waitFor(() => expect(value("Online")).toHaveTextContent("2"));
+    expect(value("Online")).toHaveTextContent("2");
     expect(value("Idle")).toHaveTextContent("1");
     expect(value("Busy")).toHaveTextContent("1");
     expect(value("Offline")).toHaveTextContent("1");

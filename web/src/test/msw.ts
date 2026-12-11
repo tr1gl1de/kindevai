@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { HttpResponse, RequestHandler, getResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ApiErrorBody, Health, Me, SetupStatus } from "../api/types";
 
@@ -15,9 +15,13 @@ export const handlers = [
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
   // KIN-203: the app probes GET /api/auth/session; tests describe the signed-in user with /api/auth/me, so the default
   // probe answers from whatever /api/auth/me handler the test installed (a 401 there means signed out). A test may
-  // also override /api/auth/session itself.
+  // also override /api/auth/session itself. The probe resolves /api/auth/me against the handlers in memory, not with a
+  // real fetch: a probe still in flight when a test file ends would otherwise reach the network once the server has
+  // closed ("fetch failed", ECONNREFUSED; KIN-228).
   http.get("/api/auth/session", async ({ request }) => {
-    const me = await fetch(new URL("/api/auth/me", request.url), { headers: request.headers });
+    const live = server.listHandlers().filter((h): h is RequestHandler => h instanceof RequestHandler);
+    const me = (await getResponse(live, new Request(new URL("/api/auth/me", request.url), { headers: request.headers })))
+      ?? apiError(401, "unauthenticated");
     if (me.status === 401) return json({ authenticated: false });
     if (!me.ok) return me;
     return json({ authenticated: true, user: await me.json() });
@@ -33,6 +37,7 @@ export const handlers = [
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  http.get("/api/runners/enrollment-tokens", () => json([])), // the Runners page lists pending tokens (KIN-228)
   http.get("/api/ghrunners", () => json({ runners: [] })), // KIN-219: the Overview tile
   // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),

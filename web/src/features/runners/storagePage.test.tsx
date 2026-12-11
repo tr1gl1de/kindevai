@@ -144,6 +144,7 @@ describe("Infrastructure → Storage page", () => {
 
   it("shows the agent artifacts stored against their quota", async () => {
     signedIn();
+    serveStorage(); // the machine sections load their details too
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
     const { container } = await renderApp("/infrastructure/storage");
@@ -156,6 +157,7 @@ describe("Infrastructure → Storage page", () => {
 
   it("shows agent artifacts without a quota in Russian", async () => {
     signedIn();
+    serveStorage(); // the machine sections load their details too
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
     await renderApp("/infrastructure/storage", "ru");

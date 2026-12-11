@@ -74,12 +74,21 @@ func (s *AgentSync) card(ctx context.Context, projectID, key string) (domain.Set
 }
 
 // TaskState moves the card of a task that changed state to the first column of the category the project's state
-// map gives (a cancelled task leaves it where it is; a card already in a column of that category stays there).
+// map gives (a cancelled task leaves it where it is; a card already in a column of that category stays there). The
+// board version advances either way: the board shows the card's task state, so polling clients reload it.
 func (s *AgentSync) TaskState(ctx context.Context, projectID, key, taskState string) error {
 	st, card, ok, err := s.card(ctx, projectID, key)
 	if err != nil || !ok {
 		return err
 	}
+	if err := s.moveCard(ctx, st, card, key, taskState); err != nil {
+		return err
+	}
+	return s.Repo.BumpBoard(ctx, projectID)
+}
+
+func (s *AgentSync) moveCard(ctx context.Context, st domain.Settings, card domain.Issue, key, taskState string) error {
+	projectID := st.ProjectID
 	cat, move := domain.CategoryForTaskState(taskState, st.StateMap)
 	if !move {
 		return nil
@@ -106,11 +115,8 @@ func (s *AgentSync) TaskState(ctx context.Context, projectID, key, taskState str
 	if err := s.Repo.SaveIssue(ctx, &card); err != nil {
 		return fmt.Errorf("moving card %s: %w", key, err)
 	}
-	if err := s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: card.ID, At: now, Actor: ActorAgent,
-		Field: "column", Old: from, New: target.ID}}); err != nil {
-		return err
-	}
-	return s.Repo.BumpBoard(ctx, projectID)
+	return s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: card.ID, At: now, Actor: ActorAgent,
+		Field: "column", Old: from, New: target.ID}})
 }
 
 // endOf is a rank after the column's last card (the ranks are spread once when the space runs out).

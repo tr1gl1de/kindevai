@@ -35,8 +35,8 @@ func TestTaskStatesMoveTheCardByTheStateMap(t *testing.T) {
 				t.Fatalf("card in %s, want %s", got, want)
 			}
 			if want == "backlog" {
-				if len(m.events) != 0 || m.bumps != 0 {
-					t.Fatalf("no move, but events %v bumps %d", m.events, m.bumps)
+				if len(m.events) != 0 || m.bumps != 1 {
+					t.Fatalf("no move: events %v, bumps %d (the board still shows the new task state)", m.events, m.bumps)
 				}
 				return
 			}

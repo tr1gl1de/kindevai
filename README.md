@@ -11,6 +11,10 @@
 
 [Русская версия](README.ru.md)
 
+> **Documentation: [tr1gl1de.github.io/kindevai](https://tr1gl1de.github.io/kindevai/)** — quick start, installation,
+> runners, how it works, security model, configuration reference, upgrades and troubleshooting (EN/RU). Sources in
+> [`docs/site/`](docs/site/); this README keeps the full reference.
+
 Kindevai is a self-hosted platform that turns YouTrack tasks into code changes executed by AI CLIs (Codex, Claude
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
@@ -44,6 +48,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `internal/` | Go packages of the Control Plane (`internal/runner/...`: the runner, `internal/protocol`: shared wire messages) |
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
+| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
 | `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` load measurement) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 

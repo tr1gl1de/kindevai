@@ -1,0 +1,73 @@
+# GitHub App
+
+The platform talks to GitHub **only as a GitHub App** you create. It opens pull requests into `dev`, follows CI
+and merges — and is technically unable to write to `main`/`master`.
+
+## 1. Create the App
+
+**GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
+
+| Setting | Value |
+|---|---|
+| Webhook URL | `https://ai.example.com/api/webhooks/github` |
+| Webhook secret | random, 16+ characters |
+| Events | **Push**, **Pull request**, **Check suite**, **Check run** |
+
+**Repository permissions — grant only these:**
+
+| Permission | Access | Why |
+|---|---|---|
+| Contents | Read and write | push work branches |
+| Pull requests | Read and write | open and merge pull requests into `dev` |
+| Checks | Read | follow CI |
+| Metadata | Read | mandatory |
+| Administration | Read and write — **only** for [GitHub Actions runners](github-runners.md) | runner registration and labels |
+
+!!! danger "Never grant *Workflows*"
+    Agents must not change `.github/workflows`. *Administration* is used only by the Control Plane, in a separate
+    token limited to one repository; agents never receive it.
+
+## 2. Install it and connect
+
+1. Generate a **private key** (`.pem`).
+2. Install the App **only on the repositories** the platform works in.
+3. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret. Both secrets go to the
+   encrypted vault and are write-only.
+4. Per project: register each repository as `owner/name`:
+    - integration branch `dev` (it must exist; `main`/`master` can never be an integration branch);
+    - the **test command**, e.g. `make test` — the runner runs it after every implementation;
+    - CI that reports **check runs** on pull requests (GitHub Actions does; legacy commit statuses are not read).
+5. Press **Refresh**: the platform reads (in the background) whether the App is installed, the default branch and
+   whether `main`/`master` are protected.
+
+!!! warning "Protect `main`/`master`"
+    Add the ruleset described in [Installation](installation.md#protect-main). Until you do, the repository shows a
+    "main/master not protected" warning.
+
+## Adding *Administration* later { #administration }
+
+When you start using [GitHub Actions runners](github-runners.md) on an existing App, add **Administration: Read and
+write**, then on **each installation** approve the new permission: GitHub → Settings → Applications → Installed
+GitHub Apps → the App → review and accept the request. Until then runner registration fails with
+`permission_missing`; everything else keeps working.
+
+## How tokens are used
+
+```mermaid
+sequenceDiagram
+  participant CP as Control Plane
+  participant GH as GitHub
+  participant R as Runner
+  CP->>GH: JWT → installation token (one repo, minimal permissions)
+  Note over CP: cached in memory ≤ 50 min, never stored or logged
+  CP->>R: assignment + short-lived token (only when sent)
+  R->>GH: git fetch / push via credential helper (never argv, env or files)
+  GH-->>CP: webhook (HMAC-SHA256 verified) → inbox
+  CP->>GH: open PR → dev, merge with expected head SHA
+```
+
+- Webhooks are verified with `X-Hub-Signature-256` before anything else; unsigned or forged deliveries get 401.
+  Deliveries for repositories that are not registered are dropped.
+- Without reachable webhooks (a local trial) CI status still arrives through a reconciliation every minute.
+- **GitHub Enterprise Server**: `--github-api-url https://<host>/api/v3` on the Control Plane and
+  `--git-base-url https://<host>` on runners.

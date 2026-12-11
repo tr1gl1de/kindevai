@@ -11,6 +11,10 @@
 
 [English version](README.md)
 
+> **Документация: [tr1gl1de.github.io/kindevai/ru](https://tr1gl1de.github.io/kindevai/ru/)** — быстрый старт, установка,
+> раннеры, как это работает, модель безопасности, справочник настроек, обновления и решение проблем (RU/EN).
+> Исходники — в [`docs/site/`](docs/site/); этот README остаётся полным справочником.
+
 Kindevai — self-hosted платформа, которая превращает задачи YouTrack в изменения кода. Код пишут AI CLI (Codex, Claude
 Code, ZCode) на внешних runners по правилам согласования владельца. Проект в активной разработке; спецификация
 находится в Knowledge Base YouTrack (проект `KIN`, корневая статья `KIN-A-1`).
@@ -44,6 +48,7 @@ Code, ZCode) на внешних runners по правилам согласов�
 | `internal/` | Go-пакеты Control Plane (`internal/runner/...` — раннер, `internal/protocol` — общие wire-сообщения) |
 | `web/` | Dashboard на React + TypeScript (Vite); `web/embed.go` встраивает сборку |
 | `docs/brand/` | Фирменные материалы: логотип Kindevai, знак и wordmark (SVG; светлый, тёмный, монохромный); аватар Telegram-бота, фото Mini App и тексты бота в `telegram/` |
+| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его |
 | `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замер нагрузки `measure-cp.sh`) |
 | `.claude/` | Правила, агенты и skills Claude Code для разработки репозитория |
 

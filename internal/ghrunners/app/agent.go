@@ -34,9 +34,11 @@ const DecisionRetention = 30 * 24 * time.Hour
 // the newest generation the agent reported: an older one is stale), the governor's decisions (once each), the
 // results of operations (releasing their locks) and the removal of runners the agent no longer has.
 func (s *Service) Status(ctx context.Context, nodeID string, st protocol.WorkloadsStatus) error {
-	var lost []string
+	var lost, removed []string
+	var audited map[string]string
+	ds := s.admitDecisions(nodeID, st.Decisions) // counted once, outside the transaction (a retry must not count twice)
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		lost = nil
+		lost, removed = nil, nil
 		now := s.Now()
 		n, err := s.Repo.Node(ctx, nodeID)
 		if err != nil {
@@ -99,6 +101,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 					}
 					delete(byID, r.ID)
 					delete(dirty, r.ID)
+					removed = append(removed, r.ID)
 				}
 			}
 		}
@@ -121,11 +124,13 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				return err
 			}
 		}
-		return s.decisions(ctx, nodeID, byID, st.Decisions, now)
+		audited, err = s.decisions(ctx, nodeID, byID, ds, now)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	s.commitAudited(nodeID, audited, removed)
 	s.reregisterAll(ctx, lost)
 	return nil
 }
@@ -198,8 +203,13 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 		Details: map[string]string{"name": r.Name, "node": r.NodeID, "repository": r.Repo.FullName}})
 }
 
+// decisions stores the admitted governor decisions of nodeID once each and audits only transitions: a runner's (or
+// the node's) automatic suspension or resumption is audited when its class or reason differs from the last one
+// audited for it, so a repeated decision adds no audit entry. It returns the new last-audited state of the subjects
+// it audited, applied by the caller once the transaction commits.
 func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*domain.Runner, ds []protocol.GovernorDecision,
-	now time.Time) error {
+	now time.Time) (map[string]string, error) {
+	audited := map[string]string{}
 	for _, d := range ds {
 		if own[d.RunnerID] == nil {
 			d.RunnerID = "" // not this node's runner: kept as a node decision, never attributed to another node's runner
@@ -207,7 +217,7 @@ func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*
 		fresh, err := s.Repo.RecordDecision(ctx, Decision{NodeID: nodeID, ID: d.ID, RunnerID: d.RunnerID,
 			At: time.UnixMilli(d.At).UTC(), Action: d.Action, Reason: d.Reason, Detail: d.Detail, ReceivedAt: now})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !fresh {
 			continue
@@ -221,6 +231,15 @@ func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*
 		default:
 			continue
 		}
+		key, state := auditKey(nodeID, d.RunnerID), kind+"/"+d.Reason
+		last, ok := audited[key]
+		if !ok {
+			last = s.lastAudited(key)
+		}
+		if last == state {
+			continue
+		}
+		audited[key] = state
 		sub := nodeSubject(nodeID)
 		if d.RunnerID != "" {
 			sub = subject(d.RunnerID)
@@ -228,10 +247,87 @@ func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*
 		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: kind, Subject: sub,
 			Details: map[string]string{"node": nodeID, "decision": d.ID, "action": d.Action, "reason": d.Reason,
 				"detail": d.Detail}}); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return audited, nil
+}
+
+// Governor decisions are limited per node (KIN-224): at most MaxNodeDecisions per DecisionWindow are stored and
+// audited; the rest are dropped, counted, and warned about once per window. An honest governor decides far less
+// often (cooldowns, one runner at a time); a compromised agent could otherwise send MaxStatusDecisions in every status.
+const (
+	MaxNodeDecisions = 30
+	DecisionWindow   = time.Minute
+)
+
+type decisionWindow struct {
+	start  time.Time
+	count  int
+	warned bool
+}
+
+// admitDecisions counts ds against nodeID's window and returns those within the limit.
+func (s *Service) admitDecisions(nodeID string, ds []protocol.GovernorDecision) []protocol.GovernorDecision {
+	if len(ds) == 0 {
+		return nil
+	}
+	now := s.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.decided == nil {
+		s.decided, s.dropped = map[string]decisionWindow{}, map[string]int64{}
+	}
+	w := s.decided[nodeID]
+	if now.Sub(w.start) >= DecisionWindow || now.Before(w.start) {
+		w = decisionWindow{start: now}
+	}
+	n := min(len(ds), MaxNodeDecisions-w.count)
+	w.count += n
+	if drop := len(ds) - n; drop > 0 {
+		s.dropped[nodeID] += int64(drop)
+		if !w.warned {
+			w.warned = true
+			s.logger().Warn("dropping governor decisions over the per-node limit", "node", nodeID,
+				"limit", MaxNodeDecisions, "window", DecisionWindow, "dropped", drop, "droppedTotal", s.dropped[nodeID])
+		}
+	}
+	s.decided[nodeID] = w
+	return ds[:n]
+}
+
+// DroppedDecisions is how many governor decisions of nodeID were dropped over the limit since the process started.
+func (s *Service) DroppedDecisions(nodeID string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dropped[nodeID]
+}
+
+func auditKey(nodeID, runnerID string) string { return nodeID + "/" + runnerID }
+
+func (s *Service) lastAudited(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.audited[key]
+}
+
+// commitAudited records the subjects audited by a committed status and forgets the runners it removed. The state
+// lives in memory: after a restart the first decision of each subject is audited again (at most one entry).
+func (s *Service) commitAudited(nodeID string, audited map[string]string, removed []string) {
+	if len(audited) == 0 && len(removed) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.audited == nil {
+		s.audited = map[string]string{}
+	}
+	for k, v := range audited {
+		s.audited[k] = v
+	}
+	for _, id := range removed {
+		delete(s.audited, auditKey(nodeID, id))
+	}
 }
 
 // Decisions lists a node's latest governor decisions, newest first (Owner only).

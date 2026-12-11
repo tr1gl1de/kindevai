@@ -44,6 +44,9 @@ type fakeEngine struct {
 	execHang chan struct{} // non-nil: config.sh blocks until closed or ctx ends
 	// KIN-217: the filesystem under the dind volume (0 total: 100 GiB with half free).
 	diskTotal, diskAvail int64
+	// KIN-225: the helper container that empties a host-socket runner's directory as root (calls: "clean <id>
+	// <image> <dir>"); cleanFn does what root would.
+	cleanFn func(dir string) error
 }
 
 func newEngine() *fakeEngine { return &fakeEngine{boxes: map[string]*fakeBox{}, nextID: 100} }
@@ -250,6 +253,19 @@ func (f *fakeEngine) DindDisk(_ context.Context, id string) (int64, int64, error
 		return 100 << 30, 50 << 30, nil
 	}
 	return f.diskTotal, f.diskAvail, nil
+}
+
+func (f *fakeEngine) CleanHostDir(_ context.Context, id, image, dir string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.owned(id); err != nil {
+		return err
+	}
+	f.record("clean " + id + " " + image + " " + dir)
+	if f.cleanFn != nil {
+		return f.cleanFn(dir)
+	}
+	return nil
 }
 
 func (f *fakeEngine) PruneDind(_ context.Context, id string) error {

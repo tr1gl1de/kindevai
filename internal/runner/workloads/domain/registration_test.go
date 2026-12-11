@@ -99,7 +99,8 @@ func TestPlanHasTheConfigVolumeInEveryMode(t *testing.T) {
 	t.Parallel()
 	img, _ := ParseImageRef(runnerImage)
 	side, _ := ParseImageRef(sidecarImage)
-	h := Host{Node: "n1", CgroupParent: "p", DindSupported: true, HostSocketPath: "/var/run/docker.sock", HostSocketGID: 999}
+	h := Host{Node: "n1", CgroupParent: "p", DindSupported: true, HostSocketPath: "/var/run/docker.sock", HostSocketGID: 999,
+		AllowHostSocket: true}
 	for _, mode := range []string{ModeDind, ModeIsolated, ModeHostSocket} {
 		s := Spec{ID: "r1", Image: img, SidecarImage: side, Mode: mode, TrustedHostSocket: mode == ModeHostSocket,
 			HostWorkDir: "/srv/ghr/r1", Resources: Resources{CPUMillis: 1000, MemoryBytes: 1 << 30}}

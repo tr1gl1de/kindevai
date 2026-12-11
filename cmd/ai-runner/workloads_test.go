@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,7 +47,7 @@ func TestCIWorkloadsWithoutDockerRefuse(t *testing.T) { // not parallel: t.Seten
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	w, err := newCIWorkloads(t.Context(), d, "runner1", func(context.Context) bool { return true }, slog.New(slog.DiscardHandler))
+	w, err := newCIWorkloads(t.Context(), d, "runner1", ciOptions{}, func(context.Context) bool { return true }, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,5 +118,41 @@ func TestShutdownGraceFitsTheUnitsStopTimeout(t *testing.T) {
 		if shutdownGrace(v) != 0 {
 			t.Fatalf("grace %q accepted", v)
 		}
+	}
+}
+
+// KIN-225: host-socket is advertised only with the node owner's local opt-in (--allow-host-socket); dind only
+// where the host can confine it; isolated always.
+func TestWorkloadModesNeedTheHostSocketOptIn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		dind, hostSocket bool
+		want             []string
+	}{
+		{false, false, []string{protocol.DockerModeIsolated}},
+		{true, false, []string{protocol.DockerModeDind, protocol.DockerModeIsolated}},
+		{true, true, []string{protocol.DockerModeDind, protocol.DockerModeIsolated, protocol.DockerModeHostSocket}},
+		{false, true, []string{protocol.DockerModeIsolated, protocol.DockerModeHostSocket}},
+	} {
+		if got := workloadModes(c.dind, c.hostSocket); !slices.Equal(got, c.want) {
+			t.Errorf("dind %v host-socket %v: modes = %v, want %v", c.dind, c.hostSocket, got, c.want)
+		}
+	}
+}
+
+// KIN-225: the run flags --allow-host-socket (off by default) and --dind-image-repos (default: the official
+// docker image) reach the node's workload settings; a malformed repository list stops the daemon at start.
+func TestCIOptionsFromFlags(t *testing.T) {
+	t.Parallel()
+	o, err := ciOptionsFrom(false, "")
+	if err != nil || o.allowHostSocket || o.dindRepos != nil {
+		t.Fatalf("defaults = %+v, %v", o, err)
+	}
+	o, err = ciOptionsFrom(true, "docker, mirror.example.com/library/docker")
+	if err != nil || !o.allowHostSocket || !slices.Equal(o.dindRepos, []string{"docker.io/library/docker", "mirror.example.com/library/docker"}) {
+		t.Fatalf("options = %+v, %v", o, err)
+	}
+	if _, err := ciOptionsFrom(false, "docker:29-dind"); err == nil {
+		t.Fatal("a tagged repository accepted")
 	}
 }

@@ -46,6 +46,9 @@ type Engine interface {
 	DindDisk(ctx context.Context, id string) (total, avail int64, err error)
 	// PruneDind prunes the sidecar's inner daemon only (never the host's).
 	PruneDind(ctx context.Context, id string) error
+	// CleanHostDir empties dir, a host-socket runner's own host directory, as root from a short-lived helper
+	// container of image (the runner's pinned image) that binds only dir, at the same path (KIN-225).
+	CleanHostDir(ctx context.Context, id, image, dir string) error
 }
 
 // Slices is the cgroup side (adapters/cgroup.Manager).

@@ -101,7 +101,8 @@ func TestHostSocketJobContainersRunOutsideTheSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	img, _ := domain.ParseImageRef(itRunnerImage)
-	p, err := domain.NewPlan(domain.Host{Node: f.node, CgroupParent: f.parent(id), HostSocketPath: sock, HostSocketGID: gid},
+	p, err := domain.NewPlan(domain.Host{Node: f.node, CgroupParent: f.parent(id), HostSocketPath: sock, HostSocketGID: gid,
+		AllowHostSocket: true},
 		domain.Spec{ID: id, Image: img, Mode: domain.ModeHostSocket, TrustedHostSocket: true, HostWorkDir: work,
 			Resources: domain.Resources{CPUMillis: 500, MemoryBytes: 512 << 20}, Cmd: []string{"sleep", "infinity"}})
 	if err != nil {
@@ -280,5 +281,59 @@ func TestDindStopAndPruneTouchOnlyTheRunnersOwnDaemon(t *testing.T) {
 	}
 	if v, err := f.c.InspectVolume(ctx, nv); err != nil || v.Labels["app"] != "neighbour" {
 		t.Fatalf("neighbour volume touched: %+v %v", v, err)
+	}
+}
+
+// KIN-225: files a job container left as root in a host-socket runner's directory (which a non-root agent cannot
+// delete) are removed by the helper container; the helper leaves nothing behind and files outside stay.
+func TestCleanHostDirRemovesRootOwnedFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	pull(t, f.e, itBusybox)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	id := "c" + randID(t, 4)
+	f.reg.add(id)
+	base := t.TempDir()
+	dir := filepath.Join(base, id)
+	if err := os.MkdirAll(filepath.Join(dir, "work"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "work"), 0o777); err != nil { // umask
+		t.Fatal(err)
+	}
+	keep := filepath.Join(base, "keep")
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A "job container" as root leaves a root-owned, read-only tree.
+	jid, err := f.c.CreateContainer(ctx, "kit-job-"+f.node+"-"+id, CreateContainer{Image: itBusybox, User: "0:0",
+		Cmd:    []string{"sh", "-c", "mkdir -p /w/work/_temp/x && echo r > /w/work/_temp/x/f && chmod -R 0500 /w/work/_temp"},
+		Labels: map[string]string{"kit-test": f.node}, HostConfig: HostConfig{Mounts: []MountSpec{{Type: "bind", Source: dir, Target: "/w"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.c.RemoveContainer(context.WithoutCancel(ctx), jid) })
+	if err := f.c.StartContainer(ctx, jid); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := f.c.WaitContainer(ctx, jid); err != nil || code != 0 {
+		t.Fatalf("job container: %d %v", code, err)
+	}
+	if err := f.e.CleanHostDir(ctx, id, itBusybox, dir); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("left in %s: %v %v", dir, entries, err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatalf("the agent cannot remove the emptied directory: %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file outside the runner's directory went: %v", err)
+	}
+	cs, err := f.c.ListContainers(ctx, map[string]string{domain.LabelOwner: f.node, domain.LabelRunner: id})
+	if err != nil || len(cs) != 0 {
+		t.Fatalf("helper left behind: %+v %v", cs, err)
 	}
 }

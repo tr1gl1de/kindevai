@@ -863,3 +863,36 @@ func TestTaskTitlesInOneBatch(t *testing.T) {
 		t.Fatalf("no ids = %v, %v", got, err)
 	}
 }
+
+// KIN-240: a task runs for at most one local tracker card; the link is stored with the task.
+func TestTaskRoundTripWithTheLocalIssue(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	for _, q := range []string{
+		"INSERT INTO tracker_columns(id, project_id, name, position, category, created_at) VALUES ('c1', 'p1', 'To do', 0, 'todo', 'x')",
+		`INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, created_at, updated_at)
+		 VALUES ('i1', 'p1', 1, 'c1', 'i', 'Card', 'x', 'x')`,
+	} {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := sqlite.New(d)
+	task, err := domain.NewTask("t1", "p1", "Card", "", "u1", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.LocalIssueID = "i1"
+	if err := repo.CreateTask(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.Task(ctx, "t1"); err != nil || got != task {
+		t.Fatalf("round trip\n got %+v (%v)\nwant %+v", got, err, task)
+	}
+	again, _ := domain.NewTask("t2", "p1", "Card again", "", "u1", t0)
+	again.LocalIssueID = "i1"
+	if err := repo.CreateTask(ctx, &again); !errors.Is(err, app.ErrDuplicateIssue) {
+		t.Fatalf("second task for the card = %v", err)
+	}
+}

@@ -1,0 +1,97 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var updateGolden = flag.Bool("update", false, "rewrite the golden files in testdata/")
+
+var (
+	at   = time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	est  = 120
+	edit = at.Add(time.Hour)
+)
+
+func sampleColumns() []ColumnView {
+	return []ColumnView{
+		{ID: "c-todo", Name: "To do", Position: 0, Category: "todo", Count: 1},
+		{ID: "c-doing", Name: "In progress", Position: 1, Category: "in_progress", WIPLimit: 3, Count: 1},
+		{ID: "c-done", Name: "Done", Position: 2, Category: "done", Count: 0},
+	}
+}
+
+func sampleCard() IssueCardView {
+	return IssueCardView{ID: "i-2", Key: "DEMO-2", Number: 2, ColumnID: "c-doing", Rank: "i", Title: "Add login page",
+		Priority: "high", Assignee: "agent", AssigneeName: "Kindevai agent", LabelIDs: []string{"l-ui"},
+		EstimateMinutes: &est, BlockedNote: "waiting for the design", BlockedBy: []string{"DEMO-1"},
+		Task: &IssueTaskView{ID: "t-9", State: "BLOCKED", BlockReason: "runner"}, UpdatedAt: at, Version: 4}
+}
+
+// The wire models of the tracker API (RFC KB KIN-A-34 §7). The golden files are also read by
+// web/src/api/tracker.contract.test.ts, which checks them against the TypeScript types: change both together.
+func TestWireModelsGolden(t *testing.T) {
+	t.Parallel()
+	plain := sampleCard()
+	plain.ID, plain.Key, plain.Number, plain.ColumnID, plain.Rank, plain.Title = "i-1", "DEMO-1", 1, "c-todo", "a", "Design"
+	plain.Priority, plain.Assignee, plain.AssigneeName, plain.LabelIDs = "normal", "", "", []string{}
+	plain.EstimateMinutes, plain.BlockedNote, plain.BlockedBy, plain.Task = nil, "", nil, nil
+	title, desc, prio, assignee, note := "Add login", "## Goal", "critical", "user:u1", ""
+	labels := []string{"l-ui"}
+	for name, v := range map[string]any{
+		"issue_ref": IssueRefView{Provider: "local", Key: "DEMO-2", Href: "/issues/DEMO-2"},
+		"board": BoardView{ProjectID: "p1", Provider: "local", Version: 7, Columns: sampleColumns(),
+			Issues: []IssueCardView{plain, sampleCard()}, Labels: []LabelView{{ID: "l-ui", Name: "ui", Color: "#3b82f6"}},
+			DoneTruncated: true},
+		"issue": IssueView{IssueCardView: sampleCard(), ProjectID: "p1", Description: "## Goal\nA login page.",
+			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, Links: []LinkView{
+				{Kind: "blocked_by", Issue: LinkedIssueView{ID: "i-1", Key: "DEMO-1", Title: "Design", Done: false}},
+				{Kind: "relates", Issue: LinkedIssueView{ID: "i-3", Key: "DEMO-3", Title: "Docs", Done: true}},
+			}},
+		"comments": []CommentView{
+			{ID: "m1", AuthorKind: "user", AuthorID: "u1", AuthorName: "Max", Body: "Please add SSO.", CreatedAt: at,
+				EditedAt: &edit},
+			{ID: "m2", AuthorKind: "agent", TaskID: "t-9", Body: "Plan is ready.", CreatedAt: at},
+			{ID: "m3", AuthorKind: "system", Body: "", CreatedAt: at, Deleted: true},
+		},
+		"history": []IssueEventView{{At: at, Actor: "user:u1", Field: "column", Old: "To do", New: "In progress"}},
+		"settings": TrackerSettingsView{ProjectID: "p1", Provider: "local", Key: "DEMO", KeyLocked: true,
+			AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: sampleColumns()},
+		"create_issue": CreateIssueRequest{Title: "Add login", Description: "## Goal", ColumnID: "c-todo",
+			Priority: "high", Assignee: "agent", LabelIDs: []string{"l-ui"}, EstimateMinutes: &est},
+		"patch_issue": PatchIssueRequest{Version: 4, Title: &title, Description: &desc, Priority: &prio,
+			Assignee: &assignee, LabelIDs: &labels, EstimateMinutes: &est, BlockedNote: &note},
+		"move_issue":   MoveIssueRequest{ColumnID: "c-done", AfterID: "i-1", BeforeID: "i-3", Version: 4, CancelTask: true},
+		"run_issue":    RunIssueRequest{Force: true},
+		"run_response": RunIssueResponse{TaskID: "t-9"},
+		"add_link":     AddLinkRequest{Kind: "blocked_by", IssueKey: "DEMO-1"},
+		"comment":      CommentRequest{Body: "LGTM"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := json.MarshalIndent(v, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, '\n')
+			path := filepath.Join("testdata", name+".golden.json")
+			if *updateGolden {
+				if err := os.WriteFile(path, got, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v (run with -update to create it)", err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("wire format changed:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}

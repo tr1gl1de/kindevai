@@ -87,3 +87,24 @@ func TestCanRunAIIsOwnerOrAnyProjectRole(t *testing.T) {
 		t.Error("non-member")
 	}
 }
+
+// KIN-240, owner decision §12-7 (RFC KB KIN-A-34 §11): every project member edits the board; deleting cards,
+// columns and settings and starting the agent from a card stay with the Owner and the project admin.
+func TestTrackerAccess(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		access                 Access
+		edit, manage, runAgent bool
+	}{
+		"owner":    {NewAccess(Actor{UserID: "o", Owner: true}, "", false), true, true, true},
+		"admin":    {NewAccess(Actor{UserID: "a"}, RoleProjectAdmin, true), true, true, true},
+		"member":   {NewAccess(Actor{UserID: "m"}, RoleMember, true), true, false, false},
+		"outsider": {NewAccess(Actor{UserID: "x"}, "", false), false, false, false},
+	} {
+		if c.access.CanEditIssues() != c.edit || c.access.CanManageTracker() != c.manage ||
+			c.access.CanRunIssueAgent() != c.runAgent {
+			t.Errorf("%s: edit %v manage %v run %v", name, c.access.CanEditIssues(), c.access.CanManageTracker(),
+				c.access.CanRunIssueAgent())
+		}
+	}
+}

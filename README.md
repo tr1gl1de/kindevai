@@ -202,6 +202,16 @@ outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build pro
 `gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
 command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
 `agent_update_required`, `agent_current`, or `no_release_version` for a development build of the Control Plane).
+Hardening (KIN-259): redirects of a download are followed only to `github.com` and GitHub's release asset hosts
+(`release-assets.githubusercontent.com`, `objects.githubusercontent.com`); leftovers of a killed download are removed;
+`--timeout` is at most 10 minutes and the update unit has 45 minutes to finish and 5 minutes to roll back when it is
+stopped. If the update unit is killed while it waits for the new agent (a reboot, the OOM killer), a marker in its state
+directory survives and the runner starts the unit again when it comes up: the new agent is confirmed or rolled back.
+Attempts are at least a minute apart. The runner's own user can ask its update unit for an update and write the files
+the outcome is reported from, but it can only reach a newer official release; the Control Plane records every request
+it sends and audits an outcome it never asked for, or one that contradicts the request or the reported agent version,
+with `integrity` = `unsolicited`, `target_mismatch` or `agent_version_mismatch`. When `install.sh` adds
+`--self-update` to an existing runner unit it says so.
 
 #### Provisioning a server over SSH
 

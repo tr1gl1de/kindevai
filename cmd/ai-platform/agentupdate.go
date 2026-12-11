@@ -20,7 +20,7 @@ func wireAgentUpdates(inst *bootstrap.Installation, audit *auditModule, ch *runn
 	stepUp runnershttp.StepUpFunc, modules []server.Module, logger *slog.Logger) {
 	repo := runnersdb.New(inst.DB)
 	u := &runnersapp.AgentUpdates{Runners: repo, Caps: repo, Commands: ch, Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service,
-		Version: version, NewID: func() string { return strings.ToLower(rand.Text()) }, Logger: logger}
+		Log: repo, Version: version, NewID: func() string { return strings.ToLower(rand.Text()) }, Logger: logger}
 	tel.AgentUpdates = u
 	for _, mod := range modules {
 		if h, ok := mod.(*runnershttp.Handler); ok {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -280,3 +281,23 @@ func BenchmarkQueueSnapshot(b *testing.B) {
 
 // raceEnabled is set by race_test.go when the race detector is on.
 var raceEnabled bool
+
+// The ETA samples read uses the partial index of recent succeeded attempts, never a scan of the attempt history.
+func TestWorkSamplesUseTheirIndex(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	var plan []string
+	query(t, d, `EXPLAIN QUERY PLAN SELECT role, agent, work_started_at, work_ended_at FROM step_attempts
+		WHERE state = 'SUCCEEDED' AND work_incomplete = 0 AND finished_at >= '2026' AND agent != ''
+			AND work_started_at IS NOT NULL AND work_ended_at IS NOT NULL`, func(rows *sql.Rows) {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	})
+	if !slices.ContainsFunc(plan, func(s string) bool { return strings.Contains(s, "step_attempts_samples") }) {
+		t.Fatalf("query plan %v", plan)
+	}
+}

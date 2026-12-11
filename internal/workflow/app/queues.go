@@ -308,7 +308,7 @@ type replay struct {
 	failures map[string]int
 	cands    map[string][]Candidate              // project → candidates with their recent failures
 	routes   map[string]map[[2]string]AgentRoute // project → route cache (as Schedule's, per pass)
-	limits   *domain.DiscussionLimits             // read once, for plan chat turns
+	limits   *domain.DiscussionLimits            // read once, for plan chat turns
 
 	running []QueueItem
 	queued  []QueueItem // in start order, then held
@@ -446,7 +446,8 @@ func (r *replay) planning(ctx context.Context, p QueuedPlanning) error {
 		}
 		it.Wait, it.WaitDetail = WaitNoAgent, detail
 	default:
-		c, choice, reason, ok := r.sessionRunner(cands, route, run)
+		c, choice, ok := r.sessionRunner(cands, route, run)
+		var reason domain.Reason
 		if !ok {
 			c, choice, reason, ok = domain.PickRoute(cands, nil, r.held, route.Chain, route.Cooling, route.NearLimit)
 		}
@@ -462,25 +463,25 @@ func (r *replay) planning(ctx context.Context, p QueuedPlanning) error {
 
 // sessionRunner is routeDiscussion's preference: a plan chat turn resumes the planner's session on the runner and
 // CLI holding it, when routing still permits that CLI, it is not cooling down and the runner can take it.
-func (r *replay) sessionRunner(cands []Candidate, route AgentRoute, run domain.PlanningRun) (Candidate, domain.AgentChoice, domain.Reason, bool) {
+func (r *replay) sessionRunner(cands []Candidate, route AgentRoute, run domain.PlanningRun) (Candidate, domain.AgentChoice, bool) {
 	if run.Kind != domain.PlanningKindDiscussion || run.Session == "" || r.s.Agents == nil {
-		return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false
+		return Candidate{}, domain.AgentChoice{}, false
 	}
 	i := slices.IndexFunc(route.Chain, func(c domain.AgentChoice) bool { return c.Agent == run.SessionAgent })
 	if i < 0 {
-		return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false
+		return Candidate{}, domain.AgentChoice{}, false
 	}
 	if route.Cooling != nil {
 		if _, cooling := route.Cooling(run.SessionRunner, run.SessionAgent); cooling {
-			return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false
+			return Candidate{}, domain.AgentChoice{}, false
 		}
 	}
 	for _, c := range cands {
 		if c.ID == run.SessionRunner && c.Eligible([]string{run.SessionAgent}) {
-			return c, route.Chain[i], domain.Reason{}, true
+			return c, route.Chain[i], true
 		}
 	}
-	return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false
+	return Candidate{}, domain.AgentChoice{}, false
 }
 
 func (r *replay) discussionLimits(ctx context.Context) (domain.DiscussionLimits, error) {

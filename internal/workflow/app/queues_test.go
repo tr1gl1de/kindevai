@@ -527,4 +527,6 @@ type limitsOnly struct {
 	lim domain.DiscussionLimits
 }
 
-func (l limitsOnly) DiscussionLimits(context.Context) (domain.DiscussionLimits, error) { return l.lim, nil }
+func (l limitsOnly) DiscussionLimits(context.Context) (domain.DiscussionLimits, error) {
+	return l.lim, nil
+}

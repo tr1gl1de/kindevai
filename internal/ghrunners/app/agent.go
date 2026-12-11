@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"sync"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -34,9 +35,14 @@ const DecisionRetention = 30 * 24 * time.Hour
 // the newest generation the agent reported: an older one is stale), the governor's decisions (once each), the
 // results of operations (releasing their locks) and the removal of runners the agent no longer has.
 func (s *Service) Status(ctx context.Context, nodeID string, st protocol.WorkloadsStatus) error {
-	var lost []string
+	// One status of a node at a time: the decision budget and the last-audited state are read in the transaction
+	// and written after it commits.
+	unlock := s.lockNode(nodeID)
+	defer unlock()
+	var lost, removed []string
+	var out decisionOutcome
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		lost = nil
+		lost, removed = nil, nil
 		now := s.Now()
 		n, err := s.Repo.Node(ctx, nodeID)
 		if err != nil {
@@ -99,6 +105,7 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 					}
 					delete(byID, r.ID)
 					delete(dirty, r.ID)
+					removed = append(removed, r.ID)
 				}
 			}
 		}
@@ -121,11 +128,13 @@ func (s *Service) Status(ctx context.Context, nodeID string, st protocol.Workloa
 				return err
 			}
 		}
-		return s.decisions(ctx, nodeID, byID, st.Decisions, now)
+		out, err = s.decisions(ctx, nodeID, byID, st.Decisions, now)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	s.commitDecisions(nodeID, out, removed)
 	s.reregisterAll(ctx, lost)
 	return nil
 }
@@ -203,20 +212,37 @@ func (s *Service) gone(ctx context.Context, r domain.Runner) error {
 		Details: map[string]string{"name": r.Name, "node": r.NodeID, "repository": r.Repo.FullName}})
 }
 
+// decisionOutcome is what a status's decisions change in memory once its transaction commits.
+type decisionOutcome struct {
+	window  decisionWindow    // the node's window with the new decisions counted
+	dropped int               // decisions over the limit
+	audited map[string]string // subject key → its new last-audited class and reason
+}
+
+// decisions stores the governor decisions of nodeID once each, within the node's budget (only new decisions use
+// it: a resent one costs nothing; once it is spent the rest are dropped), and audits only transitions: a runner's
+// (or the node's) automatic suspension or resumption is audited when its class or reason differs from the last one
+// audited for it. The outcome is applied by the caller once the transaction commits.
 func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*domain.Runner, ds []protocol.GovernorDecision,
-	now time.Time) error {
+	now time.Time) (decisionOutcome, error) {
+	out := decisionOutcome{window: s.decisionWindow(nodeID, now), audited: map[string]string{}}
 	for _, d := range ds {
+		if out.window.count >= MaxNodeDecisions {
+			out.dropped++
+			continue
+		}
 		if own[d.RunnerID] == nil {
 			d.RunnerID = "" // not this node's runner: kept as a node decision, never attributed to another node's runner
 		}
 		fresh, err := s.Repo.RecordDecision(ctx, Decision{NodeID: nodeID, ID: d.ID, RunnerID: d.RunnerID,
 			At: time.UnixMilli(d.At).UTC(), Action: d.Action, Reason: d.Reason, Detail: d.Detail, ReceivedAt: now})
 		if err != nil {
-			return err
+			return decisionOutcome{}, err
 		}
 		if !fresh {
 			continue
 		}
+		out.window.count++
 		kind := ""
 		switch {
 		case slices.Contains(suspendDecisions, d.Action):
@@ -226,6 +252,15 @@ func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*
 		default:
 			continue
 		}
+		key, state := auditKey(nodeID, d.RunnerID), kind+"/"+d.Reason
+		last, ok := out.audited[key]
+		if !ok {
+			last = s.lastAudited(key)
+		}
+		if last == state {
+			continue
+		}
+		out.audited[key] = state
 		sub := nodeSubject(nodeID)
 		if d.RunnerID != "" {
 			sub = subject(d.RunnerID)
@@ -233,10 +268,95 @@ func (s *Service) decisions(ctx context.Context, nodeID string, own map[string]*
 		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: kind, Subject: sub,
 			Details: map[string]string{"node": nodeID, "decision": d.ID, "action": d.Action, "reason": d.Reason,
 				"detail": d.Detail}}); err != nil {
-			return err
+			return decisionOutcome{}, err
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// Governor decisions are limited per node (KIN-224): at most MaxNodeDecisions per DecisionWindow are stored and
+// audited; the rest are dropped, counted, and warned about once per window. An honest governor decides far less
+// often (cooldowns, one runner at a time); a compromised agent could otherwise send MaxStatusDecisions in every status.
+const (
+	MaxNodeDecisions = 30
+	DecisionWindow   = time.Minute
+)
+
+type decisionWindow struct {
+	start  time.Time
+	count  int
+	warned bool
+}
+
+// lockNode serializes the statuses of one node (an old session and a reconnect may overlap).
+func (s *Service) lockNode(nodeID string) func() {
+	s.mu.Lock()
+	if s.statusMu == nil {
+		s.statusMu = map[string]*sync.Mutex{}
+	}
+	m := s.statusMu[nodeID]
+	if m == nil {
+		m = &sync.Mutex{}
+		s.statusMu[nodeID] = m
+	}
+	s.mu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
+// decisionWindow is nodeID's current decision window at now (a new one once it has passed or the clock went back).
+func (s *Service) decisionWindow(nodeID string, now time.Time) decisionWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.decided[nodeID]
+	if now.Sub(w.start) >= DecisionWindow || now.Before(w.start) {
+		w = decisionWindow{start: now}
+	}
+	return w
+}
+
+// DroppedDecisions is how many governor decisions of nodeID were dropped over the limit since the process started.
+func (s *Service) DroppedDecisions(nodeID string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dropped[nodeID]
+}
+
+func auditKey(nodeID, runnerID string) string { return nodeID + "/" + runnerID }
+
+func (s *Service) lastAudited(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.audited[key]
+}
+
+// commitDecisions applies a committed status's decision outcome: the node's window, the dropped counter (one
+// warning per window), the subjects audited, and forgets the runners the status removed. The state lives in
+// memory: after a restart the budget starts afresh and the first decision of each subject is audited again (at most
+// one entry).
+func (s *Service) commitDecisions(nodeID string, out decisionOutcome, removed []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.decided == nil {
+		s.decided, s.dropped, s.audited = map[string]decisionWindow{}, map[string]int64{}, map[string]string{}
+	}
+	if out.dropped > 0 {
+		s.dropped[nodeID] += int64(out.dropped)
+		if !out.window.warned {
+			out.window.warned = true
+			s.logger().Warn("dropping governor decisions over the per-node limit", "node", nodeID,
+				"limit", MaxNodeDecisions, "window", DecisionWindow, "dropped", out.dropped, "droppedTotal", s.dropped[nodeID])
+		}
+	}
+	if !out.window.start.IsZero() {
+		s.decided[nodeID] = out.window
+	}
+	for k, v := range out.audited {
+		s.audited[k] = v
+	}
+	for _, id := range removed {
+		delete(s.audited, auditKey(nodeID, id))
+	}
 }
 
 // Decisions lists a node's latest governor decisions, newest first (Owner only).

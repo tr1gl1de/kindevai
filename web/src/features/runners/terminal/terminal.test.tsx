@@ -200,6 +200,20 @@ describe("runner terminal (KIN-140)", () => {
     expect(urls).toHaveLength(1); // no automatic reconnect
   });
 
+  it("adds its lazily loaded strings without updating the rest of the app while it renders (KIN-228)", async () => {
+    serve();
+    const errors = vi.spyOn(console, "error");
+    try {
+      const user = userEvent.setup();
+      await renderApp("/runners/r1");
+      await openTerminal(user);
+      const updatesInRender = errors.mock.calls.filter((args) => String(args[0]).includes("Cannot update a component"));
+      expect(updatesInRender).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("extra keys send the right sequences; Ctrl and Alt latch for the next key", async () => {
     const { sent } = serve();
     await renderApp("/runners/r1");

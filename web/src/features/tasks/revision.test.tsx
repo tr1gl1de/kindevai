@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Me, PlanRevision, PlanStep, RevisionDiff } from "../../api/types";
+import type { Me, PlanRevision, PlanStep, RevisionDiff, TaskDetail } from "../../api/types";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 
@@ -41,10 +41,21 @@ const diff32: RevisionDiff = {
 };
 const diff31: RevisionDiff = { ...diff32, previous: r1, changes: [diff32.changes[0]!] };
 
+// The shell's context panel reads the task the page belongs to (KIN-228: unhandled, it logged an MSW error per test).
+const task = http.get("/api/tasks/t1", () =>
+  json<TaskDetail>({
+    task: { id: "t1", projectId: "p1", title: "Add login", state: "AWAITING_APPROVAL", planRevision: 3,
+      createdAt: "2026-11-24T10:00:00Z", updatedAt: "2026-11-24T10:00:00Z" },
+    revision: null, planning: null, execution: null, canManage: false,
+    time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+  }),
+);
+
 function revisions() {
   const seen: string[] = [];
   server.use(
     http.get("/api/auth/me", () => json(member)),
+    task,
     http.get("/api/tasks/t1/revisions/:n", ({ params, request }) => {
       const base = new URL(request.url).searchParams.get("base");
       seen.push(`${String(params.n)}${base ? `?base=${base}` : ""}`);
@@ -114,7 +125,7 @@ describe("plan revision page", () => {
   });
 
   it("offers a retry when loading fails", async () => {
-    server.use(http.get("/api/auth/me", () => json(member)), http.get("/api/tasks/t1/revisions/2", () => HttpResponse.error()));
+    server.use(http.get("/api/auth/me", () => json(member)), task, http.get("/api/tasks/t1/revisions/2", () => HttpResponse.error()));
     await renderApp("/tasks/t1/plan/revisions/2");
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
   });

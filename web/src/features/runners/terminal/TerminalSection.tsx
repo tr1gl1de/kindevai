@@ -11,6 +11,9 @@ import { fetchTerminalStatus } from "../api";
 
 // xterm.js is loaded only when a terminal is opened (KIN-161 keeps the first visit small).
 const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
+// The panel's strings arrive with it. They are added before the panel renders: adding a bundle emits i18next's "added",
+// which re-renders every translated component — inside the panel's render that is a setState in render (KIN-228).
+const loadTerminalMessages = () => import("./messages");
 
 type Step = { step: "idle" } | { step: "checking" } | { step: "stepUp" } | { step: "open"; key: number };
 
@@ -20,7 +23,7 @@ type Step = { step: "idle" } | { step: "checking" } | { step: "stepUp" } | { ste
  * terminal:<runner>, then the terminal itself. The runner page is Owner-only, and so is every terminal endpoint.
  */
 export function TerminalSection({ runner }: { runner: Runner }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>({ step: "idle" });
   const [error, setError] = useState<string>();
   const allowed = runner.capabilities?.terminal === true;
@@ -74,7 +77,18 @@ export function TerminalSection({ runner }: { runner: Runner }) {
           scope={`terminal:${runner.id}`}
           action={t("terminal.stepUpAction", { name: runner.hostname })}
           onCancel={() => setStep({ step: "idle" })}
-          onGranted={() => setStep({ step: "open", key: Date.now() })}
+          onGranted={() =>
+            void loadTerminalMessages().then(
+              (m) => {
+                m.addTerminalMessages(i18n);
+                setStep({ step: "open", key: Date.now() });
+              },
+              (err: unknown) => {
+                setError(errorMessage(t, err));
+                setStep({ step: "idle" });
+              },
+            )
+          }
         />
       )}
     </Card>

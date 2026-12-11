@@ -55,7 +55,8 @@ function clock(seconds: number): string {
  */
 export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Props) {
   const { i18n, t: tApp } = useTranslation();
-  useState(() => addTerminalMessages(i18n)); // before the first t() of this namespace
+  // TerminalSection adds the strings before opening the panel; this is a no-op then (no "added" event during render).
+  useState(() => addTerminalMessages(i18n));
   const { t } = useTranslation(TERMINAL_NS);
   const notify = useNotify();
   const headingId = useId();

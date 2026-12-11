@@ -718,8 +718,10 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 		return err
 	}
 	if len(r.Tools) > 0 {
-		c := runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL, Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now(),
-			AgentVersion: version} // KIN-231: the demo agents run the Control Plane's own release
+		c := runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL, Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now()}
+		if _, ok := runners.ParseRelease(version); ok {
+			c.AgentVersion = version // KIN-231: the demo agents run a released Control Plane's own release (a dev build: unknown)
+		}
 		if r.CIWorkloads {
 			c.Workloads = &runners.WorkloadsSupport{Docker: true, DockerVersion: "27.3.1", CgroupV2: true, CgroupDriver: "systemd",
 				PSI: true, Modes: []string{protocol.DockerModeDind, protocol.DockerModeIsolated, protocol.DockerModeHostSocket}}

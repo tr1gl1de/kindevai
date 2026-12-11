@@ -193,3 +193,17 @@ func TestMainReadsFilesAndWritesNotes(t *testing.T) {
 		t.Error("-prs is required")
 	}
 }
+
+// PR titles and notes are untrusted text: HTML in them must not break the collapsed Maintenance block.
+func TestRenderEscapesHTML(t *testing.T) {
+	t.Parallel()
+	got := Render(Input{PRs: []PR{
+		{Number: 1, Title: "chore: tidy </details> <b>x</b>", Body: "Upgrade note: run <script>"},
+	}})
+	if strings.Count(got, "</details>") != 1 || strings.Contains(got, "<b>") || strings.Contains(got, "<script>") {
+		t.Errorf("unescaped HTML:\n%s", got)
+	}
+	if !strings.Contains(got, "&lt;/details&gt;") {
+		t.Errorf("want the escaped title:\n%s", got)
+	}
+}

@@ -65,7 +65,8 @@ check "compare link" "$out" "**Full changelog:** https://github.com/acme/app/com
 refute "release PR excluded" "$out" "Release"
 refute "work before the tag excluded" "$out" "KIN-0"
 refute "PRs outside the range left out" "$out" "KIN-99"
-check "one gh call, since the base tag's date" "$(cat "$FAKE_GH_LOG")" "pr list --state merged --limit 1000 --search merged:>=$(git -C "$r" log -1 --format=%cs v0.1.0)"
+since=$(date -u -d "$(TZ=UTC git -C "$r" log -1 --date=format-local:%Y-%m-%d --format=%cd v0.1.0) -1 day" +%Y-%m-%d)
+check "one gh call, from the UTC day before the base tag" "$(cat "$FAKE_GH_LOG")" "pr list --state merged --limit 1000 --search merged:>=$since"
 [ "$(wc -l <"$FAKE_GH_LOG")" -eq 1 ] || { echo "FAIL: expected one gh call"; fail=1; }
 
 out=$(cd "$r" && FAKE_GH_FAIL=1 "$script" 2>"$tmp/err") || { echo "FAIL: gh down: $(cat "$tmp/err")"; fail=1; }
@@ -77,6 +78,7 @@ g tag -d v0.1.0 >/dev/null
 out=$(cd "$r" && "$script" -r https://github.com/acme/app 2>"$tmp/err") || { echo "FAIL: no tag: $(cat "$tmp/err")"; fail=1; }
 check "no tag includes all PRs" "$out" "Add runner pools"
 refute "no tag has no compare link" "$out" "Full changelog"
+refute "no tag: the first release lists no migrations to back up for" "$out" "New database migrations"
 
 # The release job runs after tagging: HEAD's own tag is the release being described, not its base.
 g tag -a v0.1.0 "$(g rev-list -n1 --grep '^KIN-0: before' HEAD)" -m v0.1.0

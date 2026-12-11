@@ -138,6 +138,9 @@ func set(ws ...string) map[string]bool {
 	return m
 }
 
+// escapeHTML keeps untrusted PR text from opening or closing HTML (the collapsed <details> block) in the notes.
+var escapeHTML = strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace
+
 // stripID removes a leading "KIN-n:" or "[KIN-n]".
 func stripID(title string) string { return leadingID.ReplaceAllString(title, "") }
 
@@ -149,7 +152,7 @@ func summary(title string) string {
 	if n == 0 {
 		return s
 	}
-	return string(unicode.ToUpper(r)) + s[n:]
+	return escapeHTML(string(unicode.ToUpper(r)) + s[n:])
 }
 
 func classify(pr PR) Category {
@@ -218,7 +221,7 @@ func matchLines(s string, re *regexp.Regexp) []string {
 	var out []string
 	for _, line := range strings.Split(s, "\n") {
 		if m := re.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
-			out = append(out, strings.TrimSpace(m[1]))
+			out = append(out, escapeHTML(strings.TrimSpace(m[1])))
 		}
 	}
 	return out

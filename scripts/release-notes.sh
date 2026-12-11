@@ -20,15 +20,17 @@ done
 stable='^v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$'
 base=$(git tag -l --no-contains HEAD | grep "$stable" | sort -V | tail -n1 || true)
 if [ -n "$base" ]; then
-  range="$base..HEAD" from=$base
+  range="$base..HEAD"
 else
-  range=HEAD from=$(git hash-object -t tree /dev/null)
+  range=HEAD
 fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git log --format=%B "$range" >"$work/commits"
-git diff --name-only --diff-filter=A "$from" HEAD -- internal/platform/db/migrations >"$work/migrations"
+# The first release (no base tag) has nothing to upgrade from: no migration note then.
+: >"$work/migrations"
+[ -z "$base" ] || git diff --name-only --diff-filter=A "$base" HEAD -- internal/platform/db/migrations >"$work/migrations"
 
 # The merged PRs in the range, from the merge commits: "<sha> <number> <branch>"; the release PR dev -> main is
 # left out. Their details come from one `gh pr list` call; a PR gh does not return (or no gh at all) is described
@@ -37,7 +39,11 @@ git log --merges --format='%H %s' "$range" |
   sed -n 's/^\([0-9a-f]*\) Merge pull request #\([0-9]*\) from [^/]*\/\(.*\)$/\1 \2 \3/p' |
   awk '$3 != "dev"' >"$work/merges"
 since=''
-[ -n "$base" ] && since=$(git log -1 --format=%cs "$base^{commit}")
+if [ -n "$base" ]; then
+  # GitHub compares merged:>= in UTC; a day earlier is safe, the merge commits decide which PRs are kept.
+  since=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%d --format=%cd "$base^{commit}")
+  since=$(date -u -d "$since -1 day" +%Y-%m-%d 2>/dev/null || echo "$since")
+fi
 if ! gh pr list --state merged --limit 1000 ${since:+--search "merged:>=$since"} \
   --json number,title,body,labels,author,headRefName,baseRefName >"$work/gh.json" 2>"$work/gh.err"; then
   echo "release-notes.sh: gh pr list failed ($(head -c 200 "$work/gh.err")); using the merge commits only" >&2
@@ -47,8 +53,9 @@ while read -r sha number branch; do
   title=$(git log -1 --format=%b "$sha" | sed -n '/./{p;q;}')
   jq -n --argjson n "$number" --arg t "$title" --arg h "$branch" \
     '{number: $n, title: $t, body: "", labels: [], author: {login: "", is_bot: false}, headRefName: $h, baseRefName: ""}'
-done <"$work/merges" | jq -s --slurpfile gh "$work/gh.json" \
-  'map(. as $git | ($gh[0] | map(select(.number == $git.number)) | first) // $git)' >"$work/prs.json"
+done <"$work/merges" >"$work/git.ndjson" # a file, not a pipe: set -e sees a failing jq (no pipefail in sh)
+jq -s --slurpfile gh "$work/gh.json" \
+  'map(. as $git | ($gh[0] | map(select(.number == $git.number)) | first) // $git)' "$work/git.ndjson" >"$work/prs.json"
 
 compare=''
 [ -n "$base" ] && [ -n "$version" ] && compare="$base...$version"

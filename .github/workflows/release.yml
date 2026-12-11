@@ -127,7 +127,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          scripts/release-notes.sh -v "$VERSION" >"$RUNNER_TEMP/release-notes.md"
+          # The generator itself is tested in CI (make test, make test-scripts); here a GitHub API hiccup only warns.
+          if ! scripts/release-notes.sh -v "$VERSION" >"$RUNNER_TEMP/release-notes.md"; then
+            echo "::warning::Release notes could not be generated (see the log above)."
+            echo "Release notes could not be generated." >"$RUNNER_TEMP/release-notes.md"
+          fi
           cat "$RUNNER_TEMP/release-notes.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

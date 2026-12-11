@@ -1,0 +1,106 @@
+# Справочник настроек
+
+Каждая настройка Control Plane — флаг `ai-platform serve`; у большинства есть переменная окружения с тем же смыслом
+(`KINDEV_*`). Флаг в командной строке важнее переменной. Точный список для вашей версии: `ai-platform serve -h` и
+`ai-runner run -h`.
+
+## Control Plane (`ai-platform`) { #control-plane }
+
+### Команды
+
+| Команда | Назначение |
+|---|---|
+| `serve` | запустить Control Plane |
+| `setup-token` | напечатать одноразовый токен первой настройки (`--data-dir`) |
+| `health` | ненулевой код, если `/api/health` не ответил 200 (`--url`, `--timeout`); проверка здоровья Docker |
+| `recover-owner` | напечатать разовую ссылку восстановления владельца (`--data-dir`, `--public-url`, `--login`) |
+| `export` | онлайн-архив бэкапа (`--data-dir`, `--out`, `--key-out` или `--without-key`, `--key-file`) |
+| `import` | восстановление в пустой каталог данных (`--data-dir`, `--archive`, `--key`, `--key-file`) |
+| `demo` | демо-данные на loopback (используется `make demo`) |
+| `version` | напечатать версию |
+
+### Флаги `serve`
+
+| Флаг | Переменная | По умолчанию | Значение |
+|---|---|---|---|
+| `--addr` | — | `127.0.0.1:8080` | адрес прослушивания |
+| `--data-dir` | `KINDEV_DATA_DIR` | `./data` (`/data` в образе) | SQLite, ключи, артефакты; создаётся при отсутствии |
+| `--key-file` | — | `<data-dir>/secrets/master.key` | файл ключа шифрования |
+| `--public-url` | `KINDEV_PUBLIC_URL` | — | публичные адреса через запятую (например, `https://kindevai.example.com`); подключения раннеров к другому хосту отклоняются; используется в ссылках (YouTrack, Telegram, ссылки на файлы) |
+| `--trusted-proxies` | `KINDEV_TRUSTED_PROXIES` | нет | CIDR обратных прокси, чьим `X-Forwarded-*` верим (на том же хосте: `127.0.0.1/32,::1/128`) |
+| `--runner-plain-ws-peers` | `KINDEV_RUNNER_PLAIN_WS_PEERS` | — | CIDR, которые считаются «этим хостом» для раннеров по `ws://` кроме loopback (шлюз Compose) |
+| `--github-api-url` | `KINDEV_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise Server: `https://<host>/api/v3` |
+| `--runner-output-retention-days` | `KINDEV_RUNNER_OUTPUT_RETENTION_DAYS` | `14` | сколько дней хранится вывод раннера после завершения |
+| `--runner-event-retention-days` | `KINDEV_RUNNER_EVENT_RETENTION_DAYS` | `30` | сколько дней хранятся остальные события |
+| `--runner-output-limit-mb` | `KINDEV_RUNNER_OUTPUT_LIMIT_MB` | `1024` | общий объём вывода раннеров; первым вытесняется самый старый завершённый |
+| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | общий объём вложений чата плана; `0` выключает загрузку |
+| `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | общий объём файлов агентов; `0` — без квоты |
+| `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | удалять файлы агентов старше N дней (`0` — хранить вместе с задачей) |
+| `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | разрешить разовые ссылки `<public-url>/s/<token>` |
+| `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | уведомлять ещё и при 90% окна лимита CLI |
+| `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | записывать вывод терминала раннера (ввод — никогда) в asciicast |
+| `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | сколько дней хранятся записи |
+
+### Переменные Docker Compose
+
+| Переменная | По умолчанию | Значение |
+|---|---|---|
+| `KINDEV_IMAGE_TAG` | `local` (сборка из исходников) | тег образа, например `X.Y.Z` или `latest` |
+| `DOMAIN` | — | публичное имя для сертификата Caddy (`--profile https`); без него Caddy обслуживает `https://localhost` |
+| `KINDEV_PUBLIC_URL` | — | передаётся в `--public-url` |
+| `KINDEV_PORT` | `8080` | порт на loopback хоста |
+| `KINDEV_SUBNET` | `172.29.240.0/24` | сеть Compose; она же доверенный диапазон прокси |
+| `KINDEV_RUNNER_PLAIN_WS_PEERS` | `172.29.240.1/32` | шлюз Compose, чтобы раннер на этом хосте мог использовать `ws://` |
+
+## Раннер (`ai-runner`) { #runner }
+
+### Команды
+
+| Команда | Назначение |
+|---|---|
+| `enroll --server URL` | регистрация по одноразовому токену (скрытый ввод, stdin или `--token-file <файл 0600>`; `--token` запрещён) |
+| `fingerprint` | напечатать отпечаток ключа `SHA256:` для сверки перед одобрением |
+| `run` | демон |
+| `test-network` | проверка выхода в сеть и доступности strict egress здесь |
+| `cli-login claude\|codex\|status` | залогинить AI CLI для раннера (`--cli-home`, `--token-file`) |
+| `version` | напечатать версию |
+
+Все команды принимают `--data-dir` (по умолчанию `/var/lib/kindevai-runner` от root, иначе
+`$XDG_DATA_HOME/kindevai-runner` или `~/.local/share/kindevai-runner`).
+
+### Флаги `run`
+
+| Флаг | Переменная | По умолчанию | Значение |
+|---|---|---|---|
+| `--projects` | `KINDEV_RUNNER_PROJECTS` | все выданные | id проектов через запятую, которые принимает раннер |
+| `--git-base-url` | `KINDEV_RUNNER_GIT_BASE_URL` | `https://github.com` | откуда забираются репозитории; токены уходят только на этот хост |
+| `--workspace-min-free-mib` | — | `2048` | сколько свободного места нужно перед подготовкой рабочей копии |
+| `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | `HOME` пользователя | отдельный каталог для логинов CLI |
+| `--max-parallel-steps` | — | `0` (без лимита) | максимум одновременно назначенных шагов |
+| `--measure-space` | — | выкл. | измерять потребителей места раз в 6 ч (страница «Хранилище») |
+| `--usage-probe` | — | выкл. | обновлять лимиты Claude Code запросом `claude -p /usage` без расхода токенов |
+| `--repo-seed owner/name=/abs/path` | `KINDEV_RUNNER_REPO_SEEDS` | — | заполнить зеркало из локальной копии (можно несколько) |
+| `--allow-terminal` | — | выкл. | разрешить терминал владельца на этом хосте (вне песочницы) |
+| `--terminal-shell` | — | `$SHELL`, иначе `/bin/sh` | shell терминала (абсолютный путь) |
+| `--terminal-sessions` | — | `1` | одновременные сессии терминала (1–3) |
+| `--ci-workloads` | — | выкл. | запускать раннеры GitHub Actions в Docker (эквивалент root) |
+| `--allow-host-socket` | — | выкл. | с `--ci-workloads`: разрешить раннеры `host-socket` |
+| `--dind-image-repos` | — | `docker.io/library/docker` | с `--ci-workloads`: разрешённые репозитории образа dind |
+| — | `KINDEV_RUNNER_SHUTDOWN_GRACE` | `25s` (файл сервиса для CI задаёт `60s`) | время на остановку CI-раннеров при выключении хоста (длительность Go, 5s–10m) |
+
+## Установщик (`install.sh`)
+
+См. [Установка → параметры установщика](installation.md#start). `… | sh -s -- --help` выводит их для текущей версии.
+
+## Настройки в панели
+
+Большая часть поведения настраивается в интерфейсе, хранится в базе и попадает в аудит:
+
+| Где | Что |
+|---|---|
+| **Интеграции** | GitHub App, подключение YouTrack, интервал опроса, секреты вебхуков, сопоставление пользователей |
+| **Проект** | репозитории, ветка интеграции, команда тестов, проект YouTrack, тег-триггер, сопоставление состояний, политика риска, ИИ-агенты |
+| **Агенты** | разрешённые CLI, маршрутизация ролей (планировщик / исполнитель / ревьюер), аварийная остановка |
+| **Сеть** | прокси, ожидаемый внешний IP, режим, политика DNS, allowlist |
+| **Настройки → Telegram** | бот, Mini App |
+| **Серверы → Политики** | пороги регулятора, CI-бюджет, расписание, `onBoot` |

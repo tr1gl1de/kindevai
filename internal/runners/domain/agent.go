@@ -111,6 +111,8 @@ var (
 	ErrNoReleaseVersion = errors.New("the Control Plane is not a release build")
 	// ErrAgentCurrent: the runner's agent is not older than the Control Plane (or its version is unknown).
 	ErrAgentCurrent = errors.New("the runner's agent is not outdated")
+	// ErrAgentUpdateRunning: an agent update of the runner was requested and has no outcome yet (KIN-257).
+	ErrAgentUpdateRunning = errors.New("an agent update of this runner is still running")
 )
 
 // MaxAgentUpdates bounds one bulk update.
@@ -135,6 +137,10 @@ type AgentUpdateRequest struct {
 	Status                        string
 	FinishedAt                    *time.Time
 }
+
+// AgentUpdateWindow is how long a request without an outcome blocks the next one for the runner (KIN-257): the
+// update unit's TimeoutStartSec, so a runner that never reports is free again once its updater surely ended.
+const AgentUpdateWindow = 45 * time.Minute
 
 // Integrity flags of a reported self-update outcome (KIN-259). The runner's own user can write the files the outcome
 // comes from, so the Control Plane checks it against what it asked for and audits a mismatch instead of trusting it.

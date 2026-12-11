@@ -55,6 +55,48 @@ func (r *Repository) AgentUpdateRequest(ctx context.Context, runnerID, requestID
 	return &u, nil
 }
 
+// PendingAgentUpdate is the runner's latest request without an outcome requested since since; nil: none.
+func (r *Repository) PendingAgentUpdate(ctx context.Context, runnerID string, since time.Time) (*domain.AgentUpdateRequest, error) {
+	m, err := r.pendingAgentUpdates(ctx, " AND runner_id = ?", since.UnixMilli(), runnerID)
+	if err != nil {
+		return nil, err
+	}
+	if u, ok := m[runnerID]; ok {
+		return &u, nil
+	}
+	return nil, nil
+}
+
+// PendingAgentUpdates is PendingAgentUpdate of every runner that has one.
+func (r *Repository) PendingAgentUpdates(ctx context.Context, since time.Time) (map[string]domain.AgentUpdateRequest, error) {
+	return r.pendingAgentUpdates(ctx, "", since.UnixMilli())
+}
+
+func (r *Repository) pendingAgentUpdates(ctx context.Context, where string, args ...any) (map[string]domain.AgentUpdateRequest, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT request_id, runner_id, from_version, to_version, requested_at
+		FROM runner_agent_updates WHERE finished_at IS NULL AND requested_at >= ?`+where+` ORDER BY requested_at`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("loading pending agent updates: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]domain.AgentUpdateRequest{}
+	for rows.Next() {
+		var (
+			u  domain.AgentUpdateRequest
+			at int64
+		)
+		if err := rows.Scan(&u.RequestID, &u.RunnerID, &u.From, &u.To, &at); err != nil {
+			return nil, fmt.Errorf("loading pending agent updates: %w", err)
+		}
+		u.RequestedAt = time.UnixMilli(at).UTC()
+		out[u.RunnerID] = u // ordered by time: the latest wins
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("loading pending agent updates: %w", err)
+	}
+	return out, nil
+}
+
 // FinishAgentUpdate records an outcome of a request: its status is the latest one (an "updated" the new agent
 // reported may still be rolled back), finished_at the first.
 func (r *Repository) FinishAgentUpdate(ctx context.Context, runnerID, requestID, status string, at time.Time) error {

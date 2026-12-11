@@ -35,6 +35,10 @@ type Reporter struct {
 	// Usage is the AI CLIs' limit windows and their version (KIN-141): sent on the link's first heartbeat and
 	// whenever the version changed. Nil: never sent.
 	Usage func() ([]protocol.UsageSnapshot, uint64)
+	// Recheck asks for a fresh capabilities report on the link (KIN-257: a self-update outcome appeared); it is sent
+	// no earlier than RecheckGap (default DefaultRecheckGap) after the previous one. Nil: capabilities once per link.
+	Recheck    <-chan struct{}
+	RecheckGap time.Duration
 
 	// tick starts a ticker (default time.NewTicker); tests inject one they drive by hand (KIN-200).
 	tick func(d time.Duration) (c <-chan time.Time, stop func())
@@ -47,6 +51,10 @@ type Reporter struct {
 // MeterRetry is the wait after a measurement cut short by the link going down, so a flapping link does not
 // restart a full scan on every reconnect.
 const MeterRetry = 30 * time.Minute
+
+// DefaultRecheckGap is the least time between two capabilities reports on a link: the Control Plane drops a report
+// sooner than 30 s after the previous one (measured on its side: a margin for the network).
+const DefaultRecheckGap = 40 * time.Second
 
 // DefaultMeterEvery is how often space consumers are measured when allowed.
 const DefaultMeterEvery = 6 * time.Hour
@@ -145,10 +153,35 @@ func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) (del
 	}
 }
 
-// capabilities sends the capabilities once per link.
+// capabilities sends the capabilities once per link, and again on every Recheck signal (after the gap).
 func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
-	_, err := sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
-	return err
+	select { // a signal from while the link was down: the report below carries that outcome
+	case <-r.Recheck:
+	default:
+	}
+	for {
+		sent, err := sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
+		if err != nil || !sent || r.Recheck == nil {
+			return err
+		}
+		at := time.Now()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.Recheck:
+		}
+		gap := r.RecheckGap
+		if gap <= 0 {
+			gap = DefaultRecheckGap
+		}
+		t := time.NewTimer(time.Until(at.Add(gap)))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-t.C:
+		}
+	}
 }
 
 // storage sends storage at once, every StorageEvery and whenever the meter finished a measurement.

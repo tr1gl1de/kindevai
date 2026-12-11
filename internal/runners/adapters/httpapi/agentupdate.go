@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -47,6 +49,34 @@ type AgentUpdateOutcomeView struct {
 // AgentUpdateBulkResult is the 202 body of a bulk update.
 type AgentUpdateBulkResult struct {
 	Results []AgentUpdateOutcomeView `json:"results"`
+}
+
+// AgentUpdatePendingView is an agent update requested and not reported yet (KIN-257).
+type AgentUpdatePendingView struct {
+	RequestID   string    `json:"requestId"`
+	To          string    `json:"to"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
+// pendingUpdates loads the runners' running agent updates; a failure leaves them unknown (the request is still
+// refused by the use case).
+func (h *Handler) pendingUpdates(ctx context.Context) map[string]domain.AgentUpdateRequest {
+	if h.AgentUpdates == nil {
+		return nil
+	}
+	p, err := h.AgentUpdates.Pending(ctx)
+	if err != nil {
+		h.logger().Error("loading pending agent updates", "err", err)
+		return nil
+	}
+	return p
+}
+
+func withPendingUpdate(v RunnerView, p map[string]domain.AgentUpdateRequest) RunnerView {
+	if u, ok := p[v.ID]; ok {
+		v.AgentUpdatePending = &AgentUpdatePendingView{RequestID: u.RequestID, To: u.To, RequestedAt: u.RequestedAt}
+	}
+	return v
 }
 
 // AgentUpdateResultView is the last self-update outcome a runner reported (capabilities.update).
@@ -140,6 +170,8 @@ func agentUpdateCode(err error) string {
 		return "invalid_transition"
 	case errors.Is(err, domain.ErrNotFound):
 		return "not_found"
+	case errors.Is(err, domain.ErrAgentUpdateRunning):
+		return "agent_update_running"
 	}
 	return ""
 }
@@ -151,6 +183,9 @@ func (h *Handler) failAgentUpdate(w http.ResponseWriter, err error) {
 			"this Control Plane is a development build: it has no release to update agents to")
 	case errors.Is(err, domain.ErrAgentCurrent):
 		httpx.WriteError(w, http.StatusConflict, "agent_current", "the runner's agent is not older than the Control Plane")
+	case errors.Is(err, domain.ErrAgentUpdateRunning):
+		httpx.WriteError(w, http.StatusConflict, "agent_update_running",
+			"an agent update of this runner is still running; wait for its outcome (at most 45 minutes)")
 	case errors.Is(err, protocol.ErrAgentUpdateRequired):
 		httpx.WriteError(w, http.StatusConflict, "agent_update_required",
 			"this agent cannot update itself (started without --self-update or too old); re-run install.sh --upgrade on the server")

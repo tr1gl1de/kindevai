@@ -137,4 +137,34 @@ describe("updating agents from the panel (KIN-232)", () => {
     await screen.findByRole("link", { name: "fresh" });
     expect(screen.queryByRole("button", { name: /Update outdated/ })).not.toBeInTheDocument();
   });
+
+  it("shows an update in progress and refuses a second one (KIN-257)", async () => {
+    const running: Runner = { ...base, agentUpdatePending: { requestId: "q1", to: "1.5.0", requestedAt: "2026-12-11T10:00:00Z" } };
+    serve(running, legacy);
+    const { container } = await renderApp("/servers/r1");
+    const card = await screen.findByRole("region", { name: "Agent" });
+    expect(within(card).getByText(/Updating to 1.5.0/)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Update agent" })).toBeDisabled();
+    await expectAccessible(container);
+    serve(running, legacy);
+    await renderApp("/servers");
+    await screen.findByRole("link", { name: "build-01" });
+    expect(screen.queryByRole("button", { name: /Update outdated/ })).not.toBeInTheDocument();
+    serve(running);
+    await renderApp("/servers/r1", "ru");
+    expect(await screen.findByText(/Обновление до 1.5.0/)).toBeInTheDocument();
+  });
+
+  it("explains a refusal while another update runs", async () => {
+    serve(base);
+    server.use(http.post("/api/runners/r1/agent-update", () =>
+      json({ error: "agent_update_running", message: "an agent update of this runner is still running" }, 409)));
+    await renderApp("/servers/r1");
+    const card = await screen.findByRole("region", { name: "Agent" });
+    const user = userEvent.setup();
+    await user.click(within(card).getByRole("button", { name: "Update agent" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Update the agent on build-01?" });
+    await user.click(within(confirm).getByRole("button", { name: "Update" }));
+    expect(await within(card).findByText(/An agent update of this server is still running/)).toBeInTheDocument();
+  });
 });

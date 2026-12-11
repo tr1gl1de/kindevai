@@ -8,10 +8,10 @@ import type { Runner, StorageOverview } from "../../api/types";
 export const runnersKey = ["runners"] as const;
 
 /** The runner list; refetchInterval keeps it live (the Overview card, KIN-55). */
-export function useRunners(refetchInterval?: number) {
-  return useQuery({
+export function useRunners(refetchInterval?: number | ((runners: Runner[] | undefined) => number | false)) {
+  return useQuery<Runner[]>({
     queryKey: runnersKey,
-    refetchInterval,
+    refetchInterval: typeof refetchInterval === "function" ? (q) => refetchInterval(q.state.data) : refetchInterval,
     queryFn: ({ signal }) => api<Runner[]>("GET", "/api/runners", undefined, signal),
   });
 }

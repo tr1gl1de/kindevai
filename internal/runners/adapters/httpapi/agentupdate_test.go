@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
@@ -114,5 +115,53 @@ func TestAgentUpdateBulkAPI(t *testing.T) {
 	}
 	if len(e.cmds.kinds) != 1 {
 		t.Fatalf("commands %v", e.cmds.kinds)
+	}
+}
+
+// KIN-257 AC: while an update runs (requested, no outcome yet), a second request is refused with 409
+// agent_update_running before the step-up, the bulk action reports it per runner, and the runner shows it pending.
+func TestAgentUpdateAPIRefusesWhileOneRuns(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	id := e.approvedRunner(t)
+	path := "/api/runners/" + id + "/agent-update"
+	e.reports(t, id, "s1", "1.4.0", []string{protocol.CommandAgentUpdate}, nil)
+	e.stepUps.Add(1)
+	w := e.do(t, "owner", "POST", path, nil)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("update = %d %s", w.Code, w.Body)
+	}
+	v := decode[AgentUpdateView](t, w)
+	rv := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil))
+	if rv.AgentUpdatePending == nil || rv.AgentUpdatePending.RequestID != v.RequestID || rv.AgentUpdatePending.To != "1.5.0" {
+		t.Fatalf("pending %+v", rv.AgentUpdatePending)
+	}
+	list := decode[[]RunnerView](t, e.do(t, "owner", "GET", "/api/runners", nil))
+	if len(list) != 1 || list[0].AgentUpdatePending == nil {
+		t.Fatalf("list %+v", list)
+	}
+	if w := e.do(t, "owner", "POST", path, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"agent_update_running"`) {
+		t.Fatalf("second = %d %s", w.Code, w.Body)
+	}
+	e.stepUps.Add(1)
+	w = e.do(t, "owner", "POST", "/api/runners/agent-update", AgentUpdateBulkRequest{RunnerIDs: []string{id}})
+	if res := decode[AgentUpdateBulkResult](t, w); w.Code != http.StatusAccepted || len(res.Results) != 1 ||
+		res.Results[0].Error != "agent_update_running" {
+		t.Fatalf("bulk = %d %s", w.Code, w.Body)
+	}
+	if len(e.cmds.kinds) != 1 {
+		t.Fatalf("commands %v", e.cmds.kinds)
+	}
+	// A failure before the swap arrives without a restart (same session): the runner is free again.
+	later := e.now.Load().Add(time.Minute)
+	e.now.Store(&later)
+	e.reports(t, id, "s1", "1.4.0", []string{protocol.CommandAgentUpdate}, &domain.AgentUpdateResult{RequestID: v.RequestID,
+		Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateFailed, Error: "HTTP 404", At: *e.now.Load()})
+	if rv := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil)); rv.AgentUpdatePending != nil {
+		t.Fatalf("still pending %+v", rv.AgentUpdatePending)
+	}
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", path, nil); w.Code != http.StatusAccepted {
+		t.Fatalf("after the outcome = %d %s", w.Code, w.Body)
 	}
 }

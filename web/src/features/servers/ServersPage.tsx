@@ -24,7 +24,8 @@ import "./servers.css";
 /** Owner-only (KIN-218): the machines that run Kindevai's work, with their live load, and adding one over SSH. */
 export function ServersPage() {
   const { t } = useTranslation();
-  const runners = useRunners();
+  // KIN-257: while an agent update runs, refresh until its outcome arrives.
+  const runners = useRunners((rs) => (rs?.some((r) => r.agentUpdatePending) ? 10_000 : false));
   const empty = runners.data !== undefined && listedServers(runners.data).length === 0;
   const add = (
     <Link to="/servers/add" className={buttonClass("primary")}>

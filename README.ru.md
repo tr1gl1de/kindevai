@@ -213,8 +213,11 @@ Owner добавляет машину на странице **Раннеры**: 
 возвращается прежний бинарник. Итог (`updated`, `rolled_back`, `failed`) виден на странице сервера. Provenance сборки
 здесь не проверяется (для этого нужен `gh`): если она обязательна, используйте `install.sh --verify-attestation`.
 Для агента без этого флага показывается команда `install.sh` (API: `POST /api/runners/{id}/agent-update`,
-`POST /api/runners/agent-update` с `runnerIds`; `409` `agent_update_required`, `agent_current` или
-`no_release_version` для dev-сборки Control Plane).
+`POST /api/runners/agent-update` с `runnerIds`; `409` `agent_update_required`, `agent_current`,
+`agent_update_running` или `no_release_version` для dev-сборки Control Plane). Пока у запрошенного обновления нет
+итога (не дольше 45 минут), сервер показывает его как идущее, а второй запрос отклоняется с `409 agent_update_running`
+(KIN-257); ошибка до замены бинарника (загрузка, контрольная сумма, нет релиза) приходит за секунды, без перезапуска
+раннера.
 Защита (KIN-259): при скачивании редиректы допускаются только на `github.com` и хосты релизных файлов GitHub
 (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`); остатки прерванной загрузки удаляются;
 `--timeout` не больше 10 минут, у сервиса обновления 45 минут на всё и 5 минут на откат при остановке. Если сервис

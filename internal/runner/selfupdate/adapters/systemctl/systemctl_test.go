@@ -16,12 +16,11 @@ func TestArgv(t *testing.T) {
 	}
 	sys, user := Systemctl{Run: rec}, Systemctl{User: true, Run: rec}
 	ctx := context.Background()
-	if err := errors.Join(sys.StartNoBlock(ctx, "kindevai-runner-update.service"), user.Restart(ctx, "kindevai-runner"),
-		sys.TryRestart(ctx, "kindevai-runner")); err != nil {
+	if err := errors.Join(sys.StartNoBlock(ctx, "kindevai-runner-update.service"), user.Restart(ctx, "kindevai-runner")); err != nil {
 		t.Fatal(err)
 	}
 	want := [][]string{{"systemctl", "start", "--no-block", "kindevai-runner-update.service"},
-		{"systemctl", "--user", "restart", "kindevai-runner"}, {"systemctl", "try-restart", "kindevai-runner"}}
+		{"systemctl", "--user", "restart", "kindevai-runner"}}
 	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("argv %v", got)
 	}

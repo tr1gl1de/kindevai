@@ -1,0 +1,17 @@
+# kindevai Runner self-update as a user service (KIN-232): started on demand by the runner
+# (ai-runner run --self-update=user) when the Owner clicks "Update agent" in the Dashboard; never enabled. It
+# downloads the release only from https://github.com/tr1gl1de/kindevai/releases, verifies its SHA-256 against the
+# release's SHA256SUMS, keeps the previous binary as ai-runner.prev, restarts the runner and restores the previous
+# binary if the new agent does not connect within --timeout. Install next to the runner's user unit:
+#   install -D -m 0644 kindevai-runner-update-user.service ~/.config/systemd/user/kindevai-runner-update.service
+[Unit]
+Description=kindevai Runner self-update (user)
+Documentation=https://github.com/tr1gl1de/kindevai
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ai-runner self-update --data-dir %h/.local/share/kindevai-runner --state-dir %S/kindevai-runner-update --unit kindevai-runner --user
+StateDirectory=kindevai-runner-update
+TimeoutStartSec=15min
+UMask=0077
+NoNewPrivileges=yes

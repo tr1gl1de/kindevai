@@ -188,6 +188,21 @@ connected) and `controlPlaneVersion`; **Servers** marks an outdated agent. The C
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
+**Update agent** (KIN-232). On **Servers**, an outdated agent that can update itself gets an **Update agent** action on
+its server page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
+`runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
+release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
+(or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
+(for a system install a polkit rule allows the `kindevai-runner` user exactly that). The update unit downloads the
+release only from `https://github.com/tr1gl1de/kindevai/releases`, over HTTPS, derives the asset name itself and checks
+its SHA-256 against the release's `SHA256SUMS`; it refuses a version that is not newer than the installed one. It
+keeps the previous binary as `ai-runner.prev`, swaps in the new one with a rename and restarts the runner; if the new
+agent does not connect to the Control Plane within 2 minutes, the previous binary comes back and runs again. The
+outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build provenance is not checked here (that needs
+`gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
+command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
+`agent_update_required`, `agent_current`, or `no_release_version` for a development build of the Control Plane).
+
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
@@ -464,9 +479,11 @@ ai-runner fingerprint                                    # compare with the runn
   (`--attachments-quota-mb` / `KINDEV_ATTACHMENTS_QUOTA_MB`, 0 turns uploads off). Files live under
   `<data>/artifacts/attachments` (included in `ai-platform export`); drafts never sent are removed after 24 hours and
   files go with their task.
-  Retention (KIN-229): files are needed only while the task is worked on. Once the task is COMPLETED, FAILED or
-  CANCELLED, the 10-minute sweep removes its files after `--attachments-terminal-grace` /
-  `KINDEV_ATTACHMENTS_TERMINAL_GRACE` (default `1h`, `0` = with the next sweep); sent files of a task still open go
+  Retention (KIN-229): files are needed only while the task is worked on. Once the task is COMPLETED or CANCELLED,
+  the 10-minute sweep removes its files after `--attachments-terminal-grace` / `KINDEV_ATTACHMENTS_TERMINAL_GRACE`
+  (default `1h`, `0` = with the next sweep). A FAILED task can be retried, so its files stay for
+  `--attachments-failed-grace` / `KINDEV_ATTACHMENTS_FAILED_GRACE` (default `168h` = 7 days, `0` = the terminal
+  grace; KIN-256); a retry cancels the pending removal and failing again starts the grace over. Sent files of a task still open go
   after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). The Owner or a
   project admin can delete a sent file at any time (e.g. a secret sent by mistake). A removed file keeps its name,
   size and SHA-256: the chat shows it as removed with the reason, its download answers 410, and every removal is
@@ -1182,6 +1199,13 @@ What happens:
    the service restarts. If the previous Control Plane then refuses a database the new one already migrated, the
    installer prints the newest pre-migration backup and the commands to restore it.
 
+**From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
+**Servers** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
+rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
+`--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
+that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
+would come back from the template).
+
 **Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
 an export as well is still a good idea:
 
@@ -1207,7 +1231,7 @@ Control Plane does not start** — free disk space or fix the directory's permis
 holds secrets encrypted with the installation key, which it does not contain: restore it on the same installation.
 
 To roll back an upgrade with it (Docker paths shown; for a binary install use the data directory, e.g.
-`/var/lib/kindevai/data`):
+`/var/lib/kindevai`):
 
 1. Stop the Control Plane: `docker compose stop cp` (or `systemctl stop kindevai`).
 2. Replace the database with the copy and drop the old WAL files (the image has no shell):

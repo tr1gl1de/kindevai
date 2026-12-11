@@ -259,7 +259,7 @@ run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; 
 run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads again"
 [ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "re-provisioning enrolled again"
 [ "$(grep -c -- "--ci-workloads" "$u")" = 1 ] || bad "re-provisioning changed the unit"
-[ "$(find "$(dirname "$u")" -type f | wc -l)" -eq 1 ] || bad "re-provisioning wrote a second unit"
+[ "$(find "$(dirname "$u")" -type f ! -name kindevai-runner-update.service | wc -l)" -eq 1 ] || bad "re-provisioning wrote a second unit"
 fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; run runner --ci-workloads --bin-dir "$HOME/b"
 fails "ci workloads without a docker group"
 fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(user_unit kindevai-runner)" " --ci-workloads\$"
@@ -369,7 +369,7 @@ sed -i -e 's#^\(ExecStart=.*\)$#\1 --max-parallel-steps 2 --measure-space#' -e '
   -e 's/^Restart=.*/Restart=no/' "$u"
 printf '%s\n' '[Service]' 'Environment=HTTPS_PROXY=http://proxy.internal:3128' 'LimitNOFILE=65536' >>"$u"
 latest 1.2.4; run runner --upgrade; ok "merge"
-has "merge: operator flags" "$u" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --max-parallel-steps 2 --measure-space\$"
+has "merge: operator flags" "$u" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --self-update=user --max-parallel-steps 2 --measure-space\$"
 has "merge: managed stop timeout" "$u" "^TimeoutStopSec=60s\$"; has "merge: managed restart" "$u" "^Restart=on-failure\$"
 has "merge: operator env" "$u" "^Environment=HTTPS_PROXY=http://proxy.internal:3128\$"; has "merge: operator limit" "$u" "^LimitNOFILE=65536\$"
 [ "$(grep -c '^ExecStart=' "$u")" = 1 ] || bad "merge: one ExecStart"
@@ -423,6 +423,39 @@ fresh; rc=0; sh -s -- control-plane --no-service <"$script" >"$tmp/out" 2>&1 || 
 for t in '{{ .ProjectName }}_' '{{ .ProjectName }}-runner_'; do
   grep -qF "name_template: \"$t{{ .Version }}_{{ .Os }}_{{ .Arch }}\"" "$here/../.goreleaser.yaml" || bad "archive names differ from .goreleaser.yaml"
 done
+
+# ---- KIN-232: agent updates from the Dashboard (the update unit, the runner's opt-in, the polkit rule) ----
+fresh; run runner; ok "user self-update"; uu=$(user_unit kindevai-runner-update)
+has "user opt-in" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --self-update=user\$"
+has "user update unit" "$uu" "^ExecStart=$HOME/.local/bin/ai-runner self-update --data-dir $HOME/.local/share/kindevai-runner --state-dir %S/kindevai-runner-update --unit kindevai-runner --user\$"
+has "user update unit: oneshot" "$uu" "^Type=oneshot\$"; ! grep -q '^\[Install\]' "$uu" || bad "the update unit is enabled"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user install wrote a polkit rule"
+says "update unit reported" "Wrote $uu"
+run runner; ok "user self-update again"; quiet "update unit unchanged" "Wrote $uu"
+fresh; export FAKE_UID=0; run runner --bin-dir "$HOME/b"; ok "system self-update"
+su="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner-update.service"
+has "system opt-in" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --self-update=system\$"
+has "system update unit" "$su" "^ExecStart=$HOME/b/ai-runner self-update --data-dir $KINDEV_INSTALL_STATE_DIR/kindevai-runner --state-dir /var/lib/kindevai-runner-update --unit kindevai-runner\$"
+has "system update unit: state dir" "$su" "^StateDirectory=kindevai-runner-update\$"
+! grep -q '^User=' "$su" || bad "the system update unit must run as root"
+p="$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-update.rules"
+has "update polkit: user" "$p" 'subject.user === "kindevai-runner"'
+has "update polkit: unit" "$p" 'action.lookup("unit") === "kindevai-runner-update.service"'
+has "update polkit: start only" "$p" 'action.lookup("verb") === "start"'
+! grep -q -e 'stop' -e 'restart' -e 'slice' "$p" || bad "update polkit allows more than starting the update unit"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-slices.rules" ] || bad "the CI rule was written without --ci-workloads"
+# An existing unit from before KIN-232 gains the opt-in once, keeping the operator's flags.
+fresh; run runner; u=$(user_unit kindevai-runner); rm -f "$(user_unit kindevai-runner-update)"
+sed -i 's# --self-update=user# --measure-space#' "$u"
+run runner; ok "opt-in merged"; has "opt-in merged" "$u" " --measure-space --self-update=user\$"
+run runner; [ "$(grep '^ExecStart=' "$u" | grep -o -- '--self-update' | wc -l)" -eq 1 ] || bad "opt-in merged twice"
+[ -f "$(user_unit kindevai-runner-update)" ] || bad "upgrade did not add the update unit"
+# An operator who opted out with another value keeps it (one --self-update flag).
+sed -i 's#--self-update=user#--self-update=#' "$u"; run runner; ok "opt-out kept"
+[ "$(grep '^ExecStart=' "$u" | grep -o -- '--self-update' | wc -l)" -eq 1 ] || bad "opt-out overridden"
+# A dry run writes no update unit.
+fresh; run runner; rm -f "$(user_unit kindevai-runner-update)"; latest 1.2.4; run runner --upgrade --dry-run; ok "dry run self-update"
+says "dry run: update unit" "Would write $(user_unit kindevai-runner-update)"; [ ! -e "$(user_unit kindevai-runner-update)" ] || bad "dry run wrote the update unit"
 
 [ "$fail" -ne 0 ] || echo "install.sh tests: ok"
 exit "$fail"

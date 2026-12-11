@@ -79,6 +79,8 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64", WSL: true, MaxParallelSteps: 3, Terminal: true,
 		Workloads:    &protocol.WorkloadsCapability{Docker: true, CgroupV2: true, StrictSandbox: true, Modes: []string{"dind"}},
 		AgentVersion: "1.4.0", Commands: []string{protocol.CommandCancel, protocol.CommandAssign}, // KIN-231
+		Update: &protocol.AgentUpdateResult{RequestID: "q1", Version: "1.4.0", From: "1.3.0", Status: protocol.UpdateUpdated,
+			At: "2026-11-24T11:59:00Z"}, // KIN-232
 		SeededRepos: []string{"acme/web", "acme/api"}, Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
@@ -93,6 +95,10 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		got.AgentVersion != "1.4.0" || !slices.Equal(got.Commands, []string{protocol.CommandAssign, protocol.CommandCancel}) ||
 		!got.Terminal || got.Workloads == nil || !slices.Equal(got.Workloads.Modes, []string{"dind"}) || !got.Workloads.StrictSandbox {
 		t.Fatalf("capabilities = %+v", got)
+	}
+	if u := s.caps[0].Update; u == nil || u.RequestID != "q1" || u.Status != protocol.UpdateUpdated || u.From != "1.3.0" ||
+		!u.At.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("update = %+v", u)
 	}
 	if got := s.vols[0][0]; got.AvailableBytes != 40 || !got.ReportedAt.Equal(now) || got.Role != domain.RoleWorkspaces {
 		t.Fatalf("volume = %+v", got)
@@ -229,5 +235,22 @@ func TestInvalidTelemetryClosesTheConnection(t *testing.T) {
 				t.Fatalf("close %d", code)
 			}
 		})
+	}
+}
+
+// KIN-232: an update outcome this Control Plane does not accept is dropped; the capabilities still count.
+func TestInvalidUpdateResultIsDropped(t *testing.T) {
+	t.Parallel()
+	s := &sink{}
+	e := newEnv(t, opts{messages: TelemetryMessages(s, time.Now, nil)})
+	e.approve(t)
+	c, _ := e.connect(t)
+	send(t, c, protocol.TypeCapabilities, protocol.Capabilities{OS: "linux", Arch: "amd64",
+		Update: &protocol.AgentUpdateResult{RequestID: "q1", Version: "1.4.0", Status: "pwned\x1b", At: "now"}})
+	waitFor(t, "capabilities", func() bool { _, cp, _ := s.count(); return cp == 1 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.caps[0].Update != nil {
+		t.Fatalf("invalid update stored: %+v", s.caps[0].Update)
 	}
 }

@@ -33,7 +33,9 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 - **As root**: a system service `kindevai-runner` with its own user, data in `/var/lib/kindevai-runner` and a
   separate CLI home. **As a user**: a systemd user service (WSL2 — the CLIs use your logins), or a launchd agent on
   macOS.
-- Run it again to upgrade; the enrollment and an existing service file are kept.
+- Run it again with `--upgrade` to upgrade: the enrollment is kept, the service file is merged (your flags stay,
+  previous file `<unit>.bak`), and a runner that does not stay up is rolled back. With systemd the runner can later be
+  updated from the panel — see [Updating runners](#update).
 
 !!! tip "Keep a user service running after logout"
     `sudo loginctl enable-linger "$(id -un)"`
@@ -115,8 +117,27 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
     With `--ci-workloads` the runner's service joins the `docker` group, which is root-equivalent on that host. AI
     attempts there run only in the strict sandbox, which hides Docker from them.
 
-On an existing runner, the installer writes the polkit rule but keeps your service file — see
-[Upgrading → enable CI workloads](upgrading.md#ci-workloads). Everything else: [GitHub Actions runners](github-runners.md).
+On an existing runner, the same command writes the polkit rule and merges the CI settings into the service file —
+see [Upgrading → enable CI workloads](upgrading.md#ci-workloads). Everything else: [GitHub Actions runners](github-runners.md).
+
+## Updating runners { #update }
+
+Keep runners on the Control Plane's release. **Infrastructure → Servers** marks an older agent with
+**Agent outdated**; an action it does not implement is refused with `agent_update_required`.
+
+=== "From the panel"
+
+    **Update agent** on the server's page, or **Update outdated agents (n)** on the list (Owner, confirmation and
+    step-up, audited). The runner downloads the Control Plane's release from GitHub, checks the SHA-256, swaps the
+    binary and rolls back if the new agent does not reconnect within 2 minutes. Needs a runner installed or upgraded
+    by `install.sh` on Linux with systemd — details in [Upgrading → Update agents](upgrading.md#update-agent).
+
+=== "On the host"
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
+    # system service: ... | sudo sh -s -- runner --upgrade   options: --version X.Y.Z --dry-run --yes --verify-attestation
+    ```
 
 ## Useful `ai-runner run` flags
 
@@ -128,6 +149,7 @@ On an existing runner, the installer writes the polkit rule but keeps your servi
 | `--measure-space` | report space consumers to the Storage page (every 6 h) |
 | `--usage-probe` | refresh Claude Code usage limits with a zero-token probe |
 | `--repo-seed owner/name=/abs/path` | fill a large repository's first mirror from a local checkout |
+| `--self-update=system\|user` | allow **Update agent** from the panel (set by `install.sh` with systemd; empty turns it off) |
 | `--allow-terminal` | let the Owner open a shell on this host from the Dashboard (off by default; **outside the sandbox**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | GitHub Actions runners, see [GitHub Actions runners](github-runners.md) |
 

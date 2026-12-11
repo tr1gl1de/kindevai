@@ -2,6 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "../../api/client";
 import { runnersKey } from "./queries";
 import type {
+  AgentUpdateBulkResult,
+  AgentUpdateRequested,
   CreateEnrollmentTokenResult,
   EnrollmentToken,
   MirrorPrune,
@@ -95,6 +97,24 @@ export function usePruneMirrors(id: string) {
   return useMutation({
     mutationFn: () => api<MirrorPrune>("POST", `${path(id)}/mirrors/prune`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runners", id, "mirrors"] }),
+  });
+}
+
+/** KIN-232: asks the runner to update its agent to the Control Plane's release; 403 step_up_required asks for step-up. */
+export function useUpdateAgent(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<AgentUpdateRequested>("POST", `${path(id)}/agent-update`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.runners }),
+  });
+}
+
+/** KIN-232: asks several runners to update their agents (step-up scope agent_update:all). */
+export function useUpdateAgents() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runnerIds: string[]) => api<AgentUpdateBulkResult>("POST", "/api/runners/agent-update", { runnerIds }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.runners }),
   });
 }
 

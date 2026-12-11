@@ -354,6 +354,31 @@ export interface RunnerCapabilities {
   commands?: string[] | null;
   /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
   terminal?: boolean;
+  /** KIN-232: the last self-update the agent reported (null: none). */
+  update?: AgentUpdateResult | null;
+}
+
+/** KIN-232: the outcome of a self-update as the runner reported it. */
+export interface AgentUpdateResult {
+  requestId: string;
+  version: string;
+  from: string;
+  status: "updated" | "rolled_back" | "failed";
+  error: string;
+  at: string;
+}
+
+/** POST /api/runners/{id}/agent-update → 202. */
+export interface AgentUpdateRequested {
+  runnerId: string;
+  requestId: string;
+  from: string;
+  to: string;
+}
+
+/** POST /api/runners/agent-update {runnerIds} → 202: each runner requested, or refused with an error code. */
+export interface AgentUpdateBulkResult {
+  results: { runnerId: string; status: "requested" | "refused"; requestId?: string; from?: string; to?: string; error?: string }[];
 }
 
 // Storage Overview (GET /api/storage/overview, KIN-20; metrics per KB KIN-A-26).

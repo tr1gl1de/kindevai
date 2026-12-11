@@ -1,0 +1,136 @@
+# Подключение раннеров
+
+**Раннер** — машина, на которой на самом деле работают AI CLI. На ней запущен демон `ai-runner`, который держит
+одно **исходящее** WebSocket-соединение (`wss://`) с Control Plane — без входящих портов и VPN.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor O as Владелец
+  participant CP as Control Plane
+  participant R as Хост раннера
+  O->>CP: Раннеры → Добавить раннер
+  CP-->>O: одноразовый токен (10 мин)
+  O->>R: install.sh runner --server https://…
+  R->>R: генерирует ключ Ed25519
+  R->>CP: enroll(токен, публичный ключ)
+  CP-->>O: раннер в статусе «ожидает»
+  O->>R: ai-runner fingerprint
+  O->>CP: сверяет SHA256:… и одобряет для проектов
+  R->>CP: подключение (подпись challenge-response)
+  CP-->>R: работа только по одобренным проектам
+```
+
+## Вариант 1: установщик
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
+```
+
+- Спрашивает одноразовый токен из **Раннеры → Добавить раннер** скрытым вводом (или `--token-file <файл 0600>`).
+  Токен никогда не передаётся аргументом.
+- Проверяет хост (git, `nft`, user namespaces, ядро) и подсказывает исправления.
+- **От root**: системный сервис `kindevai-runner` со своим пользователем, данные в `/var/lib/kindevai-runner` и
+  отдельный домашний каталог для CLI. **От пользователя**: пользовательский сервис systemd (WSL2 — CLI используют
+  ваши логины) или агент launchd на macOS.
+- Повторный запуск обновляет; регистрация и существующий файл сервиса сохраняются.
+
+!!! tip "Чтобы пользовательский сервис работал после выхода из системы"
+    `sudo loginctl enable-linger "$(id -un)"`
+
+## Вариант 2: подготовить сервер по SSH { #ssh }
+
+Инфраструктура → Серверы → **Добавить сервер по SSH** готовит сервер **Ubuntu или Debian** (x86_64/aarch64,
+systemd, apt) без вашего входа на него. Нужен `--public-url`.
+
+1. **Ключ хоста** — мастер показывает отпечаток `SHA256:` сервера; сверьте его с
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` на сервере и подтвердите.
+2. **Вход** — root, пользователь с sudo без пароля или с паролем sudo; пароль или приватный ключ. Учётные данные
+   живут **только в памяти задания**: не сохраняются, не логируются и не попадают в командную строку.
+3. **Проверка и план** — проверка только на чтение (ОС, CPU, память, диск, Docker, cgroup v2, доступ к GitHub…).
+   Шаги, меняющие систему (пакеты, Docker), помечены как опасные.
+4. **Установка** — подтверждается step-up. Control Plane запускает там `install.sh runner --ci-workloads`; затем
+   раннер появляется на странице «Раннеры» для обычной сверки отпечатка.
+
+Подготовка никогда не трогает чужие контейнеры, firewall, настройки SSH или версию ОС и не перезагружает сервер.
+Повторный запуск безопасен.
+
+## Вариант 3: вручную
+
+1. Скачайте `kindevai-runner_<version>_<os>_<arch>.tar.gz` и `SHA256SUMS` из GitHub Release:
+
+    ```bash
+    sha256sum --check --ignore-missing SHA256SUMS
+    tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner && sudo install -m 0755 ai-runner /usr/local/bin/
+    ```
+
+2. Зарегистрируйте раннер командами из начала нужного файла сервиса: `deploy/runner/kindevai-runner.service`
+   (systemd, свой пользователь), `kindevai-runner-user.service` (WSL2 / ваш пользователь) или
+   `io.kindevai.runner.plist` (macOS).
+
+    ```bash
+    ai-runner enroll --server https://kindevai.example.com   # скрытый ввод токена
+    ai-runner fingerprint                                    # сверьте перед одобрением
+    ```
+
+## Одобрите и залогиньте CLI
+
+1. Сверьте `ai-runner fingerprint` с карточкой раннера и **одобрите его для конкретных проектов**. Потом можно
+   поменять проекты, отключить/включить или отозвать раннер (отзыв окончателен).
+2. Залогиньте CLI **там, где работает раннер, от пользователя раннера**:
+
+    ```bash
+    claude setup-token                               # на любой машине с браузером
+    ai-runner cli-login claude                       # вставьте токен (скрытый ввод)
+    ai-runner cli-login codex -- --with-api-key      # Codex: API-ключ
+    ai-runner cli-login status                       # чем залогинен каждый CLI, срок токена
+    ```
+
+    Для системного сервиса укажите его каталог CLI: установщик печатает точную строку
+    `sudo -u kindevai-runner ai-runner cli-login claude --cli-home …`.
+
+3. `ai-runner test-network` проверяет выход в сеть и доступность строгой песочницы.
+
+## Строгая сетевая песочница (Linux, WSL2)
+
+Обход разрешений CLI (`--dangerously-skip-permissions` и подобные) разрешён **только** внутри песочницы. Нужны ядро
+5.12+, `nft` и непривилегированные user namespaces. Ubuntu 24.04 их ограничивает:
+
+```bash
+echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kindevai-userns.conf
+sudo sysctl --system
+```
+
+Без неё (macOS или профиль не `strict`) CLI работает на хосте от пользователя раннера и спрашивает разрешения перед
+действиями. Подробнее: [Модель безопасности](security.md#sandbox).
+
+## CI-нагрузки (`--ci-workloads`) { #ci-workloads }
+
+Linux-раннер с Docker может также держать **раннеры GitHub Actions** для ваших репозиториев:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sudo sh -s -- runner --ci-workloads --server https://kindevai.example.com
+```
+
+!!! warning "Эквивалент root"
+    С `--ci-workloads` сервис раннера входит в группу `docker`, а это эквивалент root на этом хосте. ИИ-попытки там
+    выполняются только в строгой песочнице, которая скрывает от них Docker.
+
+На уже установленном раннере установщик пишет правило polkit, но сохраняет ваш файл сервиса — см.
+[Обновление → включить CI-нагрузки](upgrading.md#ci-workloads). Всё остальное: [Раннеры GitHub Actions](github-runners.md).
+
+## Полезные флаги `ai-runner run`
+
+| Флаг | Что делает |
+|---|---|
+| `--projects <id,…>` | принимать работу только по этим проектам (проверяет сам раннер) |
+| `--max-parallel-steps N` | не больше N шагов одновременно |
+| `--cli-home <dir>` | отдельный домашний каталог для логинов CLI, не ваш |
+| `--measure-space` | отчёт о потребителях места для страницы «Хранилище» (раз в 6 ч) |
+| `--usage-probe` | обновлять лимиты Claude Code запросом без расхода токенов |
+| `--repo-seed owner/name=/abs/path` | заполнить первое зеркало большого репозитория из локальной копии |
+| `--allow-terminal` | разрешить владельцу открыть shell на этом хосте из панели (по умолчанию выключено; **вне песочницы**) |
+| `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | раннеры GitHub Actions, см. [Раннеры GitHub Actions](github-runners.md) |
+
+Полный список: [Справочник настроек](configuration.md#runner). Засыпающий ноутбук — не проблема: его попытки
+становятся `UNKNOWN` и сверяются, когда он вернётся.

@@ -72,7 +72,8 @@ runner:
 As root the service runs as its own system user; otherwise as a systemd user service (launchd on macOS).
 With systemd the runner can also be updated from the Dashboard ("Update agent"): it runs with --self-update and may
 start only kindevai-runner-update.service, which installs the Control Plane's release from GitHub (SHA-256 verified)
-and rolls back if the new agent does not connect. Remove --self-update from the runner's unit to opt out.
+and rolls back if the new agent does not connect. To opt out, set --self-update= (empty) in the runner's unit:
+a removed flag comes back with the next upgrade.
 Run the same command again (or with --upgrade) to upgrade. The previous binary is kept as <binary>.prev and comes back
 when the new one fails its health check. The runner's service file is merged: Kindevai's settings are updated, your own
 flags and settings are kept (previous file: <unit>.bak). The Control Plane's service file is kept as it is; the Control
@@ -620,7 +621,8 @@ EOF
 # KIN-232: updates from the Dashboard. The runner's unit opts in (ai-runner run --self-update=system|user); the runner
 # may only start this oneshot unit, which runs `ai-runner self-update` (as root for a system install): GitHub release
 # only, SHA-256 verified, rolled back if the new agent does not connect. Kindevai manages the file. A release without
-# the template (before KIN-232) installs none. Remove --self-update from the runner's unit to opt out.
+# the template (before KIN-232) installs none. To opt out, set --self-update= (empty) on the runner's ExecStart: the
+# merge keeps it (a removed flag would come back from the template).
 update_unit_file() { echo "$(dirname "$UNIT")/$NAME-update.service"; }
 same_file() { [ -f "$1" ] && [ "$(cat "$1")" = "$(cat "$2")" ]; } # cmp is not on every minimal system
 

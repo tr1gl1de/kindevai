@@ -192,7 +192,7 @@ instead. Runners from before this release implement the commands that existed th
 its server page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
-(or `user`; `install.sh` sets it, Linux with systemd only) and then may only start `kindevai-runner-update.service`
+(or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
 (for a system install a polkit rule allows the `kindevai-runner` user exactly that). The update unit downloads the
 release only from `https://github.com/tr1gl1de/kindevai/releases`, over HTTPS, derives the asset name itself and checks
 its SHA-256 against the release's `SHA256SUMS`; it refuses a version that is not newer than the installed one. It
@@ -1201,7 +1201,8 @@ What happens:
 **Servers** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
-that unit. To opt out, remove `--self-update` from the runner's `ExecStart` line.
+that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
+would come back from the template).
 
 **Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
 an export as well is still a good idea:

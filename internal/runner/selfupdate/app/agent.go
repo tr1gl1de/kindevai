@@ -36,9 +36,19 @@ type Agent struct {
 	Now     func() time.Time
 	Logger  *slog.Logger
 
-	mu    sync.Mutex
-	local *protocol.AgentUpdateResult // a request this process could not hand to the update unit
+	mu      sync.Mutex
+	local   *protocol.AgentUpdateResult // a request this process could not hand to the update unit
+	running *pendingUpdate              // the request handed to the update unit, until its result appears
 }
+
+// pendingUpdate is a request the update unit is working on. Every outcome restarts the daemon, so it lives at most
+// until then; staleRunning bounds it if the updater died without a result.
+type pendingUpdate struct {
+	requestID string
+	at        time.Time
+}
+
+const staleRunning = 30 * time.Minute
 
 func (a *Agent) logger() *slog.Logger {
 	if a.Logger == nil {
@@ -74,8 +84,23 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 		log.Info("ignoring agent.update", "version", req.Version, "reason", err)
 		return nil
 	}
-	if res, err := a.Files.Result(); err == nil && res != nil && res.RequestID == req.RequestID {
+	res, _ := a.Files.Result()
+	if res != nil && res.RequestID == req.RequestID {
 		log.Info("agent.update already handled", "request", req.RequestID, "status", res.Status)
+		return nil
+	}
+	a.mu.Lock()
+	run := a.running
+	busy := run != nil && run.requestID != req.RequestID && (res == nil || res.RequestID != run.requestID) &&
+		a.now().Sub(run.at) < staleRunning
+	same := run != nil && run.requestID == req.RequestID
+	a.local = nil // a new request: an earlier local failure is no longer the latest outcome
+	a.mu.Unlock()
+	if same {
+		return nil
+	}
+	if busy { // the unit is still updating: starting it again would do nothing, and the new request would hang
+		a.fail(target, req.RequestID, "another agent update is still running; try again when it has finished")
 		return nil
 	}
 	err := a.Files.SaveRequest(req)
@@ -84,16 +109,24 @@ func (a *Agent) Command(ctx context.Context, c protocol.Command) error {
 	}
 	if err != nil {
 		log.Error("cannot start the agent update", "err", err)
-		a.mu.Lock()
-		a.local = &protocol.AgentUpdateResult{RequestID: req.RequestID, Version: target.String(),
-			From: protocol.SanitizeUpdateError(a.Version), Status: protocol.UpdateFailed,
-			Error: protocol.SanitizeUpdateError("could not start " + domain.UpdateUnit + ": " + err.Error()),
-			At:    a.now().UTC().Format(time.RFC3339)}
-		a.mu.Unlock()
+		a.fail(target, req.RequestID, "could not start "+domain.UpdateUnit+": "+err.Error())
 		return nil
 	}
+	a.mu.Lock()
+	a.running = &pendingUpdate{requestID: req.RequestID, at: a.now()}
+	a.mu.Unlock()
 	log.Info("agent update started", "from", a.Version, "to", target.String(), "unit", domain.UpdateUnit)
 	return nil
+}
+
+// fail keeps a failure of this process as the outcome to report.
+func (a *Agent) fail(target protocol.Version, requestID, msg string) {
+	a.logger().Warn("agent update refused", "request", requestID, "reason", msg)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.local = &protocol.AgentUpdateResult{RequestID: requestID, Version: target.String(),
+		From: protocol.SanitizeUpdateError(a.Version), Status: protocol.UpdateFailed,
+		Error: protocol.SanitizeUpdateError(msg), At: a.now().UTC().Format(time.RFC3339)}
 }
 
 // Authorized records that the Control Plane authorized this agent (the updater waits for it after a restart).

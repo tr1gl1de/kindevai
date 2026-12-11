@@ -6,6 +6,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -67,7 +68,11 @@ func (u *Updater) Run(ctx context.Context) (*protocol.AgentUpdateResult, error) 
 	if err != nil {
 		return nil, fmt.Errorf("reading the update request: %w", err)
 	}
-	if prev, err := u.Files.Result(); err == nil && prev != nil && prev.RequestID == req.RequestID {
+	prev, err := u.Files.Result()
+	if err != nil { // an unreadable result: go on (it is replaced), but never restart a runner for a refused version
+		u.Logger.Warn("reading the previous update result", "err", err)
+	}
+	if prev != nil && prev.RequestID == req.RequestID {
 		u.Logger.Info("update request already handled", "request", req.RequestID, "status", prev.Status)
 		return nil, nil
 	}
@@ -83,6 +88,11 @@ func (u *Updater) Run(ctx context.Context) (*protocol.AgentUpdateResult, error) 
 	// Recorded before the restart: the new agent reports it on its first connect.
 	u.save(u.stamp(res, protocol.UpdateUpdated, nil))
 	since := u.Now()
+	// The restart, the wait and the rollback finish even if the unit is being stopped: a rollback that restores the
+	// binary but cannot restart the daemon would leave the new binary running.
+	tail, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.Timeout+2*time.Minute)
+	defer cancel()
+	ctx = tail
 	err = u.Units.Restart(ctx, u.Unit)
 	if err == nil {
 		err = u.await(ctx, target, since)
@@ -157,7 +167,9 @@ func (u *Updater) install(ctx context.Context, target protocol.Version) error {
 	return u.Binary.Swap()
 }
 
-// await waits until the daemon reports target authorized after since, or the timeout.
+// await waits until the daemon reports target authorized after since, or the timeout. The status file is the
+// runner user's: a compromised runner could fake it and keep a bad update, which it could break anyway; the updater
+// only reads it (no link, regular, bounded), so it never widens what that user can do.
 func (u *Updater) await(ctx context.Context, target protocol.Version, since time.Time) error {
 	deadline := since.Add(u.Timeout)
 	for {
@@ -193,6 +205,11 @@ func (u *Updater) finish(ctx context.Context, res protocol.AgentUpdateResult, st
 	r := u.stamp(res, status, cause)
 	u.save(r)
 	u.Logger.Warn("agent update did not complete", "status", status, "err", cause)
+	if errors.Is(cause, domain.ErrNotNewer) || errors.Is(cause, domain.ErrDevBuild) {
+		return &r // the daemon never asks for these: nothing to report by restarting it
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
 	restart := u.Units.TryRestart
 	if replaced {
 		restart = u.Units.Restart

@@ -21,7 +21,8 @@ Group=kindevai-runner
 Environment=KINDEV_RUNNER_CLI_HOME=/var/lib/kindevai-runner-home
 # KIN-232: --self-update=system lets the Owner update this agent from the Dashboard: the daemon may only start
 # kindevai-runner-update.service (polkit rule from install.sh), which downloads the release from GitHub, verifies
-# its SHA-256 and rolls back if the new agent does not connect. Remove the flag to update only with install.sh.
+# its SHA-256 and rolls back if the new agent does not connect. Set --self-update= (empty) to update only
+# with install.sh (a removed flag comes back with the next install.sh upgrade).
 ExecStart=/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner --self-update=system
 StateDirectory=kindevai-runner
 StateDirectoryMode=0700

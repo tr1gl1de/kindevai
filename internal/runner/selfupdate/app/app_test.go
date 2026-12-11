@@ -236,7 +236,11 @@ func TestUpdaterFailsWithoutReplacing(t *testing.T) {
 		if tc.noFetch && len(rel.downloaded) > 0 {
 			t.Errorf("%s: downloaded %v", name, rel.downloaded)
 		}
-		if !slices.Equal(units.calls, []string{"try-restart kindevai-runner"}) {
+		wantUnits := []string{"try-restart kindevai-runner"}
+		if tc.noFetch && name != "platform" { // refused versions: the daemon never asks for them, no restart to report
+			wantUnits = nil
+		}
+		if !slices.Equal(units.calls, wantUnits) {
 			t.Errorf("%s: units %v", name, units.calls)
 		}
 		if len(files.saved) != 1 || files.saved[0].Status != protocol.UpdateFailed {
@@ -325,4 +329,59 @@ func TestAgentReportsLocalFailureAndStatus(t *testing.T) {
 	if files.status == nil || files.status.Version != "1.4.0" || !files.status.AuthorizedAt.Equal(at) {
 		t.Fatalf("status %+v", files.status)
 	}
+}
+
+// KIN-232 review: a second request while the update unit still runs is reported as failed (it would hang), and a
+// local failure does not hide the outcome of a later request.
+func TestAgentSecondRequestWhileRunning(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	files, units := &fakeFiles{}, &fakeUnits{}
+	a := &Agent{Version: "1.4.0", Files: files, Units: units, Now: func() time.Time { return at }}
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r1","version":"1.5.0"}`))
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r1","version":"1.5.0"}`)) // re-delivered
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r2","version":"1.5.0"}`))
+	if len(units.calls) != 1 || files.req.RequestID != "r1" {
+		t.Fatalf("units %v, request %+v", units.calls, files.req)
+	}
+	if r := a.LastResult(); r == nil || r.RequestID != "r2" || r.Status != protocol.UpdateFailed || !strings.Contains(r.Error, "still running") {
+		t.Fatalf("LastResult = %+v", r)
+	}
+	// r1 ended (its result exists): r3 starts the unit again and the r2 failure is no longer the latest outcome.
+	files.result = &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", Status: protocol.UpdateFailed, At: "2026-12-11T10:00:00Z"}
+	_ = a.Command(context.Background(), command(t, `{"requestId":"r3","version":"1.5.0"}`))
+	if len(units.calls) != 2 || files.req.RequestID != "r3" {
+		t.Fatalf("units %v, request %+v", units.calls, files.req)
+	}
+	files.result = &protocol.AgentUpdateResult{RequestID: "r3", Version: "1.5.0", Status: protocol.UpdateRolledBack, At: "2026-12-11T10:05:00Z"}
+	if r := a.LastResult(); r == nil || r.RequestID != "r3" {
+		t.Fatalf("LastResult = %+v", r)
+	}
+}
+
+// KIN-232 review: a stopped unit (cancelled context) still restarts the daemon after the rollback.
+func TestUpdaterRollbackSurvivesCancellation(t *testing.T) {
+	t.Parallel()
+	files := &fakeFiles{req: request()}
+	u, _, bin, units, _ := updater(files)
+	ctx, cancel := context.WithCancel(context.Background())
+	u.Sleep = func(context.Context, time.Duration) error { cancel(); return context.Canceled }
+	u.Units = ctxUnits{units}
+	res, err := u.Run(ctx)
+	if err != nil || res.Status != protocol.UpdateRolledBack || !slices.Contains(bin.calls, "rollback") {
+		t.Fatalf("Run = %+v, %v", res, err)
+	}
+	if !slices.Equal(units.calls, []string{"restart kindevai-runner", "restart kindevai-runner"}) {
+		t.Fatalf("units %v", units.calls)
+	}
+}
+
+// ctxUnits fails a restart on a cancelled context, like systemctl would.
+type ctxUnits struct{ *fakeUnits }
+
+func (u ctxUnits) Restart(ctx context.Context, unit string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return u.fakeUnits.Restart(ctx, unit)
 }

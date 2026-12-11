@@ -56,7 +56,7 @@ func TestRegistrationTokenIsNeverStored(t *testing.T) {
 	repo := sqlite.New(d)
 	svc := &app.Service{Repo: repo, Nodes: workloadsNode{}, Commands: ch, Outbox: out, Tx: tx, Audit: audit,
 		GitHub: tokenGitHub{}, Now: time.Now, NewID: func() string { return "x" }}
-	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 1, InstallationID: 2, FullName: "acme/app", SyncedAt: t0}); err != nil {
+	if err := repo.SaveRepository(t.Context(), domain.Repository{ID: 1, InstallationID: 2, FullName: "acme/app", Private: true, SyncedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
 	rs, err := svc.Deploy(t.Context(), auth.Principal{UserID: "u1", Owner: true},

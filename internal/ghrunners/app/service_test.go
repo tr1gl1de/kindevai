@@ -298,7 +298,7 @@ func TestSyncRegistrationLostAndRename(t *testing.T) {
 	rs := f.deploy(t, 1, 2, "nodea")
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: rs[0].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11},
 		protocol.WorkloadRunnerStatus{ID: rs[1].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 12})
-	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/renamed"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/renamed", Private: true}, {ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}}
 	f.gh.runners[1] = []GitHubRunner{{ID: 12, Name: rs[1].Name}} // 11 was deleted on GitHub
 	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync}); err != nil {
 		t.Fatal(err)
@@ -582,7 +582,7 @@ func TestSyncDoesNotLoseARegistrationMadeDuringTheListing(t *testing.T) {
 	f := newFixture(t)
 	rs := f.deploy(t, 1, 2, "nodea")
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: rs[0].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11})
-	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}}
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true}}
 	f.gh.runners[1] = []GitHubRunner{{ID: 11}}
 	f.svc.GitHub = racyGitHub{f.gh, func() {
 		f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: rs[1].ID, Actual: protocol.ActualIdle, GitHubRunnerID: 12})
@@ -600,7 +600,7 @@ func TestLostRegistrationIsNotRevivedByAnOlderReport(t *testing.T) {
 	f := newFixture(t)
 	r := f.deploy(t, 1, 1, "nodea")[0]
 	f.status(t, "nodea", 1, protocol.WorkloadRunnerStatus{ID: r.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 11})
-	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}}
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true}}
 	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync}); err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,7 @@ func TestSyncGoesOnPastOneRepositorysFailure(t *testing.T) {
 	f.status(t, "nodea", 2, protocol.WorkloadRunnerStatus{ID: a.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 1},
 		protocol.WorkloadRunnerStatus{ID: b.ID, Actual: protocol.ActualIdle, GitHubRunnerID: 2})
 	_, _ = f.repo.RecordDecision(t.Context(), Decision{NodeID: "nodea", ID: "old", ReceivedAt: t0.Add(-DecisionRetention - time.Hour)})
-	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	f.gh.repos = []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true}, {ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}}
 	for _, c := range []struct {
 		err   error
 		retry bool
@@ -660,12 +660,12 @@ func TestRepositoryBackReenablesItsRunners(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	r := f.deploy(t, 1, 1, "nodea")[0]
-	f.gh.repos = []domain.Repository{{ID: 2, InstallationID: 9, FullName: "acme/lib"}}
+	f.gh.repos = []domain.Repository{{ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}}
 	_ = f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
 	if _, err := f.svc.Operate(t.Context(), owner, r.ID, domain.OpStart); !errors.Is(err, domain.ErrRepoUnavailable) {
 		t.Fatalf("start on a gone repository: %v", err)
 	}
-	f.gh.repos = append(f.gh.repos, domain.Repository{ID: 1, InstallationID: 9, FullName: "acme/app"})
+	f.gh.repos = append(f.gh.repos, domain.Repository{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true})
 	_ = f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
 	got, _ := f.repo.Runner(t.Context(), r.ID)
 	if got.Desired != domain.DesiredEnabled || got.Status.Reason != "" || got.Repo.Gone {

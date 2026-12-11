@@ -156,18 +156,21 @@ function Actions({ r }: { r: GHRunner }) {
   const notify = useNotify();
   const op = useGHRunnerOp(r.id);
   const [confirm, setConfirm] = useState<GHRunnerOp | null>(null);
-  const [stepUp, setStepUp] = useState<{ op: GHRunnerOp; scope: string; methods: StepUpMethod[] }>();
+  // KIN-223: the start of a dind runner of a public repository was refused until the Owner accepts the risk.
+  const [askPublicDind, setAskPublicDind] = useState(false);
+  const [stepUp, setStepUp] = useState<{ op: GHRunnerOp; publicDind: boolean; scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const label = (o: GHRunnerOp) => t(`ghRunners.action_${o === "force-stop" ? "force_stop" : o}`);
 
-  async function run(o: GHRunnerOp) {
+  async function run(o: GHRunnerOp, publicDind = false) {
     setError(undefined);
     try {
-      await op.mutateAsync(o);
+      await op.mutateAsync(publicDind && o === "start" ? { op: "start", confirmPublicDind: true } : o);
       notify(t("ghRunners.queued", { action: label(o), name: r.name }));
     } catch (e) {
       const su = stepUpRequired(e);
-      if (su) setStepUp({ op: o, ...su });
+      if (su) setStepUp({ op: o, publicDind, ...su });
+      else if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
       else setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
@@ -224,6 +227,20 @@ function Actions({ r }: { r: GHRunner }) {
           onCancel={() => setConfirm(null)}
         />
       )}
+      {askPublicDind && (
+        <ConfirmDialog
+          title={t("ghRunners.publicDindTitle", { name: r.name })}
+          text={t("ghRunners.publicDindText", { repository: r.repository })}
+          confirmLabel={t("ghRunners.publicDindConfirm")}
+          cancelLabel={t("ghRunners.cancel")}
+          busy={op.isPending}
+          onConfirm={() => {
+            setAskPublicDind(false);
+            void run("start", true);
+          }}
+          onCancel={() => setAskPublicDind(false)}
+        />
+      )}
       {stepUp && (
         <StepUpDialog
           scope={stepUp.scope}
@@ -231,9 +248,9 @@ function Actions({ r }: { r: GHRunner }) {
           methods={stepUp.methods}
           onCancel={() => setStepUp(undefined)}
           onGranted={() => {
-            const o = stepUp.op;
+            const { op: o, publicDind } = stepUp;
             setStepUp(undefined);
-            void run(o);
+            void run(o, publicDind);
           }}
         />
       )}

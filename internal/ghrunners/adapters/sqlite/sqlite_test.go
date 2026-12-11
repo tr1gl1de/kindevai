@@ -25,6 +25,46 @@ func node(t *testing.T, d *sql.DB, id string) {
 	}
 }
 
+// Regression (KIN-223): a loaded runner carries its repository's privacy from the latest listing (it was always
+// false, so a private repository's host-socket runner could not be started and the public-repository guards
+// misfired); a runner whose repository is unknown counts as public (fail closed).
+func TestRunnerCarriesTheRepositoryPrivacy(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	node(t, d, "a1")
+	r := sqlite.New(d)
+	ctx := t.Context()
+	repo := domain.Repository{ID: 42, InstallationID: 7, FullName: "acme/app", Private: true, SyncedAt: t0}
+	if err := r.SaveRepository(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"abc", "orphan"} {
+		x, err := domain.NewRunner(id, "a1", repo, domain.Spec{Resources: domain.Resources{CPUMillis: 1000, MemoryBytes: 1 << 30}}, "u1", t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == "orphan" {
+			x.Repo.ID = 43
+		}
+		if err := r.CreateRunner(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := r.Runner(ctx, "abc"); err != nil || !got.Repo.Private {
+		t.Fatalf("private repository: %+v %v", got.Repo, err)
+	}
+	if got, err := r.Runner(ctx, "orphan"); err != nil || got.Repo.Private {
+		t.Fatalf("unknown repository: %+v %v", got.Repo, err)
+	}
+	repo.Private = false
+	if err := r.SaveRepository(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.Runner(ctx, "abc"); got.Repo.Private {
+		t.Fatal("the repository turned public, the runner still says private")
+	}
+}
+
 func TestRunnerRoundTrip(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Open(t)
@@ -41,7 +81,7 @@ func TestRunnerRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x.Repo.SyncedAt, x.Repo.Private = time.Time{}, false // the listing's fields live in ghrunner_repos
+	x.Repo.SyncedAt = time.Time{} // the listing's time lives in ghrunner_repos only
 	if err := r.CreateRunner(ctx, x); err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +105,9 @@ func TestRunnerRoundTrip(t *testing.T) {
 	}
 	list, _ := r.Runners(ctx, "a1")
 	all, _ := r.Runners(ctx, "")
+	if len(all) != 1 || !all[0].Repo.Private {
+		t.Fatalf("listed runner lost the repository's privacy: %+v", all)
+	}
 	other, _ := r.Runners(ctx, "zz")
 	if len(list) != 1 || len(all) != 1 || len(other) != 0 {
 		t.Fatalf("lists %d %d %d", len(list), len(all), len(other))

@@ -226,9 +226,14 @@ strict egress sandbox; a host without Docker, manageable slices or the strict sa
 - `dind` (default, recommended): a per-runner privileged `docker:dind` sidecar in the runner's slice. The slice
   limits CPU and memory of everything the job starts (containers, `docker build` steps) — verified by integration
   tests. Privileged: it is not a security boundary against malicious workflows, which can become root on the server
-  and escape the limits; use it for trusted private repositories only. The platform does not yet refuse `dind` for a
-  public repository (KIN-223): never deploy runners for a public repository or one that runs pull requests from
-  forks. When the disk runs low the agent prunes only that sidecar's own daemon between jobs; removing the
+  and escape the limits; use it for trusted private repositories only. **Persistent self-hosted runners are not safe
+  for public repositories** (a pull request from a fork runs its workflow on your server): use `isolated` there, or
+  keep the repository private. A `dind` deploy or start for a public repository answers `409 public_repository_dind`
+  unless the Owner confirms the risk (`confirmPublicDind: true`, with a step-up); the wizard offers private
+  repositories only. When a `dind` runner's repository turns public it keeps running, but the Owner gets a
+  `public_repository_dind` alert and an audit entry. Rootless dind and sysbox were considered and not adopted: rootless
+  dind still needs a privileged container, and sysbox means installing a runtime into the host's Docker daemon, which
+  the platform never changes. When the disk runs low the agent prunes only that sidecar's own daemon between jobs; removing the
   runner deletes its volumes. The host's Docker and other containers are never touched.
 - `isolated`: no Docker in the job (no `container:`, `services:` or `docker build`); the safest mode.
 - `host-socket` (trusted opt-in only): the host's Docker socket in the runner. The job is root on the node and
@@ -291,7 +296,7 @@ labels the runner was deployed with; `runs-on: self-hosted` alone matches the de
 #### Operating GitHub runners
 
 **Required permissions.** Only the Owner manages servers and GitHub runners. Removing a runner, force-stopping one,
-bulk remove/force-stop, a deploy in `host-socket` mode and confirming a provisioning job ask for a fresh step-up. The
+bulk remove/force-stop, a deploy in `host-socket` mode, a confirmed `dind` deploy or start for a public repository and confirming a provisioning job ask for a fresh step-up. The
 GitHub App needs the Repository permission **Administration: Read and write** on top of the ones in
 [GitHub App](#github-app); after adding it to an existing App, the owner of each installation must **approve the new
 permission** (GitHub → Settings → Applications → Installed GitHub Apps → the App → review and accept the request), otherwise GitHub refuses runner
@@ -343,7 +348,9 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
   **Re-register** does it at once.
 - `repo_unavailable`: the repository was deleted or the App lost access; its runners are disabled without deleting
   anything and come back when the repository is reachable again. `public_repository`: a `host-socket` runner's
-  repository became public; it is disabled and is not turned back on automatically.
+  repository became public; it is disabled and is not turned back on automatically. `public_repository_dind` (an
+  alert, the runner keeps running): a `dind` runner's repository became public — stop it and redeploy as `isolated`,
+  or make the repository private (the alert then clears).
 - `image_pull_failed`, `offline` (the runner exited) and `failed`: the agent retries with a backoff from 30 s to
   30 min; check the log and the server's network profile/proxy, then **Restart**.
 - A corrupt `<data dir>/workloads/state.json` is moved aside as `state.json.corrupt`; the next desired state from the
@@ -359,6 +366,7 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
 | `409 public_repository` / `409 critical_apps` | `host-socket` is never allowed for a public repository; on a server with other containers or marked as hosting critical apps it needs an explicit confirmation. |
+| `409 public_repository_dind` | `dind` for a public repository needs the Owner's explicit confirmation and a step-up (the runner page asks for both on **Start**; a bulk start never confirms). Prefer `isolated`. |
 | Runner `suspended` with a pressure reason | The governor protects the server; the runner page names the threshold and what brings it back. Decisions: `<data dir>/workloads/governor-decisions.jsonl` and the runner page. |
 | Runner `suspended` / `schedule` or `host_shutdown` | Outside its schedule window, or the server is shutting down or has just booted (120 s settle). No alert is raised. |
 | A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels; compare them with the runner's labels. A drained or stopped runner has no labels. |

@@ -450,3 +450,64 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
   });
 });
+
+describe("GitHub runners: dind on a public repository (KIN-223)", () => {
+  const stopped = ghRunner({ id: "g9", name: "kdv-build01-oss", repository: "acme/oss", manualOff: true, actual: "disabled" });
+
+  it("asks to accept the risk, then confirms the start with step-up", async () => {
+    serve([stopped]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/ghrunners/g9/start", async ({ request }) => {
+        const text = await request.text();
+        bodies.push(text ? JSON.parse(text) : null);
+        if (bodies.length === 1) return apiError(409, "public_repository_dind");
+        if (bodies.length === 2) return json({ error: "step_up_required", message: "confirm", scope: "ghrunner_public_dind:g9", methods: ["password"] }, 403);
+        return json({ ...stopped, manualOff: false, operation: { id: "o", op: "start", since: "2026-12-01T09:00:00Z" } }, 202);
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunner_public_dind:g9", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/g9");
+    await user.click(await screen.findByRole("button", { name: "Start" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Start kdv-build01-oss on a public repository?" });
+    expect(dialog).toHaveTextContent(/pull request from a fork/);
+    await expectAccessible(container);
+    await user.click(within(dialog).getByRole("button", { name: "Start anyway" }));
+    const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies).toEqual([null, { confirmPublicDind: true }, { confirmPublicDind: true }]);
+    await expectStatus("Start: sent to kdv-build01-oss.");
+  });
+
+  it("does not start when the risk is not accepted", async () => {
+    serve([stopped]);
+    let posts = 0;
+    server.use(
+      http.post("/api/ghrunners/g9/start", () => {
+        posts++;
+        return apiError(409, "public_repository_dind");
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g9");
+    await user.click(await screen.findByRole("button", { name: "Start" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Start kdv-build01-oss on a public repository?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(posts).toBe(1);
+  });
+
+  it("explains a bulk start refused for a public repository", async () => {
+    serve([stopped]);
+    server.use(http.post("/api/ghrunners/bulk", () => json({ results: [{ id: "g9", error: "public_repository_dind" }] })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-oss" }));
+    await user.click(screen.getByRole("button", { name: "Start selected" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Start selected" }));
+    expect(await screen.findByText(/kdv-build01-oss: public repository — start it from its page to confirm the risk/)).toBeInTheDocument();
+  });
+});

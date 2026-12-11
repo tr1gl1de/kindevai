@@ -79,6 +79,9 @@ type DeployInput struct {
 	ConfirmOversubscription bool
 	// ConfirmCriticalApps is the Owner's explicit consent to host-socket on a node hosting third-party applications.
 	ConfirmCriticalApps bool
+	// ConfirmPublicDind is the Owner's explicit consent to dind (a privileged sidecar) for a public repository
+	// (KIN-223; the HTTP layer asks a step-up for it).
+	ConfirmPublicDind bool
 }
 
 // checkWire validates a runner against the wire contract (formats, limits).
@@ -157,6 +160,9 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 				return err
 			}
 			info := infos[nodeID]
+			if err := domain.CheckPublicDind(sp.DockerMode, repo, in.ConfirmPublicDind); err != nil {
+				return err
+			}
 			if sp.DockerMode == protocol.DockerModeHostSocket {
 				if err := s.checkHostSocket(ctx, nodeID, repo, in.ConfirmCriticalApps); err != nil {
 					return err
@@ -187,7 +193,8 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 						"dockerMode": Wire(r).EffectiveDockerMode(), "cpuMillis": strconv.FormatInt(sp.Resources.CPUMillis, 10),
 						"memoryBytes":         strconv.FormatInt(sp.Resources.MemoryBytes, 10),
 						"oversubscribe":       strconv.FormatBool(in.ConfirmOversubscription),
-						"confirmCriticalApps": strconv.FormatBool(in.ConfirmCriticalApps)}}); err != nil {
+						"confirmCriticalApps": strconv.FormatBool(in.ConfirmCriticalApps),
+						"confirmPublicDind":   strconv.FormatBool(in.ConfirmPublicDind)}}); err != nil {
 					return err
 				}
 				out = append(out, r)
@@ -320,6 +327,12 @@ var HTTPOps = map[string]string{
 // as a new generation, the operation itself as workloads.action. While it runs, a conflicting operation is
 // refused (domain.ErrOperationInProgress).
 func (s *Service) Operate(ctx context.Context, actor auth.Principal, id, op string) (domain.Runner, error) {
+	return s.OperateConfirmed(ctx, actor, id, op, false)
+}
+
+// OperateConfirmed is Operate with the Owner's confirmation to start a dind runner of a public repository
+// (KIN-223; the HTTP layer asks a step-up for it).
+func (s *Service) OperateConfirmed(ctx context.Context, actor auth.Principal, id, op string, confirmPublicDind bool) (domain.Runner, error) {
 	if err := ownerOnly(actor); err != nil {
 		return domain.Runner{}, err
 	}
@@ -329,24 +342,20 @@ func (s *Service) Operate(ctx context.Context, actor auth.Principal, id, op stri
 	var out domain.Runner
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		var err error
-		out, err = s.operate(ctx, actor, id, op)
+		out, err = s.operateAs(ctx, auditapp.UserActor(actor), id, op, confirmPublicDind)
 		return err
 	})
 	return out, err
 }
 
-func (s *Service) operate(ctx context.Context, actor auth.Principal, id, op string) (domain.Runner, error) {
-	return s.operateAs(ctx, auditapp.UserActor(actor), id, op)
-}
-
 // operateAs runs op on behalf of actor (the Owner, or the system for an automatic reregister).
-func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op string) (domain.Runner, error) {
+func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op string, confirmPublicDind bool) (domain.Runner, error) {
 	r, err := s.Repo.Runner(ctx, id)
 	if err != nil {
 		return domain.Runner{}, err
 	}
 	actionID := strings.ToLower(s.NewID())
-	changed, err := r.Begin(op, actionID, s.Now())
+	changed, err := r.BeginConfirmed(op, actionID, s.Now(), confirmPublicDind)
 	if err != nil {
 		return domain.Runner{}, err
 	}
@@ -372,8 +381,11 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 	if op == domain.OpRemove {
 		kind = KindRemoveRequested
 	}
-	if err := s.Audit.Record(ctx, auditapp.Entry{Actor: actor, Kind: kind, Subject: subject(r.ID),
-		Details: map[string]string{"op": op, "action": actionID, "name": r.Name, "node": r.NodeID}}); err != nil {
+	details := map[string]string{"op": op, "action": actionID, "name": r.Name, "node": r.NodeID}
+	if confirmPublicDind && op == domain.OpStart && r.PublicDind() {
+		details["confirmPublicDind"] = "true"
+	}
+	if err := s.Audit.Record(ctx, auditapp.Entry{Actor: actor, Kind: kind, Subject: subject(r.ID), Details: details}); err != nil {
 		return domain.Runner{}, err
 	}
 	return s.Repo.Runner(ctx, id)

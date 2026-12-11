@@ -43,7 +43,11 @@ export function useGHRunner(id: string) {
 export function useGHRunnerOp(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (op: GHRunnerOp) => (op === "remove" ? api<GHRunner>("DELETE", path(id)) : api<GHRunner>("POST", `${path(id)}/${op}`)),
+    // confirmPublicDind: the Owner accepted the risk of starting a dind runner of a public repository (KIN-223).
+    mutationFn: (v: GHRunnerOp | { op: "start"; confirmPublicDind: true }) => {
+      if (typeof v !== "string") return api<GHRunner>("POST", `${path(id)}/start`, { confirmPublicDind: v.confirmPublicDind });
+      return v === "remove" ? api<GHRunner>("DELETE", path(id)) : api<GHRunner>("POST", `${path(id)}/${v}`);
+    },
     onSuccess: (r) => qc.setQueryData([...ghRunnersKey, id], r),
     onSettled: () => qc.invalidateQueries({ queryKey: ghRunnersKey }),
   });

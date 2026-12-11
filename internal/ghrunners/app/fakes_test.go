@@ -58,7 +58,7 @@ func (m *memRepo) Runners(_ context.Context, nodeID string) ([]domain.Runner, er
 	for _, r := range m.runners {
 		if nodeID == "" || r.NodeID == nodeID {
 			r.Spec.Labels = slices.Clone(r.Spec.Labels)
-			out = append(out, r)
+			out = append(out, m.withPrivacy(r))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -72,7 +72,14 @@ func (m *memRepo) Runner(_ context.Context, id string) (domain.Runner, error) {
 	if !ok {
 		return r, domain.ErrNotFound
 	}
-	return r, nil
+	return m.withPrivacy(r), nil
+}
+
+// withPrivacy mirrors the SQLite adapter: a runner's repository privacy is the latest listing's (ghrunner_repos),
+// unknown = public. The caller holds m.mu.
+func (m *memRepo) withPrivacy(r domain.Runner) domain.Runner {
+	r.Repo.Private = m.repos[r.Repo.ID].Private
+	return r
 }
 
 func (m *memRepo) CreateRunner(ctx context.Context, r domain.Runner) error {
@@ -391,7 +398,9 @@ func newFixture(t *testing.T) *fixture {
 	f.svc = &Service{Repo: f.repo, Nodes: f.nodes, Commands: f.cmds, Outbox: f.out, Tx: directTx{}, Audit: f.audit,
 		GitHub: f.gh, Now: func() time.Time { return f.now },
 		NewID: func() string { n++; return fmt.Sprintf("ID%d", n) }}
-	for _, r := range []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app"}, {ID: 2, InstallationID: 9, FullName: "acme/lib"}} {
+	// Runners are deployed on private repositories (the UI offers only those); 3 is public (KIN-223).
+	for _, r := range []domain.Repository{{ID: 1, InstallationID: 9, FullName: "acme/app", Private: true},
+		{ID: 2, InstallationID: 9, FullName: "acme/lib", Private: true}, {ID: 3, InstallationID: 9, FullName: "acme/oss"}} {
 		r.SyncedAt = t0
 		_ = f.repo.SaveRepository(t.Context(), r)
 	}

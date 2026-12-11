@@ -106,7 +106,10 @@ export function useAlertText() {
       case "ghrunner_suspended":
         return t("alerts.kind_ghrunner_suspended", { subject, reason: a.details.reason ?? "?" });
       case "ghrunner_problem":
-        return t("alerts.kind_ghrunner_problem", { subject, reason: a.details.reason ?? "?" });
+        return t("alerts.kind_ghrunner_problem", {
+          subject,
+          reason: a.details.reason ? t(`ghRunners.reason_${a.details.reason}`, { defaultValue: a.details.reason }) : "?",
+        });
       case "runner_terminal_opened":
         return t("alerts.kind_runner_terminal_opened", { subject, login: a.details.login ?? "?" });
       case "passkey_clone_suspected":

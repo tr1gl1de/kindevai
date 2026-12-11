@@ -129,26 +129,31 @@ const runnerCols = `id, node_id, repo_id, installation_id, repo_full_name, repo_
 	desired, manual_off, removed_generation, github_runner_id, registration, op_id, op_kind, op_at, actual, reason,
 	reason_detail, changed_at, reported_at, usage, created_by, created_at, updated_at, schedule`
 
+// runnerSelect loads runners with their repository's privacy from the latest listing (ghrunner_repos; a repository
+// not listed counts as public, fail closed): the guards on public repositories need it (KIN-217, KIN-223).
+const runnerSelect = "SELECT " + runnerCols +
+	", COALESCE((SELECT p.private FROM ghrunner_repos p WHERE p.repo_id = ghrunners.repo_id), 0) FROM ghrunners"
+
 type scanner interface{ Scan(dest ...any) error }
 
 func scanRunner(row scanner) (domain.Runner, error) {
 	var x domain.Runner
 	var labels, created, updated string
-	var gone, trusted, manualOff int
+	var gone, trusted, manualOff, private int
 	var opID, opKind, opAt, changed, reported, usage, sched sql.NullString
 	sp := &x.Spec
 	err := row.Scan(&x.ID, &x.NodeID, &x.Repo.ID, &x.Repo.InstallationID, &x.Repo.FullName, &gone, &x.Name, &labels,
 		&sp.Image, &sp.DockerMode, &sp.SidecarImage, &trusted, &sp.Resources.CPUMillis, &sp.Resources.MemoryBytes,
 		&sp.Resources.SwapBytes, &sp.Resources.CPUWeight, &sp.Priority, &sp.DrainTimeoutSec, &x.Desired, &manualOff,
 		&x.RemovedGeneration, &x.GitHubRunnerID, &x.Registration, &opID, &opKind, &opAt, &x.Status.Actual,
-		&x.Status.Reason, &x.Status.ReasonDetail, &changed, &reported, &usage, &x.CreatedBy, &created, &updated, &sched)
+		&x.Status.Reason, &x.Status.ReasonDetail, &changed, &reported, &usage, &x.CreatedBy, &created, &updated, &sched, &private)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, domain.ErrNotFound
 	}
 	if err != nil {
 		return x, fmt.Errorf("loading ghrunner: %w", err)
 	}
-	x.Repo.Gone, sp.TrustedHostSocket, x.ManualOff = gone == 1, trusted == 1, manualOff == 1
+	x.Repo.Gone, sp.TrustedHostSocket, x.ManualOff, x.Repo.Private = gone == 1, trusted == 1, manualOff == 1, private == 1
 	x.Status.UsageJSON, x.ScheduleJSON = usage.String, sched.String
 	if err := json.Unmarshal([]byte(labels), &sp.Labels); err != nil {
 		return x, fmt.Errorf("decoding ghrunner labels: %w", err)
@@ -177,9 +182,9 @@ func scanRunner(row scanner) (domain.Runner, error) {
 
 // Runners implements app.Repo.
 func (r *Repository) Runners(ctx context.Context, nodeID string) ([]domain.Runner, error) {
-	q, args := "SELECT "+runnerCols+" FROM ghrunners ORDER BY created_at, id", []any{}
+	q, args := runnerSelect+" ORDER BY created_at, id", []any{}
 	if nodeID != "" {
-		q, args = "SELECT "+runnerCols+" FROM ghrunners WHERE node_id = ? ORDER BY created_at, id", []any{nodeID}
+		q, args = runnerSelect+" WHERE node_id = ? ORDER BY created_at, id", []any{nodeID}
 	}
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, q, args...)
 	if err != nil {
@@ -199,7 +204,7 @@ func (r *Repository) Runners(ctx context.Context, nodeID string) ([]domain.Runne
 
 // Runner implements app.Repo.
 func (r *Repository) Runner(ctx context.Context, id string) (domain.Runner, error) {
-	return scanRunner(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+runnerCols+" FROM ghrunners WHERE id = ?", id))
+	return scanRunner(db.Conn(ctx, r.db).QueryRowContext(ctx, runnerSelect+" WHERE id = ?", id))
 }
 
 func runnerArgs(x domain.Runner) ([]any, error) {

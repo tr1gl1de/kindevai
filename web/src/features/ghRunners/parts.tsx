@@ -130,6 +130,8 @@ export function opErrorMessage(t: TFunction, e: unknown): string {
       case "node_offline":
       case "node_unavailable":
       case "repo_unavailable":
+      case "public_repository":
+      case "public_repository_dind":
       case "workloads_unsupported":
       case "step_up_unavailable":
         return t(`ghRunners.err_${e.code}`);

@@ -274,10 +274,36 @@ func (r *Repository) loadExecution(ctx context.Context, q string, arg string) (d
 	return e, nil
 }
 
+const stepCols = `id, step_key, title, repository, depends_on, state, wait_reason, reason, fence, runner_id,
+	lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner, test_command, attempt_base,
+	network_holds, ci_round, ci_feedback`
+
+// scanStep reads stepCols after the leading columns lead (attempts are not read).
+func scanStep(row scanner, lead ...any) (domain.Step, error) {
+	var s domain.Step
+	var deps string
+	var wait, runner, lease, until sql.NullString
+	if err := row.Scan(append(lead, &s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
+		&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
+		&s.NetworkHolds, &s.CIRound, &s.CIFeedback)...); err != nil {
+		return s, fmt.Errorf("reading step: %w", err)
+	}
+	if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
+		return s, fmt.Errorf("reading step %s dependencies: %w", s.ID, err)
+	}
+	s.WaitReason, s.RunnerID = domain.WaitReason(wait.String), runner.String
+	var err error
+	if s.LeaseExpiresAt, err = parseNullTS(lease); err != nil {
+		return s, fmt.Errorf("reading step %s: %w", s.ID, err)
+	}
+	if s.WaitUntil, err = parseNullTS(until); err != nil {
+		return s, fmt.Errorf("reading step %s: %w", s.ID, err)
+	}
+	return s, nil
+}
+
 func (r *Repository) steps(ctx context.Context, c db.Executor, execID string) ([]domain.Step, error) {
-	rows, err := c.QueryContext(ctx, `SELECT id, step_key, title, repository, depends_on, state, wait_reason, reason,
-		fence, runner_id, lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner,
-		test_command, attempt_base, network_holds, ci_round, ci_feedback FROM workflow_steps WHERE execution_id = ? ORDER BY position`, execID)
+	rows, err := c.QueryContext(ctx, `SELECT `+stepCols+` FROM workflow_steps WHERE execution_id = ? ORDER BY position`, execID)
 	if err != nil {
 		return nil, fmt.Errorf("reading steps: %w", err)
 	}
@@ -285,23 +311,9 @@ func (r *Repository) steps(ctx context.Context, c db.Executor, execID string) ([
 	var steps []domain.Step
 	index := map[string]int{}
 	for rows.Next() {
-		var s domain.Step
-		var deps string
-		var wait, runner, lease, until sql.NullString
-		if err := rows.Scan(&s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
-			&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
-			&s.NetworkHolds, &s.CIRound, &s.CIFeedback); err != nil {
-			return nil, fmt.Errorf("reading step: %w", err)
-		}
-		if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
-			return nil, fmt.Errorf("reading step %s dependencies: %w", s.ID, err)
-		}
-		s.WaitReason, s.RunnerID = domain.WaitReason(wait.String), runner.String
-		if s.LeaseExpiresAt, err = parseNullTS(lease); err != nil {
-			return nil, fmt.Errorf("reading step %s: %w", s.ID, err)
-		}
-		if s.WaitUntil, err = parseNullTS(until); err != nil {
-			return nil, fmt.Errorf("reading step %s: %w", s.ID, err)
+		s, err := scanStep(rows)
+		if err != nil {
+			return nil, err
 		}
 		index[s.ID] = len(steps)
 		steps = append(steps, s)

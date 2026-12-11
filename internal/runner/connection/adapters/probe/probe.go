@@ -53,6 +53,8 @@ type Probe struct {
 	// Control Plane sends no other kind.
 	AgentVersion string
 	Commands     []string
+	// Update returns the last self-update outcome to report (KIN-232); nil func or result: none.
+	Update func() *protocol.AgentUpdateResult
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -125,6 +127,9 @@ func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 	}
 	if p.Workloads != nil {
 		c.Workloads = p.Workloads(ctx)
+	}
+	if p.Update != nil {
+		c.Update = p.Update()
 	}
 	for _, name := range Tools {
 		path, err := p.LookPath(name)

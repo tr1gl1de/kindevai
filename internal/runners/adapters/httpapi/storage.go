@@ -35,6 +35,8 @@ type CapabilitiesView struct {
 	Terminal bool `json:"terminal"`
 	// Commands are the command kinds the runner implements (KIN-231); null: a runner that predates advertising them.
 	Commands []string `json:"commands"`
+	// Update is the last self-update outcome the runner reported (KIN-232); null: none.
+	Update *AgentUpdateResultView `json:"update"`
 }
 
 func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
@@ -43,7 +45,8 @@ func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
 	}
 	v := &CapabilitiesView{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, ReportedAt: c.ReportedAt,
 		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps,
-		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal, Commands: c.Commands}
+		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal, Commands: c.Commands,
+		Update: agentUpdateResultView(c.Update)}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView(t))
 	}

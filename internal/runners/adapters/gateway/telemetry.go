@@ -91,6 +91,9 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			if err != nil {
 				return err
 			}
+			if c.Update, err = updateResult(p.Update); err != nil { // KIN-232: optional; never costs the report
+				logger.Warn("dropping runner agent update result", "runner", s.RunnerID, "err", err)
+			}
 			if w := p.Workloads; w != nil {
 				if err := w.Validate(); err != nil {
 					return fmt.Errorf("%s: %w", env.Type, err)
@@ -137,6 +140,19 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			return stored(s, env.Type, sink.SpaceConsumers(ctx, s.RunnerID, s.ID, cs, ms...))
 		},
 	}
+}
+
+// updateResult validates a reported self-update outcome (KIN-232); nil: none.
+func updateResult(u *protocol.AgentUpdateResult) (*domain.AgentUpdateResult, error) {
+	if u == nil {
+		return nil, nil
+	}
+	if err := u.Validate(); err != nil {
+		return nil, err
+	}
+	at, _ := time.Parse(time.RFC3339, u.At) // validated
+	return &domain.AgentUpdateResult{RequestID: u.RequestID, Version: u.Version, From: u.From, Status: u.Status,
+		Error: u.Error, At: at.UTC()}, nil
 }
 
 func usageSnapshots(in []protocol.UsageSnapshot, at time.Time) ([]domain.UsageSnapshot, error) {

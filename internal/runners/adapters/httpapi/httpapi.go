@@ -36,6 +36,8 @@ type Handler struct {
 	Metrics *app.NodeMetrics
 	// Version is the Control Plane's release: runner agents are compared with it (KIN-231).
 	Version string
+	// AgentUpdates updates runner agents from the panel (KIN-232); StepUp guards it (nil: refused).
+	AgentUpdates *app.AgentUpdates
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -133,6 +135,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	}
 	if h.Metrics != nil {
 		mux.HandleFunc("GET /api/runners/{id}/metrics", h.runnerMetrics)
+	}
+	if h.AgentUpdates != nil {
+		mux.HandleFunc("POST /api/runners/{id}/agent-update", h.agentUpdate)
+		mux.HandleFunc("POST /api/runners/agent-update", h.agentUpdateBulk)
 	}
 	if h.Telemetry != nil {
 		mux.HandleFunc("GET /api/storage/overview", h.storageOverview)

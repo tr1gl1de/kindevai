@@ -50,3 +50,12 @@ export function keyFile(keyType: string): string {
   if (keyType.startsWith("ecdsa-")) return "ecdsa";
   return keyType.replace(/^ssh-/, "");
 }
+
+/** KIN-232: the server's agent is older than the Control Plane and can update itself (ai-runner run --self-update). */
+export function canUpdateAgent(r: Runner): boolean {
+  return r.status === "approved" && r.agentStatus === "outdated" && (r.capabilities?.commands ?? []).includes("agent.update");
+}
+
+/** KIN-232: the one-command upgrade for an agent that cannot update itself from the panel. */
+export const UPGRADE_COMMAND =
+  "curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sudo sh -s -- runner --upgrade";

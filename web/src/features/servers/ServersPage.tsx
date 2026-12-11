@@ -13,6 +13,7 @@ import { Intro } from "../../ui/Intro";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useRunners } from "../runners/api";
 import { finalStatus, useNodeMetrics, useProvisioningJobs } from "./api";
+import { UpdateOutdatedAgents } from "./AgentUpdate";
 import { AgentVersion } from "./AgentVersion";
 import { ConnectionBadge } from "./ConnectionBadge";
 import { cpuPercent, dockerVersion, filesystemPercent, listedServers, mainFilesystem, memoryPercent } from "./model";
@@ -34,7 +35,12 @@ export function ServersPage() {
     <>
       <div className="page-head">
         <PageHeading>{t("servers.title")}</PageHeading>
-        {!empty && add}
+        {!empty && (
+          <div className="page-head-actions">
+            {runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
+            {add}
+          </div>
+        )}
       </div>
       <Intro text={t("servers.intro")} more={t("servers.introMore")} />
       <PendingJobs />

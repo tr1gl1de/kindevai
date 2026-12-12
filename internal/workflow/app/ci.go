@@ -153,18 +153,18 @@ func hashKey(prefix string, parts ...string) string {
 	return prefix + hex.EncodeToString(h.Sum(nil))
 }
 
-func (s *Service) enqueue(ctx context.Context, topic, key string, payload any) error {
-	return s.enqueueOrdered(ctx, topic, key, "", payload)
+func (s *Service) enqueueCICheck(ctx context.Context, key string, a domain.GitArtifact) error {
+	return s.enqueue(ctx, TopicCICheck, key, "", artifactRef{a.ExecutionID, a.Repository, a.Branch})
 }
 
 // enqueueMerge queues the merge gate of an execution. Several triggers may see the same green CI (the webhook and
 // the reconciliation), so the gates of one execution run one after the other: the next one finds the merge recorded
 // and asks GitHub for nothing (KIN-301).
 func (s *Service) enqueueMerge(ctx context.Context, key, executionID string) error {
-	return s.enqueueOrdered(ctx, TopicMerge, key, "merge/"+executionID, mergePayload{executionID})
+	return s.enqueue(ctx, TopicMerge, key, "merge/"+executionID, mergePayload{executionID})
 }
 
-func (s *Service) enqueueOrdered(ctx context.Context, topic, key, ordering string, payload any) error {
+func (s *Service) enqueue(ctx context.Context, topic, key, ordering string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -192,7 +192,7 @@ func (s *Service) CIEvent(ctx context.Context, repository, branch, headSHA, deli
 			continue
 		}
 		key := hashKey("ci-check/", delivery, a.ExecutionID, a.Repository, a.Branch, headSHA)
-		if err := s.enqueue(ctx, TopicCICheck, key, artifactRef{a.ExecutionID, a.Repository, a.Branch}); err != nil {
+		if err := s.enqueueCICheck(ctx, key, a); err != nil {
 			return true, err
 		}
 	}
@@ -213,7 +213,7 @@ func (s *Service) ReconcileCI(ctx context.Context) error {
 		}
 		for _, a := range arts {
 			key := hashKey("ci-check/", "reconcile", window, a.ExecutionID, a.Repository, a.Branch, a.HeadSHA)
-			if err := s.enqueue(ctx, TopicCICheck, key, artifactRef{a.ExecutionID, a.Repository, a.Branch}); err != nil {
+			if err := s.enqueueCICheck(ctx, key, a); err != nil {
 				return err
 			}
 		}
@@ -479,7 +479,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if !st.NoChecks || st.State != domain.CIPending {
 			key := hashKey("ci-check/", "waiver", d.Key, target.Repository, target.Branch, target.HeadSHA)
 			return s.Tx.InTx(ctx, func(ctx context.Context) error {
-				return s.enqueue(ctx, TopicCICheck, key, artifactRef{target.ExecutionID, target.Repository, target.Branch})
+				return s.enqueueCICheck(ctx, key, target)
 			})
 		}
 	}
@@ -488,11 +488,10 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return err
 		}
 	}
-	if grant.Basis != "owner" {
-		// Asking GitHub took time: a pause, a tighter setting or a red CI that came meanwhile still stops this merge.
-		if ok, err := s.stillAllowed(ctx, p.ExecutionID, target, withoutCI != nil); err != nil || !ok {
-			return err
-		}
+	// Asking GitHub took time: a pause, a tighter setting, a red CI or a cancellation that came meanwhile still stops
+	// this merge.
+	if ok, err := s.stillAllowed(ctx, p.ExecutionID, target, withoutCI != nil); err != nil || !ok {
+		return err
 	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
 	refused := errors.Is(err, domain.ErrProtectedBranch)

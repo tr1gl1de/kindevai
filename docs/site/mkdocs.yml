@@ -76,6 +76,7 @@ plugins:
             GitHub App: GitHub App
             GitHub Actions runners: Раннеры GitHub Actions
             Telegram and Mini App: Telegram и Mini App
+            Task tracker: Трекер задач
             Operations: Эксплуатация
             Configuration reference: Справочник настроек
             Upgrading and backups: Обновление и бэкапы
@@ -90,6 +91,7 @@ nav:
   - Concepts:
       - How it works: how-it-works.md
       - Security model: security.md
+      - Task tracker: tracker.md
   - Integrations:
       - GitHub App: github.md
       - GitHub Actions runners: github-runners.md

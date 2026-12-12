@@ -185,6 +185,12 @@ is not done does not start unless the Owner forces it (`{"force": true}`, audite
 auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
 done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
 
+A project takes its tasks from one source, chosen on its **Tracker** tab (`/projects/{id}/tracker`, KIN-248): the
+built-in board (the default) or YouTrack. The switch needs a project without active agent tasks (`409 active_tasks`)
+and moves no data. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
+linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
+and the state map.
+
 **Blockers** (`GET /api/blockers`) answer who and where blocks which task, for local and YouTrack projects: pending
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since

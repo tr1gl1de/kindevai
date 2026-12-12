@@ -6,6 +6,9 @@
   "version": 7,
   "autoRunColumnId": "c-doing",
   "stateMap": {
+    "VERIFYING": "in_progress"
+  },
+  "defaultStateMap": {
     "VERIFYING": "review"
   },
   "columns": [

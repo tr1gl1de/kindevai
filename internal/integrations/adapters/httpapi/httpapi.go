@@ -191,6 +191,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "repository_exists", Message: "repository already registered", Field: "name"})
 	case errors.Is(err, domain.ErrShortNameTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "short_name_taken", Message: "YouTrack project already bound", Field: "shortName"})
+	case errors.Is(err, domain.ErrActiveTasks):
+		httpx.WriteError(w, http.StatusConflict, "active_tasks", "the project has active agent tasks")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
 	default:

@@ -323,6 +323,45 @@ describe("GitHub App (owner)", () => {
     await expectAccessible(container);
   });
 
+  it.each([
+    {
+      lang: "en" as const, key: "Private key", guide: "How to set up the GitHub App", link: "Open your GitHub Apps",
+      path: /Credentials → Key pairs tab \(not Client secrets.*New key.*bottom of General.*Generate a private key/, appId: /General page.*not the Client ID/,
+      steps: [/GitHub App name.*Homepage URL/, /Enable the webhook/, /^Repository permissions/, /^Subscribe to events/, /Only on this account.*Create GitHub App/, /Credentials → Key pairs → New key/, /App ID.*General/, /Install App in the App's menu/, /Save GitHub App.*Test App/, /register the repository/],
+      notes: [/existing App: Permissions & events/, /Installed GitHub Apps, or in an organisation/], error: /not a GitHub App private key.*client secret/i,
+    },
+    {
+      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить GitHub App", link: "Открыть ваши приложения GitHub",
+      path: /«Credentials → Key pairs» \(не вкладку «Client secrets».*«New key».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, appId: /«General → About».*не «Client ID»/,
+      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App».*«Проверить App»/, /зарегистрируйте репозиторий/],
+      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ GitHub App.*client secret/i,
+    },
+  ])("says where GitHub keeps the App's private key, also when replacing it ($lang)", async ({ lang, key, guide, link, path, appId, steps, notes, error }) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: null, github: githubApp() })),
+      http.put("/api/integrations/github", () => invalid("private_key_format", "privateKey")),
+    );
+    const { container } = await renderApp("/integrations", lang);
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "GitHub" });
+    const field = await within(section).findByLabelText(key);
+    expect(field).toHaveAccessibleDescription(path);
+    expect(within(section).getByLabelText("App ID")).toHaveAccessibleDescription(appId);
+    expect(within(section).getByRole("link", { name: link })).toHaveAttribute("href", "https://github.com/settings/apps");
+    await user.click(within(section).getByText(guide));
+    // The README and the docs site list the same steps in the same order.
+    const items = [...section.querySelectorAll("details > ol > li")].map((li) => li.textContent);
+    steps.forEach((step, i) => expect(items[i]).toMatch(step));
+    for (const note of notes) expect(within(section).getByText(note)).toBeInTheDocument();
+
+    await fill(user, field, "not-a-pem-client-secret");
+    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить GitHub App" }));
+    expect(await within(section).findByText(error)).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(path); // the way to the right key stays next to the error
+    await expectAccessible(container);
+  });
+
   it("warns about unprotected main/master and refreshes a repository from GitHub", async () => {
     const base = {
       id: "r1",

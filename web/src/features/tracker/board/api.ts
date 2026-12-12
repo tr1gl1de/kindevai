@@ -79,13 +79,18 @@ export interface MoveVars {
 
 /**
  * Moves a card: the board under queryKey changes at once; on an error it is put back (the caller tells why) and
- * the board reloads. The server answers with the card's new version and rank.
+ * the board reloads. The server answers with the card's new version and rank. Moves run one after another (scope),
+ * each with the version the previous one returned, so a quick second move of a card is not a conflict with itself.
  */
 export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: moveKey(projectId),
-    mutationFn: (v: MoveVars) => api<IssueDetail>("POST", `/api/issues/${encodeURIComponent(v.key)}/move`, v.req),
+    scope: { id: `board-move-${projectId}` },
+    mutationFn: (v: MoveVars) => {
+      const version = qc.getQueryData<Board>(queryKey)?.issues.find((c) => c.id === v.cardId)?.version ?? v.req.version;
+      return api<IssueDetail>("POST", `/api/issues/${encodeURIComponent(v.key)}/move`, { ...v.req, version });
+    },
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey });
       const before = qc.getQueryData<Board>(queryKey);
@@ -100,7 +105,10 @@ export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
         b && { ...b, issues: b.issues.map((c) => (c.id === d.id ? { ...c, version: d.version, rank: d.rank, task: d.task } : c)) },
       );
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: boardKey(projectId) }),
+    // The last move in the queue reloads the board: an earlier reload would undo what the next ones already show.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: moveKey(projectId) }) === 1) return qc.invalidateQueries({ queryKey: boardKey(projectId) });
+    },
   });
 }
 

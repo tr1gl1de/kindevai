@@ -14,7 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard } from "../../../api/types";
@@ -36,7 +36,6 @@ const ARROWS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRi
 
 interface Picked {
   cardId: string;
-  origin: Spot;
   spot: Spot;
 }
 
@@ -100,24 +99,23 @@ export function BoardView({
   };
 
   /** Sends the move; the optimistic board is in the cache until the server answers. */
-  const commit = (cardId: string, columnId: string, index: number, cancelTask = false) => {
+  const commit = (cardId: string, columnId: string, index: number) => {
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
-    if (!card || !req) return;
-    const vars: MoveVars = { key: card.key, cardId, index, req: cancelTask ? { ...req, cancelTask: true } : req };
-    send(vars);
+    if (card && req) void send({ key: card.key, cardId, index, req });
   };
 
-  const send = (vars: MoveVars) => {
+  // mutateAsync: every move reports its own result (mutate's callbacks run only for the latest call).
+  const send = async (vars: MoveVars) => {
     const column = name(vars.req.columnId);
-    move.mutate(vars, {
-      onSuccess: () => notify(t("board.moved", { key: vars.key, column })),
-      onError: (e) => {
-        if (isApiError(e, "active_task")) setConfirm(vars);
-        else if (isApiError(e, "conflict")) notify(t("board.conflict", { key: vars.key }));
-        else notify(t("board.moveFailed", { key: vars.key, reason: errorMessage(t, e) }));
-      },
-    });
+    try {
+      await move.mutateAsync(vars);
+      notify(t("board.moved", { key: vars.key, column }));
+    } catch (e) {
+      if (isApiError(e, "active_task")) setConfirm(vars);
+      else if (isApiError(e, "conflict")) notify(t("board.conflict", { key: vars.key }));
+      else notify(t("board.moveFailed", { key: vars.key, reason: errorMessage(t, e) }));
+    }
   };
 
   // ---- keyboard moves (on the card's move button)
@@ -129,40 +127,56 @@ export function BoardView({
     if (handle && document.activeElement !== handle) handle.focus();
   }, [picked]);
 
+  const pickUp = (card: IssueCard) => {
+    const origin = spotOf(board, card.id);
+    if (!origin || !editable) return;
+    setPicked({ cardId: card.id, spot: origin });
+    setShownColumn(origin.columnId);
+    say(t("board.pickedUp", { key: card.key, ...position(origin, card.id) }));
+  };
+
+  const drop = (card: IssueCard, spot: Spot) => {
+    setPicked(null);
+    const origin = spotOf(board, card.id);
+    if (!origin || (spot.columnId === origin.columnId && spot.index === origin.index)) {
+      say(t("board.droppedUnchanged", { key: card.key }));
+      return;
+    }
+    say(t("board.dropped", { key: card.key, ...position(spot, card.id) }));
+    commit(card.id, spot.columnId, spot.index);
+  };
+
+  // Screen readers in browse mode activate a button with a click, not a key (detail 0: no pointer behind it).
+  const onHandleClick = (card: IssueCard) => (e: MouseEvent<HTMLButtonElement>) => {
+    if (e.detail !== 0) return;
+    if (picked?.cardId === card.id) drop(card, picked.spot);
+    else if (!picked) pickUp(card);
+  };
+
   const onHandleKey = (card: IssueCard) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const isDrop = e.key === " " || e.key === "Enter";
     if (!picked) {
-      if (!isDrop || !editable) return;
+      if (!isDrop) return;
       e.preventDefault();
-      const origin = spotOf(board, card.id);
-      if (!origin) return;
-      setPicked({ cardId: card.id, origin, spot: origin });
-      setShownColumn(origin.columnId);
-      say(t("board.pickedUp", { key: card.key, ...position(origin, card.id) }));
+      pickUp(card);
       return;
     }
     if (picked.cardId !== card.id) return;
     if (ARROWS.includes(e.key)) {
       e.preventDefault();
       const spot = keyboardStep(board, columnIds, { ...picked.spot, cardId: card.id }, e.key as MoveKey);
-      setPicked({ ...picked, spot });
+      setPicked({ cardId: card.id, spot });
       setShownColumn(spot.columnId);
       say(t("board.movedOver", position(spot, card.id)));
     } else if (isDrop) {
       e.preventDefault();
-      setPicked(null);
-      const { spot, origin } = picked;
-      if (spot.columnId === origin.columnId && spot.index === origin.index) {
-        say(t("board.droppedUnchanged", { key: card.key }));
-        return;
-      }
-      say(t("board.dropped", { key: card.key, ...position(spot, card.id) }));
-      commit(card.id, spot.columnId, spot.index);
+      drop(card, picked.spot);
     } else if (e.key === "Escape" || e.key === "Tab") {
       if (e.key === "Escape") e.preventDefault();
+      const home = cardById(card.id)?.columnId ?? card.columnId; // the board without the preview
       setPicked(null);
-      setShownColumn(picked.origin.columnId);
-      say(t("board.cancelled", { key: card.key, column: name(picked.origin.columnId) }));
+      setShownColumn(home);
+      say(t("board.cancelled", { key: card.key, column: name(home) }));
     }
   };
 
@@ -212,18 +226,12 @@ export function BoardView({
 
   const keyOf = (id: string | number) => cardById(String(id))?.key ?? "";
   const announcements: Announcements = {
-    onDragStart: ({ active }) => {
-      const s = spotOf(board, String(active.id));
-      return s ? t("board.pickedUp", { key: keyOf(active.id), ...position(s, String(active.id)) }) : undefined;
-    },
+    onDragStart: () => undefined, // the instructions of a picked-up card are about the keyboard
     onDragOver: ({ active, over }) => {
       const col = over && columnOf(String(over.id));
       return col ? t("board.dragOver", { key: keyOf(active.id), column: name(col) }) : undefined;
     },
-    onDragEnd: ({ active, over }) => {
-      const col = over && columnOf(String(over.id));
-      return col ? t("board.moved", { key: keyOf(active.id), column: name(col) }) : undefined;
-    },
+    onDragEnd: () => undefined, // the result is announced when the server has answered
     onDragCancel: ({ active }) => {
       const c = cardById(String(active.id));
       return c ? t("board.cancelled", { key: c.key, column: name(c.columnId) }) : undefined;
@@ -284,6 +292,7 @@ export function BoardView({
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
                 onHandleKey={onHandleKey}
+                onHandleClick={onHandleClick}
                 onMenuMove={menuMove}
                 onOpen={(c) => setPreview(c.key)}
               />
@@ -308,9 +317,7 @@ export function BoardView({
           onConfirm={() => {
             const v = confirm;
             setConfirm(null);
-            // The board was reloaded after the refusal: the card's version may have changed meanwhile.
-            const fresh = cardById(v.cardId);
-            send({ ...v, req: { ...v.req, version: fresh?.version ?? v.req.version, cancelTask: true } });
+            void send({ ...v, req: { ...v.req, cancelTask: true } });
           }}
         />
       )}
@@ -331,6 +338,7 @@ function BoardColumnView({
   draggingId,
   instructionsId,
   onHandleKey,
+  onHandleClick,
   onMenuMove,
   onOpen,
 }: {
@@ -345,6 +353,7 @@ function BoardColumnView({
   draggingId: string | null;
   instructionsId: string;
   onHandleKey: (c: IssueCard) => (e: KeyboardEvent<HTMLButtonElement>) => void;
+  onHandleClick: (c: IssueCard) => (e: MouseEvent<HTMLButtonElement>) => void;
   onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
   onOpen: (c: IssueCard) => void;
 }) {
@@ -358,12 +367,14 @@ function BoardColumnView({
       <header className="board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
-          <span className="board-column-count" data-wip={wip} aria-label={t("board.wipLabel", { count: column.count, limit: column.wipLimit ?? 0 })}>
-            {t("board.wip", { count: column.count, limit: column.wipLimit ?? 0 })}
+          <span className="board-column-count" data-wip={wip}>
+            <span aria-hidden="true">{t("board.wip", { count: column.count, limit: column.wipLimit })}</span>
+            <span className="visually-hidden">{t("board.wipLabel", { count: column.count, limit: column.wipLimit })}</span>
           </span>
         ) : (
-          <span className="board-column-count" aria-label={t("board.count", { count: column.count })}>
-            {column.count}
+          <span className="board-column-count">
+            <span aria-hidden="true">{column.count}</span>
+            <span className="visually-hidden">{t("board.count", { count: column.count })}</span>
           </span>
         )}
       </header>
@@ -384,6 +395,7 @@ function BoardColumnView({
               dragging={draggingId === c.id}
               instructionsId={instructionsId}
               onHandleKey={onHandleKey(c)}
+              onHandleClick={onHandleClick(c)}
               onMenuMove={onMenuMove}
               onOpen={() => onOpen(c)}
             />
@@ -405,6 +417,7 @@ function SortableCard({
   dragging,
   instructionsId,
   onHandleKey,
+  onHandleClick,
   onMenuMove,
   onOpen,
 }: {
@@ -415,6 +428,7 @@ function SortableCard({
   dragging: boolean;
   instructionsId: string;
   onHandleKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
+  onHandleClick: (e: MouseEvent<HTMLButtonElement>) => void;
   onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
   onOpen: () => void;
 }) {
@@ -436,7 +450,7 @@ function SortableCard({
         onOpen={onOpen}
         actions={
           editable && (
-            <CardActions card={card} board={board} picked={picked} instructionsId={instructionsId} onHandleKey={onHandleKey} onMenuMove={onMenuMove} />
+            <CardActions card={card} board={board} picked={picked} instructionsId={instructionsId} onHandleKey={onHandleKey} onHandleClick={onHandleClick} onMenuMove={onMenuMove} />
           )
         }
       />
@@ -450,6 +464,7 @@ function CardActions({
   picked,
   instructionsId,
   onHandleKey,
+  onHandleClick,
   onMenuMove,
 }: {
   card: IssueCard;
@@ -457,15 +472,17 @@ function CardActions({
   picked: boolean;
   instructionsId: string;
   onHandleKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
+  onHandleClick: (e: MouseEvent<HTMLButtonElement>) => void;
   onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
 }) {
   const { t } = useTranslation();
+  const mates = columnCards(board, card.columnId);
   const items = [
     ...board.columns
       .filter((c) => c.id !== card.columnId)
       .map((c) => ({ id: c.id, label: t("board.moveToColumn", { column: columnTitle(t, c) }), onSelect: () => onMenuMove(card, c.id, "bottom") })),
-    { id: "top", label: t("board.moveTop"), onSelect: () => onMenuMove(card, card.columnId, "top") },
-    { id: "bottom", label: t("board.moveBottom"), onSelect: () => onMenuMove(card, card.columnId, "bottom") },
+    { id: "top", label: t("board.moveTop"), disabled: mates[0]?.id === card.id, onSelect: () => onMenuMove(card, card.columnId, "top") },
+    { id: "bottom", label: t("board.moveBottom"), disabled: mates.at(-1)?.id === card.id, onSelect: () => onMenuMove(card, card.columnId, "bottom") },
   ];
   return (
     <div className="board-card-actions">
@@ -477,6 +494,7 @@ function CardActions({
         aria-describedby={instructionsId}
         aria-pressed={picked}
         onKeyDown={onHandleKey}
+        onClick={onHandleClick}
       >
         <Grip />
       </button>

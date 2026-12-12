@@ -93,7 +93,6 @@ export function IssuePreview({ issueKey, onClose }: { issueKey: string; onClose:
                 <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("board.openTask")}</Link>
               </p>
             )}
-            <p className="muted small">{t("board.detailsLater")}</p>
           </>
         )}
       </dialog>

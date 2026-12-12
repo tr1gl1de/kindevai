@@ -1,6 +1,6 @@
 // KIN-245: the kanban board page — columns and cards from the board API, keyboard and menu moves with the right
 // neighbours, optimistic moves that go back on 409, filters in the URL, WIP warnings, quick create, ETag polling.
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ function serverMove(b: Board, cardId: string, req: MoveIssueRequest): Board {
   return { ...moved, version: b.version + 1, issues: moved.issues.map((c) => (c.id === cardId ? { ...c, version: c.version + 1 } : c)) };
 }
 
-function setup({ board: initial = boardFixture(), me = owner, proj = project }: { board?: Board; me?: Me; proj?: Project } = {}) {
+function setup({ board: initial = boardFixture(), me = owner, proj = project, holdMoves }: { board?: Board; me?: Me; proj?: Project; holdMoves?: Promise<void> } = {}) {
   let board = initial;
   const queries: string[] = [];
   const moves: { key: string; body: MoveIssueRequest }[] = [];
@@ -40,6 +40,7 @@ function setup({ board: initial = boardFixture(), me = owner, proj = project }: 
     http.post("/api/issues/:key/move", async ({ params, request }) => {
       const body = (await request.json()) as MoveIssueRequest;
       moves.push({ key: String(params.key), body });
+      await holdMoves;
       const c = board.issues.find((x) => x.key === params.key)!;
       board = serverMove(board, c.id, body);
       return json({ ...c, columnId: body.columnId, version: c.version + 1, projectId: "p1", description: "", createdAt: c.updatedAt,
@@ -100,7 +101,7 @@ describe("board page", () => {
     await renderApp("/projects/p1/board");
     const doing = await screen.findByRole("region", { name: "In progress" });
     expect(within(doing).getByText(/Over WIP limit/)).toBeInTheDocument();
-    expect(within(doing).getByLabelText("2 cards, WIP limit 1")).toBeInTheDocument();
+    expect(within(doing).getByText("2 cards, WIP limit 1")).toBeInTheDocument();
     await user.click(within(cardsOf("To do")[0]!).getByRole("button", { name: "Actions for DEMO-1" }));
     await user.click(screen.getByRole("menuitem", { name: "Move to In progress" }));
     await waitFor(() => expect(moves).toEqual([{ key: "DEMO-1", body: { columnId: "doing", afterId: "c6", version: 1 } }]));
@@ -177,6 +178,42 @@ describe("board page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel task and move" }));
     await waitFor(() => expect(moves).toHaveLength(2));
     expect(moves[1]!.body).toEqual({ columnId: "todo", afterId: "c3", version: 1, cancelTask: true });
+  });
+
+  it("sends quick moves of one card in order, each with the version the last one returned", async () => {
+    let release = () => {};
+    const { moves } = setup({ holdMoves: new Promise<void>((r) => (release = r)) });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    const choose = async (item: string) => {
+      await user.click(await screen.findByRole("button", { name: "Actions for DEMO-1" }));
+      await user.click(screen.getByRole("menuitem", { name: item }));
+    };
+    await choose("Move to In progress");
+    await choose("Move to Backlog");
+    expect(keysOf("Backlog")).toEqual(["DEMO-1"]); // shown at once, while the first move is still on its way
+    await waitFor(() => expect(moves).toHaveLength(1));
+    release();
+    await waitFor(() => expect(moves).toHaveLength(2));
+    expect(moves.map((m) => [m.body.columnId, m.body.version])).toEqual([["doing", 1], ["backlog", 2]]);
+    await waitFor(() => expect(keysOf("Backlog")).toEqual(["DEMO-1"]));
+  });
+
+  it("picks a card up when assistive technology activates the move button as a click", async () => {
+    setup();
+    await renderApp("/projects/p1/board");
+    const handle = await screen.findByRole("button", { name: "Move DEMO-2" });
+    fireEvent.click(handle, { detail: 0 });
+    expect(screen.getByRole("button", { name: "Move DEMO-2" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers no menu move that would change nothing", async () => {
+    setup();
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Actions for DEMO-1" }));
+    expect(screen.getByRole("menuitem", { name: "Move to top" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Move to bottom" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps the filters in the URL and sends them to the board API", async () => {

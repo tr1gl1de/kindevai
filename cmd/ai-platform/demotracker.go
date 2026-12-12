@@ -25,6 +25,9 @@ const demoBoardProject = "acme-payments"
 // demoBoardWIP is the "In progress" limit; the seed puts one card more there, so the warning shows.
 const demoBoardWIP = 2
 
+// demoBoardKey is the prefix of the cards' keys (PAY-1, …), short enough to read on a card.
+const demoBoardKey = "PAY"
+
 type demoLabel struct{ Name, Color string }
 
 var demoBoardLabels = []demoLabel{
@@ -103,7 +106,7 @@ func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountReposito
 		}
 	}
 	if _, err := svc.UpdateSettings(s.ctx, actor, projectID, trackerapp.SettingsUpdate{Version: cur.Version,
-		Provider: cur.Settings.Provider, Key: string(cur.Settings.Key), AutoRunColumnID: cur.Settings.AutoRunColumnID,
+		Provider: cur.Settings.Provider, Key: demoBoardKey, AutoRunColumnID: cur.Settings.AutoRunColumnID,
 		StateMap: cur.Settings.StateMap, Columns: cols}); err != nil {
 		return fmt.Errorf("WIP limit: %w", err)
 	}

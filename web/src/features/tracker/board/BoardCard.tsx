@@ -14,7 +14,12 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
 const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
 
-const initials = (name: string) => name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 2).toUpperCase() || "?";
+/** "anna.k" -> "AK", "owner" -> "OW". */
+function initials(name: string): string {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const text = words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : (words[0] ?? "").slice(0, 2);
+  return text.toUpperCase() || "?";
+}
 
 /**
  * What a card shows on the board: key, priority (not "normal"), title, blocker strip, labels, the agent task's state,

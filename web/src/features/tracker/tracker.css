@@ -35,6 +35,7 @@
 
 /* ---- columns: a row that scrolls on its own; the page never scrolls sideways */
 .board-grid {
+  position: relative; /* contains the visually-hidden labels, which would otherwise widen the page */
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(272px, 1fr);
@@ -357,6 +358,7 @@
 
 /* ---- phones and the Mini App: one column, chosen with the switcher */
 .board-switcher {
+  position: relative; /* as .board-grid */
   min-inline-size: 0; /* a fieldset is as wide as its content by default */
   max-width: 100%;
   flex-wrap: nowrap;

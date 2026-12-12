@@ -10,12 +10,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -91,30 +93,28 @@ func (s Store) Write(ctx context.Context, taskID, id string, r io.Reader, max in
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// createAttempts bounds how often create makes a directory that Remove keeps taking away.
-const createAttempts = 100
+// dirLocks make "create the directory and a file in it" and "remove a file and the directory it left empty" exclude
+// each other per task directory (KIN-299). They are shared by every Store, since the server makes several over one root;
+// only the Control Plane process writes there. Directories share a fixed set of locks, so the memory is bounded.
+var (
+	dirLocks [64]sync.Mutex
+	dirSeed  = maphash.MakeSeed()
+)
 
-// create makes the new part file and its directory. Remove deletes a directory it left empty, possibly between the
-// two steps: then both are made again (the part file keeps the directory from then on).
+func lockDir(dir string) (unlock func()) {
+	m := &dirLocks[maphash.String(dirSeed, dir)%uint64(len(dirLocks))]
+	m.Lock()
+	return m.Unlock
+}
+
+// create makes the new part file and its directory. From then on the part file keeps the directory from Remove.
 func create(part string) (*os.File, error) {
-	var err error
-	for range createAttempts {
-		if err = os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return nil, err
-		}
-		var f *os.File
-		f, err = os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a validated id below Root
-		if err == nil {
-			return f, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
+	dir := filepath.Dir(part)
+	defer lockDir(dir)()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
-	return nil, err
+	return os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a validated id below Root
 }
 
 // ctxReader stops a copy once ctx ends.
@@ -153,10 +153,12 @@ func (s Store) Remove(taskID, name string) error {
 	if err != nil {
 		return err
 	}
+	dir := filepath.Dir(p)
+	defer lockDir(dir)()
 	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("removing attachment %s: %w", name, err)
 	}
-	_ = os.Remove(filepath.Dir(p)) // only succeeds when empty
+	_ = os.Remove(dir) // only succeeds when empty
 	return nil
 }
 
@@ -175,6 +177,9 @@ func (s Store) Walk(fn func(taskID, name string, mod time.Time) error) error {
 			continue
 		}
 		files, err := os.ReadDir(filepath.Join(s.Root, td.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue // removed meanwhile
+		}
 		if err != nil {
 			return fmt.Errorf("reading the attachments of %s: %w", td.Name(), err)
 		}

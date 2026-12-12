@@ -124,14 +124,16 @@ func TestDirIsInsideTheBackup(t *testing.T) {
 }
 
 // KIN-253: removing the directory's last file while another upload starts in it never fails that upload (the empty
-// directory goes between its creation and the part file's).
+// directory goes between its creation and the part file's). KIN-299: however many removes there are.
 func TestWriteSurvivesAConcurrentRemove(t *testing.T) {
 	t.Parallel()
-	s := Store{Root: t.TempDir()}
+	root := t.TempDir()
+	s := Store{Root: root}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
+			s := Store{Root: root} // the server makes a Store per use: they must exclude each other too
 			for {
 				select {
 				case <-stop:
@@ -155,4 +157,26 @@ func TestWriteSurvivesAConcurrentRemove(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+// KIN-299: a task whose last file is removed during the walk is skipped; the walk goes on with the next one.
+func TestWalkSurvivesAConcurrentRemove(t *testing.T) {
+	t.Parallel()
+	s := Store{Root: t.TempDir()}
+	for _, task := range []string{"t1", "t2", "t3"} {
+		if _, _, err := s.Write(t.Context(), task, "a", strings.NewReader("1"), 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []string
+	err := s.Walk(func(task, _ string, _ time.Time) error {
+		seen = append(seen, task)
+		if task == "t1" {
+			return s.Remove("t2", "a")
+		}
+		return nil
+	})
+	if err != nil || strings.Join(seen, ",") != "t1,t3" {
+		t.Fatalf("walk %v %v", seen, err)
+	}
 }

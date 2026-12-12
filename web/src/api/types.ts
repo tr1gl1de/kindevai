@@ -304,6 +304,20 @@ export interface Runner {
   agentUpdatePending?: AgentUpdatePending | null;
   /** KIN-281: each AI CLI on the machine and how to sign it in. */
   clis?: CLIStatus[];
+  /** KIN-290: the latest CLI install asked for from the panel in the last day (null: none). */
+  cliInstall?: CLIInstall | null;
+}
+
+/** KIN-290: an AI CLI install on a runner. percent: of the download; code: why it failed. */
+export interface CLIInstall {
+  requestId: string;
+  cli: string;
+  phase: "queued" | "preparing" | "downloading" | "unpacking" | "checking" | "installed" | "failed";
+  percent: number;
+  version: string;
+  code: string;
+  requestedAt: string;
+  finishedAt: string | null;
 }
 
 /** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
@@ -320,6 +334,14 @@ export interface CLIStatus {
   reportedAt: string | null;
   /** Set unless the CLI is signed in or not installed. */
   signIn: CLISignIn | null;
+  /** KIN-285: on the machine, but outside the PATH of the runner's service, so tasks cannot use it. */
+  outsidePath?: boolean;
+  /** KIN-290: the runner installed it itself, so the panel may update it. */
+  managed?: boolean;
+  /** KIN-290: installing (or updating a managed one) from the panel works on this runner. */
+  installable?: boolean;
+  /** KIN-290: the command to install it by hand while it is missing; exact as in signIn. */
+  install?: { exact: boolean; command: string } | null;
 }
 
 /** KIN-281: how to sign in, the recommended option first. */

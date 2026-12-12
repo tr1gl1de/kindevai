@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Runner, RunnerInstall } from "../../api/types";
@@ -18,6 +18,9 @@ import { addressReach, ciApplies, defaultInstallOptions, installCommand, install
 import { runnersKey } from "./queries";
 import { ProjectsForm } from "./RunnerPage";
 import "./runners.css";
+
+// KIN-290: the next step after the machine is online; loaded then.
+const CliSetupCard = lazy(() => import("./CliSetup").then((m) => ({ default: m.CliSetupCard })));
 
 const POLL_MS = 3000;
 
@@ -265,6 +268,11 @@ function EnrolledRunner({ runner: r }: { runner: Runner }) {
         ]}
       />
       {r.status === "pending" && <Approval runner={r} />}
+      {stateOf(r) === "online" && (
+        <Suspense fallback={<Loading />}>
+          <CliSetupCard runner={r} headingLevel={3} />
+        </Suspense>
+      )}
     </div>
   );
 }

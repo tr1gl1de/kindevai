@@ -25,6 +25,7 @@ import {
   type RunnerAction,
 } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
+import { CliSetupCard } from "./CliSetup";
 import { CliUsageSection } from "./CliUsage";
 import { MirrorsSection } from "./Mirrors";
 import { StatusBadge } from "./StatusBadge";
@@ -117,6 +118,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         />
       </Card>
 
+      {r.status === "approved" && <CliSetupCard runner={r} />}
       {(r.status === "approved" || r.status === "disabled") && <RunnerWork runnerId={r.id} />}
       {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}

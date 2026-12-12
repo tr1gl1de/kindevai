@@ -48,12 +48,16 @@ type Client struct {
 	Base string
 	Keys map[string]string // key id → base64 SPKI
 	HTTP *http.Client
+	// Pause is the time between the tries of a request that got no answer.
+	Pause time.Duration
 }
+
+const retries = 2
 
 // New is a client of the official registry. proxy is the runner's network profile's; nil: the process environment's
 // (HTTPS_PROXY, NO_PROXY), if any.
 func New(proxy *protocol.NetworkProxy) *Client {
-	return &Client{Base: Registry, Keys: Keys(), HTTP: HTTPClient(&http.Transport{
+	return &Client{Base: Registry, Keys: Keys(), Pause: 2 * time.Second, HTTP: HTTPClient(&http.Transport{
 		Proxy:                 ProxyFunc(proxy),
 		DialContext:           (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   30 * time.Second,
@@ -238,6 +242,13 @@ func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
 	}
 	req.Header.Set("User-Agent", "kindevai-runner")
 	resp, err := c.HTTP.Do(req)
+	for i := 0; i < retries && err != nil && ctx.Err() == nil && netCode(err) == protocol.InstallErrDownload; i++ { // a dropped connection
+		select {
+		case <-ctx.Done():
+		case <-time.After(c.Pause):
+		}
+		resp, err = c.HTTP.Do(req)
+	}
 	if err != nil {
 		return nil, domain.Fail(netCode(err), "asking the npm registry: %w", redacted(err))
 	}

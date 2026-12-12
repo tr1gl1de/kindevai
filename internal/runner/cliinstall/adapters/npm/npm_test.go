@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -178,5 +179,22 @@ func TestProxyOfTheNetworkProfile(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "s3cret") {
 		t.Fatal("the error names the proxy password")
+	}
+}
+
+func TestADroppedConnectionIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	var n atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if n.Add(1) < 3 {
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write([]byte(`{"stable":"2.1.400"}`))
+	}))
+	defer srv.Close()
+	s, _ := claude(t)
+	c := &npm.Client{Base: srv.URL, HTTP: npm.HTTPClient(srv.Client().Transport)}
+	if v, err := c.Latest(t.Context(), s); err != nil || v.Patch != 400 {
+		t.Fatalf("%v, %v", v, err)
 	}
 }

@@ -1,24 +1,11 @@
 import type { TFunction } from "i18next";
 import { isApiError } from "../api/client";
+import { coreErrorMessage } from "./coreErrors";
 
-/** Human message for a failed request that is not tied to a field. */
+/** Human message for a failed request that is not tied to a field. Code of the first visit uses `ui/coreErrors`. */
 export function errorMessage(t: TFunction, e: unknown): string {
-  if (!isApiError(e)) return t("errors.unknown");
+  if (!isApiError(e)) return coreErrorMessage(t, e);
   switch (e.code) {
-    case "network":
-      return t("errors.network");
-    case "rate_limited":
-      return t("errors.rate_limited");
-    case "forbidden":
-      return t("errors.forbidden");
-    case "internal":
-      return t("errors.internal");
-    case "unauthenticated":
-      return t("errors.unauthenticated");
-    case "cross_origin":
-      return t("errors.cross_origin");
-    case "not_found":
-      return t("errors.not_found");
     case "agent_update_required": // KIN-231: the runner's agent does not implement the command
       return t("errors.agent_update_required");
     case "agent_update_running": // KIN-257: the Control Plane refuses a second agent update while one runs
@@ -31,8 +18,6 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.not_local_tracker");
     case "too_many_issues": // KIN-296: the project's board takes no more cards
       return t("errors.too_many_issues");
-    case "maintenance":
-      return t("errors.maintenance");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)
       return validationMessage(t, e.detail) ?? t("errors.unknown");
     case "invitation_invalid":
@@ -65,22 +50,8 @@ export function errorMessage(t: TFunction, e: unknown): string {
     case "already_decided":
     case "not_ready":
       return t(`approvals.err_${e.code}`);
-    case "telegram_not_configured":
-    case "telegram_auth_invalid":
-    case "telegram_auth_expired":
-    case "telegram_not_linked":
-    case "account_disabled":
-    case "telegram_taken":
-    case "telegram_already_linked":
-    case "link_invalid":
-    case "link_expired":
-    case "link_used":
-    case "link_cancelled":
-    case "link_claimed":
-    case "link_not_confirmed":
-      return t(`telegram.err_${e.code}`);
     default:
-      return t("errors.unknown");
+      return coreErrorMessage(t, e);
   }
 }
 

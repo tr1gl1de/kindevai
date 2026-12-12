@@ -173,12 +173,11 @@ const names = () =>
     .map((r) => within(r).getAllByRole("cell")[0]!.textContent);
 
 describe("DataTable", () => {
-  it("renders a captioned table whose cells carry their column label for the phone card layout", async () => {
+  it("renders a captioned table", async () => {
     const { container } = await renderTable();
     const table = screen.getByRole("table", { name: "Volumes" });
     expect(table).toHaveClass("data-table");
     expect(table.closest(".table-wrap")).not.toBeNull();
-    expect(within(table).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Size");
     expect(names()).toEqual(["beta", "alpha", "gamma"]);
     await expectAccessible(container);
   });
@@ -243,18 +242,6 @@ describe("DataTable", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  // KIN-163: below 768 px the stylesheet lays rows out as cards (display: block/grid), which in some screen readers
-  // (Safari/VoiceOver) drops the table semantics; explicit roles keep them.
-  it("keeps table semantics with explicit roles for the phone card layout", async () => {
-    const { container } = await renderTable({ rowHref: (r) => `/volumes/${r.id}` });
-    expect(container.querySelector("table")).toHaveAttribute("role", "table");
-    for (const g of container.querySelectorAll("thead, tbody")) expect(g).toHaveAttribute("role", "rowgroup");
-    for (const tr of container.querySelectorAll("tr")) expect(tr).toHaveAttribute("role", "row");
-    for (const th of container.querySelectorAll("th")) expect(th).toHaveAttribute("role", "columnheader");
-    for (const td of container.querySelectorAll("td")) expect(td).toHaveAttribute("role", "cell");
-    await expectAccessible(container);
-  });
-
   describe("on a phone", () => {
     let restore: () => void = () => {};
     beforeEach(() => {
@@ -262,11 +249,12 @@ describe("DataTable", () => {
     });
     afterEach(() => restore());
 
-    it("sorts with a Sort by select, since the header row is only read by screen readers there", async () => {
+    const listed = () => within(screen.getByRole("list", { name: "Volumes" })).getAllByRole("listitem").map((r) => r.querySelector(".data-list-title")!.textContent);
+
+    it("sorts with a Sort by select, since a list has no header row", async () => {
       const user = userEvent.setup();
       const { container } = await renderTable();
-      const header = screen.getByRole("columnheader", { name: "Size" });
-      expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
       const select = screen.getByRole("combobox", { name: "Sort by" });
       expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
         "Default order",
@@ -276,12 +264,51 @@ describe("DataTable", () => {
         "Size, descending",
       ]);
       await user.selectOptions(select, "Size, descending");
-      expect(names()).toEqual(["alpha", "beta", "gamma"]);
-      expect(header).toHaveAttribute("aria-sort", "descending");
+      expect(listed()).toEqual(["alpha", "beta", "gamma"]);
       await user.selectOptions(select, "Default order");
-      expect(names()).toEqual(["beta", "alpha", "gamma"]);
-      expect(header).not.toHaveAttribute("aria-sort");
+      expect(listed()).toEqual(["beta", "alpha", "gamma"]);
       await expectAccessible(container);
+    });
+
+    // KIN-270: a list row is the title, the state and one line of facts; the rest is on the record's page.
+    const full: Column<Row>[] = [
+      { key: "select", header: "Select", hideHeader: true, inList: "lead", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} /> },
+      { key: "name", header: "Name", linkText: (r) => r.name, render: (r) => <div className="muted">VOL-{r.id}</div> },
+      { key: "state", header: "State", inList: "status", render: () => <span className="badge">Healthy</span> },
+      { key: "size", header: "Size", inList: "facts", render: (r) => `${r.size} GB` },
+      { key: "owner", header: "Owner", inList: "facts", render: () => null },
+      { key: "note", header: "Note", render: (r) => `note ${r.id}` },
+      { key: "go", header: "Actions", hideHeader: true, render: (r) => <button type="button">Remove {r.name}</button> },
+    ];
+
+    it("draws a row as title, state and facts, and leaves the other fields to the record's page", async () => {
+      const { container } = await renderTable({ columns: full.slice(1), rowHref: (r) => `/volumes/${r.id}` });
+      const row = within(screen.getByRole("list", { name: "Volumes" })).getAllByRole("listitem")[0]!;
+      expect(within(row).getByRole("link", { name: "beta" })).toHaveAttribute("href", "/volumes/a");
+      expect(row.querySelector(".data-list-status")).toHaveTextContent("State: Healthy");
+      expect([...row.querySelectorAll(".data-list-fact")].map((x) => x.textContent)).toEqual(["VOL-a", "Size: 2 GB"]); // nothing for an empty fact
+      expect(within(row).getByRole("button", { name: "Remove beta" })).toBeInTheDocument();
+      expect(screen.queryByText("note a")).not.toBeInTheDocument();
+      expect(within(row).queryByRole("button", { name: /Details/ })).not.toBeInTheDocument();
+      await expectAccessible(container);
+    });
+
+    it("opens the other fields under the row when the record has no page", async () => {
+      const user = userEvent.setup();
+      const { container } = await renderTable({ columns: full });
+      const row = within(screen.getByRole("list", { name: "Volumes" })).getAllByRole("listitem")[1]!;
+      expect(within(row).getByRole("checkbox", { name: "Select alpha" })).toBeInTheDocument();
+      const toggle = within(row).getByRole("button", { name: "Details alpha" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const facts = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+      // Every field but the title and the state, also a fact the line above had no room for.
+      expect(within(facts).getAllByRole("term").map((x) => x.textContent)).toEqual(["Size", "Owner", "Note"]);
+      expect(within(facts).getByText("note b")).toBeInTheDocument();
+      await expectAccessible(container);
+      await user.click(toggle);
+      expect(screen.queryByText("note b")).not.toBeInTheDocument();
     });
 
     it("shows the current sort in the select and names it in Russian", async () => {
@@ -312,7 +339,7 @@ describe("DataTable", () => {
   });
 });
 
-// KIN-179: a table next to the context panel is narrow on a wide screen: the card layout follows the table's own
+// KIN-179: a table next to the context panel is narrow on a wide screen: the list layout follows the table's own
 // width (each table says below which width its columns no longer fit), not the viewport's.
 describe("DataTable in a narrow container", () => {
   let restoreViewport: () => void = () => {};
@@ -326,27 +353,24 @@ describe("DataTable in a narrow container", () => {
     restoreViewport();
   });
 
-  it("shows cards with a Sort by select below the table's width, and the table again when it fits", async () => {
-    const { container: dom } = await renderTable({ cardsBelow: 960 });
-    const wrap = screen.getByRole("table").closest(".table-wrap");
-    expect(wrap).toHaveClass("table-cards");
+  it("shows a list with a Sort by select below the table's width, and the table again when it fits", async () => {
+    const { container: dom } = await renderTable({ listBelow: 960 });
+    expect(screen.getByRole("list", { name: "Volumes" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Sort by" })).toBeInTheDocument();
     await expectAccessible(dom);
     act(() => container.resize(1100));
-    expect(wrap).not.toHaveClass("table-cards");
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(screen.getByRole("columnheader", { name: /Size/ })).getByRole("button")).toBeInTheDocument();
   });
 
   // KIN-182: beside the context panel (1440 px) and on a tablet, a list drops its low-priority columns, not its table.
-  it("drops the columns that do not fit before it becomes cards, and shows every field in a card", async () => {
+  it("drops the columns that do not fit before it becomes a list", async () => {
     const withPriority: Column<Row>[] = [
       ...columns,
       { key: "note", header: "Note", render: (r) => `note ${r.id}`, hideBelow: 900 },
     ];
-    await renderTable({ columns: withPriority, cardsBelow: 600 });
-    const wrap = screen.getByRole("table").closest(".table-wrap");
-    expect(wrap).not.toHaveClass("table-cards");
+    await renderTable({ columns: withPriority, listBelow: 600 });
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       expect.stringContaining("Name"),
       expect.stringContaining("Size"),
@@ -356,8 +380,7 @@ describe("DataTable in a narrow container", () => {
     expect(screen.getByRole("columnheader", { name: "Note" })).toBeInTheDocument();
     expect(screen.getByText("note a")).toBeInTheDocument();
     act(() => container.resize(500));
-    expect(wrap).toHaveClass("table-cards");
-    expect(screen.getByText("note a").closest("td")).toHaveAttribute("data-label", "Note");
+    expect(screen.getByRole("list", { name: "Volumes" })).toBeInTheDocument();
   });
 
   it("never drops the first column and does not order by a column it no longer shows", async () => {
@@ -365,7 +388,7 @@ describe("DataTable in a narrow container", () => {
       { ...columns[0]!, hideBelow: 2000 },
       { ...columns[1]!, hideBelow: 900 },
     ];
-    await renderTable({ columns: lowPriority, cardsBelow: 600, initialSort: { key: "size", dir: "desc" } });
+    await renderTable({ columns: lowPriority, listBelow: 600, initialSort: { key: "size", dir: "desc" } });
     expect(screen.getByRole("columnheader", { name: /Name/ })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: /Size/ })).not.toBeInTheDocument();
     expect(names()).toEqual(["beta", "alpha", "gamma"]); // the server order
@@ -376,9 +399,9 @@ describe("DataTable in a narrow container", () => {
 
   it("keeps a narrow table a table down to the phone layout's width", async () => {
     await renderTable();
-    expect(screen.getByRole("table").closest(".table-wrap")).not.toHaveClass("table-cards");
+    expect(screen.getByRole("table")).toBeInTheDocument();
     act(() => container.resize(700));
-    expect(screen.getByRole("table").closest(".table-wrap")).toHaveClass("table-cards");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });
 

@@ -139,7 +139,7 @@ function rules(sheet: string): { selector: string; body: string }[] {
 const LITERAL =
   /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(|\b(white|black|red|green|blue|yellow|orange|purple|pink|teal|silver|gray|grey|navy|maroon|olive|lime|aqua|fuchsia|cyan|magenta|gold|brown)\b/i;
 // Literal colours that are not a theme pair: the dialog scrim darkens whatever is behind it in either theme.
-const LITERAL_ALLOWED = new Set([".dialog-backdrop"]);
+const LITERAL_ALLOWED = new Set([".dialog::backdrop"]);
 
 // `property: value` pairs of a rule body; url(…) is dropped first, so data URLs neither split nor match.
 function declarations(body: string): [string, string][] {
@@ -194,7 +194,7 @@ describe.each(Object.keys(sheets))("%s", (file) => {
   });
 
   it("draws control boundaries and chart axes with --border-strong, not the decorative --border", () => {
-    const control = /(^|[\s,])(input|select|textarea)\b|\.button\b|\.segmented label|^\.history-plot$/;
+    const control = /(^|[\s,])(input|select|textarea)\b|\.button\b|\.segmented label|\.chart-plot$/;
     const offenders = sheetRules
       .filter(({ selector, body }) => control.test(selector) && /border[\w-]*\s*:[^;]*var\(--border\)/.test(body))
       .map(({ selector }) => selector);

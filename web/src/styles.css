@@ -13,11 +13,13 @@
 @import "./styles/cards.css";
 @import "./styles/badges.css";
 @import "./styles/meter.css";
+@import "./styles/chart.css";
 @import "./styles/empty-state.css";
 @import "./styles/tables.css";
 @import "./styles/forms.css";
 @import "./styles/buttons.css";
 @import "./styles/sections.css";
+@import "./styles/filter-bar.css";
 @import "./styles/data-table.css";
 @import "./styles/tabs.css";
 @import "./styles/popovers.css";

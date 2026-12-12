@@ -7,9 +7,10 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
+import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
+import { FilterBar } from "../../ui/FilterBar";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -67,6 +68,7 @@ export function GHRunnersPage() {
   const columns: Column<GHRunner>[] = [
     {
       key: "select",
+      inList: "lead",
       header: t("ghRunners.colSelect"),
       hideHeader: true,
       className: "cell-select",
@@ -92,6 +94,7 @@ export function GHRunnersPage() {
     },
     {
       key: "repo",
+      inList: "facts",
       header: t("ghRunners.colRepo"),
       sortValue: (r) => r.repository,
       render: (r) => (
@@ -110,11 +113,14 @@ export function GHRunnersPage() {
     },
     {
       key: "state",
+      inList: "status",
       header: t("ghRunners.colState"),
       sortValue: (r) => r.actual,
       render: (r) => (
         <>
           <StateBadge state={r.actual} />
+          {/* A warning of the GitHub column, which a narrow table and a phone do not show. */}
+          {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
           {/* What the Control Plane wants is news only when the runner is not doing it. */}
           {(r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual)) && (
             <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>
@@ -125,7 +131,7 @@ export function GHRunnersPage() {
         </>
       ),
     },
-    { key: "reason", header: t("ghRunners.colReason"), className: "gh-col-reason", render: (r) => <ReasonCell r={r} /> },
+    { key: "reason", inList: "facts", header: t("ghRunners.colReason"), className: "gh-col-reason", render: (r) => <ReasonCell r={r} /> },
     { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} />, hideBelow: 880 },
     { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1100, className: "cell-nowrap" },
     {
@@ -185,7 +191,11 @@ export function GHRunnersPage() {
       >
         {all && all.length > 0 && (
           <>
-            <Toolbar label={t("ghRunners.filters")} className="gh-filters">
+            <FilterBar
+              label={t("ghRunners.filters")}
+              active={[node, repo, state].filter(Boolean).length}
+              onClear={() => changeParams((p) => [...p.keys()].forEach((k) => p.delete(k)))}
+            >
               <SelectField label={t("ghRunners.filterServer")} measure="short" value={filters.node} onChange={(e) => setFilter("node", e.target.value)}>
                 <option value="">{t("ghRunners.all")}</option>
                 {servers.map((id) => (
@@ -210,12 +220,7 @@ export function GHRunnersPage() {
                   </option>
                 ))}
               </SelectField>
-              {filtered && (
-                <Button size="sm" variant="ghost" onClick={() => changeParams((p) => [...p.keys()].forEach((k) => p.delete(k)))}>
-                  {t("ghRunners.clearFilters")}
-                </Button>
-              )}
-            </Toolbar>
+            </FilterBar>
             <div className="gh-listbar">
               <label className="gh-selectall">
                 <input
@@ -240,7 +245,7 @@ export function GHRunnersPage() {
           rows={shown}
           rowKey={(r) => r.id}
           initialSort={{ key: "name", dir: "asc" }}
-          cardsBelow={LIST_CARDS_BELOW}
+          listBelow={DENSE_LIST_BELOW}
           className="gh-table"
           error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={

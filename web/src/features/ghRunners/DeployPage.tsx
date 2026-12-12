@@ -11,7 +11,8 @@ import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { formatBytes } from "../../ui/format";
@@ -90,10 +91,7 @@ export function DeployPage() {
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/github-runners">{t("ghRunners.back")}</Link>
-      </p>
-      <PageHeading>{t("ghDeploy.title")}</PageHeading>
+      <PageHeader back={{ to: "/github-runners", label: t("ghRunners.back") }} title={t("ghDeploy.title")} />
       <Intro text={t("ghDeploy.intro")} more={t("ghDeploy.introMore")} />
       <StepList current={step} />
       {step === "server" && (

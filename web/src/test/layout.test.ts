@@ -111,7 +111,7 @@ describe("phones and the Telegram Mini App", () => {
       );
     }
     expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".notice", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom))");
+    expect(decl(".notices", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom))");
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
@@ -127,11 +127,6 @@ describe("phones and the Telegram Mini App", () => {
     for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
     // Not every link in a list item: one inside running text must not turn into a 44 px block.
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
-  });
-
-  it("wraps a long column label of the card layout instead of running it into the value", () => {
-    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "hyphens")).toBe("auto");
-    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "min-width")).toBe("0");
   });
 
   it("has no hover-only affordances: nothing is shown only on hover", () => {
@@ -263,7 +258,7 @@ describe("motion", () => {
     expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
     expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
     expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
-    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
+    expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
     expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
     expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);

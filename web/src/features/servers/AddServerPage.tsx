@@ -9,7 +9,8 @@ import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -52,10 +53,7 @@ export function AddServerPage() {
   const job = params.get("job");
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/servers">{t("servers.back")}</Link>
-      </p>
-      <PageHeading>{t("provision.title")}</PageHeading>
+      <PageHeader back={{ to: "/servers", label: t("servers.back") }} title={t("provision.title")} />
       <Intro text={t("provision.intro")} more={t("provision.introMore")} />
       {job ? <JobWizard key={job} id={job} /> : <NewWizard />}
     </>

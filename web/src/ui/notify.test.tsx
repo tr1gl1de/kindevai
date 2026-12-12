@@ -1,7 +1,8 @@
 // KIN-268: the toast never covers the focused field or a form's buttons.
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useRef } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/render";
 import { NotifyProvider, useNotify } from "./notify";
 
@@ -10,7 +11,7 @@ const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 30
 /** jsdom has no layout: the toast is at 560–600 on the bottom edge and at 80–120 on the top one; others by data-y. */
 function layOut() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    if (this.classList.contains("notice")) return (this as HTMLElement).dataset.edge === "top" ? rect(80, 120) : rect(560, 600);
+    if (this.classList.contains("notices")) return (this as HTMLElement).dataset.edge === "top" ? rect(80, 120) : rect(560, 600);
     const y = Number((this as HTMLElement).dataset.y ?? 300);
     return rect(y, y + 40);
   });
@@ -45,8 +46,8 @@ const show = async (saveAt: number) => {
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Notify" }));
-  const toast = await screen.findByText("Saved.");
-  return { user, toast };
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  return { user, toast: screen.getByRole("status") };
 };
 
 describe("toast placement", () => {
@@ -65,5 +66,110 @@ describe("toast placement", () => {
     expect(toast).toHaveAttribute("data-edge", "bottom");
     act(() => screen.getByLabelText("App ID").focus());
     expect(toast).toHaveAttribute("data-edge", "top");
+  });
+});
+
+describe("notices (KIN-270)", () => {
+  const undo = vi.fn<() => void>();
+  function Buttons() {
+    const notify = useNotify();
+    const n = useRef(0);
+    return (
+      <>
+        <button type="button" onClick={() => notify(`Message ${++n.current}.`)}>
+          Plain
+        </button>
+        <button type="button" onClick={() => notify("Same.")}>
+          Same
+        </button>
+        <button type="button" onClick={() => notify("Card archived.", { action: { label: "Undo", run: undo } })}>
+          Archive
+        </button>
+      </>
+    );
+  }
+  const shown = () => [...screen.getByRole("status").querySelectorAll(".notice-text")].map((x) => x.textContent);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  // In steps: a notice that starts to leave sets its next timer once React has drawn that.
+  const wait = (ms: number) => {
+    for (let i = 0; i < ms; i += 100) act(() => vi.advanceTimersByTime(100));
+  };
+
+  beforeEach(async () => {
+    undo.mockClear();
+    layOut();
+    await renderWithI18n(
+      <NotifyProvider>
+        <Buttons />
+      </NotifyProvider>,
+    );
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("shows up to three at once; a fourth takes the place of the oldest", () => {
+    for (let i = 0; i < 3; i++) press("Plain");
+    expect(shown()).toEqual(["Message 1.", "Message 2.", "Message 3."]);
+    press("Plain");
+    expect(shown()).toEqual(["Message 2.", "Message 3.", "Message 4."]);
+  });
+
+  it("keeps a message with an action when it makes room", () => {
+    press("Archive");
+    for (let i = 0; i < 3; i++) press("Plain");
+    expect(shown()).toEqual(["Card archived.", "Message 2.", "Message 3."]);
+  });
+
+  it("announces a repeated message again instead of stacking it", () => {
+    press("Same");
+    const first = screen.getByText("Same.");
+    press("Same");
+    expect(shown()).toEqual(["Same."]);
+    expect(screen.getByText("Same.")).not.toBe(first); // a new node: screen readers read what is added
+  });
+
+  it("leaves after six seconds, one with an action after ten", () => {
+    press("Plain");
+    press("Archive");
+    wait(6500);
+    expect(shown()).toEqual(["Card archived."]);
+    wait(4000);
+    expect(shown()).toEqual([]);
+  });
+
+  it("runs the action once, leaves, and gives the focus back", () => {
+    const opener = screen.getByRole("button", { name: "Archive" });
+    opener.focus();
+    press("Archive");
+    const button = screen.getByRole("button", { name: "Undo" });
+    act(() => button.focus());
+    fireEvent.click(button);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual([]);
+    expect(opener).toHaveFocus();
+  });
+
+  it("waits while the focus is in it", () => {
+    press("Archive");
+    act(() => screen.getByRole("button", { name: "Undo" }).focus());
+    wait(60_000);
+    expect(shown()).toEqual(["Card archived."]);
+    act(() => screen.getByRole("button", { name: "Plain" }).focus());
+    wait(10_500);
+    expect(shown()).toEqual([]);
+  });
+
+  it("waits while the pointer is over it, and goes on with the time that was left", () => {
+    press("Plain");
+    wait(5000);
+    const at = (clientY: number) => fireEvent(document, new MouseEvent("pointermove", { bubbles: true, clientX: 10, clientY }));
+    at(580); // the notice is at 560–600
+    wait(60_000);
+    expect(shown()).toEqual(["Message 1."]);
+    at(100);
+    wait(500);
+    expect(shown()).toEqual(["Message 1."]);
+    wait(1000);
+    expect(shown()).toEqual([]);
   });
 });

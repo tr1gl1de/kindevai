@@ -249,10 +249,8 @@ describe("previews", () => {
     const { dialog } = await open(art({ id: "a3", name: "shot.png", kind: "image", contentType: "image/png" }));
     const img = await within(dialog).findByRole("img", { name: "shot.png" });
     expect(img.getAttribute("src")).toMatch(/^blob:/);
-    expect(document.querySelector("#root, body > div:not(.dialog-backdrop)")).toHaveAttribute("inert");
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(img.getAttribute("src")));
-    expect(document.querySelector("[inert]")).toBeNull();
   });
 
   it("does not preview an image over 25 MiB", async () => {

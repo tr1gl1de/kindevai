@@ -1,13 +1,4 @@
 /* GitHub runners (KIN-219): list, filters, bulk bar, runner page, Overview tile. Brand tokens only. */
-.gh-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-8) var(--space-16);
-}
-.gh-filters .field {
-  margin: 0;
-}
 .gh-listbar {
   display: flex;
   flex-wrap: wrap;

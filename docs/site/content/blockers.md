@@ -57,6 +57,7 @@ who works on it. **Start with** names that card: finishing it moves the whole ch
 
 Choose **For me**, a project, what holds the task, or who acts. Sort by the longest wait or by the number of tasks held
 up. The filters are part of the page address, so you can bookmark them or send the link.
+On a phone, **Filters** opens them.
 
 The **Blockers** tile on the Overview shows the total and how many wait for you.
 

@@ -3,9 +3,10 @@ import { useTranslation } from "react-i18next";
 import type { EnrollmentToken, Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -33,10 +34,7 @@ export function RunnersPage() {
   );
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("runners.title")}</PageHeading>
-        {!empty && add}
-      </div>
+      <PageHeader title={t("runners.title")} action={!empty && add} />
       <Intro text={t("runners.intro")} more={t("runners.introMore")} />
       <EgressCheckNotice runners={runners.data ?? []} />
       <RunnerList enroll={add} />
@@ -51,9 +49,10 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
   const runners = useRunners();
   const columns: Column<Runner>[] = [
     { key: "hostname", header: t("runners.hostname"), render: (r) => <Name>{r.hostname}</Name>, sortValue: (r) => r.hostname },
-    { key: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
+    { key: "status", inList: "status", header: t("runners.status"), render: (r) => <StatusBadge status={r.status} />, sortValue: (r) => r.status },
     {
       key: "usage",
+      inList: "facts",
       header: t("cliUsage.title"),
       render: (r) => <UsageIndicator snapshots={r.usage} />,
       sortValue: (r) => usageSortValue(r.usage),
@@ -89,7 +88,7 @@ function RunnerList({ enroll }: { enroll: ReactNode }) {
         rows={runners.data}
         rowKey={(r) => r.id}
         rowHref={(r) => `/runners/${encodeURIComponent(r.id)}`}
-        cardsBelow={LIST_CARDS_BELOW}
+        listBelow={DENSE_LIST_BELOW}
         error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
         empty={
           <EmptyState title={t("runners.empty")} action={enroll}>
@@ -127,7 +126,7 @@ function PendingTokens() {
   if (pending.length === 0) return <FormAlert message={error} />;
   const columns: Column<EnrollmentToken>[] = [
     { key: "state", header: t("runners.tokenState"), render: (tok) => t(`runners.tokenState_${tok.state}`) },
-    { key: "expires", header: t("runners.tokenExpires"), render: (tok) => formatDateTime(tok.expiresAt, i18n.language) },
+    { key: "expires", inList: "facts", header: t("runners.tokenExpires"), render: (tok) => formatDateTime(tok.expiresAt, i18n.language) },
     {
       key: "revoke",
       header: t("runners.revokeToken"),

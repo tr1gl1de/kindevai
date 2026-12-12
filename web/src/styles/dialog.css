@@ -1,24 +1,62 @@
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(0 0 0 / 45%);
-  display: grid;
-  place-items: center;
-  padding: var(--space-16);
-  z-index: var(--z-dialog);
-}
+/* The modal (KIN-270, web/src/ui/Dialog.tsx): a native <dialog> in the browser's top layer, so it needs no z-index. The
+   dialog scrolls as a whole; its title and its buttons stay in view. */
 .dialog {
+  width: calc(100% - 2 * var(--space-16));
+  max-height: calc(100dvh - 2 * var(--space-16));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
-  border-radius: var(--radius);
-  padding: var(--space-24);
-  max-width: 420px;
-  width: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
-.dialog-wide {
+.dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.dialog-sm {
+  max-width: 420px;
+}
+.dialog-md {
   max-width: 640px;
-  max-height: calc(100vh - 2 * var(--space-16));
-  overflow-y: auto;
+}
+.dialog-lg {
+  max-width: 960px;
+}
+.dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-24) var(--space-24) var(--space-8);
+  background: var(--bg);
+}
+.dialog-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+/* Gets the focus when the dialog opens, to be read; nothing to press there. */
+.dialog-head h2:focus {
+  outline: none;
+}
+.dialog-body {
+  min-width: 0;
+  padding: var(--space-8) var(--space-24) var(--space-24);
+}
+.dialog-body:has(+ .dialog-actions) {
+  padding-bottom: var(--space-8);
+}
+.dialog-body > :first-child {
+  margin-top: 0;
+}
+.dialog-body > :last-child {
+  margin-bottom: 0;
 }
 .dialog .draft {
   white-space: pre-wrap;
@@ -26,14 +64,40 @@
   max-height: 40vh;
   overflow-y: auto;
 }
-.dialog h2 {
-  margin-top: 0;
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-}
 .dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--space-8);
+  padding: var(--space-12) var(--space-24) var(--space-24);
+  background: var(--bg);
+}
+/* A phone: a sheet at the bottom edge, where the thumb is. */
+@media (max-width: 767.98px) {
+  .dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - var(--space-48) - var(--safe-top));
+    margin-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .dialog-head {
+    padding: var(--space-16) var(--space-16) var(--space-8);
+  }
+  .dialog-body {
+    padding: var(--space-8) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
+  }
+  .dialog-actions {
+    padding: var(--space-12) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
+  }
+}
+/* Too low for both to stay in view (a phone on its side, 400% zoom): they would cover what has the focus. */
+@media (max-height: 480px) {
+  .dialog-head,
+  .dialog-actions {
+    position: static;
+  }
 }

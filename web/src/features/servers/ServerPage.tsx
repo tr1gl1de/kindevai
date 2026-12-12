@@ -9,6 +9,7 @@ import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -59,14 +60,16 @@ function ServerView({ runner: r }: { runner: Runner }) {
   const metrics = useNodeMetrics(r.id);
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/servers">{t("servers.back")}</Link>
-      </p>
-      <div className="page-head page-head-badges">
-        <PageHeading>{r.hostname}</PageHeading>
-        <ConnectionBadge runner={r} />
-        {metrics.data?.stale && metrics.data.receivedAt && <Badge tone="warning">{t("servers.staleBadge")}</Badge>}
-      </div>
+      <PageHeader
+        back={{ to: "/servers", label: t("servers.back") }}
+        title={r.hostname}
+        status={
+          <>
+            <ConnectionBadge runner={r} />
+            {metrics.data?.stale && metrics.data.receivedAt && <Badge tone="warning">{t("servers.staleBadge")}</Badge>}
+          </>
+        }
+      />
       <p className="muted server-links">
         {t("servers.runnerCardHint")} <Link to={`/runners/${encodeURIComponent(r.id)}`}>{t("servers.runnerCard")}</Link>
       </p>
@@ -360,9 +363,9 @@ function WorkloadsTab({ runner }: { runner: Runner }) {
   const num = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const columns: Column<ManagedRunner>[] = [
     { key: "name", header: t("servers.wlName"), render: (w) => <Name>{w.name}</Name>, sortValue: (w) => w.name }, // linked: rowHref (KIN-219)
-    { key: "repo", header: t("servers.wlRepository"), render: (w) => w.repository, hideBelow: 880 },
-    { key: "state", header: t("servers.wlState"), render: (w) => <Badge tone={w.actual === "failed" ? "danger" : w.actual === "suspended" ? "warning" : "neutral"}>{l.state(w.actual)}</Badge> },
-    { key: "reason", header: t("servers.wlReason"), render: (w) => l.reason(w.reason) },
+    { key: "repo", inList: "facts", header: t("servers.wlRepository"), render: (w) => w.repository, hideBelow: 880 },
+    { key: "state", inList: "status", header: t("servers.wlState"), render: (w) => <Badge tone={w.actual === "failed" ? "danger" : w.actual === "suspended" ? "warning" : "neutral"}>{l.state(w.actual)}</Badge> },
+    { key: "reason", inList: "facts", header: t("servers.wlReason"), render: (w) => l.reason(w.reason) },
     {
       key: "limits",
       header: t("servers.wlLimits"),
@@ -501,9 +504,9 @@ function DecisionsCard({ id }: { id: string }) {
   const q = useGovernorDecisions(id);
   const l = useLabels();
   const columns: Column<GovernorDecision>[] = [
-    { key: "at", header: t("servers.decisionAt"), render: (d) => <RelativeTime iso={d.at} />, className: "cell-nowrap" },
-    { key: "action", header: t("servers.decisionAction"), render: (d) => l.action(d.action) },
-    { key: "reason", header: t("servers.decisionReason"), render: (d) => l.reason(d.reason) },
+    { key: "at", inList: "facts", header: t("servers.decisionAt"), render: (d) => <RelativeTime iso={d.at} />, className: "cell-nowrap" },
+    { key: "action", inList: "title", header: t("servers.decisionAction"), render: (d) => l.action(d.action) },
+    { key: "reason", inList: "facts", header: t("servers.decisionReason"), render: (d) => l.reason(d.reason) },
     { key: "detail", header: t("servers.decisionDetail"), render: (d) => d.detail || "—", hideBelow: 880 },
   ];
   return (

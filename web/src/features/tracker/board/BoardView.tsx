@@ -28,6 +28,7 @@ import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
 import { QuickCreate } from "./QuickCreate";
 import { columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
+import { Icon } from "../../../ui/Icon";
 
 /** Phones show one column at a time with a column switcher (RFC §6); the same layout in the Telegram Mini App. */
 export const ONE_COLUMN_QUERY = "(max-width: 767.98px)";
@@ -550,12 +551,7 @@ function CardActions({
 }
 
 const Grip = () => (
-  <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">
-    <circle cx="7" cy="5" r="1.5" />
-    <circle cx="13" cy="5" r="1.5" />
-    <circle cx="7" cy="10" r="1.5" />
-    <circle cx="13" cy="10" r="1.5" />
-    <circle cx="7" cy="15" r="1.5" />
-    <circle cx="13" cy="15" r="1.5" />
-  </svg>
+  <Icon strokeWidth={3.6}>
+    <path d="M8.4 6h.01M15.6 6h.01M8.4 12h.01M15.6 12h.01M8.4 18h.01M15.6 18h.01" />
+  </Icon>
 );

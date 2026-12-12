@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { KeptAttachments, OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
@@ -81,7 +81,7 @@ export function OverviewPage() {
         {!noticesAfterKpi && notices}
         {q.isError && !q.data ? (
           <>
-            <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+            <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />
             {noticesAfterKpi && notices}
           </>
         ) : firstRun ? (
@@ -114,7 +114,7 @@ export function OverviewPage() {
             </div>
             {q.isError && q.data && (
               <div className="warning overview-stale">
-                <p role="alert">{t("overview.stale", { error: errorMessage(t, q.error) })}</p>
+                <p role="alert">{t("overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
                 <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
               </div>
             )}

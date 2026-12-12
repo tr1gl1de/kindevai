@@ -5,8 +5,9 @@ import type { ProvisioningJob, Runner } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
-import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
-import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
+import { EmptyState, ErrorState } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
@@ -36,15 +37,11 @@ export function ServersPage() {
   );
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("servers.title")}</PageHeading>
-        {!empty && (
-          <div className="page-head-actions">
-            {runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
-            {overSsh("primary")}
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title={t("servers.title")}
+        secondary={!empty && runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
+        action={!empty && overSsh("primary")}
+      />
       <Intro text={t("servers.intro")} more={t("servers.introMore")} />
       <PendingJobs />
       <Section title={t("servers.listTitle")}>
@@ -54,7 +51,7 @@ export function ServersPage() {
           rows={runners.data && listedServers(runners.data)}
           rowKey={(r) => r.id}
           rowHref={(r) => `/servers/${encodeURIComponent(r.id)}`}
-          cardsBelow={LIST_CARDS_BELOW}
+          listBelow={DENSE_LIST_BELOW}
           error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
           empty={
             <EmptyState
@@ -83,11 +80,11 @@ function useColumns(): Column<Runner>[] {
   const { t } = useTranslation();
   return [
     { key: "name", header: t("servers.name"), render: (r) => <Name>{r.hostname}</Name>, sortValue: (r) => r.hostname },
-    { key: "connection", header: t("servers.connection"), render: (r) => <ConnectionBadge runner={r} />, sortValue: (r) => r.availability },
+    { key: "connection", inList: "status", header: t("servers.connection"), render: (r) => <ConnectionBadge runner={r} />, sortValue: (r) => r.availability },
     { key: "cpu", header: t("servers.cpu"), render: (r) => <LoadCell id={r.id} kind="cpu" />, className: "server-meter-cell" },
     { key: "memory", header: t("servers.memory"), render: (r) => <LoadCell id={r.id} kind="memory" />, className: "server-meter-cell" },
     { key: "disk", header: t("servers.disk"), render: (r) => <LoadCell id={r.id} kind="disk" />, className: "server-meter-cell", hideBelow: 1100 },
-    { key: "agent", header: t("servers.agent"), render: (r) => <AgentVersion runner={r} />, hideBelow: 960, className: "cell-nowrap" },
+    { key: "agent", inList: "facts", header: t("servers.agent"), render: (r) => <AgentVersion runner={r} />, hideBelow: 960, className: "cell-nowrap" },
     {
       key: "docker",
       header: t("servers.docker"),
@@ -145,8 +142,8 @@ function PendingJobs() {
   if (shown.length === 0) return null;
   const columns: Column<ProvisioningJob>[] = [
     { key: "host", header: t("servers.jobHost"), render: (j) => <Name>{j.host}</Name> },
-    { key: "status", header: t("servers.jobStatus"), render: (j) => <JobStatusBadge status={j.status} /> },
-    { key: "updated", header: t("servers.jobUpdated"), render: (j) => <RelativeTime iso={j.updatedAt} />, className: "cell-nowrap" },
+    { key: "status", inList: "status", header: t("servers.jobStatus"), render: (j) => <JobStatusBadge status={j.status} /> },
+    { key: "updated", inList: "facts", header: t("servers.jobUpdated"), render: (j) => <RelativeTime iso={j.updatedAt} />, className: "cell-nowrap" },
   ];
   return (
     <Section title={t("servers.jobsTitle")}>

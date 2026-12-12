@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { isApiError } from "../../api/client";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 
 /**
  * The sign-in page's message for a failed attempt (KIN-151): a rate limit names the time to try again (the server
@@ -16,7 +16,7 @@ export function signInError(t: TFunction, err: unknown, lng: string, now: Date =
   }
   if (isApiError(err, "passkey_invalid")) return t("login.passkeyInvalid");
   if (isApiError(err, "passkeys_unavailable")) return t("login.passkeyUnavailable");
-  return errorMessage(t, err);
+  return coreErrorMessage(t, err);
 }
 
 /** KIN-187: the server refused a one-time link itself (invalid, used, revoked, expired), not the network or server. */

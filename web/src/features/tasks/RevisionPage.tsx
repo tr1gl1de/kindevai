@@ -6,6 +6,7 @@ import { isApiError } from "../../api/client";
 import type { PlanChange, PlanRevision, PlanStep, RevisionDiff } from "../../api/types";
 import { SelectField } from "../../ui/Field";
 import { PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
@@ -57,10 +58,7 @@ function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => v
   const others = Array.from({ length: latest }, (_, i) => i + 1).filter((m) => m !== r.number);
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{d.task.title}</Link>
-      </p>
-      <PageHeading>{t("planRevision.title", { n: r.number })}</PageHeading>
+      <PageHeader back={{ to: `/tasks/${encodeURIComponent(d.task.id)}`, label: d.task.title }} title={t("planRevision.title", { n: r.number })} />
 
       <nav aria-label={t("planRevision.navLabel")} className="revision-nav">
         {r.number > 1 && (

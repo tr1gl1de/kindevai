@@ -1,18 +1,20 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { DataList } from "./DataList";
+import { Icon } from "./Icon";
 import { Skeleton } from "./Skeleton";
 import { useMediaQuery } from "./useMediaQuery";
 
-/** Without a measured width (no ResizeObserver) the viewport decides: below 768 px every row is a card. */
-export const CARD_LAYOUT_QUERY = "(max-width: 767.98px)";
-/** KIN-179: the default container width below which rows become cards: the phone layout's content width. */
-export const DEFAULT_CARDS_BELOW = 736;
+/** Without a measured width (no ResizeObserver) the viewport decides: below 768 px the rows are a list. */
+export const LIST_LAYOUT_QUERY = "(max-width: 767.98px)";
+/** KIN-179: the container width below which columns give way to list rows: the phone layout's content width. */
+export const DEFAULT_LIST_BELOW = 736;
 /**
- * KIN-182: cardsBelow of a list whose low-priority columns drop out first (Column.hideBelow): it stays a table in the
- * column beside the context panel (1440 px), on a tablet (834 px) and at 1024 px; only phones get cards.
+ * KIN-182: listBelow of a table whose low-priority columns drop out first (Column.hideBelow): it stays a table in the
+ * column beside the context panel (1440 px), on a tablet (834 px) and at 1024 px; only phones get list rows.
  */
-export const LIST_CARDS_BELOW = 600;
+export const DENSE_LIST_BELOW = 600;
 
 export interface Column<T> {
   key: string;
@@ -27,9 +29,22 @@ export interface Column<T> {
   linkText?: (row: T) => ReactNode;
   /**
    * KIN-182 (never on the first column): a column of lower priority: the table's own width (px) below which it drops out of the table, so a narrow
-   * column (beside the context panel, on a tablet) keeps a table of the columns that matter. Cards show every column.
+   * column (beside the context panel, on a tablet) keeps a table of the columns that matter. It does not change list rows.
    */
   hideBelow?: number;
+  /**
+   * KIN-270: the column's place in a list row (a phone): "title" (the first column by default), "status" (a badge) and
+   * "facts" on the line under it, short and few: those without room are not shown, "actions" at the row's end (the default with hideHeader), "lead"
+   * before the title (a checkbox), "below" whole under all of that (a warning with its button). A column without a place is read on the record's page (rowHref) or opens under the row.
+   */
+  inList?: "title" | "status" | "facts" | "actions" | "lead" | "below";
+}
+
+export interface RowDetails<T> {
+  label: string;
+  /** Completes the toggle's accessible name ("Details: Signed in"). */
+  name: (row: T) => string;
+  render: (row: T) => ReactNode;
 }
 
 export type SortDir = "asc" | "desc";
@@ -53,15 +68,12 @@ interface Props<T> {
   empty?: ReactNode;
   className?: string;
   /**
-   * KIN-179: the table's own width (px) below which its columns no longer fit and every row becomes a card. The table
+   * KIN-179: the table's own width (px) below which its columns no longer fit and the rows become a list. The table
    * follows its container, not the viewport: next to the context panel a wide screen leaves it a narrow column.
    */
-  cardsBelow?: number;
-  /**
-   * KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row (in a card, its last
-   * field). `name` completes the toggle's accessible name ("Details: Signed in").
-   */
-  details?: { label: string; name: (row: T) => string; render: (row: T) => ReactNode };
+  listBelow?: number;
+  /** KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row. */
+  details?: RowDetails<T>;
 }
 
 /** The element's content width, following resizes; undefined until measured or without ResizeObserver (jsdom). */
@@ -94,10 +106,8 @@ const compare = (a: string | number, b: string | number) =>
 
 /**
  * A list of records (KIN-156): sortable headers (aria-sort), an optional row link, loading/error/empty slots, and
- * when the table is narrower than `cardsBelow` (KIN-179: its own width, not the viewport's) every row becomes a card whose cells show their column label (data-label, drawn by the stylesheet).
- * There the header row is read only by screen readers and holds plain text, and a "Sort by" select sorts (KIN-163).
- * The card layout changes the display of table elements, which drops table semantics in some screen readers
- * (Safari/VoiceOver), so every table element states its role explicitly.
+ * when the table is narrower than `listBelow` (KIN-179: its own width, not the viewport's) list rows instead of columns
+ * (ui/DataList, KIN-270), where a "Sort by" select sorts (KIN-163).
  * In a linked row only links, buttons, form controls and tooltips stay clickable above the stretched row link.
  */
 export function DataTable<T>({
@@ -113,7 +123,7 @@ export function DataTable<T>({
   error,
   empty,
   className,
-  cardsBelow = DEFAULT_CARDS_BELOW,
+  listBelow = DEFAULT_LIST_BELOW,
   details,
 }: Props<T>) {
   const { t } = useTranslation();
@@ -122,12 +132,12 @@ export function DataTable<T>({
   const id = useId();
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
   const width = useWidth(wrap);
-  const narrowViewport = useMediaQuery(CARD_LAYOUT_QUERY);
-  const cards = width === undefined ? narrowViewport : width < cardsBelow;
-  // Without a measured width every column shows; cards always show every field.
+  const narrowViewport = useMediaQuery(LIST_LAYOUT_QUERY);
+  const list = width === undefined ? narrowViewport : width < listBelow;
+  // Without a measured width every column shows; a list sorts by any of them.
   // The first column (the row's link) never drops out.
   const shown =
-    cards || width === undefined ? columns : columns.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
+    list || width === undefined ? columns : columns.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
   // A sort by a column that dropped out is not applied: the table would be ordered by something it does not show.
   const sort = chosenSort && shown.some((c) => c.key === chosenSort.key) ? chosenSort : undefined;
   const sorted = useMemo(() => {
@@ -166,33 +176,36 @@ export function DataTable<T>({
     });
 
   const sortable = columns.filter((c) => c.sortValue && !c.hideHeader);
-  const sortSelect = cards && sortable.length > 0 && sorted.length > 1 && (
+  const sortSelect = list && sortable.length > 0 && sorted.length > 1 && (
     <SortSelect columns={sortable} sort={sort} onChange={setSort} />
   );
 
-  // Explicit roles below are not redundant: the phone card layout changes the display of these elements (KIN-163).
-  // They restate the native roles (the linter takes row/columnheader for interactive ones), changing nothing else.
-  /* oxlint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
+  if (list) {
+    return (
+      <div ref={setWrap} className="table-wrap">
+        {sortSelect}
+        <DataList {...{ caption, columns, rowKey, rowHref, rowId, details, open }} rows={sorted} onToggle={toggleDetails} />
+      </div>
+    );
+  }
   return (
-    <div ref={setWrap} className={cards ? "table-wrap table-cards" : "table-wrap"}>
-      {sortSelect}
-      <table role="table" className={["data-table", className].filter(Boolean).join(" ")}>
+    <div ref={setWrap} className="table-wrap">
+      <table className={["data-table", className].filter(Boolean).join(" ")}>
         <caption className={showCaption ? "table-caption" : "visually-hidden"}>{caption}</caption>
-        <thead role="rowgroup">
-          <tr role="row">
+        <thead>
+          <tr>
             {shown.map((c) => {
               const dir = sort?.key === c.key ? sort.dir : undefined;
               return (
                 <th
                   key={c.key}
-                  role="columnheader"
                   scope="col"
                   className={c.className}
                   aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : undefined}
                 >
                   {c.hideHeader ? (
                     <span className="visually-hidden">{c.header}</span>
-                  ) : c.sortValue && !cards ? (
+                  ) : c.sortValue ? (
                     <button type="button" className="sort-button" onClick={() => toggle(c.key)}>
                       {c.header}
                       <span className="sort-icon" aria-hidden="true">
@@ -207,46 +220,39 @@ export function DataTable<T>({
               );
             })}
             {details && (
-              <th role="columnheader" scope="col">
+              <th scope="col">
                 <span className="visually-hidden">{details.label}</span>
               </th>
             )}
           </tr>
         </thead>
-        <tbody role="rowgroup">
+        <tbody>
           {sorted.map((row) => {
             const key = rowKey(row);
             const expanded = open.has(key);
             const detailsId = `${id}-${key}`;
             return (
               <Fragment key={key}>
-                <tr role="row" id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
+                <tr id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
                   {shown.map((c, i) => (
-                    <td role="cell" key={c.key} data-label={c.hideHeader ? undefined : c.header} className={c.className}>
-                      {c.hideHeader ? (
-                        content(c, row, i)
-                      ) : (
-                        // One box for the value, so the phone card layout keeps a label | value grid of two items.
-                        <div className="cell-value">{content(c, row, i)}</div>
-                      )}
+                    <td key={c.key} className={c.className}>
+                      {/* One box for the value: what the main and clipped columns cut with an ellipsis. */}
+                      {c.hideHeader ? content(c, row, i) : <div className="cell-value">{content(c, row, i)}</div>}
                     </td>
                   ))}
                   {details && (
-                    <td role="cell" className="cell-toggle">
+                    <td className="cell-toggle">
                       <button type="button" className="details-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined} onClick={() => toggleDetails(key)}>
                         {details.label}
                         <span className="visually-hidden">: {details.name(row)}</span>
-                        <svg className="details-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="m6 9 6 6 6-6" />
-                        </svg>
+                        <Icon name="chevronDown" className="details-chevron" />
                       </button>
-                      {cards && expanded && <div id={detailsId} className="row-details">{details.render(row)}</div>}
                     </td>
                   )}
                 </tr>
-                {details && !cards && expanded && (
-                  <tr role="row" className="details-row-line">
-                    <td role="cell" id={detailsId} colSpan={shown.length + 1}>
+                {details && expanded && (
+                  <tr className="details-row-line">
+                    <td id={detailsId} colSpan={shown.length + 1}>
                       <div className="row-details">{details.render(row)}</div>
                     </td>
                   </tr>
@@ -258,10 +264,9 @@ export function DataTable<T>({
       </table>
     </div>
   );
-  /* oxlint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 }
 
-/** Sorting for the phone card layout, where the header row with its sort buttons is not shown. */
+/** Sorting for list rows, which have no header row with sort buttons. */
 function SortSelect<T>({
   columns,
   sort,

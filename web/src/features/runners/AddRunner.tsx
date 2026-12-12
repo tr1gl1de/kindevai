@@ -94,7 +94,30 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   const online = undecided ? "addRunner.state_online_ipv4" : r && needsCli(r) ? "addRunner.state_online_cli" : "addRunner.state_online";
   const text = r ? t(state === "online" ? online : `addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
   return (
-    <Dialog title={t("runners.add")} onClose={onClose}>
+    <Dialog
+      title={t("runners.add")}
+      onClose={onClose}
+      footer={
+        <>
+          {r ? (
+            <Link to={`/runners/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
+              {t("addRunner.open")}
+            </Link>
+          ) : (
+            <Link to="/servers/add" className={buttonClass("ghost")}>
+              {t("addRunner.overSsh")}
+            </Link>
+          )}
+          {state && state !== "pending" ? (
+            <Button variant="primary" onClick={onClose}>
+              {t("users.done")}
+            </Button>
+          ) : (
+            <Button onClick={onClose}>{t("addRunner.close")}</Button>
+          )}
+        </>
+      }
+    >
       {/* One region for the whole flow, so each change of the state is announced. */}
       <output ref={status} tabIndex={-1} className="add-runner-status">
         {waiting && <span className="spinner" aria-hidden="true" />}
@@ -115,24 +138,6 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
       ) : (
         <Loading />
       )}
-      <div className="dialog-actions add-runner-actions">
-        {r ? (
-          <Link to={`/runners/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
-            {t("addRunner.open")}
-          </Link>
-        ) : (
-          <Link to="/servers/add" className={buttonClass("ghost")}>
-            {t("addRunner.overSsh")}
-          </Link>
-        )}
-        {state && state !== "pending" ? (
-          <Button variant="primary" onClick={onClose}>
-            {t("users.done")}
-          </Button>
-        ) : (
-          <Button onClick={onClose}>{t("addRunner.close")}</Button>
-        )}
-      </div>
     </Dialog>
   );
 }

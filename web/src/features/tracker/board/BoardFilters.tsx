@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { IssueLabel, Member } from "../../../api/types";
-import { Button } from "../../../ui/Button";
-import { SelectField, TextField } from "../../../ui/Field";
+import { SelectField } from "../../../ui/Field";
+import { FilterBar, FilterCheck, FilterText } from "../../../ui/FilterBar";
 import { activeFilterCount, NO_FILTERS, PRIORITIES, type BoardFilters } from "./model";
-
-/** Typing in the search box updates the URL (and the query) after a short pause, not on every key. */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * The board's filters (assignee, label, priority, blocked, text), kept in the page URL so a filtered board can be
@@ -25,42 +21,13 @@ export function BoardFilterBar({
   labels: IssueLabel[];
 }) {
   const { t } = useTranslation();
-  const [q, setQ] = useState(filters.q);
-  const [urlQ, setUrlQ] = useState(filters.q);
-  const timer = useRef<number | undefined>(undefined);
-  // The URL changed elsewhere (back button, Clear filters): the box follows it.
-  if (filters.q !== urlQ) {
-    setUrlQ(filters.q);
-    setQ(filters.q);
-  }
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const search = (text: string) => {
-    setQ(text);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => onChange({ q: text }), SEARCH_DEBOUNCE_MS);
-  };
-  const active = activeFilterCount(filters);
-
   return (
-    <form
-      aria-label={t("board.filtersLabel")}
-      className="board-filters"
-      onSubmit={(e) => {
-        e.preventDefault();
-        window.clearTimeout(timer.current);
-        onChange({ q });
-      }}
+    <FilterBar
+      label={t("board.filtersLabel")}
+      active={activeFilterCount({ ...filters, q: "" })}
+      onClear={() => onChange(NO_FILTERS)}
+      lead={<FilterText label={t("board.search")} type="search" placeholder={t("board.searchHint")} value={filters.q} onChange={(q) => onChange({ q })} />}
     >
-      <TextField
-        label={t("board.search")}
-        type="search"
-        value={q}
-        placeholder={t("board.searchHint")}
-        autoComplete="off"
-        measure="short"
-        onChange={(e) => search(e.target.value)}
-      />
       <SelectField label={t("board.assignee")} measure="short" value={filters.assignee} onChange={(e) => onChange({ assignee: e.target.value })}>
         <option value="">{t("board.anyone")}</option>
         <option value="agent">{t("board.agent")}</option>
@@ -92,22 +59,7 @@ export function BoardFilterBar({
           </option>
         ))}
       </SelectField>
-      <label className="board-filter-check">
-        <input type="checkbox" checked={filters.blocked} onChange={(e) => onChange({ blocked: e.target.checked })} />
-        {t("board.blockedOnly")}
-      </label>
-      {active > 0 && (
-        <Button
-          variant="ghost"
-          className="board-filter-clear"
-          onClick={() => {
-            window.clearTimeout(timer.current);
-            onChange(NO_FILTERS);
-          }}
-        >
-          {t("board.clearFilters")}
-        </Button>
-      )}
-    </form>
+      <FilterCheck label={t("board.blockedOnly")} checked={filters.blocked} onChange={(blocked) => onChange({ blocked })} />
+    </FilterBar>
   );
 }

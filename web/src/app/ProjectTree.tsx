@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useProjects } from "../features/projects/api";
 import { useTasks } from "../features/tasks/api";
+import { Icon } from "../ui/Icon";
 
 /**
  * Projects → tasks tree of the wide sidebar (KIN-136), WAI-ARIA tree pattern: one tab stop (roving tabindex),
@@ -130,9 +131,7 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
                     setOpen(p.id, !open);
                   }}
                 >
-                  <svg className="tree-chevron" aria-hidden="true" focusable="false" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <path d="M6 4l4 4-4 4" />
-                  </svg>
+                  <Icon name="chevronRight" className="tree-chevron" />
                   {p.name}
                 </span>
               </li>

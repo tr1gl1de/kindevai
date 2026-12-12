@@ -12,10 +12,20 @@
   justify-content: space-between;
   gap: var(--space-8);
 }
-/* A detail page's title with its state badges right after it, not pushed to the far edge (KIN-181). */
-.page-head-badges {
-  justify-content: flex-start;
+/* ui/PageHeader: the title with its state badges right after it (KIN-181), the actions at the other end. */
+.page-head-title,
+.page-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-8) var(--space-12);
+}
+.page-head-title {
+  flex: 1 1 12rem; /* a long title wraps beside the actions; they go under it only when it would get narrower */
+  min-width: 0;
+}
+.page-head-actions {
+  gap: var(--space-8);
 }
 .page-heading {
   margin: var(--space-8) 0;

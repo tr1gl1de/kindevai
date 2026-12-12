@@ -6,6 +6,7 @@ import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
+import { Icon } from "../ui/Icon";
 
 /** Two letters for the avatar: the first letters of the login's first two words, else its first two letters. */
 export function initials(login: string): string {
@@ -73,9 +74,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         </span>
         <span className="visually-hidden">{t("userMenu.label")}:</span>{" "}
         <span className="user-menu-login">{me.login}</span>
-        <svg className="user-menu-chevron" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icon name="chevronDown" className="user-menu-chevron" />
       </button>
       {open && (
         <section id={id} aria-label={name} className="user-menu-panel">
@@ -101,9 +100,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             {themeChoice && <ThemeSwitcher />}
           </div>
           <button type="button" className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            <svg className="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14M10 16.5 5.5 12 10 7.5M5.5 12H15" />
-            </svg>
+            <Icon name="signOut" className="nav-icon" strokeWidth={1.75} />
             {t("login.signOut")}
           </button>
         </section>

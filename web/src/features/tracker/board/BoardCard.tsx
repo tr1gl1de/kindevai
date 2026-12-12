@@ -7,6 +7,7 @@ import { formatDuration } from "../../../ui/format";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { hasDefaultName } from "./model";
+import { Icon } from "../../../ui/Icon";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
 export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category">): string {
@@ -100,9 +101,13 @@ function Priority({ priority }: { priority: IssuePriority }) {
   const { t } = useTranslation();
   return (
     <span className="board-priority" data-priority={priority}>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-        {priority === "low" ? <path d="m4 6 4 4 4-4" /> : priority === "critical" ? <path d="m4 9 4-4 4 4M4 13l4-4 4 4" /> : <path d="m4 10 4-4 4 4" />}
-      </svg>
+      {priority === "critical" ? (
+        <Icon size={14} strokeWidth={3}>
+          <path d="m6 13 6-6 6 6M6 19l6-6 6 6" />
+        </Icon>
+      ) : (
+        <Icon name={priority === "low" ? "chevronDown" : "chevronUp"} size={14} strokeWidth={3} />
+      )}
       {t(`board.priority_${priority}`)}
     </span>
   );
@@ -124,15 +129,14 @@ function Assignee({ card }: { card: IssueCard }) {
 }
 
 const AgentIcon = () => (
-  <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
-    <path d="M10 2.5 11.6 7.4 16.5 9 11.6 10.6 10 15.5 8.4 10.6 3.5 9 8.4 7.4z" />
-    <circle cx="15.5" cy="15.5" r="1.5" />
-  </svg>
+  <Icon size={16} strokeWidth={1}>
+    <path fill="currentColor" d="m12 3 1.9 5.9 5.9 1.9-5.9 1.9L12 18.6l-1.9-5.9-5.9-1.9 5.9-1.9ZM18.6 17.3a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z" />
+  </Icon>
 );
 
 const BlockIcon = () => (
-  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-    <circle cx="8" cy="8" r="6" />
-    <path d="m3.8 12.2 8.4-8.4" />
-  </svg>
+  <Icon size={14} strokeWidth={2.6}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.7 18.3 12.6-12.6" />
+  </Icon>
 );

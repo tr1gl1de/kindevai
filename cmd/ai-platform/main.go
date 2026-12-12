@@ -212,10 +212,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
-	trk := newTracker(inst, identity, audit, logger) // KIN-241 local tracker (wired to the workflow below, KIN-242)
-	modules = append(modules, trk.HTTP)
-	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
-	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
+	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
+	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
+	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
+	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP

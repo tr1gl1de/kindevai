@@ -25,6 +25,11 @@ const (
 	KindColumnChanged    = "tracker.column_changed"
 	KindCommentDeleted   = "tracker.comment_deleted" // KIN-241
 	KindLabelDeleted     = "tracker.label_deleted"   // KIN-241
+	// KIN-252: the import of YouTrack issues (one record per phase, not per card).
+	KindImportStarted   = "tracker.import_started"
+	KindImportFinished  = "tracker.import_finished"
+	KindImportFailed    = "tracker.import_failed"
+	KindImportCancelled = "tracker.import_cancelled"
 )
 
 // BoardFilter selects the cards of a board (GET /api/projects/{id}/board); empty fields do not filter.
@@ -96,6 +101,9 @@ type Repository interface {
 	LabelIssues(ctx context.Context, labelID string) ([]string, error)
 	// DeleteLabel removes a label from the project and from its cards.
 	DeleteLabel(ctx context.Context, projectID, id string) error
+
+	// SourceOfIssue is the issue a card was imported from (KIN-252); domain.ErrNotFound for a card made here.
+	SourceOfIssue(ctx context.Context, issueID string) (domain.IssueSource, error)
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.

@@ -233,6 +233,9 @@ func issueView(d app.IssueDetails) IssueView {
 		v.Links = append(v.Links, LinkView{Kind: l.Kind, Issue: LinkedIssueView{ID: l.Issue.ID, Key: l.Key,
 			Title: l.Issue.Title, Done: l.Done}})
 	}
+	if d.Source != nil {
+		v.Source = &IssueRefView{Provider: string(domain.ProviderYouTrack), Key: d.Source.ExternalKey, Href: d.Source.URL()}
+	}
 	return v
 }
 

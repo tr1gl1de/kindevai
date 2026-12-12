@@ -126,6 +126,9 @@ func (c *Client) Issue(ctx context.Context, baseURL string, token domain.Secret,
 // errBadResponse: YouTrack answered 200 with a body that cannot be used (malformed or too large).
 var errBadResponse = errors.New("malformed response")
 
+// errTooLarge: the body is over maxIssuesBytes; asking again does not help.
+var errTooLarge = fmt.Errorf("%w: too large", errBadResponse)
+
 // tagEventFields are the fields of a tag activity: who changed which tags when.
 const tagEventFields = "id,timestamp,author(login),added(name),removed(name)"
 
@@ -222,7 +225,7 @@ func (c *Client) do(ctx context.Context, method, u string, token domain.Secret, 
 		return fmt.Errorf("youtrack: reading response: %s", networkDetail(err))
 	}
 	if len(body) > maxIssuesBytes {
-		return fmt.Errorf("youtrack: %w: too large", errBadResponse)
+		return fmt.Errorf("youtrack: %w", errTooLarge)
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return fmt.Errorf("youtrack: %w", errBadResponse)

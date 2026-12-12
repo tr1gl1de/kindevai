@@ -352,22 +352,23 @@ func (e *blockersEnv) fill(t testing.TB, cards int) {
 // The limits of RFC KB KIN-A-34 §10 for a board of 2 000 cards with blockers (KIN-A-33 §2.3): opening it takes less than
 // 300 ms, an unchanged poll 5 ms, a move 50 ms, the blockers list no longer than the board. They are checked as
 // processor time, which a loaded CI machine does not stretch, and as a number of statements, which a query per card
-// would multiply. The race detector slows the pure-Go SQLite driver many times over: under it the time is scaled.
+// would multiply. The race detector slows the pure-Go SQLite driver some thirty times: under it only the statements are
+// checked; `make test-budget` (a CI step) checks the time.
 // BenchmarkBoardWithBlockers reports the p95 on the wall.
 func TestBoardWithBlockersBudget(t *testing.T) {
 	e := newBlockersEnv(t) // not parallel: dbtest.CPUTime measures the whole process
 	e.fill(t, 2000)
 	check := func(name string, budget time.Duration, statements int, fn func()) {
 		t.Helper()
-		if raceEnabled {
-			budget *= 10
-		}
 		n := e.queries.Count(fn)
-		d := dbtest.CPUTime(t, 9, fn)
-		t.Logf("%s: %d statements, %v of processor time", name, n, d)
 		if n > statements {
 			t.Errorf("%s: %d statements, at most %d", name, n, statements)
 		}
+		if raceEnabled {
+			return
+		}
+		d := dbtest.CPUTime(t, 9, fn)
+		t.Logf("%s: %d statements, %v of processor time", name, n, d)
 		if d > budget {
 			t.Errorf("%s: %v of processor time, budget %v", name, d, budget)
 		}

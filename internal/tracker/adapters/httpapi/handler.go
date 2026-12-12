@@ -24,7 +24,7 @@ type Handler struct {
 	CreateLimiter *ratelimit.Limiter
 	// WriteLimiter bounds all writes per user (KIN-253); nil = no limit.
 	WriteLimiter *ratelimit.Limiter
-	Logger        *slog.Logger
+	Logger       *slog.Logger
 }
 
 // Register mounts the routes.

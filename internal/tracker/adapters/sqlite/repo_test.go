@@ -215,6 +215,28 @@ func TestBoardOfTwoThousandCards(t *testing.T) {
 	}
 }
 
+func queryPlan(t *testing.T, r *Repository, q string, args ...any) string {
+	t.Helper()
+	rows, err := r.conn(t.Context()).QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+q, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	plan := ""
+	for rows.Next() {
+		var a, b, c int
+		var detail string
+		if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan += detail + "\n"
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 // A card is placed in its column through the board index, and the last card's rank is read alone: neither reads the
 // cards of other columns or projects (an import of 10 000 cards would read 50 million).
 func TestRanksAreReadThroughTheBoardIndex(t *testing.T) {
@@ -224,22 +246,7 @@ func TestRanksAreReadThroughTheBoardIndex(t *testing.T) {
 	addIssues(t, ctx, r, cols[domain.CategoryTodo], 3, 1, nil)
 	for name, q := range map[string]string{"ranks": columnRanksSQL, "last": lastRankSQL} {
 		args := []any{cols[domain.CategoryTodo], ""}[:strings.Count(q, "?2")+1]
-		rows, err := r.conn(ctx).QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan := ""
-		for rows.Next() {
-			var a, b, c int
-			var detail string
-			if err := rows.Scan(&a, &b, &c, &detail); err != nil {
-				t.Fatal(err)
-			}
-			plan += detail + "\n"
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			t.Fatal(err)
-		}
+		plan := queryPlan(t, r, q, args...)
 		if !strings.Contains(plan, "tracker_issues_board (project_id=? AND column_id=?)") || strings.Contains(plan, "SCAN") ||
 			strings.Contains(plan, "TEMP B-TREE") {
 			t.Errorf("%s: %s", name, plan)

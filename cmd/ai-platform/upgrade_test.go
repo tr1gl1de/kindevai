@@ -161,7 +161,10 @@ func sameTables(t testing.TB, what string, want, got map[string]string) {
 // server then shows both kinds of project. BenchmarkUpgradeFromV010 measures the starts.
 func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 	t.Parallel()
-	const tasks = 2000
+	tasks := 2000
+	if raceEnabled { // the pure-Go SQLite driver is some thirty times slower
+		tasks = 400
+	}
 	dataDir := t.TempDir()
 	v010Installation(t, dataDir, tasks)
 	ctx := t.Context()
@@ -173,7 +176,8 @@ func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(before) < 30 || !strings.HasPrefix(before["tasks"], "2000 rows") || !strings.HasPrefix(before["workflow_steps"], "4000 rows") {
+	if len(before) < 30 || !strings.HasPrefix(before["tasks"], fmt.Sprintf("%d rows", tasks)) ||
+		!strings.HasPrefix(before["workflow_steps"], fmt.Sprintf("%d rows", 2*tasks)) {
 		t.Fatalf("seed: %v", before)
 	}
 

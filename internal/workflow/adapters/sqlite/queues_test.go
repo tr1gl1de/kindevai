@@ -231,15 +231,15 @@ func TestWorkSamples(t *testing.T) {
 }
 
 // 200 active steps are projected within the budget (RFC KB KIN-A-34 §10: < 50 ms on the 1 vCPU box), as processor
-// time: a loaded CI machine does not stretch it. The race detector slows the pure-Go SQLite driver many times over:
-// under it the budget is scaled.
+// time: a loaded CI machine does not stretch it. The race detector slows the pure-Go SQLite driver some thirty times:
+// `make test-budget` (a CI step) runs this without it.
 func TestQueueSnapshotBudget(t *testing.T) { // not parallel: dbtest.CPUTime measures the whole process
+	if raceEnabled {
+		t.Skip("a time budget: make test-budget")
+	}
 	d, _ := testDB(t)
 	q, _ := queueEnv(t, d, 40, 5, 20)
-	budget := 50 * time.Millisecond
-	if raceEnabled {
-		budget *= 10
-	}
+	const budget = 50 * time.Millisecond
 	owner := auth.Principal{UserID: "u1", Owner: true}
 	took := dbtest.CPUTime(t, 9, func() {
 		snap, err := q.Snapshot(t.Context(), owner)

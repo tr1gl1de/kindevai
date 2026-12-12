@@ -1,0 +1,65 @@
+package domain
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+// ReleaseEntry is a task whose merge the release pull request carries (KIN-292).
+type ReleaseEntry struct {
+	PullRequest int
+	Issue       string // the tracker's key, "" for a task without one
+	Title       string
+}
+
+// maxReleaseEntries bounds the tasks listed in the description.
+const maxReleaseEntries = 100
+
+// ReleaseText is the title and the description of the pull request of head into base: the tasks it carries, newest
+// first, and how many commits came from elsewhere. Task titles are other people's text: each goes into a code span,
+// where GitHub resolves no mention, closing keyword, link or markup.
+func ReleaseText(head, base string, entries []ReleaseEntry, commits int) (title, body string) {
+	title = fmt.Sprintf("Release: %s → %s", head, base)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Everything in `%s` that is not in `%s` yet. Kindevai opened this pull request and keeps it up to date; "+
+		"it never merges it: review and merge it yourself.\n\n", head, base)
+	if len(entries) > 0 {
+		b.WriteString("### Tasks\n\n")
+		for i, e := range entries {
+			if i == maxReleaseEntries {
+				fmt.Fprintf(&b, "- and %d more\n", len(entries)-i)
+				break
+			}
+			fmt.Fprintf(&b, "- #%d", e.PullRequest)
+			if e.Issue != "" {
+				fmt.Fprintf(&b, " %s", codeSpan(e.Issue))
+			}
+			fmt.Fprintf(&b, " %s\n", codeSpan(e.Title))
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "Commits: %d. Some may come from outside Kindevai; see the Commits tab.\n", commits)
+	return title, b.String()
+}
+
+// codeSpan is untrusted text as one line of inline code.
+func codeSpan(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '`':
+			return '\''
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ':
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > MaxTitleLen {
+		s = string(r[:MaxTitleLen]) + "…"
+	}
+	if s == "" {
+		s = "…"
+	}
+	return "`" + s + "`"
+}

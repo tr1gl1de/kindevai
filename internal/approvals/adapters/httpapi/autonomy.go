@@ -28,11 +28,12 @@ type AutonomySwitches struct {
 	Start          bool `json:"start"`
 	Merge          bool `json:"merge"`
 	MergeWithoutCI bool `json:"mergeWithoutCi"`
+	ReleasePR      bool `json:"releasePr"`
 }
 
 func (s AutonomySwitches) domain() domain.Autonomy { return domain.Autonomy(s) }
 
-// AutonomySettingView is a setting: preset ask | dev | custom; setAt is null when it was never set.
+// AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
 type AutonomySettingView struct {
 	AutonomySwitches
 	Preset string     `json:"preset"`
@@ -82,11 +83,12 @@ type PauseRequest struct {
 	Paused bool `json:"paused"`
 }
 
-// AutoActionView is something that ran without asking: action start | merge | merge_without_ci.
+// AutoActionView is something that ran without asking: action start | merge | merge_without_ci | release_pr (url).
 type AutoActionView struct {
 	Action       string    `json:"action"`
 	PlanRevision int       `json:"planRevision"`
 	Repository   string    `json:"repository,omitempty"`
+	URL          string    `json:"url,omitempty"`
 	At           time.Time `json:"at"`
 	EnabledBy    string    `json:"enabledBy"`
 	EnabledAt    time.Time `json:"enabledAt"`
@@ -143,7 +145,7 @@ func taskAutonomyView(v app.TaskAutonomyView) TaskAutonomyView {
 		Actions: []AutoActionView{}, CanEdit: v.CanEdit}
 	for _, a := range v.Actions {
 		out.Actions = append(out.Actions, AutoActionView{Action: string(a.Action), PlanRevision: a.Revision,
-			Repository: a.Repository, At: a.At, EnabledBy: a.EnabledBy, EnabledAt: a.EnabledAt})
+			Repository: a.Repository, URL: a.URL, At: a.At, EnabledBy: a.EnabledBy, EnabledAt: a.EnabledAt})
 	}
 	return out
 }

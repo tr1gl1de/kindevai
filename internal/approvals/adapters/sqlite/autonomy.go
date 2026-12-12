@@ -15,7 +15,7 @@ var _ app.AutonomyStore = (*Repository)(nil)
 
 // Autonomy loads the project's autonomy settings (KIN-291); the zero value when it has none.
 func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.ProjectAutonomy, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT repository, start, merge, merge_without_ci, COALESCE(set_by_id, ''), set_by, set_at
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT repository, start, merge, merge_without_ci, release_pr, COALESCE(set_by_id, ''), set_by, set_at
 		FROM agent_autonomy WHERE project_id = ?`, projectID)
 	if err != nil {
 		return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
@@ -25,7 +25,7 @@ func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.Pro
 	for rows.Next() {
 		var repo, at string
 		var s domain.AutonomySetting
-		if err := rows.Scan(&repo, &s.Start, &s.Merge, &s.MergeWithoutCI, &s.ByID, &s.By, &at); err != nil {
+		if err := rows.Scan(&repo, &s.Start, &s.Merge, &s.MergeWithoutCI, &s.ReleasePR, &s.ByID, &s.By, &at); err != nil {
 			return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
 		}
 		if s.At, err = time.Parse(tsFormat, at); err != nil {
@@ -47,7 +47,7 @@ func (r *Repository) SaveAutonomy(ctx context.Context, projectID string, a domai
 	}
 	put := func(repo string, s domain.AutonomySetting) error {
 		_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy(project_id, repository, start, merge, merge_without_ci,
-			set_by_id, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, projectID, repo, s.Start, s.Merge, s.MergeWithoutCI,
+			release_pr, set_by_id, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, repo, s.Start, s.Merge, s.MergeWithoutCI, s.ReleasePR,
 			nullStr(s.ByID), s.By, ts(s.At))
 		return err
 	}
@@ -115,16 +115,16 @@ func (r *Repository) SetAskMe(ctx context.Context, taskID string, h *domain.Hold
 // AddAutoAction stores an automatic action; the same one again is ignored.
 func (r *Repository) AddAutoAction(ctx context.Context, a domain.AutoActionRecord) error {
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_actions(id, project_id, task_id, plan_revision, action,
-		repository, head_sha, enabled_by, enabled_at, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		repository, head_sha, url, enabled_by, enabled_at, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(task_id, plan_revision, action, repository, head_sha) DO NOTHING`, a.ID, a.ProjectID, a.TaskID, a.Revision,
-		string(a.Action), a.Repository, a.Head, a.EnabledBy, ts(a.EnabledAt), ts(a.At))
+		string(a.Action), a.Repository, a.Head, a.URL, a.EnabledBy, ts(a.EnabledAt), ts(a.At))
 	return err
 }
 
 // AutoActions lists the task's automatic actions, oldest first.
 func (r *Repository) AutoActions(ctx context.Context, taskID string) ([]domain.AutoActionRecord, error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT id, project_id, task_id, plan_revision, action, repository, head_sha,
-		enabled_by, enabled_at, at FROM agent_autonomy_actions WHERE task_id = ? ORDER BY at, rowid`, taskID)
+		url, enabled_by, enabled_at, at FROM agent_autonomy_actions WHERE task_id = ? ORDER BY at, rowid`, taskID)
 	if err != nil {
 		return nil, fmt.Errorf("reading automatic actions: %w", err)
 	}
@@ -133,7 +133,7 @@ func (r *Repository) AutoActions(ctx context.Context, taskID string) ([]domain.A
 	for rows.Next() {
 		var a domain.AutoActionRecord
 		var enabled, at string
-		if err := rows.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.Revision, &a.Action, &a.Repository, &a.Head, &a.EnabledBy,
+		if err := rows.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.Revision, &a.Action, &a.Repository, &a.Head, &a.URL, &a.EnabledBy,
 			&enabled, &at); err != nil {
 			return nil, fmt.Errorf("reading automatic actions: %w", err)
 		}

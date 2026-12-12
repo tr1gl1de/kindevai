@@ -133,6 +133,22 @@ A Linux system service runs as
 `kindevai-runner` and cannot read a CLI in your home directory: install it for the whole machine
 (`sudo npm install -g @openai/codex`). Add only directories that nobody but you or root can write to: the runner runs what it finds there.
 
+## Public IPv4 for AI { #public-ipv4 }
+
+A new runner gets no AI steps until you decide where its AI traffic may leave from. On the runner's page, or right in the
+**Add runner** dialog:
+
+- press **Confirm** next to the address the machine has now. Turn the VPN or proxy on first;
+- or tick **Skip the IPv4 check on this runner** (Owner only, with identity confirmation).
+
+Before every start of Claude Code or Codex, and every minute while one works, the runner measures its public IPv4 the way
+the CLI connects. On a wrong or unknown address no CLI starts, a running one is stopped, and the step waits and continues
+by itself when the VPN is back. For a changing address enter a short list or a range up to `/24`.
+
+Set a proxy for the CLIs with `HTTPS_PROXY` in the environment of the runner's service. If the machine has IPv6, confirm it
+together with IPv4 or turn it off. The check cannot rule out a leak in the moment between two measurements; the strict
+sandbox below can. GitHub Actions runners are not checked.
+
 ## Strict egress sandbox (Linux, WSL2)
 
 The CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed **only** inside the sandbox.

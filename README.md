@@ -908,6 +908,38 @@ diagnostic endpoint (default `https://api64.ipify.org`, configurable per profile
 reachability of the AI providers, GitHub and YouTrack — and shows the result, failure reason and time. On the runner
 machine itself: `ai-runner test-network` (it also says whether strict egress is available there and why not).
 
+**Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
+that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
+
+- **A choice per runner** (the runner's page or the "Add runner" dialog): confirm the current IPv4, or tick "Skip the
+  IPv4 check on this runner". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+  after confirming their identity, and the change is audited.
+- **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
+  to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
+  the system one; project and CLI profiles only add conditions and cannot weaken the runner's check.
+- **When it is checked.** Before every start of Claude Code or Codex (planning, implementation, review, plan chat) the
+  runner measures the address the same way the CLI connects. If the address is wrong or cannot be determined, the CLI
+  does not start; the step waits (WAITING, reason `network`) and retries at the usual network interval (2 to 30 minutes).
+  Only the Owner sees the addresses, on the runner's page; the step's reason and the alert do not name them.
+- **While a CLI works** the address is measured every minute, and within 5 seconds after the machine's network address
+  changes (which is what a dropped VPN on the machine itself looks like). On a wrong address the CLI is stopped. **The
+  remaining window:** seconds when a VPN on the machine drops; a little over a minute when it drops on a router, on the
+  Windows host of WSL2 or at the proxy; about three minutes when the address cannot be measured. Only `strict` rules a
+  leak out.
+- **Proxy.** The runner passes `HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its service to the CLI and
+  measures through the same proxy (`http://` and `https://` are supported). A proxy in `env` of
+  `~/.claude/settings.json` is taken into account for Claude Code. The proxy of a network profile does not apply to the
+  CLI outside `strict`.
+- **IPv6** is measured apart. If the machine also reaches the internet over IPv6, no CLI starts until that address is
+  confirmed: the confirm button stores its `/64` as well. Otherwise turn IPv6 off on the machine.
+- **Not checked:** GitHub Actions runners, the runner's own `git`, a CLI you start by hand in the terminal, and VPN split
+  tunnelling that sends the check address and the AI provider different ways.
+
+**Upgrade.** Runners that are already approved keep working without the check, and the Runners page asks you to choose.
+You can confirm an address once the agent is updated; an older agent cannot check. If the runner's service already has
+proxy variables, the CLIs start using them once the agent is updated. On the machine, `ai-runner test-network` shows the
+same.
+
 **Strict egress** (Linux and WSL2): a step whose effective profile is `strict` runs only in a per-attempt sandbox —
 new user, network and mount namespaces created by the runner without root. Inside, the only interface is the
 sandbox's own loopback; nftables rejects everything else (IPv4, IPv6, DNS, UDP). The filesystem is a minimal view
@@ -1231,7 +1263,8 @@ sudo sysctl --system
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
-3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects.
+3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. Once it is online, confirm its
+   public IPv4 there or skip the check: until then it gets no AI steps.
 4. Log the CLIs in where the runner runs, as the runner's user. The credentials stay on that host:
    ```bash
    claude setup-token                               # on any machine with a browser

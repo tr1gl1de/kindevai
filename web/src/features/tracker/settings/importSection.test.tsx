@@ -154,16 +154,20 @@ describe("import from YouTrack (KIN-252)", () => {
     await expectAccessible(container);
   });
 
-  it.each([
-    ["an unlinked project", () => { current = { available: false, reason: "not_linked", import: null }; }, {}],
-    ["a project on YouTrack", () => {}, { provider: "youtrack" as const }],
-    ["a member", () => {}, { me: bob }],
-  ])("is hidden for %s", async (_, arrange, opts) => {
-    arrange();
-    await open(opts);
-    if (!("me" in opts) && !("provider" in opts)) await waitFor(() => expect(reads.length).toBeGreaterThan(0));
-    else await screen.findByRole("region", { name: "Built-in board" });
+  it("is hidden for a project without YouTrack", async () => {
+    current = { available: false, reason: "not_linked", import: null };
+    await open();
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
     expect(screen.queryByRole("region", { name: "Import from YouTrack" })).toBeNull();
-    if ("me" in opts || "provider" in opts) expect(reads).toEqual([]);
+  });
+
+  it.each([
+    ["a project on YouTrack", { provider: "youtrack" as const }],
+    ["a member", { me: bob }],
+  ])("is neither shown nor asked for in %s's view", async (_, opts) => {
+    await open(opts);
+    await screen.findByRole("region", { name: "Built-in board" });
+    expect(screen.queryByRole("region", { name: "Import from YouTrack" })).toBeNull();
+    expect(reads).toEqual([]);
   });
 });

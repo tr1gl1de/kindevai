@@ -316,13 +316,14 @@ describe("board page", () => {
   it("opens a card in a read-only drawer with its description", async () => {
     setup();
     server.use(http.get("/api/issues/DEMO-4", () => json({ ...boardFixture().issues[3]!, projectId: "p1", description: "Retry failed payments.",
-      createdAt: "2026-12-01T09:00:00Z", links: [], canRun: true, canManage: true })));
+      createdAt: "2026-12-01T09:00:00Z", links: [], canRun: true, canManage: true, source: { provider: "youtrack", key: "SHOP-4", href: "https://yt.example/issue/SHOP-4" } })));
     const user = userEvent.setup();
     await renderApp("/projects/p1/board");
     await user.click(await screen.findByRole("button", { name: "Payment retries" }));
     const drawer = await screen.findByRole("dialog", { name: "Payment retries" });
     expect(within(drawer).getByText("Retry failed payments.")).toBeInTheDocument();
     expect(within(drawer).getByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t9");
+    expect(within(drawer).getByRole("link", { name: "SHOP-4" })).toHaveAttribute("href", "https://yt.example/issue/SHOP-4"); // KIN-252
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });

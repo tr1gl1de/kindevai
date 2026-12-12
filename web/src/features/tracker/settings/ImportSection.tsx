@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { TrackerImport, TrackerSettings } from "../../../api/types";
 import { Badge, type Tone } from "../../../ui/Badge";
-import { Button } from "../../../ui/Button";
+import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { errorMessage } from "../../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../../ui/feedback";
@@ -124,6 +125,11 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
             </Button>
           )}
           {preview(t("trackerImport.again"))}
+          {imp.counts.imported > 0 && (
+            <Link className={buttonClass("ghost")} to={`/projects/${encodeURIComponent(projectId)}/board`}>
+              {t("trackerImport.openBoard")}
+            </Link>
+          )}
         </div>
       </>
     );

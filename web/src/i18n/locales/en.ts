@@ -1495,6 +1495,8 @@ export const en = {
     textsCut_other: "{{count}} long texts were cut.",
     result: "Cards created: {{issues}}. Comments: {{comments}}. Links: {{links}}.",
     skippedList: "Issues left out",
+    openBoard: "Open the board",
+    source: "Imported from YouTrack",
     skippedMore_one: "and {{count}} more",
     skippedMore_few: "and {{count}} more",
     skippedMore_many: "and {{count}} more",

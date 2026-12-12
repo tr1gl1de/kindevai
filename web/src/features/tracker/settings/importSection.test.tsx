@@ -101,6 +101,7 @@ describe("import from YouTrack (KIN-252)", () => {
     expect(await within(section).findByText("Cards created: 5. Comments: 7. Links: 2.")).toBeInTheDocument();
     await expectStatus("The import is finished.");
     expect(section).toHaveTextContent(/1 link is left out/);
+    expect(within(section).getByRole("link", { name: "Open the board" })).toHaveAttribute("href", "/projects/p1/board");
     await expectAccessible(container);
     const n = reads.length;
     await new Promise((r) => setTimeout(r, 0));

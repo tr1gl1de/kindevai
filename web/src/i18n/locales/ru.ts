@@ -1493,6 +1493,8 @@ export const ru: Messages = {
     textsCut_other: "Сокращено {{count}} длинного текста.",
     result: "Создано карточек: {{issues}}. Комментариев: {{comments}}. Связей: {{links}}.",
     skippedList: "Пропущенные задачи",
+    openBoard: "Открыть доску",
+    source: "Импортирована из YouTrack",
     skippedMore_one: "и ещё {{count}}",
     skippedMore_few: "и ещё {{count}}",
     skippedMore_many: "и ещё {{count}}",

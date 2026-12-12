@@ -1,8 +1,10 @@
 // KIN-163: inside the Telegram Mini App detail pages show Telegram's Back button, a page's primary action can sit
 // on Telegram's Main button (the in-page button stays as the web fallback), and safe-area insets reach the CSS.
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StartRedirect } from "./StartRedirect";
 import { TelegramContext } from "./TelegramContext";
 import { parentPath, useTelegramBackButton, useTelegramMainButton, useTelegramNoSwipeClose, type MainButtonOptions } from "./buttons";
 import { followSafeArea, type TelegramLaunch } from "./webapp";
@@ -73,6 +75,23 @@ describe("Telegram Back button", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/tasks\/T1$/);
     receive("back_button_pressed");
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/tasks$/);
+  });
+
+  it("leads from a page opened by a startapp link to its parent (KIN-249)", () => {
+    const Start = () => {
+      const [done, setDone] = useState(false);
+      return done ? <Where /> : <StartRedirect target={{ kind: "issue", token: "PAY-4" }} onDone={() => setDone(true)} />;
+    };
+    render(
+      <MemoryRouter>
+        <TelegramContext.Provider value={launch}>
+          <Start />
+        </TelegramContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("where")).toHaveTextContent("/issues/PAY-4");
+    receive("back_button_pressed");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/board$/);
   });
 
   it("is hidden on list pages", () => {

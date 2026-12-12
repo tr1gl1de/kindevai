@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTelegramLaunch } from "./TelegramContext";
-import { onTelegramEvent, setupBackButton, setupMainButton, setupVerticalSwipes } from "./webapp";
+import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
 
 const DETAIL = /^\/(projects|tasks|runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
@@ -45,6 +45,11 @@ export function useTelegramBackButton() {
   }, [tg, parent, first, navigate]);
 }
 
+/** Allows or stops closing the Mini App with a downward swipe over the page (Bot API 7.7; older clients ignore it). */
+function setupVerticalSwipes(allowed: boolean) {
+  postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: allowed });
+}
+
 /**
  * Keeps Telegram from minimising the Mini App on a downward swipe while the page is open (KIN-249): on the board the
  * same gesture drags a card. The app still closes from Telegram's header.
@@ -56,6 +61,12 @@ export function useTelegramNoSwipeClose() {
     setupVerticalSwipes(false);
     return () => setupVerticalSwipes(true);
   }, [tg]);
+}
+
+/** useTelegramBackButton as a component: the shell loads it only inside Telegram. */
+export function TelegramBackButton() {
+  useTelegramBackButton();
+  return null;
 }
 
 export interface MainButtonOptions {

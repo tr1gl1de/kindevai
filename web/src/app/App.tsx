@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
@@ -11,7 +11,7 @@ import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
-import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
+import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
@@ -60,6 +60,7 @@ const MaintenancePage = page(() => import("../features/maintenance/MaintenancePa
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
+const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
 const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
 
@@ -122,8 +123,7 @@ function Gate() {
   if (setup.data?.setupRequired) return <SetupWizard />;
   if (!me.data) return tg ? <MiniAppSignIn initData={tg.initData} /> : <LoginPage />;
   if (me.data.mustChangePassword) return <ForcedPasswordChange />;
-  const startTo = target ? startPath(target) : null;
-  if (startTo) return <StartRedirect to={startTo} onDone={() => setStartDone(true)} />;
+  if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   return (
     <AppShell me={me.data}>
@@ -173,17 +173,4 @@ function Gate() {
       </ChunkErrorBoundary>
     </AppShell>
   );
-}
-
-/**
- * A notification's Mini App link (startapp=approval_<id> / alert_<id> / task_<id> / issue_<KEY-n>) opens its page
- * once, after the Mini App sign-in: deciding an approval always happens there, with the signed-in session, never from the chat.
- */
-function StartRedirect({ to, onDone }: { to: string; onDone: () => void }) {
-  const navigate = useNavigate();
-  useEffect(() => {
-    navigate(to, { replace: true });
-    onDone();
-  }, [to, navigate, onDone]);
-  return null;
 }

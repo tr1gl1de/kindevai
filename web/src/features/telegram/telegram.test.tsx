@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { Me, TelegramLinkStatus, TelegramSettings } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
-import { applyThemeParams, parseLaunch, startPath, startTarget, type TelegramLaunch } from "./webapp";
+import { applyThemeParams, parseLaunch, startTarget, type TelegramLaunch } from "./webapp";
+import { startPath } from "./StartRedirect";
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%2C%22first_name%22%3A%22Ann%22%2C%22language_code%22%3A%22ru%22%7D&auth_date=1800000000&hash=abc";
 const launch = (startParam = ""): TelegramLaunch => ({ initData: INIT, startParam, languageCode: "ru" });

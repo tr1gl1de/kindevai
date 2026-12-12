@@ -202,7 +202,7 @@ interface TelegramHost {
 /** The web client (web.telegram.org) hosts the app in an iframe; signalReady and followTheme talk only to it. */
 const WEB_CLIENT_ORIGIN = "https://web.telegram.org";
 
-function postEvent(type: string, data: object) {
+export function postEvent(type: string, data: object) {
   const host = window as unknown as TelegramHost;
   try {
     if (host.TelegramWebviewProxy) host.TelegramWebviewProxy.postEvent(type, JSON.stringify(data));
@@ -317,11 +317,6 @@ export function setupBackButton(visible: boolean) {
   postEvent("web_app_setup_back_button", { is_visible: visible });
 }
 
-/** Allows or stops closing the Mini App with a downward swipe over the page (Bot API 7.7; older clients ignore it). */
-export function setupVerticalSwipes(allowed: boolean) {
-  postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: allowed });
-}
-
 export type MainButtonState =
   | { is_visible: false }
   | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };
@@ -359,30 +354,3 @@ export const taskChatHash = "#chat";
 
 /** URL fragment that opens a task page at one returned file's preview (KIN-134). */
 export const fileHash = (artifactId: string) => `#file-${artifactId}`;
-
-/** The page a notification's deep link opens after sign-in; null for the pre-sign-in flows. */
-export function startPath(target: { kind: StartKind; token: string }): string | null {
-  switch (target.kind) {
-    case "approval":
-      return `/approvals/${target.token}`;
-    case "alert":
-      return "/alerts";
-    case "task":
-      return `/tasks/${target.token}${taskChatHash}`; // task page (KIN-25) with its plan chat in view (KIN-145)
-    case "tasks":
-      return "/tasks"; // the digest of folded task updates (KIN-144)
-    case "artifact": {
-      // KIN-134: a file too large for Telegram: its task page opens that file's preview (with its download).
-      const m = /^([A-Za-z0-9-]+)_([A-Za-z0-9-]+)$/.exec(target.token);
-      return m ? `/tasks/${m[1]}${fileHash(m[2]!)}` : null;
-    }
-    case "issue": // KIN-249: a card, from the notification of its blocker
-      return /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}$/.test(target.token) ? `/issues/${target.token}` : null;
-    case "board":
-      return `/projects/${target.token}/board`;
-    case "blockers": // everything that waits, or one project's
-      return target.token === "all" ? "/blockers" : `/blockers?projectId=${target.token}`;
-    default:
-      return null;
-  }
-}

@@ -82,7 +82,7 @@ On the same machine (it needs `git`, and `claude` and/or `codex` on the `PATH`):
     ```bash
     claude setup-token               # on any machine with a browser: a one-year token
     ai-runner cli-login claude       # paste it (hidden prompt)
-    ai-runner cli-login codex -- --with-api-key
+    printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key
     ai-runner cli-login status
     ```
 

@@ -938,9 +938,14 @@ SOCKS5 с remote DNS; учётные данные в песочницу не п�
 ```bash
 claude setup-token                          # на любой машине с браузером: печатает токен на один год
 ai-runner cli-login claude --cli-home <dir> # вставьте его (скрытый ввод; или stdin, или --token-file <файл 0600>)
-ai-runner cli-login codex --cli-home <dir> -- --with-api-key   # запускает `codex login` с HOME=<dir>
+printenv OPENAI_API_KEY | ai-runner cli-login codex --cli-home <dir> -- --with-api-key  # `codex login` с HOME=<dir>
 ai-runner cli-login status --cli-home <dir>                    # чем залогинен каждый CLI, срок токена
 ```
+
+Runner также сообщает панели по каждому CLI: установлен ли он, версию и выполнен ли вход
+(`claude auth status` / `codex login status`, только код выхода; токены, учётные записи и пути не передаются) — при
+подключении, каждые 5 минут и примерно в течение 15 секунд после входа. `GET /api/runners` отдаёт это в поле `clis`
+вместе с командами входа для этой машины. Значение информационное: на маршрутизацию и права не влияет (KIN-281).
 
 Токен Claude остаётся на хосте (`<dir>/.kindev/claude-oauth-token`, 0600) и передаётся Claude Code через
 `CLAUDE_CODE_OAUTH_TOKEN`; обновлять его не нужно, поэтому в песочнице ничего не теряется, а в выводе попыток он
@@ -1217,7 +1222,7 @@ sudo sysctl --system
    ```bash
    claude setup-token                               # на любой машине с браузером
    ai-runner cli-login claude                       # вставьте токен (скрытый ввод)
-   ai-runner cli-login codex -- --with-api-key      # Codex: API-ключ
+   printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key  # Codex: API-ключ
    ai-runner cli-login status
    ```
 5. `ai-runner test-network` проверяет выход в сеть и доступность strict egress. Запускайте сервис с

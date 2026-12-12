@@ -83,9 +83,12 @@ Running it again is safe.
     ```bash
     claude setup-token                               # on any machine with a browser
     ai-runner cli-login claude                       # paste the token (hidden prompt)
-    ai-runner cli-login codex -- --with-api-key      # Codex: an API key
+    printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key  # Codex: an API key
     ai-runner cli-login status                       # what each CLI uses, token expiry
     ```
+
+    Codex reads the key only from a pipe; with a ChatGPT account use `ai-runner cli-login codex -- --device-auth`.
+    The runner reports the result within about 15 seconds, no restart needed.
 
     For a system service, pass its CLI home: the installer prints the exact
     `sudo -u kindevai-runner ai-runner cli-login claude --cli-home …` line.

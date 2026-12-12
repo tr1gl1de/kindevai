@@ -34,6 +34,8 @@ type Handler struct {
 	StepUp  StepUpFunc
 	// Metrics serves the runners' node metrics (KIN-209).
 	Metrics *app.NodeMetrics
+	// CLIs holds the runners' AI CLI sign-in status (KIN-281); nil: unknown for every runner.
+	CLIs *app.CLIStatuses
 	// Version is the Control Plane's release: runner agents are compared with it (KIN-231).
 	Version string
 	// AgentUpdates updates runner agents from the panel (KIN-232); StepUp guards it (nil: refused).
@@ -94,6 +96,8 @@ type RunnerView struct {
 	ControlPlaneVersion string `json:"controlPlaneVersion"`
 	// KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile.
 	AgentUpdatePending *AgentUpdatePendingView `json:"agentUpdatePending"`
+	// KIN-281: each AI CLI: installed, version, signed in or not, and how to sign in on this machine.
+	CLIs []CLIStatusView `json:"clis"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -273,7 +277,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	out := make([]RunnerView, 0, len(vs))
 	pr, us, pu := h.presence(r.Context()), h.usage(r.Context()), h.pendingUpdates(r.Context())
 	for _, v := range vs {
-		out = append(out, withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu))
+		out = append(out, h.withCLIs(withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu)))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

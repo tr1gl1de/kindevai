@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -238,11 +237,7 @@ func (p *ClaudeProbe) Refresh(ctx context.Context) (limits.Snapshot, error) {
 // runBounded runs a fixed command in its own process group (killed with ctx) with nothing on stdin and returns at
 // most maxProbeOutput bytes of its stdout; stderr is discarded (it could echo the environment).
 func runBounded(ctx context.Context, bin string, args, env []string, dir string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: the operator's CLI binary, fixed arguments
-	cmd.Env, cmd.Dir = env, dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd := groupCommand(ctx, bin, args, env, dir)
 	var out bytes.Buffer
 	cmd.Stdout = &limitWriter{w: &out, n: maxProbeOutput}
 	if err := cmd.Run(); err != nil {

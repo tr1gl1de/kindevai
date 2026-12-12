@@ -84,9 +84,12 @@ systemd, apt) без вашего входа на него. Нужен `--public
     ```bash
     claude setup-token                               # на любой машине с браузером
     ai-runner cli-login claude                       # вставьте токен (скрытый ввод)
-    ai-runner cli-login codex -- --with-api-key      # Codex: API-ключ
+    printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key  # Codex: API-ключ
     ai-runner cli-login status                       # чем залогинен каждый CLI, срок токена
     ```
+
+    Codex читает ключ только из конвейера; с аккаунтом ChatGPT используйте `ai-runner cli-login codex -- --device-auth`.
+    Раннер сообщит результат примерно за 15 секунд, перезапуск не нужен.
 
     Для системного сервиса укажите его каталог CLI: установщик печатает точную строку
     `sudo -u kindevai-runner ai-runner cli-login claude --cli-home …`.

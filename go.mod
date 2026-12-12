@@ -3,7 +3,7 @@ module github.com/tr1gl1de/kindevai
 go 1.27.5
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/creack/pty v1.1.24
 	github.com/go-webauthn/webauthn v0.18.2
 	golang.org/x/crypto v0.59.0

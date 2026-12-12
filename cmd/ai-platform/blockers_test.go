@@ -22,6 +22,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
+	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
 	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
@@ -55,6 +56,7 @@ func (dropDispatcher) Cancel(context.Context, string, string, int64, string) err
 
 type blockersEnv struct {
 	db      *sql.DB
+	queries *dbtest.Counter
 	wf      *workflowapp.Service
 	apv     *approvalsapp.Service
 	trk     *trackerModule
@@ -67,7 +69,7 @@ type blockersEnv struct {
 // p1 (key DEMO) with the member u2, and the YouTrack project p2 nobody but the Owner sees.
 func newBlockersEnv(t testing.TB) *blockersEnv {
 	t.Helper()
-	d := dbtest.Open(t)
+	d, queries := dbtest.OpenCounted(t)
 	ctx := t.Context()
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x'), ('u2', 'alice', 'h', 'user', 'x')",
@@ -82,7 +84,7 @@ func newBlockersEnv(t testing.TB) *blockersEnv {
 	newID := func() string { return fmt.Sprintf("id%d", n.Add(1)) }
 	tx := db.Transactor{DB: d}
 	repo := trackerdb.New(d)
-	e := &blockersEnv{db: d, runners: &blockerRunners{}, mux: http.NewServeMux()}
+	e := &blockersEnv{db: d, queries: queries, runners: &blockerRunners{}, mux: http.NewServeMux()}
 	e.runners.availability.Store(workflowapp.RunnerOffline)
 	for id, st := range map[string]tracker.Settings{
 		"p1": {Provider: tracker.ProviderLocal, Key: "DEMO", NextSeq: 1000}, "p2": {Provider: tracker.ProviderYouTrack, Key: "LEG", NextSeq: 1}} {
@@ -347,31 +349,32 @@ func (e *blockersEnv) fill(t testing.TB, cards int) {
 	}
 }
 
-// 2 000 cards with blockers open well within 300 ms (KIN-A-33 §2.3; BenchmarkBoardWithBlockers reports the p95), and so
-// do an unchanged board and the blockers list: a query per card would take seconds. The median is checked, so a pause of
-// a loaded CI machine does not fail the test; the race detector slows the pure-Go SQLite driver many times over.
+// The limits of RFC KB KIN-A-34 §10 for a board of 2 000 cards with blockers (KIN-A-33 §2.3): opening it takes less than
+// 300 ms, an unchanged poll 5 ms, a move 50 ms, the blockers list no longer than the board. They are checked as
+// processor time, which a loaded CI machine does not stretch, and as a number of statements, which a query per card
+// would multiply. The race detector slows the pure-Go SQLite driver some thirty times: under it only the statements are
+// checked; `make test-budget` (a CI step) checks the time.
+// BenchmarkBoardWithBlockers reports the p95 on the wall.
 func TestBoardWithBlockersBudget(t *testing.T) {
-	e := newBlockersEnv(t) // not parallel: it measures time
+	e := newBlockersEnv(t) // not parallel: dbtest.CPUTime measures the whole process
 	e.fill(t, 2000)
-	budget := 300 * time.Millisecond
-	if raceEnabled {
-		budget *= 10
-	}
-	measure := func(name string, fn func()) {
-		times := make([]time.Duration, 20)
-		for i := range times {
-			start := time.Now()
-			fn()
-			times[i] = time.Since(start)
+	check := func(name string, budget time.Duration, statements int, fn func()) {
+		t.Helper()
+		n := e.queries.Count(fn)
+		if n > statements {
+			t.Errorf("%s: %d statements, at most %d", name, n, statements)
 		}
-		slices.Sort(times)
-		t.Logf("%s: median %v, p95 %v", name, times[9], times[18])
-		if times[9] > budget {
-			t.Errorf("%s: median %v, budget %v", name, times[9], budget)
+		if raceEnabled {
+			return
+		}
+		d := dbtest.CPUTime(t, 9, fn)
+		t.Logf("%s: %d statements, %v of processor time", name, n, d)
+		if d > budget {
+			t.Errorf("%s: %v of processor time, budget %v", name, d, budget)
 		}
 	}
 	var tag string
-	measure("board", func() {
+	check("board", 300*time.Millisecond, 40, func() {
 		v, at, _ := e.board(t, "")
 		blocked := 0
 		for _, i := range v.Issues {
@@ -383,14 +386,24 @@ func TestBoardWithBlockersBudget(t *testing.T) {
 			t.Fatalf("%d cards, %d blocked", len(v.Issues), blocked)
 		}
 	})
-	measure("unchanged board", func() {
+	check("unchanged board", 5*time.Millisecond, 10, func() {
 		if _, _, code := e.board(t, tag); code != http.StatusNotModified {
 			t.Fatal(code)
 		}
 	})
-	measure("blockers", func() {
+	check("blockers", 300*time.Millisecond, 40, func() {
 		if v := e.list(t, blockerOwner, ""); len(v.Blockers) != trackerapp.MaxBlockers || !v.Truncated {
 			t.Fatalf("%d blockers", len(v.Blockers))
+		}
+	})
+	n := 0
+	check("move", 50*time.Millisecond, 40, func() {
+		n++
+		key := fmt.Sprintf("DEMO-%d", 5*n+1) // a card of the To do column to the start of In progress
+		_, err := e.trk.Service.MoveIssue(t.Context(), projects.Actor{UserID: "u2", Login: "alice"}, key,
+			trackerapp.Move{ColumnID: e.cols[2].ID, BeforeID: "card2", Version: 1})
+		if err != nil {
+			t.Fatal(err)
 		}
 	})
 }

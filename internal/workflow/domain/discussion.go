@@ -323,7 +323,7 @@ func DiscussionPrompt(in DiscussionInput) string {
 	rules.WriteString("\n")
 
 	var head strings.Builder
-	fmt.Fprintf(&head, "# Plan discussion — task: %s\n", strings.Join(strings.Fields(in.Task.Title), " "))
+	head.WriteString("# Plan discussion of this task\n" + fence("task", "title", strings.Join(strings.Fields(in.Task.Title), " ")))
 	if r := in.Task.Issue(); !r.IsZero() {
 		fmt.Fprintf(&head, "%s: %s\n", r.Label(), r.Key)
 	}

@@ -31,11 +31,11 @@ type AgentStore interface {
 	IssueByNumber(ctx context.Context, projectID string, number int) (domain.Issue, error)
 	IssuesByIDs(ctx context.Context, ids []string) ([]domain.Issue, error)
 	SaveIssue(ctx context.Context, i *domain.Issue) error
-	ColumnRanks(ctx context.Context, columnID string) ([]domain.Rank, error)
+	LastRank(ctx context.Context, columnID, exceptID string) (domain.Rank, error)
 	Respread(ctx context.Context, columnID string) error
 	Links(ctx context.Context, issueID string) ([]domain.Link, error)
 	OpenBlockers(ctx context.Context, issueIDs []string) (map[string][]string, error)
-	Comments(ctx context.Context, issueID string) ([]domain.Comment, error)
+	RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error)
 	SaveComment(ctx context.Context, c domain.Comment) error
 	AppendEvents(ctx context.Context, events []domain.IssueEvent) error
 }
@@ -122,13 +122,9 @@ func (s *AgentSync) moveCard(ctx context.Context, st domain.Settings, card domai
 // endOf is a rank after the column's last card (the ranks are spread once when the space runs out).
 func (s *AgentSync) endOf(ctx context.Context, columnID string) (domain.Rank, error) {
 	for range 2 {
-		ranks, err := s.Repo.ColumnRanks(ctx, columnID)
+		last, err := s.Repo.LastRank(ctx, columnID, "")
 		if err != nil {
 			return "", err
-		}
-		var last domain.Rank
-		if len(ranks) > 0 {
-			last = ranks[len(ranks)-1]
 		}
 		r, err := domain.RankBetween(last, "")
 		if !errors.Is(err, domain.ErrRankExhausted) {
@@ -170,18 +166,9 @@ func (s *AgentSync) Context(ctx context.Context, projectID, key string) (string,
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(card.Description))
-	comments, err := s.Repo.Comments(ctx, card.ID)
+	human, err := s.Repo.RecentHumanComments(ctx, card.ID, maxContextComments)
 	if err != nil {
 		return "", err
-	}
-	var human []domain.Comment
-	for _, c := range comments {
-		if (c.AuthorKind == domain.AuthorUser || c.Imported()) && c.DeletedAt == nil {
-			human = append(human, c)
-		}
-	}
-	if len(human) > maxContextComments {
-		human = human[len(human)-maxContextComments:]
 	}
 	if len(human) > 0 {
 		b.WriteString("\n\nComments:\n")

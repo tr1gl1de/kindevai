@@ -303,7 +303,7 @@ func PlannerPrompt(in PlannerInput) string {
 		return cutUTF8(head.String()+rules.String(), MaxPromptBytes)
 	}
 	var task strings.Builder
-	fmt.Fprintf(&task, "# Plan the task: %s\n", strings.Join(strings.Fields(in.Task.Title), " "))
+	task.WriteString("# Plan this task\n" + fence("task", "title", strings.Join(strings.Fields(in.Task.Title), " ")))
 	issue := in.Task.Issue()
 	if !issue.IsZero() {
 		fmt.Fprintf(&task, "%s: %s\n", issue.Label(), issue.Key)

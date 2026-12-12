@@ -17,3 +17,14 @@ export function useBlockers(f: BlockerFilters) {
     placeholderData: (prev) => prev,
   });
 }
+
+/** What holds one card (KIN-287): GET /api/blockers?issue=<KEY>, refreshed like the card itself. */
+export function useIssueBlockers(key: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["issue", key, "blockers"] as const, // a change of the card reloads everything under ["issue", key]
+    queryFn: ({ signal }) => api<BlockerList>("GET", `/api/blockers?issue=${encodeURIComponent(key)}`, undefined, signal),
+    enabled,
+    refetchInterval: BLOCKERS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}

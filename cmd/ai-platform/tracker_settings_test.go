@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -89,4 +90,36 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 	if s.Provider != "youtrack" {
 		t.Fatalf("after linking: %+v", s)
 	}
+
+	// KIN-253: and both ways again. The board of the YouTrack project refuses cards and keeps the ones it has; back on
+	// the built-in board the YouTrack link stays, so the switch to YouTrack needs no new link.
+	use := func(provider string) {
+		t.Helper()
+		do("GET", path+"/tracker", "", 200, &s)
+		columns, _ := json.Marshal(s.Columns)
+		do("PUT", path+"/tracker", fmt.Sprintf(`{"version":%d,"provider":%q,"key":%q,"columns":%s}`, s.Version, provider, s.Key, columns), 200, &s)
+		if s.Provider != provider {
+			t.Fatalf("switch to %s: %+v", provider, s)
+		}
+	}
+	do("POST", path+"/issues", `{"title":"Refused"}`, 409, &refused)
+	if refused.Error != "not_local_tracker" {
+		t.Fatalf("a card in an archive = %q", refused.Error)
+	}
+	use("local")
+	do("POST", path+"/issues", `{"title":"Kept"}`, 201, nil)
+	use("youtrack")
+	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 409, &refused)
+	var board struct {
+		Provider string `json:"provider"`
+		Issues   []struct {
+			Title string `json:"title"`
+		} `json:"issues"`
+	}
+	do("GET", path+"/board", "", 200, &board)
+	if board.Provider != "youtrack" || len(board.Issues) != 1 || board.Issues[0].Title != "Kept" {
+		t.Fatalf("archive = %+v", board)
+	}
+	use("local")
+	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 200, nil)
 }

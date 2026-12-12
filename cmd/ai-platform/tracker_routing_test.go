@@ -42,10 +42,10 @@ func (s *routeStore) Columns(context.Context, string) ([]tracker.Column, error) 
 	return []tracker.Column{{ID: "todo", Category: tracker.CategoryTodo}, {ID: "done", Position: 1, Category: tracker.CategoryDone}}, nil
 }
 
-func (s *routeStore) ColumnRanks(context.Context, string) ([]tracker.Rank, error) { return nil, nil }
-func (s *routeStore) BumpBoard(context.Context, string) error                     { return nil }
-func (s *routeStore) AppendEvents(context.Context, []tracker.IssueEvent) error    { return nil }
-func (s *routeStore) Comments(context.Context, string) ([]tracker.Comment, error) {
+func (s *routeStore) LastRank(context.Context, string, string) (tracker.Rank, error) { return "", nil }
+func (s *routeStore) BumpBoard(context.Context, string) error                        { return nil }
+func (s *routeStore) AppendEvents(context.Context, []tracker.IssueEvent) error       { return nil }
+func (s *routeStore) RecentHumanComments(context.Context, string, int) ([]tracker.Comment, error) {
 	return nil, nil
 }
 func (s *routeStore) Links(context.Context, string) ([]tracker.Link, error) { return nil, nil }

@@ -194,6 +194,18 @@ func (e *env) do(user, method, path string, body any, hdr ...string) *httptest.R
 	return w
 }
 
+// doOn is do on another handler of the same service.
+func (e *env) doOn(mux http.Handler, user, method, path string, body any) *httptest.ResponseRecorder {
+	e.t.Helper()
+	h := e.h
+	defer func() { e.h = h }()
+	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := people[user]
+		mux.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: p.id, Login: p.login, Owner: p.owner})))
+	})
+	return e.do(user, method, path, body)
+}
+
 func (e *env) ok(w *httptest.ResponseRecorder, status int, out any) {
 	e.t.Helper()
 	if w.Code != status {

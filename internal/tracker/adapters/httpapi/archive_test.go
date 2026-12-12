@@ -221,6 +221,21 @@ func TestArchiveRefusesEveryWrite(t *testing.T) {
 	if got := a.files(); !slices.Equal(got, files) {
 		t.Errorf("a refused upload left files %v, want %v", got, files)
 	}
+	// Not a key_locked or column_not_empty either, nor a quiet 204 for a file that is gone already.
+	rekeyed, shorter := a.settingsRequest(), a.settingsRequest()
+	rekeyed.Key = "NEW"
+	shorter.Columns = shorter.Columns[1:]
+	for _, r := range []TrackerSettingsRequest{rekeyed, shorter} {
+		if w := a.do("admin", "PUT", "/api/projects/p1/tracker", r); w.Code != http.StatusConflict || errCode(t, w) != "not_local_tracker" {
+			t.Errorf("PUT tracker = %d %s", w.Code, w.Body)
+		}
+	}
+	a.provider("p1", domain.ProviderLocal)
+	a.ok(a.do("admin", "DELETE", card+"/attachments/"+a.file.ID, nil), http.StatusNoContent, nil)
+	a.provider("p1", domain.ProviderYouTrack)
+	if w := a.do("admin", "DELETE", card+"/attachments/"+a.file.ID, nil); errCode(t, w) != "not_local_tracker" {
+		t.Errorf("deleting a removed file = %d %s", w.Code, w.Body)
+	}
 	// Who may not write at all still learns nothing new.
 	a.ok(a.do("eve", "POST", "/api/projects/p1/issues", CreateIssueRequest{Title: title}), http.StatusNotFound, nil)
 	a.ok(a.do("alice", "DELETE", card+"?version=1", nil), http.StatusForbidden, nil)

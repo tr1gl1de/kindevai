@@ -107,6 +107,13 @@ func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectI
 			return domain.ErrConflict
 		}
 		cols, colsChanged, err := s.nextColumns(projectID, cur, in.Columns)
+		// An archive keeps its board as it is, whatever else is wrong with the change (KIN-261); only the switch back
+		// to the board gets through.
+		if p.archived() && (in.Provider == "" || in.Provider == p.settings.Provider) && (err != nil || colsChanged ||
+			settingsChanged(p.settings, domain.Settings{Key: domain.Key(strings.TrimSpace(in.Key)),
+				AutoRunColumnID: in.AutoRunColumnID, StateMap: in.StateMap})) {
+			return domain.ErrNotLocalTracker
+		}
 		if err != nil {
 			return err
 		}
@@ -146,10 +153,6 @@ func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectI
 		next.UpdatedAt = s.Now()
 		if err := next.Validate(); err != nil {
 			return err
-		}
-		// An archive keeps its board as it is (KIN-261); only the switch back to it gets through.
-		if p.archived() && !switched && (colsChanged || settingsChanged(p.settings, next)) {
-			return domain.ErrNotLocalTracker
 		}
 		if colsChanged {
 			// the auto-run column may be a new one: save the columns first, without the old auto-run reference

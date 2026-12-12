@@ -17,7 +17,7 @@ import { AgentPanel } from "./AgentPanel";
 import { useTrackerSettings } from "../settings/api";
 import { useDeleteIssue, useIssuePage } from "./api";
 import { Comments } from "./Comments";
-import { ArchivedDetails, Details } from "./Details";
+import { Details } from "./Details";
 import { History } from "./History";
 import { IssueText } from "./IssueText";
 import { Links } from "./Links";
@@ -78,11 +78,7 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
         <div className="issue-side">
           <AgentPanel issue={issue} isOwner={me.role === "owner"} />
           {settings.data ? (
-            archived ? (
-              <ArchivedDetails issue={issue} settings={settings.data} />
-            ) : (
-              <Details issue={issue} settings={settings.data} me={me} />
-            )
+            <Details issue={issue} settings={settings.data} me={me} />
           ) : settings.isError ? (
             <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
           ) : (

@@ -54,28 +54,30 @@ export function Links({ issue }: { issue: IssueDetail }) {
                       {o.key} {o.title}
                     </Link>
                     <Badge tone={o.done ? "success" : "neutral"}>{t(o.done ? "issue.linkDone" : "issue.linkOpen")}</Badge>
-                    {!archived && <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={change.isPending}
-                      aria-label={t("issue.removeLink", { key: o.key })}
-                      onClick={() => {
-                        setError(undefined);
-                        change.mutate(
-                          { add: false, link: { kind, issueKey: o.key } },
-                          {
-                            onSuccess: () => {
-                              notify(t("issue.linkRemoved", { key: o.key }));
-                              heading.current?.focus(); // the button goes away with its link
+                    {!archived && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={change.isPending}
+                        aria-label={t("issue.removeLink", { key: o.key })}
+                        onClick={() => {
+                          setError(undefined);
+                          change.mutate(
+                            { add: false, link: { kind, issueKey: o.key } },
+                            {
+                              onSuccess: () => {
+                                notify(t("issue.linkRemoved", { key: o.key }));
+                                heading.current?.focus(); // the button goes away with its link
+                              },
+                              // Someone removed it first: that is what was asked for; the list reloads.
+                              onError: (e) => !isApiError(e, "not_found") && setError(linkError(t, e, issue.key, o.key)),
                             },
-                            // Someone removed it first: that is what was asked for; the list reloads.
-                            onError: (e) => !isApiError(e, "not_found") && setError(linkError(t, e, issue.key, o.key)),
-                          },
-                        );
-                      }}
-                    >
-                      {t("issue.removeLinkShort")}
-                    </Button>}
+                          );
+                        }}
+                      >
+                        {t("issue.removeLinkShort")}
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

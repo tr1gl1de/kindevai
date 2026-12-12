@@ -532,6 +532,23 @@ describe("a card of a YouTrack project (KIN-261)", () => {
     await region("This card is read-only");
     expect(screen.getByLabelText("Add a comment")).toHaveValue("A long thought");
   });
+
+  it("keeps the draft of a field when the project switches", async () => {
+    const user = userEvent.setup();
+    const { change } = setup({ issue: { blockedNote: "Waits" } });
+    server.use(http.patch("/api/issues/DEMO-5", () => {
+      change({ ...archived, blockedNote: "Waits" });
+      return apiError(409, "not_local_tracker");
+    }));
+    await open();
+    const details = await region("Details");
+    await fill(user, within(details).getByLabelText("Why it is blocked"), " for the bank");
+    await user.click(within(details).getByRole("button", { name: "Save" }));
+    await region("This card is read-only");
+    expect(within(details).getByLabelText("Why it is blocked")).toHaveValue("Waits for the bank");
+    expect(within(details).getByText(/switched to YouTrack/)).toBeInTheDocument();
+    expect(within(details).queryByRole("combobox")).not.toBeInTheDocument();
+  });
 });
 
 describe("deleting", () => {

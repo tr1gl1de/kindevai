@@ -254,7 +254,7 @@ func (s *Service) DeleteAttachment(ctx context.Context, a projects.Actor, key, i
 		}
 		f = cur
 		if f.Purged() {
-			return nil
+			return p.change(true)
 		}
 		if err := p.change(mayDelete(p.access, a, f)); err != nil {
 			return err

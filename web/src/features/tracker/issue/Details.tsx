@@ -15,7 +15,7 @@ import { useMembers } from "../../projects/api";
 import { columnTitle, safeColor } from "../board/BoardCard";
 import { PRIORITIES } from "../board/model";
 import { useCreateLabel, useLabels, useMoveToColumn, useSaveIssue } from "./api";
-import { EditConflict, estimateText, fieldValue, parseEstimate, type IssueChanges } from "./model";
+import { EditConflict, estimateText, fieldValue, isArchived, parseEstimate, type IssueChanges } from "./model";
 
 const MAX_LABELS = 20;
 const MAX_NOTE = 1000;
@@ -52,7 +52,10 @@ function useSaveField(issue: IssueDetail, now?: (card: IssueDetail) => string) {
   };
 }
 
-/** The card's fields; each change is saved on its own. */
+/**
+ * The card's fields; each change is saved on its own. In a read-only archive (KIN-261) each field is text, except one
+ * with an unsaved draft: what was typed before the project switched is not thrown away.
+ */
 export function Details({ issue, settings, me }: { issue: IssueDetail; settings: TrackerSettings; me: Me }) {
   const { t } = useTranslation();
   const column = settings.columns.find((c) => c.id === issue.columnId);
@@ -64,29 +67,6 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
       <Assignee issue={issue} me={me} />
       <Labels issue={issue} />
       <Estimate issue={issue} />
-      <Source issue={issue} />
-    </Card>
-  );
-}
-
-/** KIN-261: the fields of a card in a read-only archive, as text. */
-export function ArchivedDetails({ issue, settings }: { issue: IssueDetail; settings: TrackerSettings }) {
-  const { t, i18n } = useTranslation();
-  const labels = useLabels(issue.projectId);
-  const column = settings.columns.find((c) => c.id === issue.columnId);
-  return (
-    <Card title={t("issue.details")} className="issue-details">
-      <Row label={t("issue.column")}>{column ? columnTitle(t, column) : "—"}</Row>
-      {issue.blockedNote && <Row label={t("issue.blockedNote")}>{issue.blockedNote}</Row>}
-      <Row label={t("board.priority")}>{t(`board.priority_${issue.priority}`)}</Row>
-      <Row label={t("board.assignee")}>
-        {issue.assignee === "agent" ? t("board.agent") : issue.assignee ? issue.assigneeName || t("issue.someone") : t("board.unassigned")}
-      </Row>
-      <Row label={t("board.labels")}>
-        <LabelChips issue={issue} labels={labels.data} />
-        {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
-      </Row>
-      <Row label={t("board.estimateLabel")}>{estimateText(issue.estimateMinutes, i18n.language) || "—"}</Row>
       <Source issue={issue} />
     </Card>
   );
@@ -138,6 +118,7 @@ function ColumnField({ issue, settings, column }: { issue: IssueDetail; settings
       },
     );
   };
+  if (isArchived(issue)) return <Row label={t("issue.column")}>{column ? columnTitle(t, column) : "—"}</Row>;
   return (
     <Row label={t("issue.column")}>
       <div className="issue-column">
@@ -178,6 +159,7 @@ function Priority({ issue }: { issue: IssueDetail }) {
   const { t } = useTranslation();
   const save = useSaveField(issue);
   const [error, setError] = useState<string>();
+  if (isArchived(issue)) return <Row label={t("board.priority")}>{t(`board.priority_${issue.priority}`)}</Row>;
   return (
     <SelectField
       label={t("board.priority")}
@@ -204,6 +186,10 @@ function Assignee({ issue, me }: { issue: IssueDetail; me: Me }) {
   const [error, setError] = useState<string>();
   const current = issue.assignee ?? "";
   const listed = current === "" || current === "agent" || members.data?.some((m) => `user:${m.userId}` === current);
+  if (isArchived(issue)) {
+    const name = current === "agent" ? t("board.agent") : current ? issue.assigneeName || t("issue.someone") : t("board.unassigned");
+    return <Row label={t("board.assignee")}>{name}</Row>;
+  }
   return (
     <SelectField
       label={t("board.assignee")}
@@ -283,6 +269,7 @@ function TextProperty({
       draft.base,
     );
   };
+  if (isArchived(issue) && !dirty) return <Row label={label}>{text || "—"}</Row>;
   return (
     <form className="issue-property" onSubmit={submit} noValidate>
       <TextField
@@ -370,9 +357,11 @@ function Labels({ issue }: { issue: IssueDetail }) {
     <Row label={t("board.labels")}>
       <LabelChips issue={issue} labels={labels.data} />
       {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
-      <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
-        {t("issue.editLabels")}
-      </Button>
+      {!isArchived(issue) && (
+        <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
+          {t("issue.editLabels")}
+        </Button>
+      )}
     </Row>
   );
 }

@@ -64,6 +64,11 @@ type AppCredentials struct {
 // ("unauthorized", "not_installed", "unreachable", ...) and short details without credentials or response bodies.
 type GitHubAPI interface {
 	CheckApp(ctx context.Context, c AppCredentials) domain.CheckResult
+	// Installations lists the accounts the App is installed on with what they granted; ForgetRepositories drops the
+	// cached repository lists. ConvertManifest trades a one-time manifest code for a new App (KIN-280).
+	Installations(ctx context.Context, c AppCredentials) ([]domain.Installation, error)
+	ForgetRepositories()
+	ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error)
 	ReadRepository(ctx context.Context, c AppCredentials, owner, name string) domain.SyncResult
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
@@ -105,6 +110,11 @@ type GitHubService struct {
 	// reports whether the platform published that branch: its CI then belongs to the execution (KIN-37), not the
 	// Alert Center. nil: every branch is someone else's.
 	PlatformCI func(ctx context.Context, repository, branch, headSHA, delivery string) (bool, error)
+	// Manifests is the one-click way to create the App (KIN-280); the zero value leaves only the manual way.
+	Manifests ManifestConfig
+	// InstallationsRead runs in the transaction that stores a successful App test: the list of repositories the App
+	// reaches is refreshed (ghrunners). nil: nothing follows.
+	InstallationsRead func(ctx context.Context) error
 }
 
 // GitHubView is the App as the Owner sees it: credentials only as metadata.
@@ -228,6 +238,9 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 			if a.AppID != appID || !key.IsZero() {
 				a.Check = domain.Check{Status: domain.CheckNone}
 			}
+			if a.AppID != appID {
+				a.Slug, a.Installations = "", nil
+			}
 			a.AppID, a.UpdatedAt = appID, now
 		}
 		if !key.IsZero() {
@@ -244,14 +257,8 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 			return fmt.Errorf("saving github app: %w", err)
 		}
 		if !key.IsZero() {
-			repos, err := s.Store.AllRepositories(ctx)
-			if err != nil {
-				return fmt.Errorf("listing repositories: %w", err)
-			}
-			for _, r := range repos {
-				if err := s.startSync(ctx, &r); err != nil {
-					return err
-				}
+			if err := s.resyncRepositories(ctx); err != nil {
+				return err
 			}
 		}
 		if view, err = s.view(ctx); err != nil {
@@ -295,27 +302,17 @@ func (s *GitHubService) CheckGitHub(ctx context.Context, actor auth.Principal) (
 	if err := ownerOnly(actor); err != nil {
 		return GitHubView{}, err
 	}
-	id := s.NewID()
-	payload, err := json.Marshal(checkPayload{CheckID: id})
-	if err != nil {
-		return GitHubView{}, fmt.Errorf("encoding check: %w", err)
-	}
 	var view *GitHubView
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		a, err := s.Store.GitHubApp(ctx)
 		if err != nil {
 			return err
 		}
 		if !a.Check.Running(s.Now()) {
-			a.Check.Start(id, s.Now())
-			if err := s.Store.SaveGitHubApp(ctx, a); err != nil {
-				return fmt.Errorf("saving github app: %w", err)
+			if err := s.startCheck(ctx, &a); err != nil {
+				return err
 			}
-			if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: TopicGitHubCheck,
-				Key: "github-check/" + id, Payload: payload}); err != nil {
-				return fmt.Errorf("enqueueing app test: %w", err)
-			}
-			if err := s.record(ctx, auditapp.UserActor(actor), KindGitHubCheckRequested, "", githubSubject, map[string]string{"checkId": id}); err != nil {
+			if err := s.record(ctx, auditapp.UserActor(actor), KindGitHubCheckRequested, "", githubSubject, map[string]string{"checkId": a.Check.ID}); err != nil {
 				return err
 			}
 		}
@@ -326,6 +323,38 @@ func (s *GitHubService) CheckGitHub(ctx context.Context, actor auth.Principal) (
 		return GitHubView{}, err
 	}
 	return *view, nil
+}
+
+// startCheck saves the App with a pending test and enqueues it, in the caller's transaction.
+func (s *GitHubService) startCheck(ctx context.Context, a *domain.GitHubApp) error {
+	id := s.NewID()
+	payload, err := json.Marshal(checkPayload{CheckID: id})
+	if err != nil {
+		return fmt.Errorf("encoding check: %w", err)
+	}
+	a.Check.Start(id, s.Now())
+	if err := s.Store.SaveGitHubApp(ctx, *a); err != nil {
+		return fmt.Errorf("saving github app: %w", err)
+	}
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: TopicGitHubCheck,
+		Key: "github-check/" + id, Payload: payload}); err != nil {
+		return fmt.Errorf("enqueueing app test: %w", err)
+	}
+	return nil
+}
+
+// resyncRepositories reads every registered repository from GitHub again, in the caller's transaction.
+func (s *GitHubService) resyncRepositories(ctx context.Context) error {
+	repos, err := s.Store.AllRepositories(ctx)
+	if err != nil {
+		return fmt.Errorf("listing repositories: %w", err)
+	}
+	for _, r := range repos {
+		if err := s.startSync(ctx, &r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // credentials loads the App ID and private key for a call to GitHub.
@@ -353,7 +382,36 @@ func scrub(r domain.CheckResult) domain.CheckResult {
 	return r
 }
 
-// HandleGitHubCheck is the outbox handler of TopicGitHubCheck: it authenticates as the App and records the result.
+// checkApp authenticates as the App and, when that works, reads where it is installed.
+func (s *GitHubService) checkApp(ctx context.Context, creds AppCredentials) (domain.CheckResult, []domain.InstallationState) {
+	res := s.API.CheckApp(ctx, creds)
+	if !res.OK {
+		return res, nil
+	}
+	list, err := s.API.Installations(ctx, creds)
+	if err != nil {
+		return domain.CheckResult{Code: installationsCode(err)}, nil
+	}
+	out := make([]domain.InstallationState, 0, len(list))
+	for _, i := range list {
+		out = append(out, i.State())
+	}
+	s.API.ForgetRepositories()
+	return res, out
+}
+
+func installationsCode(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrGitHubRateLimited):
+		return "rate_limited"
+	case errors.Is(err, domain.ErrGitHubUnavailable):
+		return "unavailable"
+	}
+	return "unexpected_status"
+}
+
+// HandleGitHubCheck is the outbox handler of TopicGitHubCheck: it authenticates as the App, reads its installations and
+// records the result.
 // A superseded or finished test is dropped; a failed test is a result, not a delivery error.
 func (s *GitHubService) HandleGitHubCheck(ctx context.Context, d messaging.Delivery) error {
 	var p checkPayload
@@ -371,6 +429,7 @@ func (s *GitHubService) HandleGitHubCheck(ctx context.Context, d messaging.Deliv
 		return nil
 	}
 	var res domain.CheckResult
+	var installations []domain.InstallationState
 	creds, err := s.credentials(ctx)
 	switch {
 	case errors.Is(err, domain.ErrNotConfigured):
@@ -380,7 +439,7 @@ func (s *GitHubService) HandleGitHubCheck(ctx context.Context, d messaging.Deliv
 	case err != nil:
 		return err
 	default:
-		res = s.API.CheckApp(ctx, creds)
+		res, installations = s.checkApp(ctx, creds)
 	}
 	res = scrub(res)
 	var applied bool
@@ -395,8 +454,19 @@ func (s *GitHubService) HandleGitHubCheck(ctx context.Context, d messaging.Deliv
 		if applied = a.Check.Finish(p.CheckID, res, s.Now()); !applied {
 			return nil
 		}
+		if res.OK {
+			a.Installations = installations
+			if domain.ValidAppSlug(res.Detail) {
+				a.Slug = res.Detail
+			}
+		}
 		if err := s.Store.SaveGitHubApp(ctx, a); err != nil {
 			return fmt.Errorf("saving github app: %w", err)
+		}
+		if res.OK && s.InstallationsRead != nil {
+			if err := s.InstallationsRead(ctx); err != nil {
+				return err
+			}
 		}
 		return s.record(ctx, auditapp.System(), KindGitHubChecked, "", githubSubject,
 			map[string]string{"checkId": p.CheckID, "status": string(a.Check.Status), "code": a.Check.Code})

@@ -71,12 +71,16 @@ func (c *Client) Installations(ctx context.Context, creds app.AppCredentials) ([
 			Account struct {
 				Login string `json:"login"`
 			} `json:"account"`
+			HTMLURL     string            `json:"html_url"`
+			SuspendedAt *time.Time        `json:"suspended_at"`
+			Permissions map[string]string `json:"permissions"`
 		}
 		if _, err := c.call(ctx, http.MethodGet, "/app/installations?"+pageQuery(page), jwt, nil, &list, http.StatusOK); err != nil {
 			return nil, err
 		}
 		for _, i := range list {
-			out = append(out, domain.Installation{ID: i.ID, Account: i.Account.Login})
+			out = append(out, domain.Installation{ID: i.ID, Account: i.Account.Login, URL: i.HTMLURL,
+				Suspended: i.SuspendedAt != nil, Permissions: i.Permissions})
 		}
 		if len(list) < perPage {
 			return out, nil
@@ -127,6 +131,13 @@ func (c *Client) InstallationRepositories(ctx context.Context, creds app.AppCred
 		}
 	}
 	return out, nil
+}
+
+// ForgetRepositories drops the cached repository lists, so the next listing shows what the Owner just changed.
+func (c *Client) ForgetRepositories() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.repos)
 }
 
 func (c *Client) listInstallationRepositories(ctx context.Context, creds app.AppCredentials, installationID int64) ([]domain.InstalledRepository, error) {

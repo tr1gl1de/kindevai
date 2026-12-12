@@ -197,7 +197,8 @@ func TestInstallationsAndRepositoryByID(t *testing.T) {
 	c, _, _ := runnerClient(t, func(w http.ResponseWriter, r *http.Request, _ string) {
 		switch r.URL.Path {
 		case "/app/installations":
-			_, _ = io.WriteString(w, `[{"id":77,"account":{"login":"acme"}}]`)
+			_, _ = io.WriteString(w, `[{"id":77,"account":{"login":"acme"},"html_url":"https://github.com/settings/installations/77",
+				"suspended_at":"2026-11-01T00:00:00Z","permissions":{"contents":"write"}}]`)
 		case "/repositories/1234": // renamed: the stable id still finds it under its new name
 			_, _ = io.WriteString(w, `{"id":1234,"name":"api-v2","full_name":"acme/api-v2","owner":{"login":"acme"}}`)
 		default:
@@ -205,7 +206,8 @@ func TestInstallationsAndRepositoryByID(t *testing.T) {
 		}
 	})
 	inst, err := c.Installations(t.Context(), creds(t))
-	if err != nil || len(inst) != 1 || inst[0] != (domain.Installation{ID: 77, Account: "acme"}) {
+	if err != nil || len(inst) != 1 || !reflect.DeepEqual(inst[0], domain.Installation{ID: 77, Account: "acme",
+		URL: "https://github.com/settings/installations/77", Suspended: true, Permissions: map[string]string{"contents": "write"}}) {
 		t.Fatalf("installations: %+v %v", inst, err)
 	}
 	repo, err := c.RepositoryByID(t.Context(), runnerTok, 1234)

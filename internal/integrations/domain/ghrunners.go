@@ -37,8 +37,11 @@ const RunnerPermissionHint = "the GitHub App needs the Repository permission \"A
 
 // Installation is one installation of the App (an account that installed it).
 type Installation struct {
-	ID      int64
-	Account string
+	ID          int64
+	Account     string
+	URL         string            // its settings page on GitHub
+	Suspended   bool              // suspended by its account: no tokens are issued
+	Permissions map[string]string // granted by the account, e.g. "contents": "write"
 }
 
 // InstalledRepository is a repository the App can access, keyed by its stable GitHub id.

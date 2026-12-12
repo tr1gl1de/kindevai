@@ -41,6 +41,35 @@ type githubAPI struct {
 	tokens int
 	runs   []domain.CheckRun       // KIN-37: check runs of any commit
 	pr     domain.PullRequestState // KIN-37: the pull request read before a merge
+	// KIN-280
+	installations []domain.Installation
+	installErr    error
+	forgotten     int
+	conv          domain.AppConversion
+	convErr       error
+	during        func() // runs while a conversion is "on the wire"
+}
+
+func (g *githubAPI) Installations(context.Context, app.AppCredentials) ([]domain.Installation, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.installations, g.installErr
+}
+
+func (g *githubAPI) ForgetRepositories() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.forgotten++
+}
+
+func (g *githubAPI) ConvertManifest(_ context.Context, code domain.Secret) (domain.AppConversion, error) {
+	if g.during != nil {
+		g.during()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "convert "+code.Reveal())
+	return g.conv, g.convErr
 }
 
 func (g *githubAPI) CheckApp(_ context.Context, c app.AppCredentials) domain.CheckResult {

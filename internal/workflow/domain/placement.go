@@ -52,7 +52,7 @@ const DetailRunnersAtLimit = "waiting for a runner: every runner that can take t
 
 // DetailEgressUndecided is the WAITING(runner) detail when the runners able to take an AI step wait for the Owner's
 // decision about their public address.
-const DetailEgressUndecided = "waiting for the Owner: confirm the public IPv4 of a runner of this project on its page, or choose to skip the check there"
+const DetailEgressUndecided = "waiting for the Owner: confirm the public IPv4 of a runner of this project on its page, or choose to skip the check there (a confirmed runner starts once it reports its address)"
 
 // EligibleForCLI is Eligible for a step of the AI CLI agent.
 func (c RunnerCandidate) EligibleForCLI(agent string, caps []string) bool {

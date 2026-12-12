@@ -421,7 +421,7 @@ type AIGate struct {
 }
 
 // AIGates returns the gate of every runner for the scheduler (no principal). A runner without a decision is blocked,
-// and so is one whose agent does not implement, or does not apply, a check the Owner turned on.
+// and so is one whose agent does not implement a check the Owner turned on, or has not reported that it applies it.
 func (s *Service) AIGates(ctx context.Context) (func(runnerID string, supported bool) AIGate, error) {
 	st, err := s.load(ctx)
 	if err != nil {
@@ -434,7 +434,8 @@ func (s *Service) AIGates(ctx context.Context) (func(runnerID string, supported 
 		case mode != domain.CheckOn || !supported:
 			return AIGate{Blocked: true}
 		}
-		if rep, ok := s.egress().get(runnerID); ok && rep.status.Check != protocol.IPCheckOn {
+		// It reports on every connect, so after a restart of the Control Plane this takes seconds.
+		if rep, ok := s.egress().get(runnerID); !ok || rep.status.Check != protocol.IPCheckOn {
 			return AIGate{Blocked: true}
 		}
 		return AIGate{Failing: s.checkView(st, RunnerRef{ID: runnerID}).State != CheckPassed}

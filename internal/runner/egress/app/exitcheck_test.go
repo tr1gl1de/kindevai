@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -93,6 +94,36 @@ func TestWatchWindow(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A configuration that cannot be read refuses a start; a running CLI survives one failed read.
+func TestUnreadableConfiguration(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, c := newMachine("203.0.113.7")
+		good := c.Config
+		var broken atomic.Bool
+		broken.Store(true)
+		c.Config = func() (protocol.ConfigUpdate, bool, error) {
+			if broken.Load() {
+				return protocol.ConfigUpdate{}, false, context.DeadlineExceeded
+			}
+			return good()
+		}
+		if err := c.Verify(t.Context(), "p", "claude"); err == nil || m.count() != 0 {
+			t.Fatalf("a start without a configuration: %v", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		got := make(chan string, 1)
+		go func() { got <- c.Watch(ctx, "p", "claude", true) }()
+		time.Sleep(time.Second)
+		broken.Store(false)
+		time.Sleep(time.Hour)
+		cancel()
+		if why := <-got; why != "" {
+			t.Fatalf("stopped: %s", why)
+		}
+	})
 }
 
 func TestWatchSurvivesOneFailedMeasurement(t *testing.T) {

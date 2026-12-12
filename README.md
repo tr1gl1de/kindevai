@@ -929,7 +929,8 @@ that AI CLIs leave from the right address. This works in every profile mode, not
 - **Proxy.** The runner passes `HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its service to the CLI and
   measures through the same proxy (`http://` and `https://` are supported). A proxy in `env` of
   `~/.claude/settings.json` is taken into account for Claude Code. The proxy of a network profile does not apply to the
-  CLI outside `strict`.
+  CLI outside `strict`. A password in the proxy URL is then visible to the agent, like everything else of the runner's user
+  outside `strict`; prefer a proxy that needs none.
 - **IPv6** is measured apart. If the machine also reaches the internet over IPv6, no CLI starts until that address is
   confirmed: the confirm button stores its `/64` as well. Otherwise turn IPv6 off on the machine.
 - **Not checked:** GitHub Actions runners, the runner's own `git`, a CLI you start by hand in the terminal, and VPN split

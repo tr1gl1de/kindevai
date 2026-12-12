@@ -153,7 +153,9 @@ func (c *ExitCheck) Verify(ctx context.Context, project, cli string) error {
 func (c *ExitCheck) check(ctx context.Context, project, cli string) string {
 	cu, ok, err := c.Config()
 	if err != nil || !ok {
-		return protocol.EgressUndecided // nothing proves that the check is off (fail closed)
+		// Nothing proves that the check is off: no start (fail closed). A running CLI gets the tolerance of an undetermined
+		// address, so one failed read of the file does not end it.
+		return protocol.EgressIPUnverified
 	}
 	if skipped(cu.Network.IPCheck) {
 		return ""
@@ -175,6 +177,9 @@ func (c *ExitCheck) check(ctx context.Context, project, cli string) string {
 // StrictReady is the check of a strict attempt, whose sandbox compares the address itself: the decision is taken and
 // the profile names an address to compare.
 func (c *ExitCheck) StrictReady(project, cli string) error {
+	if c == nil {
+		return &ExitError{Code: protocol.EgressUndecided}
+	}
 	cu, ok, err := c.Config()
 	switch {
 	case err != nil || !ok:

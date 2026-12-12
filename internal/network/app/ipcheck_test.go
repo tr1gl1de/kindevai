@@ -158,7 +158,7 @@ func TestFailingCheckAlertsOnceAndRanksLast(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.set(t, "r1", "check", "203.0.113.7", false)
-	if g := e.gate(t, "r1", true); g.Blocked || !g.Failing {
+	if g := e.gate(t, "r1", true); !g.Blocked {
 		t.Fatalf("before any report: %+v", g)
 	}
 	for _, ip := range []string{"203.0.113.7", "198.51.100.1", "198.51.100.1", "203.0.113.7", "203.0.113.7"} {

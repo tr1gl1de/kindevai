@@ -1,8 +1,9 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CLIUsageSnapshot, Me, Overview, Runner } from "../../api/types";
+import * as catalogue from "../../i18n";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -607,6 +608,18 @@ describe("files from before the retention rules", () => {
     await renderApp("/");
     expect(await tile("Tasks completed")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the page without the notice when its strings do not arrive", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(load).toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
+    load.mockRestore();
   });
 
   it("does not hold back the page when the read fails", async () => {

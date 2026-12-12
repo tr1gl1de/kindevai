@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { KeptAttachments } from "../../api/types";
@@ -8,9 +7,8 @@ import { formatBytes, formatDay } from "../../ui/format";
  * KIN-297: plan chat files from before the retention rules, which an upgrade keeps for 30 days: until when, how many and
  * in which tasks, so the people who manage the projects can save them. Shown on the Overview while there are any.
  */
-export function KeptFilesNotice({ kept, onSettled }: { kept: KeptAttachments; onSettled: () => void }) {
+export function KeptFilesNotice({ kept }: { kept: KeptAttachments }) {
   const { t, i18n } = useTranslation();
-  useEffect(onSettled, [onSettled]);
   if (!kept.until) return null;
   return (
     <section className="card kept-files" aria-labelledby="kept-files-title">

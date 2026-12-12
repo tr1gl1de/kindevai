@@ -1,12 +1,12 @@
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { OverviewPeriod } from "../../api/types";
+import type { KeptAttachments, OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMediaQuery } from "../../ui/useMediaQuery";
-import { page } from "../../app/page";
+import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { GHRunnersTile } from "../ghRunners/GHRunnersTile";
@@ -18,14 +18,6 @@ import { CliLimitsCard } from "./CliLimitsCard";
 import { IntegrationsCard } from "./IntegrationsCard";
 import { KpiRow, KpiSkeleton } from "./KpiRow";
 import "./dashboard.css";
-
-// Only for the weeks after an upgrade from a version without retention (KIN-297), so it and its strings are not in the
-// first load. The page works without it if its chunk fails to load.
-const KeptFilesNotice = page(() => import("./KeptFilesNotice").catch(() => ({ KeptFilesNotice: KeptFilesMissing })), "KeptFilesNotice");
-function KeptFilesMissing({ onSettled }: { onSettled: () => void }) {
-  useEffect(onSettled, [onSettled]);
-  return null;
-}
 
 /** Phones (ux.md breakpoints): the KPI row before the notices. */
 const PHONE = "(max-width: 767.98px)";
@@ -41,7 +33,7 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
  * (compact storage, integrations). The CLI usage limits tile (KIN-172) joins once a runner reports its usage.
  */
 export function OverviewPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const me = useMe(false).data; // the signed-in user App already loaded; never refetched here
   const owner = me?.role === "owner";
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
@@ -55,9 +47,17 @@ export function OverviewPage() {
   const onSetup = useCallback(() => setSetupSettled(true), []);
   const kept = useKeptFiles(me !== undefined);
   const keptFiles = (kept.data?.files ?? 0) > 0;
-  const [keptShown, setKeptShown] = useState(false);
-  const onKept = useCallback(() => setKeptShown(true), []);
-  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || keptShown));
+  // KIN-297: only for the weeks after an upgrade from a version without retention, so the notice and its strings are not
+  // in the first load; null: they did not arrive, and the page goes on without them.
+  const [KeptNotice, setKeptNotice] = useState<ComponentType<{ kept: KeptAttachments }> | null>();
+  useEffect(() => {
+    if (!keptFiles) return;
+    Promise.all([import("./KeptFilesNotice"), loadFullCatalogue(i18n)]).then(
+      ([m]) => setKeptNotice(() => m.KeptFilesNotice),
+      () => setKeptNotice(null),
+    );
+  }, [keptFiles, i18n]);
+  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || KeptNotice !== undefined));
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [revealed, setRevealed] = useState(false);
   if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled && keptSettled))) setRevealed(true);
@@ -70,11 +70,7 @@ export function OverviewPage() {
     <>
       {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
       {owner && <SetupBanner onSettled={onSetup} />}
-      {kept.data && keptFiles && (
-        <Suspense fallback={null}>
-          <KeptFilesNotice kept={kept.data} onSettled={onKept} />
-        </Suspense>
-      )}
+      {kept.data && KeptNotice && <KeptNotice kept={kept.data} />}
     </>
   );
   return (

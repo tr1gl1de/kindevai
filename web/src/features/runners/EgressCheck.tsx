@@ -165,7 +165,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       <p id={skipHint} className="field-hint">
         {t("egressCheck.skipHint")}
       </p>
-      <details className="learn-more">
+      <details className="learn-more egress-more">
         <summary>{t("egressCheck.moreTitle")}</summary>
         <p>{t("egressCheck.more")}</p>
         <p>{t("egressCheck.moreLimits")}</p>
@@ -210,7 +210,7 @@ function Addresses({ check, busy, onSave }: { check: RunnerCheck; busy: boolean;
     else void onSave({ mode: "check", ipv4: ipv4.trim(), ipv6: ipv6.trim() });
   };
   return (
-    <details className="learn-more">
+    <details className="learn-more egress-more">
       <summary>{t("egressCheck.manual")}</summary>
       <form noValidate onSubmit={submit}>
         <TextField

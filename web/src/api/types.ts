@@ -302,6 +302,42 @@ export interface Runner {
   controlPlaneVersion?: string;
   /** KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile. */
   agentUpdatePending?: AgentUpdatePending | null;
+  /** KIN-281: each AI CLI on the machine and how to sign it in. */
+  clis?: CLIStatus[];
+}
+
+/** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
+export type CLILogin = "signed_in" | "signed_out" | "unknown";
+
+/** KIN-281: self-reported and informational; refreshed within about 15 s of a sign-in (macOS keychain: 5 min), without a runner restart. */
+export interface CLIStatus {
+  /** claude, codex (a newer runner may report others). */
+  name: string;
+  /** null: the runner never said. */
+  installed: boolean | null;
+  version: string;
+  login: CLILogin;
+  reportedAt: string | null;
+  /** Set unless the CLI is signed in or not installed. */
+  signIn: CLISignIn | null;
+}
+
+/** KIN-281: how to sign in, the recommended option first. */
+export interface CLISignIn {
+  /** false: run the commands as the runner's user, with its own --cli-home if it was started with one. */
+  exact: boolean;
+  options: CLISignInOption[];
+}
+
+export interface CLISignInOption {
+  /**
+   * setup_token: the first command prints a token (any machine with a browser), the second asks for it on the
+   * runner's machine; api_key: reads the key from the shell's OPENAI_API_KEY; device_code: shows a code to enter in
+   * any browser.
+   */
+  method: "setup_token" | "api_key" | "device_code";
+  /** Shell commands, in order. */
+  commands: string[];
 }
 
 export interface AgentUpdatePending {

@@ -84,7 +84,7 @@ flowchart LR
     ```bash
     claude setup-token               # на любой машине с браузером: токен на год
     ai-runner cli-login claude       # вставьте его (скрытый ввод)
-    ai-runner cli-login codex -- --with-api-key
+    printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key
     ai-runner cli-login status
     ```
 

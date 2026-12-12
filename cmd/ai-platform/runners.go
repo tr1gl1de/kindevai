@@ -36,9 +36,11 @@ func newRunnerGateway(inst *bootstrap.Installation, hub *runnersapp.Hub, tel *ru
 		// Reconnects back off from 1s to 60s, so 30 attempts a minute per address leaves room for NAT-shared runners.
 		Limiter: ratelimit.New(ratelimit.Config{Burst: 30, Every: 2 * time.Second, MaxKeys: 10_000}, time.Now),
 		Config:  runnersgw.Config{PlainPeers: plainPeers, Audiences: audiences},
-		// KIN-20 heartbeat, capabilities, storage; KIN-209 runner.metrics (which also grants "metrics").
-		Messages: mergeMessages(runnersgw.TelemetryMessages(tel, time.Now, logger), runnersgw.MetricsMessages(tel.Metrics, logger)),
-		Logger:   logger,
+		// KIN-20 heartbeat, capabilities, storage; KIN-209 runner.metrics (which also grants "metrics"); KIN-281
+		// runner.cli.status (grants "cli_status").
+		Messages: mergeMessages(runnersgw.TelemetryMessages(tel, time.Now, logger), runnersgw.MetricsMessages(tel.Metrics, logger),
+			runnersgw.CLIStatusMessages(tel.CLIs, logger)),
+		Logger: logger,
 	}
 }
 
@@ -46,7 +48,8 @@ func newRunnerGateway(inst *bootstrap.Installation, hub *runnersapp.Hub, tel *ru
 func newTelemetry(inst *bootstrap.Installation, msg *messagingModule, logger *slog.Logger) *runnersapp.Telemetry {
 	repo := runnersdb.New(inst.DB)
 	return &runnersapp.Telemetry{Repo: repo, Runners: repo, Tx: db.Transactor{DB: inst.DB}, Outbox: msg.Outbox, Now: time.Now,
-		Logger: logger, Metrics: &runnersapp.NodeMetrics{Repo: repo, Runners: repo, Now: time.Now}}
+		Logger: logger, Metrics: &runnersapp.NodeMetrics{Repo: repo, Runners: repo, Now: time.Now},
+		CLIs: &runnersapp.CLIStatuses{Now: time.Now}}
 }
 
 // mergeMessages joins gateway message sets; each type belongs to one set.

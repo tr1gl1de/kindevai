@@ -934,9 +934,14 @@ directory, created 0700), so the runner's logins stay apart from yours. Log the 
 ```bash
 claude setup-token                          # on any machine with a browser: prints a token valid for one year
 ai-runner cli-login claude --cli-home <dir> # paste it (hidden prompt; or stdin, or --token-file <0600 file>)
-ai-runner cli-login codex --cli-home <dir> -- --with-api-key   # runs `codex login` with HOME=<dir>
+printenv OPENAI_API_KEY | ai-runner cli-login codex --cli-home <dir> -- --with-api-key  # `codex login` with HOME=<dir>
 ai-runner cli-login status --cli-home <dir>                    # what each CLI is logged in with, token expiry
 ```
+
+The runner also tells the panel whether each CLI is installed, its version and whether it is signed in
+(`claude auth status` / `codex login status`, the exit code only; never a token, an account or a path): on connect,
+every 5 minutes and within about 15 seconds of a change to a login file (a macOS keychain login: up to 5 minutes). `GET /api/runners` carries it as `clis`, with the commands to
+sign in on that machine. It is informational: routing and permissions ignore it (KIN-281).
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
@@ -1209,7 +1214,7 @@ sudo sysctl --system
    ```bash
    claude setup-token                               # on any machine with a browser
    ai-runner cli-login claude                       # paste the token (hidden prompt)
-   ai-runner cli-login codex -- --with-api-key      # Codex: an API key
+   printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key  # Codex: an API key
    ai-runner cli-login status
    ```
 5. `ai-runner test-network` checks the egress and whether strict egress is available. Start the service with

@@ -55,6 +55,7 @@ type env struct {
 	stepUps atomic.Int64
 	mirrors *app.Mirrors
 	metrics *app.NodeMetrics
+	clis    *app.CLIStatuses
 	updates *app.AgentUpdates
 }
 
@@ -105,6 +106,8 @@ func newEnv(t *testing.T, burst int) *env {
 	e.updates = h.AgentUpdates
 	h.Telemetry.AgentUpdates = h.AgentUpdates // KIN-257: reported outcomes finish requests
 	e.metrics = h.Metrics
+	h.CLIs = &app.CLIStatuses{Now: clock} // KIN-281
+	e.clis = h.CLIs
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if e.stepUps.Add(-1) < 0 {

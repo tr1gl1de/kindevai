@@ -191,6 +191,16 @@ chain up to the root blocker) and cards put into a blocked column. Each one says
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
 `sort=age|impact`. Members see their projects only. Board cards carry the same blockers.
 
+Cards carry files (KIN-250): members upload, anyone who sees the project downloads, the uploader or a project admin
+deletes (`GET/POST /api/issues/{key}/attachments`, `GET/DELETE /api/issues/{key}/attachments/{id}`). The plan chat's
+rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB per card, one shared quota
+(`--attachments-quota-mb`); files live under `<data>/artifacts/card-attachments`. When the card is run with an agent,
+its planner gets the files like a plan chat message's, and the publish leak guard covers them. Retention as for the
+plan chat: files go `--attachments-terminal-grace` after the card's task is COMPLETED or CANCELLED (or the card sits in
+a done column without a running task), `--attachments-failed-grace` after it FAILED, and after
+`--attachments-max-age-days` in any case; deleting the card deletes its files. A removed file keeps its name and size
+and is shown as removed with the reason.
+
 ### Runners
 
 The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid

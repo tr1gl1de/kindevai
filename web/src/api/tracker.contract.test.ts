@@ -7,6 +7,7 @@ import type {
   BlockerList,
   Board,
   BoardColumn,
+  CardAttachments,
   CommentRequest,
   CreateIssueRequest,
   IssueCard,
@@ -295,6 +296,16 @@ const samples = {
     ],
   } satisfies TrackerSettingsRequest,
   label: { name: "ui", color: "#3b82f6" } satisfies LabelRequest,
+  card_attachments: {
+    attachments: [
+      { id: "f1", name: "shot.png", size: 2048, contentType: "image/png", kind: "image", createdAt: at, uploadedBy: "u1",
+        uploaderName: "Max", canDelete: true },
+      { id: "f2", name: "spec.pdf", size: 4096, contentType: "application/pdf", kind: "document", createdAt: at,
+        uploadedBy: "u2", purgedAt: "2026-12-11T10:00:00Z", purgeReason: "card_done", canDelete: false },
+    ],
+    limits: { maxFileBytes: 20971520, maxCardBytes: 52428800, maxCardFiles: 10 },
+    canUpload: true,
+  } satisfies CardAttachments,
 };
 
 describe("tracker API contract", () => {

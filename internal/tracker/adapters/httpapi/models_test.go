@@ -86,6 +86,13 @@ func TestWireModelsGolden(t *testing.T) {
 				{ID: "c-todo", Name: "To do", Category: "todo"}, {Name: "QA", Category: "review", WIPLimit: 2}}},
 		"blockers": sampleBlockers(),
 		"label":    LabelRequest{Name: "ui", Color: "#3b82f6"},
+		"card_attachments": CardAttachmentsView{CanUpload: true, Limits: CardAttachmentLimitsView{MaxFileBytes: 20 << 20,
+			MaxCardBytes: 50 << 20, MaxCardFiles: 10}, Attachments: []CardAttachmentView{
+			{ID: "f1", Name: "shot.png", Size: 2048, ContentType: "image/png", Kind: "image", CreatedAt: at,
+				UploadedBy: "u1", UploaderName: "Max", CanDelete: true},
+			{ID: "f2", Name: "spec.pdf", Size: 4096, ContentType: "application/pdf", Kind: "document", CreatedAt: at,
+				UploadedBy: "u2", PurgedAt: &edit, PurgeReason: "card_done"},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

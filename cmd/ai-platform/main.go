@@ -243,6 +243,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, files)
+	wireCardAttachments(trk.Service, apv.Workflow, inst) // KIN-250 card attachments through the plan chat's rules
 	// KIN-133 artifact share links at /s/{token}.
 	if err := wireShares(apv.Workflow, inst, identity.Users, apv.Tasks, artCfg.Shares, *publicURL); err != nil {
 		return err
@@ -303,8 +304,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()
 		defer startDemoTerminal(ctx, demo, term.broker)() // KIN-183: a simulated shell, never a process
 	}
-	defer startAttachmentSweep(ctx, apv.Workflow, attachmentSweepEvery, logger)() // KIN-123
-	defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()     // KIN-131
+	defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments)() // KIN-123, KIN-250
+	defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()                                                    // KIN-131
 
 	assets, built := web.Assets()
 	if !built {

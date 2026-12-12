@@ -17,8 +17,11 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/server"
 	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
 	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/tracker/adapters/workflowfiles"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
 
 // trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
@@ -39,6 +42,16 @@ func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditMo
 	api := &trackerhttp.Handler{Service: svc, Logger: logger,
 		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}
 	return &trackerModule{Service: svc, API: api, HTTP: api, Projects: tp}
+}
+
+// wireCardAttachments turns on card attachments (KIN-250): rows in the tracker, files under
+// <data>/artifacts/card-attachments received through the workflow (the plan chat's limits, slots and quota), and the
+// workflow's view of them (the card's task's planner, the leak guard, the quota). Call after wireAttachments.
+func wireCardAttachments(trk *trackerapp.Service, wf *workflowapp.Service, inst *bootstrap.Installation) {
+	store := workflowfiles.Store{Files: attachfs.Store{Root: inst.Dir.Join(workflowfiles.Dir)}}
+	trk.AttachmentRows, trk.Files = trackerdb.New(inst.DB), store
+	trk.Intake = workflowfiles.Intake{Workflow: wf, Store: store}
+	wf.CardFiles = workflowfiles.CardFiles{Tracker: trk}
 }
 
 // trackerProjects gives the tracker the projects and identity contexts' app APIs, translating their errors.

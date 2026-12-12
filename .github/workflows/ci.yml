@@ -61,6 +61,8 @@ jobs:
       - run: npm --prefix web ci
       - name: Go tests with coverage (-race)
         run: make cover
+      - name: Time budgets of the board, blockers and queues
+        run: make test-budget
       - name: Web tests
         run: npm --prefix web test -- --run
       - name: Git guard hook tests

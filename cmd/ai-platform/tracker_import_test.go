@@ -18,6 +18,7 @@ import (
 	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
 	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 )
 
 // fakeTracker is a YouTrack server with issues of the project SHOP. It only answers reads: anything else is recorded
@@ -108,6 +109,11 @@ func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case comments:
 		page(f.comments[id])
 	case one:
+		n, _ := strconv.Atoi(strings.TrimPrefix(id, "2-"))
+		if n >= 1 && n <= len(f.issues) && f.issues[n-1]["id"] == id { // the usual place of a large project's issue
+			_ = json.NewEncoder(w).Encode(f.issues[n-1])
+			return
+		}
 		for _, i := range f.issues {
 			if i["id"] == id {
 				_ = json.NewEncoder(w).Encode(i)
@@ -128,7 +134,7 @@ func (f *fakeTracker) set(fn func()) {
 
 // importEnv is a project p1 on the built-in board, linked to the fake YouTrack's SHOP, wired as main does.
 type importEnv struct {
-	t    *testing.T
+	t    testing.TB
 	inst *bootstrap.Installation
 	yt   *fakeTracker
 	msg  *messagingModule
@@ -142,7 +148,7 @@ var importPeople = map[string]auth.Principal{
 	"member": {UserID: "u3", Login: "member"},
 }
 
-func newImportEnv(t *testing.T, issues ...map[string]any) *importEnv {
+func newImportEnv(t testing.TB, issues ...map[string]any) *importEnv {
 	t.Helper()
 	ctx := t.Context()
 	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
@@ -732,5 +738,54 @@ func TestImportStopsWhenAccessIsLost(t *testing.T) {
 				t.Fatalf("import = %+v", v.Import)
 			}
 		})
+	}
+}
+
+// BenchmarkImport10k previews and imports a project at the board's limit (KIN-253): 10 000 issues with a description and
+// two comments, a link each, in four states. It reports the longest transaction-holding step too, since everything else
+// the Control Plane writes waits for it.
+//
+//	go test -run - -bench Import10k -benchtime 1x ./cmd/ai-platform/
+func BenchmarkImport10k(b *testing.B) {
+	states := []string{"Backlog", "To do", "Develop", "Review"}
+	issues := make([]map[string]any, 0, tracker.MaxIssuesPerProject)
+	for n := 1; n <= tracker.MaxIssuesPerProject; n++ {
+		comment := func(id string) map[string]any {
+			return map[string]any{"id": id, "text": strings.Repeat("A comment. ", 30), "created": 1767261600000,
+				"deleted": false, "author": map[string]any{"fullName": "Jane Doe"}, "visibility": map[string]any{"$type": "UnlimitedVisibility"}}
+		}
+		more := map[string]any{"description": strings.Repeat("Some text. ", 100),
+			"comments": []any{comment(fmt.Sprintf("4-%d", 2*n)), comment(fmt.Sprintf("4-%d", 2*n+1))}}
+		if n > 1 {
+			more["links"] = []any{ytLink("OUTWARD", "Relates", "relates to", "relates to", n-1)}
+		}
+		issues = append(issues, ytIssue(n, states[n%len(states)], more))
+	}
+	for b.Loop() {
+		e := newImportEnv(b, issues...)
+		phase := func(name string) {
+			start, longest := time.Now(), time.Duration(0)
+			for {
+				at := time.Now()
+				n, err := e.msg.Outbox.Poll(b.Context())
+				if err != nil {
+					b.Fatal(err)
+				}
+				longest = max(longest, time.Since(at))
+				if n == 0 {
+					break
+				}
+			}
+			b.ReportMetric(time.Since(start).Seconds(), name+"-s")
+			b.ReportMetric(float64(longest.Milliseconds()), name+"-longest-step-ms")
+		}
+		e.do("admin", "POST", importPath+"/preview", "", 202, nil)
+		phase("preview")
+		e.start(e.status().Import.ID, nil)
+		phase("import")
+		if v := e.status().Import; v.State != "completed" || e.count("SELECT count(*) FROM tracker_issues") != len(issues) ||
+			e.count("SELECT count(*) FROM tracker_links") != len(issues)-1 {
+			b.Fatalf("import = %+v", v)
+		}
 	}
 }

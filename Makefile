@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -54,6 +54,9 @@ test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh,
 	scripts/release-notes.test.sh
 	scripts/install.test.sh
 	scripts/visual.test.sh
+
+test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
+	go test -count=1 -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 	go test $(GO_RACE) -shuffle=on -count=1 $(P)

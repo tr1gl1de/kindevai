@@ -49,7 +49,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
 | `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
-| `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` load measurement) |
+| `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` and `measure-tracker.sh` load measurements) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 
 ## Requirements

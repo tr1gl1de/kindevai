@@ -1,4 +1,5 @@
 import type { BoardColumn, ColumnCategory, TaskState, TrackerSettings, TrackerSettingsRequest } from "../../../api/types";
+import { DEFAULT_NAMES, hasDefaultName } from "../board/model";
 
 // KIN-248: the draft of the board settings form and its translation to and from the API.
 
@@ -11,16 +12,6 @@ export const TASK_STATES: TaskState[] = [
 /** Limits of internal/tracker/domain. */
 export const MAX_COLUMNS = 12;
 export const MAX_NAME = 40;
-
-/** The English names new boards get (stored in English only): the UI shows them in the user's language. */
-const DEFAULT_NAMES: Record<ColumnCategory, string> = {
-  backlog: "Backlog",
-  todo: "To do",
-  in_progress: "In progress",
-  review: "Review",
-  blocked: "Blocked",
-  done: "Done",
-};
 
 export interface ColumnDraft {
   /** Stable React key: the column's id, or a local one for a new column. */
@@ -44,7 +35,6 @@ export interface Draft {
 /** The category's name in the user's language, which is also its default column's name. */
 export type CategoryName = (c: ColumnCategory) => string;
 
-export const hasDefaultName = (c: Pick<BoardColumn, "name" | "category">) => DEFAULT_NAMES[c.category] === c.name;
 export const columnName = (c: Pick<ColumnDraft, "name" | "category">, categoryName: CategoryName) => c.name ?? categoryName(c.category);
 /** A stored column's name as shown: default names translated, others as written. */
 export const storedName = (c: Pick<BoardColumn, "name" | "category">, categoryName: CategoryName) =>

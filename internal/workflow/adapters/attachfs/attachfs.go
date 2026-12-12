@@ -53,16 +53,15 @@ func (s Store) Write(ctx context.Context, taskID, id string, r io.Reader, max in
 	if err != nil {
 		return 0, "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
-		return 0, "", fmt.Errorf("creating the attachment directory: %w", err)
-	}
-	if _, err := os.Lstat(final); err == nil {
-		return 0, "", fmt.Errorf("attachment %s exists", id)
-	}
 	part := final + partSuffix
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a validated id below Root
+	f, err := create(part)
 	if err != nil {
 		return 0, "", fmt.Errorf("creating the attachment: %w", err)
+	}
+	if _, err := os.Lstat(final); err == nil {
+		_ = f.Close()
+		_ = os.Remove(part)
+		return 0, "", fmt.Errorf("attachment %s exists", id)
 	}
 	ok := false
 	defer func() {
@@ -90,6 +89,32 @@ func (s Store) Write(ctx context.Context, taskID, id string, r io.Reader, max in
 	}
 	ok = true
 	return n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// createAttempts bounds how often create makes a directory that Remove keeps taking away.
+const createAttempts = 100
+
+// create makes the new part file and its directory. Remove deletes a directory it left empty, possibly between the
+// two steps: then both are made again (the part file keeps the directory from then on).
+func create(part string) (*os.File, error) {
+	var err error
+	for range createAttempts {
+		if err = os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		var f *os.File
+		f, err = os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a validated id below Root
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return nil, err
 }
 
 // ctxReader stops a copy once ctx ends.

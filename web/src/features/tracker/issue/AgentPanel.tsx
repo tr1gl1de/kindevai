@@ -3,15 +3,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
-import type { IssueDetail, IssueRun, TaskState, WaitReason } from "../../../api/types";
+import type { Blocker, IssueDetail, IssueRun, TaskState, WaitReason } from "../../../api/types";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { CliText } from "../../../ui/CliText";
 import { errorMessage } from "../../../ui/errors";
 import { FormAlert } from "../../../ui/feedback";
 import { formatDateTime } from "../../../ui/format";
 import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
+import { useIssueBlockers } from "../../blockers/api";
+import { blockerDetail, destination } from "../../blockers/model";
+import { whoIs } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { useIssueRuns, useRunAgent } from "./api";
 import { isArchived } from "./model";
@@ -59,6 +63,10 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   const active = !!task && !ended(task.state);
   const blockers = issue.links.filter((l) => l.kind === "blocked_by" && !l.issue.done);
   const blocked = blockers.length > 0;
+  // Who acts and where (KIN-287); until it is known the blocking cards stand alone.
+  const held = useIssueBlockers(issue.key, !archived).data?.blockers ?? [];
+  const waiting = blocked && !active && !archived;
+  const others = archived ? [] : held.filter((b) => !(waiting && b.kind === "dependency"));
   const previous = (runs.data ?? []).filter((r) => r.taskId !== task?.id);
   const reason = archived ? t("issue.runYouTrack") : !issue.canRun ? t("issue.runNoRight") : active ? t("issue.runActive") : undefined;
   const how = task?.state === "FAILED" ? "retry" : task || previous.length > 0 ? "runAgain" : "run";
@@ -85,7 +93,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
           </Link>
         </p>
       )}
-      {blocked && !active && !archived && (
+      {waiting && (
         <div className="issue-blocked" id={reason ? undefined : whyId}>
           <h3>{t("issue.blockedTitle")}</h3>
           <p>{t("issue.blockedText")}</p>
@@ -95,10 +103,19 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
                 <Link to={`/issues/${encodeURIComponent(b.issue.key)}`}>
                   {b.issue.key} {b.issue.title}
                 </Link>
+                {held.filter((h) => h.blockedBy?.key === b.issue.key).map((h) => <WhoActs key={h.id} b={h} />)}
               </li>
             ))}
           </ul>
           {issue.canRun && !isOwner && <p>{t("issue.forceOwnerOnly")}</p>}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="issue-blocked">
+          <h3>{t("blockers.heldBy")}</h3>
+          <ul>
+            {others.map((b) => <HeldBy key={b.id} b={b} issueKey={issue.key} />)}
+          </ul>
         </div>
       )}
       <FormAlert message={error} />
@@ -150,6 +167,38 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
         />
       )}
     </Card>
+  );
+}
+
+/** Who settles a blocker and what they do, in a line. */
+function WhoActs({ b }: { b: Blocker }) {
+  const { t } = useTranslation();
+  return (
+    <p className="small">
+      {t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}. {t(`blockers.action_${b.action}`)}
+    </p>
+  );
+}
+
+/** One blocker of the card: what holds it, who acts, what to do and where. Its detail is untrusted: text only. */
+function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
+  const { t, i18n } = useTranslation();
+  const detail = blockerDetail(b);
+  const to = destination(b.where.href);
+  const here = b.where.href === `/issues/${issueKey}`;
+  return (
+    <li>
+      <strong>{t(`blockers.kind_${b.kind}`)}</strong>
+      {b.blockedBy && <> {b.blockedBy.key} {b.blockedBy.title}</>}
+      {/* The platform and GitHub write the detail in English; a card's note is in its author's language. */}
+      {detail && <p className="small" lang={b.kind === "manual" || i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+      <WhoActs b={b} />
+      {!here && (
+        <Link to={b.where.href}>
+          {to === "approval" && b.actionable ? t("blockers.decide") : t(`blockers.open_${to}`, { key: b.blockedBy?.key ?? "" })}
+        </Link>
+      )}
+    </li>
   );
 }
 

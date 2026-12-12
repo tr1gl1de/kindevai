@@ -42,7 +42,7 @@ Ask it for its last lines:
 | Another copy is already running on the same data | Two panels were started. Stop one. After a crash wait 30 seconds |
 | `error: cannot reach https://github.com/…` from the installer | No internet, or a proxy is needed. Set `https_proxy` and run the command again |
 | `error: cannot write to …` from the installer | Add `--bin-dir` with a folder of yours, for example `--bin-dir ~/.local/bin` |
-| `ai-platform: command not found` | Use the full path `~/.local/bin/ai-platform`, or sign in to the computer again |
+| `ai-platform` or `ai-runner`: `command not found` | Use the full path, `~/.local/bin/ai-platform` or `~/.local/bin/ai-runner`, or sign in to the computer again |
 | `System has not been booted with systemd` in WSL2 | Add the two lines `[boot]` and `systemd=true` to `/etc/wsl.conf`, then run `wsl --shutdown` in PowerShell |
 
 ## The address does not open { #https }
@@ -58,7 +58,7 @@ Ask it for its last lines:
 
 | If you see | What to do |
 |---|---|
-| "The setup token is invalid or expired…" | Print a new one: [step 2](quick-start.md#owner) |
+| "The setup token is invalid or expired…" | Reload the page, then print a new one: [step 2](quick-start.md#owner) |
 | "Setup is already completed. Sign in instead." | The account exists. Sign in with it |
 | "Wrong login or password." | The login is the one from the first form, not your e-mail |
 | "Too many sign-in attempts…" | Wait for the time in the message |
@@ -85,6 +85,8 @@ ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http:/
     ```bash
     systemctl --user status kindevai-runner      # installed with sudo: systemctl status kindevai-runner
     ```
+
+    On a Mac: `launchctl list | grep kindevai`. A number in the first column means it runs.
 
     `active (running)` is good. Otherwise read `journalctl --user -u kindevai-runner -n 30`.
 

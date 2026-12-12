@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import type { Lang, Theme } from "../support/matrix";
 import { ids, prepare, settle } from "../support/page";
-import { shots, translate } from "./guide";
+import { main, shots, translate } from "./guide";
 import { boxOf, drawMarks, frame } from "./marks";
 
 // KIN-294: the pictures of the documentation site. `make docs-screenshots` writes docs/site/content/assets/screens;
@@ -59,7 +59,7 @@ for (const lang of langs) {
           const view = { width: WIDTH, height: shot.crop ? HEIGHT : (shot.height ?? 900) };
           const part = scope && (await boxOf(scope, shot.key));
           if (part && shot.height) part.height = Math.min(part.height, shot.height);
-          const png = await page.screenshot({ animations: "disabled", caret: "hide", clip: part ? frame([part, ...marks], view) : { x: 0, y: 0, ...view } });
+          const png = await page.screenshot({ animations: "disabled", caret: "hide", clip: part ? frame([part, ...marks], view, shot.crop === main ? 0 : undefined) : { x: 0, y: 0, ...view } });
           await mkdir(out, { recursive: true });
           await writeFile(path.join(out, `${shot.key}-${theme}-${lang}.webp`), await sharp(png).webp({ quality: 55, effort: 6, smartSubsample: true }).toBuffer());
         } finally {

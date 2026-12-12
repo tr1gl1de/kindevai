@@ -52,14 +52,16 @@
 
 ## Машина работает как системная служба?
 
-Если вы устанавливали её через `sudo`, у неё свой пользователь и своя папка для входов. Установщик напечатал точную
-команду. Она выглядит так:
+Если вы устанавливали её через `sudo`, у неё свой пользователь и своя папка для входов. Тогда команды длиннее:
 
 ```bash
 sudo -u kindevai-runner ai-runner cli-login claude --cli-home /var/lib/kindevai-runner-home
+sudo -u kindevai-runner ai-runner cli-login codex --cli-home /var/lib/kindevai-runner-home -- --device-auth
+sudo -u kindevai-runner ai-runner cli-login status --cli-home /var/lib/kindevai-runner-home
 ```
 
-Если в тексте установщика другая папка, берите её. Для `codex` и `status` начало и конец команды такие же.
+Для API-ключа Codex закончите вторую команду на `-- --with-api-key` и поставьте перед ней `printenv OPENAI_API_KEY |`. Папка
+должна стоять **до** двух дефисов `--`. Установщик напечатал другую папку? Берите её.
 
 ## Проверьте результат
 
@@ -75,6 +77,8 @@ ai-runner cli-login status
 | `long-lived token EXPIRED on …` | Срок вышел: создайте новый токен и войдите снова |
 | `not logged in` | Пройдите шаги выше. Для системной службы проверьте папку после `--cli-home` |
 | `(not installed)` | Программа не найдена. [Что делать](troubleshooting.md#cli-missing) |
+
+О новом входе панель узнаёт примерно за 15 секунд, перезапуск не нужен. На Mac это может занять до 5 минут.
 
 Панель показывает, что нашлось на машине: **Раннеры** → имя машины → **Возможности**.
 

@@ -27,6 +27,9 @@ In the panel open **Integrations** and find **GitHub**.
 2. **Allow GitHub Actions runners (Administration: read and write)**: leave it ticked only if you want
    [GitHub Actions runners](github-runners.md) on your servers. Everything else works without it, and you can
    [add it later](#administration).
+    On a server you also see **GitHub reports events at once (webhook)**. Leave it ticked if the panel opens from the
+    internet.
+
 3. Click **Connect GitHub**. Confirm that it is you, with your password or passkey.
 4. GitHub opens with a filled-in page. Click **Create GitHub App**. If the name is taken, change it: any name works.
 

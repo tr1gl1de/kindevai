@@ -76,11 +76,10 @@ Open the menu with your name → **Notifications**, clear what you do not need a
 | "This Telegram account is already linked to another user…" | Unlink it in the other account first |
 | No messages arrive | Open the bot's chat and press **Start**. Check step 5 and that the project is not muted |
 
-## Sign in with Telegram on the website
+## Sign in to the website with Telegram
 
-Run `/setdomain` in BotFather → your bot → the domain of the first `--public-url` origin (e.g. `ai.example.com`).
-The sign-in page then offers Telegram — only when a bot token is set and `--public-url` is HTTPS, and only for
-accounts that already have Telegram linked.
+To offer a Telegram button on the sign-in page, send `/setdomain` to BotFather, choose your bot and enter the domain of the
+panel, for example `ai.example.com`. The button works for accounts that are already linked (step 4).
 
 ## What arrives in Telegram
 
@@ -113,20 +112,20 @@ If that names nobody, the Owners are told. You are never told about your own cha
 that waits only for the person who blocked it sends nothing), other moves send nothing, and a
 blocker lifted within a minute is not announced. The button opens the card where something has to be done.
 
-Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your
-account may see:
+??? info "For administrators: links into the app and the bot's look"
 
-| `startapp` | Opens |
-|---|---|
-| `issue_<KEY-n>` | a card, for example `issue_PAY-12` |
-| `board_<project id>` | the project's board |
-| `blockers_all`, `blockers_<project id>` | everything that waits, or one project's blockers |
+    Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your
+    account may see:
 
-## Brand the bot (optional)
+    | `startapp` | Opens |
+    |---|---|
+    | `issue_<KEY-n>` | a card, for example `issue_PAY-12` |
+    | `board_<project id>` | the project's board |
+    | `blockers_all`, `blockers_<project id>` | everything that waits, or one project's blockers |
 
-BotFather keeps these settings; the files are in `docs/brand/telegram/`:
+    BotFather keeps these settings; the files are in `docs/brand/telegram/`:
 
-- `/setuserpic` → send `bot-avatar-640.png` as a photo.
-- `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
-- Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
-  `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.
+    - `/setuserpic` → send `bot-avatar-640.png` as a photo.
+    - `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
+    - Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
+      `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.

@@ -59,7 +59,8 @@ const choice = (key: string): Mark => ({ key, find: (s, t) => s.locator("label")
 const menu = (key: string): Mark => ({ key, find: (s, t) => s.locator("#main-nav").getByRole("link", { name: start(t(key)) }) });
 const at = (key: string, find: Mark["find"]): Mark => ({ key, find });
 
-const main = (page: Page) => page.locator("#main");
+/** The whole page without the menu. It has its own margins. */
+export const main = (page: Page) => page.locator("#main");
 const dialog = (page: Page) => page.getByRole("dialog");
 const region = (key: string) => (page: Page, t: T) => page.getByRole("region", { name: t(key), exact: true });
 const cardOf = (key: string) => (page: Page, t: T) => page.locator(".card").filter({ has: page.getByLabel(t(key), { exact: true }) }).first();

@@ -52,14 +52,16 @@ code and the other reviews it.
 
 ## Is the machine a system service?
 
-If you installed it with `sudo`, it has its own user and its own folder for sign-ins. The installer printed the exact
-command. It looks like this:
+If you installed it with `sudo`, it has its own user and its own folder for sign-ins. The commands are then longer:
 
 ```bash
 sudo -u kindevai-runner ai-runner cli-login claude --cli-home /var/lib/kindevai-runner-home
+sudo -u kindevai-runner ai-runner cli-login codex --cli-home /var/lib/kindevai-runner-home -- --device-auth
+sudo -u kindevai-runner ai-runner cli-login status --cli-home /var/lib/kindevai-runner-home
 ```
 
-Use the folder from the installer's text if it differs, and the same beginning and end for `codex` and `status`.
+With an API key for Codex, end the second command with `-- --with-api-key` and put `printenv OPENAI_API_KEY |` before it. The
+folder must stand **before** the two dashes `--`. Did the installer print another folder? Use that one.
 
 ## Check the result
 
@@ -75,6 +77,8 @@ ai-runner cli-login status
 | `long-lived token EXPIRED on …` | Create a new token and sign in again |
 | `not logged in` | Do the steps above. For a system service check the folder after `--cli-home` |
 | `(not installed)` | The program is not found. [What to do](troubleshooting.md#cli-missing) |
+
+The panel learns about a new sign-in within about 15 seconds, without a restart. On a Mac it can take up to 5 minutes.
 
 The panel shows what it found on the machine: **Runners** → the machine's name → **Capabilities**.
 

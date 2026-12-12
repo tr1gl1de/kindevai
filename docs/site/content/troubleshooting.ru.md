@@ -42,7 +42,7 @@
 | С этими данными уже работает другая копия | Запущены две панели. Остановите одну. После сбоя подождите 30 секунд |
 | `error: cannot reach https://github.com/…` от установщика | Нет интернета или нужен прокси. Задайте `https_proxy` и повторите команду |
 | `error: cannot write to …` от установщика | Укажите свою папку, например `--bin-dir ~/.local/bin` |
-| `ai-platform: command not found` | Напишите полный путь `~/.local/bin/ai-platform` или войдите в систему заново |
+| `ai-platform` или `ai-runner`: `command not found` | Напишите полный путь, `~/.local/bin/ai-platform` или `~/.local/bin/ai-runner`, или войдите в систему заново |
 | `System has not been booted with systemd` в WSL2 | Добавьте в `/etc/wsl.conf` две строки, `[boot]` и `systemd=true`, затем выполните в PowerShell `wsl --shutdown` |
 
 ## Адрес не открывается { #https }
@@ -58,7 +58,7 @@
 
 | Если вы видите | Что делать |
 |---|---|
-| Токен настройки неверный или истёк | Напечатайте новый: [шаг 2](quick-start.md#owner) |
+| Токен настройки неверный или истёк | Обновите страницу и напечатайте новый: [шаг 2](quick-start.md#owner) |
 | Настройка уже завершена | Учётная запись есть. Войдите в неё |
 | «Неверный логин или пароль» | Логин — тот, что вы ввели в первой форме, а не почта |
 | Слишком много попыток входа | Подождите столько, сколько указано в сообщении |
@@ -85,6 +85,8 @@ ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http:/
     ```bash
     systemctl --user status kindevai-runner      # ставили через sudo: systemctl status kindevai-runner
     ```
+
+    На Mac: `launchctl list | grep kindevai`. Число в первой колонке значит, что служба работает.
 
     `active (running)` — всё хорошо. Иначе прочитайте `journalctl --user -u kindevai-runner -n 30`.
 

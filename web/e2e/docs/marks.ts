@@ -13,11 +13,11 @@ export interface Box {
 const PAD = 18;
 
 /** The smallest box around all of them with the padding, inside the page. Whole pixels, so a picture never blurs. */
-export function frame(boxes: Box[], page: { width: number; height: number }): Box {
-  const left = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.x)) - PAD));
-  const top = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.y)) - PAD));
-  const right = Math.min(page.width, Math.ceil(Math.max(...boxes.map((b) => b.x + b.width)) + PAD));
-  const bottom = Math.min(page.height, Math.ceil(Math.max(...boxes.map((b) => b.y + b.height)) + PAD));
+export function frame(boxes: Box[], page: { width: number; height: number }, pad = PAD): Box {
+  const left = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.x)) - pad));
+  const top = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.y)) - pad));
+  const right = Math.min(page.width, Math.ceil(Math.max(...boxes.map((b) => b.x + b.width)) + pad));
+  const bottom = Math.min(page.height, Math.ceil(Math.max(...boxes.map((b) => b.y + b.height)) + pad));
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 

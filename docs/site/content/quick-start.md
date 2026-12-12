@@ -40,6 +40,9 @@ No version of Claude Code or Codex? Install one first: [Claude Code](https://cod
 
 **You should see** `The Control Plane is running on http://127.0.0.1:8080` (the installer) or `Started` (Docker).
 
+!!! tip "Keep the panel running after you log out (Linux, WSL2)"
+    Run `sudo loginctl enable-linger "$(id -un)"` once. Otherwise Linux stops it when you log out.
+
 **If not:** [The panel does not start](troubleshooting.md#panel).
 
 ## 2. Create your account { #owner }
@@ -68,7 +71,7 @@ No version of Claude Code or Codex? Install one first: [Claude Code](https://cod
 | | Field | What to enter | Example | Where to get it |
 |---|---|---|---|---|
 | 1 | **Setup token** | The token from the terminal | a long line of letters | Step 1. It works for one hour |
-| 2 | **Owner login** | Your name for signing in | `maria` | Make it up: 3–64 characters, a–z, digits, `.`, `-`, `_` |
+| 2 | **Owner login** | Your name for signing in | `maria` | Make it up: 3–64 characters, a–z, digits, `.`, `-`, `_`. It starts with a letter or a digit |
 | 3 | **Password** | At least 12 characters | four random words | Your password manager |
 | 4 | **Repeat password** | The same password | | |
 | 5 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
@@ -77,10 +80,10 @@ No version of Claude Code or Codex? Install one first: [Claude Code](https://cod
 **You should see** the setup guide with four steps. It remembers where you stopped. Later you find it under
 **Integrations → Open the setup guide**.
 
-![The four steps of the setup guide: project, repository, runner, Telegram bot](shot:setup-guide)
+![An example of the setup guide: four steps, project, repository, runner and Telegram bot, two of them already done](shot:setup-guide)
 
-**If not:** "The setup token is invalid or expired" means an hour has passed or a character is missing. Print the token
-again.
+**If not:** "The setup token is invalid or expired" means an hour has passed or a character is missing. Reload the page
+and then print the token again.
 
 !!! warning "Save the encryption key now"
     The panel encrypts your tokens with one key file. Lose it, and they cannot be read. Copy it to a safe place:
@@ -99,7 +102,8 @@ In the setup guide, step 1, type a name and click **Create project**. A project 
 2. Copy the command and run it in the terminal.
 3. The installer asks for the token. Paste it and press ++enter++. Nothing appears while you paste: that is on purpose.
 4. The panel shows your computer and a **fingerprint** that starts with `SHA256:`. Run the fingerprint command the
-   installer printed. Both lines must be the same.
+   installer printed. Both lines must be the same. `command not found`? Write `~/.local/bin/ai-runner` instead of
+   `ai-runner`, here and in step 5.
 5. Tick your project and click **Approve runner**.
 
 **You should see** your computer marked **Online** under **Runners**.

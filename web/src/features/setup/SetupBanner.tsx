@@ -56,7 +56,7 @@ function Progress({ onSettled }: { onSettled?: () => void }) {
       <ol className="setup-checklist" aria-label={t("setupGuide.checklistLabel")}>
         {steps.map((s) => (
           <li key={s.id}>
-            <Link to={`/setup?step=${s.id}`}>{t(`setupGuide.step_${s.id}`)}</Link>
+            <Link to={`/setup?step=${s.id}`}>{t(`setupGuide.step_${s.name}`)}</Link>
             <Badge tone={s.done ? "success" : "neutral"}>{t(s.done ? "setupGuide.status_done" : "setupGuide.status_todo")}</Badge>
           </li>
         ))}

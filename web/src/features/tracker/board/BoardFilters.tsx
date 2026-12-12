@@ -15,14 +15,12 @@ const SEARCH_DEBOUNCE_MS = 300;
 export function BoardFilterBar({
   filters,
   onChange,
-  onSearch,
   members,
   labels,
 }: {
   filters: BoardFilters;
-  onChange: (f: BoardFilters) => void;
-  /** Sets only the text filter (the other filters as they are in the URL then). */
-  onSearch: (q: string) => void;
+  /** Sets the given filters; the others stay as they are in the URL then (KIN-300). */
+  onChange: (patch: Partial<BoardFilters>) => void;
   members: Member[];
   labels: IssueLabel[];
 }) {
@@ -40,9 +38,8 @@ export function BoardFilterBar({
   const search = (text: string) => {
     setQ(text);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => onSearch(text), SEARCH_DEBOUNCE_MS);
+    timer.current = window.setTimeout(() => onChange({ q: text }), SEARCH_DEBOUNCE_MS);
   };
-  const set = (patch: Partial<BoardFilters>) => onChange({ ...filters, ...patch });
   const active = activeFilterCount(filters);
 
   return (
@@ -52,7 +49,7 @@ export function BoardFilterBar({
       onSubmit={(e) => {
         e.preventDefault();
         window.clearTimeout(timer.current);
-        onSearch(q);
+        onChange({ q });
       }}
     >
       <TextField
@@ -64,7 +61,7 @@ export function BoardFilterBar({
         measure="short"
         onChange={(e) => search(e.target.value)}
       />
-      <SelectField label={t("board.assignee")} measure="short" value={filters.assignee} onChange={(e) => set({ assignee: e.target.value })}>
+      <SelectField label={t("board.assignee")} measure="short" value={filters.assignee} onChange={(e) => onChange({ assignee: e.target.value })}>
         <option value="">{t("board.anyone")}</option>
         <option value="agent">{t("board.agent")}</option>
         <option value="none">{t("board.unassigned")}</option>
@@ -74,7 +71,7 @@ export function BoardFilterBar({
           </option>
         ))}
       </SelectField>
-      <SelectField label={t("board.label")} measure="short" value={filters.label} onChange={(e) => set({ label: e.target.value })}>
+      <SelectField label={t("board.label")} measure="short" value={filters.label} onChange={(e) => onChange({ label: e.target.value })}>
         <option value="">{t("board.anyLabel")}</option>
         {labels.map((l) => (
           <option key={l.id} value={l.id}>
@@ -86,7 +83,7 @@ export function BoardFilterBar({
         label={t("board.priority")}
         measure="short"
         value={filters.priority}
-        onChange={(e) => set({ priority: e.target.value as BoardFilters["priority"] })}
+        onChange={(e) => onChange({ priority: e.target.value as BoardFilters["priority"] })}
       >
         <option value="">{t("board.anyPriority")}</option>
         {PRIORITIES.map((p) => (
@@ -96,7 +93,7 @@ export function BoardFilterBar({
         ))}
       </SelectField>
       <label className="board-filter-check">
-        <input type="checkbox" checked={filters.blocked} onChange={(e) => set({ blocked: e.target.checked })} />
+        <input type="checkbox" checked={filters.blocked} onChange={(e) => onChange({ blocked: e.target.checked })} />
         {t("board.blockedOnly")}
       </label>
       {active > 0 && (

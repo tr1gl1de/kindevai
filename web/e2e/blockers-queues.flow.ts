@@ -34,7 +34,7 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.goBack();
   await page.getByRole("radio", { name: /^All/ }).click();
   await page.getByLabel("What holds it").selectOption({ label: "Waits for another card (2)" });
-  await expect(page).toHaveURL(/kind=dependency/);
+  await expect(page).toHaveURL(/\/blockers\?kind=dependency$/); // both changes, also when the second comes at once (KIN-300)
   await page.reload();
   await expect(page.getByRole("article")).toHaveCount(2);
   const chained = entry(page, "Charge saved cards for subscriptions");

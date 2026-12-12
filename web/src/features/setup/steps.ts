@@ -19,6 +19,8 @@ export interface SetupFacts {
 export interface Step {
   id: StepId;
   done: boolean;
+  /** Its name: the Telegram step names what is left once the bot is connected (KIN-298). */
+  name: StepId | "telegram_link";
 }
 
 export type StepStatus = "done" | "skipped" | "current" | "todo";
@@ -30,7 +32,8 @@ export function deriveSteps(f: SetupFacts): Step[] {
     runner: f.runnersApproved > 0,
     telegram: f.telegramConfigured && f.telegramLinked,
   };
-  return stepIds.map((id) => ({ id, done: done[id] }));
+  const linkLeft = f.telegramConfigured && !f.telegramLinked;
+  return stepIds.map((id) => ({ id, done: done[id], name: id === "telegram" && linkLeft ? "telegram_link" : id }));
 }
 
 /** The step a /setup?step=<id> link opens, or null for an unknown or missing id. */

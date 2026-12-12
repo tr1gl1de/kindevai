@@ -944,6 +944,12 @@ The runner also tells the panel whether each CLI is installed, its version and w
 every 5 minutes and within about 15 seconds of a change to a login file (a macOS keychain login: up to 5 minutes). `GET /api/runners` carries it as `clis`, with the commands to
 sign in on that machine. It is informational: routing and permissions ignore it (KIN-281).
 
+A CLI installed, updated or removed while the runner runs needs no restart (KIN-285): every attempt looks the CLI up on
+the service's `PATH` when it starts, and within about a minute the runner reports its capabilities again, so routing
+follows. Running attempts are not touched. An attempt whose CLI has just gone is held for 2 minutes without using the
+retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
+(`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
+
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
 output. Inside the sandbox an agent can read the login it runs with but never write the host's: login files remain

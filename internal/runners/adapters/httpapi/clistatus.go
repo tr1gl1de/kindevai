@@ -14,12 +14,15 @@ import (
 // that predates the report or has been silent); Installed is null when the runner never said. SignIn is set unless
 // the CLI is signed in or missing.
 type CLIStatusView struct {
-	Name       string      `json:"name"`
-	Installed  *bool       `json:"installed"`
-	Version    string      `json:"version"`
-	Login      string      `json:"login"`
-	ReportedAt *time.Time  `json:"reportedAt"`
-	SignIn     *SignInView `json:"signIn"`
+	Name       string     `json:"name"`
+	Installed  *bool      `json:"installed"`
+	Version    string     `json:"version"`
+	Login      string     `json:"login"`
+	ReportedAt *time.Time `json:"reportedAt"`
+	// OutsidePath: not installed for tasks, but present on the machine outside the PATH of the runner's service
+	// (KIN-285): the service needs that directory on its PATH.
+	OutsidePath bool        `json:"outsidePath"`
+	SignIn      *SignInView `json:"signIn"`
 }
 
 // SignInView is how to sign in, the recommended option first; exact false: run the commands as the runner's user,
@@ -43,7 +46,7 @@ func (h *Handler) withCLIs(v RunnerView) RunnerView {
 		if r, ok := h.CLIs.Latest(v.ID); ok {
 			for _, c := range r.Status.CLIs {
 				v.CLIs = append(v.CLIs, cliView(CLIStatusView{Name: c.Name, Installed: &c.Installed, Version: c.Version,
-					Login: c.Login, ReportedAt: &r.ReceivedAt}, r.Status.Layout))
+					Login: c.Login, ReportedAt: &r.ReceivedAt, OutsidePath: c.OutsidePath}, r.Status.Layout))
 			}
 			return v
 		}

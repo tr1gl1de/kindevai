@@ -6,15 +6,15 @@ import (
 	"runtime"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
-	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 )
 
-// cliStatusReporter wires the AI CLIs' sign-in status (KIN-281): exe is this binary and home the CLIs' HOME.
-func cliStatusReporter(exe, home string, lookPath func(string) (string, error)) *clistatus.Reporter {
+// cliStatus wires the check of the AI CLIs' files and sign-in status (KIN-281, KIN-285): exe is this binary and home
+// the CLIs' HOME.
+func cliStatus(exe, home string, lookPath func(string) (string, error)) *cliagent.LoginStatus {
 	userHome, _ := os.UserHomeDir()
-	return &clistatus.Reporter{Source: &cliagent.LoginStatus{Home: home, LookPath: lookPath, GOOS: runtime.GOOS,
-		Layout: runnerLayout(resolved(exe), resolved(home), resolved(userHome))}}
+	return &cliagent.LoginStatus{Home: home, LookPath: lookPath, GOOS: runtime.GOOS,
+		Layout: runnerLayout(resolved(exe), resolved(home), resolved(userHome)), UserBins: cliagent.UserBinDirs(userHome, home)}
 }
 
 // runnerLayout names how this runner is installed (protocol.Layout*) from resolved paths.

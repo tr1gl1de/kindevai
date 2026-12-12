@@ -1,0 +1,72 @@
+/* Cards, sections, description lists, toolbars (KIN-156, web/src/ui/Card.tsx, DescriptionList.tsx, Toolbar.tsx) */
+.card-header,
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+}
+.card-header h2,
+.card-header h3 {
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.card-header + .card-body {
+  margin-top: var(--space-12);
+}
+.card-body > :first-child {
+  margin-top: 0;
+}
+.card-body > :last-child {
+  margin-bottom: 0;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--border);
+}
+.section-head h2 {
+  margin: 0;
+}
+.section-head {
+  margin-bottom: var(--space-8);
+}
+.details-row {
+  display: contents;
+}
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin: var(--space-16) 0;
+}
+
+/* Field widths (KIN-156): a readable measure instead of the whole content width. */
+.field-short {
+  max-width: var(--measure-short);
+}
+.field-medium {
+  max-width: var(--measure);
+}
+.field-long {
+  max-width: var(--width-form);
+}

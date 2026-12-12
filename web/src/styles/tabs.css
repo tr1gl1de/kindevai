@@ -1,0 +1,49 @@
+/* Tabs (KIN-156, web/src/ui/Tabs.tsx) */
+.tab-list {
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+/* KIN-179: the side with hidden tabs fades out, so a row wider than the screen reads as scrollable (a mask: only the
+   colour's opacity counts). */
+.tab-list[data-more="end"] {
+  mask-image: linear-gradient(to right, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="start"] {
+  mask-image: linear-gradient(to left, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--text) var(--scroll-fade),
+    var(--text) calc(100% - var(--scroll-fade)),
+    transparent
+  );
+}
+.tab {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: var(--space-8) var(--space-16);
+  min-height: var(--tap);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter);
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
+}
+.tab-panel {
+  padding-top: var(--space-16);
+}

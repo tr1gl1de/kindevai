@@ -1,0 +1,99 @@
+/* Forms */
+form {
+  display: grid;
+  gap: var(--space-16);
+}
+/* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.form-card {
+  margin: var(--space-16) 0;
+}
+.inline-form {
+  margin-top: var(--space-16);
+}
+.field {
+  display: grid;
+  gap: var(--space-4);
+}
+.field label {
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  width: 100%;
+}
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border: 2px solid var(--danger);
+}
+.field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.field-error {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.field-error::before {
+  content: "⚠ ";
+}
+.form-alert {
+  margin: 0;
+  padding: var(--space-12);
+  border-radius: var(--radius);
+  border: 2px solid var(--danger);
+  color: var(--text);
+}
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+/* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
+   form it sticks to the bottom of the screen while the form is in view. */
+.form-footer {
+  align-items: center;
+}
+.form-footer.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  margin-top: var(--space-16);
+  padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.card .form-footer.sticky {
+  background: var(--surface);
+}
+.form-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--warn-border);
+}

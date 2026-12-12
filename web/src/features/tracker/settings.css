@@ -1,8 +1,8 @@
 /* KIN-248: the project's Tracker tab — the two sources of tasks, the columns editor and the state map. */
 .tracker-sources {
   display: grid;
-  gap: var(--space);
-  margin: var(--space) 0;
+  gap: var(--space-16);
+  margin: var(--space-16) 0;
 }
 .tracker-source {
   display: flex;
@@ -18,10 +18,10 @@
   margin: 0;
   padding-inline-start: 20px;
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .tracker-blocked {
-  margin: var(--space) 0;
+  margin: var(--space-16) 0;
 }
 .tracker-blocked-list {
   list-style: none;
@@ -32,38 +32,38 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  gap: var(--space-4) var(--space-16);
 }
 .tracker-form {
-  gap: 24px;
+  gap: var(--space-24);
 }
 .tracker-form h3 {
   margin: 0;
 }
 .tracker-conflict {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   justify-items: start;
 }
 .tracker-fieldset {
   min-width: 0;
 }
 .tracker-fieldset > .muted {
-  margin: 4px 0 12px;
+  margin: var(--space-4) 0 var(--space-12);
 }
 .tracker-columns {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   container-type: inline-size;
 }
 .tracker-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 7.75rem;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--space-12);
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -74,7 +74,7 @@
 .tracker-column-side {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .tracker-column-count {
   flex: 1;
@@ -86,12 +86,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  margin-top: 12px;
+  gap: var(--space-8) var(--space-16);
+  margin-top: var(--space-12);
 }
 .tracker-states {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 @media (min-width: 40rem) {
   .tracker-sources,
@@ -116,7 +116,7 @@
     min-height: var(--tap);
   }
   .tracker-column:first-child .tracker-column-side {
-    margin-top: calc(var(--leading-body) + 4px);
+    margin-top: calc(var(--leading-body) + var(--space-4));
   }
   .tracker-column:not(:first-child) label {
     position: absolute;
@@ -130,18 +130,18 @@
 
 /* KIN-252: the import of open YouTrack issues. */
 .tracker-import {
-  margin: var(--space) 0;
+  margin: var(--space-16) 0;
 }
 .tracker-import .card-body {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 .tracker-import .card-body > * {
   margin: 0;
   min-width: 0;
 }
 .tracker-import h4 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 .tracker-import summary {
   min-height: var(--tap);
@@ -151,5 +151,5 @@
 .tracker-import-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }

@@ -1,0 +1,39 @@
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  display: grid;
+  place-items: center;
+  padding: var(--space-16);
+  z-index: var(--z-dialog);
+}
+.dialog {
+  background: var(--bg);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 20px;
+  max-width: 420px;
+  width: 100%;
+}
+.dialog-wide {
+  max-width: 640px;
+  max-height: calc(100vh - 2 * var(--space-16));
+  overflow-y: auto;
+}
+.dialog .draft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.dialog h2 {
+  margin-top: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

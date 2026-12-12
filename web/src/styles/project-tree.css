@@ -1,0 +1,75 @@
+.project-tree-wrap {
+  margin-top: var(--space-16);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+.tree-title {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.tree-note {
+  padding: var(--space-4) var(--space-12) var(--space-4) 36px;
+}
+/* KIN-187: skeleton rows in the tree's place while its projects load, as tall as real rows. */
+.tree-skeleton-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 var(--space-12);
+}
+.tree-skeleton-task {
+  padding-inline-start: 36px;
+}
+.tree-skeleton-row .skeleton-block {
+  height: var(--leading-compact);
+}
+.project-tree,
+.tree-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tree-project:focus {
+  outline: none;
+}
+.tree-project:focus-visible > .tree-row {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--tap);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+.tree-row:hover {
+  background: var(--bg);
+}
+.tree-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-base) var(--ease-enter);
+}
+.tree-project[aria-expanded="true"] > .tree-row .tree-chevron {
+  transform: rotate(90deg);
+}
+.sidebar .tree-task {
+  padding-left: var(--space-32);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tree-task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

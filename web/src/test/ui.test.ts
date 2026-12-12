@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { baseCss } from "./baseCss";
 
 const src = fileURLToPath(new URL("../", import.meta.url));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -46,14 +47,14 @@ describe("shared components", () => {
   });
 
   it("draws danger buttons as an outline, filled only to confirm in a dialog", () => {
-    const base = strip(readFileSync(join(src, "styles.css"), "utf8"));
+    const base = strip(baseCss());
     expect(base).toMatch(/\n\.button\.danger \{[^}]*background: transparent;[^}]*color: var\(--danger\);/);
     expect(base).toMatch(/\n\.dialog-actions \.button\.danger \{[^}]*background: var\(--danger\);/);
   });
 
   // KIN-179: by the table's own width (DataTable's cardsBelow sets .table-cards), not the viewport's.
   it("reflows data tables into labelled cards when the table is narrow", () => {
-    const base = strip(readFileSync(join(src, "styles.css"), "utf8"));
+    const base = strip(baseCss());
     const c = ".table-wrap.table-cards ";
     const esc = c.replace(/\./g, "\\.");
     expect(base).toMatch(new RegExp(`${esc}\\.data-table tr,?[^{]*\\{[^}]*display: block`));
@@ -69,7 +70,7 @@ describe("shared components", () => {
   });
 
   it("defines no .btn class anywhere", () => {
-    const all = [readFileSync(join(src, "styles.css"), "utf8"), ...featureSheets.map((f) => readFileSync(join(src, f), "utf8"))];
+    const all = [baseCss(), ...featureSheets.map((f) => readFileSync(join(src, f), "utf8"))];
     expect(all.filter((css) => /\.btn(?![\w-])/.test(strip(css)))).toEqual([]);
   });
 

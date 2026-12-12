@@ -1,6 +1,6 @@
 /* Audit log (KIN-48): entry details and the list footer. */
 .audit-details {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -21,14 +21,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space);
-  margin-top: var(--space);
+  gap: var(--space-16);
+  margin-top: var(--space-16);
 }
 
 /* KIN-268: the log itself — the object under the event's name, the recorded facts as a full line under the row. */
 .audit-subject {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: baseline;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);

@@ -1,0 +1,216 @@
+/* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
+.table-caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding: var(--space-8) 0;
+}
+.sort-button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sort-icon {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.linked-row {
+  position: relative;
+}
+.linked-row:hover,
+.linked-row:focus-within {
+  background: var(--surface);
+}
+.row-link {
+  font-weight: 600;
+}
+/* The whole row is the link's click target; other controls in the row stay above it. */
+.row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.linked-row button,
+.linked-row a:not(.row-link),
+.linked-row input,
+.linked-row select,
+.linked-row textarea,
+.linked-row label,
+.linked-row .tooltip-wrap {
+  position: relative;
+  z-index: var(--z-raised);
+}
+/* KIN-182: dense list rows while the list is a table (DataTable's priority columns keep it one beside the context panel).
+   Short values (times, names, badges) stay on one line; the main column (cell-main) takes the rest of the width and
+   cuts a long title with an ellipsis, its key kept beside it. Cards (phones) wrap everything as before. */
+.table-wrap:not(.table-cards) .cell-nowrap,
+.table-wrap:not(.table-cards) .data-table .badge {
+  white-space: nowrap;
+}
+/* A name column (a project) stays on one line too, cut with an ellipsis past 12rem, so a long name neither doubles
+   every row's height nor scrolls the table sideways. */
+.table-wrap:not(.table-cards) td.cell-clip .cell-value {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main {
+  width: 100%;
+  max-width: 0;
+  min-width: 10rem;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > * {
+  flex: none;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main .row-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The focus ring is drawn inside the link's box, which clips what overflows it. */
+.table-wrap:not(.table-cards) td.cell-main .row-link:focus-visible {
+  outline-offset: -2px;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > .muted {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-268: a row's details (DataTable's details): the toggle at the row's end, the facts on a full line under it. */
+.details-toggle {
+  font: inherit;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  cursor: pointer;
+}
+.details-toggle:hover {
+  text-decoration: underline;
+}
+.details-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fast) var(--ease-enter);
+}
+.details-toggle[aria-expanded="true"] .details-chevron {
+  transform: rotate(180deg);
+}
+.table-wrap:not(.table-cards) .cell-toggle {
+  text-align: end;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) tr:has(+ .details-row-line) > td {
+  border-bottom: 0;
+}
+.row-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-12);
+  overflow-wrap: anywhere;
+}
+.table-cards .row-details {
+  background: var(--bg);
+  margin-bottom: var(--space-8);
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .details-toggle {
+    min-height: var(--tap);
+  }
+}
+/* Sorting in the card layout (KIN-163): the header row is not shown there. */
+.table-sort {
+  display: none;
+}
+/* KIN-179: a table narrower than its columns need (DataTable's cardsBelow: its own width, not the viewport's) shows
+   each row as a card whose cells show their column label; cards sit side by side where two fit. */
+/* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
+   the "Sort by" select sorts instead). */
+.table-wrap.table-cards .data-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.table-wrap.table-cards .table-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+.table-sort label {
+  font-weight: 600;
+}
+.table-sort select {
+  width: auto;
+  max-width: 100%;
+  min-height: var(--tap);
+}
+.table-wrap.table-cards .data-table,
+.table-wrap.table-cards .data-table tr,
+.table-wrap.table-cards .data-table td {
+  display: block;
+}
+.table-wrap.table-cards .data-table tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-12);
+}
+.table-wrap.table-cards .data-table tr {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8) var(--space-12);
+}
+.table-wrap.table-cards .data-table td {
+  border: 0;
+  padding: 6px 0;
+}
+.table-wrap.table-cards .data-table td[data-label] {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: var(--space-8);
+}
+/* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
+.table-wrap.table-cards .cell-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Sighted users only (alt text ""): screen readers already announce the column header. */
+.table-wrap.table-cards .data-table td[data-label]::before {
+  content: attr(data-label) / "";
+  font-weight: 600;
+  color: var(--muted);
+  /* A long label ("Зарегистрирован") wraps in its column instead of running into the value (KIN-155). */
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}

@@ -1,0 +1,63 @@
+@keyframes panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1439.98px) {
+  .shell.ide .context-panel {
+    position: fixed;
+    top: var(--header);
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-drawer);
+    width: var(--context-panel);
+    max-width: 100%;
+    overflow-y: auto;
+    border-top: 0;
+    border-left: 1px solid var(--border-strong);
+    background: var(--surface);
+    animation: panel-in var(--motion-slow) var(--ease-enter);
+  }
+}
+@media (min-width: 1440px) {
+  .shell.ide {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--context-panel);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "header header header" "sidebar main panel";
+    background-image:
+      linear-gradient(
+        to right,
+        var(--surface) calc(var(--sidebar) - 1px),
+        var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
+        transparent var(--sidebar)
+      ),
+      linear-gradient(
+        to left,
+        var(--surface) calc(var(--context-panel) - 1px),
+        var(--border) calc(var(--context-panel) - 1px) var(--context-panel),
+        transparent var(--context-panel)
+      );
+  }
+  .shell.ide[data-panel="collapsed"] {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    grid-template-areas: "header header" "sidebar main";
+    background-image: linear-gradient(
+      to right,
+      var(--surface) calc(var(--sidebar) - 1px),
+      var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
+      transparent var(--sidebar)
+    );
+  }
+  .shell.ide .context-panel {
+    position: sticky;
+    top: var(--header);
+    align-self: start;
+    max-height: calc(100vh - var(--header));
+    overflow-y: auto;
+    padding: var(--space-24) var(--space-16);
+    border-top: 0;
+  }
+}

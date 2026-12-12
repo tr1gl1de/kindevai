@@ -3,7 +3,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 8px var(--space);
+  gap: var(--space-8) var(--space-16);
 }
 .gh-filters .field {
   margin: 0;
@@ -13,8 +13,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px var(--space);
-  margin: 8px 0;
+  gap: var(--space-8) var(--space-16);
+  margin: var(--space-8) 0;
 }
 .gh-listbar p {
   margin: 0;
@@ -24,7 +24,7 @@
 .gh-selectall {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
 }
 .gh-check {
@@ -40,9 +40,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 8px 12px;
+  gap: var(--space-8);
+  margin: var(--space-8) 0;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface);
@@ -52,7 +52,7 @@
   margin-right: auto;
 }
 .gh-bulk-failed ul {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   padding-left: 1.25rem;
 }
 /* The reason and its resume line need room to read; a runner name (kdv-<server>-<id>) may wrap anywhere. */
@@ -77,7 +77,7 @@
 .gh-labels {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -88,13 +88,13 @@
 }
 .gh-resources {
   display: grid;
-  gap: 2px;
+  gap: var(--hairline);
   min-width: 10rem;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
 .gh-confirm-list {
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
   padding-left: 1.25rem;
 }
 
@@ -106,14 +106,14 @@
   margin-top: 0;
 }
 .gh-resume-title {
-  margin: var(--space) 0 4px;
+  margin: var(--space-16) 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
 .gh-op {
   display: block;
-  margin-bottom: 8px;
-  padding: 8px 12px;
+  margin-bottom: var(--space-8);
+  padding: var(--space-8) var(--space-12);
   border-left: 4px solid var(--info);
   background: var(--surface);
 }
@@ -123,10 +123,10 @@
 .gh-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .gh-hints {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   padding: 0;
   list-style: none;
   font-size: var(--size-compact);
@@ -134,14 +134,14 @@
 }
 .gh-grid {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .gh-log {
   max-height: 24rem;
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   overflow: auto;
   font-family: var(--font-mono);
   font-size: var(--size-caption);
@@ -154,7 +154,7 @@
 }
 .gh-timeline {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -162,8 +162,8 @@
 .gh-event {
   display: grid;
   grid-template-columns: minmax(6rem, max-content) 1fr;
-  gap: 4px 12px;
-  padding-top: 8px;
+  gap: var(--space-4) var(--space-12);
+  padding-top: var(--space-8);
   border-top: 1px solid var(--border);
 }
 .gh-event-time {
@@ -185,7 +185,7 @@
 .gh-tile-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -194,7 +194,7 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 2px 12px;
+  padding: var(--hairline) var(--space-12);
   border: 1px solid var(--border);
   border-left-width: 4px;
   border-radius: var(--radius);
@@ -223,7 +223,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
   margin: 6px 0 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -234,13 +234,13 @@
 .gh-tile-reasons {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .gh-tile-reasons li {
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -253,7 +253,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px var(--space);
+  gap: var(--space-4) var(--space-16);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -280,18 +280,18 @@
 /* The wizard's step list (the same look as the Add server wizard's, KIN-218). */
 .gh-steps {
   list-style: none;
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .gh-steps li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
-  padding: 4px 12px 4px 4px;
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface);
@@ -310,7 +310,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
@@ -323,7 +323,7 @@
 }
 .gh-step {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   min-width: 0;
 }
 .gh-step h2 {
@@ -339,13 +339,13 @@
 .gh-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .gh-row {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 8px var(--space);
+  gap: var(--space-8) var(--space-16);
 }
 .gh-row .field,
 .gh-fields .field {
@@ -356,17 +356,17 @@
   min-height: var(--tap);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .gh-server-facts {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   min-width: 0;
 }
 .gh-fields {
   display: grid;
-  gap: 12px var(--space);
+  gap: var(--space-12) var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   align-items: start;
 }
@@ -387,7 +387,7 @@
 .gh-radios legend,
 .gh-window legend {
   padding: 0;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
   font-weight: 600;
 }
 .gh-repos ul,
@@ -400,7 +400,7 @@
 }
 .gh-repos ul {
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .gh-repo,
 .gh-radios label,
@@ -409,13 +409,13 @@
 .gh-day {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .gh-repo {
-  padding: 4px 12px;
+  padding: var(--space-4) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -426,7 +426,7 @@
 .gh-mode,
 .gh-flag {
   align-items: flex-start;
-  padding: 8px 0;
+  padding: var(--space-8) 0;
 }
 .gh-mode input,
 .gh-flag input,
@@ -436,21 +436,21 @@
   flex: none;
   width: 20px;
   height: 20px;
-  margin: 2px 0 0;
+  margin: var(--hairline) 0 0;
   accent-color: var(--control);
 }
 .gh-mode .badge {
-  margin-left: 8px;
+  margin-left: var(--space-8);
 }
 .gh-flags {
   display: grid;
-  gap: 0 var(--space);
+  gap: 0 var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 }
 .gh-auto h3,
 .gh-margins h3,
 .gh-schedule-form h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
@@ -459,7 +459,7 @@
 }
 .gh-advanced {
   border-top: 1px solid var(--border);
-  padding-top: 8px;
+  padding-top: var(--space-8);
 }
 .gh-advanced summary {
   min-height: var(--tap);
@@ -474,15 +474,15 @@
 }
 .gh-advanced-body {
   display: grid;
-  gap: var(--space);
-  padding-top: 8px;
+  gap: var(--space-16);
+  padding-top: var(--space-8);
 }
 .gh-host-socket,
 .gh-no-repos,
 .gh-policy-warnings,
 .gh-risk {
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .gh-host-socket p,
 .gh-no-repos p,
@@ -497,11 +497,11 @@
   padding-left: 1.25rem;
 }
 .gh-risk {
-  margin-top: 4px;
+  margin-top: var(--space-4);
 }
 .gh-snippet {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   justify-items: start;
 }
 .gh-snippet p {
@@ -510,7 +510,7 @@
 .gh-snippet pre {
   margin: 0;
   max-width: 100%;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -523,12 +523,12 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
 }
 .gh-progress,
 .gh-progress-done {
   display: block;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border-left: 4px solid var(--border-strong);
   background: var(--bg);
 }
@@ -538,37 +538,37 @@
 }
 .gh-progress-list {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .gh-progress-item {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   min-width: 0;
 }
 .gh-progress-item p {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
 }
 .gh-progress-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   overflow-wrap: anywhere;
 }
 .gh-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 4px;
+  gap: var(--space-4) var(--space-16);
+  margin-top: var(--space-4);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
 .gh-check-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   color: var(--muted);
 }
 .gh-check-item[data-state="done"] {
@@ -585,7 +585,7 @@
 }
 .gh-schedule {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   justify-items: start;
 }
 .gh-schedule > .field,
@@ -594,28 +594,28 @@
 }
 .gh-windows {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .gh-window {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   min-width: 0;
 }
 .gh-window p {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
 }
 .gh-days {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 12px;
+  gap: 0 var(--space-12);
 }
 .gh-times {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 8px var(--space);
+  gap: var(--space-8) var(--space-16);
 }
 .gh-times .field {
   margin: 0;
@@ -623,15 +623,15 @@
 .gh-schedule-form,
 .gh-policy {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   min-width: 0;
 }
 .gh-schedule-form .field {
   margin: 0;
 }
 .gh-margins {
-  margin-top: 12px;
-  padding: 8px 12px;
+  margin-top: var(--space-12);
+  padding: var(--space-8) var(--space-12);
   border-left: 4px solid var(--border-strong);
   background: var(--bg);
 }
@@ -646,5 +646,5 @@
   gap: 0;
 }
 .gh-facts dd {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }

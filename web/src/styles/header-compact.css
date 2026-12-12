@@ -1,0 +1,59 @@
+.language-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.language-switcher select {
+  width: auto;
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    padding: var(--space-8) var(--space-12);
+    gap: var(--space-8);
+  }
+  .brand-logo {
+    height: 28px;
+  }
+  .user-area {
+    gap: var(--space-4);
+  }
+  .user-menu-chevron {
+    display: none;
+  }
+  .demo-badge {
+    white-space: nowrap;
+  }
+  /* The avatar names the user on phones; the menu button keeps its icon (its name stays "Menu"). */
+  .user-menu-login,
+  .menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* Keep the label for screen readers, save the width on phones (sign-in page; the user menu has room for it). */
+  .language-switcher:not(.menu-field) label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* KIN-157: with the demo badge the 320 px header row has room only for the logo's mark (the lockup keeps its name). */
+@media (max-width: 420px) {
+  .topbar:has(.demo-badge) .brand {
+    flex: none;
+    width: 30px;
+    overflow: hidden;
+  }
+  .topbar:has(.demo-badge) .brand-logo {
+    flex: none;
+    max-width: none;
+  }
+}

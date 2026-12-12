@@ -1,0 +1,137 @@
+/* Feedback */
+.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--muted);
+  padding: var(--space-16) 0;
+}
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-full);
+  animation: spin var(--motion-spin) linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* KIN-161: skeletons take the size of what they stand for (one text line = --leading-body), so nothing shifts when
+   data arrives. A slow pulse built from the motion tokens; the reduced-motion rule below stops it. */
+.skeleton-shapes {
+  display: grid;
+  gap: var(--space-8);
+}
+.skeleton-block {
+  display: block;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  animation: skeleton-pulse calc(var(--motion-slow) * 5) var(--ease-move) infinite alternate;
+}
+.skeleton-line,
+.skeleton-cell {
+  height: var(--leading-body);
+}
+.skeleton-title {
+  width: 40%;
+  height: var(--leading-h3);
+  margin-bottom: var(--space-8);
+}
+.skeleton-heading {
+  width: min(60%, 20rem);
+  height: var(--leading-h1);
+  margin: 0.67em 0;
+}
+.skeleton-figure {
+  width: 30%;
+  height: var(--leading-h1);
+}
+.skeleton-card,
+.skeleton-tile {
+  display: grid;
+  gap: var(--space-8);
+}
+.skeleton[data-variant="tile"] .skeleton-shapes {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-16);
+}
+.skeleton-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  min-height: var(--tap);
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* KIN-161: an item that just arrived in a timeline (useHighlightNew) glows Honey for a moment. */
+[data-fresh="true"] {
+  animation: fresh-item calc(var(--motion-slow) * 6) var(--ease-enter);
+}
+@keyframes fresh-item {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+/* KIN-187: the error card — a danger edge and icon on the surface, title, reason, then Try again / the way back. The
+   text stays in the text inks: the colour only repeats what the title says. */
+.error-state {
+  display: flex;
+  gap: var(--space-12);
+  align-items: flex-start;
+  padding: var(--space-16);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+* + .error-state {
+  margin-block-start: var(--space-16);
+}
+.error-state-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--danger);
+}
+.error-state-body {
+  display: grid;
+  gap: var(--space-12);
+  justify-items: start;
+  min-width: 0;
+}
+.error-state-body p {
+  margin: 0;
+}
+.error-state-title {
+  font-weight: 600;
+}
+.error-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

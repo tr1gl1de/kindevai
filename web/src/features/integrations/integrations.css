@@ -1,7 +1,7 @@
 /* KIN-107: the task state → YouTrack state fields, one column on phones, two from 40rem. */
 .state-map {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 @media (min-width: 40rem) {
   .state-map {
@@ -22,7 +22,7 @@ textarea.code-value {
 .repo-github {
   font-weight: normal;
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
   justify-items: start;
 }
 .repo-github p {

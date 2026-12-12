@@ -14,7 +14,7 @@ import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { PlanSection } from "./PlanSection";
 import { ReviewSection } from "./ReviewSection";
-import { PullRequestsSection } from "./PullRequestsSection";
+import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { TaskHeader } from "./TaskHeader";
 import { Timeline } from "./Timeline";
@@ -74,8 +74,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const asked = params.get("tab");
-  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is.
-  const tab: TabId = location.hash === taskChatHash ? "activity" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
+  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is; a CI blocker's (#ci) on the steps.
+  const tab: TabId = location.hash === taskChatHash ? "activity" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     if (id === "activity") next.delete("tab");

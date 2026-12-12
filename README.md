@@ -205,7 +205,8 @@ by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/previe
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
-`sort=age|impact`. Members see their projects only. Board cards carry the same blockers.
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
+the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI).
 
 **Start order**: queued agent work (planning, tasks ready to start, next steps waiting for a runner) starts by the
 card's priority, then first in first out; `GET /api/agent-queues` shows the same order. Work without a card and

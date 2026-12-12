@@ -2587,6 +2587,9 @@ export interface QueueItem {
   taskId: string;
   taskTitle: string;
   projectId: string;
+  issue?: IssueRef;
+  /** The card's priority, which the start order follows; absent without a card (queued as normal). */
+  priority?: IssuePriority;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;

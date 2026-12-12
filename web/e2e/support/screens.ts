@@ -77,6 +77,10 @@ export const screens: Screen[] = [
   },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
+  { name: "blockers", path: () => "/blockers" },
+  { name: "queues", path: () => "/queues" },
+  { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },

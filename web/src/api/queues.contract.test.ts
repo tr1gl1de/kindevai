@@ -47,6 +47,8 @@ const waiting = {
   taskId: "t2",
   taskTitle: "Docs",
   projectId: "p1",
+  issue: { provider: "local", key: "WEB-7" },
+  priority: "high",
   stepKey: "web",
   stepTitle: "UI",
   phase: "implement",

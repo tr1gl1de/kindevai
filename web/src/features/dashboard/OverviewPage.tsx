@@ -61,7 +61,7 @@ export function OverviewPage() {
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
-      {!ready && <OverviewSkeleton tiles={owner ? 7 : 6} />}
+      {!ready && <OverviewSkeleton tiles={owner ? 8 : 7} />}
       <div hidden={!ready}>
         {!noticesAfterKpi && notices}
         {q.isError && !q.data ? (
@@ -133,7 +133,7 @@ export function OverviewPage() {
 }
 
 /** The period switch, the KPI row and the three activity cards, in their real places and columns. */
-function OverviewSkeleton({ tiles }: { tiles: 6 | 7 }) {
+function OverviewSkeleton({ tiles }: { tiles: 7 | 8 }) {
   return (
     <>
       <div className="period-switch-skeleton skeleton-block" aria-hidden="true" />

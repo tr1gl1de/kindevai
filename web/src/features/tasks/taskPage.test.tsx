@@ -334,6 +334,18 @@ describe("task timeline (KIN-159)", () => {
     expect(await screen.findByText("Calendar duration")).toBeInTheDocument();
   });
 
+  it("lands on the pull requests and their CI from a blocker's #ci link (KIN-247)", async () => {
+    page(base({ pullRequests: [pr()] }));
+    await renderApp("/tasks/t1#ci");
+    const heading = await screen.findByRole("heading", { name: "Pull requests" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading.closest("section")).toHaveAttribute("id", "ci");
+    expect(screen.getByRole("tab", { name: "Steps" })).toHaveAttribute("aria-selected", "true");
+    // Choosing another tab leaves the link behind.
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Plan" }));
+    expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("lands on the latest chat message from a #chat link", async () => {
     page(awaiting(), { messages: [msg({}), msg({ id: "m2", text: "And Google", createdAt: "2026-11-25T08:10:00Z" })] });
     await renderApp("/tasks/t1?tab=plan#chat"); // a chat link always opens the activity

@@ -165,6 +165,9 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the
+	// leak guard lists them and they count against the attachments quota.
+	CardFiles CardFiles
 	// Artifacts and ArtifactFiles store agent artifacts and ArtifactUploads bounds the uploads in progress (KIN-131);
 	// any of them nil: artifacts are off. ArtifactLimits are domain.DefaultArtifactLimits when zero; ArtifactRetention
 	// (0: keep with the task) deletes older artifacts in SweepArtifacts.

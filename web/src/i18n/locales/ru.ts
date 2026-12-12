@@ -1222,6 +1222,7 @@ export const ru: Messages = {
     step_repository: "Репозиторий",
     step_runner: "Раннер",
     step_telegram: "Telegram-бот",
+    step_telegram_link: "Привяжите свой Telegram",
     status_done: "Готово",
     status_skipped: "Пропущено",
     status_current: "Сейчас",

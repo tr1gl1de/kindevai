@@ -6,6 +6,7 @@ import type { TelegramLaunch } from "../telegram/webapp";
 import type { Approval, AttemptWorkspace, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { boardKey } from "../tracker/board/api";
 import { stages } from "./TaskPage";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
@@ -154,6 +155,10 @@ describe("task list", () => {
     await user.click(screen.getByRole("button", { name: "Create task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The project's board is full.");
     expect(screen.getByLabelText("Title")).toHaveValue("Try it");
+  });
+
+  it("invalidates the board by the key the board uses (KIN-296)", () => {
+    expect(boardKey("p1")).toEqual(["board", "p1"]); // spelled out in useCreateTask to keep the board out of the first load
   });
 
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.

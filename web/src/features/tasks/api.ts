@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskList, TaskState } from "../../api/types";
-import { boardKey } from "../tracker/board/api";
 
 export interface TaskFilter {
   projectId: string; // "" = every visible project
@@ -90,7 +89,9 @@ export function useCreateTask() {
   return useMutation({
     mutationFn: (body: { projectId: string; title: string }) => api<TaskDetail>("POST", "/api/tasks", body),
     onSettled: (_d, _e, body) => {
-      void qc.invalidateQueries({ queryKey: boardKey(body.projectId) }); // KIN-296: the task has a card on the built-in board
+      // KIN-296: the task has a card on the built-in board. The board's key (boardKey) is spelled out: this module is
+      // in the first load, and importing it would pull the board in as well.
+      void qc.invalidateQueries({ queryKey: ["board", body.projectId] });
       return qc.invalidateQueries({ queryKey: keys.all });
     },
   });

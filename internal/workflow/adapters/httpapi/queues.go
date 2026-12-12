@@ -53,6 +53,8 @@ type QueueItemView struct {
 	TaskID          string     `json:"taskId"`
 	TaskTitle       string     `json:"taskTitle"`
 	ProjectID       string     `json:"projectId"`
+	Issue           *IssueRef  `json:"issue,omitempty"`    // the task's card or YouTrack issue
+	Priority        string     `json:"priority,omitempty"` // the card's: critical | high | normal | low; absent without a card (queued as normal)
 	StepKey         string     `json:"stepKey,omitempty"`
 	StepTitle       string     `json:"stepTitle,omitempty"`
 	Phase           string     `json:"phase,omitempty"` // plan | implement | review | publish
@@ -122,6 +124,7 @@ func queueItems(items []app.QueueItem) []QueueItemView {
 	out := make([]QueueItemView, 0, len(items))
 	for _, it := range items {
 		v := QueueItemView{ID: it.ID, Kind: it.Kind, TaskID: it.TaskID, TaskTitle: it.TaskTitle, ProjectID: it.ProjectID,
+			Issue: issueRef(it.Issue), Priority: string(it.Priority),
 			StepKey: it.StepKey, StepTitle: it.StepTitle, Phase: it.Phase, Agent: it.Agent, Status: it.Status,
 			Position: it.Position, RunnerID: it.RunnerID, PinnedRunner: it.PinnedRunner,
 			EligibleRunners: append([]string{}, it.EligibleRunners...), WaitReason: string(it.Wait),

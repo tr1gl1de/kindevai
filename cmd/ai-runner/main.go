@@ -438,7 +438,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return err
 	}
-	agents := cliAgents(home, exec.LookPath, logger) // KIN-79 CLI agents
+	look := e.lookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	agents := cliAgents(home, look, logger) // KIN-79 CLI agents
 	logCLILogins(agents, logger, time.Now())
 	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
@@ -480,7 +484,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
 	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
-		&hostmetrics.Reporter{Source: metrics}}
+		&hostmetrics.Reporter{Source: metrics}, cliStatusReporter(exe, home, look)}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
 		rep.Recheck = updates.Changed() // KIN-257: an outcome that needs no restart is reported at once

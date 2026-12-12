@@ -1,0 +1,190 @@
+import type { TFunction } from "i18next";
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { isApiError } from "../../../api/client";
+import type { IssueDetail, IssueRun, TaskState, WaitReason } from "../../../api/types";
+import { Button, buttonClass } from "../../../ui/Button";
+import { Card } from "../../../ui/Card";
+import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { errorMessage } from "../../../ui/errors";
+import { FormAlert } from "../../../ui/feedback";
+import { formatDateTime } from "../../../ui/format";
+import { useNotify } from "../../../ui/notify";
+import { RelativeTime } from "../../../ui/RelativeTime";
+import { TaskStateBadge } from "../../tasks/badges";
+import { useIssueRuns, useRunAgent } from "./api";
+import { isArchived } from "./model";
+
+const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
+
+/** Why the agent did not start, for every answer of POST /api/issues/{key}/run. */
+export function runErrorMessage(t: TFunction, e: unknown): string {
+  if (isApiError(e)) {
+    switch (e.code) {
+      case "blocked_by_open_issue":
+        return t("issue.err_blocked");
+      case "task_active":
+        return t("issue.err_active");
+      case "not_local_tracker":
+        return t("issue.err_youtrack");
+      case "planner_unavailable":
+        return t("issue.err_planner");
+      case "forbidden":
+        return t("issue.err_forbidden");
+      case "not_found":
+        return t("issue.err_gone");
+      case "conflict":
+        return t("issue.err_conflict");
+      case "validation":
+        return t("issue.err_title");
+    }
+  }
+  return errorMessage(t, e);
+}
+
+/**
+ * The card's agent: its task's live state, "Run with agent" with the reason when it is not available (role, YouTrack
+ * project, active task, open blocking cards — which only the Owner may override, confirmed), and the previous runs.
+ */
+export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: boolean }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const run = useRunAgent(issue);
+  const runs = useIssueRuns(issue.key);
+  const [confirm, setConfirm] = useState<"run" | "force">();
+  const [error, setError] = useState<string>();
+  const archived = isArchived(issue);
+  const task = issue.task;
+  const active = !!task && !ended(task.state);
+  const blockers = issue.links.filter((l) => l.kind === "blocked_by" && !l.issue.done);
+  const blocked = blockers.length > 0;
+  const previous = (runs.data ?? []).filter((r) => r.taskId !== task?.id);
+  const reason = archived ? t("issue.runYouTrack") : !issue.canRun ? t("issue.runNoRight") : active ? t("issue.runActive") : undefined;
+  const how = task?.state === "FAILED" ? "retry" : task || previous.length > 0 ? "runAgain" : "run";
+  const label = t(`issue.${how}`);
+  const whyId = useId();
+  const force = confirm === "force";
+  // The Run button goes away once the agent works: the focus it had moves to the task's state, not to the page.
+  const stateRef = useRef<HTMLOutputElement>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!active || !started.current || confirm) return;
+    started.current = false;
+    if (!document.activeElement || document.activeElement === document.body) stateRef.current?.focus();
+  }, [active, confirm]);
+
+  return (
+    <Card title={t("issue.agentPanel")} className="issue-agent">
+      {/* Always in place, so a change of the task's state is announced. */}
+      <output ref={stateRef} tabIndex={-1} className="issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
+      {task && (
+        <p>
+          <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
+            {t("issue.openTask")}
+          </Link>
+        </p>
+      )}
+      {blocked && !active && !archived && (
+        <div className="issue-blocked" id={reason ? undefined : whyId}>
+          <h3>{t("issue.blockedTitle")}</h3>
+          <p>{t("issue.blockedText")}</p>
+          <ul>
+            {blockers.map((b) => (
+              <li key={b.issue.id}>
+                <Link to={`/issues/${encodeURIComponent(b.issue.key)}`}>
+                  {b.issue.key} {b.issue.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {issue.canRun && !isOwner && <p>{t("issue.forceOwnerOnly")}</p>}
+        </div>
+      )}
+      <FormAlert message={error} />
+      {!active && !archived && (
+        <div className="issue-form-actions">
+          <Button
+            variant="primary"
+            disabled={!!reason || blocked}
+            aria-describedby={whyId}
+            loading={run.isPending}
+            loadingText={t("issue.running")}
+            onClick={() => setConfirm("run")}
+          >
+            {label}
+          </Button>
+          {blocked && isOwner && !reason && (
+            <Button disabled={run.isPending} onClick={() => setConfirm("force")}>
+              {t("issue.force")}
+            </Button>
+          )}
+        </div>
+      )}
+      {(reason || !blocked) && <p id={whyId} className="muted small">{reason ?? t("issue.runHint")}</p>}
+      {previous.length > 0 && <PreviousRuns runs={previous} />}
+      {confirm && (
+        <ConfirmDialog
+          tone={force ? "danger" : "primary"}
+          title={t(force ? "issue.forceTitle" : "issue.runTitle", { key: issue.key })}
+          text={
+            force
+              ? t("issue.forceText", { keys: blockers.map((b) => b.issue.key).join(", ") })
+              : t(`issue.${how}Text`, { title: issue.title })
+          }
+          confirmLabel={force ? t("issue.force") : label}
+          cancelLabel={t("issue.runCancel")}
+          busy={run.isPending}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => {
+            setError(undefined);
+            run.mutate(force, {
+              onSuccess: () => {
+                started.current = true;
+                notify(t("issue.runStarted", { key: issue.key }));
+              },
+              onError: (e) => setError(runErrorMessage(t, e)),
+              onSettled: () => setConfirm(undefined),
+            });
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+function TaskState({ state, reason }: { state: TaskState; reason?: WaitReason }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <TaskStateBadge state={state} /> <span>{reason ? t(`tasks.block_${reason}`) : t(`taskPage.status_${state}`)}</span>
+    </>
+  );
+}
+
+/** The tasks of earlier runs: a new run of a finished card leaves them without a card, so the card keeps the way back. */
+function PreviousRuns({ runs }: { runs: IssueRun[] }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <div className="issue-runs">
+      <h3>{t("issue.previousRuns")}</h3>
+      <ul>
+        {runs.map((r) => (
+          <li key={r.taskId}>
+            <TaskStateBadge state={r.state} />{" "}
+            <Link
+              to={`/tasks/${encodeURIComponent(r.taskId)}`}
+              aria-label={r.startedAt && t("issue.openTaskOf", { date: formatDateTime(r.startedAt, i18n.language) })}
+            >
+              {t("issue.openTask")}
+            </Link>
+            <span className="muted small">
+              {r.startedAt && <RelativeTime iso={r.startedAt} />}
+              {r.startedByName && ` · ${t("issue.runBy", { name: r.startedByName })}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

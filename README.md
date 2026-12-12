@@ -66,7 +66,8 @@ system-wide. To upgrade, run it again with `--upgrade` (see [Upgrading with one 
 # Control Plane on http://127.0.0.1:8080
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 
-# Runner: asks for the one-time token from Runners -> Add runner (input hidden, never an argument)
+# Runner: open Runners -> Add runner and copy the command (your address is filled in); it asks for the one-time
+# token shown there (input hidden, never an argument)
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 ```
 
@@ -191,11 +192,21 @@ and moves no data. On the built-in board the project's YouTrack intake is paused
 linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
 and the state map.
 
+**Import from YouTrack** (same tab, Owner and project admin, KIN-252) is a separate, explicit action for a project on
+the built-in board that is still linked to a YouTrack project. *Check open issues* lists them with a suggested column
+for each state and what is left out; *Import* then creates one card per issue: title, description, state, priority,
+estimate, tags as labels, comments (author and date as text), links between imported issues and a reference to the
+source. It runs in small steps through the outbox, survives a restart, can be cancelled or continued, and only reads
+YouTrack. Importing again adds new issues only: existing cards are never changed, deleted ones do not come back.
+Attachments, assignees, and issues or comments with restricted visibility are not imported, and the agent never starts
+by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/preview|start|cancel`.
+
 **Blockers** (`GET /api/blockers`) answer who and where blocks which task, for local and YouTrack projects: pending
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
-`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. A card's new blocker (a
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
+the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
 `blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
 under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
 Mini App there (KIN-249).
@@ -218,9 +229,12 @@ and is shown as removed with the reason.
 
 ### Runners
 
-The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid
-10 minutes, only its SHA-256 is stored) and the command to run there, `ai-runner enroll --server <URL>`, which asks
-for the token on stdin, so it never appears in argv or shell history. The runner generates an Ed25519 key pair and
+The Owner adds a machine on the **Runners** page: **Add runner** opens a dialog with the ready
+`install.sh … runner --server <URL>` command (the first `--public-url` origin, else the browser's address; a release
+build pins its own `--version`) and, apart from it, a one-time enrollment token (256 bits, valid 10 minutes, only its
+SHA-256 is stored). The installer asks for the token on the terminal, so it never appears in argv or shell history.
+The dialog follows the machine (registered → approve → online), replaces an expired token in place and warns when the
+address is loopback or plain HTTP (KIN-266). With the binary already there, `ai-runner enroll --server <URL>` does the same. The runner generates an Ed25519 key pair and
 registers its public key at the public, rate-limited `POST /api/runners/enroll`; it becomes **pending** and cannot
 connect or receive work. The Owner compares the OpenSSH-style fingerprint (`SHA256:…`, the same as `ssh-keygen -lf`)
 with `ai-runner fingerprint` on the machine and approves it for an explicit list of projects; later they can change the
@@ -924,9 +938,14 @@ directory, created 0700), so the runner's logins stay apart from yours. Log the 
 ```bash
 claude setup-token                          # on any machine with a browser: prints a token valid for one year
 ai-runner cli-login claude --cli-home <dir> # paste it (hidden prompt; or stdin, or --token-file <0600 file>)
-ai-runner cli-login codex --cli-home <dir> -- --with-api-key   # runs `codex login` with HOME=<dir>
+printenv OPENAI_API_KEY | ai-runner cli-login codex --cli-home <dir> -- --with-api-key  # `codex login` with HOME=<dir>
 ai-runner cli-login status --cli-home <dir>                    # what each CLI is logged in with, token expiry
 ```
+
+The runner also tells the panel whether each CLI is installed, its version and whether it is signed in
+(`claude auth status` / `codex login status`, the exit code only; never a token, an account or a path): on connect,
+every 5 minutes and within about 15 seconds of a change to a login file (a macOS keychain login: up to 5 minutes). `GET /api/runners` carries it as `clis`, with the commands to
+sign in on that machine. It is informational: routing and permissions ignore it (KIN-281).
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
@@ -1199,7 +1218,7 @@ sudo sysctl --system
    ```bash
    claude setup-token                               # on any machine with a browser
    ai-runner cli-login claude                       # paste the token (hidden prompt)
-   ai-runner cli-login codex -- --with-api-key      # Codex: an API key
+   printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key  # Codex: an API key
    ai-runner cli-login status
    ```
 5. `ai-runner test-network` checks the egress and whether strict egress is available. Start the service with

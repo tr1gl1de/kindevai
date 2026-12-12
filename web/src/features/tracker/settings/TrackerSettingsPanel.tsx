@@ -7,6 +7,7 @@ import { ErrorState } from "../../../ui/feedback";
 import { Skeleton } from "../../../ui/Skeleton";
 import { useTrackerSettings } from "./api";
 import { BoardSettingsForm } from "./BoardSettingsForm";
+import { ImportSection } from "./ImportSection";
 import { ProviderSection } from "./ProviderSection";
 import { ReadOnlySettings } from "./ReadOnlySettings";
 import "../settingsStyles";
@@ -36,10 +37,11 @@ function Loaded({ project, settings, canManage }: { project: Project; settings: 
     <>
       <ProviderSection project={project} settings={settings} canManage={canManage} unsaved={dirty} />
       {settings.provider === "youtrack" && <p className="muted">{t("trackerSettings.boardYoutrackNote")}</p>}
-      {canManage ? (
+      {canManage && settings.provider === "local" && <ImportSection projectId={project.id} settings={settings} />}
+      {canManage && settings.provider === "local" ? (
         <BoardSettingsForm projectId={project.id} settings={settings} onDirty={setDirty} />
       ) : (
-        <ReadOnlySettings settings={settings} />
+        <ReadOnlySettings settings={settings} note={!canManage} />
       )}
     </>
   );

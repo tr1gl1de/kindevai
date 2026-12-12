@@ -20,8 +20,11 @@ type IssueDetails struct {
 	Task      *TaskSummary
 	Links     []LinkDetails
 	Names     map[string]string // user id -> login (assignee, creator)
+	Provider  domain.Provider
+	Linked    *domain.ImportProject // an archived card: the YouTrack project the tasks come from now, if linked
 	CanRun    bool
 	CanManage bool
+	Source    *domain.IssueSource // where an imported card came from (KIN-252)
 }
 
 // LinkDetails is a link seen from the card.
@@ -70,8 +73,8 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		if err != nil {
 			return err
 		}
-		if !p.access.CanEditIssues() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
 		}
 		if n, err := s.Repo.CountIssues(ctx, in.ProjectID); err != nil {
 			return err
@@ -277,8 +280,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	if err != nil {
 		return IssueDetails{}, err
 	}
-	d := IssueDetails{Issue: i, Key: i.Key(p.settings.Key).String(), CanRun: p.access.CanRunIssueAgent(),
-		CanManage: p.access.CanManageTracker()}
+	d := IssueDetails{Issue: i, Key: i.Key(p.settings.Key).String(), Provider: p.settings.Provider,
+		CanRun: p.access.CanRunIssueAgent() && !p.archived(), CanManage: p.access.CanManageTracker() && !p.archived()}
+	if d.Linked, err = s.linkedProject(ctx, p); err != nil {
+		return IssueDetails{}, err
+	}
 	links, err := s.Repo.Links(ctx, i.ID)
 	if err != nil {
 		return IssueDetails{}, err
@@ -320,6 +326,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	if t, ok := ts[i.ID]; ok {
 		d.Task = &t
 	}
+	if src, err := s.Repo.SourceOfIssue(ctx, i.ID); err == nil {
+		d.Source = &src
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return IssueDetails{}, err
+	}
 	d.Names, err = s.People.Names(ctx, nonEmpty(i.Assignee.UserID(), i.CreatedBy))
 	return d, err
 }
@@ -346,8 +357,8 @@ func (s *Service) PatchIssue(ctx context.Context, a projects.Actor, key string, 
 		if err != nil {
 			return err
 		}
-		if !p.access.CanEditIssues() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
 		}
 		if i.Version != in.Version {
 			return domain.ErrConflict
@@ -448,8 +459,8 @@ func (s *Service) DeleteIssue(ctx context.Context, a projects.Actor, key string,
 		if err != nil {
 			return err
 		}
-		if !p.access.CanManageTracker() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanManageTracker()); err != nil {
+			return err
 		}
 		if i.Version != version {
 			return domain.ErrConflict
@@ -489,8 +500,8 @@ func (s *Service) MoveIssue(ctx context.Context, a projects.Actor, key string, m
 		if err != nil {
 			return err
 		}
-		if !p.access.CanEditIssues() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
 		}
 		if i.Version != m.Version {
 			return domain.ErrConflict
@@ -562,13 +573,4 @@ func (s *Service) cancelIfActive(ctx context.Context, a projects.Actor, issueID 
 		return domain.ErrActiveTask
 	}
 	return c.CancelForIssue(ctx, issueID, a)
-}
-
-// History is GET /api/issues/{key}/history: the newest limit events, oldest first.
-func (s *Service) History(ctx context.Context, a projects.Actor, key string, limit int) ([]domain.IssueEvent, error) {
-	_, i, err := s.issueByKey(ctx, a, key)
-	if err != nil {
-		return nil, err
-	}
-	return s.Repo.Events(ctx, i.ID, limit)
 }

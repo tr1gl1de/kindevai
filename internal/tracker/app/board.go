@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -32,8 +33,9 @@ type Board struct {
 	Labels        []domain.Label
 	Names         map[string]string
 	DoneTruncated bool
-	Blockers      map[string][]Blocker // card id -> what holds it (KIN-244)
-	BlockersStamp string               // changes with the workflow's blockers (BoardVersion)
+	Blockers      map[string][]Blocker  // card id -> what holds it (KIN-244)
+	BlockersStamp string                // changes with what is not in the version: blockers, the link (BoardVersion)
+	Linked        *domain.ImportProject // an archive: the YouTrack project the tasks come from now, if linked
 }
 
 // BoardVersion returns the board's current version and blockers stamp (together its ETag) for a conditional GET,
@@ -43,11 +45,35 @@ func (s *Service) BoardVersion(ctx context.Context, a projects.Actor, projectID 
 	if err != nil {
 		return 0, "", err
 	}
-	if s.Blockers == nil {
-		return p.settings.BoardVersion, "", nil
+	linked, err := s.linkedProject(ctx, p)
+	if err != nil || s.Blockers == nil {
+		return p.settings.BoardVersion, linkStamp(linked), err
 	}
 	work, err := s.Blockers.Work.WorkBlockers(ctx, []string{projectID})
-	return p.settings.BoardVersion, stamp(work), err
+	return p.settings.BoardVersion, stamp(work) + linkStamp(linked), err
+}
+
+// linkedProject is the YouTrack project an archived board points to; nil for a local board, and while the project is
+// not linked or YouTrack is not connected.
+func (s *Service) linkedProject(ctx context.Context, p project) (*domain.ImportProject, error) {
+	if !p.archived() || s.Linked == nil {
+		return nil, nil
+	}
+	l, err := s.Linked.LinkedProject(ctx, p.settings.ProjectID)
+	if errors.Is(err, domain.ErrImportUnlinked) || errors.Is(err, ErrSourceNotConnected) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
+func linkStamp(l *domain.ImportProject) string {
+	if l == nil {
+		return ""
+	}
+	return "|" + l.URL()
 }
 
 // Board is GET /api/projects/{id}/board. It runs a fixed number of queries whatever the number of cards.
@@ -120,6 +146,10 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 			return Board{}, err
 		}
 	}
+	if b.Linked, err = s.linkedProject(ctx, p); err != nil {
+		return Board{}, err
+	}
+	b.BlockersStamp += linkStamp(b.Linked)
 	b.Names, err = s.People.Names(ctx, uniq(users))
 	return b, err
 }

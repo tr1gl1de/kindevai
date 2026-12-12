@@ -126,18 +126,23 @@ func openPrompt(name string) (*os.File, error) {
 
 // env is the CLI's whole environment: operator variables, the dialect's, then the fixed base (which wins).
 func (a *Adapter) env() ([]string, error) {
-	path := a.Config.Path
-	if path == "" {
-		path = DefaultPath + ":" + filepath.Dir(a.Config.Binary)
-	}
 	login, _, err := a.Dialect.LoginEnv(a.Config.Home)
 	if err != nil {
 		return nil, err
 	}
+	return a.baseEnv(login), nil
+}
+
+// baseEnv is env with the given login variables.
+func (a *Adapter) baseEnv(login []string) []string {
+	path := a.Config.Path
+	if path == "" {
+		path = DefaultPath + ":" + filepath.Dir(a.Config.Binary)
+	}
 	env := append([]string{}, a.Config.Env...)
 	env = append(env, login...)
 	env = append(env, a.Dialect.Env()...)
-	return append(env, "HOME="+a.Config.Home, "PATH="+path, "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1"), nil
+	return append(env, "HOME="+a.Config.Home, "PATH="+path, "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1")
 }
 
 // tailBuffer keeps the last stderrTail bytes written to it.

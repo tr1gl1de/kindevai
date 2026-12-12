@@ -25,7 +25,7 @@ func TestDemoSeedHasABoard(t *testing.T) {
 		t.Fatalf("board columns (category, cards, WIP limit):\n%s\nwant:\n%s", got, want)
 	}
 	checks := map[string]string{
-		"SELECT count(*) FROM tracker_links WHERE kind = 'blocks'":                   "1\n",
+		"SELECT count(*) FROM tracker_links WHERE kind = 'blocks'":                   "2\n",
 		"SELECT count(*) FROM tracker_issues WHERE blocked_note != ''":               "1\n",
 		"SELECT count(*) FROM tracker_issues WHERE assignee = 'agent'":               "4\n",
 		"SELECT count(*) FROM tracker_issues WHERE assignee GLOB 'user:*'":           "6\n",
@@ -34,6 +34,29 @@ func TestDemoSeedHasABoard(t *testing.T) {
 		"SELECT count(*) FROM tracker_issues WHERE estimate_minutes IS NOT NULL":     "8\n",
 	}
 	for q, want := range checks {
+		if got := queryText(t, d, q); got != want {
+			t.Errorf("%s = %q, want %q", q, got, want)
+		}
+	}
+}
+
+// AC (KIN-246, card screen in the visual suite): one demo card has the whole card page — a previous run whose task
+// exists, comments by people and the agent, a file, a link — and nothing on the board happens after the seed's now.
+func TestDemoSeedHasACardWithAStory(t *testing.T) {
+	t.Parallel()
+	dir := demoTemplate.copy(t)
+	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	card := "(SELECT id FROM tracker_issues WHERE title = 'Show refund status on the order page')"
+	for q, want := range map[string]string{
+		"SELECT t.title, t.state FROM tracker_issue_events e JOIN tasks t ON t.id = e.new WHERE e.field = 'run' AND e.issue_id = " + card: "Show refund status on the order page COMPLETED\n",
+		"SELECT author_kind, count(*) FROM tracker_comments WHERE issue_id = " + card + " GROUP BY 1 ORDER BY 1":                          "agent 1\nuser 2\n",
+		"SELECT name FROM tracker_attachments WHERE issue_id = " + card:                                                                   "decline-reasons.md\n",
+		"SELECT count(*) FROM tracker_issue_events WHERE at > (SELECT max(last_seen_at) FROM alerts)":                                     "0\n",
+	} {
 		if got := queryText(t, d, q); got != want {
 			t.Errorf("%s = %q, want %q", q, got, want)
 		}

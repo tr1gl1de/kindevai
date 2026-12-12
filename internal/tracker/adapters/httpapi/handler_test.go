@@ -95,8 +95,19 @@ func (fakeProjects) CanAssign(_ context.Context, projectID, userID string) (bool
 // fakeWorkflow reports the workflow tasks of cards.
 type fakeWorkflow struct {
 	tasks     map[string]app.TaskSummary
+	byID      map[string]app.TaskSummary // task id -> task (KIN-246)
 	cancelled []string
 	active    []string
+}
+
+func (w *fakeWorkflow) TasksByID(_ context.Context, ids []string) (map[string]app.TaskSummary, error) {
+	out := map[string]app.TaskSummary{}
+	for _, id := range ids {
+		if t, ok := w.byID[id]; ok {
+			out[id] = t
+		}
+	}
+	return out, nil
 }
 
 func (w *fakeWorkflow) StartForIssue(context.Context, app.RunRequest) (string, error) { return "", nil }
@@ -121,6 +132,7 @@ func (w *fakeWorkflow) CancelForIssue(_ context.Context, issueID string, _ proje
 type env struct {
 	t   *testing.T
 	h   http.Handler
+	mux *http.ServeMux
 	db  *sql.DB
 	wf  *fakeWorkflow
 	svc *app.Service
@@ -156,7 +168,7 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{t: t, h: h, db: d, wf: wf, svc: svc}
+	return &env{t: t, h: h, mux: mux, db: d, wf: wf, svc: svc}
 }
 
 func (e *env) do(user, method, path string, body any, hdr ...string) *httptest.ResponseRecorder {

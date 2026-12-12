@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { ProvisioningJob, Runner } from "../../api/types";
-import { buttonClass } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
@@ -11,6 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { AddRunnerDialog } from "../runners/AddRunner";
 import { useRunners } from "../runners/api";
 import { finalStatus, useNodeMetrics, useProvisioningJobs } from "./api";
 import { UpdateOutdatedAgents } from "./AgentUpdate";
@@ -27,8 +28,9 @@ export function ServersPage() {
   // KIN-257: while an agent update runs, refresh until its outcome arrives.
   const runners = useRunners((rs) => (rs?.some((r) => r.agentUpdatePending) ? 10_000 : false));
   const empty = runners.data !== undefined && listedServers(runners.data).length === 0;
-  const add = (
-    <Link to="/servers/add" className={buttonClass("primary")}>
+  const [adding, setAdding] = useState(false);
+  const overSsh = (variant: "primary" | "secondary") => (
+    <Link to="/servers/add" className={buttonClass(variant)}>
       {t("servers.add")}
     </Link>
   );
@@ -39,7 +41,7 @@ export function ServersPage() {
         {!empty && (
           <div className="page-head-actions">
             {runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
-            {add}
+            {overSsh("primary")}
           </div>
         )}
       </div>
@@ -55,12 +57,24 @@ export function ServersPage() {
           cardsBelow={LIST_CARDS_BELOW}
           error={runners.isError && <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />}
           empty={
-            <EmptyState title={t("servers.empty")} action={add}>
+            <EmptyState
+              title={t("servers.empty")}
+              action={
+                // KIN-266: the ready install command first, SSH as the alternative.
+                <>
+                  <Button variant="primary" onClick={() => setAdding(true)}>
+                    {t("runners.add")}
+                  </Button>
+                  {overSsh("secondary")}
+                </>
+              }
+            >
               <p className="muted">{t("servers.emptyHint")}</p>
             </EmptyState>
           }
         />
       </Section>
+      {adding && <AddRunnerDialog onClose={() => setAdding(false)} />}
     </>
   );
 }

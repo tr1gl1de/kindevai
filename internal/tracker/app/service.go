@@ -22,9 +22,10 @@ type Service struct {
 	Projects ProjectCatalog
 	People   People
 	Workflow Workflow
-	Runs     AutoRunner // optional (KIN-242)
-	Blockers *Blockers  // optional (KIN-244): what holds the cards, on the board
-	Notifier Notifier   // optional (KIN-249): tells people about a card's new blocker
+	Runs     AutoRunner     // optional (KIN-242)
+	Blockers *Blockers      // optional (KIN-244): what holds the cards, on the board
+	Linked   LinkedProjects // optional (KIN-261): the YouTrack project an archived board points to
+	Notifier Notifier       // optional (KIN-249): tells people about a card's new blocker
 	// AttachmentRows, Files and Intake keep card attachments (KIN-250); any of them nil: attachments are off.
 	AttachmentRows AttachmentRepository
 	Files          FileStore
@@ -41,6 +42,23 @@ var errNotWired = errors.New("tracker: transactions or audit log not configured"
 type project struct {
 	access   projects.Access
 	settings domain.Settings
+}
+
+// archived reports that the project's tasks come from another tracker: its built-in board is a read-only archive
+// (KIN-261, RFC §9).
+func (p project) archived() bool { return p.settings.Provider != domain.ProviderLocal }
+
+// change is the check in front of every write to a project's cards, columns and labels: allowed is the actor's right
+// to make it (domain.ErrForbidden), and an archive takes no writes from anybody (domain.ErrNotLocalTracker).
+// TestArchiveRefusesEveryWrite goes through all write routes.
+func (p project) change(allowed bool) error {
+	switch {
+	case !allowed:
+		return domain.ErrForbidden
+	case p.archived():
+		return domain.ErrNotLocalTracker
+	}
+	return nil
 }
 
 func actorRef(a projects.Actor) string { return "user:" + a.UserID }

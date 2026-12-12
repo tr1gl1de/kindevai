@@ -412,7 +412,7 @@ describe("grouped navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     const labels = within(nav).getAllByRole("list").map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent);
     expect(labels).toEqual(["Work", "Infrastructure", "Administration"]);
-    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Approvals", "Alerts"]);
+    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Blockers & queue", "Approvals", "Alerts"]);
     expect(groupLinks("Infrastructure")).toEqual(["Servers", "Runners", "GitHub runners", "Agents", "Network", "Storage"]);
     expect(groupLinks("Administration")).toEqual(["Users", "Integrations", "Telegram", "Maintenance", "Audit log"]);
     for (const link of within(nav).getAllByRole("link")) {
@@ -434,7 +434,7 @@ describe("grouped navigation", () => {
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("list")).toHaveLength(1);
-    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Approvals", "Alerts"]);
+    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Blockers & queue", "Approvals", "Alerts"]);
     expect(within(nav).queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
   });
 
@@ -466,7 +466,7 @@ describe("grouped navigation", () => {
     );
     await renderApp("/", "ru");
     await screen.findByRole("heading", { level: 1, name: "Обзор" });
-    expect(groupLinks("Работа", "Основное меню")).toEqual(["Обзор", "Проекты", "Доска", "Задачи", "Согласования", "Алерты"]);
+    expect(groupLinks("Работа", "Основное меню")).toEqual(["Обзор", "Проекты", "Доска", "Задачи", "Блокеры и очередь", "Согласования", "Алерты"]);
     expect(groupLinks("Инфраструктура", "Основное меню")).toHaveLength(6);
     expect(groupLinks("Администрирование", "Основное меню")).toHaveLength(5);
     expect(await screen.findByRole("link", { name: "Согласования 3 ждут решения" })).toBeInTheDocument();

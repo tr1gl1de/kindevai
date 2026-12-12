@@ -16,8 +16,8 @@ func (s *Service) linkBetween(ctx context.Context, a projects.Actor, key, kind, 
 	if err != nil {
 		return project{}, domain.Issue{}, domain.Issue{}, domain.Link{}, err
 	}
-	if !p.access.CanEditIssues() {
-		return project{}, domain.Issue{}, domain.Issue{}, domain.Link{}, domain.ErrForbidden
+	if err := p.change(p.access.CanEditIssues()); err != nil {
+		return project{}, domain.Issue{}, domain.Issue{}, domain.Link{}, err
 	}
 	ok, err := domain.ParseIssueKey(otherKey)
 	if err != nil || ok.Key != p.settings.Key {

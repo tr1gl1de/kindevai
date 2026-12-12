@@ -212,11 +212,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
-	trk := newTracker(inst, identity, audit, logger) // KIN-241 local tracker (wired to the workflow below, KIN-242)
-	modules = append(modules, trk.HTTP)
-	integ.Service.Trackers = integrationTrackers{trk.Service}         // KIN-248: the intake follows the project's tracker
-	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
-	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
+	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
+	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
+	integ.Service.Trackers = integrationTrackers{trk.Service}                     // KIN-248: the intake follows the project's tracker
+	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
+	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
 	wireCardNotices(trk.Service, msg, alerts)                   // KIN-249 a card's new blocker in Telegram
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
@@ -266,8 +266,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
-	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger))                        // KIN-243 agent queues
-	modules = append(modules, wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})) // KIN-244 blockers
+	queues := newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)                          // KIN-243 agent queues
+	blockers := wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online}) // KIN-244 blockers
+	modules = append(modules, queues, blockers)
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
@@ -279,8 +280,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)            // KIN-168 mirror sizes and prune
-	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)                // KIN-232 update agents from the panel
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)     // KIN-232 update agents from the panel
+	if err := wireRunnerInstall(modules, *publicURL, version); err != nil {                     // KIN-266 the install command of Add runner
+		return err
+	}
 	prov, err := newProvisioning(ctx, inst, audit, stepUp.HTTP.RequireStepUp, modules, *publicURL, logger) // KIN-210 SSH provisioning
 	if err != nil {
 		return err
@@ -302,6 +306,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
 		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync
 	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
+		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
 		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()
 		defer startDemoTerminal(ctx, demo, term.broker)() // KIN-183: a simulated shell, never a process

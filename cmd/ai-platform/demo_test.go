@@ -155,8 +155,8 @@ func TestDemoSeedListsTheExpectedTasksPerState(t *testing.T) {
 	for _, x := range list.Tasks {
 		got[x.State]++
 	}
-	want := map[string]int{"COMPLETED": 12, "FAILED": 2, "CANCELLED": 1, "BLOCKED": 1, "VERIFYING": 2,
-		"AWAITING_APPROVAL": 2, "RUNNING": 1, "READY": 1, "ANALYZING": 1, "CREATED": 2}
+	want := map[string]int{"COMPLETED": 12, "FAILED": 2, "CANCELLED": 1, "BLOCKED": 2, "VERIFYING": 2,
+		"AWAITING_APPROVAL": 2, "RUNNING": 2, "READY": 2, "ANALYZING": 1, "CREATED": 2}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("tasks per state = %v, want %v", got, want)
 	}
@@ -253,17 +253,17 @@ func TestDemoSeedLeavesTheSameAlertsOpen(t *testing.T) {
 		got := queryText(t, d, `SELECT a.kind, coalesce(r.hostname, a.subject) FROM alerts a
 			LEFT JOIN runners r ON a.subject IN (r.id, r.id || '/workspaces')
 			WHERE a.state = 'OPEN' ORDER BY a.kind, 2`)
-		want := "runner_unreachable win-ws-07\nstorage_level anna-macbook\ntask_blocked " + taskBlockedSubject(t, d) + "\n"
+		want := "runner_unreachable win-ws-07\nstorage_level anna-macbook\n" + blockedTaskAlerts(t, d)
 		if got != want {
 			t.Fatalf("open alerts:\n%s\nwant:\n%s", got, want)
 		}
 	}
 }
 
-// taskBlockedSubject is the seeded blocked task's ID.
-func taskBlockedSubject(t *testing.T, d *sql.DB) string {
+// blockedTaskAlerts are the rows expected for the seeded blocked tasks (a refused merge, a runner that went offline).
+func blockedTaskAlerts(t *testing.T, d *sql.DB) string {
 	t.Helper()
-	return strings.TrimSpace(queryText(t, d, "SELECT id FROM tasks WHERE state = 'BLOCKED'"))
+	return queryText(t, d, "SELECT 'task_blocked', id FROM tasks WHERE state = 'BLOCKED' ORDER BY id")
 }
 
 // AC (KIN-154): make demo recreates and make demo-clean removes only a directory the seed made.

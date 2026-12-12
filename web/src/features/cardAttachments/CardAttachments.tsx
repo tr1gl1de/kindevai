@@ -26,13 +26,14 @@ import {
  * picker (file input with a label, drag & drop) for members who edit cards, checking the card's limits before
  * uploading. Names are untrusted and rendered as text only.
  */
-export function CardAttachments({ issueKey }: { issueKey: string }) {
+export function CardAttachments({ issueKey, headingLevel = 3 }: { issueKey: string; headingLevel?: 2 | 3 }) {
   const { t } = useTranslation();
   const q = useCardAttachments(issueKey);
   const headingId = useId();
+  const Heading = `h${headingLevel}` as const;
   return (
     <section className="card-attachments" aria-labelledby={headingId} aria-busy={q.isPending}>
-      <h3 id={headingId}>{t("cardAttachments.title")}</h3>
+      <Heading id={headingId}>{t("cardAttachments.title")}</Heading>
       {q.isPending && <p className="muted">{t("cardAttachments.loading")}</p>}
       {q.isError && <FormAlert message={errorMessage(t, q.error)} />}
       {q.data && <Files issueKey={issueKey} data={q.data} />}

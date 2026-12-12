@@ -134,7 +134,8 @@ Create the App and connect repositories: [GitHub App](github.md).
 
 ## Add runners
 
-[Connecting runners](runners.md) — installer, SSH provisioning, CLI logins.
+Open **Runners → Add runner** and copy the ready command. All ways to connect a machine and the CLI logins:
+[Connecting runners](runners.md).
 
 ## Optional: network profiles
 

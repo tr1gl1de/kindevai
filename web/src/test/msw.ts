@@ -35,6 +35,8 @@ export const handlers = [
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.
   http.get("/api/projects/:id/tracker", ({ params }) =>
     json({ projectId: params.id, provider: "youtrack", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {}, columns: [] })),
+  // KIN-252: nothing to import unless a test says otherwise.
+  http.get("/api/projects/:id/tracker/import", () => json({ available: false, reason: "not_linked", import: null })),
   http.get("/api/integrations/youtrack/intake", () =>
     json({ pollIntervalSeconds: 60, webhookSecret: { set: false, updatedAt: null }, webhookPath: "/api/webhooks/youtrack",
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
@@ -60,6 +62,13 @@ export const handlers = [
   http.get("/api/alerts", () => json([])),
   // KIN-157: the sidebar counts approvals waiting for a decision.
   http.get("/api/approvals", () => json([])),
+  // KIN-247: nothing is blocked and the agents are free unless a test says otherwise.
+  http.get("/api/blockers", () =>
+    json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [], summary: { total: 0, mine: 0, byKind: {}, byWho: {} }, truncated: false }),
+  ),
+  http.get("/api/agent-queues", () =>
+    json({ generatedAt: "2026-12-12T09:00:00Z", paused: false, runners: [], agents: [], running: [], queue: [], truncated: false }),
+  ),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>
     json({ language: "en", disabled: [], types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: false }),

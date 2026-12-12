@@ -77,8 +77,8 @@ func TestDemoRunnerPlaysALiveTaskToTheMerge(t *testing.T) {
 	defer gh.Close()
 	dir := seededDemo(t)
 	marker, err := readDemo(dir)
-	if err != nil || marker == nil || len(marker.Tasks) != 25 {
-		t.Fatalf("marker %+v, %v: want the 25 seeded tasks", marker, err)
+	if err != nil || marker == nil || len(marker.Tasks) != 28 {
+		t.Fatalf("marker %+v, %v: want the 28 seeded tasks", marker, err)
 	}
 	before := seededRows(t, dir, marker.Tasks)
 
@@ -250,9 +250,9 @@ func TestDemoRunnerPlaysAnApprovedSeededPlan(t *testing.T) {
 	defer gh.Close()
 	dir := seededDemo(t)
 	marker, err := readDemo(dir)
-	// READY, RUNNING, BLOCKED and two VERIFYING stories stay as seeded.
-	if err != nil || marker == nil || len(marker.Still) != 5 {
-		t.Fatalf("marker %+v, %v: want the 5 seeded tasks in a played state as still", marker, err)
+	// The two READY, RUNNING, BLOCKED and VERIFYING stories each stay as seeded.
+	if err != nil || marker == nil || len(marker.Still) != 8 {
+		t.Fatalf("marker %+v, %v: want the 8 seeded tasks in a played state as still", marker, err)
 	}
 	base, stop := startServe(t, dir, "--demo-pace", "5ms", "--github-api-url", gh.URL)
 	s := signInDemo(t, base)

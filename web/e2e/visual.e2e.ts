@@ -21,6 +21,10 @@ for (const s of screens) {
       await prepare(page, variant, s);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
       await settle(page);
+      if (s.open) {
+        await s.open(page);
+        await settle(page);
+      }
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect.soft(overflow, "horizontal scroll (px)").toBeLessThanOrEqual(0);

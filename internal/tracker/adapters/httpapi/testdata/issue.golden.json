@@ -49,5 +49,15 @@
     }
   ],
   "canRun": true,
-  "canManage": true
+  "canManage": true,
+  "provider": "local",
+  "youtrackProject": {
+    "key": "SHOP",
+    "href": "https://youtrack.example/issues/SHOP"
+  },
+  "source": {
+    "provider": "youtrack",
+    "key": "SHOP-12",
+    "href": "https://youtrack.example/issue/SHOP-12"
+  }
 }

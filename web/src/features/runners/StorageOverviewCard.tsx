@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageMachine, StorageVolume } from "../../api/types";
 import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { LevelBadge } from "../../ui/Badge";
 import { formatDateTime } from "../../ui/format";
 import { useStorageOverview } from "./queries";
@@ -25,7 +25,7 @@ export function StorageOverviewCard() {
     <section className="card storage-card" aria-labelledby="ov-storage">
       <h2 id="ov-storage">{t("storage.title")}</h2>
       {q.isError ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+        <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
         <Skeleton lines={2} />
       ) : (

@@ -480,9 +480,6 @@ table.compact td {
 .add-runner-status:focus {
   outline: none;
 }
-.add-runner-actions {
-  margin-top: var(--space-16);
-}
 
 /* Public IPv4 check (KIN-289): .learn-more sits tight under a page intro; here it follows buttons and hints. */
 .learn-more.egress-more {

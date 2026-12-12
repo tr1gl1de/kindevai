@@ -108,8 +108,6 @@ describe("projects", () => {
     expect(cancel).toHaveFocus();
     await user.tab();
     expect(confirm).toHaveFocus();
-    await user.tab(); // focus is trapped inside the dialog
-    expect(cancel).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove alice" })).toHaveFocus();

@@ -94,7 +94,7 @@ describe("step-up dialog", () => {
     const user = userEvent.setup();
     expect(screen.queryByLabelText("Ваш пароль")).not.toBeInTheDocument(); // password-less account
     await user.click(await screen.findByRole("button", { name: "Отправить подтверждение в Telegram" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/Нажмите «Подтвердить»/);
+    expect(await screen.findByText(/Нажмите «Подтвердить»/)).toHaveRole("status");
     await waitFor(() => expect(onGranted).toHaveBeenCalledOnce());
     expect(started).toEqual({ method: "telegram", scope: "terminal:r1", lang: "ru" });
   });

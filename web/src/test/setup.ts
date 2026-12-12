@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import "./dialog";
 import { server } from "./msw";
 
 // KIN-82: findBy*/waitFor give up after 1 s by default; an MSW round trip plus a React render can exceed that when

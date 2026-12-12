@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/Field";
 import {
   confirmWithPassword,
@@ -39,7 +39,6 @@ type TelegramState =
 export function StepUpDialog({ scope, action, methods: given, onGranted, onCancel, pollMs = 2000 }: Props) {
   const { t, i18n } = useTranslation();
   const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
   const [methods, setMethods] = useState<StepUpMethod[] | null>(given ?? null);
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string>();
@@ -60,24 +59,6 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       });
     return () => ctl.abort();
   }, [given, t]);
-
-  // Modal behaviour: inert background, Escape cancels, focus restored to the opener.
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const host = ref.current?.closest(".dialog-backdrop");
-    const others = [...document.body.children].filter((el) => el !== host && !el.hasAttribute("inert"));
-    others.forEach((el) => el.setAttribute("inert", ""));
-    ref.current?.querySelector<HTMLElement>("input, button")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      others.forEach((el) => el.removeAttribute("inert"));
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [onCancel]);
 
   // Waiting for the Telegram answer: poll the challenge until it is decided or expires.
   const waitingId = tg.phase === "waiting" ? tg.id : null;
@@ -175,60 +156,62 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
   const left = tg.phase === "waiting" ? Math.max(0, Math.ceil((tg.expiresAt - now) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
 
-  return createPortal(
-    <div className="dialog-backdrop">
-      <div ref={ref} role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`} className="dialog dialog-wide">
-        <h2 id={`${id}-title`}>{t("stepUp.title")}</h2>
-        <p id={`${id}-text`}>{t("stepUp.intro", { action })}</p>
-        {error && <p role="alert">{error}</p>}
-        {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
-        {hasPasskey && (
-          <section aria-label={t("stepUp.passkeySection")}>
-            <button type="button" className="button primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
-              {t("stepUp.confirmPasskey")}
-            </button>
-            <p className="muted">{passkeyWaiting ? <output>{t("stepUp.passkeyWaiting")}</output> : t("stepUp.passkeyHint")}</p>
-          </section>
-        )}
-        {hasPassword && (
-          <form onSubmit={submitPassword} noValidate>
-            {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
-            <TextField
-              label={t("stepUp.password")}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              error={passwordError}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <button type="submit" className={hasPasskey ? "button" : "button primary"} disabled={busy}>
-              {t("stepUp.confirmPassword")}
-            </button>
-          </form>
-        )}
-        {hasTelegram && (
-          <section aria-label={t("stepUp.telegramSection")}>
-            {(hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
-            {tg.phase === "waiting" ? (
-              <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
-            ) : (
-              <>
-                {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
-                {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
-                <button type="button" className="button" disabled={busy} onClick={() => void startTelegram()}>
-                  {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
-                </button>
-              </>
-            )}
-          </section>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={onCancel}>
-            {t("stepUp.cancel")}
+  return (
+    <Dialog
+      title={t("stepUp.title")}
+      role="alertdialog"
+      describedBy={id}
+      initialFocus="control"
+      onClose={onCancel}
+      footer={
+        <button type="button" className="button" onClick={onCancel}>
+          {t("stepUp.cancel")}
+        </button>
+      }
+    >
+      <p id={id}>{t("stepUp.intro", { action })}</p>
+      {error && <p role="alert">{error}</p>}
+      {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
+      {hasPasskey && (
+        <section aria-label={t("stepUp.passkeySection")}>
+          <button type="button" className="button primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
+            {t("stepUp.confirmPasskey")}
           </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+          <p className="muted">{passkeyWaiting ? <output>{t("stepUp.passkeyWaiting")}</output> : t("stepUp.passkeyHint")}</p>
+        </section>
+      )}
+      {hasPassword && (
+        <form onSubmit={submitPassword} noValidate>
+          {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
+          <TextField
+            label={t("stepUp.password")}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            error={passwordError}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button type="submit" className={hasPasskey ? "button" : "button primary"} disabled={busy}>
+            {t("stepUp.confirmPassword")}
+          </button>
+        </form>
+      )}
+      {hasTelegram && (
+        <section aria-label={t("stepUp.telegramSection")}>
+          {(hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
+          {tg.phase === "waiting" ? (
+            <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
+          ) : (
+            <>
+              {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
+              {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
+              <button type="button" className="button" disabled={busy} onClick={() => void startTelegram()}>
+                {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+    </Dialog>
   );
 }

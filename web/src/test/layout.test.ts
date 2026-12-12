@@ -111,7 +111,7 @@ describe("phones and the Telegram Mini App", () => {
       );
     }
     expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".notice", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom))");
+    expect(decl(".notices", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom))");
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
@@ -263,7 +263,7 @@ describe("motion", () => {
     expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
     expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
     expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
-    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
+    expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
     expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
     expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);

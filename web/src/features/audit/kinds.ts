@@ -1,21 +1,17 @@
 import type { TFunction } from "i18next";
 import type { AuditActor } from "../../api/types";
-import { en } from "../../i18n/locales/en";
 
 /** Key of a kind under audit.kinds: "<namespace>.<action>" becomes "<namespace>_<action>". */
 export function kindKey(kind: string): string {
   return kind.replace(".", "_");
 }
 
-/** Whether a kind has a translated name; the RU locale has the same keys (its type is Messages). */
-export function isKnownKind(kind: string): kind is `${string}.${string}` {
-  return Object.hasOwn(en.audit.kinds, kindKey(kind));
-}
-
-/** Translated name of a kind; a kind without a label yet (added by a later task) shows its identifier. */
+/**
+ * Translated name of a kind; a kind without a label yet (added by a later task) shows its identifier. Asks the loaded
+ * catalogue through t: importing locales/en here put the whole English catalogue into the page's chunk (KIN-268).
+ */
 export function kindLabel(t: TFunction, kind: string): string {
-  if (!isKnownKind(kind)) return kind;
-  return t(`audit.kinds.${kindKey(kind)}` as "audit.kinds.user_created");
+  return t(`audit.kinds.${kindKey(kind)}` as "audit.kinds.user_created", { defaultValue: kind });
 }
 
 /** Names of the objects a page of events refers to, keyed "<type>:<id>" (KIN-204). */

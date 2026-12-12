@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { RunnerOutputStorage } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { formatBytes, formatDateTime } from "../../ui/format";
+import { StorageMeter } from "./StorageMeter";
 import "./runners.css";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18). The
@@ -16,7 +17,7 @@ export function Usage({ o }: { o: RunnerOutputStorage }) {
   const pct = Math.min(100, Math.round(o.usedPercent));
   return (
     <>
-      <meter min={0} max={100} low={75} high={90} optimum={0} value={pct} aria-label={t("storageOutput.meterLabel", { percent: pct })} />
+      <StorageMeter label={t("storageOutput.title")} percent={pct} level={badgeLevel[o.state]} />
       <p>
         <LevelBadge level={badgeLevel[o.state]}>{t(`storageOutput.state_${o.state}`)}</LevelBadge>{" "}
         {t("storageOutput.used", { used: formatBytes(o.usedBytes, lng), limit: formatBytes(o.limitBytes, lng), percent: pct })}

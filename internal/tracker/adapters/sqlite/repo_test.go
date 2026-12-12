@@ -84,6 +84,27 @@ func TestSettingsSaveBumpsVersionAndKeyIsUnique(t *testing.T) {
 	}
 }
 
+// KIN-268: the Overview asks whether a missing YouTrack connection matters to any project.
+func TestAnyOnYouTrack(t *testing.T) {
+	t.Parallel()
+	r, _ := setup(t) // one project on the built-in board
+	ctx := t.Context()
+	if ok, err := r.AnyOnYouTrack(ctx); err != nil || ok {
+		t.Fatalf("built-in board only = %v, %v", ok, err)
+	}
+	s, err := r.Settings(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Provider = domain.ProviderYouTrack
+	if err := r.SaveSettings(ctx, &s); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.AnyOnYouTrack(ctx); err != nil || !ok {
+		t.Fatalf("a project on YouTrack = %v, %v", ok, err)
+	}
+}
+
 func TestIssueOptimisticSaveAndDelete(t *testing.T) {
 	t.Parallel()
 	r, cols := setup(t)

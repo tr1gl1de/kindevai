@@ -1537,6 +1537,55 @@ textarea[aria-invalid="true"] {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+/* KIN-268: a row's details (DataTable's details): the toggle at the row's end, the facts on a full line under it. */
+.details-toggle {
+  font: inherit;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.details-toggle:hover {
+  text-decoration: underline;
+}
+.details-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fast) ease-out;
+}
+.details-toggle[aria-expanded="true"] .details-chevron {
+  transform: rotate(180deg);
+}
+.table-wrap:not(.table-cards) .cell-toggle {
+  text-align: end;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) tr:has(+ .details-row-line) > td {
+  border-bottom: 0;
+}
+.row-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.table-cards .row-details {
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .details-toggle {
+    min-height: var(--tap);
+  }
+}
 /* Sorting in the card layout (KIN-163): the header row is not shown there. */
 .table-sort {
   display: none;
@@ -1878,12 +1927,17 @@ a.tab {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* KIN-268: the toast covers neither the focused field nor a form's buttons: notify.tsx moves it to the top edge (under
+   the header) when the bottom one is taken, clicks go through it, and from tablets it keeps to the side. */
 .notice {
   position: fixed;
+  z-index: 30; /* over an open dialog: its result must be seen */
   left: 50%;
   bottom: calc(var(--space) + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--space));
+  width: max-content;
+  pointer-events: none;
   padding: 10px 16px;
   border-radius: var(--radius);
   background: var(--text);
@@ -1896,10 +1950,24 @@ a.tab {
 .notice:empty {
   padding: 0;
 }
+.notice[data-edge="top"] {
+  top: calc(var(--header) + var(--space) + var(--safe-top));
+  bottom: auto;
+}
 .notice[data-visible="false"] {
   opacity: 0;
   transform: translate(-50%, 8px);
-  pointer-events: none;
+}
+@media (min-width: 768px) {
+  .notice {
+    left: auto;
+    right: calc(var(--space) + var(--safe-right));
+    max-width: 420px;
+    transform: none;
+  }
+  .notice[data-visible="false"] {
+    transform: translateY(8px);
+  }
 }
 
 .dialog-backdrop {

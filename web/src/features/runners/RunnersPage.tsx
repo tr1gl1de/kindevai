@@ -11,7 +11,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { AddRunnerDialog } from "./AddRunner";
 import { useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
-import { UsageIndicator, usageSortValue } from "./CliUsage";
+import { UsageIndicator, usageSortValue } from "./UsageSummary";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
 import { RelativeTime } from "../../ui/RelativeTime";

@@ -66,7 +66,8 @@ flowchart LR
     docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
     ```
 
-    Повторите параметры, с которыми вы его запускали. Том здесь называется `kindevai-data`, а не `kindevai_data`, как
+    Экспорт остаётся в томе: скопируйте его командой `docker cp kindevai:/data/pre-upgrade.tar.gz .` и храните в надёжном
+    месте. Повторите параметры, с которыми вы запускали контейнер. Том здесь называется `kindevai-data`, а не `kindevai_data`, как
     в Compose: подставляйте это имя в команды на этой странице.
 
 === "Установщик"

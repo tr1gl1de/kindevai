@@ -112,7 +112,7 @@ Running it again is safe.
 
 The runner uses only the CLIs on the `PATH` of its **service**. A service does not read your shell's profile, so a CLI
 installed with nvm, with npm into your home or into `~/.local/bin` may work in your terminal and still be "not
-installed" for the runner. The runner's log then names the directory. Add it to the service (use your own paths):
+installed" for the runner. The runner's log then names the directory. Add it to the service (use your own paths; the line replaces the whole `PATH`, so keep the system directories):
 
 ```bash
 systemctl --user edit kindevai-runner    # system service: sudo systemctl edit kindevai-runner
@@ -127,7 +127,9 @@ Environment=PATH=%h/.local/bin:%h/.nvm/versions/node/v22.11.0/bin:/usr/local/bin
 systemctl --user restart kindevai-runner # only this change needs a restart
 ```
 
-On macOS, add an `EnvironmentVariables` dictionary with `PATH` to `~/Library/LaunchAgents/io.kindevai.runner.plist`. A system service runs as
+On macOS, add an `EnvironmentVariables` dictionary with `PATH` to `~/Library/LaunchAgents/io.kindevai.runner.plist`.
+
+A Linux system service runs as
 `kindevai-runner` and cannot read a CLI in your home directory: install it for the whole machine
 (`sudo npm install -g @openai/codex`). Add only directories that nobody but you or root can write to: the runner runs what it finds there.
 

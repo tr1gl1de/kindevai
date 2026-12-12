@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
@@ -56,6 +58,7 @@ func (networkLink) Handle(context.Context, app.Conn, protocol.Envelope) (bool, e
 // Plane (works while the daemon runs).
 func testNetwork(ctx context.Context, args []string, e *env) error {
 	fs, dataDir := flags("test-network", e)
+	home := cliHomeFlag(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -73,6 +76,7 @@ func testNetwork(ctx context.Context, args []string, e *env) error {
 	}
 	r := (&httpprobe.Prober{}).Probe(ctx, cu.Network.Default, cu.Network.Endpoints)
 	printNetworkResult(e.stdout, cu.Network.Default, r)
+	printExits(ctx, e, cu.Network, *home)
 	if exe, err := os.Executable(); err == nil {
 		printStrictEgress(ctx, e.stdout, strictEgress(d, exe, slog.New(slog.DiscardHandler)))
 	}
@@ -80,6 +84,31 @@ func testNetwork(ctx context.Context, args []string, e *env) error {
 		return fmt.Errorf("network test failed: %s", r.Code)
 	}
 	return nil
+}
+
+// printExits shows the operator the public address each AI CLI leaves from outside strict egress and whether it is an
+// allowed one (KIN-289). The proxy variables are this shell's, which may differ from the service's.
+func printExits(ctx context.Context, e *env, n protocol.NetworkConfig, cliHomeDir string) {
+	if n.Default.Enforcement == "strict" {
+		return // measured through the proxy above
+	}
+	home := cliHomeDir
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	c := exitCheck(cliAgents(home, exec.LookPath), nil, nil)
+	check := n.IPCheck
+	if check == "" {
+		check = "not set"
+	}
+	fmt.Fprintf(e.stdout, "IPv4 check:  %s (required %s; proxy variables of this shell)\n", check, orDash(strings.Join(n.Default.RequireIPv4, " and ")))
+	for _, r := range c.Routes(ctx, n.Default) {
+		v := "ok"
+		if code := protocol.EgressVerdict(n.Default, r); code != "" {
+			v = code
+		}
+		fmt.Fprintf(e.stdout, "  %-12s IPv4 %s, IPv6 %s: %s\n", strings.Join(r.CLIs, ", "), orDash(r.IPv4), orDash(r.IPv6), v)
+	}
 }
 
 func printNetworkResult(w io.Writer, p protocol.NetworkProfile, r protocol.NetworkTestResult) {
@@ -152,6 +181,8 @@ type confiner struct {
 	// requireStrict: the runner runs CI workloads (--ci-workloads, owner decision 3), so its user can reach Docker;
 	// an AI attempt runs only inside the strict sandbox, which hides the Docker socket, never on the host.
 	requireStrict bool
+	// exits holds the Owner's decision about the runner's public address (KIN-289), which a strict attempt needs too.
+	exits *egress.ExitCheck
 }
 
 // errStrictRequired refuses an attempt outside the strict sandbox on a runner with CI workloads.
@@ -165,6 +196,13 @@ var _ sessionapp.Sandbox = (*nsbox.Box)(nil)
 
 func (c confiner) Confine(ctx context.Context, a sessiondomain.Assignment, dir, workdir string) (sessionapp.Sandbox, error) {
 	r := egress.BoxRequest{Dir: dir, Workdir: workdir}
+	if a.CLI() {
+		if _, strict, err := c.s.StrictProfile(ctx, a.Project, a.Adapter); err == nil && strict {
+			if err := c.exits.StrictReady(a.Project, a.Adapter); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var notice string
 	bound := false
 	if c.sessions != nil && a.CLI() {

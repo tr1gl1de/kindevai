@@ -48,7 +48,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `internal/` | Go packages of the Control Plane (`internal/runner/...`: the runner, `internal/protocol`: shared wire messages) |
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
-| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
+| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it, `make docs-screenshots` makes all its pictures from the demo again (after a UI change), `make test-docs-shots` checks that the buttons and fields they point at still exist |
 | `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` and `measure-tracker.sh` load measurements) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 
@@ -923,6 +923,39 @@ diagnostic endpoint (default `https://api64.ipify.org`, configurable per profile
 reachability of the AI providers, GitHub and YouTrack — and shows the result, failure reason and time. On the runner
 machine itself: `ai-runner test-network` (it also says whether strict egress is available there and why not).
 
+**Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
+that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
+
+- **A choice per runner** (the runner's page or the "Add runner" dialog): confirm the current IPv4, or tick "Skip the
+  IPv4 check on this runner". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+  after confirming their identity, and the change is audited.
+- **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
+  to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
+  the system one; project and CLI profiles only add conditions and cannot weaken the runner's check.
+- **When it is checked.** Before every start of Claude Code or Codex (planning, implementation, review, plan chat) the
+  runner measures the address the same way the CLI connects. If the address is wrong or cannot be determined, the CLI
+  does not start; the step waits (WAITING, reason `network`) and retries at the usual network interval (2 to 30 minutes).
+  Only the Owner sees the addresses, on the runner's page; the step's reason and the alert do not name them.
+- **While a CLI works** the address is measured every minute, and within 5 seconds after the machine's network address
+  changes (which is what a dropped VPN on the machine itself looks like). On a wrong address the CLI is stopped. **The
+  remaining window:** seconds when a VPN on the machine drops; a little over a minute when it drops on a router, on the
+  Windows host of WSL2 or at the proxy; about three minutes when the address cannot be measured. Only `strict` rules a
+  leak out.
+- **Proxy.** The runner passes `HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its service to the CLI and
+  measures through the same proxy (`http://` and `https://` are supported). A proxy in `env` of
+  `~/.claude/settings.json` is taken into account for Claude Code. The proxy of a network profile does not apply to the
+  CLI outside `strict`. A password in the proxy URL is then visible to the agent, like everything else of the runner's user
+  outside `strict`; prefer a proxy that needs none.
+- **IPv6** is measured apart. If the machine also reaches the internet over IPv6, no CLI starts until that address is
+  confirmed: the confirm button stores its `/64` as well. Otherwise turn IPv6 off on the machine.
+- **Not checked:** GitHub Actions runners, the runner's own `git`, a CLI you start by hand in the terminal, and VPN split
+  tunnelling that sends the check address and the AI provider different ways.
+
+**Upgrade.** Runners that are already approved keep working without the check, and the Runners page asks you to choose.
+You can confirm an address once the agent is updated; an older agent cannot check. If the runner's service already has
+proxy variables, the CLIs start using them once the agent is updated. On the machine, `ai-runner test-network` shows the
+same.
+
 **Strict egress** (Linux and WSL2): a step whose effective profile is `strict` runs only in a per-attempt sandbox —
 new user, network and mount namespaces created by the runner without root. Inside, the only interface is the
 sandbox's own loopback; nftables rejects everything else (IPv4, IPv6, DNS, UDP). The filesystem is a minimal view
@@ -976,6 +1009,15 @@ the service's `PATH` when it starts, and within about a minute the runner report
 follows. Running attempts are not touched. An attempt whose CLI has just gone is held for 2 minutes without using the
 retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
 (`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
+
+The runner's page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
+(KIN-290; Owner, step-up, audited, one at a time). Nothing is installed by itself. The Control Plane sends only the CLI's id
+(`cli.install`); the runner takes the vendor's official npm package, checks the registry's ECDSA signature with a pinned key
+and the signed SHA-512, runs no package script, needs neither Node.js nor root, and installs into
+`<dir>/.local/share/kindevai-clis`, which it searches after its `PATH` and only while nobody else can write there. The download
+uses the proxy of the default network profile. An installation you made is never changed. The same by hand:
+`ai-runner cli-install claude|codex`. On by default; `ai-runner run --cli-install=off` (or
+`KINDEV_RUNNER_CLI_INSTALL=off`) turns the panel's button off. Linux, WSL2 and macOS on x64 and arm64.
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
@@ -1246,7 +1288,8 @@ sudo sysctl --system
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
-3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects.
+3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. Once it is online, confirm its
+   public IPv4 there or skip the check: until then it gets no AI steps.
 4. Log the CLIs in where the runner runs, as the runner's user. The credentials stay on that host:
    ```bash
    claude setup-token                               # on any machine with a browser
@@ -1364,7 +1407,7 @@ To roll back an upgrade with it (Docker paths shown; for a binary install use th
    ```bash
    b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # ls the backups directory to pick one
    docker run --rm -v kindevai_data:/data busybox sh -c \
-     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+     "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
    ```
 3. Start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again instead would
    back the restored database up and migrate it once more.
@@ -1468,8 +1511,9 @@ make dev              # run the Control Plane on this worktree's port
 make demo             # fake demo dataset on this worktree's port (see "Demo mode")
 npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
-make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe over the demo data
-make test-visual-pull # copy the screenshot baselines CI re-recorded for this branch (.claude/rules/testing.md)
+make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe; same container as CI, needs Docker
+make test-visual-quick SCREENS="overview board"   # only these screens
+make test-visual-pull # copy the screenshot baselines the last Visual run on dev re-recorded (.claude/rules/testing.md)
 make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Plan with AI → merged → approve)
 make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
@@ -1511,6 +1555,8 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 | Trigger | What runs |
 |---|---|
 | PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
+| Pull request `dev` → `main` | Nothing twice: the push to `dev` has already run these checks on the same commit, and the pull request shows them. The release itself runs lint, `make vuln` and the tests again before the tag |
+| Push to `dev` that touches the UI, the demo data or Go code; label `visual` on a PR; manual run of **Visual** | **Visual**: screenshots against the baselines, accessibility checks, the investor demo path. Not a merge condition; red on `dev` means the screens changed (`make test-visual-pull` takes the re-recorded baselines) |
 | Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
 | Push to `main` (the owner merges `dev` into `main`) | **Production release**, automatic: computes the next version, runs the checks, passes the `production` environment, creates the tag `vX.Y.Z`, publishes the GitHub Release (archives for linux/darwin × amd64/arm64 with the web UI embedded, `SHA256SUMS`, changelog, provenance) and image `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
 | Manual run of **Release** (Actions → Release → Run workflow), or a PR that changes the release files | **Release dry run**: the same GoReleaser snapshot and multi-arch image build, assets checked against `SHA256SUMS`, archives as the run's artifact `release-dry-run-<sha>`. Publishes nothing. On `main`, ticking **release** (optionally with a bump) publishes a release instead |
@@ -1525,6 +1571,10 @@ Maintenance list (Dependabot, CI, tests). `scripts/release-notes.sh` sorts a PR 
 a Conventional prefix (`feat:`, `fix:`, `docs:`…) or the first verb of its title. Upgrade notes list new database
 migrations, `BREAKING CHANGE:` lines, `[major]` titles and `Upgrade note: …` lines from PR descriptions. The release
 dry run shows the notes in its job summary.
+
+For a release people should understand at a glance, write `docs/releases/vX.Y.Z.md` (Russian, then English: what is
+new, what to do when updating, known limitations) and merge it before the release. The workflow puts that text on top
+as written and folds the generated list under it. Without the file the notes are the generated list alone.
 
 **Required repository settings (owner, one-time)** — workflows cannot enforce these themselves:
 1. Ruleset on `main`: only you may push or merge (every push to `main` is a release).
@@ -1541,7 +1591,8 @@ Locally: `make lint vuln build`, `make release-snapshot` (needs GoReleaser).
 
 ### How a release happens
 
-You only merge `dev` into `main` (a pull request `dev` → `main`). The **Release** workflow then:
+You only merge `dev` into `main`: a pull request from `dev`, or from a `release/vX.Y.Z` branch cut from a green
+`dev` so that `dev` can move on. The **Release** workflow then:
 
 1. computes the version from the highest `vX.Y.Z` tag on `main` (`scripts/next-version.sh`): the first release is
    `v0.1.0`; afterwards a patch bump, a minor bump if a commit since the last release has `[minor]` in its title,

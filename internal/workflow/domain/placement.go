@@ -24,6 +24,11 @@ type RunnerCandidate struct {
 	// NearLimit: a fresh usage snapshot shows the CLI being routed at 90% or more of a limit window on this runner
 	// (KIN-142); set by PickRoute per CLI. Such a runner ranks below the others for that CLI.
 	NearLimit bool
+	// NoAI: the runner gets no AI CLI step, because the Owner has not confirmed its public IPv4 nor skipped the check, or
+	// its agent cannot apply it (KIN-289). Steps without a CLI still run there. EgressFailing: the check does not pass
+	// now, so the runner ranks after the others (it would refuse to start the CLI).
+	NoAI          bool
+	EgressFailing bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).
@@ -44,6 +49,15 @@ const (
 
 // DetailRunnersAtLimit is the WAITING(runner) detail when only runners at their parallel-step limit could take a step.
 const DetailRunnersAtLimit = "waiting for a runner: every runner that can take this step is at its parallel-step limit"
+
+// DetailEgressUndecided is the WAITING(runner) detail when the runners able to take an AI step wait for the Owner's
+// decision about their public address.
+const DetailEgressUndecided = "waiting for the Owner: confirm the public IPv4 of a runner of this project on its page, or choose to skip the check there (a confirmed runner starts once it reports its address)"
+
+// EligibleForCLI is Eligible for a step of the AI CLI agent.
+func (c RunnerCandidate) EligibleForCLI(agent string, caps []string) bool {
+	return !c.NoAI && c.Eligible(append(slices.Clip(caps), agent))
+}
 
 // Eligible reports whether the runner may take a step needing caps: it has every capability and disk headroom.
 func (c RunnerCandidate) Eligible(caps []string) bool {
@@ -72,7 +86,7 @@ func AtLimit(cands []RunnerCandidate, caps []string, held map[string]int) bool {
 }
 
 // PickRunner chooses the runner for a step needing caps (KIN-65, KIN-76): among the eligible candidates below their
-// parallel-step limit, a runner that is not failing first, then one whose CLI is not near its usage limit (KIN-142), then the one whose disk is least full (ok, warning, high),
+// parallel-step limit, a runner whose egress address check passes first (KIN-289), then one that is not failing, then one whose CLI is not near its usage limit (KIN-142), then the one whose disk is least full (ok, warning, high),
 // then the one holding the fewest steps (held: CLAIMED, RUNNING or unknown attempts per runner id, including
 // assignments made earlier in the same pass), ties broken by the smallest id. The choice is deterministic and does
 // not depend on the candidates' order; an ineligible or full runner is never picked however idle it is.
@@ -93,6 +107,8 @@ func PickRunner(cands []RunnerCandidate, caps []string, held map[string]int) (Ru
 // better orders two eligible runners for placement.
 func better(a, b RunnerCandidate, held map[string]int) bool {
 	switch {
+	case a.EgressFailing != b.EgressFailing:
+		return !a.EgressFailing
 	case a.Failing() != b.Failing():
 		return !a.Failing()
 	case a.NearLimit != b.NearLimit:
@@ -121,7 +137,7 @@ type Cooling struct {
 
 // PickRoute chooses the CLI and runner for a step (KIN-33, KB KIN-A-15 routing: … → Role binding → Runner
 // capabilities → Session availability): the first choice of the permitted chain for which an eligible runner
-// (PickRunner: capabilities, disk, least load) has the CLI installed and is not held on it after a usage limit or a
+// (PickRunner: capabilities, disk, least load; not one without AI work, NoAI) has the CLI installed and is not held on it after a usage limit or a
 // logout (cli_limit). When nothing fits, the reason says why: every runner with a CLI of the chain is held
 // (cli_limit: the earliest reset, or the Owner's action when only that lifts them) or no runner has any of them
 // (runner). nearLimit (nil: none) reports a runner's CLI at 90% or more of a usage window (KIN-142): among the
@@ -136,11 +152,12 @@ func PickRoute(cands []RunnerCandidate, caps []string, held map[string]int, chai
 	}
 	var limited, owner []string
 	var reset time.Time
-	atLimit := false
+	atLimit, undecided := false, false
 	for _, c := range chain {
 		var ok []RunnerCandidate
 		for _, r := range cands {
-			if !r.Eligible(append(slices.Clip(caps), c.Agent)) {
+			if !r.EligibleForCLI(c.Agent, caps) {
+				undecided = undecided || r.NoAI && r.Eligible(append(slices.Clip(caps), c.Agent))
 				continue
 			}
 			if h, cool := cooling(r.ID, c.Agent); cool {
@@ -175,6 +192,9 @@ func PickRoute(cands []RunnerCandidate, caps []string, held map[string]int, chai
 	}
 	if atLimit {
 		return RunnerCandidate{}, AgentChoice{}, Reason{Code: WaitRunner, Detail: DetailRunnersAtLimit}, false
+	}
+	if undecided {
+		return RunnerCandidate{}, AgentChoice{}, Reason{Code: WaitRunner, Detail: DetailEgressUndecided}, false
 	}
 	agents := make([]string, 0, len(chain))
 	for _, c := range chain {

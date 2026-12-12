@@ -103,7 +103,7 @@ func cliLogin(ctx context.Context, args []string, e *env) error {
 	case "codex":
 		return loginCodex(ctx, dir, fs.Args(), e)
 	case "status":
-		printCLILogins(e.stdout, dir, e.lookPath, time.Now())
+		printCLILogins(e.stdout, dir, cliLookPath(dir, e), time.Now())
 		return nil
 	}
 	return errCLILoginUsage
@@ -130,13 +130,9 @@ func loginClaude(home, tokenFile string, e *env) error {
 // loginCodex runs `codex login <flags>` with HOME set to the CLI home and the terminal attached (its own flow:
 // ChatGPT in a browser, --device-auth, or --with-api-key on stdin).
 func loginCodex(ctx context.Context, home string, flags []string, e *env) error {
-	look := e.lookPath
-	if look == nil {
-		look = exec.LookPath
-	}
-	bin, err := look("codex")
+	bin, err := cliLookPath(home, e)("codex")
 	if err != nil || !filepath.IsAbs(bin) {
-		return errors.New("codex is not installed on this runner's PATH")
+		return errors.New("codex is not installed on this runner's PATH; `ai-runner cli-install codex` installs it")
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"login"}, flags...)...) //nolint:gosec // G204: the operator's own command
 	cmd.Env = append(withoutEnv(os.Environ(), "HOME", "CODEX_HOME"), "HOME="+home)

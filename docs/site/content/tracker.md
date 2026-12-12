@@ -1,16 +1,79 @@
-# Task tracker
+# Board or YouTrack
 
-Every project takes its tasks from **one** source:
+Every project takes its tasks from **one** place. You can change it later.
 
-| Source | How work starts | Where progress goes |
+| | **Built-in board** | **YouTrack** |
 |---|---|---|
-| **Built-in board** (default for new projects) | Run the agent from a card assigned to it, or move the card into the auto-run column | The card moves on the board; the plan and the outcome are comments on the card |
-| **YouTrack** | Put the trigger tag on an issue of the linked YouTrack project | Comments and states are written back to the issue |
+| Choose it when | You start from zero or want fewer tools | Your team already keeps its tasks there |
+| What to set up | Nothing: it is on in every new project | The connection, about 10 minutes |
+| How work starts | **Run with agent** on a card | Someone puts a tag on an issue |
+| Where you see progress | The card moves on the board | Comments and states in the issue |
 
-The source, the project key and the board are set on the **Tracker** tab of the project page
-(`/projects/<id>/tracker`). The Owner and project admins change them; members see them read-only.
+The choice is on the **Tracker** tab of the project's page. The Owner and project admins can change it.
 
-## Switch the source
+![The Tracker tab: 1 the built-in board is in use, 2 the button that switches to YouTrack](shot:tracker-source)
+
+1. **Built-in board** has the mark **In use** in a new project. Nothing else to do: [open the board](board.md).
+2. **Switch to YouTrack** changes the source. Connect YouTrack first, as described below.
+
+## Connect YouTrack { #connect-youtrack }
+
+### 1. Create a user and a token in YouTrack
+
+1. In YouTrack create a separate user for Kindevai, for example `kindevai-bot`. Its name then shows who wrote a comment.
+2. Give it access to the project: read issues and articles, write comments, change the state.
+3. Sign in as this user. Open **Profile → Account Security → Tokens** and create a permanent token. Copy it: YouTrack
+   shows it once.
+
+### 2. Enter them in the panel
+
+In the panel open **Integrations**. YouTrack is at the top.
+
+![The YouTrack form: 1 address, 2 token, 3 Save](shot:youtrack-connect)
+
+| | Field | What to enter | Example | Where to get it |
+|---|---|---|---|---|
+| 1 | **Base URL** | Your YouTrack address | `https://yourcompany.youtrack.cloud` | The address in your browser, without what follows the name |
+| 2 | **Permanent token** | The token | `perm:…` | YouTrack, the previous step |
+| 3 | **Save connection** | Click it, then **Test connection** | | |
+
+**You should see** "Connected as …" with the user's name.
+
+| If you see | What to do |
+|---|---|
+| "YouTrack rejected the token…" | Create a new token and save it |
+| "No YouTrack API at this address. Check the base URL." | Some servers have `/youtrack` at the end of the address: add it |
+| "YouTrack could not be reached…" | The panel's server has no way to YouTrack. Check the address and the firewall |
+
+### 3. Link the project
+
+On the project's page open **Repositories & YouTrack**.
+
+![The project's YouTrack form: 1 the short name, 2 Save](shot:youtrack-project)
+
+| | Field | What to enter | Example | Where to get it |
+|---|---|---|---|---|
+| 1 | **YouTrack project** | The short name | `SHOP` | The letters before the number in an issue: `SHOP-12` |
+| 2 | **Save YouTrack project** | Click it | | |
+
+This also makes YouTrack the project's source, so the project must have no active tasks.
+
+### 4. Say who is who
+
+An issue runs for the person who **put the tag on it**. Kindevai has to know this person.
+
+1. On **Integrations** find **YouTrack users**.
+2. Enter **Platform login** (the name in Kindevai) and **YouTrack login**, then click **Link user**.
+
+### 5. Try it
+
+Put the tag `kindevai` on an issue in YouTrack. Within a minute a task appears under **Tasks**. Open it and click **Plan
+with AI**, or turn on **Plan new tasks from YouTrack with AI automatically** on the project's page.
+
+**If not:** look at **Recent issues** on the project's page. It names the reason. The most frequent one: the person who put
+the tag is not linked (step 4).
+
+## Switch the source { #switch-the-source }
 
 1. Open the project → **Tracker** and choose **Switch to YouTrack** or **Switch to the built-in board**.
 2. Kindevai checks that the project has **no active agent tasks**. If it has, it lists them and changes nothing:
@@ -26,7 +89,7 @@ The source, the project key and the board are set on the **Tracker** tab of the 
 | **YouTrack** | Tagged issues become tasks. The agent no longer takes cards from the board, and the auto-run column stops working. |
 | **Built-in board** | Tagged issues no longer start tasks, and nothing is written to YouTrack. The link is kept: issues tagged meanwhile become tasks if you switch back. |
 
-Linking a YouTrack project ([Installation → Connect YouTrack](installation.md#connect-youtrack)) makes YouTrack the
+Linking a YouTrack project ([how](#connect-youtrack)) makes YouTrack the
 project's source, so it needs a project without active tasks too. When a project is linked to YouTrack but uses the
 built-in board, the **Tracker** tab says so and offers the switch.
 
@@ -54,7 +117,7 @@ its column.
 deleted does not come back. If YouTrack stops answering, the import stops after several attempts and offers
 **Continue the import**; an issue that YouTrack repeatedly fails to return is left out.
 
-## Set up the board
+## Set up the board { #set-up-the-board }
 
 A new board has six columns: Backlog, To do, In progress, Review, Blocked and Done.
 

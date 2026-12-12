@@ -141,6 +141,7 @@ export function NewProjectForm({ onDone, onCancel }: { onDone: () => void; onCan
           clear("slug");
         }}
       />
+      <p className="field-hint">{t("projects.trackerHint")}</p>
       <div className="form-actions">
         <button type="submit" className="button primary" disabled={create.isPending}>
           {create.isPending ? t("form.submitting") : t("projects.create")}

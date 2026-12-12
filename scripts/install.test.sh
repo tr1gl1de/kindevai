@@ -46,7 +46,7 @@ mkdir -p "$tmp/bin"
 mk() { cat >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
 mk curl <<'FAKE'
 #!/bin/sh
-out= url=
+out= url= args=" $* "
 while [ $# -gt 0 ]; do case $1 in
   -o) out=$2; shift 2 ;; -w | --max-time | --noproxy | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
 esac; done
@@ -59,7 +59,9 @@ case $url in
     f=$FAKE_WWW/${url#*/releases/download/}
     [ -f "$f" ] || exit 22
     cp "$f" "$out" ;;
-  */api/health) [ -z "${FAKE_SERVER_DOWN:-}" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; } ;;
+  */api/health)
+    case $args in *" --noproxy * "*) ;; *) echo "curl: (5) the proxy was asked" >&2; exit 5 ;; esac # ai-runner never uses one
+    [ -z "${FAKE_SERVER_DOWN:-}" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; } ;;
   *) exit 22 ;;
 esac
 FAKE
@@ -242,7 +244,7 @@ run runner --server https://cp.example; ok "already enrolled"; says "already enr
 fresh; run runner --server https://cp.example; fails "no terminal, no token file"; says "no terminal" token-file
 fresh; run runner --server https://cp.example --token-file "$HOME/none"; fails "unreadable token file"
 # KIN-264: an unreachable Control Plane is reported before the download and before the token is asked for.
-for u in https://cp.example http://127.0.0.1:8080/ http://localhost:8080 'http://[::1]:8080' https://127.evil.example; do
+for u in https://cp.example http://127.0.0.1:8080/ http://LocalHost:8080 'http://[::1]:8080' https://127.evil.example; do
   fresh; export FAKE_SERVER_DOWN=1; run runner --server "$u"; fails "$u down"
   says "$u down" "cannot reach the Control Plane at $(printf %s "$u" | sed 's/[][]/\\&/g')"; says "$u down: cause" "Failed to connect"
   grep -qxF "curl ${u%/}/api/health" "$FAKE_LOG" || bad "$u: health not asked"; notcalled "$u down: no download" releases; notcalled "$u down: no enrollment" enroll

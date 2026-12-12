@@ -732,7 +732,7 @@ as_service_user() {
 # ignores --server, so its upgrade does not depend on the Control Plane.
 check_server() {
   [ -n "$SERVER" ] && [ ! -e "$DATA_DIR/config.json" ] || return 0
-  host=${SERVER#*://}
+  host=$(printf '%s' "${SERVER#*://}" | tr '[:upper:]' '[:lower:]')
   host=${host%%/*}
   loopback=0
   case $host in
@@ -740,8 +740,8 @@ check_server() {
     127.*[!0-9.:]*) ;;
     127.*) loopback=1 ;;
   esac
-  if [ "$loopback" = 1 ]; then set -- --noproxy '*'; else set --; fi # like ai-runner: no proxy for loopback
-  if cause=$(curl -gsS --max-time 15 "$@" -o /dev/null "${SERVER%/}/api/health" 2>&1); then return 0; fi
+  # ai-runner connects to the Control Plane directly, never through HTTP(S)_PROXY: so does this check.
+  if cause=$(curl -gsS --noproxy '*' --max-time 30 -o /dev/null "${SERVER%/}/api/health" 2>&1); then return 0; fi
   cause=$(printf '%s\n' "$cause" | head -n 1)
   hint='Check the address, and that the Control Plane is running and reachable from this machine'
   [ "$loopback" = 0 ] ||

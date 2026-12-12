@@ -51,6 +51,7 @@ func startCIReconciler(ctx context.Context, wf *workflowapp.Service, every time.
 type ciGitHub interface {
 	CIStatus(ctx context.Context, projectID, repository, sha string) (integrationsapp.CIResult, error)
 	MergePullRequest(ctx context.Context, in integrationsapp.MergeInput) (string, error)
+	CheckPullRequest(ctx context.Context, in integrationsapp.MergeInput) (integrationsapp.PullRequestCheck, error)
 }
 
 // workflowCI translates the integrations context's CI and merge results and errors for the workflow: a main/master
@@ -85,6 +86,15 @@ func (c workflowCI) MergePullRequest(ctx context.Context, r workflowapp.MergeReq
 		return "", ciError(err)
 	}
 	return sha, nil
+}
+
+func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeRequest) (workflowapp.PullRequestCheck, error) {
+	res, err := c.gh.CheckPullRequest(ctx, integrationsapp.MergeInput{ProjectID: r.ProjectID, Repository: r.Repository,
+		Number: r.Number, HeadSHA: r.HeadSHA})
+	if err != nil {
+		return workflowapp.PullRequestCheck{}, ciError(err)
+	}
+	return workflowapp.PullRequestCheck{Clean: res.Clean, NotGreen: res.NotGreen, Unknown: res.Unknown, HasCI: res.HasCI}, nil
 }
 
 func ciError(err error) error {

@@ -195,3 +195,19 @@ func TestPlanUserFlush(t *testing.T) {
 		t.Fatalf("digest beyond the cap = %+v", p)
 	}
 }
+
+// KIN-291: the merge message names what nobody approved, from known codes only.
+func TestMergedNamesWhatNobodyApproved(t *testing.T) {
+	t.Parallel()
+	ev := []domain.TaskEvent{{Kind: domain.TaskEventMerged, Auto: []string{"start", "merge", "<b>evil</b>"}}}
+	en := domain.RenderTaskEvents(domain.LangEN, "Login", "Web", ev)
+	if !strings.Contains(en, "Without your approval: the plan started, the merge into dev.") || strings.Contains(en, "evil") {
+		t.Error(en)
+	}
+	if ru := domain.RenderTaskEvents(domain.LangRU, "Login", "Web", ev); !strings.Contains(ru, "Без вашего одобрения: запуск плана, мерж в dev.") {
+		t.Error(ru)
+	}
+	if s := domain.RenderTaskEvents(domain.LangEN, "Login", "Web", []domain.TaskEvent{{Kind: domain.TaskEventMerged}}); strings.Contains(s, "Without") {
+		t.Error(s)
+	}
+}

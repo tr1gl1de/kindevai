@@ -78,6 +78,20 @@ export const screens: Screen[] = [
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
   { name: "board-archive", path: (ids) => `/projects/${ids.project}/board`, answer: archive },
   { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
+  // KIN-291: how far the project's agents go without asking; one repository differs and has no CI.
+  {
+    name: "project-autonomy",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/autonomy$/,
+      json: async () => {
+        const dev = { start: true, merge: true, mergeWithoutCi: false, preset: "dev", setBy: "demo", setAt: at };
+        const lab = { ...dev, start: false, mergeWithoutCi: true, preset: "custom" };
+        return { project: dev, pause: null, exposures: [], canEdit: true,
+          repositories: [{ repository: "acme/payments", own: null, inForce: dev }, { repository: "acme/payments-lab", own: lab, inForce: lab }] };
+      },
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {

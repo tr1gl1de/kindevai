@@ -8,6 +8,7 @@ import { Tabs } from "../../ui/Tabs";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { StateBadge } from "../approvals/badges";
+import { TaskAutonomyControl, TaskAutonomyNotice } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { AttemptLog } from "./AttemptLog";
@@ -96,6 +97,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{t("tasks.back")}</Link>
       </p>
       <TaskHeader d={d} projectName={projectName} approvals={approvals.data} />
+      <TaskAutonomyNotice taskId={task.id} state={task.state} />
       <Tabs
         label={t("taskPage.sections")}
         selected={tab}
@@ -159,6 +161,7 @@ function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) 
       {d.docs && <DocsSection d={d.docs} />}
       <TimeSection d={d} />
       {d.canManage && <TaskApprovals taskId={task.id} />}
+      <TaskAutonomyControl taskId={task.id} state={task.state} />
     </>
   );
 }

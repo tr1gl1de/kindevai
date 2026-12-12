@@ -1,0 +1,133 @@
+package domain
+
+import (
+	"strings"
+	"time"
+)
+
+// Agent autonomy (KIN-291, KB KIN-A-20): what the Owner lets the platform do without asking, per project and, where
+// set, per repository. The zero value asks, which is the behaviour of every project without a setting. It never lifts
+// the independent review, a red CI, the approved file scope, the sandbox or the network checks, and there is no
+// setting for merging or pushing to main/master: the platform cannot do that at all.
+
+// Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
+type Autonomy struct {
+	Start          bool // run a plan without the Owner's approval
+	Merge          bool // merge into the integration branch without the Owner's approval
+	MergeWithoutCI bool // merge although the repository has no CI at all
+}
+
+// Preset names a combination in plain words.
+type Preset string
+
+// Presets.
+const (
+	PresetAsk    Preset = "ask"
+	PresetDev    Preset = "dev"
+	PresetCustom Preset = "custom"
+)
+
+// Preset is the preset the switches amount to. MergeWithoutCI describes the repository rather than a level of
+// autonomy, so it does not make "dev" custom; on its own it is never "ask", since it lifts a check.
+func (a Autonomy) Preset() Preset {
+	switch {
+	case a == Autonomy{}:
+		return PresetAsk
+	case a.Start && a.Merge:
+		return PresetDev
+	}
+	return PresetCustom
+}
+
+func (a Autonomy) and(b Autonomy) Autonomy {
+	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
+		MergeWithoutCI: a.MergeWithoutCI && b.MergeWithoutCI}
+}
+
+// AutonomySetting is a stored setting with who set it and when.
+type AutonomySetting struct {
+	Autonomy
+	ByID string // user id
+	By   string // login at that time
+	At   time.Time
+}
+
+// ProjectAutonomy is a project's setting and its repositories' own ones (by full name).
+type ProjectAutonomy struct {
+	Project      AutonomySetting
+	Repositories map[string]AutonomySetting
+}
+
+// RepositoryKey is how a repository's setting is keyed: GitHub names ignore case.
+func RepositoryKey(fullName string) string { return strings.ToLower(strings.TrimSpace(fullName)) }
+
+// For is the setting in force for work on repos: a repository's own value replaces the project's, and of several
+// repositories the strictest decides. No repository means nothing is known about the work: it asks. Who and when are
+// those of the latest setting involved.
+func (p ProjectAutonomy) For(repos ...string) AutonomySetting {
+	var out AutonomySetting
+	for i, r := range repos {
+		s := p.Project
+		for name, own := range p.Repositories {
+			if RepositoryKey(name) == RepositoryKey(r) {
+				s = own
+			}
+		}
+		if i == 0 {
+			out = s
+			continue
+		}
+		all := out.and(s.Autonomy)
+		if s.At.After(out.At) {
+			out = s
+		}
+		out.Autonomy = all
+	}
+	return out
+}
+
+// Hold is a project's pause or a task's "ask me on this one": who set it and when.
+type Hold struct {
+	ByID string
+	By   string
+	At   time.Time
+}
+
+// AutoAction is something the platform did without asking.
+type AutoAction string
+
+// Automatic actions.
+const (
+	AutoStart          AutoAction = "start"
+	AutoMerge          AutoAction = "merge"
+	AutoMergeWithoutCI AutoAction = "merge_without_ci"
+)
+
+// AutoActionRecord keeps an automatic action with the setting that allowed it.
+type AutoActionRecord struct {
+	ID         string
+	ProjectID  string
+	TaskID     string
+	Revision   int
+	Action     AutoAction
+	Repository string // "" for a start
+	Head       string // the merged commit's head; "" for a start
+	EnabledBy  string
+	EnabledAt  time.Time
+	At         time.Time
+}
+
+// ByOwner reports a decision a person made, as opposed to a grant of the risk policy.
+func (a Approval) ByOwner() bool {
+	return (a.State == StateApproved || a.State == StateRejected) && (a.ApproverID != "" || a.Approver != PolicyApprover)
+}
+
+// Exposure is why unattended work in a project needs a warning: text of outsiders can reach its agents.
+type Exposure string
+
+// Exposures.
+const (
+	ExposurePublicRepository  Exposure = "public_repository"
+	ExposureUnknownVisibility Exposure = "unknown_visibility" // not read from GitHub yet
+	ExposureExternalTracker   Exposure = "external_tracker"   // YouTrack: the platform does not know who may write there
+)

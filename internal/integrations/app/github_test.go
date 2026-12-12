@@ -34,13 +34,14 @@ const hookSecret = "whsec-0123456789abcdef"
 
 // githubAPI is a fake app.GitHubAPI.
 type githubAPI struct {
-	mu     sync.Mutex
-	check  domain.CheckResult
-	read   domain.SyncResult
-	calls  []string
-	tokens int
-	runs   []domain.CheckRun       // KIN-37: check runs of any commit
-	pr     domain.PullRequestState // KIN-37: the pull request read before a merge
+	mu        sync.Mutex
+	check     domain.CheckResult
+	read      domain.SyncResult
+	calls     []string
+	tokens    int
+	runs      []domain.CheckRun       // KIN-37: check runs of any commit
+	pr        domain.PullRequestState // KIN-37: the pull request read before a merge
+	workflows string                  // KIN-291: the branch that holds workflow files
 	// KIN-280
 	installations []domain.Installation
 	installErr    error

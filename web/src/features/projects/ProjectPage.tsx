@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
@@ -11,7 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { EmptyState, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -31,9 +31,12 @@ import { RoleLabel } from "./RoleLabel";
 import "./projects.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
+const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
+
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
-const TABS = ["overview", "members", "repositories", "tracker", "risk-policy", "agents"] as const;
+const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
+const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 const RECENT = 5;
 /** KIN-182: three short columns fit a card beside the context panel; only phones get cards. */
 const RECENT_CARDS_BELOW = 480;
@@ -64,7 +67,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
   const confirmLeave = useConfirmLeave();
   const owner = me.role === "owner";
   const manages = owner || p.myRole === "project_admin";
-  const available = TABS.filter((x) => manages || (x !== "risk-policy" && x !== "agents"));
+  const available = TABS.filter((x) => manages || !MANAGERS_ONLY.includes(x));
   const current: Tab = available.find((x) => x === tab) ?? "overview";
   const base = `/projects/${encodeURIComponent(p.id)}`;
   const tabs = useRef<HTMLDivElement>(null);
@@ -111,6 +114,12 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
         );
       case "tracker":
         return <TrackerSettingsPanel project={p} canManage={manages} />;
+      case "autonomy":
+        return (
+          <Suspense fallback={<Loading />}>
+            <AutonomyPanel projectId={p.id} />
+          </Suspense>
+        );
       case "risk-policy":
         return <RiskPolicyPanel projectId={p.id} canEdit={owner} />;
       case "agents":

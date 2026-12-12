@@ -109,7 +109,7 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &in)
 		if f.pr == nil {
 			f.pr = map[string]any{"number": acceptPR, "html_url": "https://github.com/acme/app/pull/12", "state": "open",
-				"merged": false, "head": map[string]any{"ref": in.Head, "sha": acceptHead}, "base": map[string]any{"ref": in.Base}}
+				"merged": false, "mergeable_state": "clean", "head": map[string]any{"ref": in.Head, "sha": acceptHead}, "base": map[string]any{"ref": in.Base}}
 		}
 		reply(201, f.pr)
 	case route == "GET /repos/acme/app/commits/"+acceptHead+"/check-runs":
@@ -118,6 +118,8 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			run = map[string]any{"name": "ci", "status": "completed", "conclusion": f.conclusion}
 		}
 		reply(200, map[string]any{"total_count": 1, "check_runs": []any{run}})
+	case route == "GET /repos/acme/app/commits/dev/check-runs": // KIN-291: dev has CI of its own
+		reply(200, map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"name": "ci", "status": "completed", "conclusion": "success"}}})
 	case route == "GET /repos/acme/app/pulls/"+strconv.Itoa(acceptPR) && f.pr != nil:
 		reply(200, f.pr)
 	case route == "PUT /repos/acme/app/pulls/"+strconv.Itoa(acceptPR)+"/merge" && f.pr != nil:
@@ -264,7 +266,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
 	// The built-in tracker, as serve wires it: YouTrack tasks go the same way with it (KIN-253).
 	identity, err := newIdentity(t.Context(), inst, audit, msg.Outbox, logger)

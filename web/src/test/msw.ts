@@ -35,6 +35,8 @@ export const handlers = [
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.
   http.get("/api/projects/:id/tracker", ({ params }) =>
     json({ projectId: params.id, provider: "youtrack", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {}, columns: [] })),
+  // KIN-252: nothing to import unless a test says otherwise.
+  http.get("/api/projects/:id/tracker/import", () => json({ available: false, reason: "not_linked", import: null })),
   http.get("/api/integrations/youtrack/intake", () =>
     json({ pollIntervalSeconds: 60, webhookSecret: { set: false, updatedAt: null }, webhookPath: "/api/webhooks/youtrack",
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),

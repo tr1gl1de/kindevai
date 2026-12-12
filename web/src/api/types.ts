@@ -256,6 +256,17 @@ export interface EnrollmentToken {
 export interface CreateEnrollmentTokenResult {
   enrollmentToken: EnrollmentToken;
   token: string;
+  install: RunnerInstall;
+}
+
+/** KIN-266: what the install command of "Add runner" needs. */
+export interface RunnerInstall {
+  /** The configured public URL's origin; "" when not set (the browser's address is used). */
+  server: string;
+  /** The Control Plane's release to pin ("v1.4.0"); "" for a development build (the latest release is installed). */
+  version: string;
+  /** That release's installer knows --ci-workloads. */
+  ciWorkloads: boolean;
 }
 
 /** An enrolled runner machine. The fingerprint is OpenSSH-style ("SHA256:…") of its Ed25519 public key. */
@@ -291,6 +302,42 @@ export interface Runner {
   controlPlaneVersion?: string;
   /** KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile. */
   agentUpdatePending?: AgentUpdatePending | null;
+  /** KIN-281: each AI CLI on the machine and how to sign it in. */
+  clis?: CLIStatus[];
+}
+
+/** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
+export type CLILogin = "signed_in" | "signed_out" | "unknown";
+
+/** KIN-281: self-reported and informational; refreshed within about 15 s of a sign-in (macOS keychain: 5 min), without a runner restart. */
+export interface CLIStatus {
+  /** claude, codex (a newer runner may report others). */
+  name: string;
+  /** null: the runner never said. */
+  installed: boolean | null;
+  version: string;
+  login: CLILogin;
+  reportedAt: string | null;
+  /** Set unless the CLI is signed in or not installed. */
+  signIn: CLISignIn | null;
+}
+
+/** KIN-281: how to sign in, the recommended option first. */
+export interface CLISignIn {
+  /** false: run the commands as the runner's user, with its own --cli-home if it was started with one. */
+  exact: boolean;
+  options: CLISignInOption[];
+}
+
+export interface CLISignInOption {
+  /**
+   * setup_token: the first command prints a token (any machine with a browser), the second asks for it on the
+   * runner's machine; api_key: reads the key from the shell's OPENAI_API_KEY; device_code: shows a code to enter in
+   * any browser.
+   */
+  method: "setup_token" | "api_key" | "device_code";
+  /** Shell commands, in order. */
+  commands: string[];
 }
 
 export interface AgentUpdatePending {
@@ -2210,6 +2257,8 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** The YouTrack issue an imported card was made from (KIN-252). */
+  source?: IssueRef;
 }
 
 export interface IssueComment {
@@ -2230,6 +2279,83 @@ export interface IssueEvent {
   field: string;
   old: string;
   new: string;
+  /** The names behind the ids (KIN-246): the actor's login, and assignee, labels and column values as people know them. */
+  actorName?: string;
+  oldText?: string;
+  newText?: string;
+}
+
+/** One entry of GET /api/issues/{key}/runs (KIN-246): a workflow task the agent ran for the card, newest first. */
+export interface IssueRun {
+  taskId: string;
+  state: TaskState;
+  blockReason?: WaitReason;
+  /** The card's own task; a later run of a finished card leaves the others behind. */
+  current: boolean;
+  /** Absent: the start was not recorded. */
+  startedAt?: string;
+  startedBy?: string;
+  startedByName?: string;
+}
+
+export type ImportState = "previewing" | "ready" | "importing" | "linking" | "completed" | "failed" | "cancelled";
+export type ImportError =
+  | "source_unavailable"
+  | "source_refused"
+  | "source_not_connected"
+  | "source_changed"
+  | "not_local_tracker"
+  | "board_full"
+  | "forbidden"
+  | "internal";
+
+/** GET /api/projects/{id}/tracker/import and the answer of its actions (Owner / project admin, KIN-252). */
+export interface TrackerImportStatus {
+  available: boolean;
+  reason?: "not_local_tracker" | "not_linked" | "source_not_connected";
+  /** The linked YouTrack project. */
+  sourceProject?: string;
+  /** The latest preview with the import it led to. */
+  import: TrackerImport | null;
+}
+
+export interface TrackerImport {
+  id: string;
+  state: ImportState;
+  sourceProject: string;
+  /** Failed on the way: start continues it. */
+  canContinue: boolean;
+  error?: ImportError;
+  /** More open issues than one import takes. */
+  truncated: boolean;
+  /** found = pending + imported + existing + deleted + skipped (issues); attachments = files that stay in YouTrack. */
+  counts: {
+    found: number;
+    pending: number;
+    imported: number;
+    existing: number;
+    deleted: number;
+    skipped: number;
+    attachments: number;
+    comments: number;
+    commentsSkipped: number;
+    labelsSkipped: number;
+    textsCut: number;
+    links: number;
+    linksSkipped: number;
+  };
+  /** The YouTrack states of the issues to import ("" = none) and the column they go to. */
+  states: { name: string; count: number; columnId: string }[];
+  /** The first issues left out. */
+  skipped: { key: string; reason: "restricted" | "resolved" | "gone" | "invalid" }[];
+  createdAt: string;
+  finishedAt?: string;
+}
+
+/** POST /api/projects/{id}/tracker/import/start; stateColumns: state name -> column id, over the suggested ones. */
+export interface StartImportRequest {
+  importId: string;
+  stateColumns?: Record<string, string>;
 }
 
 /** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category, the project's overrides. */

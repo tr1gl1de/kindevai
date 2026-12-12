@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import type { EnrollmentToken, Me, Project, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
-import { needsHttpsForRemote } from "./api";
 
 const TOKEN = "rtok_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
 const FP = "SHA256:WdYR/VIHb2knhxnmd3MKU6WpNAryvOmk4PylABREeIs";
@@ -42,7 +41,7 @@ describe("runners list (owner)", () => {
       http.post("/api/runners/enrollment-tokens", () => {
         const tok: EnrollmentToken = { id: "t1", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-24T10:10:00Z" };
         tokens.push(tok);
-        return json({ enrollmentToken: tok, token: TOKEN }, 201);
+        return json({ enrollmentToken: tok, token: TOKEN, install: { server: "", version: "", ciWorkloads: false } }, 201);
       }),
       http.post("/api/runners/enrollment-tokens/t1/revoke", () => {
         tokens[0] = { ...tokens[0]!, state: "revoked" };
@@ -62,22 +61,19 @@ describe("runners list (owner)", () => {
     await expectAccessible(container);
 
     await user.click(screen.getByRole("button", { name: "Add runner" }));
-    const secret = await screen.findByRole("region", { name: "Enrollment token" });
-    expect(within(secret).getByRole("heading", { name: "Enrollment token" })).toHaveFocus();
-    expect(within(secret).getByText(TOKEN)).toBeInTheDocument();
-    const command = within(secret).getByText("ai-runner enroll --server http://localhost:3000");
-    expect(command.textContent).not.toContain(TOKEN); // the token never goes on the command line
-    expect(within(secret).getByRole("button", { name: "Copy token" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add runner" })).toBeDisabled();
+    const dialog = await screen.findByRole("dialog", { name: "Add runner" });
+    expect(within(dialog).getByRole("heading", { name: "Add runner" })).toHaveFocus();
+    expect(await within(dialog).findByText(TOKEN)).toBeInTheDocument();
+    expect(within(dialog).getByText(/runner --server http:\/\/localhost:3000$/).textContent).not.toContain(TOKEN); // never on the command line
     await expectAccessible(container);
-    await user.click(within(secret).getByRole("button", { name: "Done" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByText(TOKEN)).not.toBeInTheDocument();
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain(TOKEN);
 
     const tokenRow = (await screen.findByRole("cell", { name: "Waiting" })).closest("tr")!;
     await user.click(within(tokenRow).getByRole("button", { name: "Revoke" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
-    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
+    await user.click(within(confirm).getByRole("button", { name: "Revoke" }));
     await expectStatus("The enrollment token is revoked.");
   });
 
@@ -184,15 +180,6 @@ describe("runner card (owner)", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/runners/zz", () => apiError(404, "not_found")));
     await renderApp("/runners/zz");
     expect(await screen.findByRole("heading", { name: "Runner not found" })).toBeInTheDocument();
-  });
-});
-
-describe("needsHttpsForRemote", () => {
-  it("warns only for plain HTTP on a non-loopback host", () => {
-    expect(needsHttpsForRemote("http://192.168.1.5:8080")).toBe(true);
-    expect(needsHttpsForRemote("http://localhost:8080")).toBe(false);
-    expect(needsHttpsForRemote("http://127.0.0.1:8080")).toBe(false);
-    expect(needsHttpsForRemote("https://ai.example.com")).toBe(false);
   });
 });
 

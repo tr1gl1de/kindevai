@@ -7,7 +7,6 @@ import { CopyButton } from "../../ui/CopyButton";
 import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { Kibi } from "../../ui/Kibi";
 import { useNotify } from "../../ui/notify";
 import { useIntegrations, useProjectIntegrations } from "../integrations/api";
@@ -15,7 +14,8 @@ import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings"
 import { AddRepository, Repositories } from "../integrations/ProjectIntegrationsPanel";
 import { useProjects } from "../projects/api";
 import { NewProjectForm } from "../projects/ProjectsPage";
-import { enrollCommand, needsHttpsForRemote, useCreateEnrollmentToken, useRunnerAction, useRunners } from "../runners/api";
+import { InstallSteps, useEnrollment } from "../runners/AddRunner";
+import { useRunnerAction, useRunners } from "../runners/api";
 import { ProjectsForm } from "../runners/RunnerPage";
 import { useTelegramSettings } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
@@ -27,11 +27,6 @@ const doneKey = (steps: Step[]) => steps.map((s) => (s.done ? "1" : "0")).join("
 import "./setup.css";
 
 const statusTone: Record<StepStatus, Tone> = { done: "success", skipped: "warning", current: "info", todo: "neutral" };
-
-/** The one-line runner install (install.sh asks for the enrollment token on the terminal, never on the command line). */
-export function installRunnerCommand(origin = window.location.origin): string {
-  return `curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server ${origin}`;
-}
 
 /**
  * The Mini App address for @BotFather: the --public-url origin, never the address this browser happens to use
@@ -245,28 +240,13 @@ function ProjectRepositories({ project }: { project: Project }) {
 }
 
 function RunnerStep({ done }: { done: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const runners = useRunners(); // kept live by the page while this step is open
-  const create = useCreateEnrollmentToken();
-  const [shown, setShown] = useState<{ token: string; expiresAt: string } | null>(null);
-  const [error, setError] = useState<string>();
+  const enrollment = useEnrollment();
   const list = runners.data ?? [];
   const approved = list.filter((r) => r.status === "approved");
   const pending = list.filter((r) => r.status === "pending");
 
-  async function issue() {
-    setError(undefined);
-    try {
-      const r = await create.mutateAsync();
-      create.reset(); // drop the response (with the token) from the mutation cache
-      setShown({ token: r.token, expiresAt: r.enrollmentToken.expiresAt });
-    } catch (err) {
-      setError(errorMessage(t, err));
-    }
-  }
-
-  const install = installRunnerCommand();
-  const enroll = enrollCommand();
   return (
     <>
       {done && (
@@ -283,31 +263,20 @@ function RunnerStep({ done }: { done: boolean }) {
       ))}
       {!done && pending.length === 0 && (
         <>
-          <FormAlert message={error} />
-          {shown ? (
+          {enrollment.issued ? (
             <div className="setup-secret">
-              <p>{t("runners.tokenText", { date: formatDateTime(shown.expiresAt, i18n.language) })}</p>
-              <p>
-                <code className="secret-value link">{shown.token}</code>
-              </p>
-              <CopyButton text={shown.token} label={t("runners.copyToken")} failedHint={t("runners.copyFailed")} />
-              <p>{t("setupGuide.runInstall")}</p>
-              <pre className="command">
-                <code>{install}</code>
-              </pre>
-              <CopyButton text={install} label={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />
-              <p className="muted">
-                {t("setupGuide.orEnroll")} <code>{enroll}</code>
-              </p>
-              {needsHttpsForRemote() && <p className="warning">{t("runners.httpsWarning")}</p>}
+              <InstallSteps enrollment={enrollment} issued={enrollment.issued} />
               <p className="setup-waiting" aria-live="polite">
-                {t("setupGuide.waitingForRunner")}
+                {t(enrollment.dead ? "addRunner.tokenDead" : "setupGuide.waitingForRunner")}
               </p>
             </div>
           ) : (
-            <button type="button" className="button primary" onClick={() => void issue()} disabled={create.isPending}>
-              {create.isPending ? t("form.submitting") : t("setupGuide.createToken")}
-            </button>
+            <>
+              <FormAlert message={enrollment.error} />
+              <button type="button" className="button primary" onClick={() => void enrollment.issue()} disabled={enrollment.issuing}>
+                {enrollment.issuing ? t("form.submitting") : t("setupGuide.createToken")}
+              </button>
+            </>
           )}
         </>
       )}

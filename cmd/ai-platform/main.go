@@ -212,11 +212,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
-	trk := newTracker(inst, identity, audit, logger) // KIN-241 local tracker (wired to the workflow below, KIN-242)
-	modules = append(modules, trk.HTTP)
-	integ.Service.Trackers = integrationTrackers{trk.Service}         // KIN-248: the intake follows the project's tracker
-	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
-	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
+	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
+	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
+	integ.Service.Trackers = integrationTrackers{trk.Service}                     // KIN-248: the intake follows the project's tracker
+	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
+	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
@@ -279,8 +279,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)            // KIN-168 mirror sizes and prune
-	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)                // KIN-232 update agents from the panel
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)     // KIN-232 update agents from the panel
+	if err := wireRunnerInstall(modules, *publicURL, version); err != nil {                     // KIN-266 the install command of Add runner
+		return err
+	}
 	prov, err := newProvisioning(ctx, inst, audit, stepUp.HTTP.RequireStepUp, modules, *publicURL, logger) // KIN-210 SSH provisioning
 	if err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -34,6 +35,7 @@ type Runs struct {
 	Access   Access
 	Audit    AuditLog
 	Workflow Workflow
+	Now      func() time.Time // nil: time.Now
 	Tx       interface {
 		InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	}
@@ -102,6 +104,13 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 			return err
 		}
 		out = RunResult{TaskID: taskID, IssueKey: k.String(), Forced: len(blockers) > 0, Blockers: blockers}
+		how := ""
+		if out.Forced {
+			how = domain.RunForced
+		}
+		if err := r.started(ctx, actor, card.ID, taskID, how); err != nil {
+			return err
+		}
 		details := map[string]string{"issue": k.String(), "task": taskID}
 		if out.Forced {
 			details["blockers"] = strings.Join(blockers, ",")
@@ -153,8 +162,21 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 	if err != nil {
 		return "", false, err
 	}
+	if err := r.started(ctx, actor, card.ID, taskID, domain.RunAuto); err != nil {
+		return "", false, err
+	}
 	return taskID, true, r.record(ctx, actor, KindRunStarted, st.ProjectID, card.ID,
 		map[string]string{"issue": key, "task": taskID, "trigger": "auto_run_column"})
+}
+
+// started writes the run to the card's history, which keeps the task reachable after a later run takes the card.
+func (r *Runs) started(ctx context.Context, actor projects.Actor, cardID, taskID, how string) error {
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	return r.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: cardID, At: now().UTC(), Actor: actorRef(actor),
+		Field: domain.EventRun, Old: how, New: taskID}})
 }
 
 // terminalTaskState: the workflow states a card's task ends in (a new run may follow).

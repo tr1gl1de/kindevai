@@ -75,7 +75,7 @@ describe("page-level empty states", () => {
     server.use(
       http.get("/api/runners/enrollment-tokens", () => json([])),
       http.post("/api/runners/enrollment-tokens", () =>
-        json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token" }, 201),
+        json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token", install: { server: "", version: "", ciWorkloads: false } }, 201),
       ),
     );
     const { container } = await renderApp("/runners");
@@ -86,7 +86,7 @@ describe("page-level empty states", () => {
     expect(primaryOverflow(container)).toEqual([]);
     await userEvent.setup().click(within(region).getByRole("button", { name: "Add runner" }));
     expect(await screen.findByText("secret-token")).toBeInTheDocument();
-    expect(screen.getByText(/ai-runner enroll --server/)).toBeInTheDocument();
+    expect(screen.getByText(/install\.sh \| sh -s -- runner --server/)).toBeInTheDocument();
   });
 
   it("approvals: nothing waiting is a success, with why", async () => {

@@ -15,11 +15,14 @@ import type {
   IssueDetail,
   IssueEvent,
   IssueRef,
+  IssueRun,
   LabelRequest,
   MoveIssueRequest,
   PatchIssueRequest,
   RunIssueRequest,
   RunIssueResponse,
+  StartImportRequest,
+  TrackerImportStatus,
   TrackerSettings,
   TrackerSettingsRequest,
 } from "./types";
@@ -228,6 +231,7 @@ const samples = {
     ],
     canRun: true,
     canManage: true,
+    source: { provider: "youtrack", key: "SHOP-12", href: "https://youtrack.example/issue/SHOP-12" },
   } satisfies IssueDetail,
   comments: [
     {
@@ -243,7 +247,13 @@ const samples = {
     { id: "m2", authorKind: "agent", taskId: "t-9", body: "Plan is ready.", createdAt: at, deleted: false },
     { id: "m3", authorKind: "system", body: "", createdAt: at, deleted: true },
   ] satisfies IssueComment[],
-  history: [{ at, actor: "user:u1", field: "column", old: "To do", new: "In progress" }] satisfies IssueEvent[],
+  history: [{ at, actor: "user:u1", field: "column", old: "c-todo", new: "c-doing", actorName: "Max", oldText: "To do",
+    newText: "In progress" }] satisfies IssueEvent[],
+  issue_runs: [
+    { taskId: "t-9", state: "BLOCKED", blockReason: "runner", current: true, startedAt: "2026-12-11T10:00:00Z", startedBy: "u1",
+      startedByName: "Max" },
+    { taskId: "t-3", state: "COMPLETED", current: false },
+  ] satisfies IssueRun[],
   settings: {
     projectId: "p1",
     provider: "local",
@@ -296,6 +306,27 @@ const samples = {
       { name: "QA", category: "review", wipLimit: 2 },
     ],
   } satisfies TrackerSettingsRequest,
+  import: {
+    available: true,
+    sourceProject: "SHOP",
+    import: {
+      id: "im1",
+      state: "failed",
+      sourceProject: "SHOP",
+      canContinue: true,
+      error: "source_unavailable",
+      truncated: true,
+      counts: {
+        found: 15, pending: 5, imported: 4, existing: 3, deleted: 2, skipped: 1, attachments: 6, comments: 7, commentsSkipped: 8,
+        labelsSkipped: 9, textsCut: 10, links: 11, linksSkipped: 12,
+      },
+      states: [{ name: "Open", count: 9, columnId: "c-todo" }],
+      skipped: [{ key: "SHOP-4", reason: "restricted" }],
+      createdAt: at,
+      finishedAt: "2026-12-11T10:00:00Z",
+    },
+  } satisfies TrackerImportStatus,
+  import_start: { importId: "im1", stateColumns: { Open: "c-todo" } } satisfies StartImportRequest,
   label: { name: "ui", color: "#3b82f6" } satisfies LabelRequest,
   card_attachments: {
     attachments: [

@@ -22,6 +22,7 @@ type IssueDetails struct {
 	Names     map[string]string // user id -> login (assignee, creator)
 	CanRun    bool
 	CanManage bool
+	Source    *domain.IssueSource // where an imported card came from (KIN-252)
 }
 
 // LinkDetails is a link seen from the card.
@@ -315,6 +316,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	if t, ok := ts[i.ID]; ok {
 		d.Task = &t
 	}
+	if src, err := s.Repo.SourceOfIssue(ctx, i.ID); err == nil {
+		d.Source = &src
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return IssueDetails{}, err
+	}
 	d.Names, err = s.People.Names(ctx, nonEmpty(i.Assignee.UserID(), i.CreatedBy))
 	return d, err
 }
@@ -552,13 +558,4 @@ func (s *Service) cancelIfActive(ctx context.Context, a projects.Actor, issueID 
 		return domain.ErrActiveTask
 	}
 	return c.CancelForIssue(ctx, issueID, a)
-}
-
-// History is GET /api/issues/{key}/history: the newest limit events, oldest first.
-func (s *Service) History(ctx context.Context, a projects.Actor, key string, limit int) ([]domain.IssueEvent, error) {
-	_, i, err := s.issueByKey(ctx, a, key)
-	if err != nil {
-		return nil, err
-	}
-	return s.Repo.Events(ctx, i.ID, limit)
 }

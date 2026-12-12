@@ -47,6 +47,12 @@ export function TaskHeader({ d, projectName, approvals }: { d: TaskDetail; proje
             <code>{task.youtrackIssue}</code>
           </li>
         )}
+        {task.issue?.provider === "local" && (
+          <li className="task-chip">
+            <span className="task-chip-label">{t("issue.title")}</span>
+            <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
+          </li>
+        )}
         {(d.pullRequests ?? []).filter((p) => p.number).map((p) => (
           <PrChip key={`${p.repository}/${p.branch}`} p={p} />
         ))}

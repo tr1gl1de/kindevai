@@ -34,8 +34,12 @@ type Handler struct {
 	StepUp  StepUpFunc
 	// Metrics serves the runners' node metrics (KIN-209).
 	Metrics *app.NodeMetrics
+	// CLIs holds the runners' AI CLI sign-in status (KIN-281); nil: unknown for every runner.
+	CLIs *app.CLIStatuses
 	// Version is the Control Plane's release: runner agents are compared with it (KIN-231).
 	Version string
+	// Install fills the install command shown with a new enrollment token (KIN-266).
+	Install app.InstallInfo
 	// AgentUpdates updates runner agents from the panel (KIN-232); StepUp guards it (nil: refused).
 	AgentUpdates *app.AgentUpdates
 }
@@ -51,8 +55,16 @@ type TokenView struct {
 
 // CreateTokenResult carries the token, shown to the Owner once.
 type CreateTokenResult struct {
-	EnrollmentToken TokenView `json:"enrollmentToken"`
-	Token           string    `json:"token"`
+	EnrollmentToken TokenView   `json:"enrollmentToken"`
+	Token           string      `json:"token"`
+	Install         InstallView `json:"install"`
+}
+
+// InstallView fills the install command (app.InstallInfo, KIN-266).
+type InstallView struct {
+	Server      string `json:"server"`      // "": no --public-url, use the address of the browser
+	Version     string `json:"version"`     // "": a dev build, the latest release is installed
+	CIWorkloads bool   `json:"ciWorkloads"` // that release's installer knows --ci-workloads
 }
 
 // ProjectRef is a project a runner may execute.
@@ -94,6 +106,8 @@ type RunnerView struct {
 	ControlPlaneVersion string `json:"controlPlaneVersion"`
 	// KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile.
 	AgentUpdatePending *AgentUpdatePendingView `json:"agentUpdatePending"`
+	// KIN-281: each AI CLI: installed, version, signed in or not, and how to sign in on this machine.
+	CLIs []CLIStatusView `json:"clis"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -228,7 +242,8 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusCreated, CreateTokenResult{
-		EnrollmentToken: tokenView(app.TokenView{Token: tok, State: domain.TokenPending}), Token: plain})
+		EnrollmentToken: tokenView(app.TokenView{Token: tok, State: domain.TokenPending}), Token: plain,
+		Install: InstallView(h.Install)})
 }
 
 func (h *Handler) listTokens(w http.ResponseWriter, r *http.Request) {
@@ -273,7 +288,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	out := make([]RunnerView, 0, len(vs))
 	pr, us, pu := h.presence(r.Context()), h.usage(r.Context()), h.pendingUpdates(r.Context())
 	for _, v := range vs {
-		out = append(out, withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu))
+		out = append(out, h.withCLIs(withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu)))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

@@ -3,7 +3,10 @@
     "at": "2026-12-11T09:00:00Z",
     "actor": "user:u1",
     "field": "column",
-    "old": "To do",
-    "new": "In progress"
+    "old": "c-todo",
+    "new": "c-doing",
+    "actorName": "Max",
+    "oldText": "To do",
+    "newText": "In progress"
   }
 ]

@@ -1,19 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { signIn } from "./support/flow";
 
 // KIN-248: the Tracker tab on a real server (playwright.demo.config.ts): a new project starts on the built-in board;
 // its columns are added, reordered and deleted; the source of tasks is switched and switched back; a project with
 // active agent tasks shows them and is not switched. The last flow file, so its project disturbs no other.
 test.use({ actionTimeout: 15_000 });
-
-async function signIn(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Use login and password" }).click();
-  await page.getByLabel("Login").fill(DEMO_LOGIN);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-}
 
 interface Tracker {
   provider: string;

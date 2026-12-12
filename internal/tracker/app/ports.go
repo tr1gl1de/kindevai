@@ -25,6 +25,11 @@ const (
 	KindColumnChanged    = "tracker.column_changed"
 	KindCommentDeleted   = "tracker.comment_deleted" // KIN-241
 	KindLabelDeleted     = "tracker.label_deleted"   // KIN-241
+	// KIN-252: the import of YouTrack issues (one record per phase, not per card).
+	KindImportStarted   = "tracker.import_started"
+	KindImportFinished  = "tracker.import_finished"
+	KindImportFailed    = "tracker.import_failed"
+	KindImportCancelled = "tracker.import_cancelled"
 )
 
 // BoardFilter selects the cards of a board (GET /api/projects/{id}/board); empty fields do not filter.
@@ -94,8 +99,14 @@ type Repository interface {
 	CommentsPage(ctx context.Context, issueID string, offset, limit int) ([]domain.Comment, error)
 	// LabelIssues lists the cards that carry a label.
 	LabelIssues(ctx context.Context, labelID string) ([]string, error)
+	// IssueRuns lists the workflow tasks the agent ran for a card, newest first (KIN-246): its run events, and the
+	// tasks of its agent comments for runs older than those events.
+	IssueRuns(ctx context.Context, issueID string, limit int) ([]domain.IssueRun, error)
 	// DeleteLabel removes a label from the project and from its cards.
 	DeleteLabel(ctx context.Context, projectID, id string) error
+
+	// SourceOfIssue is the issue a card was imported from (KIN-252); domain.ErrNotFound for a card made here.
+	SourceOfIssue(ctx context.Context, issueID string) (domain.IssueSource, error)
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
@@ -126,6 +137,12 @@ type People interface {
 // backlog/todo/done with cancelTask (RFC §3.5). Without it such a move is refused with domain.ErrActiveTask.
 type TaskCanceller interface {
 	CancelForIssue(ctx context.Context, issueID string, actor projects.Actor) error
+}
+
+// TaskLookup is implemented by a Workflow adapter that reads tasks by their own id (KIN-246): a card's previous runs
+// are no longer linked to it. Unknown tasks are left out.
+type TaskLookup interface {
+	TasksByID(ctx context.Context, taskIDs []string) (map[string]TaskSummary, error)
 }
 
 // Access resolves an actor's standing in a project (the projects context): CanView, CanEditIssues,

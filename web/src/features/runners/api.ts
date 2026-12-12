@@ -60,8 +60,9 @@ export function useTerminalRecordings(id: string) {
 export const terminalRecordingURL = (id: string, session: string) =>
   `${path(id)}/terminal/recordings/${encodeURIComponent(session)}`;
 
-export function useRunner(id: string) {
-  return useQuery({ queryKey: keys.runner(id), queryFn: ({ signal }) => api<Runner>("GET", path(id), undefined, signal) });
+/** One runner ("" asks nothing yet); refetchInterval keeps it live (the Add runner dialog, KIN-266). */
+export function useRunner(id: string, refetchInterval?: number) {
+  return useQuery({ queryKey: keys.runner(id), enabled: id !== "", refetchInterval, queryFn: ({ signal }) => api<Runner>("GET", path(id), undefined, signal) });
 }
 
 /** The runner's CLI usage limits (KIN-142/143, Owner), refreshed while shown. */
@@ -118,9 +119,10 @@ export function useUpdateAgents() {
   });
 }
 
-export function useEnrollmentTokens() {
+export function useEnrollmentTokens(refetchInterval?: number | false) {
   return useQuery({
     queryKey: keys.tokens,
+    refetchInterval,
     queryFn: ({ signal }) => api<EnrollmentToken[]>("GET", "/api/runners/enrollment-tokens", undefined, signal),
   });
 }
@@ -164,20 +166,6 @@ export function useRunnerAction(id: string) {
       void qc.invalidateQueries({ queryKey: keys.runners, exact: true });
     },
   });
-}
-
-/**
- * The enroll command the Owner runs on the new machine. The token is never part of it: ai-runner asks for it on
- * stdin (or reads --token-file), so it stays out of shell history and process lists.
- */
-export function enrollCommand(origin = window.location.origin): string {
-  return `ai-runner enroll --server ${origin}`;
-}
-
-/** Remote runners need HTTPS (the Caddy profile); plain HTTP is only for a runner on the same machine. */
-export function needsHttpsForRemote(origin = window.location.origin): boolean {
-  const u = new URL(origin);
-  return u.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */

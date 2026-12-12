@@ -423,3 +423,57 @@ table.compact td {
 .parallel-form {
   margin-top: var(--space);
 }
+
+/* KIN-266: Add runner — one column of the command, its notes and the token. */
+.add-runner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--space) / 2);
+  justify-items: start;
+}
+.add-runner > * {
+  margin-block: 0;
+}
+.add-runner > .cli-command,
+.add-runner > .details,
+.add-runner > form {
+  width: 100%;
+}
+.add-runner > h3 {
+  margin-top: calc(var(--space) / 2);
+}
+.add-runner .add-runner-options {
+  margin-block: 0;
+}
+.add-runner-options > summary {
+  padding-block: 4px; /* a 24 px target next to the Copy button (WCAG 2.5.8); phones get 44 px from .learn-more */
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .add-runner-options > summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}
+.add-runner-options .segmented {
+  margin-top: calc(var(--space) / 2);
+}
+.add-runner-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.add-runner-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--leading-body);
+  margin-bottom: var(--space);
+  font-weight: 600;
+}
+.add-runner > h3:focus,
+.add-runner-status:focus {
+  outline: none;
+}
+.add-runner-actions {
+  margin-top: var(--space);
+}

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { signIn } from "./support/flow";
 
 // KIN-245: the kanban board clicked through on a fresh `make demo` seed (playwright.demo.config.ts): open Acme
 // Payments' board from its project page, drag a card with the mouse, move one with the keyboard, filter by priority
@@ -12,12 +12,7 @@ const column = (page: Page, name: string) => page.locator(".board-grid").getByRo
 const cardIn = (col: Locator, title: string) => col.locator("li.board-card").filter({ hasText: title });
 
 test("the board moves cards by mouse and keyboard, filters in the URL and creates cards inline", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Use login and password" }).click();
-  await page.getByLabel("Login").fill(DEMO_LOGIN);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await signIn(page);
 
   // From the project page to its board.
   await page.goto("/projects");
@@ -38,6 +33,19 @@ test("the board moves cards by mouse and keyboard, filters in the URL and create
   await page.mouse.up();
   await expect(cardIn(column(page, "To do"), "Export settlements as CSV")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /moved to To do/ })).toBeVisible();
+
+  // A drag by the title that ends where it began neither opens the card nor reloads the app.
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  const title = (await cardIn(column(page, "To do"), "Add 3-D Secure 2 challenge flow").getByRole("link").boundingBox())!;
+  const [tx, ty] = [title.x + 20, title.y + title.height / 2];
+  await page.mouse.move(tx, ty);
+  await page.mouse.down();
+  await page.mouse.move(tx + 12, ty, { steps: 4 });
+  await page.mouse.move(tx + 2, ty, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/\/board$/);
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
 
   // Keyboard: Space picks "Support instant SEPA payouts" up, → moves it to To do, Space drops it.
   const sepa = cardIn(column(page, "Backlog"), "Support instant SEPA payouts");

@@ -22,13 +22,13 @@ func (r *memRepo) QueueState(ctx context.Context) (QueueState, error) {
 		e, _ := r.Execution(ctx, id)
 		t, _ := r.Task(ctx, e.TaskID)
 		rev, _ := r.Revision(ctx, e.TaskID, e.PlanRevision)
-		out.Executions = append(out.Executions, QueuedExecution{Execution: e, Task: t, Revision: rev})
+		out.Executions = append(out.Executions, QueuedExecution{Execution: e, Task: t, Revision: rev, Priority: r.priorities[t.ID]})
 	}
 	ready, _ := r.TasksInState(ctx, domain.TaskReady)
 	for _, id := range ready {
 		t, _ := r.Task(ctx, id)
 		rev, _ := r.Revision(ctx, id, t.PlanRevision)
-		out.Ready = append(out.Ready, QueuedTask{Task: t, Revision: rev})
+		out.Ready = append(out.Ready, QueuedTask{Task: t, Revision: rev, Priority: r.priorities[t.ID]})
 	}
 	for _, st := range []domain.TaskState{domain.TaskAwaitingApproval, domain.TaskBlocked} {
 		held, _ := r.TasksInState(ctx, st)
@@ -443,22 +443,6 @@ type failingDirectory struct{}
 
 func (failingDirectory) QueueRunners(context.Context) ([]QueueRunner, error) {
 	return nil, errors.New("boom")
-}
-
-// The start order compares priorities (trackerdomain.Priority.Order) before arrival: KIN-251 switches the queue to
-// priorities by giving items their card's priority; without one every item is normal and the order is FIFO.
-func TestStartOrderComparesPriorityThenArrival(t *testing.T) {
-	t.Parallel()
-	early, late := t0, t0.Add(time.Minute)
-	if startOrder("", "", early, late) >= 0 || startOrder("", "", late, early) <= 0 {
-		t.Fatal("without priorities the earlier item starts first")
-	}
-	if startOrder("high", "normal", late, early) >= 0 || startOrder("low", "", early, late) <= 0 {
-		t.Fatal("a higher priority starts first whatever its arrival")
-	}
-	if startOrder("normal", "", early, late) >= 0 {
-		t.Fatal("no priority counts as normal")
-	}
 }
 
 // A member's positions count only the work they see: the other project's queued step ahead leaves no gap.

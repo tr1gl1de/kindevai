@@ -41,14 +41,14 @@ interface Draft extends AutonomySwitches {
 /** A repository's draft; null follows the project. */
 type Drafts = { project: Draft; repositories: Record<string, Draft | null> };
 
-const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false };
+const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi });
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi, releasePr: s.releasePr });
 
 function switches(d: Draft): AutonomySwitches {
   if (d.mode === "ask") return ASK;
-  if (d.mode === "dev") return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi };
-  return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.releasePr };
+  return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.mode === "main" };
 }
 
 const body = (d: Drafts) => ({
@@ -106,7 +106,7 @@ function AutonomyForm({ projectId, a }: { projectId: string; a: ProjectAutonomy 
         <FormAlert message={error} />
         <fieldset className="autonomy-presets" disabled={!a.canEdit}>
           <legend className="visually-hidden">{t("autonomy.title")}</legend>
-          {(["ask", "dev", "custom"] as const).map((mode) => (
+          {(["ask", "dev", "main", "custom"] as const).map((mode) => (
             <label key={mode} className="autonomy-choice">
               <input type="radio" name={`${id}-mode`} checked={d.project.mode === mode} aria-describedby={`${id}-${mode}`}
                 aria-label={t(`autonomy.preset_${mode}`)} onChange={() => setD({ ...d, project: { ...d.project, mode } })} />
@@ -158,7 +158,7 @@ function AutonomyForm({ projectId, a }: { projectId: string; a: ProjectAutonomy 
                       }
                     >
                       <option value="">{t("autonomy.followProject")}</option>
-                      {(["ask", "dev", "custom"] as const).map((mode) => (
+                      {(["ask", "dev", "main", "custom"] as const).map((mode) => (
                         <option key={mode} value={mode}>
                           {t(`autonomy.preset_${mode}`)}
                         </option>
@@ -235,7 +235,7 @@ function Switches({ d, disabled, name, onChange }: {
   const { t } = useTranslation();
   const id = useId();
   if (d.mode === "ask") return null;
-  const keys = d.mode === "custom" ? (["start", "merge", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
+  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
   return (
     <fieldset className="autonomy-switches" disabled={disabled}>
       <legend className="visually-hidden">{name ? t("autonomy.repositoryLabel", { repository: name }) : t("autonomy.title")}</legend>

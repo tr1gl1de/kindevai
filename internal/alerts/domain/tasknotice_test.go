@@ -20,6 +20,8 @@ func TestTaskEventTypes(t *testing.T) {
 		domain.TaskEventAwaitingApproval: domain.NotifyTaskNeedsInput,
 		domain.TaskEventPlanAnswer:       domain.NotifyTaskNeedsInput,
 		domain.TaskEventBlocked:          domain.NotifyTaskBlocked,
+		domain.TaskEventReleasePR:        domain.NotifyTaskPROpened,
+		domain.TaskEventReleasePRFailed:  domain.NotifyTaskPROpened,
 		domain.TaskEventArtifacts:        domain.NotifyArtifactReturned,
 	}
 	for k, want := range cases {

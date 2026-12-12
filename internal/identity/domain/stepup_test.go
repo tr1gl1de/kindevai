@@ -173,6 +173,13 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на раннере r1") {
 		t.Fatalf("mirrors_prune prompt (ru) = %q", p.Text)
 	}
+	// KIN-289: skipping a runner's public IPv4 check.
+	if p := domain.NewStepUpPrompt("en", "egress_skip:r1", "owner", "x"); !strings.Contains(p.Text, "skip the public IPv4 check on runner r1") {
+		t.Fatalf("egress_skip prompt = %q", p.Text)
+	}
+	if p := domain.NewStepUpPrompt("ru", "egress_unskip:r1", "owner", "x"); !strings.Contains(p.Text, "снова включить проверку внешнего IPv4 на раннере r1") {
+		t.Fatalf("egress_unskip prompt (ru) = %q", p.Text)
+	}
 	// KIN-210: installing on a server over SSH.
 	if p := domain.NewStepUpPrompt("en", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "install Docker and the Kindevai runner on a server over SSH (job j1)") {
 		t.Fatalf("provision prompt = %q", p.Text)

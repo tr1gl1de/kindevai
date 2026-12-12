@@ -483,3 +483,8 @@ table.compact td {
 .add-runner-actions {
   margin-top: var(--space);
 }
+
+/* Public IPv4 check (KIN-289): .learn-more sits tight under a page intro; here it follows buttons and hints. */
+.learn-more.egress-more {
+  margin-block: 12px 16px;
+}

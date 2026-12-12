@@ -6,12 +6,35 @@ By default every machine goes to the internet directly. You need this page only 
 - The agents must always appear with **one known IP address**, for example the one of your VPN or your office.
 - The agents must not reach anything except a few chosen addresses.
 
-**Does a VPN already run on the machine itself?** Then you need no proxy: the agents use the VPN like every other program.
-Leave **Proxy URL** empty, choose **Monitor** and enter the expected address. The panel then shows when the VPN is off.
+**Does a VPN or a proxy already run on the machine itself?** Then you need no profile: [confirm the address](#ipv4) and the
+agents start only from it.
 
-!!! note "Being reworked"
-    A separate check of the IPv4 address for every machine is being added (task KIN-289). It will be described here when it
-    is available.
+## The address check of a machine { #ipv4 }
+
+Agents on a machine start only while it goes to the internet from an address you confirmed. Open **Runners**, the machine's
+name and the card **Public IPv4 for AI**:
+
+| You want to | What to do |
+|---|---|
+| Allow the address the machine has now | Turn the VPN or proxy on, then click **Confirm** |
+| Allow a changing address | **Enter addresses**: up to 8 addresses or ranges up to `/24`, for example `203.0.113.0/24` |
+| Not check at all | Tick **Skip the IPv4 check on this runner** (only the Owner can) |
+
+Until you choose, a new machine gets no work for agents. Machines connected before this check keep working without it; the
+panel asks you to choose.
+
+**What happens when the VPN drops:** agents do not start, running ones are stopped, and the work waits. It continues by
+itself when the address is back, at the latest half an hour later.
+
+!!! warning "What the check cannot do"
+    The address is measured once a minute, and within seconds when the machine's own network changes. In between, a little
+    traffic can leave from the wrong address, for up to about three minutes if the address cannot be measured. Only
+    **Strict egress** below rules that out. GitHub Actions runners and programs you start yourself are not checked.
+
+??? info "Proxy on the machine, IPv6"
+    - Set the proxy for the agents with `HTTPS_PROXY` in the environment of the runner's service (`http://` or `https://`).
+      A password in it is visible to the agents.
+    - If the machine also uses IPv6, **Confirm** allows its IPv6 network too. You can turn IPv6 off instead.
 
 ## 1. Find your IP address
 
@@ -43,8 +66,8 @@ In the menu open **Network** and click **New profile**.
 
 | Value | What it does | Take it when |
 |---|---|---|
-| **Off** | Agents get the proxy settings. Nothing is checked | You only need the proxy |
-| **Monitor** | Proxy and address are checked before work, and problems are shown | A good start |
+| **Off** | Only the [address check](#ipv4) of the machine. The proxy from the profile is not used by agents | The VPN or proxy runs on the machine |
+| **Monitor** | The same, and the profile is marked as watched | A good start |
 | **Strict egress** | Agents can leave only through the proxy. If a check fails, the work stops | The address must never be wrong |
 
 **Strict egress** needs a proxy and a Linux or WSL2 machine. Set up the machine first:

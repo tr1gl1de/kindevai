@@ -484,7 +484,7 @@ func (r *replay) sessionRunner(cands []Candidate, route AgentRoute, run domain.P
 		}
 	}
 	for _, c := range cands {
-		if c.ID == run.SessionRunner && c.Eligible([]string{run.SessionAgent}) {
+		if c.ID == run.SessionRunner && c.EligibleForCLI(run.SessionAgent, nil) {
 			return c, route.Chain[i], true
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
@@ -14,6 +15,7 @@ type Candidate struct {
 	Tools            []string     // names of the tools it reported (capabilities)
 	DiskHeavyAllowed bool         // false while a volume of the runner is critical (KIN-20)
 	StrictEgress     bool         // its strict egress sandbox verified (KIN-31)
+	EgressCheck      bool         // its agent implements the egress address check (KIN-289)
 	Disk             domain.Level // the highest level of its volumes (KIN-76: a fuller disk ranks lower)
 	MaxParallelSteps int          // its effective parallel-step limit (KIN-116: Owner's value capped by its flag); 0 = none
 }
@@ -50,6 +52,7 @@ func (t *Telemetry) Candidates(ctx context.Context, projectID string, online fun
 		flag := 0
 		if p.Capabilities != nil {
 			c.StrictEgress = p.Capabilities.StrictEgress
+			c.EgressCheck = protocol.SupportsCommand(p.Capabilities.Commands, protocol.CommandEgressCheck)
 			flag = p.Capabilities.MaxParallelSteps
 			for _, tool := range p.Capabilities.Tools {
 				c.Tools = append(c.Tools, tool.Name)

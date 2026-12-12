@@ -206,6 +206,44 @@ func TestAPauseDuringTheChecksStopsTheMerge(t *testing.T) {
 	}
 }
 
+// Neither does a merge go out once CI turned red, a new head was published or the task was cancelled meanwhile (KIN-301).
+func TestAChangeDuringTheChecksStopsTheMerge(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(t *testing.T, e ciEnv, task domain.Task, a domain.GitArtifact){
+		"red CI": func(t *testing.T, e ciEnv, _ domain.Task, a domain.GitArtifact) {
+			a.RecordCI(a.HeadSHA, domain.CIFailed, "failed checks: ci", t0)
+			if err := e.svc.ChangeSets.SaveArtifact(t.Context(), a); err != nil {
+				t.Error(err)
+			}
+		},
+		"new head": func(t *testing.T, e ciEnv, _ domain.Task, a domain.GitArtifact) {
+			a.HeadSHA = "h2"
+			if err := e.svc.ChangeSets.SaveArtifact(t.Context(), a); err != nil {
+				t.Error(err)
+			}
+		},
+		"cancelled task": func(t *testing.T, e ciEnv, task domain.Task, _ domain.GitArtifact) {
+			if _, err := e.svc.CancelTask(t.Context(), task.ID, "not needed"); err != nil {
+				t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newCIEnv()
+			e.gate.autonomy = &Allowance{By: "max"}
+			e.ci.check = PullRequestCheck{Clean: true}
+			task, _ := e.opened(t)
+			e.ci.onCheck = func() { change(t, e, task, e.artifact(t, task.ID)) }
+			e.ci.set("h1", CIStatus{State: domain.CIPassed})
+			e.reconcile(t)
+			if m := e.ci.merged(); len(m) != 0 {
+				t.Fatalf("merged %v", m)
+			}
+		})
+	}
+}
+
 type fakeStarts struct {
 	needs     bool
 	decision  StartDecision

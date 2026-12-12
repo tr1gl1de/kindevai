@@ -124,6 +124,27 @@ func TestMergeWithoutCIFollowsCIThatAppearsBeforeTheMerge(t *testing.T) {
 	}
 }
 
+// KIN-301: a task cancelled while GitHub is asked for the checks is not merged, although the Owner approved the merge.
+func TestCancellingDuringTheLastCheckStopsAnApprovedMerge(t *testing.T) {
+	t.Parallel()
+	e := ownedCIEnv()
+	task := e.noCIBlocked(t)
+	if _, err := e.svc.MergeWithoutCIAs(t.Context(), owner, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.ci.onStatus = func() {
+		if _, err := e.svc.CancelTask(t.Context(), task.ID, "not needed"); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := e.drain(t); err != nil {
+		t.Fatal(err)
+	}
+	if m := e.ci.merged(); len(m) != 0 {
+		t.Fatalf("merged a cancelled task: %v", m)
+	}
+}
+
 // Review (KIN-113): a refused merge is retried, not merged without CI; a refused project admin waives nothing and
 // leaves no audit entry.
 func TestMergeWithoutCIRefusesARefusedMergeAndAProjectAdmin(t *testing.T) {

@@ -21,6 +21,7 @@ type fakeCI struct {
 	merges   []MergeRequest
 	check    PullRequestCheck
 	onCheck  func()
+	onStatus func()
 	onMerge  func()
 }
 
@@ -36,6 +37,9 @@ func (f *fakeCI) set(head string, s CIStatus) {
 func (f *fakeCI) CIStatus(_ context.Context, _, _, head string) (CIStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onStatus != nil {
+		f.onStatus()
+	}
 	if f.statErr != nil {
 		return CIStatus{}, f.statErr
 	}

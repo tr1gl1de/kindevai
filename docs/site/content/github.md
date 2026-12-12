@@ -5,13 +5,13 @@ and merges — and is technically unable to write to `main`/`master`.
 
 ## 1. Create the App
 
-**GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
-
-| Setting | Value |
-|---|---|
-| Webhook URL | `https://ai.example.com/api/webhooks/github` |
-| Webhook secret | random, 16+ characters |
-| Events | **Push**, **Pull request**, **Check suite**, **Check run** |
+1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
+    GitHub App**. Fill in **GitHub App name** (any free name) and **Homepage URL** (your dashboard's address).
+2. Webhook: **Active**, URL `https://ai.example.com/api/webhooks/github` and a random webhook secret of 16+ characters.
+    Keep the secret: you enter it again in step 4 of the next section.
+3. Repository permissions: only those in the table below.
+4. Subscribe to the events **Push**, **Pull request**, **Check suite** and **Check run**.
+5. Leave **Only on this account** selected and click **Create GitHub App**.
 
 **Repository permissions — grant only these:**
 
@@ -29,15 +29,20 @@ and merges — and is technically unable to write to `main`/`master`.
 
 ## 2. Install it and connect
 
-1. Generate a **private key** (`.pem`).
-2. Install the App **only on the repositories** the platform works in.
-3. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret. Both secrets go to the
-   encrypted vault and are write-only.
-4. Per project: register each repository as `owner/name`:
+1. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
+    **Edit**; for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** —
+    not **Client secrets**, the tab that opens first — and click **New key**. GitHub downloads a `.pem` file; a client
+    secret does not work instead of it. In the older menu (and older GitHub Enterprise Server) the button is **Generate a
+    private key** at the bottom of **General**.
+2. Copy the **App ID** from the App's **General** page (not the Client ID).
+3. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
+4. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
+    **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
+5. Per project: register each repository as `owner/name`:
     - integration branch `dev` (it must exist; `main`/`master` can never be an integration branch);
     - the **test command**, e.g. `make test` — the runner runs it after every implementation;
     - CI that reports **check runs** on pull requests (GitHub Actions does; legacy commit statuses are not read).
-5. Press **Refresh**: the platform reads (in the background) whether the App is installed, the default branch and
+6. Press **Refresh**: the platform reads (in the background) whether the App is installed, the default branch and
    whether `main`/`master` are protected.
 
 !!! warning "Protect `main`/`master`"
@@ -47,8 +52,9 @@ and merges — and is technically unable to write to `main`/`master`.
 ## Adding *Administration* later { #administration }
 
 When you start using [GitHub Actions runners](github-runners.md) on an existing App, add **Administration: Read and
-write**, then on **each installation** approve the new permission: GitHub → Settings → Applications → Installed
-GitHub Apps → the App → review and accept the request. Until then runner registration fails with
+write** (the App's settings → **Permissions & events**), then approve the new permission on **each installation**:
+**Settings → Applications → Installed GitHub Apps** (in an organisation: its **Settings → GitHub Apps**) → the App →
+review and accept the request. Until then runner registration fails with
 `permission_missing`; everything else keeps working.
 
 ## How tokens are used

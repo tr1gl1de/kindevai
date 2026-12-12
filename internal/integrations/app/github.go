@@ -620,7 +620,7 @@ func (s *GitHubService) HandleGitHubEvent(ctx context.Context, in messaging.Inbo
 // CheckoutSource is where a runner checks a repository out from (KIN-29).
 type CheckoutSource struct {
 	Branch string        // the integration branch: the base of the attempt's work branch
-	Token  domain.Secret // zero when the App is not installed on the repository (public repositories)
+	Token  domain.Secret // zero when the App is not (known to be) installed on the repository (public repositories)
 }
 
 // CheckoutSource returns the registered repository's integration branch and, when the App is installed on it, a
@@ -636,7 +636,7 @@ func (s *GitHubService) CheckoutSource(ctx context.Context, projectID, fullName 
 	src := CheckoutSource{Branch: r.IntegrationBranch}
 	tok, err := s.RepositoryToken(ctx, projectID, fullName)
 	switch {
-	case errors.Is(err, domain.ErrNotInstalled):
+	case errors.Is(err, domain.ErrNotInstalled), errors.Is(err, domain.ErrInstallationUnknown):
 	case err != nil:
 		return CheckoutSource{}, err
 	default:
@@ -648,8 +648,9 @@ func (s *GitHubService) CheckoutSource(ctx context.Context, projectID, fullName 
 // RepositoryToken returns an installation token that can reach only the given repository, for adapters acting
 // for a project (no actor: callers are trusted adapters). A repository not registered for that project is
 // domain.ErrNotFound, so one project's work never gets a token for another project's repository.
-// domain.ErrNotInstalled when the App is not installed on it (as of the last read). The token is minted on demand
-// and cached in memory only, by the API client, for less than its lifetime.
+// domain.ErrNotInstalled when the App is not installed on it (as of the last read); domain.ErrInstallationUnknown
+// while the read that would tell is pending. The token is minted on demand and cached in memory only, by the API
+// client, for less than its lifetime.
 func (s *GitHubService) RepositoryToken(ctx context.Context, projectID, fullName string) (domain.Secret, error) {
 	r, err := s.Store.RepositoryByFullName(ctx, fullName)
 	if err != nil {
@@ -659,6 +660,9 @@ func (s *GitHubService) RepositoryToken(ctx context.Context, projectID, fullName
 		return domain.Secret{}, domain.ErrNotFound
 	}
 	if r.GitHub.InstallationID == 0 {
+		if r.GitHub.Sync.Running(s.Now()) {
+			return domain.Secret{}, domain.ErrInstallationUnknown
+		}
 		return domain.Secret{}, domain.ErrNotInstalled
 	}
 	creds, err := s.credentials(ctx)
@@ -681,7 +685,8 @@ type PullRequestInput struct {
 // OpenPullRequest opens the pull request of a published branch into the registered repository's integration branch,
 // or returns the open one of that branch (idempotent). The base is never main/master (domain.ErrProtectedBranch,
 // checked before GitHub is called) and the head must be a feature/ branch; a repository not registered for the
-// project is domain.ErrNotFound, an App not installed on it domain.ErrNotInstalled.
+// project is domain.ErrNotFound, an App not installed on it domain.ErrNotInstalled (domain.ErrInstallationUnknown
+// while that is still being read: try again).
 func (s *GitHubService) OpenPullRequest(ctx context.Context, in PullRequestInput) (domain.PullRequestRef, error) {
 	if !strings.HasPrefix(in.Head, "feature/") || domain.IsProtectedBranch(in.Head) {
 		return domain.PullRequestRef{}, fmt.Errorf("head %q is not a feature branch: %w", in.Head, domain.ErrProtectedBranch)

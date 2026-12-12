@@ -39,7 +39,7 @@ type Delivery struct {
 }
 
 // DeliverFunc performs one delivery. nil = delivered; Permanent(err) = rejected, do not retry; any other error
-// is retried with backoff and counts as an outage of the adapter. It must honour ctx (Config.DeliveryTimeout).
+// is retried with backoff and counts as an outage of the adapter, unless marked NotReady. It must honour ctx (Config.DeliveryTimeout).
 type DeliverFunc func(ctx context.Context, d Delivery) error
 
 // DeadFunc is a topic's dead-letter hook (KIN-108): it runs in the transaction that marks a message dead, whatever
@@ -147,6 +147,8 @@ func (o *Outbox) deliver(ctx context.Context, r record) error {
 		return o.q.giveBack(ctx, r)
 	case errors.Is(err, errMissingHandler):
 		o.health.abandon(r.endpoint) // no call was made, so this says nothing about the adapter
+	case IsNotReady(err):
+		o.health.abandon(r.endpoint) // we are the ones not ready: no outage of the adapter
 	case err == nil, isPermanent(err):
 		o.health.Success(r.endpoint) // the system answered, so it is reachable
 	default:

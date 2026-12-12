@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +20,7 @@ type httpSession struct {
 
 func newHTTPSession(t *testing.T, base string) *httpSession {
 	t.Helper()
-	jar, _ := cookiejar.New(nil)
-	return &httpSession{t: t, base: base, c: &http.Client{Jar: jar}}
+	return &httpSession{t: t, base: base, c: newClient(t)}
 }
 
 func (s *httpSession) do(method, path, body string) (int, string) {

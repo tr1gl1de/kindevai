@@ -18,6 +18,10 @@ paths:
 - Runner e2e tests never depend on the host: fake the probe's disk/tools (`e2eProbe`), wait by time (`waitFor`).
 - Network: `httptest.NewServer` / listen on `127.0.0.1:0`; never a fixed port. No real external calls (YouTrack,
   GitHub, Telegram) in unit tests — fake them behind interfaces.
+- HTTP clients in tests: `srv.Client()`, or a client with its own `Transport` closed via `t.Cleanup` (`newClient(t)` in
+  `cmd/ai-platform`). Never `http.Get`/`http.DefaultClient`, an `http.Client` without `Transport` or `websocket.Dial`
+  without `HTTPClient`: closing any httptest server closes the idle connections of the shared `http.DefaultTransport`
+  and can break a parallel test (KIN-286). Lint (`forbidigo`) catches the first two, review the rest.
 - Time and randomness are injected (clock interface, seeded rand); no `time.Sleep` for synchronisation —
   use channels, `t.Context()` deadlines or polling with a timeout.
 - Config via function parameters, not `os.Setenv`; if env is unavoidable use `t.Setenv` (that test cannot be parallel).

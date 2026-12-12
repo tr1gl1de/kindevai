@@ -32,7 +32,7 @@ test("blockers say who acts and where, and the queue says what starts next", asy
 
   // Cards that wait for other cards: the chain and its root; the filter survives a reload.
   await page.goBack();
-  await page.getByRole("radio", { name: /^All/ }).check();
+  await page.getByRole("radio", { name: /^All/ }).click();
   await page.getByLabel("What holds it").selectOption({ label: "Waits for another card (2)" });
   await expect(page).toHaveURL(/kind=dependency/);
   await page.reload();
@@ -53,6 +53,6 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await expect(secure).toContainText(/Estimate: starts in about/);
   await expect(page.getByRole("region", { name: /^On hold/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
 
-  await page.getByRole("radio", { name: "Runner" }).check();
+  await page.getByRole("radio", { name: "Runner" }).click();
   await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The runner that holds this work is offline");
 });

@@ -74,6 +74,7 @@ plugins:
             Security model: Модель безопасности
             Working with tasks: Работа с задачами
             Kanban board: Канбан-доска
+            Blockers and agent queue: Блокеры и очередь агентов
             Integrations: Интеграции
             GitHub App: GitHub App
             GitHub Actions runners: Раннеры GitHub Actions
@@ -95,6 +96,7 @@ nav:
       - Security model: security.md
   - Working with tasks:
       - Kanban board: board.md
+      - Blockers and agent queue: blockers.md
       - Task tracker: tracker.md
   - Integrations:
       - GitHub App: github.md

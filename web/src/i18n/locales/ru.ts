@@ -3936,6 +3936,7 @@ export const ru: Messages = {
     who_agent: "ИИ-агент",
     who_issue: "Карточка без исполнителя",
     who_system: "Никто",
+    cardLine: "{{what}} · Кто действует: {{who}}",
     whoIs_you: "Вы",
     whoIs_owner: "Владелец",
     whoIs_role: "Администратор проекта или владелец",

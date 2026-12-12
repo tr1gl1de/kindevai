@@ -3938,6 +3938,7 @@ export const en = {
     who_agent: "AI agent",
     who_issue: "Card without an assignee",
     who_system: "Nobody",
+    cardLine: "{{what}} · Who acts: {{who}}",
     whoIs_you: "You",
     whoIs_owner: "The Owner",
     whoIs_role: "A project admin or the Owner",

@@ -1,8 +1,7 @@
-import type { TFunction } from "i18next";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Blocker, BlockerRoot, BlockerWho } from "../../api/types";
+import type { Blocker, BlockerRoot } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { agentLabel } from "../../ui/labels";
@@ -11,13 +10,7 @@ import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
 import { blockerDetail, destination } from "./model";
-
-/** Who acts, as a short sentence part: "You", "The Owner", a login. */
-function whoIs(t: TFunction, who: BlockerWho, you: boolean): string {
-  if (you) return t("blockers.whoIs_you");
-  if (who.kind === "user") return who.label || t("blockers.who_user");
-  return t(`blockers.whoIs_${who.kind}`, { key: who.id ?? "" });
-}
+import { whoIs } from "./who";
 
 function issueHref(key: string) {
   return `/issues/${encodeURIComponent(key)}`;
@@ -55,7 +48,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
         <dl className="blocker-facts">
           <div>
             <dt>{t("blockers.who")}</dt>
-            <dd>{whoIs(t, b.who, b.actionable)}</dd>
+            <dd>{b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</dd>
           </div>
           <div>
             <dt>{t("blockers.since")}</dt>
@@ -138,7 +131,7 @@ function Root({ root }: { root: BlockerRoot }) {
       <dt>{t("blockers.root")}</dt>
       <dd>
         <Link to={root.href}>{root.key}</Link> {root.title}
-        <span className="muted"> · {whoIs(t, root.who, false)}</span>
+        <span className="muted"> · {whoIs(t, root.who)}</span>
         {root.kind && <span className="muted"> · {t("blockers.rootKind", { kind: t(`blockers.kind_${root.kind}`) })}</span>}
       </dd>
     </div>

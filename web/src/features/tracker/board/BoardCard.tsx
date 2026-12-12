@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Board, BoardColumn, IssueCard, IssuePriority } from "../../../api/types";
 import { formatDuration } from "../../../ui/format";
+import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { hasDefaultName } from "./model";
 
@@ -28,11 +29,12 @@ function initials(name: string): string {
 export function BoardCardBody({ card, board, onOpen, actions }: { card: IssueCard; board: Board; onOpen?: () => void; actions?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const labels = card.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => l !== undefined);
-  const blocked = card.blockedBy?.length
+  // KIN-247: what holds the card and who unblocks it; the links and the note alone when the API names no blocker.
+  const blocked = cardBlockerLine(t, card.blockers, card.blockedNote) || (card.blockedBy?.length
     ? t("board.blockedBy", { keys: card.blockedBy.join(", ") })
     : card.blockedNote
       ? t("board.blockedNote", { note: card.blockedNote })
-      : "";
+      : "");
   return (
     <>
       <div className="board-card-top">

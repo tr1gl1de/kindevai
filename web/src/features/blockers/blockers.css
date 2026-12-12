@@ -125,3 +125,18 @@
     align-self: center;
   }
 }
+/* Phones and tablets: standalone links are full touch targets (ux.md, 44 px). */
+@media (max-width: 1023.98px) {
+  .blocker-title a,
+  .blocker-path a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+  .blocker-path li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}

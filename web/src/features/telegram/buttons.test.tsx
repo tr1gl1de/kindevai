@@ -4,7 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TelegramContext } from "./TelegramContext";
-import { parentPath, useTelegramBackButton, useTelegramMainButton, type MainButtonOptions } from "./buttons";
+import { parentPath, useTelegramBackButton, useTelegramMainButton, useTelegramNoSwipeClose, type MainButtonOptions } from "./buttons";
 import { followSafeArea, type TelegramLaunch } from "./webapp";
 
 const launch: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
@@ -52,6 +52,8 @@ describe("Telegram Back button", () => {
     expect(parentPath("/projects/P1")).toBe("/projects");
     expect(parentPath("/runners/R1")).toBe("/runners");
     expect(parentPath("/approvals/A1")).toBe("/approvals");
+    expect(parentPath("/projects/P1/board")).toBe("/projects/P1"); // KIN-249
+    expect(parentPath("/issues/PAY-4")).toBe("/board");
     expect(parentPath("/tasks")).toBeNull();
     expect(parentPath("/")).toBeNull();
     expect(parentPath("/settings/telegram")).toBeNull();
@@ -82,6 +84,32 @@ describe("Telegram Back button", () => {
 
   it("does nothing in a normal browser", () => {
     at(["/tasks/T1"], null);
+    expect(postEvent).not.toHaveBeenCalled();
+  });
+});
+
+// KIN-249: dragging a card down the board must not minimise the Mini App.
+describe("Telegram vertical swipes", () => {
+  const Board = () => {
+    useTelegramNoSwipeClose();
+    return null;
+  };
+  const board = (tg: TelegramLaunch | null) =>
+    render(
+      <TelegramContext.Provider value={tg}>
+        <Board />
+      </TelegramContext.Provider>,
+    );
+
+  it("are off while the page is open and back on afterwards", () => {
+    const { unmount } = board(launch);
+    expect(sent("web_app_setup_swipe_behavior")).toEqual([{ allow_vertical_swipe: false }]);
+    unmount();
+    expect(sent("web_app_setup_swipe_behavior").at(-1)).toEqual({ allow_vertical_swipe: true });
+  });
+
+  it("are left alone in a normal browser", () => {
+    board(null).unmount();
     expect(postEvent).not.toHaveBeenCalled();
   });
 });

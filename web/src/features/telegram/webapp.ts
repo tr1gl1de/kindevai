@@ -317,6 +317,11 @@ export function setupBackButton(visible: boolean) {
   postEvent("web_app_setup_back_button", { is_visible: visible });
 }
 
+/** Allows or stops closing the Mini App with a downward swipe over the page (Bot API 7.7; older clients ignore it). */
+export function setupVerticalSwipes(allowed: boolean) {
+  postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: allowed });
+}
+
 export type MainButtonState =
   | { is_visible: false }
   | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };

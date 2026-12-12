@@ -1,15 +1,21 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTelegramLaunch } from "./TelegramContext";
-import { onTelegramEvent, setupBackButton, setupMainButton } from "./webapp";
+import { onTelegramEvent, setupBackButton, setupMainButton, setupVerticalSwipes } from "./webapp";
 
 const DETAIL = /^\/(projects|tasks|runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
+
+const BOARD = /^\/projects\/[^/]+\/board$/;
+const CARD = /^\/issues\/[^/]+$/;
 
 /** The list page above a detail page, or null for top-level pages (which get no Back button). */
 export function parentPath(pathname: string): string | null {
   const revision = REVISION.exec(pathname);
   if (revision) return revision[1]!;
+  // KIN-249: a board is under its project; a card opened by a link leads to the last board.
+  if (BOARD.test(pathname)) return pathname.replace(/\/board$/, "");
+  if (CARD.test(pathname)) return "/board";
   const detail = DETAIL.exec(pathname);
   return detail ? `/${detail[1]}` : null;
 }
@@ -37,6 +43,19 @@ export function useTelegramBackButton() {
       else void navigate(-1);
     });
   }, [tg, parent, first, navigate]);
+}
+
+/**
+ * Keeps Telegram from minimising the Mini App on a downward swipe while the page is open (KIN-249): on the board the
+ * same gesture drags a card. The app still closes from Telegram's header.
+ */
+export function useTelegramNoSwipeClose() {
+  const tg = useTelegramLaunch();
+  useEffect(() => {
+    if (!tg) return;
+    setupVerticalSwipes(false);
+    return () => setupVerticalSwipes(true);
+  }, [tg]);
 }
 
 export interface MainButtonOptions {

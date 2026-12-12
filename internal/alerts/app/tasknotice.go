@@ -167,6 +167,7 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 				if len(users) == 0 { // nobody in particular, or only people who left the project
 					users = slices.Clone(aud.owners)
 				}
+				// A card that waits only for who blocked it waits for nobody else: the Owners are not told instead.
 				users = slices.DeleteFunc(users, func(u string) bool { return u == e.CreatedBy })
 			}
 		} else {

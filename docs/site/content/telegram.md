@@ -62,7 +62,8 @@ The built-in board works in the Mini App as on a phone: one column at a time, ca
 - someone linked it as *blocked by* a card that is not done: whoever is assigned to either card is told;
 - someone put it into a *Blocked* column: its assignee is told, or its author when no person is assigned.
 
-If that names nobody, the Owners are told. You are never told about your own change, other moves send nothing, and a
+If that names nobody, the Owners are told. You are never told about your own change (a card
+that waits only for the person who blocked it sends nothing), other moves send nothing, and a
 blocker lifted within a minute is not announced. The button opens the card where something has to be done.
 
 Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your

@@ -34,7 +34,12 @@ type fakeRepos struct {
 
 func (f *fakeRepos) AnyRepository(context.Context) (bool, error) { return f.any, f.err }
 
-func guideStackWith(t *testing.T, repos app.RepositoryProbe, publicURL string) (http.Handler, *sql.DB) {
+// fakeTrackers answers the setup guide's "any project on YouTrack" question.
+type fakeTrackers struct{ any bool }
+
+func (f *fakeTrackers) AnyOnYouTrack(context.Context) (bool, error) { return f.any, nil }
+
+func guideStackWith(t *testing.T, repos app.RepositoryProbe, publicURL string, trackers ...app.TrackerProbe) (http.Handler, *sql.DB) {
 	t.Helper()
 	d := dbtest.Open(t)
 	hasher := password.New(password.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, MaxConcurrent: 4})
@@ -57,8 +62,12 @@ func guideStackWith(t *testing.T, repos app.RepositoryProbe, publicURL string) (
 	}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&SetupGuideHandler{Service: &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(d), Tx: db.Transactor{DB: d},
-		Audit: audit, Now: time.Now, Repositories: repos, PublicURL: publicURL}}).Register(mux)
+	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(d), Tx: db.Transactor{DB: d},
+		Audit: audit, Now: time.Now, Repositories: repos, PublicURL: publicURL}
+	if len(trackers) > 0 {
+		guide.Trackers = trackers[0]
+	}
+	(&SetupGuideHandler{Service: guide}).Register(mux)
 	return authn.Middleware(mux), d
 }
 
@@ -101,6 +110,21 @@ func TestSetupGuideDismissIsOwnerOnlyPersistentAndAudited(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("audit events = %d, want 1", n)
+	}
+}
+
+// KIN-268: the Overview warns about a missing YouTrack connection only when some project takes its tasks from there.
+func TestSetupGuideReportsWhetherAProjectUsesYouTrack(t *testing.T) {
+	t.Parallel()
+	trackers := &fakeTrackers{}
+	h, _ := guideStackWith(t, &fakeRepos{}, "", trackers)
+	owner, _ := login(t, h, "owner", "correct horse battery")
+	for _, uses := range []bool{false, true} {
+		trackers.any = uses
+		rec := doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner})
+		if rec.Code != 200 || decode(t, rec)["usesYouTrack"] != uses {
+			t.Fatalf("usesYouTrack with %v = %d %s", uses, rec.Code, rec.Body)
+		}
 	}
 }
 

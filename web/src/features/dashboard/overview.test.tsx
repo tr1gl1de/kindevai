@@ -39,7 +39,7 @@ const busy: Overview = {
 
 const signedIn = (me: Me = owner) => server.use(http.get("/api/auth/me", () => json(me)));
 const setupPending = () =>
-  server.use(http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: false, publicUrl: "" })));
+  server.use(http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: false, usesYouTrack: false, publicUrl: "" })));
 
 /** Serves the overview and records the periods asked for. */
 function serve(o: Overview = busy) {
@@ -215,6 +215,30 @@ describe("overview dashboard", () => {
     expect(within(card).getByRole("link", { name: "Finish in the setup guide" })).toHaveAttribute("href", "/setup");
   });
 
+  // KIN-268: YouTrack is optional while every project uses the built-in board.
+  it.each([
+    ["en", false, "Not used", "neutral", "Manage integrations", "card integrations-card"],
+    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "card integrations-card"],
+    ["en", true, "Not set up", "warning", "Manage integrations", "card integrations-card warn"],
+  ] as const)("shows a missing YouTrack (%s, a project on YouTrack: %s) as %s", async (lng, usesYouTrack, text, tone, link, classes) => {
+    signedIn();
+    serve();
+    server.use(
+      http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: null, hasRepository: true, usesYouTrack, publicUrl: "" })),
+      http.get("/api/integrations", () =>
+        json({ youtrack: null, github: { appId: 1, updatedAt: "2026-12-01T00:00:00Z", check: { status: "ok", requestedAt: null } } })),
+      http.get("/api/telegram/settings", () => json({ configured: true, botUsername: "kbot", appShortName: "app", tokenSet: true, updatedAt: null })),
+    );
+    await renderApp("/", lng);
+    const list = await screen.findByRole("list", { name: lng === "ru" ? "Состояние интеграций" : "Integration status" });
+    const badge = within(within(list).getByText("YouTrack").closest("li")!).getByText(text);
+    expect(badge).toHaveClass(`tone-${tone}`);
+    const card = list.closest("section")!;
+    expect(card).toHaveClass(classes, { exact: true });
+    // The setup guide has no YouTrack step: its link would be a dead end here.
+    expect(within(card).getByRole("link", { name: link })).toHaveAttribute("href", "/integrations");
+  });
+
   it("labels the demo's integrations as demo, never 'Not set up', in English and Russian (KIN-183)", async () => {
     signedIn();
     serve();
@@ -272,7 +296,8 @@ describe("overview dashboard", () => {
     await renderApp("/");
     const feed = await screen.findByRole("region", { name: "Recent activity" });
     expect(within(feed).getByText(/Nothing happened in the last 7 days yet/)).toBeInTheDocument();
-    expect(within(await tile("Median lead time")).getByText("No merges yet")).toBeInTheDocument();
+    const none = within(await tile("Median lead time")).getByText("No merges yet");
+    expect(none).toHaveClass("stat-none"); // KIN-268: words wrap, a figure's one-line ellipsis would cut them
   });
 
   it("shows loading skeletons, then an error with retry", async () => {

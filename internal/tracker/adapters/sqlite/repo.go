@@ -93,6 +93,17 @@ func (r *Repository) Settings(ctx context.Context, projectID string) (domain.Set
 	return scanSettings(r.conn(ctx).QueryRowContext(ctx, "SELECT "+settingsCols+" FROM tracker_settings WHERE project_id = ?", projectID))
 }
 
+// AnyOnYouTrack reports whether any project takes its tasks from YouTrack (the Overview's integrations, KIN-268).
+func (r *Repository) AnyOnYouTrack(ctx context.Context) (bool, error) {
+	var ok bool
+	err := r.conn(ctx).QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tracker_settings WHERE provider = ?)",
+		string(domain.ProviderYouTrack)).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("checking trackers: %w", err)
+	}
+	return ok, nil
+}
+
 // SettingsByKey finds the settings with the key.
 func (r *Repository) SettingsByKey(ctx context.Context, key domain.Key) (domain.Settings, error) {
 	return scanSettings(r.conn(ctx).QueryRowContext(ctx, "SELECT "+settingsCols+" FROM tracker_settings WHERE key = ?", string(key)))

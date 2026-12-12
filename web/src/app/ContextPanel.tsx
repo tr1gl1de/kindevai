@@ -12,8 +12,8 @@ import { Name } from "../ui/CliText";
 import { agentLabel } from "../ui/labels";
 
 // CLI limits (KIN-143) load with the panel's first runner, not with the app shell (bundle budget, KIN-161).
-const CliUsageCompact = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.CliUsageCompact })));
-const UsageIndicator = lazy(() => import("../features/runners/CliUsage").then((m) => ({ default: m.UsageIndicator })));
+const CliUsageCompact = lazy(() => import("../features/runners/UsageSummary").then((m) => ({ default: m.CliUsageCompact })));
+const UsageIndicator = lazy(() => import("../features/runners/UsageSummary").then((m) => ({ default: m.UsageIndicator })));
 
 /** How often the runner card refreshes runner liveness while it is shown. */
 const RUNNER_REFRESH_MS = 30_000;

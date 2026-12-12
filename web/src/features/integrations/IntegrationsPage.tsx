@@ -14,10 +14,19 @@ import { useProjects } from "../projects/api";
 import { IntakeSettingsSection } from "./IntakeSettingsSection";
 import { useCheckYouTrack, useDisconnectYouTrack, useIntegrations, useSaveYouTrack } from "./api";
 import { fieldError } from "./fieldError";
+import { GitHubCallbackPage } from "./GitHubCallbackPage";
 import { GitHubSettings } from "./GitHubSettings";
 
-/** Owner-only: the installation's YouTrack connection and where projects are linked. */
+/**
+ * Both pages of /integrations: the settings, and where GitHub sends the Owner back to (KIN-280). One entry keeps the
+ * first visit's JavaScript within its budget: a lazy page of its own would add its chunk to the route table.
+ */
 export function IntegrationsPage() {
+  return useLocation().pathname.endsWith("/github/callback") ? <GitHubCallbackPage /> : <Settings />;
+}
+
+/** Owner-only: the installation's YouTrack connection and where projects are linked. */
+function Settings() {
   const { t } = useTranslation();
   const integrations = useIntegrations();
   const { hash } = useLocation();

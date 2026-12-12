@@ -38,10 +38,10 @@ function Loaded({ project, settings, canManage }: { project: Project; settings: 
       <ProviderSection project={project} settings={settings} canManage={canManage} unsaved={dirty} />
       {settings.provider === "youtrack" && <p className="muted">{t("trackerSettings.boardYoutrackNote")}</p>}
       {canManage && settings.provider === "local" && <ImportSection projectId={project.id} settings={settings} />}
-      {canManage ? (
+      {canManage && settings.provider === "local" ? (
         <BoardSettingsForm projectId={project.id} settings={settings} onDirty={setDirty} />
       ) : (
-        <ReadOnlySettings settings={settings} />
+        <ReadOnlySettings settings={settings} note={!canManage} />
       )}
     </>
   );

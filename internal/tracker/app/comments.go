@@ -51,8 +51,8 @@ func (s *Service) AddComment(ctx context.Context, a projects.Actor, key, body st
 		if err != nil {
 			return err
 		}
-		if !p.access.CanEditIssues() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
 		}
 		c = domain.Comment{ID: s.NewID(), IssueID: i.ID, AuthorKind: domain.AuthorUser, AuthorID: a.UserID, Body: body,
 			CreatedAt: s.Now()}
@@ -133,8 +133,5 @@ func (s *Service) ownComment(ctx context.Context, a projects.Actor, key, id stri
 		return domain.Comment{}, domain.ErrNotFound
 	}
 	own := c.AuthorKind == domain.AuthorUser && c.AuthorID == a.UserID && p.access.CanEditIssues()
-	if !own && (!managersToo || !p.access.CanManageTracker()) {
-		return domain.Comment{}, domain.ErrForbidden
-	}
-	return c, nil
+	return c, p.change(own || managersToo && p.access.CanManageTracker())
 }

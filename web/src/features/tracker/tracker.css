@@ -3,10 +3,23 @@
 .board-page {
   min-width: 0;
 }
-.board-intro,
-.board-note {
+.board-intro {
   max-width: var(--measure-long);
   margin-top: 0;
+}
+
+/* ---- a board or card of a YouTrack project (KIN-261) */
+.tracker-archive {
+  margin-bottom: var(--space);
+}
+.tracker-archive p {
+  max-width: var(--measure-long);
+  margin: 0;
+}
+.tracker-archive-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space);
 }
 
 /* ---- filters */

@@ -89,8 +89,7 @@ type SourceComment struct {
 // ImportSource reads YouTrack. LinkedProject is local; the other two call YouTrack, so they run only from HandleStep.
 // Errors carry no credentials or response bodies.
 type ImportSource interface {
-	// LinkedProject is the YouTrack project linked to the project: domain.ErrImportUnlinked, ErrSourceNotConnected.
-	LinkedProject(ctx context.Context, projectID string) (domain.ImportProject, error)
+	LinkedProjects
 	// OpenIssues lists a page of the unresolved issues, oldest first: ErrSourceRefused, ErrSourceNotConnected or a
 	// transient error.
 	OpenIssues(ctx context.Context, p domain.ImportProject, skip, top int) ([]SourceIssue, error)

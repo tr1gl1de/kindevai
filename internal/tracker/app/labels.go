@@ -29,8 +29,8 @@ func (s *Service) SaveLabel(ctx context.Context, a projects.Actor, projectID, id
 		if err != nil {
 			return err
 		}
-		if !p.access.CanEditIssues() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
 		}
 		ls, err := s.Repo.Labels(ctx, projectID)
 		if err != nil {
@@ -73,8 +73,8 @@ func (s *Service) DeleteLabel(ctx context.Context, a projects.Actor, projectID, 
 		if err != nil {
 			return err
 		}
-		if !p.access.CanManageTracker() {
-			return domain.ErrForbidden
+		if err := p.change(p.access.CanManageTracker()); err != nil {
+			return err
 		}
 		ls, err := s.Repo.Labels(ctx, projectID)
 		if err != nil {

@@ -85,7 +85,7 @@ func TestRunEndpointErrors(t *testing.T) {
 		app.ErrRunForbidden:                         {403, "forbidden"},
 		&app.BlockedError{Keys: []string{"DEMO-2"}}: {409, "blocked_by_open_issue"},
 		app.ErrRunActive:                            {409, "task_active"},
-		app.ErrNotLocalProject:                      {409, "not_local_tracker"},
+		domain.ErrNotLocalTracker:                   {409, "not_local_tracker"},
 		app.ErrAgentUnavailable:                     {503, "planner_unavailable"},
 		errors.New("boom"):                          {500, "internal"},
 	} {

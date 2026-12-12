@@ -167,6 +167,16 @@ describe("switching the provider (KIN-248)", () => {
     expect(within(ru).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("shows the board settings as text while the project uses YouTrack (KIN-261)", async () => {
+    current.provider = "youtrack";
+    await open();
+    expect(await screen.findByRole("button", { name: "Switch to the built-in board" })).toBeEnabled();
+    expect(screen.getByText(/read-only until the project returns to it/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save board settings" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Only the Owner and project admins change these settings.")).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+
   it("cancels without a request", async () => {
     current.provider = "youtrack";
     binding = { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} };

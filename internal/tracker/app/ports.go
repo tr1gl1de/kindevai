@@ -120,6 +120,11 @@ type ProjectInfo struct {
 	YouTrack bool // bound to a YouTrack project: its provider starts as youtrack
 }
 
+// LinkedProjects finds the YouTrack project linked to a project: domain.ErrImportUnlinked, ErrSourceNotConnected.
+type LinkedProjects interface {
+	LinkedProject(ctx context.Context, projectID string) (domain.ImportProject, error)
+}
+
 // ProjectCatalog looks projects up for the lazy tracker bootstrap (domain.ErrNotFound for an unknown project).
 type ProjectCatalog interface {
 	Project(ctx context.Context, id string) (ProjectInfo, error)

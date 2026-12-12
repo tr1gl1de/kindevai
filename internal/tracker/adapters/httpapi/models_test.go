@@ -58,9 +58,12 @@ func TestWireModelsGolden(t *testing.T) {
 		"board": BoardView{ProjectID: "p1", Provider: "local", Version: 7, Columns: sampleColumns(),
 			Issues: []IssueCardView{plain, boardCard()}, Labels: []LabelView{{ID: "l-ui", Name: "ui", Color: "#3b82f6"}},
 			DoneTruncated: true},
+		"board_archive": BoardView{ProjectID: "p1", Provider: "youtrack", Version: 8, Columns: []ColumnView{}, Issues: []IssueCardView{},
+			Labels: []LabelView{}, YouTrackProject: &LinkedProjectView{Key: "SHOP", Href: "https://youtrack.example/issues/SHOP"}},
 		"issue": IssueView{IssueCardView: sampleCard(), ProjectID: "p1", Description: "## Goal\nA login page.",
-			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true,
-			Source: &IssueRefView{Provider: "youtrack", Key: "SHOP-12", Href: "https://youtrack.example/issue/SHOP-12"}, Links: []LinkView{
+			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, Provider: "local",
+			YouTrackProject: &LinkedProjectView{Key: "SHOP", Href: "https://youtrack.example/issues/SHOP"},
+			Source:          &IssueRefView{Provider: "youtrack", Key: "SHOP-12", Href: "https://youtrack.example/issue/SHOP-12"}, Links: []LinkView{
 				{Kind: "blocked_by", Issue: LinkedIssueView{ID: "i-1", Key: "DEMO-1", Title: "Design", Done: false}},
 				{Kind: "relates", Issue: LinkedIssueView{ID: "i-3", Key: "DEMO-3", Title: "Docs", Done: true}},
 			}},

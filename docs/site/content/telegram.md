@@ -47,12 +47,32 @@ Each user picks the types in **User menu → Notifications** and can mute single
 | A pull request was opened | |
 | Work was merged into dev | |
 | A task needs your input | |
-| A task is blocked | Runner, network, CLI limit, CI, approval or agent. |
+| A task or card is blocked | An AI task stopped (runner, network, CLI limit, CI, approval or agent), or a card of the [built-in board](#tracker-mini-app) waits for you. |
 | The agent returned files | The bot also sends the files: one as a document, several as an album; over 50 MiB as a "Download in the app" button (never a public link). |
 
 !!! note
     Approvals are decided in the app after signing in, never from a chat message. Approvals and critical alerts
     arrive even for muted projects.
+
+## Cards and boards in the Mini App {#tracker-mini-app}
+
+The built-in board works in the Mini App as on a phone: one column at a time, cards moved by touch or with
+**Move to…**. One message tells you about a card's new blocker:
+
+- someone linked it as *blocked by* a card that is not done: whoever is assigned to either card is told;
+- someone put it into a *Blocked* column: its assignee is told, or its author when no person is assigned.
+
+If that names nobody, the Owners are told. You are never told about your own change, other moves send nothing, and a
+blocker lifted within a minute is not announced. The button opens the card where something has to be done.
+
+Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your
+account may see:
+
+| `startapp` | Opens |
+|---|---|
+| `issue_<KEY-n>` | a card, for example `issue_PAY-12` |
+| `board_<project id>` | the project's board |
+| `blockers_all`, `blockers_<project id>` | everything that waits, or one project's blockers |
 
 ## Brand the bot (optional)
 

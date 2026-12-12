@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -30,7 +31,13 @@ const (
 	TaskEventPlanAnswer       TaskEventKind = "plan_answer"       // the AI answered in the plan chat
 	TaskEventBlocked          TaskEventKind = "blocked"           // the task entered BLOCKED
 	TaskEventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+	// A card of the built-in tracker got a new blocker (KIN-249). The notice's TaskID is the card's id.
+	TaskEventCardBlocked   TaskEventKind = "card_blocked"    // someone put it into a blocked column
+	TaskEventCardBlockedBy TaskEventKind = "card_blocked_by" // it waits for the open card BlockedBy
 )
+
+// Card reports an event about a tracker card, not a workflow task.
+func (k TaskEventKind) Card() bool { return k == TaskEventCardBlocked || k == TaskEventCardBlockedBy }
 
 var taskEventTypes = map[TaskEventKind]NotificationType{
 	TaskEventCompleted:        NotifyTaskFinished,
@@ -41,6 +48,8 @@ var taskEventTypes = map[TaskEventKind]NotificationType{
 	TaskEventPlanAnswer:       NotifyTaskNeedsInput,
 	TaskEventBlocked:          NotifyTaskBlocked,
 	TaskEventArtifacts:        NotifyArtifactReturned,
+	TaskEventCardBlocked:      NotifyTaskBlocked,
+	TaskEventCardBlockedBy:    NotifyTaskBlocked,
 }
 
 // Type is the preference type that silences the event; ok is false for an unknown kind.
@@ -64,7 +73,23 @@ type TaskEvent struct {
 	Count       int           `json:"count,omitempty"`       // artifacts
 	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
 	Artifacts   []string      `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
+	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
+	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
+	BlockedByID string        `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
 }
+
+// CardKey is the card a card event's link opens: where to act, as on the Blockers page.
+func (e TaskEvent) CardKey() string {
+	if e.Kind == TaskEventCardBlockedBy {
+		return e.BlockedBy
+	}
+	return e.Card
+}
+
+var cardKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$`)
+
+// ValidCardKey reports a card key "<KEY>-<n>": it goes into links.
+func ValidCardKey(s string) bool { return cardKeyRe.MatchString(s) }
 
 // TaskNotice is one event waiting for (or already in) a recipient's message.
 type TaskNotice struct {
@@ -189,6 +214,12 @@ func eventLine(l Language, e TaskEvent) string {
 		list := strings.Join(names, ", ")
 		return pick(fmt.Sprintf("The agent returned %d files: %s.", e.Count, list),
 			fmt.Sprintf("Агент вернул файлы, %d: %s.", e.Count, list))
+	case TaskEventCardBlocked:
+		return pick("The card is blocked: open it to see what it needs.",
+			"Карточка заблокирована: откройте её, чтобы узнать, что нужно.")
+	case TaskEventCardBlockedBy:
+		return pick("The card waits for "+clip(e.BlockedBy)+" to be finished.",
+			"Карточка ждёт завершения "+clip(e.BlockedBy)+".")
 	default:
 		return pick("Task updated.", "Задача обновлена.")
 	}
@@ -220,6 +251,14 @@ func RenderDigest(l Language, n int) string {
 		return fmt.Sprintf("И ещё %d обновлений задач за последние минуты. Откройте список задач.", n)
 	}
 	return fmt.Sprintf("And %d more task updates in the last minutes. Open the task list.", n)
+}
+
+// CardButtonLabel is the label of the button opening the card where to act (KIN-249).
+func CardButtonLabel(l Language, key string) string {
+	if lang(l) == LangRU {
+		return "Открыть " + key
+	}
+	return "Open " + key
 }
 
 // WebButtonLabel is the label of the button opening the task in the browser.

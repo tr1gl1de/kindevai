@@ -37,6 +37,19 @@ describe("Telegram launch data", () => {
     expect(startPath({ kind: "tasks", token: "all" })).toBe("/tasks");
   });
 
+  it("maps the built-in tracker's deep links to the card, the board and the blockers (KIN-249)", () => {
+    const open = (param: string) => {
+      const target = startTarget(param);
+      return target && startPath(target);
+    };
+    expect(open("issue_PAY-12")).toBe("/issues/PAY-12");
+    expect(open("issue_nope")).toBeNull();
+    expect(open("board_p1")).toBe("/projects/p1/board");
+    expect(open("blockers_all")).toBe("/blockers");
+    expect(open("blockers_p1")).toBe("/blockers?projectId=p1");
+    expect(open("board_p1/../x")).toBeNull();
+  });
+
   it("applies only colour theme params as --tg-theme-* variables", () => {
     const el = document.createElement("div");
     applyThemeParams(JSON.stringify({ bg_color: "#112233", button_text_color: "#fff", evil: "red;}", "x-y": "#000" }), el);

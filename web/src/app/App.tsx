@@ -170,8 +170,8 @@ function Gate() {
 }
 
 /**
- * A notification's Mini App link (startapp=approval_<id> / alert_<id> / task_<id>) opens its page once, after the Mini App
- * sign-in: deciding an approval always happens there, with the signed-in session, never from the chat.
+ * A notification's Mini App link (startapp=approval_<id> / alert_<id> / task_<id> / issue_<KEY-n>) opens its page
+ * once, after the Mini App sign-in: deciding an approval always happens there, with the signed-in session, never from the chat.
  */
 function StartRedirect({ to, onDone }: { to: string; onDone: () => void }) {
   const navigate = useNavigate();

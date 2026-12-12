@@ -337,15 +337,15 @@ export function seedLocale(launch: TelegramLaunch | null, storageKey: string) {
   }
 }
 
-export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact";
+export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact" | "issue" | "board" | "blockers";
 
 /**
  * Splits a start parameter into its kind and token: link/invite flows before sign-in, approval/alert/task/tasks deep
  * links from Telegram notifications (KIN-40, KIN-62, KIN-144) after it; artifact_<task>_<file> (KIN-134) for a file
- * the bot could not send.
+ * the bot could not send; issue_<KEY-n>, board_<project> and blockers_all|<project> (KIN-249) for the built-in tracker.
  */
 export function startTarget(startParam: string): { kind: StartKind; token: string } | null {
-  const m = /^(link|invite|approval|alert|tasks|task|artifact)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
+  const m = /^(link|invite|approval|alert|tasks|task|artifact|issue|board|blockers)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
   return m ? { kind: m[1] as StartKind, token: m[2]! } : null;
 }
 
@@ -371,6 +371,12 @@ export function startPath(target: { kind: StartKind; token: string }): string | 
       const m = /^([A-Za-z0-9-]+)_([A-Za-z0-9-]+)$/.exec(target.token);
       return m ? `/tasks/${m[1]}${fileHash(m[2]!)}` : null;
     }
+    case "issue": // KIN-249: a card, from the notification of its blocker
+      return /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}$/.test(target.token) ? `/issues/${target.token}` : null;
+    case "board":
+      return `/projects/${target.token}/board`;
+    case "blockers": // everything that waits, or one project's
+      return target.token === "all" ? "/blockers" : `/blockers?projectId=${target.token}`;
     default:
       return null;
   }

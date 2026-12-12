@@ -203,6 +203,28 @@ func (h Handlers) TaskEvent(ctx context.Context, d messaging.Delivery) error {
 		Title: p.Title, CreatedBy: p.CreatedBy, Event: p.Event, Participants: p.Participants}))
 }
 
+// CardBlocked handles telegram.card_blocked {cardId, cardKey, title, projectId, blockedBy, blockedById, people, actor}
+// (KIN-249): the people a card's new blocker concerns get a notice, grouped and capped with the task notices. The
+// delivery key makes a redelivery a no-op.
+func (h Handlers) CardBlocked(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		CardID      string   `json:"cardId"`
+		CardKey     string   `json:"cardKey"`
+		Title       string   `json:"title"`
+		ProjectID   string   `json:"projectId"`
+		BlockedBy   string   `json:"blockedBy"`
+		BlockedByID string   `json:"blockedById"`
+		People      []string `json:"people"`
+		Actor       string   `json:"actor"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	return permanent(h.Svc.NotifyCardBlocked(ctx, app.CardBlocked{Key: d.Key, CardID: p.CardID, CardKey: p.CardKey,
+		Title: p.Title, ProjectID: p.ProjectID, BlockedBy: p.BlockedBy, BlockedByID: p.BlockedByID, People: p.People,
+		Actor: p.Actor}))
+}
+
 // StorageDedupKey groups a volume's level alerts until the volume recovers.
 func StorageDedupKey(machineID, role string) string { return "storage/" + machineID + "/" + role }
 

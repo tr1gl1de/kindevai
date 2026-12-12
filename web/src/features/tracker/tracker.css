@@ -626,6 +626,7 @@
 .issue-add-link {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px 16px;
   margin-top: 12px;
 }

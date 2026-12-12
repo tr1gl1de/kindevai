@@ -41,7 +41,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	}
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
-	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile,
+	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
 		Timeout: req.Timeout}, nil
 }
 
@@ -245,6 +245,34 @@ func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
 		t.Fatalf("perms %v", ag2.perms)
 	}
 	l2.proc(0).end(domain.Exit{})
+}
+
+// KIN-285: a CLI removed after the Control Plane chose this runner does not fail the task. The attempt is held with a
+// short retry time (cli_limit, which every Control Plane takes without using the retry budget) and says why; by then
+// the runner's new capabilities route the step elsewhere or leave it waiting for a runner.
+func TestAttemptOfAVanishedCLIIsHeld(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	ag.err = fmt.Errorf("%w: claude", ErrNoAgent)
+	before := time.Now()
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	last := ev.last()
+	if l.count() != 0 || last.kind != protocol.EventFailed {
+		t.Fatalf("launched %d, events %v", l.count(), ev.kinds())
+	}
+	var f protocol.Failure
+	if err := json.Unmarshal([]byte(last.body), &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Code != protocol.FailureCLILimit || f.Cause != domain.CauseRateLimit || !strings.Contains(f.Reason, "not installed") ||
+		!strings.Contains(f.Reason, "claude") {
+		t.Fatalf("failure %+v", f)
+	}
+	if at := time.UnixMilli(f.ResetsAt); at.Before(before.Add(NoAgentRetry-time.Second)) || at.After(time.Now().Add(NoAgentRetry)) {
+		t.Fatalf("retry at %v", at)
+	}
 }
 
 func TestCLIAssignmentWithoutTheCLIFails(t *testing.T) {

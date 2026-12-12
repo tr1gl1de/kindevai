@@ -30,6 +30,8 @@ type writeRule struct {
 
 var writeRules = []writeRule{
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/app/installations/\d+/access_tokens$`)},
+	// The App manifest flow (KIN-280): exchanging the Owner's one-time code creates nothing in any repository.
+	{methods: "POST", path: regexp.MustCompile(`^/app-manifests/[A-Za-z0-9_-]+/conversions$`)},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls$`), field: "base", require: true},
 	{methods: "PATCH", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls/\d+$`), field: "base"},
 	{methods: "PUT", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls/\d+/merge$`), merge: true},
@@ -39,6 +41,11 @@ var writeRules = []writeRule{
 	{methods: "PUT DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/contents/.+$`), field: "branch", require: true},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/git/(blobs|trees|commits)$`)},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/(issues|pulls)/\d+/comments$`)},
+	// Self-hosted runners (KIN-211): just-in-time registration/remove tokens, removing an offline runner, labels.
+	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/(registration-token|remove-token)$`)},
+	{methods: "DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+$`)},
+	{methods: "POST PUT DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+/labels$`)},
+	{methods: "DELETE", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/actions/runners/\d+/labels/[^/]+$`)},
 }
 
 type mergeKey struct{}

@@ -181,7 +181,7 @@ func loginState(agent, home string, now time.Time) (state string, ok bool) {
 	case sessiondomain.AgentCodex:
 		if fi, err := os.Stat(filepath.Join(home, ".codex", "auth.json")); err == nil && fi.Mode().IsRegular() { //nolint:gosec // G703: the CLI home
 			return "logged in (auth.json; a ChatGPT login refreshed inside the sandbox is lost: prefer " +
-				"`ai-runner cli-login codex -- --with-api-key`)", true
+				"`printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key`)", true
 		}
 	}
 	return "not logged in", false
@@ -202,23 +202,21 @@ func printCLILogins(w io.Writer, home string, look func(string) (string, error),
 	}
 }
 
-// logCLILogins warns at start-up about a CLI a sandboxed run could not log in with, or a token near its end (the
-// owner is alerted when an attempt fails for it: KIN-83).
-func logCLILogins(g *cliagent.Agents, logger *slog.Logger, now time.Time) {
-	for name, a := range g.Adapters {
-		state, ok := loginState(name, a.Config.Home, now)
-		if a.Dialect.LoggedIn(a.Config.Home, a.Config.Env, now) && !ok {
-			continue // logged in through the operator's environment (an API key)
-		}
-		if !ok {
-			logger.Warn("AI CLI not logged in for sandboxed runs: run `ai-runner cli-login "+name+"`", "agent", name,
-				"state", state, "cliHome", a.Config.Home)
-			continue
-		}
-		if t, found, _ := cliagent.LoadClaudeToken(a.Config.Home); name == sessiondomain.AgentClaude && found && t.ExpiresSoon(now) {
-			logger.Warn("the Claude Code token expires soon: run `claude setup-token` and `ai-runner cli-login claude`",
-				"expires", t.Expires().Format(time.DateOnly))
-		}
+// logCLILogin warns about a CLI found on this machine that a sandboxed run could not log in with, or a token near its
+// end (the owner is alerted when an attempt fails for it: KIN-83).
+func logCLILogin(name string, a *cliagent.Adapter, logger *slog.Logger, now time.Time) {
+	state, ok := loginState(name, a.Config.Home, now)
+	if a.Dialect.LoggedIn(a.Config.Home, a.Config.Env, now) && !ok {
+		return // logged in through the operator's environment (an API key)
+	}
+	if !ok {
+		logger.Warn("AI CLI not logged in for sandboxed runs: run `ai-runner cli-login "+name+"`", "agent", name,
+			"state", state, "cliHome", a.Config.Home)
+		return
+	}
+	if t, found, _ := cliagent.LoadClaudeToken(a.Config.Home); name == sessiondomain.AgentClaude && found && t.ExpiresSoon(now) {
+		logger.Warn("the Claude Code token expires soon: run `claude setup-token` and `ai-runner cli-login claude`",
+			"expires", t.Expires().Format(time.DateOnly))
 	}
 }
 

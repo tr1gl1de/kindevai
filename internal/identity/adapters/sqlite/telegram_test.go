@@ -2,24 +2,17 @@ package sqlite
 
 import (
 	"errors"
-	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 func TestTelegramIdentityUniqueness(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	users := NewUserRepository(d)
 	for _, id := range []string{"u1", "u2"} {
 		if err := users.Create(t.Context(), domain.User{ID: id, Login: domain.Login(id + "x"), PasswordHash: "h", Role: domain.RoleUser, CreatedAt: time.Now()}); err != nil {
@@ -44,14 +37,7 @@ func TestTelegramIdentityUniqueness(t *testing.T) {
 
 func TestOldLinkRequestsArePurged(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if err := NewUserRepository(d).Create(t.Context(), domain.User{ID: "u1", Login: "alice", PasswordHash: "h", Role: domain.RoleUser, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,5 +60,49 @@ func TestOldLinkRequestsArePurged(t *testing.T) {
 	_ = d.QueryRowContext(t.Context(), "SELECT count(*) FROM telegram_link_requests").Scan(&n)
 	if n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
+	}
+}
+
+func TestWebLoginIsSingleUseAndSessionsStoreTelegramWeb(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	r := NewTelegramRepository(d)
+	now := time.Now()
+	if err := r.UseWebLogin(t.Context(), []byte("digest-1"), now.Add(10*time.Minute), now); err != nil {
+		t.Fatalf("first use: %v", err)
+	}
+	if err := r.UseWebLogin(t.Context(), []byte("digest-1"), now.Add(10*time.Minute), now); !errors.Is(err, domain.ErrWebLoginReplayed) {
+		t.Fatalf("second use: %v, want ErrWebLoginReplayed", err)
+	}
+	// An expired mark is purged by the next use; the result itself is refused by auth_date by then.
+	if err := r.UseWebLogin(t.Context(), []byte("digest-2"), now.Add(10*time.Minute), now.Add(11*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM telegram_web_logins").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("marks after purge = %d (%v), want 1", n, err)
+	}
+
+	if err := NewUserRepository(d).Create(t.Context(), domain.User{ID: "u1", Login: "alice", Role: domain.RoleUser, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	sessions := NewSessionRepository(d)
+	_, s, err := domain.NewSession(strings.NewReader(strings.Repeat("k", 48)), "u1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Via = domain.ViaTelegramWeb
+	if err := sessions.Create(t.Context(), s); err != nil {
+		t.Fatalf("telegram_web session: %v", err)
+	}
+	got, err := sessions.ByTokenHash(t.Context(), s.TokenHash)
+	if err != nil || got.Via != domain.ViaTelegramWeb {
+		t.Fatalf("session via = %q (%v)", got.Via, err)
+	}
+	if err := sessions.DeleteByUserVia(t.Context(), "u1", domain.ViaTelegramWeb); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessions.ByTokenHash(t.Context(), s.TokenHash); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("after revoke: %v", err)
 	}
 }

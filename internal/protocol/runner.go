@@ -65,6 +65,10 @@ type Authorized struct {
 	RunnerID     string   `json:"runnerId"`
 	SessionID    string   `json:"sessionId"`
 	Capabilities []string `json:"capabilities"` // granted capabilities; empty until KIN-20/KIN-22
+	// TerminalKey is the Control Plane's Ed25519 public key (standard base64) that signs terminal grants
+	// (KIN-138); empty: the Control Plane offers no terminal. It never enables the terminal: only the runner's
+	// own --allow-terminal flag does.
+	TerminalKey string `json:"terminalKey,omitempty"`
 }
 
 // WebSocket close codes (4000–4999 are application codes). The runner stops for good on CloseRevoked and

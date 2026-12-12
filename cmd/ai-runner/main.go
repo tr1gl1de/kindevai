@@ -17,11 +17,11 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/term"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/configfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/keyfile"
@@ -31,12 +31,15 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/nsbox"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/adapters/procfs"
+	hostmetrics "github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/mockagent"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/outputs"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/process"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/spoolevents"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
@@ -126,6 +129,9 @@ commands:
                ai-runner cli-login codex [-- <codex login flags>]   run ` + "`codex login`" + ` with HOME=<cli home>
                ai-runner cli-login status   show what each CLI is logged in with
   version      print the version
+  self-update  (run by kindevai-runner-update.service) apply the update the daemon was asked for from the
+               Dashboard (ai-runner run --self-update): GitHub release only, SHA-256 verified, rolled back if the
+               new agent does not connect
 
 common flags:
   --data-dir   runner data directory (default /var/lib/kindevai-runner as root,
@@ -166,6 +172,8 @@ func run(ctx context.Context, args []string, e *env) error {
 			return exitError(code)
 		}
 		return nil
+	case "self-update": // run by kindevai-runner-update.service (KIN-232), not by users
+		return selfUpdateCmd(ctx, args[1:], e)
 	case "test-network":
 		return testNetwork(ctx, args[1:], e)
 	case "cli-login":
@@ -327,9 +335,51 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	cliHomeFlag := cliHomeFlag(fs)
 	measureSpace := fs.Bool("measure-space", false,
 		"allow measuring what takes space in the data dir and docker (I/O-limited, every 6 h; KIN-55)")
+	usageProbe := fs.Bool("usage-probe", false,
+		"refresh Claude Code's usage limits with its zero-token `claude -p /usage` (KIN-141); off: passive only")
 	maxParallel := fs.Int("max-parallel-steps", 0,
 		"most steps the Control Plane assigns this runner at once (KIN-76); 0: no limit")
+	// KIN-208/210/213: the opt-in to CI workloads in Docker (owner decision 3). SSH provisioning installs the runner
+	// with it. AI attempts on such a runner run only in the strict sandbox, which hides Docker from them.
+	ciFlag := fs.Bool("ci-workloads", false,
+		"run CI workloads (GitHub Actions runners) in Docker for the Control Plane (needs Docker access, which is "+
+			"root-equivalent; AI attempts then run only in the strict egress sandbox)")
+	// KIN-225: the node owner's own opt-ins, which the Control Plane cannot change.
+	allowHostSocket := fs.Bool("allow-host-socket", false,
+		"(with --ci-workloads) allow host-socket GitHub runners on this host: their jobs reach the host's Docker "+
+			"socket, which is root on this host, and their containers are not limited; off by default")
+	dindRepos := fs.String("dind-image-repos", "",
+		"(with --ci-workloads) comma-separated repositories the privileged dind sidecar image may come from "+
+			"(docker:<version>-dind@sha256 tags only); default docker.io/library/docker")
+	var seedVals seedFlags
+	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
+		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
+	var term terminalOptions
+	fs.BoolVar(&term.allow, "allow-terminal", false,
+		"allow the Owner to open a shell on this host from the Dashboard (KIN-138): it runs as this runner's OS user "+
+			"OUTSIDE any task sandbox; off by default and only this flag enables it")
+	fs.StringVar(&term.shell, "terminal-shell", "", "the terminal's shell (default: $SHELL, else /bin/sh)")
+	fs.IntVar(&term.sessions, "terminal-sessions", 1, "concurrent terminal sessions (1 to 3)")
+	// KIN-232: the opt-in to updates from the panel; install.sh sets it with the update unit it installs.
+	selfUpdateMode := fs.String("self-update", os.Getenv(selfUpdateEnv),
+		"system or user: let the Owner update this agent from the Dashboard through kindevai-runner-update.service "+
+			"(systemd only; the release comes only from the project's GitHub releases, SHA-256 verified, rolled back if "+
+			"the new agent does not connect); empty: off")
+	updateStateDir := fs.String("update-state-dir", os.Getenv(updateStateDirEnv),
+		"(with --self-update) the update unit's state directory, where it leaves the result (default "+
+			systemUpdateState+" or ~/.local/state/kindevai-runner-update)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := checkSelfUpdateMode(*selfUpdateMode, runtime.GOOS); err != nil { // before anything else starts
+		return err
+	}
+	seeds, err := repoSeeds(seedVals, os.Getenv(repoSeedsEnv))
+	if err != nil {
+		return err
+	}
+	ciOpts, err := ciOptionsFrom(*allowHostSocket, *dindRepos)
+	if err != nil {
 		return err
 	}
 	if *maxParallel < 0 || *maxParallel > protocol.MaxParallelSteps {
@@ -351,6 +401,22 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	fmt.Fprintf(e.stderr, "ai-runner %s: runner %s enrolled with %s (fingerprint %s); data dir %s\n", version, en.RunnerID,
 		en.Server, en.Fingerprint, d.Path())
 	logger := slog.New(slog.NewTextHandler(e.stderr, nil))
+	terminal, err := terminalHandler(term, en.RunnerID, os.LookupEnv, logger)
+	if err != nil {
+		return err
+	}
+	defer terminal.CloseAll(protocol.TerminalLinkLost) // no shell outlives the daemon
+	if terminal.Enabled {
+		logger.Warn("terminal enabled (--allow-terminal): the Owner can open a shell on this host as this user, outside "+
+			"any task sandbox", "shell", terminal.Shell.Path, "sessions", terminal.Limits.MaxSessions)
+	}
+	updates, err := selfUpdateAgent(*selfUpdateMode, *updateStateDir, d.Path(), runtime.GOOS, logger)
+	if err != nil {
+		return err
+	}
+	if updates != nil {
+		updates.Resume(ctx) // KIN-259: finish an update whose updater was killed while it waited for this agent
+	}
 	ch, closeSpool, err := commandChannel(d, logger)
 	if err != nil {
 		return err
@@ -360,10 +426,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return fmt.Errorf("locating the ai-runner binary for the mock agent: %w", err)
 	}
-	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree)
+	ws, err := newWorkspaces(d.Path(), exe, *gitBaseURL, *minFree, seeds, logger)
 	if err != nil {
 		return err
 	}
+	ws.CheckSeeds(ctx)
 	x := newExecutor(ch, d.Path(), exe, splitList(*projects), logger)
 	x.Workspaces, x.ChangesEvery = ws, changesEvery // KIN-51: interim changed-file reports while an attempt runs
 	defer x.Close()                                 // running attempts keep running; the next start adopts them
@@ -371,11 +438,21 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if err != nil {
 		return err
 	}
-	agents := cliAgents(home, exec.LookPath, logger) // KIN-79 CLI agents
-	logCLILogins(agents, logger, time.Now())
+	look := e.lookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	agents := cliAgents(home, look) // KIN-79 CLI agents
+	clis := cliStatus(exe, home, look)
+	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
+	watcher.Look()
+	go watcher.Run(ctx)                                // KIN-285: CLIs installed, updated or removed from now on
+	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
+	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict)                  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	wireAgents(x, d, agents, strict, *ciFlag)         // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
+	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
 		return fmt.Errorf("recovering running attempts: %w", err)
 	}
@@ -383,28 +460,75 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	agent.Context = ctx
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
-	ch.Commands = withNetwork(agent, ch.Commands)
+	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
+	if !*ciFlag && (*allowHostSocket || *dindRepos != "") {
+		logger.Warn("--allow-host-socket and --dind-image-repos take effect only with --ci-workloads")
+	}
+	var ci *ciWorkloads // KIN-213 the CI workload manager, only with --ci-workloads
+	if *ciFlag {
+		if ci, err = newCIWorkloads(ctx, d, en.RunnerID, ciOpts, func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok },
+			logger); err != nil {
+			return fmt.Errorf("CI workloads: %w", err)
+		}
+		defer ci.closeDocker()
+	}
+	ch.Commands = withSelfUpdate(updates, withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))))
 	pr := probe.New(d.Path())
+	pr.LookPath = look // what is advertised is what an attempt will find
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
-	rep := &app.Reporter{Probe: pr} // KIN-20 heartbeat, capabilities, storage
-	if *measureSpace {              // KIN-55: only with the operator's explicit permission
+	pr.SeededRepos = ws.SeededRepos                                                       // KIN-167: names only
+	pr.Terminal = terminal.Enabled                                                        // KIN-138: advertised read-only; the Control Plane cannot change it
+	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil) // KIN-231
+	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
+	recheck := []<-chan struct{}{clisChanged}
+	if *measureSpace { // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
-	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: []app.LinkHandler{ch, rep, networkLink{agent}},
+	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
+	metrics := &hostmetrics.Collector{Source: procfs.New()}
+	go func() { _ = metrics.Run(ctx) }()
+	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
+		&hostmetrics.Reporter{Source: metrics}, &clistatus.Reporter{Source: clis}}
+	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
+		pr.Update = updates.LastResult
+		recheck = append(recheck, updates.Changed()) // KIN-257: an outcome that needs no restart is reported at once
+		go updates.Watch(ctx)
+		handlers = append(handlers, selfUpdateLink{updates})
+	}
+	advertise(ctx, rep, recheck...)
+	ciDone := make(chan struct{})
+	ciCtx, stopCI := context.WithCancel(ctx) // the manager also ends when the connector stops on a fatal error
+	defer stopCI()
+	if ci != nil {
+		pr.Workloads = ci.capability
+		handlers = append(handlers, ci.link)
+		go func() { defer close(ciDone); ci.Run(ciCtx) }()
+		gov := newGovernor(d, en.RunnerID, ci, metrics, logger) // KIN-215 Resource Governor
+		govDone := make(chan struct{})
+		go func() { defer close(govDone); runGovernor(ciCtx, gov) }()
+		defer func() { stopCI(); <-govDone }() // runs before closeDocker: no decision during the teardown
+	} else {
+		close(ciDone)
+	}
+	conn := &app.Connector{Dialer: controlplane.New(), Logger: logger, Handlers: handlers,
 		Halt: x.StopAll} // KIN-63: disabled or revoked, the runner stops its attempts itself (fail-closed)
-	return conn.Run(ctx, en, id)
+	err = conn.Run(ctx, en, id)
+	stopCI()
+	<-ciDone // on a host shutdown the manager stops the runners before the agent exits
+	return err
 }
 
 // wireAgents gives the executor its AI CLIs (KIN-79) and the strict egress sandboxes (KIN-31): the one path an
 // execution.assign takes to a CLI. A strict attempt runs only as the command of a verified sandbox (Confine fails
 // closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
-// (KIN-86), and is stopped if it fills the store over its quota (KIN-115).
-func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes) {
+// (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
+// attempt that is not confined is refused (KIN-213).
+func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
-	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota}
+	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict}
 }
 
 // wireAttachments lets the executor download a chat turn's attachments from the Control Plane it is enrolled with
@@ -413,6 +537,19 @@ func wireAttachments(x *sessionapp.Executor, cp *controlplane.Client, server dom
 	x.Attachments = &attachments.Deliverer{Fetch: func(ctx context.Context, id, token string, w io.Writer, max int64) error {
 		return cp.DownloadAttachment(ctx, server, id, token, w, max)
 	}}
+}
+
+// wireOutputs gives writing CLI attempts an outbox and returns what agent-exec collected from it to the Control
+// Plane the runner is enrolled with (the same verified TLS, no proxy), with the attempt's upload token.
+func wireOutputs(x *sessionapp.Executor, cp *controlplane.Client, server domain.ServerURL) {
+	x.Outputs = &outputs.Returner{Limits: sessiondomain.DefaultOutputLimits(),
+		Upload: func(ctx context.Context, token, name, sum string, size int64, body io.Reader) (protocol.OutputStored, error) {
+			stored, err := cp.UploadOutput(ctx, server, token, name, sum, size, body)
+			if ref, ok := errors.AsType[*controlplane.OutputRefusedError](err); ok {
+				return stored, &outputs.Refusal{Status: ref.Status, Code: ref.Code}
+			}
+			return stored, err
+		}}
 }
 
 // newExecutor wires the session context (KIN-23) onto the channel: commands start and cancel attempts (the mock

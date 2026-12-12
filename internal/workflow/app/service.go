@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"time"
@@ -36,6 +37,10 @@ type Repository interface {
 	CreateTask(ctx context.Context, t *domain.Task) error // ErrDuplicateIssue; domain.ErrNotFound for an unknown project
 	Task(ctx context.Context, id string) (domain.Task, error)
 	TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) // domain.ErrNotFound
+	// TaskByLocalIssue loads a local card's task (KIN-242); domain.ErrNotFound when it has none.
+	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
+	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.
+	UnlinkLocalIssue(ctx context.Context, taskID string) error
 	SaveTask(ctx context.Context, t *domain.Task) error
 
 	CreateRevision(ctx context.Context, r domain.PlanRevision) error // revisions are never updated
@@ -49,6 +54,10 @@ type Repository interface {
 	// ExpiredLeaseExecutions lists running executions with a step lease that ran out at now.
 	ExpiredLeaseExecutions(ctx context.Context, now time.Time) ([]string, error)
 	RunningExecutions(ctx context.Context) ([]string, error)
+	// ExecutionQueue and ReadyQueue list the running executions and the READY tasks, oldest first, with their card's
+	// priority (KIN-251): what Schedule puts in the start order.
+	ExecutionQueue(ctx context.Context) ([]StartEntry, error)
+	ReadyQueue(ctx context.Context) ([]StartEntry, error)
 	TasksInState(ctx context.Context, s domain.TaskState) ([]string, error)
 	// ExecutionsHeldBy lists running executions with a step whose claim or unknown attempt is the runner's.
 	ExecutionsHeldBy(ctx context.Context, runnerID string) ([]string, error)
@@ -102,32 +111,42 @@ type Events interface {
 	TaskVerifying(ctx context.Context, t domain.Task) error
 }
 
-// TaskNotifier is told, inside the use case's transaction, that a task finished: it entered COMPLETED or FAILED
-// (a cancellation is someone's own decision and is not announced). It runs once per state change, so the
-// notification (an outbox message, KIN-62) commits or rolls back with the task.
+// TaskNotifier is told, inside the use case's transaction, about a task's lifecycle event (KIN-62, KIN-144): it
+// finished (COMPLETED or FAILED; a cancellation is someone's own decision and is not announced), its pull request
+// was opened or merged, it needs input or got blocked, or the agent returned files. It runs once per change, so the
+// notification (an outbox message) commits or rolls back with the task.
 type TaskNotifier interface {
-	TaskFinished(ctx context.Context, t domain.Task) error
+	TaskEvent(ctx context.Context, t domain.Task, e TaskEvent) error
 }
 
 // Service implements the workflow use cases.
 type Service struct {
-	Repo        Repository
-	Projects    Projects
-	Policy      RiskPolicy   // required for SubmitPlan
-	Events      Events       // optional
-	Notifier    TaskNotifier // optional: "task finished" notifications (KIN-62)
-	Runners     RunnerPool   // required for Schedule
-	Agents      AgentRouter  // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher   // runner commands; required for Schedule, optional otherwise
-	Access      Access       // project visibility for the task API (KIN-23)
-	Outbox      Outbox       // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits    // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog   // attempt events for the task API (KIN-25); optional
+	Repo     Repository
+	Projects Projects
+	Policy   RiskPolicy   // required for SubmitPlan
+	Events   Events       // optional
+	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
+	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
+	// participants who are not on the page. nil: everyone is away.
+	Viewers     *Viewers
+	Runners     RunnerPool  // required for Schedule
+	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access      Access      // project visibility for the task API (KIN-23)
+	Outbox      Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string
 	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
 	MaxAttempts int           // DefaultMaxAttempts when zero
+	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
+	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
+	MockReviewLoop bool
+	// DemoPlanner answers "Plan with AI" (StartPlanning) with the mock planner's happy path, which the in-process demo
+	// runner plays to the merge; set only in demo mode (KIN-184), where no AI planner can run.
+	DemoPlanner bool
 	// Presence tells which runners are offline and since when (KIN-118); nil: an offline runner keeps its steps
 	// until the Owner disables or revokes it. OfflineRunnerGrace is DefaultOfflineRunnerGrace when zero.
 	Presence           RunnerPresence
@@ -150,6 +169,28 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the
+	// leak guard lists them and they count against the attachments quota.
+	CardFiles CardFiles
+	// Artifacts and ArtifactFiles store agent artifacts and ArtifactUploads bounds the uploads in progress (KIN-131);
+	// any of them nil: artifacts are off. ArtifactLimits are domain.DefaultArtifactLimits when zero; ArtifactRetention
+	// (0: keep with the task) deletes older artifacts in SweepArtifacts.
+	Artifacts         ArtifactRepository
+	ArtifactFiles     AttachmentFiles
+	ArtifactUploads   *ArtifactGate
+	ArtifactLimits    domain.ArtifactLimits
+	ArtifactRetention time.Duration
+	// ArtifactDownloads remembers audited downloads, so a resumed range is not audited again (KIN-198); nil: every
+	// download that sends bytes, ranges included, is audited.
+	ArtifactDownloads *ArtifactDownloads
+	// Shares stores the artifacts' external links (KIN-133; nil: --artifact-shares off), ShareLinkBase is the origin
+	// links are built on ("" refuses new links: public_url_required), ShareAccounts says whether a link's creator may
+	// still share (required with Shares: without it every link is dead) and ShareTokens reads the tokens' random
+	// bytes (crypto/rand when nil).
+	Shares        ArtifactShareRepository
+	ShareLinkBase string
+	ShareAccounts ShareAccounts
+	ShareTokens   io.Reader
 	// ChangeSets stores published branches and their pull requests, PullRequests opens them (KIN-36; with Outbox).
 	// Both are required once a review-loop step publishes: without them its publish cannot be recorded.
 	ChangeSets   ChangeSets
@@ -441,10 +482,19 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 
 // finished tells the notifier when the saved task has just entered COMPLETED or FAILED.
 func (s *Service) finished(ctx context.Context, from domain.TaskState, t domain.Task) error {
-	if s.Notifier == nil || from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
+	return s.finishedAs(ctx, from, t, EventCompleted)
+}
+
+// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev).
+func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind) error {
+	if from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
 		return nil
 	}
-	return s.Notifier.TaskFinished(ctx, t)
+	kind := completed
+	if t.State == domain.TaskFailed {
+		kind = EventFailed
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: kind, Seq: versionSeq(t)})
 }
 
 // Claim gives runnerID the READY step with a new fencing token and a lease, only while the task is RUNNING (not
@@ -509,7 +559,7 @@ func (s *Service) CompleteStep(ctx context.Context, stepID, runnerID string, fen
 
 // CompleteStepAt is CompleteStep with the event's time on the runner's clock, which ends the attempt's agent time.
 func (s *Service) CompleteStepAt(ctx context.Context, stepID, runnerID string, fence int64, at time.Time) error {
-	err := s.updateExecution(ctx, stepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+	err := s.updateExecution(ctx, stepID, func(ctx context.Context, e *domain.Execution, now time.Time) error {
 		if err := e.SucceedWithin(stepID, runnerID, fence, now, s.maxAttempts()); err != nil {
 			return refusedReport{err}
 		}

@@ -170,6 +170,9 @@ type Task struct {
 	Reason        Reason     // set only in BLOCKED, FAILED, CANCELLED
 	BlockReason   WaitReason // == Reason.Code while BLOCKED
 	BlockedFrom   TaskState  // the state Resume returns to; set only while BLOCKED
+	BlockedAt     time.Time  // when the task became BLOCKED; zero otherwise (blockers read model, KIN-240)
+	LocalIssueID  string     // the local tracker card the task runs for; "" otherwise (KIN-240)
+	LocalIssueKey string     // that card's key "<KEY>-<n>", read with the task (not stored with it; KIN-242)
 	PlanRevision  int        // current plan revision; 0 before the first plan
 	CreatedBy     string
 	CreatedAt     time.Time
@@ -215,9 +218,9 @@ func (t *Task) Transition(to TaskState, r Reason, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	t.BlockedFrom, t.BlockReason = "", ""
+	t.BlockedFrom, t.BlockReason, t.BlockedAt = "", "", time.Time{}
 	if to == TaskBlocked {
-		t.BlockedFrom, t.BlockReason = t.State, r.Code
+		t.BlockedFrom, t.BlockReason, t.BlockedAt = t.State, r.Code, now
 	}
 	t.State, t.Reason, t.UpdatedAt = to, r, now
 	return nil
@@ -229,6 +232,7 @@ func (t *Task) Resume(now time.Time) error {
 		return fmt.Errorf("task %s: resume from %s: %w", t.ID, t.State, ErrInvalidTransition)
 	}
 	t.State, t.BlockedFrom, t.BlockReason, t.Reason, t.UpdatedAt = t.BlockedFrom, "", "", Reason{}, now
+	t.BlockedAt = time.Time{}
 	return nil
 }
 

@@ -128,6 +128,18 @@ func (a Access) CanManageAI() bool {
 	return a.actor.Owner || (a.isMember && a.role == RoleProjectAdmin)
 }
 
+// CanEditIssues: every project member creates, edits, moves and comments on the local tracker's cards (owner
+// decision §12-7 of KB KIN-A-34).
+func (a Access) CanEditIssues() bool { return a.actor.Owner || a.isMember }
+
+// CanManageTracker: the Owner and the project admin delete cards, change columns, WIP limits, the key and the
+// tracker provider (KB KIN-A-34 §11).
+func (a Access) CanManageTracker() bool { return a.CanManageAI() }
+
+// CanRunIssueAgent: starting the agent from a card ("Run with agent") stays with the Owner and the project admin,
+// as starting a task does today (owner decision §12-7).
+func (a Access) CanRunIssueAgent() bool { return a.CanManageAI() }
+
 // Role is the actor's project role, if a member.
 func (a Access) Role() (Role, bool) { return a.role, a.isMember }
 

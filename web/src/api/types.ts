@@ -4,6 +4,8 @@
 export interface Health {
   status: "ok";
   version: string;
+  /** KIN-154: the Control Plane serves the fake demo dataset (`make demo`); absent otherwise. */
+  demo?: boolean;
 }
 
 /** Every API error. `field` is set for validation errors. */
@@ -15,6 +17,18 @@ export interface ApiErrorBody {
 
 export interface SetupStatus {
   setupRequired: boolean;
+}
+
+/** GET /api/setup/guide (Owner only, KIN-146): the "Finish setup" guide was dismissed for the installation. */
+export interface SetupGuide {
+  dismissed: boolean;
+  dismissedAt: string | null;
+  /** Some project, however many there are, has a registered repository (KIN-162). */
+  hasRepository: boolean;
+  /** Some project takes its tasks from YouTrack (KIN-268). */
+  usesYouTrack: boolean;
+  /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
+  publicUrl: string;
 }
 
 export interface SetupRequest {
@@ -32,6 +46,14 @@ export interface Me {
   role: PlatformRole;
   /** Signed in with a temporary password: only the password change is allowed. */
   mustChangePassword: boolean;
+  /** False for a passwordless account (KIN-170): its first password needs a step-up, not a current password. */
+  hasPassword?: boolean;
+}
+
+/** GET /api/auth/session (KIN-203): the session probe; signed out is a 200 answer, not a 401. */
+export interface SessionStatus {
+  authenticated: boolean;
+  user?: Me;
 }
 
 /** An account as listed for the Owner. */
@@ -122,6 +144,22 @@ export interface InvitationPreview {
   expiresAt: string;
 }
 
+/** Owner recovery link check (KIN-149): the Owner's login and the passkeys that will be kept unless revoked. */
+export interface RecoveryPreview {
+  login: string;
+  expiresAt: string;
+  passkeys: { id: string; name: string; createdAt: string }[];
+  /** KIN-196: the linked Telegram account, unlinked on recovery unless kept. */
+  telegram?: { id: number; username?: string; linkedAt: string } | null;
+}
+
+export interface RecoverRequest {
+  token: string;
+  password: string;
+  keepPasskeys: boolean;
+  keepTelegram: boolean;
+}
+
 export interface AcceptInvitationRequest {
   token: string;
   login: string;
@@ -154,6 +192,8 @@ export interface AuditEvent {
 export interface AuditPage {
   events: AuditEvent[];
   next: string | null;
+  /** KIN-204: "<type>:<id>" of the runners, tasks and approvals the events refer to → current name or title. */
+  names?: Record<string, string>;
 }
 
 /** Query of GET /api/audit; empty fields do not filter. kind is a full kind or a namespace ("invitation"). */
@@ -165,6 +205,41 @@ export interface AuditFilter {
   from?: string;
   /** RFC 3339, exclusive. */
   to?: string;
+}
+
+/** KIN-199: a kind of object the post-recovery security review lists and can revoke. */
+export type ReviewType = "account" | "invitation" | "enrollment_token" | "runner" | "share_link";
+
+/** One object created in the review window, with its creator from the audit log and its state now. */
+export interface ReviewItem {
+  type: ReviewType;
+  id: string;
+  /** Login, role, hostname or file name captured when it was created ("" for a token). */
+  label: string;
+  createdAt: string;
+  creator: AuditActor;
+  projectId?: string;
+  details?: Record<string, string>;
+  /** active: still grants access; inactive: revoked, used, expired or gone; protected: an Owner account. */
+  state: "active" | "inactive" | "protected";
+}
+
+/** GET /api/audit/review: objects created since `since` and other security changes, oldest first. */
+export interface SecurityReview {
+  since: string;
+  items: ReviewItem[];
+  changes: AuditEvent[];
+  truncated: boolean;
+}
+
+export interface ReviewRef {
+  type: ReviewType;
+  id: string;
+}
+
+/** POST /api/audit/review/revoke answer, per item. */
+export interface ReviewRevokeResult extends ReviewRef {
+  status: "revoked" | "inactive" | "protected" | "failed";
 }
 
 export type RunnerStatus = "pending" | "approved" | "disabled" | "revoked";
@@ -183,6 +258,17 @@ export interface EnrollmentToken {
 export interface CreateEnrollmentTokenResult {
   enrollmentToken: EnrollmentToken;
   token: string;
+  install: RunnerInstall;
+}
+
+/** KIN-266: what the install command of "Add runner" needs. */
+export interface RunnerInstall {
+  /** The configured public URL's origin; "" when not set (the browser's address is used). */
+  server: string;
+  /** The Control Plane's release to pin ("v1.4.0"); "" for a development build (the latest release is installed). */
+  version: string;
+  /** That release's installer knows --ci-workloads. */
+  ciWorkloads: boolean;
 }
 
 /** An enrolled runner machine. The fingerprint is OpenSSH-style ("SHA256:…") of its Ed25519 public key. */
@@ -210,6 +296,101 @@ export interface Runner {
   maxParallelSteps?: number | null;
   /** The limit the scheduler applies: the lower of the Owner's and the runner's flag; 0 = no limit. */
   effectiveMaxParallelSteps?: number;
+  /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
+  usage?: CLIUsageSnapshot[];
+  /** KIN-231: the agent release reported on the last connect (else the enrollment one), compared with the Control Plane's. */
+  agentVersion?: string;
+  agentStatus?: AgentStatus;
+  controlPlaneVersion?: string;
+  /** KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile. */
+  agentUpdatePending?: AgentUpdatePending | null;
+  /** KIN-281: each AI CLI on the machine and how to sign it in. */
+  clis?: CLIStatus[];
+}
+
+/** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
+export type CLILogin = "signed_in" | "signed_out" | "unknown";
+
+/** KIN-281: self-reported and informational; refreshed within about 15 s of a sign-in (macOS keychain: 5 min), without a runner restart. */
+export interface CLIStatus {
+  /** claude, codex (a newer runner may report others). */
+  name: string;
+  /** null: the runner never said. */
+  installed: boolean | null;
+  version: string;
+  login: CLILogin;
+  reportedAt: string | null;
+  /** Set unless the CLI is signed in or not installed. */
+  signIn: CLISignIn | null;
+}
+
+/** KIN-281: how to sign in, the recommended option first. */
+export interface CLISignIn {
+  /** false: run the commands as the runner's user, with its own --cli-home if it was started with one. */
+  exact: boolean;
+  options: CLISignInOption[];
+}
+
+export interface CLISignInOption {
+  /**
+   * setup_token: the first command prints a token (any machine with a browser), the second asks for it on the
+   * runner's machine; api_key: reads the key from the shell's OPENAI_API_KEY; device_code: shows a code to enter in
+   * any browser.
+   */
+  method: "setup_token" | "api_key" | "device_code";
+  /** Shell commands, in order. */
+  commands: string[];
+}
+
+export interface AgentUpdatePending {
+  requestId: string;
+  to: string;
+  requestedAt: string;
+}
+
+/** KIN-231: outdated = older than the Control Plane (or from before version reporting); unknown = dev build or never connected. */
+export type AgentStatus = "current" | "outdated" | "newer" | "unknown";
+
+/** KIN-142 window state: high ≥ 90% (routing prefers other runners), full = used up until resetsAt (held), reset =
+ * the reset time passed (usage unknown until the next snapshot; usedPercent is null). */
+export type CLIUsageWindowState = "ok" | "high" | "full" | "reset";
+
+export interface CLIUsageWindow {
+  kind: string;
+  usedPercent: number | null;
+  resetsAt: string | null;
+  windowMinutes: number;
+  state: CLIUsageWindowState;
+}
+
+/** KIN-142: one CLI's limit windows on a runner as last observed (numbers and times only). */
+export interface CLIUsageSnapshot {
+  cli: string;
+  account: string;
+  status: "allowed" | "allowed_warning" | "rejected";
+  source: "stream" | "rollout" | "probe";
+  observedAt: string;
+  receivedAt: string;
+  ageSeconds: number;
+  /** Older than staleAfterSeconds: shown with a marker, never used to hold or alert. */
+  stale: boolean;
+  nearLimit: boolean;
+  heldUntil: string | null;
+  windows: CLIUsageWindow[];
+}
+
+/** GET /api/runners/{id}/usage (Owner). */
+export interface RunnerUsage {
+  generatedAt: string;
+  staleAfterSeconds: number;
+  highPercent: number;
+  refreshMinSeconds: number;
+  snapshots: CLIUsageSnapshot[];
+}
+
+/** POST /api/runners/{id}/usage/refresh → 202 (429 refresh_too_soon with Retry-After). */
+export interface RefreshUsageResult {
+  clis: string[];
 }
 
 export type RunnerAvailability = "never_connected" | "online" | "unreachable";
@@ -224,6 +405,37 @@ export interface RunnerCapabilities {
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
+  /** Repositories whose first mirror the runner fills from a local checkout (--repo-seed, KIN-167); names only. */
+  seededRepos?: string[];
+  /** KIN-231: the command kinds the agent implements; null for an agent from before advertising them. */
+  commands?: string[] | null;
+  /** The runner's --allow-terminal (KIN-138): set only on the runner host, shown read-only. */
+  terminal?: boolean;
+  /** KIN-232: the last self-update the agent reported (null: none). */
+  update?: AgentUpdateResult | null;
+}
+
+/** KIN-232: the outcome of a self-update as the runner reported it. */
+export interface AgentUpdateResult {
+  requestId: string;
+  version: string;
+  from: string;
+  status: "updated" | "rolled_back" | "failed";
+  error: string;
+  at: string;
+}
+
+/** POST /api/runners/{id}/agent-update → 202. */
+export interface AgentUpdateRequested {
+  runnerId: string;
+  requestId: string;
+  from: string;
+  to: string;
+}
+
+/** POST /api/runners/agent-update {runnerIds} → 202: each runner requested, or refused with an error code. */
+export interface AgentUpdateBulkResult {
+  results: { runnerId: string; status: "requested" | "refused"; requestId?: string; from?: string; to?: string; error?: string }[];
 }
 
 // Storage Overview (GET /api/storage/overview, KIN-20; metrics per KB KIN-A-26).
@@ -275,6 +487,14 @@ export interface StorageOverview {
   machines: StorageMachine[];
   /** Runner output stored in the Control Plane's database (KIN-52 limit, KIN-59); absent on older servers. */
   runnerOutput?: RunnerOutputStorage;
+  /** Agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota; absent on older servers. */
+  agentArtifacts?: AgentArtifactsStorage;
+}
+
+export interface AgentArtifactsStorage {
+  usedBytes: number;
+  files: number;
+  quotaBytes: number;
 }
 
 /** ok; high: ≥ 90% of the limit (the oldest finished output is evicted); full: new output is being dropped. */
@@ -319,7 +539,36 @@ export interface StorageMachineDetail extends StorageMachine {
   /** Volume role → hourly samples, oldest first. */
   history: Partial<Record<VolumeRole, StorageSample[]>>;
   /** The runner's last measurement; null when it never measured (it needs ai-runner run --measure-space). */
-  consumers: { measuredAt: string; items: SpaceConsumer[] } | null;
+  consumers: { measuredAt: string; items: SpaceConsumer[]; mirrors?: MirrorUsage[] } | null;
+}
+
+/** One repository mirror on a runner (KIN-168): names only, largest first; partial: bytes is a lower bound. */
+export interface MirrorUsage {
+  repository: string;
+  bytes: number;
+  partial: boolean;
+}
+
+export type MirrorPruneStatus = "pending" | "done" | "failed" | "timed_out";
+
+/** The Owner's "prune unused mirrors" request and the runner's result (KIN-168). */
+export interface MirrorPrune {
+  id: string;
+  status: MirrorPruneStatus;
+  /** Set when failed: busy (another prune runs) or failed. */
+  code?: string;
+  requestedAt: string;
+  completedAt: string | null;
+  removed: MirrorUsage[];
+  skipped: number;
+  freedBytes: number;
+}
+
+/** GET /api/runners/{id}/mirrors; measuredAt null when the runner never measured (ai-runner run --measure-space). */
+export interface RunnerMirrors {
+  measuredAt: string | null;
+  mirrors: MirrorUsage[];
+  prune: MirrorPrune | null;
 }
 
 /** Body of approve and PUT projects: an explicit, non-empty list. */
@@ -414,6 +663,48 @@ export interface GitHubApp {
   check: ConnectionCheck;
   lastDeliveryAt: string | null;
   lastEvent?: string;
+  /** github.com/apps/<slug>, known once the App was created in one click or tested. */
+  slug?: string;
+  /** Where the App is installed, as of the last successful test; null or absent: not read yet (KIN-280). */
+  installations?: GitHubInstallation[] | null;
+}
+
+/** An account the GitHub App is installed on. */
+export interface GitHubInstallation {
+  account: string;
+  url?: string;
+  suspended: boolean;
+  /** Permissions the account has not granted (a new one waits for approval). */
+  missing: ("contents" | "pull_requests" | "checks" | "metadata")[];
+  /** Administration granted: GitHub Actions runners work. */
+  runners: boolean;
+}
+
+/** GET /api/integrations/github/manifest: creating the App in one click (KIN-280). */
+export interface GitHubManifest {
+  available: boolean;
+  /** Why only the manual way is left. */
+  reason?: "enterprise" | "demo";
+  /** The panel has a public address, so GitHub can send webhooks. */
+  webhook: boolean;
+  flow: {
+    id: string;
+    status: "open" | "exchanging" | "done" | "failed";
+    code?: string;
+    organization?: string;
+    administration: boolean;
+    webhook: boolean;
+    replacesAppId?: number;
+    expiresAt: string;
+  } | null;
+}
+
+/** POST /api/integrations/github/manifest; replaceAppId names the connected App the Owner agreed to replace. */
+export interface GitHubManifestRequest {
+  organization: string;
+  administration: boolean;
+  webhook: boolean;
+  replaceAppId: number;
 }
 
 /** PUT /api/integrations/github: empty privateKey / webhookSecret keep the stored ones. */
@@ -557,7 +848,7 @@ export interface PlanChange {
 
 /** GET /api/tasks/{id}/revisions/{n}[?base=m] (KIN-97): a revision, the one it is compared with and what changed. */
 export interface RevisionDiff {
-  task: { id: string; title: string; state: string; planRevision: number };
+  task: { id: string; title: string; state: TaskState; planRevision: number };
   revision: PlanRevision;
   /** null for revision 1 (nothing to compare with). */
   previous: PlanRevision | null;
@@ -567,7 +858,7 @@ export interface RevisionDiff {
 /** GET /api/approvals/{id} */
 export interface ApprovalDetail {
   approval: Approval;
-  task: { id: string; title: string; state: string; planRevision: number };
+  task: { id: string; title: string; state: TaskState; planRevision: number };
   revision: PlanRevision;
   previous: PlanRevision | null;
   changes: PlanChange[];
@@ -699,6 +990,8 @@ export interface Alert {
   // KIN-61: analysis task in YouTrack.
   canSuggestAnalysis?: boolean;
   analysisTask?: AlertAnalysisTask | null;
+  /** KIN-179: names of the runners (hostname) and tasks (title) the alert refers to, by id. */
+  names?: Record<string, string> | null;
 }
 
 export interface AlertAnalysisTask {
@@ -726,13 +1019,24 @@ export interface AlertAnalysisPreview {
   task: AlertAnalysisTask | null;
 }
 
-export type NotificationType = "approval_requested" | "alert_raised" | "task_finished";
+export type NotificationType =
+  | "approval_requested"
+  | "alert_raised"
+  | "task_finished"
+  // Task lifecycle events (KIN-144).
+  | "task_pr_opened"
+  | "task_merged"
+  | "task_needs_input"
+  | "task_blocked"
+  | "artifact_returned";
 
 export interface NotificationPreferences {
   language: "en" | "ru";
   disabled: NotificationType[];
   types?: NotificationType[];
   telegramLinked?: boolean;
+  /** Projects whose task events (and non-critical alerts) are muted (KIN-144); omitted in a PUT keeps the stored list. */
+  mutedProjects?: string[];
 }
 
 // Tasks & Executions (KIN-23 API, KIN-25 UI with agent time accounting)
@@ -757,7 +1061,10 @@ export interface Task {
   id: string;
   projectId: string;
   title: string;
+  /** Deprecated (KIN-240): read `issue`; kept for one release. */
   youtrackIssue?: string;
+  /** The tracker issue the task came from (KIN-240); absent for a manual task without a card. */
+  issue?: IssueRef;
   state: TaskState;
   blockReason?: WaitReason;
   reason?: string;
@@ -1203,6 +1510,8 @@ export interface DiscussionMessage {
   updatedAt: string;
   /** Files a user message carries (KIN-123). */
   attachments?: DiscussionAttachment[];
+  /** Files the AI returned with an answer (KIN-131). */
+  artifacts?: Artifact[];
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -1216,7 +1525,13 @@ export interface DiscussionAttachment {
   contentType: string;
   kind: AttachmentKind;
   createdAt: string;
+  /** Set once the file was removed (KIN-229): only its name and size are left; the download answers 410. */
+  purgedAt?: string;
+  purgeReason?: AttachmentPurgeReason;
 }
+
+/** Why an attachment's file was removed (KIN-229). */
+export type AttachmentPurgeReason = "task_finished" | "expired" | "deleted";
 
 /** The limits a message's attachments must keep. */
 export interface AttachmentLimits {
@@ -1254,6 +1569,8 @@ export interface DiscussionThread {
   drafts?: DiscussionAttachment[];
   /** Absent when attachments are off. */
   attachmentLimits?: AttachmentLimits;
+  /** The reader manages the project and may delete sent files (KIN-229). */
+  canDeleteAttachments?: boolean;
 }
 
 /** A 429 from the discussion: which limit refused the message and when the next one is allowed. */
@@ -1262,3 +1579,1143 @@ export interface DiscussionLimitError extends ApiErrorBody {
   limit?: number;
   retryAfterSec?: number;
 }
+
+// Sign-in methods and Telegram Login on the website (KIN-148: internal/identity/adapters/httpapi/methods.go,
+// telegram_web.go).
+
+/** GET /api/auth/methods: what the login page offers; a disabled method is false or null. */
+export interface AuthMethods {
+  password: boolean;
+  /** Telegram Login: the oauth.telegram.org address the button opens. */
+  telegram: { authUrl: string } | null;
+  /** KIN-150: passkey sign-in works on this page (its address allows WebAuthn). */
+  passkey: boolean;
+}
+
+/** POST /api/auth/passkeys/login/begin: the opaque challenge id and {"publicKey": request options} (base64url). */
+export interface PasskeyLoginBegin {
+  challengeId: string;
+  options: {
+    publicKey: {
+      challenge: string;
+      timeout?: number;
+      rpId?: string;
+      allowCredentials?: { type: "public-key"; id: string; transports?: AuthenticatorTransport[] }[];
+      userVerification?: UserVerificationRequirement;
+    };
+  };
+}
+
+/** POST /api/auth/telegram-web/login: the #tgAuthResult value, unchanged. */
+export interface TelegramWebLoginRequest {
+  tgAuthResult: string;
+}
+
+/** POST /api/telegram/link/web: link Telegram from the website, confirmed with the account password. */
+export interface TelegramWebLinkRequest {
+  tgAuthResult: string;
+  password: string;
+}
+
+/** How the user proves presence for a dangerous action (KIN-137). Open set: a passkey method may follow. */
+export type StepUpMethod = "passkey" | "password" | "telegram" | (string & {});
+
+export type StepUpStatus = "pending" | "granted" | "denied" | "expired";
+
+/** POST /api/auth/step-up and GET /api/auth/step-up/{id}. */
+export interface StepUpView {
+  status: StepUpStatus;
+  id?: string;
+  scope: string;
+  method: StepUpMethod;
+  expiresAt: string;
+  /** WebAuthn request options of a pending passkey step-up (KIN-152), for navigator.credentials.get(). */
+  options?: unknown;
+}
+
+/** An open runner terminal session (KIN-139), on the runner page. */
+export interface TerminalSession {
+  id: string;
+  userId: string;
+  login: string;
+  ip: string;
+  openedAt: string;
+  lastInputAt: string;
+  bytesIn: number;
+  bytesOut: number;
+}
+
+/** GET /api/runners/{id}/terminal/status (KIN-139): asked before the step-up, so a refusal does not burn a grant. */
+export interface TerminalStatus {
+  available: boolean;
+  error?: "runner_offline" | "terminal_disabled" | "terminal_busy" | "terminal_user_limit";
+  recording: boolean;
+}
+
+/** Stored terminal recordings of a runner (--terminal-recording, KIN-139). */
+export interface TerminalRecordings {
+  enabled: boolean;
+  recordings: { session: string; size: number; modifiedAt: string }[];
+}
+
+/** GET /api/overview?period=7d|30d (KIN-158): the dashboard of the projects the caller may see. */
+export type OverviewPeriod = "7d" | "30d";
+
+/** A value in the current period and the period of the same length before it. */
+export interface OverviewTrend {
+  current: number;
+  previous: number;
+}
+
+export type OverviewActivityKind = "pr_merged" | "approval_requested" | "approval_decided" | "task_failed";
+
+export interface OverviewActivity {
+  kind: OverviewActivityKind;
+  at: string;
+  projectId: string;
+  taskId: string;
+  taskTitle: string;
+  /** The merged pull request. */
+  url?: string;
+  number?: number;
+  repository?: string;
+  approvalId?: string;
+  /** KIN-179: the approval's scope; one plan may ask for both at once. */
+  scope?: ApprovalScope;
+  decision?: "approved" | "rejected";
+}
+
+export interface Overview {
+  period: OverviewPeriod;
+  /** Start of the current period (whole UTC days ending today) and now. */
+  from: string;
+  to: string;
+  projects: number;
+  tasksCompleted: OverviewTrend;
+  prsMerged: OverviewTrend;
+  agentSeconds: OverviewTrend;
+  /** Median time from task creation to its pull request's merge; null when nothing merged. */
+  leadTimeSeconds: { current: number | null; previous: number | null };
+  approvalsWaiting: number;
+  openAlerts: number;
+  /** Approved runners and those online; null for users other than the Owner. */
+  runners: { online: number; total: number } | null;
+  tasksByState: { state: TaskState; count: number }[];
+  /** One entry per UTC day of the current period, oldest first. */
+  agentSecondsByDay: { day: string; seconds: number }[];
+  activity: OverviewActivity[];
+}
+
+/** What an agent artifact is (KIN-131, sniffed from its bytes on the server). */
+export type ArtifactKind = "text" | "markdown" | "csv" | "json" | "image" | "pdf" | "office" | "archive" | "binary";
+
+/** One file an agent attempt returned (KIN-131). */
+export interface Artifact {
+  id: string;
+  name: string;
+  size: number;
+  kind: ArtifactKind;
+  contentType: string;
+  sha256: string;
+  stepId: string;
+  fence: number;
+  /** A plan chat turn: the user message it answers. */
+  messageId?: string;
+  /** ?inline=1 is allowed. */
+  inline: boolean;
+  createdAt: string;
+}
+
+/** The artifacts of one attempt (a plan chat turn or a task step), oldest first. */
+export interface ArtifactGroup {
+  stepId: string;
+  fence: number;
+  messageId?: string;
+  artifacts: Artifact[];
+}
+
+/** GET /api/tasks/{id}/artifacts: groups newest first. */
+export interface ArtifactList {
+  groups: ArtifactGroup[];
+  canDelete: boolean;
+}
+
+/** An external link of an artifact (KIN-133); its token is shown only once, when it is created. */
+export interface ArtifactShare {
+  id: string;
+  artifactId: string;
+  oneTime: boolean;
+  /** The creator's login. */
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  uses: number;
+  usedAt?: string;
+  canRevoke: boolean;
+}
+
+/** GET …/artifacts/{art}/shares: live links newest first; canShare: the caller may create one (else why not). */
+export interface ArtifactShareList {
+  shares: ArtifactShare[];
+  canShare: boolean;
+  unavailable?: "shares_disabled" | "public_url_required" | "forbidden";
+}
+
+/** POST …/artifacts/{art}/shares: the link (shown once) and its share. */
+export interface CreatedArtifactShare {
+  url: string;
+  share: ArtifactShare;
+}
+
+/** KIN-147: one of the signed-in user's passkeys (no key material). */
+export interface OwnPasskey {
+  id: string;
+  name: string;
+  aaguid?: string;
+  transports: string[];
+  /** Synced by a passkey provider (backup state); false: bound to one device. */
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Sign-in saw a signature counter that did not advance; this passkey no longer signs in (KIN-150). */
+  suspectedClone: boolean;
+}
+
+/** GET /api/auth/passkeys: the list, the per-user limit and whether this address may register passkeys. */
+export interface PasskeyList {
+  passkeys: OwnPasskey[];
+  max: number;
+  available: boolean;
+  unavailableReason?: "no_public_url" | "ip_host" | "insecure_origin";
+}
+
+/** POST /api/auth/passkeys/register/begin: options for navigator.credentials.create() as {publicKey: …} JSON. */
+export interface PasskeyRegisterBegin {
+  challengeId: string;
+  options: unknown;
+}
+
+/** KIN-176: one live session of the signed-in user (no token or hash; `id` is a random public name). */
+export interface AccountSession {
+  id: string;
+  via: "password" | "passkey" | "telegram" | "telegram_web";
+  /** Guessed from the User-Agent; "" when unknown. */
+  browser: string;
+  os: string;
+  /** The client's network (IPv4 /24, IPv6 /48), never the full address; "" when unknown. */
+  network: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+/** GET /api/auth/sessions, most recently active first. */
+export interface AccountSessionList {
+  sessions: AccountSession[];
+}
+
+/** KIN-151: DELETE /api/auth/password — makes the account passwordless (another sign-in method must remain). */
+export interface RemovePasswordRequest {
+  currentPassword: string;
+}
+
+// Servers (KIN-218): node metrics (GET /api/runners/{id}/metrics, KIN-209), the CI budget, resource policy and
+// governor decisions of a node (KIN-214), its managed GitHub runners, and SSH provisioning (/api/provisioning/*, KIN-210).
+// A field left out of the metrics is a source the node lacks: unknown, never 0.
+
+export interface NodeHardware {
+  cpuModel?: string;
+  cores: number;
+  threads: number;
+  memoryBytes: number;
+  kernel?: string;
+  cgroupV2: boolean;
+}
+
+export interface NodePSI {
+  someAvg10: number;
+  someAvg60: number;
+  fullAvg10: number;
+  fullAvg60: number;
+}
+
+/** The runner.metrics wire shape (internal/protocol/metrics.go). */
+export interface NodeMetricsSample {
+  intervalSec: number;
+  ageSeconds: number;
+  cpu?: { usagePercent: number; cores: number };
+  memory?: { totalBytes: number; availableBytes: number; swapTotalBytes: number; swapUsedBytes: number };
+  pressure?: { cpu?: NodePSI; memory?: NodePSI; io?: NodePSI };
+  filesystems?: { mount: string; totalBytes: number; availableBytes: number }[];
+  disks?: { device: string; readBytesPerSec: number; writeBytesPerSec: number }[];
+  network?: { interface: string; rxBytesPerSec: number; txBytesPerSec: number }[];
+  /** Managed CI workloads (kindevai-ghr.slice) and the runner's AI sessions: CPU percent of the node, memory in use. */
+  workloads?: { cpuPercent: number; memoryBytes: number };
+  ai?: { cpuPercent: number; memoryBytes: number };
+}
+
+/** GET /api/runners/{id}/metrics: stale when no sample arrived within two send intervals. */
+export interface NodeMetrics {
+  sampledAt: string | null;
+  receivedAt: string | null;
+  stale: boolean;
+  metrics: NodeMetricsSample | null;
+  hardware: NodeHardware | null;
+  history: { sampledAt: string; receivedAt: string; metrics: NodeMetricsSample }[];
+}
+
+/** A node's CI capacity (0: no limit) — GET /api/runners/{id}/budget. */
+export interface NodeBudget {
+  source: "budget" | "hardware" | "unknown";
+  capacity: { cpuMillis: number; memoryBytes: number };
+  allocated: { cpuMillis: number; memoryBytes: number };
+  available: { cpuMillis: number; memoryBytes: number };
+  runners: number;
+}
+
+/** A Resource Governor policy (protocol.ResourcePolicy); a threshold of 0 is off. */
+export interface ResourcePolicy {
+  enabled: boolean;
+  checkIntervalSec: number;
+  suspend: {
+    cpuAbovePercent: number;
+    memoryAvailableBelowPercent: number;
+    minAvailableMemoryBytes: number;
+    psiMemorySomeAvg60: number;
+    psiIoFullAvg60: number;
+    sustainedSec: number;
+  };
+  critical: { memoryAvailableBelowPercent: number; minAvailableMemoryBytes: number; forceStop: boolean };
+  recovery: { cpuBelowPercent: number; memoryAvailableAbovePercent: number; sustainedSec: number; startupIntervalSec: number };
+  disk: { minFreeBytes: number };
+  cooldownSec: number;
+  autoSuspend: boolean;
+  autoResume: boolean;
+}
+
+/** GET /api/runners/{id}/resource-policy. */
+export interface NodePolicy {
+  policy: ResourcePolicy;
+  default: boolean;
+  budget: { cpuMillis: number; memoryBytes: number };
+  updatedAt: string | null;
+}
+
+/** One Resource Governor decision — GET /api/runners/{id}/governor-decisions → {decisions}. */
+export interface GovernorDecision {
+  id: string;
+  runnerId?: string;
+  at: string;
+  action: string;
+  reason: string;
+  detail?: string;
+  receivedAt: string;
+}
+
+/** A managed GitHub Actions runner on a node (GET /api/ghrunners?node=…), the fields the Servers pages show. */
+export interface ManagedRunner {
+  id: string;
+  nodeId: string;
+  name: string;
+  repository: string;
+  resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
+  desired: string;
+  actual: string;
+  reason?: string;
+  reasonDetail?: string;
+  reportedAt: string | null;
+}
+
+export type HostKeyMatch = "new" | "match" | "mismatch";
+
+/** POST /api/provisioning/hostkey: the server's key as read now, against the confirmed one. */
+export interface ScannedHostKey {
+  host: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+  match: HostKeyMatch;
+  confirmed?: { host: string; port: number; keyType: string; fingerprint: string; confirmedAt: string };
+}
+
+export type ProvisioningStatus = "checking" | "awaiting_confirmation" | "installing" | "succeeded" | "failed" | "cancelled";
+
+/** The read-only check of the server before anything is installed (KIN-210). */
+export interface Preflight {
+  hostname: string;
+  osId: string;
+  osVersion: string;
+  osName: string;
+  kernel: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuThreads: number;
+  memTotalKiB: number;
+  memAvailableKiB: number;
+  swapTotalKiB: number;
+  swapFreeKiB: number;
+  diskTotalKiB: number;
+  diskFreeKiB: number;
+  cpuBusyPercent: number;
+  diskBusyPercent: number;
+  load1: string;
+  load5: string;
+  load15: string;
+  networks: { name: string; rxBytesPerSecond: number; txBytesPerSecond: number }[] | null;
+  systemd: boolean;
+  apt: boolean;
+  dockerVersion: string;
+  composeVersion: string;
+  cgroupV2: boolean;
+  containersRunning: number;
+  managedWorkloads: number;
+  agentInstalled: boolean;
+  agentCiWorkloads: boolean;
+  agentEnrolled: boolean;
+  agentState: string;
+  github: "yes" | "no" | "unknown";
+  registry: "yes" | "no" | "unknown";
+  missingTools: string[] | null;
+}
+
+export type ProvisioningStepId = "packages" | "docker" | "runner" | "enroll";
+
+export interface ProvisioningPlan {
+  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[] }[];
+  blockers: string[];
+}
+
+/** A provisioning job; credentials are never part of it. */
+export interface ProvisioningJob {
+  id: string;
+  host: string;
+  port: number;
+  user: string;
+  auth: "password" | "key";
+  privilege?: "root" | "sudo" | "sudo_password";
+  status: ProvisioningStatus;
+  preflight?: Preflight;
+  plan?: ProvisioningPlan;
+  errorCode?: string;
+  error?: string;
+  enrollmentTokenId?: string;
+  log: string[];
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string;
+}
+
+/** POST /api/provisioning/jobs: the secrets are used for this job only and never stored. */
+export interface StartProvisioningRequest {
+  host: string;
+  port: number;
+  user: string;
+  auth: "password" | "key";
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  sudoPassword?: string;
+}
+
+/** KIN-219: a GitHub Actions runner's actual state (KIN-214, KIN-A-31 §3.8); "pending" = nothing reported yet. */
+export type GHRunnerActual =
+  | "pending" | "provisioning" | "starting" | "idle" | "busy" | "draining" | "stopping"
+  | "suspended" | "disabled" | "updating" | "offline" | "failed";
+
+/** The operation names of the API (POST /api/ghrunners/{id}/{op}, bulk `op`). */
+export type GHRunnerOp = "start" | "stop" | "drain" | "force-stop" | "restart" | "update" | "reregister" | "remove";
+
+/** GET /api/ghrunners: one runner as the Owner sees it (KIN-214 RunnerView). */
+export interface GHRunner {
+  id: string;
+  /** The server (ai-runner node) the runner's container runs on. */
+  nodeId: string;
+  name: string;
+  repositoryId: number;
+  repository: string;
+  repositoryGone: boolean;
+  labels: string[];
+  image: string;
+  dockerMode: string;
+  /** KIN-217: the Owner's trusted host-socket opt-in; resourceGuarantee is false then (job containers escape limits). */
+  trustedHostSocket: boolean;
+  resourceGuarantee: boolean;
+  resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
+  priority: number;
+  drainTimeoutSec: number;
+  /** KIN-216: the runner's own schedule; null = the server's. */
+  schedule: Schedule | null;
+  desired: "enabled" | "disabled" | "removed";
+  /** Stopped by the Owner: never started automatically. */
+  manualOff: boolean;
+  registration: "pending" | "registered" | "lost";
+  githubRunnerId?: number;
+  actual: GHRunnerActual;
+  reason?: string;
+  /** The agent's free-text detail (≤128 characters); shown as text only. */
+  reasonDetail?: string;
+  reportedAt: string | null;
+  /** The container's use: CPU percent of the whole server and memory.current; absent when unknown. */
+  usage?: { cpuPercent: number; memoryBytes: number };
+  /** The operation in flight (domain op name, e.g. force_stop); null when none. */
+  operation: { id: string; op: string; since: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** POST /api/ghrunners/bulk: one outcome per runner; error "" or absent = queued. */
+export interface GHBulkResults {
+  results: { id: string; error?: string }[];
+}
+
+/** GET/POST /api/ghrunners/{id}/logs: the latest container log tail (masked by the agent). */
+export interface GHRunnerLogs {
+  actionId?: string;
+  pending: boolean;
+  data: string;
+  truncated: boolean;
+  at: string | null;
+}
+
+/** KIN-216: a weekly window, days mon..sun, "HH:MM"; a stop before the start crosses midnight (belongs to its start day). */
+export interface ScheduleWindow {
+  days: Weekday[];
+  start: string;
+  stop: string;
+}
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** When runners may run (IANA timezone); no windows = never. */
+export interface Schedule {
+  timezone: string;
+  windows: ScheduleWindow[];
+}
+
+/** What a server's runners do after the host boots (KIN-216). */
+export type OnBoot = "respect_policy" | "resume" | "stay_off";
+
+/** GET|PUT /api/runners/{id}/schedule: the server's schedule (null: always on) and its boot policy. */
+export interface NodeSchedule {
+  schedule: Schedule | null;
+  onBoot: OnBoot;
+}
+
+/** GET /api/github/repositories → {repositories}: a repository the GitHub App can reach (last sync). */
+export interface GHRepository {
+  id: number;
+  fullName: string;
+  private: boolean;
+  archived: boolean;
+  syncedAt: string;
+}
+
+export type DockerMode = "dind" | "isolated" | "host-socket";
+
+/** POST /api/ghrunners: Count runners of one repository on each server; 409 oversubscribed / critical_apps ask to confirm. */
+export interface GHDeployRequest {
+  nodeIds: string[];
+  count: number;
+  repositoryId: number;
+  labels: string[];
+  dockerMode: DockerMode;
+  trustedHostSocket: boolean;
+  cpuMillis: number;
+  memoryBytes: number;
+  swapBytes: number;
+  priority: number;
+  drainTimeoutSec: number;
+  confirmOversubscription: boolean;
+  confirmCriticalApps: boolean;
+}
+
+/** PATCH /api/ghrunners/{id}: absent fields keep their value. */
+export interface GHRunnerUpdate {
+  cpuMillis?: number;
+  memoryBytes?: number;
+  swapBytes?: number;
+  priority?: number;
+  drainTimeoutSec?: number;
+  confirmOversubscription?: boolean;
+}
+
+/** KIN-217: one Docker mode's risk profile on a server. */
+export interface DockerModeProfile {
+  mode: DockerMode;
+  available: boolean;
+  recommended: boolean;
+  resourceGuarantee: boolean;
+  securityBoundary: boolean;
+  trusted: boolean;
+  needsConfirmation: boolean;
+  risk: "dind_privileged" | "isolated_no_docker" | "host_socket_root" | string;
+}
+
+/** GET /api/runners/{id}/docker-modes; foreignContainers null = unknown (counts as protected). */
+export interface DockerModes {
+  nodeId: string;
+  criticalApps: boolean;
+  criticalAppsBy?: string;
+  criticalAppsAt?: string;
+  foreignContainers: number | null;
+  foreignAt?: string;
+  protected: boolean;
+  modes: DockerModeProfile[];
+}
+
+/* ---- Local tracker (epic KIN-237, RFC KB KIN-A-34 §7). Mirrors internal/tracker/adapters/httpapi/models.go;
+   tracker.contract.test.ts checks these against the Go golden files. ---- */
+
+export type TrackerProvider = "local" | "youtrack";
+export type ColumnCategory = "backlog" | "todo" | "in_progress" | "review" | "blocked" | "done";
+export type IssuePriority = "critical" | "high" | "normal" | "low";
+/** "agent" (the platform's agent under the current routing) or "user:<id>". */
+export type IssueAssignee = "agent" | `user:${string}`;
+export type CommentAuthorKind = "user" | "agent" | "system";
+export type IssueLinkKind = "blocks" | "blocked_by" | "relates";
+
+/** A workflow task's tracker issue; href links to YouTrack or /issues/<key> when known. */
+export interface IssueRef {
+  provider: TrackerProvider;
+  key: string;
+  href?: string;
+}
+
+/** A board column; count = its cards before filters; no wipLimit = no limit. */
+export interface BoardColumn {
+  id: string;
+  name: string;
+  position: number;
+  category: ColumnCategory;
+  wipLimit?: number;
+  count: number;
+}
+
+export interface IssueLabel {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface IssueTask {
+  id: string;
+  state: TaskState;
+  blockReason?: WaitReason;
+}
+
+/** A card on the board (no description). blockedBy = keys of open cards blocking it. */
+export interface IssueCard {
+  id: string;
+  key: string;
+  number: number;
+  columnId: string;
+  rank: string;
+  title: string;
+  priority: IssuePriority;
+  assignee?: IssueAssignee;
+  assigneeName?: string;
+  labelIds: string[];
+  estimateMinutes?: number;
+  blockedNote?: string;
+  blockedBy?: string[];
+  task?: IssueTask;
+  /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
+  blockers?: CardBlocker[];
+  updatedAt: string;
+  version: number;
+}
+
+/** GET /api/projects/{id}/board — version is the ETag; done columns show their newest cards only. */
+export interface Board {
+  projectId: string;
+  provider: TrackerProvider;
+  version: number;
+  columns: BoardColumn[];
+  issues: IssueCard[];
+  labels: IssueLabel[];
+  doneTruncated: boolean;
+  youtrackProject?: LinkedYouTrackProject;
+}
+
+/** KIN-261: the YouTrack project a read-only board (provider youtrack) points to; absent while none is linked. */
+export interface LinkedYouTrackProject {
+  key: string;
+  href: string;
+}
+
+export interface LinkedIssue {
+  id: string;
+  key: string;
+  title: string;
+  done: boolean;
+}
+
+export interface IssueLink {
+  kind: IssueLinkKind;
+  issue: LinkedIssue;
+}
+
+/** GET /api/issues/{key}. */
+export interface IssueDetail extends IssueCard {
+  projectId: string;
+  description: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdAt: string;
+  links: IssueLink[];
+  canRun: boolean;
+  canManage: boolean;
+  /** "youtrack": the card is in a read-only archive (KIN-261). */
+  provider: TrackerProvider;
+  youtrackProject?: LinkedYouTrackProject;
+  /** The YouTrack issue an imported card was made from (KIN-252). */
+  source?: IssueRef;
+}
+
+export interface IssueComment {
+  id: string;
+  authorKind: CommentAuthorKind;
+  authorId?: string;
+  authorName?: string;
+  taskId?: string;
+  body: string;
+  createdAt: string;
+  editedAt?: string;
+  deleted: boolean;
+}
+
+export interface IssueEvent {
+  at: string;
+  actor: string;
+  field: string;
+  old: string;
+  new: string;
+  /** The names behind the ids (KIN-246): the actor's login, and assignee, labels and column values as people know them. */
+  actorName?: string;
+  oldText?: string;
+  newText?: string;
+}
+
+/** One entry of GET /api/issues/{key}/runs (KIN-246): a workflow task the agent ran for the card, newest first. */
+export interface IssueRun {
+  taskId: string;
+  state: TaskState;
+  blockReason?: WaitReason;
+  /** The card's own task; a later run of a finished card leaves the others behind. */
+  current: boolean;
+  /** Absent: the start was not recorded. */
+  startedAt?: string;
+  startedBy?: string;
+  startedByName?: string;
+}
+
+export type ImportState = "previewing" | "ready" | "importing" | "linking" | "completed" | "failed" | "cancelled";
+export type ImportError =
+  | "source_unavailable"
+  | "source_refused"
+  | "source_not_connected"
+  | "source_changed"
+  | "not_local_tracker"
+  | "board_full"
+  | "forbidden"
+  | "internal";
+
+/** GET /api/projects/{id}/tracker/import and the answer of its actions (Owner / project admin, KIN-252). */
+export interface TrackerImportStatus {
+  available: boolean;
+  reason?: "not_local_tracker" | "not_linked" | "source_not_connected";
+  /** The linked YouTrack project. */
+  sourceProject?: string;
+  /** The latest preview with the import it led to. */
+  import: TrackerImport | null;
+}
+
+export interface TrackerImport {
+  id: string;
+  state: ImportState;
+  sourceProject: string;
+  /** Failed on the way: start continues it. */
+  canContinue: boolean;
+  error?: ImportError;
+  /** More open issues than one import takes. */
+  truncated: boolean;
+  /** found = pending + imported + existing + deleted + skipped (issues); attachments = files that stay in YouTrack. */
+  counts: {
+    found: number;
+    pending: number;
+    imported: number;
+    existing: number;
+    deleted: number;
+    skipped: number;
+    attachments: number;
+    comments: number;
+    commentsSkipped: number;
+    labelsSkipped: number;
+    textsCut: number;
+    links: number;
+    linksSkipped: number;
+  };
+  /** The YouTrack states of the issues to import ("" = none) and the column they go to. */
+  states: { name: string; count: number; columnId: string }[];
+  /** The first issues left out. */
+  skipped: { key: string; reason: "restricted" | "resolved" | "gone" | "invalid" }[];
+  createdAt: string;
+  finishedAt?: string;
+}
+
+/** POST /api/projects/{id}/tracker/import/start; stateColumns: state name -> column id, over the suggested ones. */
+export interface StartImportRequest {
+  importId: string;
+  stateColumns?: Record<string, string>;
+}
+
+/** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category, the project's overrides. */
+export interface TrackerSettings {
+  projectId: string;
+  provider: TrackerProvider;
+  key: string;
+  keyLocked: boolean;
+  /** Settings token (changes with settings and columns only); PUT sends it back, 409 when stale. */
+  version: number;
+  autoRunColumnId?: string;
+  stateMap: Partial<Record<TaskState, ColumnCategory>>;
+  /** Applies to the states without an override; a state absent here leaves the card in place. */
+  defaultStateMap: Partial<Record<TaskState, ColumnCategory>>;
+  columns: BoardColumn[];
+}
+
+/** POST /api/projects/{id}/issues. */
+export interface CreateIssueRequest {
+  title: string;
+  description?: string;
+  columnId?: string;
+  priority?: IssuePriority;
+  assignee?: IssueAssignee;
+  labelIds?: string[];
+  estimateMinutes?: number;
+}
+
+/** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */
+export interface PatchIssueRequest {
+  version: number;
+  title?: string;
+  description?: string;
+  priority?: IssuePriority;
+  assignee?: IssueAssignee | "";
+  labelIds?: string[];
+  estimateMinutes?: number;
+  blockedNote?: string;
+}
+
+/** POST /api/issues/{key}/move; cancelTask confirms cancelling the agent's task (backlog/todo/done). */
+export interface MoveIssueRequest {
+  columnId: string;
+  afterId?: string;
+  beforeId?: string;
+  version: number;
+  cancelTask?: boolean;
+}
+
+/** POST /api/issues/{key}/run; force (Owner) starts despite open blocking cards. */
+export interface RunIssueRequest {
+  force?: boolean;
+}
+
+export interface RunIssueResponse {
+  taskId: string;
+}
+
+/** One column of PUT /api/projects/{id}/tracker: an existing column keeps its id; position = order in the list. */
+export interface ColumnRequest {
+  id?: string;
+  name: string;
+  category: ColumnCategory;
+  wipLimit?: number;
+}
+
+/** PUT /api/projects/{id}/tracker (Owner / project admin); left-out columns are deleted (only empty ones). */
+export interface TrackerSettingsRequest {
+  version: number;
+  provider: TrackerProvider;
+  key: string;
+  autoRunColumnId?: string;
+  stateMap?: Partial<Record<TaskState, ColumnCategory>>;
+  columns: ColumnRequest[];
+}
+
+/** POST /api/projects/{id}/labels, PATCH …/labels/{labelId}. */
+export interface LabelRequest {
+  name: string;
+  color: string;
+}
+
+/** POST|DELETE /api/issues/{key}/links. */
+export interface AddLinkRequest {
+  kind: IssueLinkKind;
+  issueKey: string;
+}
+
+export interface CommentRequest {
+  body: string;
+}
+
+// --- Blockers (KIN-244, GET /api/blockers; RFC KB KIN-A-34 §4) ---
+
+export type BlockerKind =
+  | "approval_plan"
+  | "approval_scope"
+  | "approval_merge"
+  | "ci_failing"
+  | "ci_no_checks"
+  | "merge_failed"
+  | "pr_failed"
+  | "runner_offline"
+  | "runner_disabled"
+  | "pinned_runner_offline"
+  | "pinned_runner_disabled"
+  | "runner_lost"
+  | "no_runner"
+  | "runners_at_limit"
+  | "cli_limit"
+  | "agent_unavailable"
+  | "network"
+  | "planning_queued"
+  | "plan_needed"
+  | "review_findings"
+  | "failed"
+  | "dependency"
+  | "manual";
+
+/** What to do about a blocker (translated by the UI); wait = nothing, it ends by itself. */
+export type BlockerAction =
+  | "wait"
+  | "approve_plan"
+  | "approve_scope"
+  | "approve_merge"
+  | "resume_ci"
+  | "add_ci"
+  | "retry_merge"
+  | "fix_pull_request"
+  | "start_runner"
+  | "enable_runner"
+  | "add_runner"
+  | "restore_cli"
+  | "enable_agent"
+  | "check_network"
+  | "plan_task"
+  | "review_findings"
+  | "retry_task"
+  | "finish_issue"
+  | "unblock_issue";
+
+/** owner = the platform Owner; role = id "project_admin" (or the Owner); user = id, label their login; agent = the AI
+ * agent works on the blocking card; issue = id the key of an unassigned blocking card; system = nobody has to act. */
+export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system";
+
+export interface BlockerWho {
+  kind: BlockerWhoKind;
+  id?: string;
+  label?: string;
+}
+
+/** A board card's blocker; blockedBy = the blocking card's key (dependency). */
+export interface CardBlocker {
+  kind: BlockerKind;
+  since: string;
+  who: BlockerWho;
+  action: BlockerAction;
+  blockedBy?: string;
+}
+
+export interface BlockerIssue {
+  key: string;
+  title: string;
+  href: string;
+}
+
+/** The card at the far end of a chain of dependencies; kind = its own blocker (absent: just unfinished). */
+export interface BlockerRoot extends BlockerIssue {
+  who: BlockerWho;
+  kind?: BlockerKind;
+}
+
+/** One answer to "who and where blocks this task"; title, issue and task are the blocked one's. */
+export interface Blocker {
+  /** Stable while the same thing holds the task. */
+  id: string;
+  kind: BlockerKind;
+  projectId: string;
+  projectName: string;
+  title: string;
+  issue?: IssueRef;
+  taskId?: string;
+  taskState?: TaskState;
+  stepKey?: string;
+  stepTitle?: string;
+  /** A local card's priority. */
+  priority?: IssuePriority;
+  since: string;
+  who: BlockerWho;
+  action: BlockerAction;
+  where: { href: string };
+  /** English text of the platform or GitHub, or the card's own note. */
+  detail?: string;
+  agent?: string;
+  runnerId?: string;
+  retryAt?: string;
+  /** dependency: the blocking card, the keys from it up to the root (at most 20, the root last) and the root. */
+  blockedBy?: BlockerIssue;
+  chain?: string[];
+  chainLength?: number;
+  root?: BlockerRoot;
+  /** Tasks it holds up: the blocked one and the open cards waiting behind it. */
+  impact: number;
+  /** It waits for the caller. */
+  actionable: boolean;
+  /** Actionable, or the blocked card is assigned to the caller. */
+  mine: boolean;
+}
+
+/** GET /api/blockers?projectId=&issue=&taskId=&mine=1&kind=a,b&who=&sort=age|impact — at most 500. The summary counts
+ * the project / issue / task in scope, before the mine, kind and who filters. */
+export interface BlockerList {
+  generatedAt: string;
+  blockers: Blocker[];
+  summary: {
+    total: number;
+    mine: number;
+    byKind: Partial<Record<BlockerKind, number>>;
+    byWho: Partial<Record<BlockerWhoKind, number>>;
+  };
+  truncated: boolean;
+}
+
+// --- Agent queues (KIN-243, GET /api/agent-queues; RFC KB KIN-A-34 §5) ---
+
+export type QueueItemKind = "planning" | "step" | "task" | "held";
+export type QueueItemStatus = "running" | "next" | "waiting";
+export type QueuePhase = "plan" | "implement" | "review" | "publish";
+export type QueueWaitReason =
+  | "no_compatible_runner"
+  | "runners_busy"
+  | "runner_offline"
+  | "runner_disabled"
+  | "pinned_runner_busy"
+  | "pinned_runner_offline"
+  | "pinned_runner_disabled"
+  | "runner_lost"
+  | "execution_limit"
+  | "no_agent"
+  | "cli_limit"
+  | "network"
+  | "approval"
+  | "ci"
+  | "planning_context"
+  | "paused";
+export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
+
+/** An ETA estimate from the median agent time of the phase and CLI (estimate is always true: never a promise). */
+export interface QueueETA {
+  estimate: true;
+  startInMs: number;
+  finishInMs: number;
+  medianMs: number;
+  samples: number;
+}
+
+/** One piece of agent work: running, next to start, or waiting (waitReason). */
+export interface QueueItem {
+  id: string;
+  kind: QueueItemKind;
+  taskId: string;
+  taskTitle: string;
+  projectId: string;
+  issue?: IssueRef;
+  /** The card's priority, which the start order follows; absent without a card (queued as normal). */
+  priority?: IssuePriority;
+  stepKey?: string;
+  stepTitle?: string;
+  phase?: QueuePhase;
+  agent?: string;
+  status: QueueItemStatus;
+  /** 1-based start order; 0 for running and held items. */
+  position: number;
+  runnerId?: string;
+  pinnedRunner?: string;
+  eligibleRunners: string[];
+  waitReason?: QueueWaitReason;
+  waitDetail?: string;
+  since: string;
+  startedAt?: string;
+  elapsedMs: number;
+  /** null: no estimate (fewer than 5 samples, or the wait has no bound). */
+  eta: QueueETA | null;
+}
+
+export interface RunnerQueue {
+  id: string;
+  /** Host name; "" for members (runner names are the Owner's). */
+  name: string;
+  availability: QueueRunnerAvailability;
+  maxParallel: number;
+  /** Running items on the runner: every project's for the Owner, the visible ones for a member. */
+  busy: number;
+  running: QueueItem[];
+  queued: QueueItem[];
+}
+
+export interface AgentQueue {
+  agent: string;
+  running: QueueItem[];
+  queued: QueueItem[];
+}
+
+/** GET /api/agent-queues: poll every 5 s while visible (no event stream). */
+export interface AgentQueues {
+  generatedAt: string;
+  paused: boolean;
+  runners: RunnerQueue[];
+  agents: AgentQueue[];
+  running: QueueItem[];
+  /** Start order (position 1..n), then held items (position 0). */
+  queue: QueueItem[];
+  truncated: boolean;
+}
+
+/** A card's file (KIN-250): the plan chat attachment's shape plus its uploader. */
+export interface CardAttachment {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  kind: AttachmentKind;
+  createdAt: string;
+  uploadedBy: string;
+  uploaderName?: string;
+  /** Set once the file was removed: only its name and size are left; the download answers 410. */
+  purgedAt?: string;
+  purgeReason?: CardAttachmentPurgeReason;
+  /** The viewer may delete it (its uploader or a tracker manager). */
+  canDelete: boolean;
+}
+
+/** Why a card's file was removed: its task finished, the card sat in a done column, it expired, or it was deleted. */
+export type CardAttachmentPurgeReason = "task_finished" | "card_done" | "expired" | "deleted";
+
+/** GET /api/issues/{key}/attachments. */
+export interface CardAttachments {
+  attachments: CardAttachment[];
+  limits: { maxFileBytes: number; maxCardBytes: number; maxCardFiles: number };
+  canUpload: boolean;
+}
+
+/** Codes of a refused card file (the error field of the response). */
+export type CardAttachmentErrorCode =
+  | "file_too_large"
+  | "card_too_large"
+  | "too_many_files"
+  | "unsupported_type"
+  | "empty_file"
+  | "quota_exceeded"
+  | "upload_busy";

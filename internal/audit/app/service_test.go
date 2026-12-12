@@ -140,3 +140,89 @@ func TestQueryIsOwnerOnlyAndPaginates(t *testing.T) {
 		t.Fatalf("repository asked for %d rows, want limit+1 = 3", r.last.Limit)
 	}
 }
+
+type fakeNames struct {
+	calls map[string]int
+	asked map[string][]string
+}
+
+func (f *fakeNames) lookup(kind string, ids []string, known map[string]string) (map[string]string, error) {
+	if f.calls == nil {
+		f.calls, f.asked = map[string]int{}, map[string][]string{}
+	}
+	f.calls[kind]++
+	f.asked[kind] = ids
+	out := map[string]string{}
+	for _, id := range ids {
+		if n, ok := known[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeNames) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	return f.lookup("runner", ids, map[string]string{"R1": "build-01"})
+}
+
+func (f *fakeNames) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	return f.lookup("task", ids, map[string]string{"T1": "Export CSV"})
+}
+
+func (f *fakeNames) ApprovalTitles(_ context.Context, ids []string) (map[string]string, error) {
+	return f.lookup("approval", ids, map[string]string{"A1": "Export CSV"})
+}
+
+// KIN-204: a page names the runners, tasks and approvals its events refer to, one lookup per kind per page;
+// an id that is gone stays unnamed.
+func TestQueryNamesReferencedObjectsInOneLookupPerKind(t *testing.T) {
+	t.Parallel()
+	s, _ := newService()
+	names := &fakeNames{}
+	s.Names = names
+	for _, e := range []Entry{
+		{Actor: Runner("R1", "R1"), Kind: "workflow.artifact_stored", Subject: "task:T1"},
+		{Actor: System(), Kind: "workflow.merge_held", Subject: "task:T1", Details: map[string]string{"runnerId": "R9"}},
+		{Actor: UserActor(owner), Kind: "approval.approved", Subject: "approval:A1"},
+	} {
+		if err := s.Record(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := s.Query(t.Context(), owner, domain.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"runner:R1": "build-01", "task:T1": "Export CSV", "approval:A1": "Export CSV"}
+	if len(p.Names) != len(want) {
+		t.Fatalf("Names = %v, want %v", p.Names, want)
+	}
+	for k, v := range want {
+		if p.Names[k] != v {
+			t.Errorf("Names[%q] = %q, want %q", k, p.Names[k], v)
+		}
+	}
+	for _, kind := range []string{"runner", "task", "approval"} {
+		if names.calls[kind] != 1 {
+			t.Errorf("%s lookups = %d, want 1", kind, names.calls[kind])
+		}
+	}
+	if got := names.asked["runner"]; len(got) != 2 {
+		t.Errorf("runner ids asked = %v, want R1 and R9", got)
+	}
+}
+
+func TestQueryWithoutNamesLeavesIDs(t *testing.T) {
+	t.Parallel()
+	s, _ := newService()
+	if err := s.Record(t.Context(), Entry{Actor: Runner("R1", ""), Kind: "workflow.push_refused", Subject: "task:T1"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Query(t.Context(), owner, domain.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Names) != 0 {
+		t.Fatalf("Names = %v, want none", p.Names)
+	}
+}

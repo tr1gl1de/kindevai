@@ -1,6 +1,7 @@
-// Package notify implements the workflow's TaskNotifier with the outbox (KIN-62): a task that enters COMPLETED or
-// FAILED enqueues one telegram.task_finished event in the task's own transaction. The Alert Center handles it and
-// fans it out to the task's audience; the event's key makes it idempotent per task and state.
+// Package notify implements the workflow's TaskNotifier with the outbox (KIN-62, KIN-144): a task lifecycle event
+// enqueues one telegram.task_event in the use case's own transaction. The Alert Center handles it, fans it out to
+// the task's audience and groups it with the task's other events; the key task/<id>/<event>/<seq> makes it
+// idempotent.
 package notify
 
 import (
@@ -9,22 +10,37 @@ import (
 	"fmt"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// Outbox event of a finished task.
+// Outbox events of task notifications. TopicTaskFinished is the KIN-62 event, still handled for messages queued
+// before KIN-144.
 const (
 	Adapter           = "telegram"
+	TopicTaskEvent    = "telegram.task_event"
 	TopicTaskFinished = "telegram.task_finished"
 )
 
-// Payload is the event: ids, the final state and the title (the handler clips it for the chat).
+// Event is the payload's event: numbers and codes only.
+type Event struct {
+	Kind        string   `json:"kind"`
+	PullRequest int      `json:"pullRequest,omitempty"`
+	Revision    int      `json:"revision,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	Count       int      `json:"count,omitempty"`
+	Names       []string `json:"names,omitempty"`
+	Artifacts   []string `json:"artifacts,omitempty"` // KIN-134: the artifact ids, for the bot to send the files
+}
+
+// Payload is the outbox event: ids, the title (the handler clips it for the chat) and the event.
 type Payload struct {
-	TaskID    string `json:"taskId"`
-	ProjectID string `json:"projectId"`
-	State     string `json:"state"`
-	Title     string `json:"title"`
-	CreatedBy string `json:"createdBy"`
+	TaskID       string   `json:"taskId"`
+	ProjectID    string   `json:"projectId"`
+	Title        string   `json:"title"`
+	CreatedBy    string   `json:"createdBy"`
+	Event        Event    `json:"event"`
+	Participants []string `json:"participants,omitempty"`
 }
 
 // Outbox stores outgoing messages in the caller's transaction.
@@ -35,15 +51,21 @@ type Outbox interface {
 // Notifier is the workflow app's TaskNotifier.
 type Notifier struct{ Outbox Outbox }
 
-// TaskFinished enqueues the event; a task reaches a final state once, so the key never repeats for new news.
-func (n Notifier) TaskFinished(ctx context.Context, t domain.Task) error {
-	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, State: string(t.State), Title: t.Title,
-		CreatedBy: t.CreatedBy})
+// Key is the idempotency key of a task's event.
+func Key(taskID string, e app.TaskEvent) string {
+	return "task/" + taskID + "/" + string(e.Kind) + "/" + e.Seq
+}
+
+// TaskEvent enqueues the event.
+func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
+	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
+		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Revision: e.Revision, Reason: e.Reason,
+			Count: e.Count, Names: e.Names, Artifacts: e.Artifacts}, Participants: e.Participants})
 	if err != nil {
 		return err
 	}
-	if err := n.Outbox.Enqueue(ctx, messaging.Message{Adapter: Adapter, Topic: TopicTaskFinished,
-		Key: "task/" + t.ID + "/" + string(t.State), Payload: b}); err != nil {
+	if err := n.Outbox.Enqueue(ctx, messaging.Message{Adapter: Adapter, Topic: TopicTaskEvent, Key: Key(t.ID, e),
+		Payload: b}); err != nil {
 		return fmt.Errorf("enqueueing task notification: %w", err)
 	}
 	return nil

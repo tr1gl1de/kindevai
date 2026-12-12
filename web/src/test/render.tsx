@@ -7,12 +7,13 @@ import { MemoryRouter } from "react-router";
 import type { ReactElement } from "react";
 import { App } from "../app/App";
 import { createQueryClient } from "../app/queryClient";
-import { createI18n, type Locale } from "../i18n";
+import { createI18n, loadFullCatalogue, type Locale } from "../i18n";
 import type { TelegramLaunch } from "../features/telegram/webapp";
 
-/** Renders ui inside an isolated i18n instance with a fixed locale. */
+/** Renders ui inside an isolated i18n instance with a fixed locale and the full catalogue (any page may be under test). */
 export async function renderWithI18n(ui: ReactElement, locale: Locale = "en") {
   const i18n = await createI18n({ lng: locale });
+  await loadFullCatalogue(i18n);
   return { i18n, ...render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>) };
 }
 
@@ -59,5 +60,19 @@ export async function fill(user: UserEvent, field: HTMLElement, text: string) {
 export async function expectStatus(text: string | RegExp) {
   const { screen, waitFor } = await import("@testing-library/react");
   const { expect } = await import("vitest");
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(text));
+  // The app-wide notice (ui/notify.tsx); a page may have status regions of its own (the task's state line, KIN-164).
+  await waitFor(() => {
+    const notice = screen.getAllByRole("status").find((el) => el.matches("output.notice"));
+    if (!notice) throw new Error("no app-wide notice (output.notice) on the page");
+    expect(notice).toHaveTextContent(text);
+  });
 }
+
+/**
+ * A text matcher for a sentence split over elements (names set by ui/CliText.tsx Name, KIN-186): the deepest element
+ * whose whole text is `text` (or matches it).
+ */
+export const fullText = (text: string | RegExp) => (_: string, el: Element | null): boolean => {
+  const is = (e: Element) => (typeof text === "string" ? e.textContent === text : text.test(e.textContent ?? ""));
+  return !!el && is(el) && ![...el.children].some(is);
+};

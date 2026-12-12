@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
@@ -9,12 +9,16 @@ import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
+import { useHighlightNew } from "../../ui/useHighlightNew";
+import { agentLabel } from "../../ui/labels";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -26,22 +30,28 @@ export interface DiscussionPanelProps {
   approvals?: Approval[];
   /** h3 inside a page section (task page), h2 as a page section of its own (approval page). */
   level?: 2 | 3;
+  /** Opened from a notification (KIN-145): once the thread loads, scroll to the latest message and focus it. */
+  focusLatest?: boolean;
 }
 
 /**
  * The plan discussion with the AI (KIN-44 over the KIN-43 API): the thread, the state of each message, revisions the
  * answers created and a composer for the Owner and project admins. Message texts are untrusted and shown as text.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3 }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
   const H = level === 2 ? "h2" : "h3";
+  const root = useRef<HTMLElement>(null);
   useRefreshOnNews(taskId, q.data);
+  useFocusLatest(root, focusLatest === true && q.data !== undefined);
 
   return (
-    <section aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
-      <H id={titleId}>{t("planDiscussion.title")}</H>
+    <section ref={root} aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
+      <H id={titleId} tabIndex={-1}>
+        {t("planDiscussion.title")}
+      </H>
       <p className="muted">{t("planDiscussion.intro")}</p>
       {q.data ? (
         <>
@@ -58,8 +68,29 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
   );
 }
 
+/**
+ * Once, when the thread is first shown: scroll its latest message into view and move focus to it (the heading when
+ * the thread is empty), so a notification lands on the conversation. Later polls never move focus.
+ */
+function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current || !root.current) return;
+    done.current = true;
+    // The user is already typing or choosing something (the thread loaded late): leave their focus alone.
+    if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
+    const target =
+      root.current.querySelector<HTMLElement>(".discussion-list > li:last-child") ??
+      root.current.querySelector<HTMLElement>("h2, h3");
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1"); // focusable by script only
+    target.scrollIntoView?.({ block: "center" });
+    target.focus({ preventScroll: true });
+  }, [ready, root]);
+}
+
 /** A new answer or notice may have changed the plan: refresh the task and its approvals. */
-function useRefreshOnNews(taskId: string, th: DiscussionThread | undefined) {
+export function useRefreshOnNews(taskId: string, th: DiscussionThread | undefined) {
   const qc = useQueryClient();
   // Only an answer, a notice or a message that ended can change the plan; PENDING → DELIVERED cannot.
   const settled = th?.messages.filter((m) => m.role !== "user" || m.status === "ANSWERED" || m.status === "FAILED") ?? [];
@@ -87,24 +118,39 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
-  const lastFailed = [...th.messages].reverse().find((m) => m.role === "user");
-  const retryable = th.canWrite && lastFailed?.status === "FAILED" ? lastFailed.id : undefined;
+  const retryable = retryableId(th);
   const logLabel = t("planDiscussion.messages");
+  const listRef = useRef<HTMLOListElement>(null);
+  useHighlightNew(listRef, th.messages.map((m) => m.id));
   return (
     <>
       {th.messages.length === 0 ? (
-        <p className="discussion-empty">{t("planDiscussion.empty")}</p>
+        // KIN-188: a chat nobody can write in says only why (in the footer).
+        th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <div role="log" aria-label={logLabel} className="discussion-log">
-          <ol className="discussion-list">
+          <ol ref={listRef} className="discussion-list">
             {th.messages.map((m) => (
               <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
-                currentRevision={currentRevision} approvals={approvals} />
+                currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
             ))}
           </ol>
         </div>
       )}
-      <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>
+      <ThreadFooter taskId={taskId} th={th} canManage={canManage} />
+    </>
+  );
+}
+
+/**
+ * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
+ * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
+ */
+export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: DiscussionThread; canManage?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
       {th.inFlight && (
         <p className="discussion-busy" aria-live="polite">
           <span className="spinner" aria-hidden="true" /> {t("planDiscussion.inFlight")}
@@ -113,7 +159,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
       {th.canWrite ? (
         <Composer taskId={taskId} th={th} />
       ) : (
-        <p className="card discussion-readonly">
+        <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
         </p>
       )}
@@ -121,7 +167,13 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
   );
 }
 
-function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals }: {
+/** The id of the user's last message when it failed and the viewer may send it again. */
+export function retryableId(th: DiscussionThread): string | undefined {
+  const last = [...th.messages].reverse().find((m) => m.role === "user");
+  return th.canWrite && last?.status === "FAILED" ? last.id : undefined;
+}
+
+export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly, canDeleteFiles }: {
   level: 2 | 3;
   m: DiscussionMessage;
   mine: boolean;
@@ -129,34 +181,38 @@ function MessageItem({ level, m, mine, taskId, retryable, currentRevision, appro
   retryable: boolean;
   currentRevision: number;
   approvals?: Approval[];
+  /** Under a day header (the task timeline): the clock time only (KIN-186). */
+  timeOnly?: boolean;
+  /** The reader may delete the message's sent files (KIN-229). */
+  canDeleteFiles?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (m.role === "system") {
     if (m.notice === "revision_created" && m.revision) {
       return (
-        <li className="discussion-msg discussion-system">
+        <li data-kind="message" className="discussion-msg discussion-system">
           <RevisionCard level={level} taskId={taskId} revision={m.revision} currentRevision={currentRevision} approvals={approvals}
-            at={formatDateTime(m.createdAt, i18n.language)} />
+            at={m.createdAt} timeOnly={timeOnly} />
         </li>
       );
     }
     return (
-      <li className="discussion-msg discussion-system">
+      <li data-kind="message" className="discussion-msg discussion-system">
         <p className="card warn">{noticeText(t, m)}</p>
       </li>
     );
   }
   const author =
     m.role === "assistant"
-      ? [t("planDiscussion.authorAI"), m.agent, m.model].filter(Boolean).join(" · ")
+      ? [t("planDiscussion.authorAI"), m.agent && agentLabel(t, m.agent), m.model].filter(Boolean).join(" · ")
       : mine
         ? t("planDiscussion.authorYou")
         : t("planDiscussion.authorOther");
   return (
-    <li className={`discussion-msg discussion-${m.role}`}>
+    <li data-kind="message" className={`discussion-msg discussion-${m.role}`}>
       <div className="discussion-meta">
         <strong>{author}</strong>
-        <span className="muted">{formatDateTime(m.createdAt, i18n.language)}</span>
+        <RelativeTime iso={m.createdAt} className="muted" timeOnly={timeOnly} />
         <span className="badge">{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
         {m.role === "user" && (
           <span className={`badge discussion-status status-${m.status}`}>
@@ -166,7 +222,8 @@ function MessageItem({ level, m, mine, taskId, retryable, currentRevision, appro
         )}
       </div>
       {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
-      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} />}
+      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
+      {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
@@ -190,13 +247,15 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
 }
 
 /** The revision an answer created: what it means for the approval, and a link to its diff page (KIN-97). */
-function RevisionCard({ level, taskId, revision, currentRevision, approvals, at }: {
+function RevisionCard({ level, taskId, revision, currentRevision, approvals, at, timeOnly }: {
   level: 2 | 3;
   taskId: string;
   revision: number;
   currentRevision: number;
   approvals?: Approval[];
+  /** When the revision was created (ISO). */
   at: string;
+  timeOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -218,7 +277,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at 
         <Link to={revisionPath(taskId, revision)}>
           {revision > 1 ? t("planDiscussion.diffLink", { n: revision - 1 }) : t("planDiscussion.planLink", { n: revision })}
         </Link>
-        <span className="muted">{at}</span>
+        <RelativeTime iso={at} className="muted" timeOnly={timeOnly} />
       </p>
     </article>
   );

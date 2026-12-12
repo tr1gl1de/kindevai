@@ -1,0 +1,156 @@
+/* KIN-146: first-run setup guide and the Overview banner. Brand tokens only (Brand System v1.0). */
+.setup-guide {
+  display: grid;
+  gap: var(--space);
+  max-width: 880px;
+}
+.setup-welcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+}
+.setup-welcome .kibi {
+  margin: 0;
+  width: 88px;
+}
+.setup-welcome > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.setup-tagline {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 600;
+}
+.setup-count {
+  margin: 0;
+  font-weight: 700;
+}
+.setup-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.setup-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  text-align: start;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease-out;
+}
+.setup-step:hover {
+  border-color: var(--accent);
+}
+.setup-step[aria-current="step"] {
+  border: 2px solid var(--accent);
+  font-weight: 700;
+}
+.setup-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 800;
+}
+.setup-step-name {
+  flex: 1 1 auto;
+}
+.setup-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.setup-panel h2:focus {
+  outline: none;
+}
+.setup-panel h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.setup-panel h3 {
+  margin: 8px 0 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.setup-done {
+  font-weight: 700;
+  color: var(--success);
+  margin: 0;
+}
+.setup-secret,
+.setup-runner {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.setup-secret .command {
+  overflow-x: auto;
+}
+.setup-waiting {
+  font-style: italic;
+}
+.setup-success .kibi {
+  margin: 0;
+}
+.setup-dismiss {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.setup-banner {
+  border-color: var(--primary);
+  border-width: 2px;
+  margin-bottom: var(--space);
+}
+/* KIN-185: the shared Meter (ui/Meter) across the banner's width: brand meter track and fill in every theme. */
+.setup-banner .setup-meter {
+  width: 100%;
+}
+/* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */
+.setup-checklist {
+  list-style: none;
+  margin: var(--space) 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.setup-checklist li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* KIN-163: checklist links are 44 px touch targets on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .setup-checklist a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,9 +43,17 @@ type Bot interface {
 	MiniAppLink(ctx context.Context, startParam string) (link string, ok bool, err error)
 }
 
+// ChatLinks tells whether a private chat still belongs to a linked, enabled user.
+type ChatLinks interface {
+	ChatLinked(ctx context.Context, chat int64) (bool, error)
+}
+
 // Sender is the outbox handler of app.TopicTelegramSend.
 type Sender struct {
-	Bot     Bot
+	Bot Bot
+	// Chats drops messages whose chat was unlinked after they were queued (KIN-196: Owner recovery removes an
+	// attacker's Telegram); nil sends every message.
+	Chats   ChatLinks
 	Logger  *slog.Logger // optional
 	APIBase string       // default DefaultAPIBase; tests point it to an httptest server
 	Client  *http.Client // default a client with a 15s timeout
@@ -71,7 +80,10 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // pace reserves the next send slot for chat and waits for it.
-func (s *Sender) pace(ctx context.Context, chat int64) error {
+func (s *Sender) pace(ctx context.Context, chat int64) error { return s.paceN(ctx, chat, 1) }
+
+// paceN reserves the send slot of n messages to chat (an album counts each file) and waits for its start.
+func (s *Sender) paceN(ctx context.Context, chat int64, n int) error {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -95,8 +107,9 @@ func (s *Sender) pace(ctx context.Context, chat int64) error {
 	if c := s.chats[chat]; c.After(at) {
 		at = c
 	}
-	s.next = at.Add(global)
-	s.chats[chat] = at.Add(perChat)
+	n = max(n, 1)
+	s.next = at.Add(global * time.Duration(n))
+	s.chats[chat] = at.Add(perChat * time.Duration(n))
 	if len(s.chats) > 1000 { // forget chats whose slot has passed
 		for id, c := range s.chats {
 			if !c.After(t) {
@@ -116,8 +129,9 @@ func (s *Sender) pace(ctx context.Context, chat int64) error {
 }
 
 type button struct {
-	Text string `json:"text"`
-	URL  string `json:"url"`
+	Text         string `json:"text"`
+	URL          string `json:"url,omitempty"`
+	CallbackData string `json:"callback_data,omitempty"`
 }
 
 type sendMessage struct {
@@ -145,6 +159,18 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	if err := json.Unmarshal(d.Payload, &p); err != nil || p.ChatID == 0 || p.Text == "" {
 		return messaging.Permanent(errors.New("telegram.send: bad payload"))
 	}
+	if s.Chats != nil {
+		linked, err := s.Chats.ChatLinked(ctx, p.ChatID)
+		if err != nil {
+			return fmt.Errorf("checking the Telegram link: %w", err)
+		}
+		if !linked {
+			if s.Logger != nil {
+				s.Logger.Info("telegram notification dropped: the chat is no longer linked", "key", d.Key)
+			}
+			return nil
+		}
+	}
 	token, err := s.Bot.Token(ctx)
 	if errors.Is(err, ErrNotConfigured) {
 		if s.Logger != nil {
@@ -156,16 +182,34 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 		return fmt.Errorf("reading bot token: %w", err)
 	}
 	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
+	var rows [][]button
+	if len(p.Actions) > 0 { // KIN-137: callback buttons, e.g. step-up Confirm / Deny
+		row := make([]button, 0, len(p.Actions))
+		for _, a := range p.Actions {
+			if a.Text == "" || a.Data == "" || len(a.Data) > 64 {
+				return messaging.Permanent(errors.New("telegram.send: bad callback button"))
+			}
+			row = append(row, button{Text: a.Text, CallbackData: a.Data})
+		}
+		rows = append(rows, row)
+	}
 	if p.StartParam != "" && p.Button != "" {
 		link, ok, err := s.Bot.MiniAppLink(ctx, p.StartParam)
 		if err != nil {
 			return fmt.Errorf("building Mini App link: %w", err)
 		}
 		if ok {
-			msg.ReplyMarkup = &struct {
-				InlineKeyboard [][]button `json:"inline_keyboard"`
-			}{InlineKeyboard: [][]button{{{Text: p.Button, URL: link}}}}
+			rows = append(rows, []button{{Text: p.Button, URL: link}})
 		}
+	}
+	// KIN-144: the same page in the browser, only over HTTPS (the public URL the platform was given).
+	if strings.HasPrefix(p.WebURL, "https://") && p.WebButton != "" {
+		rows = append(rows, []button{{Text: p.WebButton, URL: p.WebURL}})
+	}
+	if len(rows) > 0 {
+		msg.ReplyMarkup = &struct {
+			InlineKeyboard [][]button `json:"inline_keyboard"`
+		}{InlineKeyboard: rows}
 	}
 	body, err := json.Marshal(msg)
 	if err != nil {
@@ -174,23 +218,27 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	if err := s.pace(ctx, p.ChatID); err != nil {
 		return err
 	}
-	return s.post(ctx, token, body)
+	return s.send(ctx, token, "sendMessage", bytes.NewReader(body), int64(len(body)), "application/json")
 }
 
-func (s *Sender) post(ctx context.Context, token string, body []byte) error {
+// send calls a Bot API method with a body of length bytes.
+func (s *Sender) send(ctx context.Context, token, method string, body io.Reader, length int64, contentType string) error {
 	base := s.APIBase
 	if base == "" {
 		base = DefaultAPIBase
 	}
 	client := s.Client
-	if client == nil {
+	if client == nil && method == "sendMessage" {
 		client = &http.Client{Timeout: 15 * time.Second}
+	} else if client == nil {
+		client = &http.Client{} // an upload: bounded by the delivery's context
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/sendMessage", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/"+method, body)
 	if err != nil {
 		return errors.New("telegram: building request failed") // the URL holds the token: never echo it
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.ContentLength = length
+	req.Header.Set("Content-Type", contentType)
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

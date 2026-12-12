@@ -26,6 +26,7 @@ import (
 func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret runners.RetentionPolicy, logger *slog.Logger) *runnersapp.Channel {
 	return &runnersapp.Channel{
 		Repo:            runnersdb.New(inst.DB),
+		Agents:          runnersdb.New(inst.DB), // KIN-231: only command kinds the runner advertised
 		Executions:      runnerExecutions{wf},
 		Tx:              db.Transactor{DB: inst.DB},
 		Now:             time.Now,

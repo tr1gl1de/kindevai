@@ -2,15 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Account } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { Menu } from "../../ui/Menu";
 import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { useFieldErrors } from "../../ui/form";
+import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useCreateUser, useResetPassword, useSetDisabled, useUsers } from "./accountsApi";
 import { InvitationsSection } from "./InvitationsSection";
+import { INVITATIONS_ID } from "./invitationsApi";
 
 type Confirm = { kind: "disable" | "reset"; user: Account } | null;
 
@@ -53,64 +57,63 @@ export function UsersPage() {
     }
   }
 
+  const columns: Column<Account>[] = [
+    { key: "login", header: t("users.login"), render: (u) => u.login, sortValue: (u) => u.login },
+    { key: "role", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
+    {
+      key: "status",
+      header: t("users.status"),
+      render: (u) => (u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")),
+    },
+    {
+      key: "actions",
+      header: t("users.actions"),
+      render: (u) =>
+        u.role !== "owner" && (
+          <div className="row-actions">
+            {u.disabled && (
+              <Button variant="ghost" size="sm" aria-label={t("users.enableLabel", { login: u.login })} onClick={() => void enable(u)}>
+                {t("users.enable")}
+              </Button>
+            )}
+            <Menu
+              label={t("users.actionsFor", { login: u.login })}
+              items={[
+                { id: "reset", label: t("users.reset"), disabled: secret !== null, onSelect: () => setConfirm({ kind: "reset", user: u }) },
+                ...(u.disabled
+                  ? []
+                  : [{ id: "disable", label: t("users.disable"), danger: true, onSelect: () => setConfirm({ kind: "disable", user: u }) }]),
+              ]}
+            />
+          </div>
+        ),
+    },
+  ];
+
   return (
     <>
       <PageHeading>{t("users.title")}</PageHeading>
       {secret && <TemporaryPassword key={secret.password} {...secret} onDone={() => setSecret(null)} />}
       <NewUser blocked={secret !== null} onCreated={(login, password) => setSecret({ login, password })} />
       <FormAlert message={actionError} />
-      {users.isPending && <Loading />}
-      {users.isError && <ErrorState message={errorMessage(t, users.error)} onRetry={() => void users.refetch()} />}
-      {users.data && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("users.login")}</th>
-                <th scope="col">{t("users.role")}</th>
-                <th scope="col">{t("users.status")}</th>
-                <th scope="col">{t("users.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.data.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.login}</td>
-                  <td>{t(`users.role_${u.role}`)}</td>
-                  <td>{u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")}</td>
-                  <td className="row-actions">
-                    {u.role !== "owner" &&
-                      (u.disabled ? (
-                        <button type="button" className="button subtle" aria-label={t("users.enableLabel", { login: u.login })} onClick={() => void enable(u)}>
-                          {t("users.enable")}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button subtle"
-                          aria-label={t("users.disableLabel", { login: u.login })}
-                          onClick={() => setConfirm({ kind: "disable", user: u })}
-                        >
-                          {t("users.disable")}
-                        </button>
-                      ))}
-                    {u.role !== "owner" && (
-                      <button
-                        type="button"
-                        className="button subtle"
-                        aria-label={t("users.resetLabel", { login: u.login })}
-                        disabled={secret !== null}
-                        onClick={() => setConfirm({ kind: "reset", user: u })}
-                      >
-                        {t("users.reset")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <DataTable
+        caption={t("users.title")}
+        columns={columns}
+        rows={users.data}
+        rowKey={(u) => u.id}
+        error={users.isError && <ErrorState message={errorMessage(t, users.error)} onRetry={() => void users.refetch()} />}
+      />
+      {users.data?.length === 1 && (
+        <EmptyState
+          title={t("users.onlyYouTitle")}
+          action={
+            <Button variant="primary" onClick={() => focusFirstField(INVITATIONS_ID)}>
+              {t("users.inviteAction")}
+            </Button>
+          }
+        >
+          <p>{t("users.onlyYouText")}</p>
+        </EmptyState>
       )}
       {confirm && (
         <ConfirmDialog
@@ -172,9 +175,9 @@ function NewUser({ blocked, onCreated }: { blocked: boolean; onCreated: (login: 
         }}
       />
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={create.isPending || blocked}>
-          {create.isPending ? t("form.submitting") : t("users.create")}
-        </button>
+        <Button type="submit" variant="primary" disabled={blocked} loading={create.isPending} loadingText={t("form.submitting")}>
+          {t("users.create")}
+        </Button>
       </div>
     </form>
   );
@@ -197,9 +200,9 @@ function TemporaryPassword({ login, password, onDone }: { login: string; passwor
       </p>
       <div className="form-actions">
         <CopyButton text={password} failedHint={t("users.copyFailed")} />
-        <button type="button" className="button primary" onClick={onDone}>
+        <Button variant="primary" onClick={onDone}>
           {t("users.done")}
-        </button>
+        </Button>
       </div>
     </section>
   );

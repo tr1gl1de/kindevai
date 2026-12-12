@@ -21,6 +21,7 @@ import (
 type memAccounts struct {
 	mu    sync.Mutex
 	users map[string]domain.User
+	reads int // racingAccounts
 }
 
 func (m *memAccounts) ByLogin(_ context.Context, l domain.Login) (domain.User, error) {
@@ -374,5 +375,170 @@ func TestAuditFailureRollsBackTheAccountChange(t *testing.T) {
 	}
 	if _, err := s.ResetPassword(t.Context(), ownerP, "u-bob"); err == nil || repo.users["u-bob"].MustChangePassword {
 		t.Fatalf("reset kept although the audit event failed: %v", err)
+	}
+}
+
+// memStepUp hands out step-up grants: granted[scope] counts the unused grants of the caller's session.
+type memStepUp struct {
+	mu      sync.Mutex
+	granted map[string]int
+	calls   int
+}
+
+func (m *memStepUp) Consume(_ context.Context, sessionHash []byte, scope string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls++
+	if len(sessionHash) == 0 || m.granted[scope] == 0 {
+		return domain.ErrStepUpRequired
+	}
+	m.granted[scope]--
+	return nil
+}
+
+// KIN-170: a passwordless account sets its first password without a current one, after a step-up.
+func TestPasswordlessAccountSetsFirstPasswordAfterStepUp(t *testing.T) {
+	t.Parallel()
+	s, repo, rev, audit := accountsFixtureWithAudit()
+	repo.users["u-bob"] = func() domain.User { u := repo.users["u-bob"]; u.PasswordHash = ""; return u }()
+	su := &memStepUp{granted: map[string]int{}}
+	s.StepUp = su
+
+	if err := s.ChangePassword(t.Context(), bobP, "", "new password 123", []byte("cur")); !errors.Is(err, domain.ErrStepUpRequired) {
+		t.Fatalf("without a grant = %v, want ErrStepUpRequired", err)
+	}
+	var ve *domain.ValidationError
+	su.granted[ScopeAccountPassword] = 1
+	if err := s.ChangePassword(t.Context(), bobP, "", "short", []byte("cur")); !errors.As(err, &ve) {
+		t.Fatalf("weak password = %v", err)
+	}
+	if su.granted[ScopeAccountPassword] != 1 {
+		t.Fatal("a refused password used up the step-up grant")
+	}
+	if err := s.ChangePassword(t.Context(), bobP, "", "new password 123", []byte("cur")); err != nil {
+		t.Fatal(err)
+	}
+	if u := repo.users["u-bob"]; u.PasswordHash != "h:new password 123" {
+		t.Fatalf("user = %+v", u)
+	}
+	if su.granted[ScopeAccountPassword] != 0 {
+		t.Fatal("the grant was not consumed")
+	}
+	if len(rev.all) != 1 || rev.keeps[0] != "cur" {
+		t.Fatalf("other sessions not revoked while keeping the current one: %v %v", rev.all, rev.keeps)
+	}
+	if e := audit.last(); e.Kind != KindUserPasswordChanged || e.Details["method"] != "step_up" || e.Subject != "user:u-bob" {
+		t.Fatalf("audit = %+v", e)
+	}
+}
+
+func TestPasswordlessAccountWithoutStepUpFailsClosed(t *testing.T) {
+	t.Parallel()
+	s, repo, _ := accountsFixture()
+	repo.users["u-bob"] = func() domain.User { u := repo.users["u-bob"]; u.PasswordHash = ""; return u }()
+	if err := s.ChangePassword(t.Context(), bobP, "anything", "new password 123", []byte("cur")); !errors.Is(err, domain.ErrStepUpRequired) {
+		t.Fatalf("no step-up wired = %v, want ErrStepUpRequired", err)
+	}
+	if repo.users["u-bob"].HasPassword() {
+		t.Fatal("password set without a step-up")
+	}
+}
+
+// Accounts with a password keep the current-password check and never consume a step-up grant.
+func TestPasswordChangeWithPasswordIgnoresStepUp(t *testing.T) {
+	t.Parallel()
+	s, _, _, audit := accountsFixtureWithAudit()
+	su := &memStepUp{granted: map[string]int{ScopeAccountPassword: 1}}
+	s.StepUp = su
+	if err := s.ChangePassword(t.Context(), bobP, "", "new password 123", []byte("cur")); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("a step-up replaced the current password: %v", err)
+	}
+	if err := s.ChangePassword(t.Context(), bobP, "bob password 12", "new password 123", []byte("cur")); err != nil {
+		t.Fatal(err)
+	}
+	if su.calls != 0 {
+		t.Fatal("step-up consulted for an account with a password")
+	}
+	if e := audit.last(); e.Details["method"] != "current_password" {
+		t.Fatalf("audit = %+v", e)
+	}
+}
+
+// A password set meanwhile by another session is reported as such, not as a wrong current password.
+func TestFirstPasswordRaceReportsAlreadySet(t *testing.T) {
+	t.Parallel()
+	s, repo, _ := accountsFixture()
+	repo.users["u-bob"] = func() domain.User { u := repo.users["u-bob"]; u.PasswordHash = ""; return u }()
+	su := &memStepUp{granted: map[string]int{ScopeAccountPassword: 1}}
+	s.StepUp = su
+	s.Accounts = racingAccounts{repo} // the in-transaction re-read sees a password
+	if err := s.ChangePassword(t.Context(), bobP, "", "new password 123", []byte("cur")); !errors.Is(err, domain.ErrPasswordAlreadySet) {
+		t.Fatalf("race = %v, want ErrPasswordAlreadySet", err)
+	}
+	if su.granted[ScopeAccountPassword] != 1 {
+		t.Fatal("the grant was used by a refused change")
+	}
+}
+
+// racingAccounts returns the user passwordless on the first read and with a password on later reads.
+type racingAccounts struct{ *memAccounts }
+
+func (r racingAccounts) ByID(ctx context.Context, id string) (domain.User, error) {
+	u, err := r.memAccounts.ByID(ctx, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reads++; r.reads > 1 {
+		u.PasswordHash = "h:someone else"
+	}
+	return u, err
+}
+
+// countedPasskeys reports a fixed number of passkeys for every user (the guard's PasskeyCounter).
+type countedPasskeys int
+
+func (c countedPasskeys) CountByUser(context.Context, string) (int, error) { return int(c), nil }
+
+// KIN-151: a user removes their password after proving it, only while another sign-in method remains.
+func TestRemovePasswordNeedsAnotherSignInMethod(t *testing.T) {
+	t.Parallel()
+	s, repo, rev, audit := accountsFixtureWithAudit()
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(0)}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); !errors.Is(err, domain.ErrLastSignInMethod) {
+		t.Fatalf("only a password = %v, want ErrLastSignInMethod", err)
+	}
+	if !repo.users["u-bob"].HasPassword() {
+		t.Fatal("the last sign-in method was removed")
+	}
+
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(1)}
+	if err := s.RemovePassword(t.Context(), bobP, "wrong", []byte("cur")); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("wrong current password = %v, want ErrInvalidCredentials", err)
+	}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); err != nil {
+		t.Fatal(err)
+	}
+	if u := repo.users["u-bob"]; u.HasPassword() || u.MustChangePassword {
+		t.Fatalf("user = %+v, want passwordless", u)
+	}
+	if len(rev.all) != 1 || rev.keeps[0] != "cur" {
+		t.Fatalf("other sessions not revoked while keeping the current one: %v %v", rev.all, rev.keeps)
+	}
+	if e := audit.last(); e.Kind != KindUserPasswordRemoved || e.Subject != "user:u-bob" {
+		t.Fatalf("audit = %+v", e)
+	}
+	if err := s.RemovePassword(t.Context(), bobP, "", []byte("cur")); !errors.Is(err, domain.ErrPasswordNotSet) {
+		t.Fatalf("no password = %v, want ErrPasswordNotSet", err)
+	}
+}
+
+// Without a guard wired only the password itself is counted, so removal fails closed.
+func TestRemovePasswordWithoutGuardFailsClosed(t *testing.T) {
+	t.Parallel()
+	s, repo, _ := accountsFixture()
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", nil); !errors.Is(err, domain.ErrLastSignInMethod) {
+		t.Fatalf("no guard = %v, want ErrLastSignInMethod", err)
+	}
+	if !repo.users["u-bob"].HasPassword() {
+		t.Fatal("password removed without a guard")
 	}
 }

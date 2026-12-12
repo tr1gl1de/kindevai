@@ -9,7 +9,8 @@ shlex (quotes removed, heredoc bodies dropped, substitutions analysed recursivel
   * a PR merge must be the only command: `gh pr merge <number> [method/subject/body flags]`, and the PR's base,
     looked up from the session's working directory without GH_*/GIT_* redirection, must be dev;
   * raw `gh api` writes and GraphQL mutations, unknown gh commands (aliases) and alias creation are blocked;
-  * pushes and PRs that target main/master, `--all`/`--mirror`, variable refspecs and push-related config
+  * pushes to main/master (PRs into them may be opened with an explicit non-protected --head, never merged),
+    `--all`/`--mirror`, variable refspecs and push-related config
     overrides are blocked.
 """
 import json
@@ -146,7 +147,11 @@ def check_gh(args, ctx):
         if not bases:
             block("gh pr create without --base (defaults to main)")
         if set(bases) & PROTECTED:
-            block("PR into main/master")
+            # Opening a PR into main/master is allowed (owner reviews and merges it); merging and pushing are not.
+            # An explicit non-protected --head keeps gh from pushing the current branch implicitly.
+            heads = flag_value(rest, "-H", "--head")
+            if not heads or set(heads) & PROTECTED:
+                block("PR into main/master needs an explicit --head that is not main/master")
     elif sub == "edit":
         if set(flag_value(rest, "-B", "--base")) & PROTECTED:
             block("retarget PR to main/master")

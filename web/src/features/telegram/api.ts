@@ -5,23 +5,21 @@ import type {
   TelegramIdentity,
   TelegramLinkPreview,
   TelegramLinkRequest,
-  TelegramLinkStatus,
   TelegramSettings,
   TelegramSettingsRequest,
 } from "../../api/types";
 import { keys } from "../identity/api";
+import { intentKey, linkKey, settingsKey, type TelegramWebIntent } from "./queries";
 
-const linkKey = ["telegram-link"] as const;
-const settingsKey = ["telegram-settings"] as const;
+export {
+  setTelegramWebIntent,
+  useAuthMethods,
+  useMiniAppLogin,
+  useTelegramLink,
+  useTelegramSettings,
+  type TelegramWebIntent,
+} from "./queries";
 
-/** Polls while a link request waits for the Mini App, so the code form appears by itself. */
-export function useTelegramLink() {
-  return useQuery({
-    queryKey: linkKey,
-    queryFn: ({ signal }) => api<TelegramLinkStatus>("GET", "/api/telegram/link", undefined, signal),
-    refetchInterval: (q) => (q.state.data?.request?.state === "awaiting_telegram" ? 3000 : false),
-  });
-}
 
 export function useStartLink() {
   const qc = useQueryClient();
@@ -56,28 +54,12 @@ export function useUnlink() {
   });
 }
 
-export function useTelegramSettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: ({ signal }) => api<TelegramSettings>("GET", "/api/telegram/settings", undefined, signal) });
-}
-
 export function useSaveTelegramSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: TelegramSettingsRequest) => api<TelegramSettings>("PUT", "/api/telegram/settings", req),
     gcTime: 0, // the variables hold the bot token
     onSuccess: (s) => qc.setQueryData(settingsKey, s),
-  });
-}
-
-/** Mini App sign-in with the raw initData; on success the gate sees the user. */
-export function useMiniAppLogin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (initData: string) => api<LoginResult>("POST", "/api/telegram/login", { initData }),
-    onSuccess: (res) => {
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
-      qc.setQueryData(keys.me, res.user);
-    },
   });
 }
 
@@ -99,4 +81,57 @@ export function useConfirmLink() {
     mutationFn: (initData: string) => api<TelegramLinkPreview>("POST", "/api/telegram/link/confirm", { initData }),
     gcTime: 0,
   });
+}
+
+/** Telegram Login on the website: posts the raw #tgAuthResult and opens a normal web session. */
+export function useTelegramWebLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tgAuthResult: string) => api<LoginResult>("POST", "/api/auth/telegram-web/login", { tgAuthResult }),
+    onSuccess: (res) => {
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
+      qc.setQueryData(keys.me, res.user);
+    },
+  });
+}
+
+/**
+ * Links Telegram from the website with a Telegram Login result, confirmed with the account password; without one
+ * the server uses the session's step-up grant (KIN-173) or answers 403 step_up_required.
+ */
+export function useLinkTelegramWeb() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tgAuthResult, password }: { tgAuthResult: string; password: string }) =>
+      api<TelegramIdentity>("POST", "/api/telegram/link/web", password ? { tgAuthResult, password } : { tgAuthResult }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: linkKey }),
+  });
+}
+
+/**
+ * Why this tab went to Telegram: sign in or link the signed-in account. Kept in sessionStorage for the round trip.
+ * Telegram Login has no state parameter, so the marker is also what ties a result to a flow this tab started: a
+ * result arriving without one (a link someone else sent, i.e. login CSRF) is never posted. The server still decides
+ * what a result may do.
+ */
+/** Reads and clears the marker; null when this tab did not start a Telegram Login. */
+export function takeTelegramWebIntent(): TelegramWebIntent | null {
+  try {
+    const v = sessionStorage.getItem(intentKey);
+    sessionStorage.removeItem(intentKey);
+    return v === "link" || v === "login" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The tgAuthResult value from a URL fragment ("" when there is none). */
+export function readTgAuthResult(hash: string): string {
+  const m = /[#&]tgAuthResult=([A-Za-z0-9\-_=+/%]*)/.exec(hash);
+  if (!m) return "";
+  try {
+    return decodeURIComponent(m[1] ?? "");
+  } catch {
+    return "";
+  }
 }

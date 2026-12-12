@@ -97,11 +97,48 @@ func RenderAlert(l Language, a Alert) string {
 		}[l]
 	case KindCLIHeld:
 		body = cliHeld(l, a)
+	case KindCLIUsageLimitHit, KindCLIUsageHigh:
+		body = cliUsage(l, a)
 	case KindYouTrackWriteFailed:
 		code := clip(a.Details["code"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("YouTrack write-back to %s failed (%s).", subject, code),
 			LangRU: fmt.Sprintf("Запись в YouTrack по %s не удалась (%s).", subject, code),
+		}[l]
+	case KindOwnerRecovered:
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
+			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
+		}[l]
+	case KindGHRunnerSuspended:
+		reason := clip(a.Details["reason"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("GitHub runner %s was suspended (%s).", subject, reason),
+			LangRU: fmt.Sprintf("GitHub-раннер %s приостановлен (%s).", subject, reason),
+		}[l]
+	case KindGHRunnerProblem:
+		reason := clip(a.Details["reason"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("GitHub runner %s needs attention (%s).", subject, reason),
+			LangRU: fmt.Sprintf("GitHub-раннер %s требует внимания (%s).", subject, reason),
+		}[l]
+	case KindTerminalOpened:
+		login := clip(a.Details["login"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Terminal opened on %s by %s.", subject, login),
+			LangRU: fmt.Sprintf("Открыт терминал на %s пользователем %s.", subject, login),
+		}[l]
+	case KindPasskeyCloneSuspected:
+		name := clip(a.Details["name"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Passkey \"%s\" of %s may be cloned: its signature counter went backwards at sign-in. It was blocked; the user should revoke it and register a new one.", name, subject),
+			LangRU: fmt.Sprintf("Ключ входа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
+		}[l]
+	case KindArtifactTelegramFailed:
+		files := clip(a.Details["files"])
+		body = map[Language]string{
+			LangEN: fmt.Sprintf("Telegram did not deliver %s returned files of task \"%s\"; the recipient got a link into the app.", files, subject),
+			LangRU: fmt.Sprintf("Telegram не доставил файлы задачи «%s» (%s); получателю отправлена ссылка в приложение.", subject, files),
 		}[l]
 	default:
 		body = map[Language]string{
@@ -156,6 +193,27 @@ func cliHeld(l Language, a Alert) string {
 	return what + times + "." + stop + " " + do
 }
 
+// cliUsage says which CLI on which runner used up (or nearly used up) which limit window and when it resets
+// (KIN-142). Only validated labels, a number and a time reach the text.
+func cliUsage(l Language, a Alert) string {
+	cli, runner, window := clip(a.Details["cli"]), clip(a.Details["runnerId"]), clip(a.Details["window"])
+	pct, resets := clip(a.Details["usedPercent"]), clip(a.Details["resetsAt"])
+	if a.Kind == KindCLIUsageHigh {
+		if l == LangRU {
+			return fmt.Sprintf("%s на раннере %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этим CLI пойдут сначала на другие раннеры.",
+				cli, runner, pct, window, resets)
+		}
+		return fmt.Sprintf("%s on runner %s has used %s%% of its %s limit window (resets %s). Steps with this CLI now prefer other runners.",
+			cli, runner, pct, window, resets)
+	}
+	if l == LangRU {
+		return fmt.Sprintf("%s на раннере %s исчерпал окно лимита %s до %s. До сброса шаги с этим CLI идут на другие раннеры или CLI.",
+			cli, runner, window, resets)
+	}
+	return fmt.Sprintf("%s on runner %s has used up its %s limit window until %s. Steps with this CLI go to other runners or CLIs until it resets.",
+		cli, runner, window, resets)
+}
+
 // RenderApproval is the text of a pending-approval notification. Deciding is possible only in the Mini App or on
 // the web, after signing in there; the chat message carries no action.
 func RenderApproval(l Language, n ApprovalNotice) string {
@@ -180,34 +238,6 @@ func RenderApproval(l Language, n ApprovalNotice) string {
 		project, n.TaskID, n.Risk, n.Reason)
 }
 
-// TaskNotice is what a "task finished" notification says (KIN-62).
-type TaskNotice struct {
-	TaskID, Title, Project string
-	Failed                 bool // FAILED, else COMPLETED
-}
-
-// RenderTask is the text of a finished task's notification. The failure reason is not included (it may quote
-// CLI output); the task page shows it.
-func RenderTask(l Language, n TaskNotice) string {
-	title, project := clip(n.Title), clip(n.Project)
-	if title == "" {
-		title = clip(n.TaskID)
-	}
-	if project == "" {
-		project = "—"
-	}
-	switch {
-	case lang(l) == LangRU && n.Failed:
-		return fmt.Sprintf("Задача завершилась с ошибкой: %s\nПроект: %s\nОткройте её в приложении, чтобы узнать причину.", title, project)
-	case lang(l) == LangRU:
-		return fmt.Sprintf("Задача выполнена: %s\nПроект: %s\nОткройте её в приложении, чтобы посмотреть результат.", title, project)
-	case n.Failed:
-		return fmt.Sprintf("Task failed: %s\nProject: %s\nOpen it in the app to see why.", title, project)
-	default:
-		return fmt.Sprintf("Task completed: %s\nProject: %s\nOpen it in the app to see the result.", title, project)
-	}
-}
-
 // ButtonLabel is the label of the button that opens the notification's subject in the Mini App.
 func ButtonLabel(l Language, t NotificationType) string {
 	ru := lang(l) == LangRU
@@ -216,9 +246,9 @@ func ButtonLabel(l Language, t NotificationType) string {
 		return "Открыть одобрение"
 	case t == NotifyApprovalRequested:
 		return "Open approval"
-	case t == NotifyTaskFinished && ru:
+	case t.Task() && ru:
 		return "Открыть задачу"
-	case t == NotifyTaskFinished:
+	case t.Task():
 		return "Open task"
 	case ru:
 		return "Открыть алерты"

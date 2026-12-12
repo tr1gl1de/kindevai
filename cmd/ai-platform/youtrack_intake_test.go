@@ -2,13 +2,13 @@ package main
 
 import (
 	"crypto/rand"
-	"path/filepath"
 	"testing"
 	"time"
 
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
@@ -18,14 +18,7 @@ import (
 // The intake's workflow adapter creates real tasks, finds them by issue and follows title changes.
 func TestIntakeTasksAdapterOnTheWorkflowContext(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', '2026-11-24T00:00:00Z')",

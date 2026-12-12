@@ -1,0 +1,37 @@
+name: Labels
+# Creates the pull request labels that sort changes in the release notes (KIN-236, scripts/release-notes.sh) and
+# `visual`, which starts the Visual workflow on a PR (KIN-293). The release-notes labels are optional overrides:
+# without one, a PR is sorted by its title. Runs when this file changes on dev, or by hand (Actions -> Labels -> Run
+# workflow). `gh label create --force` updates an existing label in place.
+on:
+  push:
+    branches: [dev]
+    paths: [.github/workflows/labels.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # labels belong to the issues API
+    steps:
+      - name: Create or update the labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while IFS='|' read -r name color description; do
+            gh label create "$name" --color "$color" --description "$description" --force
+          done <<'LABELS'
+          feature|1d76db|Release notes: New features
+          fix|d73a4a|Release notes: Fixes
+          improvement|a2eeef|Release notes: Improvements (performance, UX, docs)
+          security|b60205|Release notes: Security
+          maintenance|c5def5|Release notes: Maintenance (collapsed)
+          breaking|e99695|Release notes: breaking change, listed in the upgrade notes
+          visual|5319e7|CI: run the Visual suite on this pull request once
+          LABELS

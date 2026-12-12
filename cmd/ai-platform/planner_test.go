@@ -77,7 +77,7 @@ func cliAnswer(t *testing.T, d cliagent.Dialect, file string) protocol.AgentRepo
 func plannerCP(t *testing.T, router plannerRouter) (*controlPlane, string) {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	inst := bootstrapWhenUnlocked(t, t.Context(), t.TempDir())
+	inst := bootstrapWhenUnlocked(t, t.Context(), newDataDir(t))
 	t.Cleanup(func() { _ = inst.Close() })
 	audit := newAudit(inst, logger)
 	msg := newMessaging(inst, logger)

@@ -4,11 +4,21 @@
 export
 
 GO_PKGS ?= ./...
+# Per-package limit. Tests copy a once-migrated template DB (internal/platform/db/dbtest, KIN-175), so the slowest
+# package (cmd/ai-platform) takes ~55 s under -race on CI runners (KIN-193); a package that needs more than this is a regression.
+GO_TEST_TIMEOUT ?= 5m
+# KIN-193: -race also turns on checkptr everywhere; in modernc.org/sqlite/lib (C transpiled to Go, one unsafe pointer
+# conversion per line) it doubled the time of every SQL statement parsed, so the demo seed took ~1 min on CI. The race
+# detector stays on everywhere, and checkptr in every other package (our own code included).
+GO_RACE := -race -gcflags=modernc.org/sqlite/lib=-d=checkptr=0
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build test test-hooks test-scripts test-pkg test-integration lint vuln lint-sh cover dev clean web-deps docker release-snapshot
+.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+
+# KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
+DEMO_DIR := data/demo
 
 # Installs web dependencies once per worktree (fresh worktrees have no node_modules).
 web-deps:
@@ -29,7 +39,7 @@ endif
 
 test: web-deps test-hooks test-scripts ## unit tests: Go (race, shuffled, uncached) + web + hooks + scripts
 ifneq ($(HAS_GO),)
-	go test -race -shuffle=on -count=1 $(GO_PKGS)
+	go test $(GO_RACE) -shuffle=on -count=1 -timeout=$(GO_TEST_TIMEOUT) $(GO_PKGS)
 endif
 ifneq ($(HAS_WEB),)
 	npm --prefix web test -- --run
@@ -38,13 +48,18 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, install.sh), all against fakes
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh), all against fakes
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
+	scripts/release-notes.test.sh
 	scripts/install.test.sh
+	scripts/visual.test.sh
+
+test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
+	go test -count=1 -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
-	go test -race -shuffle=on -count=1 $(P)
+	go test $(GO_RACE) -shuffle=on -count=1 $(P)
 
 COMPOSE_TEST := $(wildcard deploy/compose.test.yml)
 
@@ -52,12 +67,56 @@ test-integration: ## integration tests (//go:build integration); test stack alwa
 ifneq ($(HAS_GO),)
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) up -d --wait; \
-	  go test -race -count=1 -tags=integration $(GO_PKGS); rc=$$?; \
+	  go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS); rc=$$?; \
 	  docker compose -f $(COMPOSE_TEST) down -v --remove-orphans; exit $$rc
 else
-	go test -race -count=1 -tags=integration $(GO_PKGS)
+	go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS)
 endif
 endif
+
+PW_ARGS ?=
+
+# PLAYWRIGHT_SKIP_BROWSER_GC: the browser cache is shared by every worktree and other Playwright installs; the
+# default install would delete the browser builds of other Playwright versions.
+visual-browser: web-deps ## install the pinned Chromium headless shell for the demo flow and capture (once per machine)
+	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium $(if $(CI),--with-deps)
+
+# KIN-155/KIN-293: visual regression + axe suite (Playwright) over a fresh demo seed, in the same pinned container here
+# and in CI (scripts/visual.sh; needs Docker). Baselines: web/e2e/__screenshots__. SCREENS/VARIANTS narrow any of these
+# targets; PW_ARGS passes other Playwright options, e.g. PW_ARGS=--last-failed.
+export SCREENS VARIANTS
+
+visual-build: web-deps ## web assets + the static Linux binary the visual container runs
+	npm --prefix web run build
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=$(VERSION)" -o bin/visual/ai-platform ./cmd/ai-platform
+
+test-visual: visual-build ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, same result as CI
+	scripts/visual.sh check $(PW_ARGS)
+
+test-visual-quick: ## only some screens: make test-visual-quick SCREENS="overview board" [VARIANTS=desktop-light-en]
+	@[ -n "$(SCREENS)" ] || { echo 'usage: make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]'; exit 2; }
+	@$(MAKE) --no-print-directory test-visual
+
+test-visual-update: visual-build ## re-record the baselines that changed (web/e2e/__screenshots__)
+	scripts/visual.sh update $(PW_ARGS)
+
+# KIN-183/KIN-184: the investor demo path end to end (sign in → overview → create task → Plan with AI → merged →
+# artifact download → approve), on its own fresh wall-clock demo seed in data/demo-flow at http://localhost:<port>.
+DEMO_FLOW_DIR := data/demo-flow
+
+test-demo-flow: build visual-browser ## Playwright: the investor demo path on a fresh make demo seed
+	cd web && npx playwright test --config playwright.demo.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DEMO_FLOW_DIR); exit $$rc
+
+# KIN-166: the presentation kit — framed hero screenshots (light/dark, EN/RU, 2x) and the core-flow recording in
+# docs/demo/, from a fresh pinned demo seed in data/capture (web/playwright.capture.config.ts, web/e2e/capture).
+CAPTURE_DIR := data/capture
+
+demo-capture: build visual-browser ## presentation kit: docs/demo/ screenshots + core-flow WebM from a fresh demo seed
+	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ffmpeg
+	cd web && npx playwright test --config playwright.capture.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(CAPTURE_DIR); exit $$rc
+
+test-visual-pull: ## copy the baselines the newest Visual run on dev re-recorded (or RUN=<run id>)
+	scripts/visual-baselines.sh $(RUN)
 
 GOLANGCI_LINT ?= golangci-lint
 GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
@@ -65,8 +124,9 @@ GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
-lint-sh: ## shellcheck the installer and the release script
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh; \
+lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh && \
+	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 
 lint: web-deps lint-sh ## go vet + golangci-lint + shellcheck + oxlint + stylelint + TypeScript typecheck
@@ -95,13 +155,26 @@ docker: ## build the Control Plane image (ghcr.io/tr1gl1de/kindevai:local)
 	docker compose build --build-arg VERSION=$(VERSION) cp
 
 cover: ## coverage report to coverage.out
-	go test -race -count=1 -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
+	go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
 
 dev: ## run control plane on this worktree's port (web: npm --prefix web run dev in another shell)
 	go run ./cmd/ai-platform serve --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $${KINDEV_DATA_DIR:-./data}
 
+demo: build ## fake demo dataset, no secrets: recreates data/demo, serves it on this worktree's port (DEMO_NOW=<RFC 3339>)
+	bin/ai-platform demo --reset --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $(DEMO_DIR) $(if $(DEMO_NOW),--now $(DEMO_NOW))
+
+demo-clean: ## remove the demo data directory (only one the demo seeded)
+	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
+	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
+
+docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt
+	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs build --strict -f docs/site/mkdocs.yml
+
+docs-serve: ## live preview of the documentation site on this worktree's port + 1
+	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs serve -f docs/site/mkdocs.yml -a 127.0.0.1:$$(( $${KINDEV_PORT:-8080} + 1 ))
+
 clean: ## remove build/test leftovers of this worktree (keeps data/ and .env)
-	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage
+	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report docs/site/build
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) down -v --remove-orphans 2>/dev/null || true
 endif

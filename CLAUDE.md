@@ -14,7 +14,8 @@ on demand with the `youtrack` skill; do not copy specs into the repo.
 ## Commands
 Everything goes through `make` (targets are no-ops until that part is scaffolded; `make help` lists them):
 - `make test` — Go `-race -shuffle=on` + web unit tests; `make test-pkg P=./internal/x/...` for the fast loop.
-- `make test-integration`, `make lint`, `make build`, `make cover`, `make dev`.
+- `make test-integration`, `make lint`, `make build`, `make cover`, `make dev`; `make test-visual` (screenshots + axe, own CI job;
+  baseline refresh in `.claude/rules/testing.md`).
 - Tests must be parallel- and order-safe (rules in `.claude/rules/testing.md`).
 
 ## Autonomy and tracking
@@ -23,8 +24,9 @@ Everything goes through `make` (targets are no-ops until that part is scaffolded
   KB articles synced when behaviour changes. Full procedure: `/task`.
 
 ## Git flow (hard rules)
-- Branch from `dev`: `feature/KIN-<n>-<slug>`. PRs target `dev` only: `gh pr create --base dev`.
-- Never push to, open PRs against, or merge into `main`/`master` — owner-only. A hook enforces this.
+- Branch from `dev`: `feature/KIN-<n>-<slug>`. Task PRs target `dev`: `gh pr create --base dev`.
+- Never push to or merge into `main`/`master` — owner-only. The agent may open a release PR into `main` with an
+  explicit head (`gh pr create --base main --head dev …`); the owner reviews and merges it. A hook enforces this.
 - The agent merges its own PRs into `dev` once CI is green and review findings are fixed: `gh pr merge <n> --merge`
   as a single plain command (the hook checks the PR base on GitHub and refuses anything but `dev`). Stacked PRs
   are merged in order with merge commits, never squash, so later branches stay conflict-free.

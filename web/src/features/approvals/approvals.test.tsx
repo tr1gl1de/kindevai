@@ -1,8 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
-import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy } from "../../api/types";
+import { describe, expect, it, vi } from "vitest";
+import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
@@ -49,7 +49,7 @@ const rev = (n: number, hash: string, summary: string, scope: string[]): PlanRev
   },
 });
 
-const detail = (a: Approval, canDecide: boolean, taskState = "AWAITING_APPROVAL"): ApprovalDetail => ({
+const detail = (a: Approval, canDecide: boolean, taskState: TaskState = "AWAITING_APPROVAL"): ApprovalDetail => ({
   approval: a,
   task: { id: "t1", title: a.taskTitle, state: taskState, planRevision: 2 },
   revision: rev(2, H2, "Billing tables and API", ["db/migrations", "internal/billing"]),
@@ -85,7 +85,7 @@ describe("approval center (owner)", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Approvals" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Approvals/ })).toBeInTheDocument(); // the name carries the waiting count
     const rows = await screen.findAllByRole("link", { name: "Add billing tables" });
     expect(rows).toHaveLength(2);
     const execRow = rows[0]!.closest("tr")!;
@@ -111,6 +111,47 @@ describe("approval center (owner)", () => {
     expect(body).toEqual({ planRevision: 2, planHash: H2, comment: "migration reviewed" });
     expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+  });
+
+  // KIN-163: in the Telegram Mini App approving is also Telegram's Main button.
+  it("approves from Telegram's Main button in the Mini App", async () => {
+    const host = window as unknown as {
+      Telegram?: { WebView?: { receiveEvent?(type: string, data: unknown): void } };
+      TelegramGameProxy?: unknown;
+      TelegramWebviewProxy?: { postEvent(type: string, data: string): void };
+    };
+    const postEvent = vi.fn<(type: string, data: string) => void>();
+    host.TelegramWebviewProxy = { postEvent };
+    let approved = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals", () => json([exec, integ])),
+      http.get("/api/approvals/a2", () => json(detail(exec, true))),
+      http.post("/api/approvals/a2/approve", () => {
+        approved += 1;
+        return json({ approval: { ...exec, state: "approved" } });
+      }),
+    );
+    try {
+      await renderApp("/approvals/a2", "en", { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" });
+      await screen.findByRole("heading", { level: 2, name: "Your decision" });
+      const main = () =>
+        postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
+      await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve revision 2" }));
+      expect(postEvent.mock.calls.filter(([t]) => t === "web_app_setup_back_button").at(-1)?.[1]).toBe('{"is_visible":true}');
+      // Two quick presses, before the re-render that disables the button: one decision.
+      act(() => {
+        host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {});
+        host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {});
+      });
+      await waitFor(() => expect(approved).toBe(1));
+      await screen.findByText("Approved.");
+      expect(approved).toBe(1);
+    } finally {
+      delete host.Telegram;
+      delete host.TelegramGameProxy;
+      delete host.TelegramWebviewProxy;
+    }
   });
 
   it("needs a comment to reject and explains a stale revision", async () => {
@@ -141,7 +182,7 @@ describe("approval center (owner)", () => {
   });
 
   it("decides merging into dev only after verification", async () => {
-    let state = "READY";
+    let state: TaskState = "READY";
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals/a3", () => json(detail(integ, true, state))),
@@ -190,6 +231,22 @@ describe("approval center (project admin)", () => {
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
+
+  // KIN-186: the task state is its badge, never the raw enum; the details and the plan are cards like other details.
+  it("shows the task state as a localized badge and the sections as cards, in EN and RU", async () => {
+    server.use(http.get("/api/auth/me", () => json(alice)), http.get("/api/approvals/a2", () => json(detail(exec, false, "READY"))));
+    const { unmount } = await renderApp("/approvals/a2");
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveClass("card");
+    expect(within(details).getByText("Ready")).toBeInTheDocument();
+    expect(within(details).queryByText("READY")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Plan, revision/ })).toHaveClass("card");
+    unmount();
+    await renderApp("/approvals/a2", "ru");
+    const ru = await screen.findByRole("region", { name: "Подробности" });
+    expect(within(ru).getByText("Готова")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bREADY\b/);
+  });
 });
 
 describe("approval center in Russian", () => {
@@ -232,7 +289,7 @@ describe("project risk policy", () => {
         return json({ custom: true, rules: b.rules });
       }),
     );
-    await renderApp("/projects/p1");
+    await renderApp("/projects/p1/risk-policy");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
@@ -258,7 +315,7 @@ describe("project risk policy", () => {
       http.get("/api/projects/p1/members", () => json([])),
       http.get("/api/projects/p1/risk-policy", () => json(policy)),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Save risk policy" })).not.toBeInTheDocument();

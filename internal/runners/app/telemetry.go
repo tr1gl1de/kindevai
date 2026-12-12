@@ -93,6 +93,17 @@ type Telemetry struct {
 	// OutputPolicy is the retention policy in force.
 	Output       OutputStore
 	OutputPolicy domain.RetentionPolicy
+	// Artifacts, if set, adds the stored agent artifacts against their quota to the Storage Overview (KIN-131).
+	Artifacts func(ctx context.Context) (ArtifactStorage, error)
+	// Usage stores the CLI usage snapshots a heartbeat carries (KIN-142); nil: they are dropped.
+	Usage *Usage
+	// Metrics holds the runners' node metrics (KIN-209); the gateway feeds it, the runners API serves it.
+	Metrics *NodeMetrics
+	// CLIs holds the runners' AI CLI sign-in status (KIN-281); fed and served like Metrics.
+	CLIs *CLIStatuses
+	// AgentUpdates audits the self-update outcomes runners report with their capabilities (KIN-232); nil: not
+	// audited.
+	AgentUpdates *AgentUpdates
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message
@@ -178,6 +189,16 @@ func (t *Telemetry) heartbeat(ctx context.Context, runnerID string, now time.Tim
 	})
 }
 
+// CLIUsage stores the CLI usage snapshots of a heartbeat (KIN-142), throttled per connection like heartbeats.
+func (t *Telemetry) CLIUsage(ctx context.Context, runnerID, session string, snaps []domain.UsageSnapshot) error {
+	if t.Usage == nil || len(snaps) == 0 {
+		return nil
+	}
+	return t.guarded("usage", runnerID, session, minHeartbeatGap, t.Now(), func() error {
+		return t.Usage.Record(ctx, runnerID, snaps)
+	})
+}
+
 // Sweep marks runners that missed domain.MissedHeartbeats heartbeats UNREACHABLE and raises one alert each
 // (not during StartupGrace after Run started).
 func (t *Telemetry) Sweep(ctx context.Context) error {
@@ -206,7 +227,15 @@ func (t *Telemetry) Sweep(ctx context.Context) error {
 // Capabilities stores the capability report of a runner session.
 func (t *Telemetry) Capabilities(ctx context.Context, runnerID, session string, c domain.Capabilities) error {
 	return t.guarded("capabilities", runnerID, session, minReportGap, t.Now(), func() error {
-		return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		if t.AgentUpdates == nil || c.Update == nil {
+			return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		}
+		return t.Tx.InTx(ctx, func(ctx context.Context) error { // audited once: compared with the stored report
+			if err := t.AgentUpdates.Observe(ctx, runnerID, c.AgentVersion, c.Update); err != nil {
+				return err
+			}
+			return t.Repo.SaveCapabilities(ctx, runnerID, c)
+		})
 	})
 }
 
@@ -339,6 +368,15 @@ type Overview struct {
 	GeneratedAt time.Time
 	Machines    []MachineOverview
 	Output      *domain.OutputStorage // nil when Telemetry.Output is not set
+	Artifacts   *ArtifactStorage      // nil when Telemetry.Artifacts is not set
+}
+
+// ArtifactStorage is the agent artifacts stored on the Control Plane (KIN-131): their bytes and files and the quota
+// (0: no quota).
+type ArtifactStorage struct {
+	UsedBytes  int64
+	Files      int64
+	QuotaBytes int64
 }
 
 // OutputStore reads the stored runner output for the Storage Overview (KIN-59).
@@ -358,14 +396,23 @@ func (t *Telemetry) Overview(ctx context.Context, actor auth.Principal) (Overvie
 		return Overview{}, err
 	}
 	ov, _, err := t.overview(ctx, "")
-	if err != nil || t.Output == nil {
+	if err != nil {
 		return ov, err
 	}
-	o, err := t.outputStorage(ctx, ov.GeneratedAt)
-	if err != nil {
-		return Overview{}, err
+	if t.Output != nil {
+		o, err := t.outputStorage(ctx, ov.GeneratedAt)
+		if err != nil {
+			return Overview{}, err
+		}
+		ov.Output = &o
 	}
-	ov.Output = &o
+	if t.Artifacts != nil {
+		a, err := t.Artifacts(ctx)
+		if err != nil {
+			return Overview{}, err
+		}
+		ov.Artifacts = &a
+	}
 	return ov, nil
 }
 
@@ -448,9 +495,14 @@ func (t *Telemetry) overview(ctx context.Context, only string) (Overview, map[st
 
 // SpaceConsumers stores a runner's space-consumer measurement (KIN-55). The runner measures only when its
 // operator allowed it; the Control Plane never asks for one. Stamped with the Control Plane's clock.
-func (t *Telemetry) SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer) error {
+// mirrors is the repos category broken down per mirror (KIN-168).
+func (t *Telemetry) SpaceConsumers(ctx context.Context, machineID, session string, items []domain.SpaceConsumer,
+	mirrors ...domain.Mirror) error {
 	now := t.Now()
 	m, err := domain.NewSpaceConsumers(items, now)
+	if err == nil {
+		m, err = m.WithMirrors(mirrors)
+	}
 	if err != nil {
 		return err
 	}

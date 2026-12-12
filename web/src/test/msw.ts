@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { HttpResponse, RequestHandler, getResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ApiErrorBody, Health, Me, SetupStatus } from "../api/types";
 
@@ -13,16 +13,64 @@ export const handlers = [
   http.get("/api/health", () => json<Health>({ status: "ok", version: "test" })),
   http.get("/api/setup/status", () => json<SetupStatus>({ setupRequired: false })),
   http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
+  // KIN-203: the app probes GET /api/auth/session; tests describe the signed-in user with /api/auth/me, so the default
+  // probe answers from whatever /api/auth/me handler the test installed (a 401 there means signed out). A test may
+  // also override /api/auth/session itself. The probe resolves /api/auth/me against the handlers in memory, not with a
+  // real fetch: a probe still in flight when a test file ends would otherwise reach the network once the server has
+  // closed ("fetch failed", ECONNREFUSED; KIN-228).
+  http.get("/api/auth/session", async ({ request }) => {
+    const live = server.listHandlers().filter((h): h is RequestHandler => h instanceof RequestHandler);
+    const me = (await getResponse(live, new Request(new URL("/api/auth/me", request.url), { headers: request.headers })))
+      ?? apiError(401, "unauthenticated");
+    if (me.status === 401) return json({ authenticated: false });
+    if (!me.ok) return me;
+    return json({ authenticated: true, user: await me.json() });
+  }),
+  http.get("/api/auth/methods", () => json({ password: true, telegram: null, passkey: false })),
+  http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
+  http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176
   http.get("/api/projects", () => json([])),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
+  // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.
+  http.get("/api/projects/:id/tracker", ({ params }) =>
+    json({ projectId: params.id, provider: "youtrack", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {}, columns: [] })),
+  // KIN-252: nothing to import unless a test says otherwise.
+  http.get("/api/projects/:id/tracker/import", () => json({ available: false, reason: "not_linked", import: null })),
   http.get("/api/integrations/youtrack/intake", () =>
     json({ pollIntervalSeconds: 60, webhookSecret: { set: false, updatedAt: null }, webhookPath: "/api/webhooks/youtrack",
       webhookHeader: "X-Kindevai-Webhook-Secret", links: [], health: { state: "ok", consecutiveFailures: 0, lastFailureAt: null } }),
   ),
   http.get("/api/runners", () => json([])),
+  http.get("/api/runners/enrollment-tokens", () => json([])), // the Runners page lists pending tokens (KIN-228)
+  http.get("/api/ghrunners", () => json({ runners: [] })), // KIN-219: the Overview tile
+  // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
+  http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
+  http.get("/api/projects/:id/members", () => json([])),
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
+  http.get("/api/runners/:id/terminal/sessions", () => json([])),
+  http.get("/api/runners/:id/usage", () =>
+    json({ generatedAt: "2026-12-07T10:00:00Z", staleAfterSeconds: 1800, highPercent: 90, refreshMinSeconds: 300, snapshots: [] }),
+  ),
+  http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
+  http.get("/api/runners/:id/mirrors", () => json({ measuredAt: null, mirrors: [], prune: null })),
+  // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
+  http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
+  http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+  http.get("/api/integrations/github/manifest", () => json({ available: true, webhook: true, flow: null })), // KIN-280
+  http.get("/api/github/repositories", () => json({ repositories: [] })),
+  http.get("/api/telegram/settings", () => json({ configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
   http.get("/api/alerts", () => json([])),
+  // KIN-157: the sidebar counts approvals waiting for a decision.
+  http.get("/api/approvals", () => json([])),
+  // KIN-247: nothing is blocked and the agents are free unless a test says otherwise.
+  http.get("/api/blockers", () =>
+    json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [], summary: { total: 0, mine: 0, byKind: {}, byWho: {} }, truncated: false }),
+  ),
+  http.get("/api/agent-queues", () =>
+    json({ generatedAt: "2026-12-12T09:00:00Z", paused: false, runners: [], agents: [], running: [], queue: [], truncated: false }),
+  ),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>
     json({ language: "en", disabled: [], types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: false }),
@@ -32,8 +80,18 @@ export const handlers = [
     json({ messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
       canWrite: false, inFlight: false, used: 0, hasSession: false }),
   ),
+  // KIN-135: the artifacts panel on the task page; no files unless a test says otherwise.
+  http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
+  // KIN-133: external share links are off unless a test says otherwise.
+  http.get("/api/tasks/:id/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "shares_disabled" })),
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
+  ),
+  http.get("/api/overview", () =>
+    json({ period: "7d", from: "2026-12-01T00:00:00Z", to: "2026-12-07T12:00:00Z", projects: 0,
+      tasksCompleted: { current: 0, previous: 0 }, prsMerged: { current: 0, previous: 0 }, agentSeconds: { current: 0, previous: 0 },
+      leadTimeSeconds: { current: null, previous: null }, approvalsWaiting: 0, openAlerts: 0, runners: null, tasksByState: [],
+      agentSecondsByDay: [], activity: [] }),
   ),
   http.get("/api/storage/overview", () =>
     json({ generatedAt: "2026-11-24T12:00:00Z", machines: [],

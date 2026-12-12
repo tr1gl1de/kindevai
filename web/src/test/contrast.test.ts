@@ -33,7 +33,7 @@ function tokens(selector: string): Record<string, string | null> {
   const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
   const out: Record<string, string | null> = {};
   for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-    if (!/#|\b(rgba?|hsla?)\(|var\(--tg-/.test(m[2]!)) continue;
+    if (!/#|\b(rgba?|hsla?)\(|var\(--tg-theme-/.test(m[2]!)) continue; // not --tg-safe-area-* (KIN-163)
     const hex = /#[0-9a-fA-F]{6}\b(?![^)]*#)/.exec(m[2]!.trim());
     out[m[1]!] = hex && /#[0-9a-fA-F]{6}\)?$/.test(m[2]!.trim()) ? hex[0] : null;
   }
@@ -84,6 +84,7 @@ const PAIRS: [string, string[], number][] = [
   ["--danger-text", ["--danger"], TEXT], // danger buttons, critical badges
   ["--focus", SURFACES, UI], // focus ring: drawn with a 2px offset, so it sits on the surface, never on the fill
   ["--accent", SURFACES, UI], // current nav/revision/segment, spinner, chart series, secret and warning edges
+  ["--control", SURFACES, UI], // KIN-186: checked checkboxes, radios and range thumbs (accent-color)
   ["--danger", SURFACES, UI], // invalid inputs, failed-state badge borders, critical threshold
   ["--warn-border", SURFACES, UI], // warn badges/cards, warning threshold
   ["--border-strong", SURFACES, UI], // input, button and segmented control boundaries, chart axes
@@ -92,6 +93,14 @@ const PAIRS: [string, string[], number][] = [
   ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
   ["--warn-muted", ["--warn-bg"], TEXT], // hints on warning surfaces
   ["--warn-link", ["--warn-bg"], TEXT], // links on warning surfaces, e.g. the maintenance banner
+  // KIN-140: the runner terminal is a dark screen in both themes; xterm draws its text, ANSI colours and cursor on it.
+  ["--terminal-fg", ["--terminal-bg", "--terminal-selection"], TEXT],
+  ["--terminal-red", ["--terminal-bg"], TEXT],
+  ["--terminal-green", ["--terminal-bg"], TEXT],
+  ["--terminal-yellow", ["--terminal-bg"], TEXT],
+  ["--terminal-blue", ["--terminal-bg"], TEXT],
+  ["--terminal-cursor", ["--terminal-bg"], UI],
+  ["--border-strong", ["--terminal-bg"], UI], // the screen's frame
 ];
 
 // Colour tokens with no contrast requirement, and why.
@@ -282,5 +291,31 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   );
   it.each(nested)("%s on a nested %s fill (%s on %s) has at least 4.5:1", (_fg, _fill, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-186: checkboxes, radios and ranges take the brand control colour, never the browser's default blue — set once for
+// every input in styles.css (dark amber in light, Honey in dark, Telegram's button colour in the Mini App).
+describe("form control accent", () => {
+  const accentRules = Object.entries(sheets).flatMap(([file, sheet]) =>
+    rules(sheet)
+      .filter(({ body }) => /accent-color\s*:/.test(body))
+      .map(({ selector, body }) => ({ file, selector, value: /accent-color\s*:\s*([^;]+)/.exec(body)![1]!.trim() })),
+  );
+
+  it("sets accent-color on every input from the --control token", () => {
+    const global = accentRules.find((r) => r.file === "styles.css" && r.selector.split(",").map((x) => x.trim()).includes("input"));
+    expect(global?.value).toBe("var(--control)");
+  });
+
+  it("never overrides it with another colour", () => {
+    expect(accentRules.filter((r) => r.value !== "var(--control)")).toEqual([]);
+  });
+
+  it("follows Telegram's button colour in the Mini App", () => {
+    expect(rawThemes.light["--control"]).toMatch(/^var\(--tg-theme-button-color,/);
+    expect(rawThemes.dark["--control"]).toMatch(/^var\(--tg-theme-button-color,/);
+    expect(resolve("var(--control)", [rawThemes.light], TELEGRAM_PALETTES["Telegram light"]!.params)).toBe("#3390ec");
+    expect(resolve("var(--control)", [rawThemes.dark], TELEGRAM_PALETTES["Telegram dark"]!.params)).toBe("#5288c1");
   });
 });

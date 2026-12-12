@@ -159,7 +159,9 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 
 	ownerOnly := map[string]bool{p + "/integrations": true} // refused to every non-Owner (403) whatever the project
 	// No attempt exists without a runner: the attempt reads are checked for the refusal only.
-	noControl := map[string]bool{tk + "/steps/" + step + "/attempts/1/events": true, tk + "/steps/" + step + "/attempts/1/workspace": true}
+	// Nor an agent artifact (KIN-131): the download is checked for the refusal only.
+	noControl := map[string]bool{tk + "/steps/" + step + "/attempts/1/events": true, tk + "/steps/" + step + "/attempts/1/workspace": true,
+		tk + "/artifacts/a1": true}
 	r, st, m := p+"/repositories/"+repo, tk+"/steps/"+step, tk+"/discussion/messages/"+msg
 	for _, c := range []struct{ method, path, body string }{
 		{"GET", p, ""},
@@ -175,6 +177,10 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 		{"PUT", p + "/integrations/youtrack/autoplan", `{"autoPlan":true}`},
 		{"PUT", p + "/integrations/youtrack/trigger", `{"triggerTag":"kindevai"}`},
 		{"GET", p + "/youtrack", ""},
+		{"GET", p + "/tracker/import", ""},
+		{"POST", p + "/tracker/import/preview", ""},
+		{"POST", p + "/tracker/import/start", `{"importId":"x"}`},
+		{"POST", p + "/tracker/import/cancel", ""},
 		{"POST", p + "/youtrack/runs", `{"issueId":"BETA-1"}`},
 		{"POST", p + "/repositories", `{"owner":"acme","name":"beta2"}`},
 		{"PUT", r, `{"integrationBranch":"release"}`},
@@ -200,6 +206,9 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 		{"POST", tk + "/resume", ""},
 		{"POST", tk + "/retry-merge", ""},
 		{"POST", tk + "/cancel", `{"reason":"no"}`},
+		{"GET", tk + "/artifacts", ""},
+		{"GET", tk + "/artifacts/a1", ""},
+		{"DELETE", tk + "/artifacts/a1", ""},
 	} {
 		code, body := carol.do(c.method, c.path, c.body)
 		if (code != http.StatusNotFound && code != http.StatusForbidden) || strings.Contains(body, secret) {

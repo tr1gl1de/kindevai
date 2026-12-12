@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,19 @@ func TestCapabilitiesReportStrictEgress(t *testing.T) {
 	}
 }
 
+// KIN-138: terminal is advertised only when the operator enabled it (off by default).
+func TestCapabilitiesReportTerminal(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.Terminal {
+		t.Fatal("terminal advertised by default")
+	}
+	p.Terminal = true
+	if c := p.Capabilities(t.Context()); !c.Terminal {
+		t.Fatal("enabled terminal not advertised")
+	}
+}
+
 // KIN-76: the runner reports the parallel-step limit its operator set (0: none).
 func TestCapabilitiesReportMaxParallelSteps(t *testing.T) {
 	t.Parallel()
@@ -63,6 +77,19 @@ func TestCapabilitiesReportMaxParallelSteps(t *testing.T) {
 	p.MaxParallelSteps = 3
 	if c := p.Capabilities(t.Context()); c.MaxParallelSteps != 3 {
 		t.Fatalf("limit %d", c.MaxParallelSteps)
+	}
+}
+
+// KIN-167: the runner reports which repositories have a usable local seed (names only).
+func TestCapabilitiesReportSeededRepos(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.SeededRepos != nil {
+		t.Fatalf("default %v", c.SeededRepos)
+	}
+	p.SeededRepos = func(context.Context) []string { return []string{"acme/api"} }
+	if c := p.Capabilities(t.Context()); len(c.SeededRepos) != 1 || c.SeededRepos[0] != "acme/api" {
+		t.Fatalf("seeded %v", c.SeededRepos)
 	}
 }
 
@@ -111,5 +138,46 @@ func TestRealProbeOnThisMachine(t *testing.T) {
 	}
 	if c := p.Capabilities(t.Context()); c.OS == "" || c.Tools == nil {
 		t.Fatalf("capabilities = %+v", c)
+	}
+}
+
+// KIN-213: the workloads capability is present only on a runner started with --ci-workloads.
+func TestCapabilitiesReportWorkloadsOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if c := p.Capabilities(t.Context()); c.Workloads != nil {
+		t.Fatal("workloads advertised without --ci-workloads")
+	}
+	p.Workloads = func(context.Context) *protocol.WorkloadsCapability {
+		return &protocol.WorkloadsCapability{Docker: true, StrictSandbox: true, Modes: []string{protocol.DockerModeDind}}
+	}
+	if c := p.Capabilities(t.Context()); !c.Workloads.Supports(protocol.DockerModeDind) {
+		t.Fatalf("workloads = %+v", c.Workloads)
+	}
+}
+
+// KIN-231: the runner reports its agent version and the command kinds it implements on every connect.
+func TestCapabilitiesReportAgentVersionAndCommands(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	p.AgentVersion = "1.4.0"
+	p.Commands = []string{"execution.assign", "execution.cancel"}
+	c := p.Capabilities(t.Context())
+	if c.AgentVersion != "1.4.0" || !slices.Equal(c.Commands, []string{"execution.assign", "execution.cancel"}) {
+		t.Fatalf("capabilities = %q %v", c.AgentVersion, c.Commands)
+	}
+}
+
+// KIN-232: the last self-update outcome rides on the capability report.
+func TestCapabilitiesReportUpdateResult(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	if p.Capabilities(t.Context()).Update != nil {
+		t.Fatal("update without a source")
+	}
+	res := &protocol.AgentUpdateResult{RequestID: "r1", Version: "1.5.0", Status: protocol.UpdateRolledBack, At: "2026-12-11T10:00:00Z"}
+	p.Update = func() *protocol.AgentUpdateResult { return res }
+	if got := p.Capabilities(t.Context()).Update; got == nil || *got != *res {
+		t.Fatalf("update = %+v", got)
 	}
 }

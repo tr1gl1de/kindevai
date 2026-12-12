@@ -32,6 +32,16 @@ type Reporter struct {
 	// most every MeterEvery (default 6 h) across reconnects, and its result rides on the next runner.storage.
 	Meter      func(ctx context.Context) protocol.SpaceConsumers
 	MeterEvery time.Duration
+	// Usage is the AI CLIs' limit windows and their version (KIN-141): sent on the link's first heartbeat and
+	// whenever the version changed. Nil: never sent.
+	Usage func() ([]protocol.UsageSnapshot, uint64)
+	// Recheck asks for a fresh capabilities report on the link (KIN-257: a self-update outcome appeared); it is sent
+	// no earlier than RecheckGap (default DefaultRecheckGap) after the previous one. Nil: capabilities once per link.
+	Recheck    <-chan struct{}
+	RecheckGap time.Duration
+
+	// tick starts a ticker (default time.NewTicker); tests inject one they drive by hand (KIN-200).
+	tick func(d time.Duration) (c <-chan time.Time, stop func())
 
 	mu      sync.Mutex
 	nextAt  time.Time // when the meter may run next; zero: at once
@@ -41,6 +51,10 @@ type Reporter struct {
 // MeterRetry is the wait after a measurement cut short by the link going down, so a flapping link does not
 // restart a full scan on every reconnect.
 const MeterRetry = 30 * time.Minute
+
+// DefaultRecheckGap is the least time between two capabilities reports on a link: the Control Plane drops a report
+// sooner than 30 s after the previous one (measured on its side: a margin for the network).
+const DefaultRecheckGap = 40 * time.Second
 
 // DefaultMeterEvery is how often space consumers are measured when allowed.
 const DefaultMeterEvery = 6 * time.Hour
@@ -57,10 +71,23 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var sentUsage uint64 // the usage version this link has
 	beat := func() error {
-		if err := s.Send(ctx, protocol.TypeHeartbeat, protocol.Heartbeat{SentAt: now().UTC().Format(time.RFC3339)}); err != nil && ctx.Err() == nil {
-			return err
+		hb := protocol.Heartbeat{SentAt: now().UTC().Format(time.RFC3339)}
+		var version uint64
+		if r.Usage != nil {
+			var u []protocol.UsageSnapshot
+			if u, version = r.Usage(); version != sentUsage {
+				hb.Usage = u
+			}
 		}
+		if err := s.Send(ctx, protocol.TypeHeartbeat, hb); err != nil {
+			if ctx.Err() == nil {
+				return err
+			}
+			return nil
+		}
+		sentUsage = version
 		return nil
 	}
 	if err := beat(); err != nil { // liveness first, before any probe
@@ -69,8 +96,8 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 	probeErr, running := make(chan error, 2), 2
 	go func() { probeErr <- r.capabilities(ctx, s) }()
 	go func() { probeErr <- r.storage(ctx, s) }()
-	hb := time.NewTicker(hbEvery)
-	defer hb.Stop()
+	hb, stopHB := r.ticker(hbEvery)
+	defer stopHB()
 	for {
 		select {
 		case <-ctx.Done():
@@ -82,12 +109,21 @@ func (r *Reporter) Report(ctx context.Context, s Sender) error {
 			if running--; running == 0 {
 				probeErr = nil // both probes finished (capabilities sent, storage stopped by ctx); keep beating
 			}
-		case <-hb.C:
+		case <-hb:
 			if err := beat(); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// ticker starts the ticker for one periodic report.
+func (r *Reporter) ticker(d time.Duration) (<-chan time.Time, func()) {
+	if r.tick != nil {
+		return r.tick(d)
+	}
+	t := time.NewTicker(d)
+	return t.C, t.Stop
 }
 
 var _ LinkHandler = (*Reporter)(nil)
@@ -98,24 +134,54 @@ func (r *Reporter) Serve(ctx context.Context, c Conn) error { return r.Report(ct
 // Handle takes no Control Plane messages: telemetry is runner → server only.
 func (r *Reporter) Handle(context.Context, Conn, protocol.Envelope) (bool, error) { return false, nil }
 
-// sendProbe runs probe in its own goroutine, so cancellation is never blocked, and sends its result.
-func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) error {
+// sendProbe runs probe in its own goroutine, so cancellation is never blocked, and sends its result. delivered
+// tells whether the Sender took the report, even if the link went down right after (KIN-200).
+func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) (delivered bool, err error) {
 	res := make(chan any, 1)
 	go func() { res <- probe() }()
 	select {
 	case <-ctx.Done():
-		return nil
+		return false, nil
 	case payload := <-res:
-		if err := s.Send(ctx, typ, payload); err != nil && ctx.Err() == nil {
-			return err
+		if err := s.Send(ctx, typ, payload); err != nil {
+			if ctx.Err() == nil {
+				return false, err
+			}
+			return false, nil
 		}
-		return nil
+		return true, nil
 	}
 }
 
-// capabilities sends the capabilities once per link.
+// capabilities sends the capabilities once per link, and again on every Recheck signal (after the gap).
 func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
-	return sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
+	select { // a signal from while the link was down: the report below carries that outcome
+	case <-r.Recheck:
+	default:
+	}
+	for {
+		sent, err := sendProbe(ctx, s, protocol.TypeCapabilities, func() any { return r.Probe.Capabilities(ctx) })
+		if err != nil || !sent || r.Recheck == nil {
+			return err
+		}
+		at := time.Now()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.Recheck:
+		}
+		gap := r.RecheckGap
+		if gap <= 0 {
+			gap = DefaultRecheckGap
+		}
+		t := time.NewTimer(time.Until(at.Add(gap)))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-t.C:
+		}
+	}
 }
 
 // storage sends storage at once, every StorageEvery and whenever the meter finished a measurement.
@@ -124,23 +190,25 @@ func (r *Reporter) storage(ctx context.Context, s Sender) error {
 	if stEvery <= 0 {
 		stEvery = protocol.StorageIntervalSeconds * time.Second
 	}
-	st := time.NewTicker(stEvery)
-	defer st.Stop()
+	st, stopST := r.ticker(stEvery)
+	defer stopST()
 	measured := make(chan struct{}, 1)
 	if r.Meter != nil {
 		go r.meter(ctx, measured)
 	}
 	for {
 		c := r.take()
-		err := sendProbe(ctx, s, protocol.TypeStorage, func() any { s := r.Probe.Storage(ctx); s.Consumers = c; return s })
+		delivered, err := sendProbe(ctx, s, protocol.TypeStorage, func() any { s := r.Probe.Storage(ctx); s.Consumers = c; return s })
+		if !delivered {
+			r.putBack(c) // the next link sends it
+		}
 		if err != nil || ctx.Err() != nil {
-			r.putBack(c) // not delivered: the next link sends it
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-st.C:
+		case <-st:
 		case <-measured:
 		}
 	}

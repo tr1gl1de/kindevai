@@ -115,6 +115,36 @@ type fakeStore struct {
 	meta  map[string]Meta
 	locks map[string]bool
 	free  uint64
+	// mirrors (KIN-168): repository → size; inUse: repositories with a worktree or record; removed: deleted ones.
+	mirrors map[string]int64
+	inUse   map[string]bool
+	removed []string
+}
+
+func (s *fakeStore) Mirrors() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.mirrors))
+	for r := range s.mirrors {
+		out = append(out, r)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (s *fakeStore) MirrorInUse(owner, name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inUse[owner+"/"+name], nil
+}
+
+func (s *fakeStore) RemoveMirror(owner, name string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.mirrors[owner+"/"+name]
+	delete(s.mirrors, owner+"/"+name)
+	s.removed = append(s.removed, owner+"/"+name)
+	return n, nil
 }
 
 func newStore() *fakeStore {

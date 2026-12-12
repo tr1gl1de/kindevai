@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -9,7 +10,9 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useCancelLink, useCompleteLink, useStartLink, useTelegramLink, useUnlink } from "./api";
+import { useMe } from "../identity/api";
+import { useAuthMethods, useCancelLink, useCompleteLink, useStartLink, useTelegramLink, useUnlink } from "./api";
+import { TelegramLoginButton } from "./TelegramLoginButton";
 
 const fields = ["code"] as const;
 
@@ -22,6 +25,9 @@ export function TelegramLinkSection() {
   const cancel = useCancelLink();
   const complete = useCompleteLink();
   const unlink = useUnlink();
+  const methods = useAuthMethods();
+  const isOwner = useMe(false).data?.role === "owner";
+  const telegramUrl = methods.data?.telegram?.authUrl;
   const [url, setUrl] = useState<string>();
   const [code, setCode] = useState("");
   const [formError, setFormError] = useState<string>();
@@ -115,7 +121,14 @@ export function TelegramLinkSection() {
           )}
         </>
       ) : !configured ? (
-        <p className="muted">{t("telegram.notConfigured")}</p>
+        // KIN-188: the Owner is the one who sets Telegram up, so the Owner gets the way there, not "ask the Owner".
+        isOwner ? (
+          <p className="muted">
+            {t("telegram.notConfiguredOwner")} <Link to="/settings/telegram">{t("telegram.setUpLink")}</Link>
+          </p>
+        ) : (
+          <p className="muted">{t("telegram.notConfigured")}</p>
+        )
       ) : state === "awaiting_code" ? (
         <>
           <p>{t("telegram.confirmedBy", { name: request?.telegramName ?? "" })}</p>
@@ -168,6 +181,13 @@ export function TelegramLinkSection() {
               {start.isPending ? t("form.submitting") : t("telegram.startLink")}
             </button>
           </div>
+          {telegramUrl && (
+            <>
+              <p className="tg-login-divider">{t("telegramWeb.or")}</p>
+              <p className="muted">{t("telegramWeb.linkHint")}</p>
+              <TelegramLoginButton authUrl={telegramUrl} intent="link" label={t("telegramWeb.linkWithLogin")} />
+            </>
+          )}
         </>
       )}
     </section>

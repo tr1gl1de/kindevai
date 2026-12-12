@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { Me, TelegramLinkStatus, TelegramSettings } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
-import { applyThemeParams, parseLaunch, startPath, startTarget, type TelegramLaunch } from "./webapp";
+import { applyThemeParams, parseLaunch, startTarget, type TelegramLaunch } from "./webapp";
+import { startPath } from "./StartRedirect";
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%2C%22first_name%22%3A%22Ann%22%2C%22language_code%22%3A%22ru%22%7D&auth_date=1800000000&hash=abc";
 const launch = (startParam = ""): TelegramLaunch => ({ initData: INIT, startParam, languageCode: "ru" });
@@ -23,11 +24,31 @@ describe("Telegram launch data", () => {
   });
 
   it("maps notification deep links to their pages, a finished task to its task page (KIN-62)", () => {
-    expect(startPath({ kind: "task", token: "T1" })).toBe("/tasks/T1");
+    expect(startPath({ kind: "task", token: "T1" })).toBe("/tasks/T1#chat"); // KIN-145: opens the plan chat
     expect(startPath({ kind: "approval", token: "AP1" })).toBe("/approvals/AP1");
     expect(startPath({ kind: "alert", token: "A1" })).toBe("/alerts");
     expect(startPath({ kind: "link", token: "x" })).toBeNull();
     expect(startTarget("task_T1")).toEqual({ kind: "task", token: "T1" });
+    // KIN-134: a file too large for Telegram opens its task with that file's preview.
+    expect(startTarget("artifact_T1_A2")).toEqual({ kind: "artifact", token: "T1_A2" });
+    expect(startPath({ kind: "artifact", token: "T1_A2" })).toBe("/tasks/T1#file-A2");
+    expect(startPath({ kind: "artifact", token: "T1" })).toBeNull();
+    // KIN-144: the digest of folded task updates opens the task list.
+    expect(startTarget("tasks_all")).toEqual({ kind: "tasks", token: "all" });
+    expect(startPath({ kind: "tasks", token: "all" })).toBe("/tasks");
+  });
+
+  it("maps the built-in tracker's deep links to the card, the board and the blockers (KIN-249)", () => {
+    const open = (param: string) => {
+      const target = startTarget(param);
+      return target && startPath(target);
+    };
+    expect(open("issue_PAY-12")).toBe("/issues/PAY-12");
+    expect(open("issue_nope")).toBeNull();
+    expect(open("board_p1")).toBe("/projects/p1/board");
+    expect(open("blockers_all")).toBe("/blockers");
+    expect(open("blockers_p1")).toBe("/blockers?projectId=p1");
+    expect(open("board_p1/../x")).toBeNull();
   });
 
   it("applies only colour theme params as --tg-theme-* variables", () => {
@@ -191,7 +212,24 @@ describe("Link Telegram — website side", () => {
   it("says when Telegram is not set up", async () => {
     server.use(http.get("/api/auth/me", () => json(alice)));
     await renderApp("/account/password");
-    expect(await screen.findByText(/not set up on this platform yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/not set up on this platform yet\. Ask the Owner to set it up\./)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set up Telegram" })).not.toBeInTheDocument();
+  });
+
+  // KIN-188: the Owner is the one who sets Telegram up, so the Owner gets the way there instead of "Ask the Owner".
+  it("links the Owner to the Telegram settings when Telegram is not set up", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/security");
+    const link = await screen.findByRole("link", { name: "Set up Telegram" });
+    expect(link).toHaveAttribute("href", "/settings/telegram");
+    expect(screen.queryByText(/Ask the Owner/)).not.toBeInTheDocument();
+  });
+
+  it("links the Owner to the Telegram settings in Russian", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/security", "ru");
+    expect(await screen.findByRole("link", { name: "Настроить Telegram" })).toHaveAttribute("href", "/settings/telegram");
+    expect(screen.queryByText(/Попросите владельца/)).not.toBeInTheDocument();
   });
 });
 

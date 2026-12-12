@@ -1,0 +1,33 @@
+# kindevai Runner self-update (KIN-232): started on demand by the runner (ai-runner run --self-update=system) when
+# the Owner clicks "Update agent" in the Dashboard; never enabled. It runs as root because it replaces
+# /usr/local/bin/ai-runner and restarts kindevai-runner. It reads the requested version from the runner's data
+# directory (never following a link), downloads that release only from https://github.com/tr1gl1de/kindevai/releases,
+# verifies its SHA-256 against the release's SHA256SUMS, keeps the previous binary as ai-runner.prev, restarts the
+# runner and restores the previous binary if the new agent does not connect within --timeout. The result is
+# written to its state directory for the runner to report. install.sh installs it with a polkit rule that lets
+# only the kindevai-runner user start only this unit. Behind a proxy, add Environment=HTTPS_PROXY=... in a drop-in.
+[Unit]
+Description=kindevai Runner self-update
+Documentation=https://github.com/tr1gl1de/kindevai
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ai-runner self-update --data-dir /var/lib/kindevai-runner --state-dir /var/lib/kindevai-runner-update --unit kindevai-runner
+StateDirectory=kindevai-runner-update
+StateDirectoryMode=0755
+# KIN-259: the download (at most 15 min), the wait for the new agent (--timeout, at most 10 min), a recovery and the
+# restarts fit in TimeoutStartSec; a stop ends the wait and leaves TimeoutStopSec for the rollback and the restart.
+# Killed anyway (a reboot, the OOM killer), it leaves a marker the next run, started by the runner, finishes from.
+TimeoutStartSec=45min
+TimeoutStopSec=5min
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

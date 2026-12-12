@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +90,13 @@ type People interface {
 	TelegramChat(ctx context.Context, userID string) (int64, bool, error)
 }
 
+// Names resolves the runners and tasks alerts refer to (KIN-179): runner id → hostname, task id → title. Unknown
+// ids are left out of the maps.
+type Names interface {
+	RunnerNames(ctx context.Context, ids []string) (map[string]string, error)
+	TaskTitles(ctx context.Context, ids []string) (map[string]string, error)
+}
+
 // Approvals is the approvals context as the notifier needs it.
 type Approvals interface {
 	Pending(ctx context.Context, approvalID string) (bool, error) // false for unknown or decided approvals
@@ -119,8 +127,18 @@ type Service struct {
 	Audit     AuditLog
 	Outbox    Outbox
 	Tracker   IssueTracker // YouTrack, for analysis tasks (KIN-61); nil disables them
-	Now       func() time.Time
-	NewID     func() string
+	// Notices keeps the task lifecycle notices until their grouped message goes out (KIN-144); required for task
+	// events. PublicURL (the first --public-url origin) adds an "Open in browser" button when it is HTTPS.
+	Notices   TaskNotices
+	PublicURL string
+	// Cards drops the notice of a card's blocker that is gone by the time it would be sent (KIN-249); nil sends it.
+	Cards CardBlockers
+	// Artifacts lets the flusher send the files an "artifacts" event announced (KIN-134); nil sends none.
+	Artifacts ArtifactCatalog
+	// Names lets the list name the runners and tasks of its alerts (KIN-179); nil names none.
+	Names Names
+	Now   func() time.Time
+	NewID func() string
 }
 
 // SendPayload is the outbox payload of TopicTelegramSend. It holds no secrets: the adapter reads the bot token
@@ -130,6 +148,18 @@ type SendPayload struct {
 	Text       string `json:"text"`
 	Button     string `json:"button,omitempty"`
 	StartParam string `json:"startParam,omitempty"` // Mini App start parameter of the button, e.g. "approval_<id>"
+	// WebURL opens the same page in the browser (KIN-144: an HTTPS public URL only), with the WebButton label.
+	WebURL    string `json:"webUrl,omitempty"`
+	WebButton string `json:"webButton,omitempty"`
+	// Actions are inline buttons answered with a callback (e.g. step-up Confirm/Deny, KIN-137); shown as the
+	// first row, above any link buttons. Data is at most 64 bytes and carries no secrets.
+	Actions []CallbackAction `json:"actions,omitempty"`
+}
+
+// CallbackAction is an inline button whose press Telegram reports as a callback_query with Data.
+type CallbackAction struct {
+	Text string `json:"text"`
+	Data string `json:"data"`
 }
 
 // Raise records a monitor's occurrence (event identifies it, for redeliveries): a new alert, or a repeat grouped
@@ -231,6 +261,7 @@ type View struct {
 	CanManage   bool
 	CanSuggest  bool                 // may suggest an analysis task (Owner / Project Admin), whatever the state
 	Analysis    *domain.AnalysisTask // the alert's analysis task, nil if none was requested
+	Names       map[string]string    // KIN-179: names of the runners and tasks the alert refers to, by id
 }
 
 // access is what a principal may see: every project for the Owner, else the visible projects with their role.
@@ -300,7 +331,56 @@ func (s *Service) List(ctx context.Context, p auth.Principal, activeOnly bool) (
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return out, s.name(ctx, out, acc.owner)
+}
+
+// name fills in the names of the runners and tasks the views refer to: one lookup of each kind for the whole list.
+// Runners are the Owner's (KIN-14): only the Owner's list names them, whatever alert kinds carry a runner later.
+func (s *Service) name(ctx context.Context, vs []View, owner bool) error {
+	if s.Names == nil {
+		return nil
+	}
+	refs := func(a domain.Alert) ([]string, []string) {
+		r, t := a.Refs()
+		if !owner {
+			r = nil
+		}
+		return r, t
+	}
+	var runnerIDs, taskIDs []string
+	for _, v := range vs {
+		r, t := refs(v.Alert)
+		runnerIDs, taskIDs = append(runnerIDs, r...), append(taskIDs, t...)
+	}
+	slices.Sort(runnerIDs)
+	slices.Sort(taskIDs)
+	runners, tasks := map[string]string{}, map[string]string{}
+	var err error
+	if runnerIDs = slices.Compact(runnerIDs); len(runnerIDs) > 0 {
+		if runners, err = s.Names.RunnerNames(ctx, runnerIDs); err != nil {
+			return fmt.Errorf("naming runners: %w", err)
+		}
+	}
+	if taskIDs = slices.Compact(taskIDs); len(taskIDs) > 0 {
+		if tasks, err = s.Names.TaskTitles(ctx, taskIDs); err != nil {
+			return fmt.Errorf("naming tasks: %w", err)
+		}
+	}
+	for i := range vs {
+		r, t := refs(vs[i].Alert)
+		vs[i].Names = map[string]string{}
+		for _, id := range r {
+			if n, ok := runners[id]; ok {
+				vs[i].Names[id] = n
+			}
+		}
+		for _, id := range t {
+			if n, ok := tasks[id]; ok {
+				vs[i].Names[id] = n
+			}
+		}
+	}
+	return nil
 }
 
 // Action is a user's change of an alert's state.
@@ -379,12 +459,39 @@ func (s *Service) Preferences(ctx context.Context, p auth.Principal) (Preference
 }
 
 // SavePreferences replaces p's notification settings.
-func (s *Service) SavePreferences(ctx context.Context, p auth.Principal, language string, disabled []domain.NotificationType) (PreferencesView, error) {
-	prefs, err := domain.NewPreferences(p.UserID, language, disabled)
-	if err != nil {
-		return PreferencesView{}, err
-	}
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+// muted lists the projects whose task events p mutes (KIN-144): only projects p belongs to (any for the Owner);
+// nil keeps the stored list.
+func (s *Service) SavePreferences(ctx context.Context, p auth.Principal, language string, disabled []domain.NotificationType,
+	muted *[]string) (PreferencesView, error) {
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		stored, err := s.Repo.Preferences(ctx, p.UserID)
+		if err != nil {
+			return fmt.Errorf("loading preferences: %w", err)
+		}
+		ids := stored.MutedProjects
+		if muted != nil {
+			ids = *muted
+			var acc access
+			loaded := false
+			for _, id := range ids {
+				if slices.Contains(stored.MutedProjects, id) {
+					continue // already muted (maybe a project the user left since): kept as is
+				}
+				if !loaded {
+					if acc, err = s.access(ctx, p); err != nil {
+						return err
+					}
+					loaded = true
+				}
+				if _, ok := acc.roles[id]; !ok {
+					return &domain.ValidationError{Field: "mutedProjects", Code: "not_member"}
+				}
+			}
+		}
+		prefs, err := domain.NewPreferences(p.UserID, language, disabled, ids)
+		if err != nil {
+			return err
+		}
 		if err := s.Repo.SavePreferences(ctx, prefs, s.Now()); err != nil {
 			return fmt.Errorf("saving preferences: %w", err)
 		}
@@ -392,7 +499,8 @@ func (s *Service) SavePreferences(ctx context.Context, p auth.Principal, languag
 		for _, t := range prefs.Disabled {
 			off = append(off, string(t))
 		}
-		d := map[string]string{"language": string(prefs.Language), "disabled": strings.Join(off, ",")}
+		d := map[string]string{"language": string(prefs.Language), "disabled": strings.Join(off, ","),
+			"mutedProjects": strconv.Itoa(len(prefs.MutedProjects))}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPreferencesUpdated,
 			Subject: "user:" + p.UserID, Details: d})
 	})
@@ -440,61 +548,6 @@ func (s *Service) NotifyApproval(ctx context.Context, r ApprovalRequest) error {
 	})
 }
 
-// Final task states announced by the workflow (KIN-62).
-const (
-	TaskCompleted = "COMPLETED"
-	TaskFailed    = "FAILED"
-)
-
-// TaskFinished is a task that entered COMPLETED or FAILED, as the workflow announces it.
-type TaskFinished struct {
-	TaskID, ProjectID, State, Title, CreatedBy string
-}
-
-// NotifyTask tells a finished task's audience: the Owners, the project's admins and the task's author while they
-// are still a member of the project (RBAC is re-checked here, at delivery). Each message is keyed by task, state
-// and user, so a redelivered event never sends twice.
-func (s *Service) NotifyTask(ctx context.Context, e TaskFinished) error {
-	switch {
-	case e.TaskID == "":
-		return &domain.ValidationError{Field: "taskId", Code: "required"}
-	case e.ProjectID == "":
-		return &domain.ValidationError{Field: "projectId", Code: "required"}
-	case e.State != TaskCompleted && e.State != TaskFailed:
-		return &domain.ValidationError{Field: "state", Code: "invalid"}
-	}
-	project, err := s.Projects.Name(ctx, e.ProjectID)
-	if errors.Is(err, domain.ErrNotFound) {
-		return nil // the project is gone: nobody may see the task any more
-	}
-	if err != nil {
-		return fmt.Errorf("loading project: %w", err)
-	}
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		users, err := s.People.Owners(ctx)
-		if err != nil {
-			return fmt.Errorf("listing owners: %w", err)
-		}
-		admins, err := s.Projects.Admins(ctx, e.ProjectID)
-		if err != nil {
-			return fmt.Errorf("listing admins: %w", err)
-		}
-		users = append(users, admins...)
-		if e.CreatedBy != "" {
-			members, err := s.Projects.Members(ctx, e.ProjectID)
-			if err != nil {
-				return fmt.Errorf("listing members: %w", err)
-			}
-			if slices.Contains(members, e.CreatedBy) {
-				users = append(users, e.CreatedBy)
-			}
-		}
-		n := domain.TaskNotice{TaskID: e.TaskID, Title: e.Title, Project: project, Failed: e.State == TaskFailed}
-		return s.send(ctx, users, domain.NotifyTaskFinished, "task/"+e.TaskID+"/"+e.State, "task_"+e.TaskID,
-			func(l domain.Language) string { return domain.RenderTask(l, n) })
-	})
-}
-
 // notifyAlert tells the alert's audience: the Owners, plus the project's members for a project alert.
 func (s *Service) notifyAlert(ctx context.Context, a domain.Alert) error {
 	users, err := s.People.Owners(ctx)
@@ -509,14 +562,18 @@ func (s *Service) notifyAlert(ctx context.Context, a domain.Alert) error {
 		users = append(users, ms...)
 	}
 	key := fmt.Sprintf("alert/%s/%d", a.ID, a.Occurrences)
+	// A muted project silences its alerts, except critical ones (KIN-144).
+	muted := func(p domain.Preferences) bool {
+		return a.ProjectID != "" && a.Severity != domain.SeverityCritical && p.Muted(a.ProjectID)
+	}
 	return s.send(ctx, users, domain.NotifyAlertRaised, key, "alert_"+a.ID,
-		func(l domain.Language) string { return domain.RenderAlert(l, a) })
+		func(l domain.Language) string { return domain.RenderAlert(l, a) }, muted)
 }
 
 // send enqueues one Telegram message per linked recipient who wants type t, in the recipient's language. key
 // makes every (notification, user) message idempotent.
 func (s *Service) send(ctx context.Context, users []string, t domain.NotificationType, key, startParam string,
-	text func(domain.Language) string) error {
+	text func(domain.Language) string, skip ...func(domain.Preferences) bool) error {
 	slices.Sort(users)
 	for _, u := range slices.Compact(users) {
 		chat, linked, err := s.People.TelegramChat(ctx, u)
@@ -530,7 +587,7 @@ func (s *Service) send(ctx context.Context, users []string, t domain.Notificatio
 		if err != nil {
 			return fmt.Errorf("loading preferences: %w", err)
 		}
-		if !prefs.Wants(t) {
+		if !prefs.Wants(t) || (len(skip) > 0 && skip[0](prefs)) {
 			continue
 		}
 		b, err := json.Marshal(SendPayload{ChatID: chat, Text: text(prefs.Language),

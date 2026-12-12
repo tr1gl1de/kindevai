@@ -62,12 +62,37 @@ func (r *Repository) MarkUnreachable(ctx context.Context, cutoff, now time.Time)
 }
 
 type capsJSON struct {
-	OS           string     `json:"os"`
-	Arch         string     `json:"arch"`
-	WSL          bool       `json:"wsl"`
-	StrictEgress bool       `json:"strictEgress"`
-	Tools        []toolJSON `json:"tools"`
-	MaxParallel  int        `json:"maxParallelSteps,omitempty"` // KIN-76
+	OS           string         `json:"os"`
+	Arch         string         `json:"arch"`
+	WSL          bool           `json:"wsl"`
+	StrictEgress bool           `json:"strictEgress"`
+	Tools        []toolJSON     `json:"tools"`
+	MaxParallel  int            `json:"maxParallelSteps,omitempty"` // KIN-76
+	SeededRepos  []string       `json:"seededRepos,omitempty"`      // KIN-167
+	Terminal     bool           `json:"terminal,omitempty"`         // KIN-138
+	Workloads    *workloadsJSON `json:"workloads,omitempty"`        // KIN-214
+	AgentVersion string         `json:"agentVersion,omitempty"`     // KIN-231
+	Commands     []string       `json:"commands,omitempty"`         // KIN-231; absent: a legacy runner
+	Update       *updateJSON    `json:"update,omitempty"`           // KIN-232
+}
+
+type updateJSON struct {
+	RequestID string `json:"requestId"`
+	Version   string `json:"version"`
+	From      string `json:"from,omitempty"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	At        string `json:"at"`
+}
+
+type workloadsJSON struct {
+	Docker        bool     `json:"docker"`
+	DockerVersion string   `json:"dockerVersion,omitempty"`
+	CgroupV2      bool     `json:"cgroupV2"`
+	CgroupDriver  string   `json:"cgroupDriver,omitempty"`
+	PSI           bool     `json:"psi"`
+	StrictSandbox bool     `json:"strictSandbox"`
+	Modes         []string `json:"modes,omitempty"`
 }
 
 type toolJSON struct {
@@ -78,7 +103,15 @@ type toolJSON struct {
 // SaveCapabilities stores the runner's last capability report.
 func (r *Repository) SaveCapabilities(ctx context.Context, runnerID string, c domain.Capabilities) error {
 	j := capsJSON{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, Tools: make([]toolJSON, 0, len(c.Tools)),
-		MaxParallel: c.MaxParallelSteps}
+		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal, AgentVersion: c.AgentVersion,
+		Commands: c.Commands}
+	if w := c.Workloads; w != nil {
+		j.Workloads = &workloadsJSON{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+	}
+	if u := c.Update; u != nil {
+		j.Update = &updateJSON{RequestID: u.RequestID, Version: u.Version, From: u.From, Status: u.Status, Error: u.Error, At: ts(u.At)}
+	}
 	for _, t := range c.Tools {
 		j.Tools = append(j.Tools, toolJSON(t))
 	}
@@ -134,7 +167,23 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 		return nil, err
 	}
 	c := domain.Capabilities{OS: j.OS, Arch: j.Arch, WSL: j.WSL, StrictEgress: j.StrictEgress, Tools: make([]domain.Tool, 0, len(j.Tools)),
-		MaxParallelSteps: j.MaxParallel}
+		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal, AgentVersion: j.AgentVersion,
+		Commands: j.Commands}
+	if w := j.Workloads; w != nil {
+		c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
+			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
+	}
+	if u := j.Update; u != nil {
+		at, err := parseTS(u.At)
+		if err != nil {
+			return nil, err
+		}
+		c.Update = &domain.AgentUpdateResult{RequestID: u.RequestID, Version: u.Version, From: u.From, Status: u.Status,
+			Error: u.Error, At: at}
+	}
+	if c.SeededRepos == nil {
+		c.SeededRepos = []string{}
+	}
 	for _, t := range j.Tools {
 		c.Tools = append(c.Tools, domain.Tool(t))
 	}
@@ -146,6 +195,43 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 		c.ReportedAt = t
 	}
 	return &c, nil
+}
+
+// RunnerCapabilities returns the runner's last capability report (KIN-232); nil when it never reported one.
+func (r *Repository) RunnerCapabilities(ctx context.Context, runnerID string) (*domain.Capabilities, error) {
+	var caps, at sql.NullString
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT capabilities, capabilities_at FROM runner_telemetry WHERE runner_id = ?",
+		runnerID).Scan(&caps, &at)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !caps.Valid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	}
+	c, err := parseCaps(caps.String, at)
+	if err != nil {
+		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	}
+	return c, nil
+}
+
+// AdvertisedCommands returns the command kinds the runner advertised in its last capability report (KIN-231); nil
+// when it never reported them (a legacy runner or one that never connected).
+func (r *Repository) AdvertisedCommands(ctx context.Context, runnerID string) ([]string, error) {
+	var caps sql.NullString
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT capabilities FROM runner_telemetry WHERE runner_id = ?",
+		runnerID).Scan(&caps)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !caps.Valid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading runner capabilities: %w", err)
+	}
+	var j capsJSON
+	if json.Unmarshal([]byte(caps.String), &j) != nil {
+		return nil, nil // unreadable: the legacy set, never a runner no command can reach (the next report replaces it)
+	}
+	return j.Commands, nil
 }
 
 const volumeCols = "machine_id, role, volume_id, path, total_bytes, available_bytes, free_bytes, reported_at"
@@ -268,6 +354,15 @@ func (r *Repository) ReplaceSpaceConsumers(ctx context.Context, machineID string
 	if _, err := c.ExecContext(ctx, "DELETE FROM storage_consumers WHERE machine_id = ?", machineID); err != nil {
 		return fmt.Errorf("replacing space consumers: %w", err)
 	}
+	if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ?", machineID); err != nil {
+		return fmt.Errorf("replacing mirrors: %w", err)
+	}
+	for _, x := range m.Mirrors { // KIN-168
+		if _, err := c.ExecContext(ctx, `INSERT INTO storage_mirrors(machine_id, repository, bytes, partial, measured_at)
+			VALUES (?, ?, ?, ?, ?)`, machineID, x.Repository, x.Bytes, x.Partial, ts(m.MeasuredAt)); err != nil {
+			return fmt.Errorf("replacing mirrors: %w", err)
+		}
+	}
 	for _, x := range m.Items {
 		if _, err := c.ExecContext(ctx, `INSERT INTO storage_consumers(machine_id, category, bytes, entries, partial,
 			measured_at) VALUES (?, ?, ?, ?, ?, ?)`, machineID, x.Category, x.Bytes, x.Entries, x.Partial, ts(m.MeasuredAt)); err != nil {
@@ -305,5 +400,41 @@ func (r *Repository) SpaceConsumers(ctx context.Context, machineID string) (*dom
 	if err != nil {
 		return nil, fmt.Errorf("loading space consumers: %w", err)
 	}
+	ms, err := r.mirrors(ctx, machineID)
+	if err == nil {
+		m, err = m.WithMirrors(ms)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("loading mirrors: %w", err)
+	}
 	return &m, nil
+}
+
+func (r *Repository) mirrors(ctx context.Context, machineID string) ([]domain.Mirror, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT repository, bytes, partial FROM storage_mirrors
+		WHERE machine_id = ? ORDER BY bytes DESC, repository LIMIT ?`, machineID, domain.MaxMirrors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Mirror
+	for rows.Next() {
+		var x domain.Mirror
+		if err := rows.Scan(&x.Repository, &x.Bytes, &x.Partial); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// RemoveMirrors implements app.MirrorsRepo (KIN-168).
+func (r *Repository) RemoveMirrors(ctx context.Context, machineID string, repos []string) error {
+	c := db.Conn(ctx, r.db)
+	for _, x := range repos {
+		if _, err := c.ExecContext(ctx, "DELETE FROM storage_mirrors WHERE machine_id = ? AND repository = ? COLLATE NOCASE", machineID, x); err != nil {
+			return fmt.Errorf("removing pruned mirrors: %w", err)
+		}
+	}
+	return nil
 }

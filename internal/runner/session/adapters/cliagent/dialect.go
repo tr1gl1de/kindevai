@@ -33,6 +33,13 @@ type Dialect interface {
 	// LoginEnv is the environment that logs the CLI in from the runner's own store in home (none when nothing is
 	// stored); secrets are the values to mask in the output.
 	LoginEnv(home string) (env, secrets []string, err error)
+	// StatusArgs is the CLI's documented command whose exit code tells whether it is signed in, nil when the version it
+	// printed has none (KIN-281); LoginFiles are where, relative to HOME, its login is kept.
+	StatusArgs(version string) []string
+	LoginFiles() []string
+	// StoredLogin reports a usable login in the runner's own store in home, judged by file metadata alone (LoggedIn and
+	// LoginEnv read it).
+	StoredLogin(home string, now time.Time) bool
 }
 
 // Parser turns one line of a CLI's JSONL output into events (none for lines that are not events).

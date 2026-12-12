@@ -29,6 +29,14 @@ type CapabilitiesView struct {
 	ReportedAt   time.Time  `json:"reportedAt"`
 	// MaxParallelSteps is the runner's --max-parallel-steps (KIN-76); 0 = no limit.
 	MaxParallelSteps int `json:"maxParallelSteps"`
+	// SeededRepos are the repositories with a local seed checkout on the runner (KIN-167); names only.
+	SeededRepos []string `json:"seededRepos"`
+	// Terminal is the runner's --allow-terminal (KIN-138): read-only, set only on the runner host.
+	Terminal bool `json:"terminal"`
+	// Commands are the command kinds the runner implements (KIN-231); null: a runner that predates advertising them.
+	Commands []string `json:"commands"`
+	// Update is the last self-update outcome the runner reported (KIN-232); null: none.
+	Update *AgentUpdateResultView `json:"update"`
 }
 
 func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
@@ -36,7 +44,9 @@ func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
 		return nil
 	}
 	v := &CapabilitiesView{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, ReportedAt: c.ReportedAt,
-		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps}
+		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps,
+		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal, Commands: c.Commands,
+		Update: agentUpdateResultView(c.Update)}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView(t))
 	}
@@ -56,11 +66,17 @@ func (h *Handler) presence(ctx context.Context) map[string]app.Presence {
 	return p
 }
 
-func withPresence(v RunnerView, p map[string]app.Presence) RunnerView {
+func (h *Handler) withPresence(v RunnerView, p map[string]app.Presence) RunnerView {
 	x, ok := p[v.ID]
 	v.Availability = string(domain.AvailabilityNever)
+	v.ControlPlaneVersion, v.AgentVersion = h.Version, v.Version
+	v.AgentStatus = string(domain.AgentStatusOf(nil, h.Version))
 	if ok {
 		v.Availability, v.LastHeartbeatAt, v.Capabilities = string(x.Availability), x.LastHeartbeatAt, capabilitiesView(x.Capabilities)
+		v.AgentStatus = string(domain.AgentStatusOf(x.Capabilities, h.Version)) // KIN-231
+		if x.Capabilities != nil && x.Capabilities.AgentVersion != "" {
+			v.AgentVersion = x.Capabilities.AgentVersion
+		}
 	}
 	owner, flag := 0, 0
 	if v.MaxParallelSteps != nil {
@@ -125,6 +141,15 @@ type StorageOverview struct {
 	Thresholds   ThresholdsView    `json:"thresholds"`
 	Machines     []MachineView     `json:"machines"`
 	RunnerOutput *RunnerOutputView `json:"runnerOutput,omitempty"`
+	// AgentArtifacts is the agent artifacts stored on the Control Plane (KIN-131); quotaBytes 0 = no quota.
+	AgentArtifacts *AgentArtifactsView `json:"agentArtifacts,omitempty"`
+}
+
+// AgentArtifactsView is the stored agent artifacts against their quota.
+type AgentArtifactsView struct {
+	UsedBytes  int64 `json:"usedBytes"`
+	Files      int64 `json:"files"`
+	QuotaBytes int64 `json:"quotaBytes"`
 }
 
 // RunnerOutputView is the runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59).
@@ -186,6 +211,9 @@ func (h *Handler) storageOverview(w http.ResponseWriter, r *http.Request) {
 	for _, m := range ov.Machines {
 		out.Machines = append(out.Machines, machineView(m))
 	}
+	if a := ov.Artifacts; a != nil {
+		out.AgentArtifacts = &AgentArtifactsView{UsedBytes: a.UsedBytes, Files: a.Files, QuotaBytes: a.QuotaBytes}
+	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -220,6 +248,8 @@ type ConsumerView struct {
 type ConsumersView struct {
 	MeasuredAt time.Time      `json:"measuredAt"`
 	Items      []ConsumerView `json:"items"`
+	// Mirrors is the repos category per repository mirror, largest first (KIN-168).
+	Mirrors []MirrorView `json:"mirrors"`
 }
 
 // StorageMachineDetail is GET /api/storage/machines/{id}?days=7|30 (Infrastructure → Storage, KIN-55).
@@ -259,7 +289,8 @@ func (h *Handler) storageMachine(w http.ResponseWriter, r *http.Request) {
 		out.History[role] = vs
 	}
 	if c := m.Consumers; c != nil {
-		out.Consumers = &ConsumersView{MeasuredAt: c.MeasuredAt, Items: make([]ConsumerView, 0, len(c.Items))}
+		out.Consumers = &ConsumersView{MeasuredAt: c.MeasuredAt, Items: make([]ConsumerView, 0, len(c.Items)),
+			Mirrors: mirrorViews(c.Mirrors)}
 		for _, x := range c.Items {
 			out.Consumers.Items = append(out.Consumers.Items, ConsumerView(x))
 		}

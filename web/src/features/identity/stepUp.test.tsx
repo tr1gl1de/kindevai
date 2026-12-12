@@ -1,0 +1,221 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/client";
+import { apiError, json, server } from "../../test/msw";
+import { expectAccessible, fill, renderWithI18n } from "../../test/render";
+import { StepUpDialog } from "./StepUpDialog";
+import { stepUpRequired } from "./stepUp";
+
+const action = "Open a terminal on runner build-01";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Installs a fake WebAuthn API: PublicKeyCredential exists and navigator.credentials.get is get. */
+function stubWebAuthn(get: (o: CredentialRequestOptions) => Promise<unknown>) {
+  vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+  Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true });
+}
+
+/** An assertion as a browser returns it (without toJSON, so the dialog's own encoding is used). */
+function fakeAssertion(o: CredentialRequestOptions) {
+  expect(o.publicKey).toBeDefined();
+  const bytes = (...b: number[]) => new Uint8Array(b).buffer;
+  return {
+    id: "cred",
+    rawId: bytes(9, 9),
+    type: "public-key",
+    authenticatorAttachment: "platform",
+    getClientExtensionResults: () => ({}),
+    response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3), userHandle: null },
+  };
+}
+
+function renderDialog(methods?: string[], locale: "en" | "ru" = "en") {
+  const onGranted = vi.fn<() => void>();
+  const onCancel = vi.fn<() => void>();
+  const r = renderWithI18n(
+    <StepUpDialog scope="terminal:r1" action={action} methods={methods} onGranted={onGranted} onCancel={onCancel} pollMs={20} />,
+    locale,
+  );
+  return { onGranted, onCancel, r };
+}
+
+describe("step-up dialog", () => {
+  it("confirms with the password", async () => {
+    let body: unknown;
+    server.use(
+      http.post("/api/auth/step-up", async ({ request }) => {
+        body = await request.json();
+        return json({ status: "granted", scope: "terminal:r1", method: "password", expiresAt: "2026-12-07T10:05:00Z" });
+      }),
+    );
+    const { onGranted, r } = renderDialog(["password", "telegram"]);
+    const { container } = await r;
+    const user = userEvent.setup();
+    const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(dialog).toHaveAccessibleDescription(/Open a terminal on runner build-01/);
+    await expectAccessible(container.ownerDocument.body);
+    await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
+    await user.click(screen.getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(onGranted).toHaveBeenCalledOnce());
+    expect(body).toEqual({ method: "password", scope: "terminal:r1", password: "correct horse battery" });
+  });
+
+  it("explains a wrong password next to the field", async () => {
+    server.use(http.post("/api/auth/step-up", () => apiError(403, "invalid_password")));
+    const { onGranted } = renderDialog(["password"]);
+    const user = userEvent.setup();
+    await fill(user, await screen.findByLabelText("Your password"), "nope");
+    await user.click(screen.getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(screen.getByLabelText("Your password")).toHaveAccessibleDescription(/Wrong password/));
+    expect(screen.getByLabelText("Your password")).toHaveValue("nope");
+    expect(onGranted).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Telegram/ })).not.toBeInTheDocument();
+  });
+
+  it("waits for the Telegram confirmation", async () => {
+    let polls = 0;
+    let started: unknown;
+    server.use(
+      http.post("/api/auth/step-up", async ({ request }) => {
+        started = await request.json();
+        return json({ status: "pending", id: "c1", scope: "terminal:r1", method: "telegram", expiresAt: new Date(Date.now() + 120_000).toISOString() }, 202);
+      }),
+      http.get("/api/auth/step-up/c1", () => {
+        polls++;
+        return json({ status: polls < 2 ? "pending" : "granted", id: "c1", scope: "terminal:r1", method: "telegram", expiresAt: "2026-12-07T10:05:00Z" });
+      }),
+    );
+    const { onGranted } = renderDialog(["telegram"], "ru");
+    const user = userEvent.setup();
+    expect(screen.queryByLabelText("Ваш пароль")).not.toBeInTheDocument(); // password-less account
+    await user.click(await screen.findByRole("button", { name: "Отправить подтверждение в Telegram" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/Нажмите «Подтвердить»/);
+    await waitFor(() => expect(onGranted).toHaveBeenCalledOnce());
+    expect(started).toEqual({ method: "telegram", scope: "terminal:r1", lang: "ru" });
+  });
+
+  it("offers a retry after a denial in Telegram", async () => {
+    server.use(
+      http.post("/api/auth/step-up", () =>
+        json({ status: "pending", id: "c2", scope: "terminal:r1", method: "telegram", expiresAt: new Date(Date.now() + 120_000).toISOString() }, 202),
+      ),
+      http.get("/api/auth/step-up/c2", () => json({ status: "denied", id: "c2", scope: "terminal:r1", method: "telegram", expiresAt: "x" })),
+    );
+    const { onGranted } = renderDialog(["telegram"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Send confirmation to Telegram" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/denied in Telegram/);
+    expect(screen.getByRole("button", { name: "Send a new confirmation" })).toBeEnabled();
+    expect(onGranted).not.toHaveBeenCalled();
+  });
+
+  it("confirms with a passkey first when the browser supports it", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/auth/step-up", async ({ request }) => {
+        const b = (await request.json()) as Record<string, unknown>;
+        bodies.push(b);
+        if (!b.challengeId)
+          return json({
+            status: "pending",
+            id: "ch1",
+            scope: "terminal:r1",
+            method: "passkey",
+            expiresAt: "2026-12-07T10:02:00Z",
+            options: { publicKey: { challenge: "AQID", rpId: "kd.example.com", userVerification: "required", allowCredentials: [{ type: "public-key", id: "BAUG" }] } },
+          });
+        return json({ status: "granted", scope: "terminal:r1", method: "passkey", expiresAt: "2026-12-07T10:05:00Z" });
+      }),
+    );
+    const get = vi.fn<(o: CredentialRequestOptions) => Promise<unknown>>(async (o) => fakeAssertion(o));
+    stubWebAuthn(get);
+    const { onGranted, r } = renderDialog(["passkey", "password", "telegram"]);
+    const { container } = await r;
+    const user = userEvent.setup();
+    const passkey = await screen.findByRole("button", { name: "Use a passkey" });
+    // The passkey comes first and is the primary action; the password stays as another way.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons[0]).toBe(passkey);
+    expect(passkey).toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "Confirm with password" })).not.toHaveClass("primary");
+    await expectAccessible(container.ownerDocument.body);
+    await user.click(passkey);
+    await waitFor(() => expect(onGranted).toHaveBeenCalledOnce());
+    const pk = get.mock.calls[0]?.[0].publicKey;
+    if (!pk) throw new Error("navigator.credentials.get was not called with publicKey options");
+    expect(pk.userVerification).toBe("required");
+    expect(new Uint8Array(pk.challenge as ArrayBuffer)).toEqual(new Uint8Array([1, 2, 3]));
+    expect(new Uint8Array(pk.allowCredentials?.[0]?.id as ArrayBuffer)).toEqual(new Uint8Array([4, 5, 6]));
+    expect(bodies[0]).toEqual({ method: "passkey", scope: "terminal:r1" });
+    expect(bodies[1]).toMatchObject({ method: "passkey", scope: "terminal:r1", challengeId: "ch1", credential: { id: "cred", type: "public-key" } });
+  });
+
+  it("explains a closed passkey prompt and keeps the other ways", async () => {
+    server.use(
+      http.post("/api/auth/step-up", () =>
+        json({ status: "pending", id: "ch1", scope: "terminal:r1", method: "passkey", expiresAt: "x", options: { publicKey: { challenge: "AQID" } } }),
+      ),
+    );
+    stubWebAuthn(async () => {
+      throw new DOMException("closed", "NotAllowedError");
+    });
+    const { onGranted } = renderDialog(["passkey", "telegram"], "ru");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Подтвердить ключом доступа" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Окно ключа доступа закрыто/);
+    expect(screen.getByRole("button", { name: "Отправить подтверждение в Telegram" })).toBeEnabled();
+    expect(onGranted).not.toHaveBeenCalled();
+  });
+
+  it("reports a passkey the server refused", async () => {
+    server.use(
+      http.post("/api/auth/step-up", async ({ request }) => {
+        const b = (await request.json()) as Record<string, unknown>;
+        if (!b.challengeId)
+          return json({ status: "pending", id: "ch1", scope: "terminal:r1", method: "passkey", expiresAt: "x", options: { publicKey: { challenge: "AQID" } } });
+        return apiError(403, "passkey_invalid");
+      }),
+    );
+    stubWebAuthn(async (o) => fakeAssertion(o));
+    renderDialog(["passkey"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Use a passkey" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not confirm the action/);
+  });
+
+  it("hides the passkey where WebAuthn is missing, e.g. in the Telegram WebView", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    renderDialog(["passkey", "telegram"]);
+    expect(await screen.findByRole("button", { name: "Send confirmation to Telegram" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use a passkey" })).not.toBeInTheDocument();
+  });
+
+  it("explains that only a passkey is set up when this browser cannot use it", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    renderDialog(["passkey"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No way to confirm this action/);
+  });
+
+  it("fails closed with an explanation when no method is available", async () => {
+    server.use(http.get("/api/auth/step-up", () => json({ methods: [] })));
+    const { onCancel } = renderDialog();
+    const user = userEvent.setup();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Link Telegram on the Security page/);
+    expect(screen.queryByRole("button", { name: /Confirm with/ })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalled();
+  });
+});
+
+describe("stepUpRequired", () => {
+  it("reads scope and methods from a 403 step_up_required error", () => {
+    const e = new ApiError(403, "step_up_required", undefined, "confirm", { error: "step_up_required", scope: "terminal:r1", methods: ["telegram"] });
+    expect(stepUpRequired(e)).toEqual({ scope: "terminal:r1", methods: ["telegram"] });
+    expect(stepUpRequired(new ApiError(403, "forbidden"))).toBeNull();
+  });
+});

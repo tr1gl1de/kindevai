@@ -59,3 +59,28 @@ func TestPeekDoesNotConsume(t *testing.T) {
 		t.Fatal("Peek true with an empty bucket")
 	}
 }
+
+// KIN-153 regression: one IPv6 client holds a whole /64 and could rotate addresses inside it for a fresh budget on
+// every attempt, so IPv6 address keys share one bucket per /64. IPv4 and IPv4-mapped addresses and non-address
+// keys (accounts, users) stay as they are.
+func TestIPv6AddressesShareABucketPerSlash64(t *testing.T) {
+	t.Parallel()
+	l := New(Config{Burst: 1, Every: time.Hour, MaxKeys: 100}, time.Now)
+	for _, c := range []struct {
+		first, second string
+		shared        bool
+	}{
+		{"2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", true},
+		{"2001:db8:1:3::1", "2001:db8:1:4::1", false},
+		{"192.0.2.1", "192.0.2.2", false},
+		{"::ffff:192.0.2.3", "::ffff:192.0.2.4", false},
+		{"alice", "alice", true},
+	} {
+		if !l.Allow(c.first) {
+			t.Fatalf("%s: first request denied", c.first)
+		}
+		if got := l.Peek(c.second) && l.Allow(c.second); got == c.shared {
+			t.Errorf("%s then %s: second allowed = %v, want shared bucket %v", c.first, c.second, got, c.shared)
+		}
+	}
+}

@@ -1,10 +1,48 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { bundleBudget } from "./tooling/bundleBudget.ts";
+import { catalogueSplit } from "./tooling/catalogueSplit.ts";
+import { CORE_KEYS } from "./src/i18n/core.ts";
 
 // The build lands in dist/app, which the Go package `web` embeds into the Control Plane binary.
 export default defineConfig({
-  plugins: [react()],
-  build: { outDir: "dist/app", emptyOutDir: true },
+  plugins: [
+    react(),
+    // KIN-174: the first visit loads only the core strings (src/i18n/core.ts); pages but sign-in and Overview wait for
+    // the rest of the catalogue (app/App.tsx).
+    catalogueSplit({ core: CORE_KEYS, gatedBy: "src/app/App.tsx", ungated: ["src/features/dashboard/OverviewPage.tsx"] }),
+    // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
+    // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
+    // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.
+    // KIN-159: 570 kB — the task page's EN strings (header, timeline, statuses; ~5 kB) live in the eager catalogue.
+    // KIN-174: 490 kB — measured 480.0 kB (was 561.6 kB): the EN catalogue's first-visit half is 26.5 kB instead of
+    // 103 kB, and i18next-browser-languagedetector is gone. Preact/compat 11 cannot replace React: react-router 8 needs
+    // React 19's useOptimistic. React 19 + react-dom + router + query + i18next stay ~350 kB.
+    // KIN-190: measured 469.6 kB (was 489.4 kB) with the limit unchanged: the first visit no longer carries the pages'
+    // hooks (feature `queries.ts` modules hold what the shell and Overview read) or their strings (core.ts).
+    bundleBudget({ limit: 490_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+  ],
+  build: {
+    outDir: "dist/app",
+    emptyOutDir: true,
+    // The CSP (default-src 'self') blocks data: fonts: tiny font subsets ship as files like the rest (KIN-161, KIN-164;
+    // src/test/brand.test.ts).
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/.test(file) ? false : undefined),
+    // KIN-174: the framework libraries every page needs form one chunk that keeps its hash between app releases, so a
+    // returning browser re-downloads only the app code. Size of the first visit is unchanged.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor",
+              test: /\/node_modules\/(react|react-dom|scheduler|react-router|@tanstack\/query-core|@tanstack\/react-query|i18next|react-i18next|use-sync-external-store|cookie|set-cookie-parser)\//,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: { "/api": `http://127.0.0.1:${process.env.KINDEV_PORT ?? "8080"}` },
   },

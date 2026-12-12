@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import type { EnrollmentToken, Me, Project, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
-import { needsHttpsForRemote } from "./api";
 
 const TOKEN = "rtok_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
 const FP = "SHA256:WdYR/VIHb2knhxnmd3MKU6WpNAryvOmk4PylABREeIs";
@@ -42,7 +41,7 @@ describe("runners list (owner)", () => {
       http.post("/api/runners/enrollment-tokens", () => {
         const tok: EnrollmentToken = { id: "t1", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-24T10:10:00Z" };
         tokens.push(tok);
-        return json({ enrollmentToken: tok, token: TOKEN }, 201);
+        return json({ enrollmentToken: tok, token: TOKEN, install: { server: "", version: "", ciWorkloads: false } }, 201);
       }),
       http.post("/api/runners/enrollment-tokens/t1/revoke", () => {
         tokens[0] = { ...tokens[0]!, state: "revoked" };
@@ -56,28 +55,25 @@ describe("runners list (owner)", () => {
     expect(within(row).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(row).getByText(FP)).toBeInTheDocument();
     expect(within(row).getByText("linux/amd64")).toBeInTheDocument();
-    const mac = screen.getByRole("link", { name: "mac-mini" }).closest("tr")!;
+    const mac = within(screen.getByRole("main")).getByRole("link", { name: "mac-mini" }).closest("tr")!;
     expect(within(mac).getByText("Approved")).toBeInTheDocument();
     expect(within(mac).getByText("Alpha")).toBeInTheDocument();
     await expectAccessible(container);
 
     await user.click(screen.getByRole("button", { name: "Add runner" }));
-    const secret = await screen.findByRole("region", { name: "Enrollment token" });
-    expect(within(secret).getByRole("heading", { name: "Enrollment token" })).toHaveFocus();
-    expect(within(secret).getByText(TOKEN)).toBeInTheDocument();
-    const command = within(secret).getByText("ai-runner enroll --server http://localhost:3000");
-    expect(command.textContent).not.toContain(TOKEN); // the token never goes on the command line
-    expect(within(secret).getByRole("button", { name: "Copy token" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add runner" })).toBeDisabled();
+    const dialog = await screen.findByRole("dialog", { name: "Add runner" });
+    expect(within(dialog).getByRole("heading", { name: "Add runner" })).toHaveFocus();
+    expect(await within(dialog).findByText(TOKEN)).toBeInTheDocument();
+    expect(within(dialog).getByText(/runner --server http:\/\/localhost:3000$/).textContent).not.toContain(TOKEN); // never on the command line
     await expectAccessible(container);
-    await user.click(within(secret).getByRole("button", { name: "Done" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByText(TOKEN)).not.toBeInTheDocument();
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain(TOKEN);
 
     const tokenRow = (await screen.findByRole("cell", { name: "Waiting" })).closest("tr")!;
     await user.click(within(tokenRow).getByRole("button", { name: "Revoke" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
-    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
+    await user.click(within(confirm).getByRole("button", { name: "Revoke" }));
     await expectStatus("The enrollment token is revoked.");
   });
 
@@ -103,7 +99,7 @@ describe("runners list (owner)", () => {
     );
     const { container } = await renderApp("/runners", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Раннеры" })).toBeInTheDocument();
-    expect(await screen.findByText("Раннеров пока нет.")).toBeInTheDocument();
+    expect(await screen.findByText("Раннеров пока нет")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Добавить раннер" })).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -187,15 +183,6 @@ describe("runner card (owner)", () => {
   });
 });
 
-describe("needsHttpsForRemote", () => {
-  it("warns only for plain HTTP on a non-loopback host", () => {
-    expect(needsHttpsForRemote("http://192.168.1.5:8080")).toBe(true);
-    expect(needsHttpsForRemote("http://localhost:8080")).toBe(false);
-    expect(needsHttpsForRemote("http://127.0.0.1:8080")).toBe(false);
-    expect(needsHttpsForRemote("https://ai.example.com")).toBe(false);
-  });
-});
-
 describe("runner parallel-step limit (KIN-116)", () => {
   const approved: Runner = {
     ...pending,
@@ -259,6 +246,195 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await renderApp("/runners/r1", "ru");
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
-    expect(within(section).getByRole("spinbutton", { name: "Лимит Owner'а" })).toBeInTheDocument();
+    expect(within(section).getByRole("spinbutton", { name: "Лимит владельца" })).toBeInTheDocument();
+  });
+});
+
+describe("runner local seed repositories (KIN-167)", () => {
+  const seeded: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    projects: [{ id: "p1", name: "Alpha" }],
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z",
+      seededRepos: ["acme/api", "acme/web"] },
+  };
+
+  it("lists the repositories the runner fills from a local checkout, names only", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(seeded)),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const section = await screen.findByRole("region", { name: "Capabilities" });
+    const list = within(section).getByRole("list", { name: "Local seed repositories" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["acme/api", "acme/web"]);
+    await expectAccessible(container);
+  });
+
+  it("says when there is none, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json({ ...seeded, capabilities: { ...seeded.capabilities!, seededRepos: [] } })),
+    );
+    await renderApp("/runners/r1", "ru");
+    const section = await screen.findByRole("region", { name: "Возможности" });
+    expect(within(section).getByText("Локальные копии репозиториев")).toBeInTheDocument();
+    expect(within(section).getByText(/Нет: репозитории клонируются с GitHub/)).toBeInTheDocument();
+  });
+});
+
+describe("runner terminal capability (KIN-138)", () => {
+  const online: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z" },
+  };
+
+  it("shows the runner's own terminal flag read-only", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json({ ...online, capabilities: { ...online.capabilities!, terminal: true } })),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const section = await screen.findByRole("region", { name: "Capabilities" });
+    expect(within(section).getByText("Terminal")).toBeInTheDocument();
+    expect(within(section).getByText("Allowed on the runner host")).toBeInTheDocument();
+    expect(within(section).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
+      "only the runner's own --allow-terminal flag changes this",
+    );
+    expect(within(section).queryByRole("button")).toBeNull();
+    expect(within(section).queryByRole("checkbox")).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("shows an off terminal by default, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+    );
+    await renderApp("/runners/r1", "ru");
+    expect(await screen.findByText("Выключен")).toBeInTheDocument();
+    expect(screen.getByText("Терминал")).toBeInTheDocument();
+  });
+});
+
+describe("runner terminal sessions (KIN-139)", () => {
+  const online: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], terminal: true, reportedAt: "2026-11-24T11:00:00Z" },
+  };
+
+  it("lists open sessions and lets the Owner end one", async () => {
+    let open = [{ id: "S1", userId: "u1", login: "owner", ip: "203.0.113.7", openedAt: "2026-11-24T11:00:00Z",
+      lastInputAt: "2026-11-24T11:01:00Z", bytesIn: 10, bytesOut: 2048 }];
+    let killed = "";
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+      http.get("/api/runners/r1/terminal/sessions", () => json(open)),
+      http.get("/api/runners/r1/terminal/recordings", () =>
+        json({ enabled: true, recordings: [{ session: "S0", size: 4096, modifiedAt: "2026-11-24T09:00:00Z" }] })),
+      http.delete("/api/runners/r1/terminal/sessions/:sid", ({ params }) => {
+        killed = String(params.sid);
+        open = [];
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/runners/r1");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Terminal sessions" });
+    expect(await within(section).findByText(/owner from 203\.0\.113\.7/)).toBeInTheDocument();
+    const rec = within(section).getByRole("link", { name: /Session of/ });
+    expect(rec).toHaveAttribute("href", "/api/runners/r1/terminal/recordings/S0");
+    expect(within(section).getByText(/typed input is never stored/)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(within(section).getByRole("button", { name: "End session" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "End the terminal session?" });
+    await user.click(within(dialog).getByRole("button", { name: "End session" }));
+    await expectStatus("Terminal session ended");
+    expect(killed).toBe("S1");
+    expect(await within(section).findByText("No terminal session is open on this runner.")).toBeInTheDocument();
+  });
+
+  it("speaks Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(online)),
+    );
+    await renderApp("/runners/r1", "ru");
+    expect(await screen.findByText("На этом раннере нет открытых сессий терминала.")).toBeInTheDocument();
+    expect(screen.queryByText("Записи")).toBeNull();
+  });
+});
+
+describe("runner page layout (KIN-181)", () => {
+  const runner: Runner = {
+    ...pending,
+    status: "approved",
+    approvedAt: "2026-11-24T10:05:00Z",
+    projects: [{ id: "p1", name: "Alpha" }],
+    availability: "online",
+    capabilities: { os: "linux", arch: "amd64", wsl: false, strictEgress: false, tools: [], reportedAt: "2026-11-24T11:00:00Z",
+      terminal: false, seededRepos: [], maxParallelSteps: 0 },
+    effectiveMaxParallelSteps: 0,
+  };
+  const flagsIn = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll("code.cli-flag")).map((c) => c.textContent);
+
+  it("keeps every CLI flag of the page whole, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    const { container } = await renderApp("/runners/r1", "ru");
+    const caps = await screen.findByRole("region", { name: "Возможности" });
+    expect(flagsIn(caps)).toEqual(["--allow-terminal", "--repo-seed"]);
+    expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самом раннере");
+    const parallel = screen.getByRole("region", { name: "Параллельные шаги" });
+    expect(flagsIn(parallel)).toEqual(["--max-parallel-steps"]);
+    expect(flagsIn(screen.getByRole("region", { name: "Терминал раннера" }))).toEqual(["--allow-terminal"]);
+    await expectAccessible(container);
+  });
+
+  it("puts the parallel-step limit in a card like every other section", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    await renderApp("/runners/r1");
+    const parallel = await screen.findByRole("region", { name: "Parallel steps" });
+    expect(parallel).toHaveClass("card");
+    expect(parallel.querySelector(".card")).toBeNull(); // no card nested in the card
+  });
+
+  // KIN-186: the project choice is headed like the cards above it, and Disable/Revoke sit in their own card.
+  it("heads the projects card like the others and keeps Disable and Revoke in a card", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(runner)),
+    );
+    await renderApp("/runners/r1");
+    expect(await screen.findByRole("heading", { level: 2, name: "Projects this runner may work on" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Projects this runner may work on" })).toBeInTheDocument();
+    const access = screen.getByRole("region", { name: "Runner access" });
+    expect(access).toHaveClass("card");
+    expect(within(access).getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
   });
 });

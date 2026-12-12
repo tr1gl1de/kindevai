@@ -2,8 +2,9 @@
 # Kindevai installer: downloads a release binary, verifies it and sets up a service. Linux/WSL2 and macOS.
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 #   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
+#   curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade   (or control-plane)
 # Everything is in functions and main is the last line, so a truncated download runs nothing.
-# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY} exist for the tests (scripts/install.test.sh).
+# KINDEV_INSTALL_{PROC,UNIT_DIR,STATE_DIR,CADDY_DIR,TTY,GROUP_FILE,POLKIT_DIR} exist for the tests (scripts/install.test.sh).
 set -eu
 
 REPO=tr1gl1de/kindevai
@@ -13,16 +14,28 @@ UNIT_DIR=${KINDEV_INSTALL_UNIT_DIR:-/etc/systemd/system}
 STATE_DIR=${KINDEV_INSTALL_STATE_DIR:-/var/lib}
 CADDY_DIR=${KINDEV_INSTALL_CADDY_DIR:-/etc/caddy}
 TTY=${KINDEV_INSTALL_TTY:-/dev/tty}
+GROUP_FILE=${KINDEV_INSTALL_GROUP_FILE:-/etc/group}
+POLKIT_DIR=${KINDEV_INSTALL_POLKIT_DIR:-/etc/polkit-1/rules.d}
 
-COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0
-SERVER='' TOKEN_FILE=''
+COMPONENT='' VERSION='' BIN_DIR='' DATA_DIR='' SERVICE=1 REQUIRE_ATTESTATION=0 CI_WORKLOADS=0
+SERVER='' TOKEN_FILE='' UPGRADE=0 DRY_RUN=0 ASSUME_YES=0
+INSTALLED=0 CURRENT='' SAME=0 REPLACED=0 UNIT_BACKUP='' UNIT_CHANGED=0
+HEALTH_SECONDS=${KINDEV_INSTALL_HEALTH_SECONDS:-15}
+case $HEALTH_SECONDS in '' | *[!0-9]*) HEALTH_SECONDS=15 ;; esac
 LISTEN='' PUBLIC_URL='' TRUSTED_PROXIES='' CADDY=''
 TMP=''
 
+# Colours only on a terminal and without NO_COLOR (https://no-color.org).
+C_STEP='' C_OK='' C_WARN='' C_ERR='' C_OFF=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_STEP=$(printf '\033[1;36m') C_OK=$(printf '\033[32m') C_WARN=$(printf '\033[33m') C_ERR=$(printf '\033[1;31m') C_OFF=$(printf '\033[0m')
+fi
 say() { printf '%s\n' "$*"; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
+step() { printf '%s==>%s %s\n' "$C_STEP" "$C_OFF" "$*"; }
+done_ok() { printf '%s%s%s\n' "$C_OK" "$*" "$C_OFF"; }
+warn() { printf '%swarning:%s %s\n' "$C_WARN" "$C_OFF" "$*" >&2; }
 die() {
-  printf 'error: %s\n' "$*" >&2
+  printf '%serror:%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2
   exit 1
 }
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -38,6 +51,10 @@ Common options:
   --data-dir DIR           default: /var/lib/<name> as root, ~/.local/share/<name> otherwise
   --no-service             install the binary only
   --verify-attestation     fail unless `gh attestation verify` confirms the build provenance
+  --upgrade                upgrade an existing installation in place (fails if there is none). An existing install is
+                           detected and upgraded without it, too: current -> target, health check, automatic rollback
+  --dry-run                download and verify, print the plan (and the service file changes); change nothing
+  --yes, -y                do not ask before upgrading (for automation; no question is asked without a terminal)
 
 control-plane:
   --listen ADDR:PORT       default 127.0.0.1:8080; keep it on loopback and put a reverse proxy in front
@@ -49,9 +66,18 @@ control-plane:
 runner:
   --server URL             enroll with this Control Plane; asks for the one-time token (input hidden)
   --token-file FILE        read the token from a file with mode 0600 instead
+  --ci-workloads           Linux: also run CI workloads in Docker (ai-runner run --ci-workloads). Docker must be
+                           installed; the system service joins the docker group, which is root-equivalent
 
 As root the service runs as its own system user; otherwise as a systemd user service (launchd on macOS).
-Run the same command again to upgrade. An existing service file is never overwritten.
+With systemd the runner can also be updated from the Dashboard ("Update agent"): it runs with --self-update and may
+start only kindevai-runner-update.service, which installs the Control Plane's release from GitHub (SHA-256 verified)
+and rolls back if the new agent does not connect. To opt out, set --self-update= (empty) in the runner's unit:
+a removed flag comes back with the next upgrade.
+Run the same command again (or with --upgrade) to upgrade. The previous binary is kept as <binary>.prev and comes back
+when the new one fails its health check. The runner's service file is merged: Kindevai's settings are updated, your own
+flags and settings are kept (previous file: <unit>.bak). The Control Plane's service file is kept as it is; the Control
+Plane backs its database up to <data-dir>/backups before it applies migrations.
 EOF
 }
 
@@ -86,7 +112,14 @@ parse_args() {
         die "the enrollment token is never accepted as an argument (it would be visible in the shell history and the process list); enter it at the prompt or use --token-file"
         ;;
       --no-service) SERVICE=0 && shift && continue ;;
+      --upgrade) UPGRADE=1 && shift && continue ;;
+      --dry-run) DRY_RUN=1 && shift && continue ;;
+      --yes | -y) ASSUME_YES=1 && shift && continue ;;
       --verify-attestation) REQUIRE_ATTESTATION=1 && shift && continue ;;
+      --ci-workloads)
+        [ "$COMPONENT" = runner ] || die "--ci-workloads is a runner option"
+        CI_WORKLOADS=1 && shift && continue
+        ;;
       -h | --help)
         usage
         exit 0
@@ -165,6 +198,8 @@ set_paths() {
   if [ "$OS" = darwin ] && [ "$COMPONENT" = runner ] && is_root; then
     die "on macOS install the runner as yourself, without sudo: it uses your own AI CLI logins"
   fi
+  service_mode
+  existing_paths
   if [ -z "$BIN_DIR" ]; then
     if is_root; then BIN_DIR=/usr/local/bin; else BIN_DIR=$HOME/.local/bin; fi
   fi
@@ -180,8 +215,16 @@ set_paths() {
   safe "the binary directory ($BIN_DIR)" "$BIN_DIR"
   safe "the data directory ($DATA_DIR)" "$DATA_DIR"
   EXE=$BIN_DIR/$BIN
+  CLI_HOME=''
+  if [ "$MODE" = system ] && [ "$COMPONENT" = runner ]; then CLI_HOME=$STATE_DIR/$NAME-home; fi
+  [ "$MODE" != launchd ] || safe "your home directory ($HOME)" "$HOME"
+  if [ -n "$UNIT" ] && [ -e "$UNIT" ] && [ -n "$LISTEN$PUBLIC_URL$TRUSTED_PROXIES" ]; then
+    die "$UNIT already exists and is not overwritten: change the flags on its ExecStart line yourself, or remove it and run this again"
+  fi
+}
 
-  # How the service runs: system (root), user (systemd --user), launchd (macOS runner) or none.
+# How the service runs: system (root), user (systemd --user), launchd (macOS runner) or none; UNIT is its file.
+service_mode() {
   MODE=none
   if [ "$SERVICE" = 1 ]; then
     if [ "$OS" = darwin ]; then
@@ -198,15 +241,58 @@ set_paths() {
     launchd) UNIT=$HOME/Library/LaunchAgents/io.kindevai.runner.plist ;;
     none) UNIT='' ;;
   esac
-  CLI_HOME=''
-  if [ "$MODE" = system ] && [ "$COMPONENT" = runner ]; then CLI_HOME=$STATE_DIR/$NAME-home; fi
-  [ "$MODE" != launchd ] || safe "your home directory ($HOME)" "$HOME"
-  if [ -n "$UNIT" ] && [ -e "$UNIT" ] && [ -n "$LISTEN$PUBLIC_URL$TRUSTED_PROXIES" ]; then
-    die "$UNIT already exists and is not overwritten: change the flags on its ExecStart line yourself, or remove it and run this again"
-  fi
+}
+
+# An existing systemd unit names the installed binary and data directory: an upgrade without --bin-dir/--data-dir
+# uses those (only plain paths; anything else falls back to the defaults).
+existing_paths() {
+  case $MODE in system | user) ;; *) return 0 ;; esac
+  [ -f "$UNIT" ] || return 0
+  line=$(sed -n 's/^ExecStart=//p' "$UNIT" | grep -v '^[[:space:]]*$' | tail -n 1)
+  set -f # split the line into words, never expand globs from it
+  # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
+  set -- $line
+  set +f
+  case ${1:-} in */"$BIN") [ -n "$BIN_DIR" ] || BIN_DIR=${1%/*} ;; esac
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --data-dir)
+        if [ -z "$DATA_DIR" ]; then DATA_DIR=${2:-}; fi
+        shift
+        ;;
+      --data-dir=*) if [ -z "$DATA_DIR" ]; then DATA_DIR=${1#--data-dir=}; fi ;;
+    esac
+    shift
+  done
+  plain_dir "$BIN_DIR" || BIN_DIR=''
+  plain_dir "$DATA_DIR" || DATA_DIR=''
+}
+
+# plain_dir <path>: an absolute path without .. that is not / or a top-level system directory.
+plain_dir() {
+  case $1 in
+    / | /bin | /boot | /dev | /etc | /lib | /lib64 | /proc | /root | /run | /sbin | /sys | /usr | /var | /home | /tmp) return 1 ;;
+    */../* | */.. | */./* | */.) return 1 ;;
+    /*) return 0 ;;
+  esac
+  return 1
+}
+
+# bin_version <binary>: the release it reports (`ai-runner version` prints "ai-runner X.Y.Z os/arch", `ai-platform
+# version` "X.Y.Z"); "" when it does not run.
+bin_version() {
+  "$1" version 2>/dev/null | awk 'NR == 1 { v = ($1 == "ai-runner" || $1 == "ai-platform") ? $2 : $1; print v }' |
+    tr -cd 'A-Za-z0-9.+-'
 }
 
 fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$2" "$1"; }
+
+# The installed release, if any ("" when there is no binary or it does not say).
+detect_installed() {
+  [ -x "$EXE" ] || { [ -z "$UNIT" ] || [ ! -e "$UNIT" ] || INSTALLED=1; return 0; }
+  INSTALLED=1
+  CURRENT=$(bin_version "$EXE") || CURRENT=''
+}
 
 resolve_version() {
   if [ -z "$VERSION" ]; then
@@ -245,25 +331,60 @@ download() {
   if [ ! -f "$TMP/x/$BIN" ] || [ -L "$TMP/x/$BIN" ]; then die "$file does not contain $BIN"; fi
 }
 
+# An older gh (Ubuntu's 2.45.0) has no `attestation` command; its help says whether the flag we rely on exists.
+gh_can_attest() { gh attestation verify --help 2>/dev/null | grep -q -e '--signer-workflow'; }
+
 # The checksums come from the same place as the archive, so provenance is the stronger check: when the GitHub CLI can
-# verify it, a failure is fatal.
+# verify it, a failure is fatal. gh's own output is never passed on as it is (it may be a usage text).
 verify_attestation() {
-  if have gh && gh auth status >/dev/null 2>&1; then
-    gh attestation verify "$1" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null ||
-      die "the build provenance could not be verified; refusing to install it"
-    say "Checksum and build provenance verified"
-  elif [ "$REQUIRE_ATTESTATION" = 1 ]; then
-    die "--verify-attestation needs the GitHub CLI, logged in (gh auth login)"
-  else
-    say "Checksum verified (build provenance was not checked: that needs the GitHub CLI, logged in)"
+  missing=''
+  if ! have gh; then
+    missing='needs the GitHub CLI, logged in: https://cli.github.com, then gh auth login'
+  elif ! gh_can_attest; then
+    missing='needs a newer GitHub CLI: the installed gh is too old; update it from https://cli.github.com'
+  elif ! gh auth status >/dev/null 2>&1; then
+    missing='needs the GitHub CLI to be logged in: gh auth login'
   fi
+  if [ -n "$missing" ]; then
+    [ "$REQUIRE_ATTESTATION" = 0 ] || die "--verify-attestation $missing"
+    say "Checksum verified (build provenance was not checked: that $missing)"
+    return
+  fi
+  if gh attestation verify "$1" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null 2>"$TMP/gh-error"; then
+    say "Checksum and build provenance verified"
+    return
+  fi
+  reason=$(awk 'NF { print substr($0, 1, 300); exit }' "$TMP/gh-error" | tr -cd '[:print:]')
+  # Only errors known to come from the network or the API; anything else (a 404 means "no attestation") is a failed check.
+  if grep -qE -e 'error connecting to ' -e '(Get|Post) "https?://' -e 'HTTP (401|403|429|5[0-9][0-9])' \
+    -e 'returned status code (429|5[0-9][0-9])' -e 'initialization may have failed' \
+    -e 'no valid Sigstore verifiers could be initialized' -e 'failed to create TUF client' "$TMP/gh-error"; then
+    die "GitHub could not be asked for the build provenance, so nothing was installed (gh: $reason). Check the network or proxy, \`gh auth status\` and https://www.githubstatus.com, then run this again"
+  fi
+  die "the build provenance could not be verified; refusing to install it (gh: ${reason:-no details})"
 }
 
 install_binary() {
+  if [ "$SAME" = 1 ]; then
+    say "$EXE is already $VERSION"
+    return
+  fi
   mkdir -p "$BIN_DIR" 2>/dev/null || true
   [ -w "$BIN_DIR" ] || die "cannot write to $BIN_DIR; choose another --bin-dir"
   cp "$TMP/x/$BIN" "$EXE.new"
   chmod 0755 "$EXE.new"
+  # A binary that does not run here (wrong build, damaged) never replaces a working one. It runs from the binary
+  # directory, not from a temporary one that may be mounted noexec.
+  if ! "$EXE.new" version >/dev/null 2>&1; then
+    rm -f "$EXE.new"
+    die "the downloaded $BIN $VERSION does not run on this machine; nothing was changed"
+  fi
+  got=$(bin_version "$EXE.new")
+  [ "$got" = "${VERSION#v}" ] || warn "the downloaded $BIN reports version '$got', expected ${VERSION#v}"
+  if [ -f "$EXE" ] && [ ! -L "$EXE" ]; then
+    cp -p "$EXE" "$EXE.prev" # kept for the rollback (and by hand: mv <bin>.prev <bin>)
+    REPLACED=1
+  fi
   mv -f "$EXE.new" "$EXE" # a rename, so a running binary can be replaced
   say "Installed $EXE"
   case ":$PATH:" in *":$BIN_DIR:"*) ;; *) warn "$BIN_DIR is not on your PATH; add it: export PATH=\"$BIN_DIR:\$PATH\"" ;; esac
@@ -358,6 +479,119 @@ start_service() {
   [ "$MODE" != user ] || say "To keep it running without an open session: sudo loginctl enable-linger \"\$(id -un)\""
 }
 
+# merge_unit <existing> <template>: the template with the operator's own settings carried over (KIN-234). Kindevai
+# manages the keys in `managed` (the template wins), After=/Wants= are unions, the ExecStart keeps every flag of the
+# existing line and gains the template's missing ones (--data-dir only when it has none), Environment= variables and
+# every other key keep the existing value; keys only the existing file has are added at the end of their section.
+# Comments come from the template.
+merge_unit() {
+  awk -v exe="$EXE" '
+    function key(l, i) { i = index(l, "="); return i ? substr(l, 1, i - 1) : "" }
+    function val(l) { return substr(l, index(l, "=") + 1) }
+    function envname(v, i) { sub(/^"/, "", v); i = index(v, "="); return i ? substr(v, 1, i - 1) : v }
+    function has(list, w, n, a, i) { n = split(list, a, " "); for (i = 1; i <= n; i++) if (a[i] == w) return 1; return 0 }
+    function exec(nl, ol, n, o, nt, ot, i, r, out, seen, f) {
+      if (ol == "") return nl
+      n = split(val(nl), nt, " "); o = split(val(ol), ot, " ")
+      for (r = 1; r <= o && ot[r] != "run"; r++) ;
+      if (r > o) { print "warning: the existing ExecStart has no run command; using the template" > "/dev/stderr"; return nl }
+      out = "ExecStart=" exe " run"
+      for (i = r + 1; i <= o; i++) { out = out " " ot[i]; f = ot[i]; sub(/=.*/, "", f); seen[f] = 1 }
+      for (i = 1; i <= n && nt[i] != "run"; i++) ;
+      for (i++; i <= n; i++) {
+        if (nt[i] == "--data-dir") { if (!("--data-dir" in seen)) out = out " --data-dir " nt[i + 1]; i++; continue }
+        f = nt[i]; sub(/=.*/, "", f)
+        if (!(nt[i] in seen) && !(f in seen)) out = out " " nt[i] # --flag=value: one flag, whatever the value
+      }
+      return out
+    }
+    function union(nl, ol, k, out, n, a, i) {
+      out = nl; n = split(val(ol), a, " ")
+      for (i = 1; i <= n; i++) if (!has(val(out), a[i])) out = out " " a[i]
+      return out
+    }
+    function blanks() { while (pend > 0) { print ""; pend-- } }
+    function flush(s, i, e, n) {
+      for (i = 1; i <= cnt[s]; i++) {
+        e = ord[s, i]
+        if (e ~ /^Environment:/) { n = substr(e, 13); if (!((s, n) in uenv)) print oenv[s, n] }
+        else if (!((s, e) in used)) print old[s, e]
+      }
+    }
+    BEGIN {
+      split("Description Documentation Type Restart RestartSec RestartPreventExitStatus KillMode TimeoutStopSec UMask " \
+        "NoNewPrivileges PrivateTmp ProtectSystem ProtectKernelTunables ProtectKernelModules ProtectControlGroups " \
+        "RestrictSUIDSGID LockPersonality StateDirectory StateDirectoryMode SupplementaryGroups WantedBy", m, " ")
+      for (i in m) managed[m[i]] = 1
+    }
+    FNR == NR {
+      if ($0 ~ /^\[.*\]$/) { sec = $0; if (!(sec in osec)) { osec[sec] = 1; secs[++nsecs] = sec }; next }
+      if ($0 ~ /^[ \t]*([#;]|$)/) next
+      k = key($0); if (k == "") next
+      if (k == "Environment") { n = envname(val($0)); if (!((sec, n) in oenv)) ord[sec, ++cnt[sec]] = "Environment:" n; oenv[sec, n] = $0; next }
+      if (k == "ExecStart" && val($0) != "") lastexec[sec] = $0 # "ExecStart=" alone resets the list
+      if (!((sec, k) in old)) { ord[sec, ++cnt[sec]] = k; old[sec, k] = $0 } else old[sec, k] = old[sec, k] "\n" $0
+      next
+    }
+    FNR == 1 { sec = "" } # the template starts
+    /^\[.*\]$/ { if (sec != "") flush(sec); blanks(); sec = $0; nsec[sec] = 1; print; next }
+    /^[ \t]*$/ { pend++; next }
+    { blanks() }
+    /^[ \t]*[#;]/ { print; next }
+    {
+      k = key($0)
+      if (k == "") { print; next }
+      if (k == "Environment") { n = envname(val($0)); uenv[sec, n] = 1; print (((sec, n) in oenv) ? oenv[sec, n] : $0); next }
+      used[sec, k] = 1
+      if (k == "ExecStart") { print exec($0, lastexec[sec]); next }
+      if ((k in managed) || !((sec, k) in old)) { print; next }
+      if (k == "After" || k == "Wants") { print union($0, old[sec, k]); next }
+      print old[sec, k]
+    }
+    END {
+      if (sec != "") flush(sec)
+      for (i = 1; i <= nsecs; i++) if (!(secs[i] in nsec)) { print ""; print secs[i]; flush(secs[i]) }
+    }
+  ' "$1" "$2"
+}
+
+# The settings of a unit file, without comments, blank lines or order: two files with the same settings are the same.
+unit_settings() { grep -v -e '^[[:space:]]*[#;]' -e '^[[:space:]]*$' "$1" | sort; }
+
+# install_runner_unit <template>: a new unit is written; an existing one is merged (unchanged settings: untouched).
+install_runner_unit() {
+  if [ ! -e "$UNIT" ]; then
+    if [ "$DRY_RUN" = 1 ]; then say "Would write $UNIT"; else write_unit <"$1"; fi
+    return
+  fi
+  if [ -s "$UNIT" ]; then merge_unit "$UNIT" "$1" >"$TMP/merged"; else cp "$1" "$TMP/merged"; fi
+  if [ "$(unit_settings "$UNIT")" = "$(unit_settings "$TMP/merged")" ]; then
+    say "$UNIT is up to date"
+    return
+  fi
+  if [ "$DRY_RUN" = 1 ]; then
+    say "Would update $UNIT (Kindevai's settings; yours are kept):"
+    if have diff; then diff -u "$UNIT" "$TMP/merged" | sed -n '3,$p'; else cat "$TMP/merged"; fi
+    return
+  fi
+  UNIT_BACKUP=$UNIT.bak
+  cp -p "$UNIT" "$UNIT_BACKUP"
+  cp "$TMP/merged" "$UNIT"
+  chmod 0644 "$UNIT"
+  UNIT_CHANGED=1
+  say "Updated $UNIT (Kindevai's settings; your flags and settings were kept; previous file: $UNIT_BACKUP)"
+  self_update_notice "$UNIT_BACKUP" "$UNIT"
+}
+
+# KIN-259: the merge opts a runner unit from before KIN-232 in to agent updates from the Dashboard; say so, once.
+self_update_notice() {
+  grep '^ExecStart=' "$1" | grep -q -- ' --self-update' && return 0
+  flag=$(grep '^ExecStart=' "$2" | grep -o -- '--self-update=[a-z]*') || return 0
+  say "Note: $2: opted in to agent updates from the Dashboard ($flag). The Owner can then install the Control"
+  say "  Plane's release on this server (GitHub releases only, SHA-256 verified, rolled back if the new agent does not"
+  say "  connect). To opt out, set --self-update= (empty) on its ExecStart and restart the runner."
+}
+
 write_unit() { # stdin -> $UNIT; an existing file is kept as it is
   mkdir -p "$(dirname "$UNIT")"
   if [ -e "$UNIT" ]; then
@@ -369,6 +603,104 @@ write_unit() { # stdin -> $UNIT; an existing file is kept as it is
     chmod 0644 "$UNIT"
     say "Wrote $UNIT"
   fi
+}
+
+# The CI workloads opt-in (KIN-208, KIN-210): the flag, start after Docker (so the agent stops its runners before
+# Docker on a shutdown) and, for the system user, the docker group. KIN-216: always restarted (the schedule and the
+# governor run on the node), and TimeoutStopSec leaves the agent's 60 s runner stop (the variable) plus 30 s. An
+# existing unit is kept: its agent stops the runners within 25 s, inside the old TimeoutStopSec=30s.
+ci_unit() {
+  if [ "$CI_WORKLOADS" = 1 ]; then
+    awk -v sys="$([ "$MODE" = system ] && echo 1)" '
+      /^ExecStart=/ { print $0 " --ci-workloads"; next }
+      /^After=/ { print $0 " docker.service"; next }
+      /^Restart=/ { print "Restart=always"; next }
+      /^TimeoutStopSec=/ { print "TimeoutStopSec=90s"; print "Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s"; next }
+      /^Group=/ && sys { print; print "SupplementaryGroups=docker"; next }
+      { print }'
+  else
+    cat
+  fi
+}
+
+# KIN-213: the system runner user manages the CI runners' systemd slices (kindevai-ghr*.slice: limits, start, stop)
+# without root. The rule allows only those verbs on those units, for that user; nothing else changes.
+ci_polkit() {
+  [ "$CI_WORKLOADS" = 1 ] && [ "$MODE" = system ] || return 0
+  rule=$POLKIT_DIR/50-kindevai-runner-slices.rules
+  mkdir -p "$POLKIT_DIR"
+  cat >"$TMP/polkit" <<EOF
+// Written by the Kindevai installer (KIN-213): $NAME may set limits on, start and stop the CI runner slices.
+polkit.addRule(function (action, subject) {
+  if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "$NAME") {
+    var unit = action.lookup("unit") || "";
+    var verb = action.lookup("verb") || "";
+    if (/^kindevai-ghr(-[a-z0-9]{1,32})?\\.slice\$/.test(unit) &&
+        (verb === "set-property" || verb === "start" || verb === "stop")) {
+      return polkit.Result.YES;
+    }
+  }
+});
+EOF
+  cp "$TMP/polkit" "$rule"
+  chmod 0644 "$rule"
+  say "Wrote $rule (the runner manages its CI slices without root)"
+}
+
+# KIN-232: updates from the Dashboard. The runner's unit opts in (ai-runner run --self-update=system|user); the runner
+# may only start this oneshot unit, which runs `ai-runner self-update` (as root for a system install): GitHub release
+# only, SHA-256 verified, rolled back if the new agent does not connect. Kindevai manages the file. A release without
+# the template (before KIN-232) installs none. To opt out, set --self-update= (empty) on the runner's ExecStart: the
+# merge keeps it (a removed flag would come back from the template).
+update_unit_file() { echo "$(dirname "$UNIT")/$NAME-update.service"; }
+same_file() { [ -f "$1" ] && [ "$(cat "$1")" = "$(cat "$2")" ]; } # cmp is not on every minimal system
+
+update_unit() {
+  u=$TMP/x/deploy/runner
+  case $MODE in
+    system) sed -e "s#^ExecStart=/usr/local/bin/ai-runner self-update --data-dir /var/lib/kindevai-runner #ExecStart=$EXE self-update --data-dir $DATA_DIR #" "$u/kindevai-runner-update.service" ;;
+    user) sed -e "s#^ExecStart=%h/.local/bin/ai-runner self-update --data-dir %h/.local/share/kindevai-runner #ExecStart=$EXE self-update --data-dir $DATA_DIR #" "$u/kindevai-runner-update-user.service" ;;
+  esac
+}
+
+install_update_unit() {
+  case $MODE in system | user) ;; *) return 0 ;; esac
+  [ -f "$TMP/x/deploy/runner/kindevai-runner-update.service" ] || return 0
+  file=$(update_unit_file)
+  update_unit >"$TMP/update-unit"
+  if [ "$DRY_RUN" = 1 ]; then
+    if ! same_file "$file" "$TMP/update-unit"; then say "Would write $file (agent updates from the Dashboard)"; fi
+    return 0
+  fi
+  if ! same_file "$file" "$TMP/update-unit"; then
+    mkdir -p "$(dirname "$file")"
+    cp "$TMP/update-unit" "$file"
+    chmod 0644 "$file"
+    say "Wrote $file (agent updates from the Dashboard)"
+    ctl daemon-reload || true
+  fi
+  update_polkit
+}
+
+# KIN-232: the system runner user may start the update unit, and nothing else: one verb on one unit, for that user.
+update_polkit() {
+  [ "$MODE" = system ] || return 0
+  rule=$POLKIT_DIR/50-kindevai-runner-update.rules
+  mkdir -p "$POLKIT_DIR"
+  cat >"$TMP/polkit-update" <<EOF
+// Written by the Kindevai installer (KIN-232): $NAME may start $NAME-update.service (agent updates from the
+// Dashboard), nothing else. The update unit verifies the release itself; the runner only asks for it.
+polkit.addRule(function (action, subject) {
+  if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "$NAME" &&
+      action.lookup("unit") === "$NAME-update.service" && action.lookup("verb") === "start") {
+    return polkit.Result.YES;
+  }
+});
+EOF
+  if same_file "$rule" "$TMP/polkit-update"; then return 0; fi
+  cp "$TMP/polkit-update" "$rule"
+  chmod 0644 "$rule"
+  say "Wrote $rule (the runner may start its update unit)"
 }
 
 runner_unit() {
@@ -396,6 +728,27 @@ as_service_user() {
   fi
 }
 
+# Before the download and the token prompt: any HTTP answer will do, ai-runner checks the rest. An enrolled runner
+# ignores --server, so its upgrade does not depend on the Control Plane.
+check_server() {
+  [ -n "$SERVER" ] && [ ! -e "$DATA_DIR/config.json" ] || return 0
+  host=$(printf '%s' "${SERVER#*://}" | tr '[:upper:]' '[:lower:]')
+  host=${host%%/*}
+  loopback=0
+  case $host in
+    localhost | localhost:* | '[::1]' | '[::1]:'*) loopback=1 ;;
+    127.*[!0-9.:]*) ;;
+    127.*) loopback=1 ;;
+  esac
+  # ai-runner connects to the Control Plane directly, never through HTTP(S)_PROXY: so does this check.
+  if cause=$(curl -gsS --noproxy '*' --max-time 30 -o /dev/null "${SERVER%/}/api/health" 2>&1); then return 0; fi
+  cause=$(printf '%s\n' "$cause" | head -n 1)
+  hint='Check the address, and that the Control Plane is running and reachable from this machine'
+  [ "$loopback" = 0 ] ||
+    hint="$host means this very machine: start the Control Plane here or, if it runs elsewhere, pass its public URL (--server https://...)"
+  die "cannot reach the Control Plane at $SERVER ($cause). $hint"
+}
+
 # The token goes from the terminal or the file straight to ai-runner; this script never reads it.
 enroll() {
   if [ -n "$TOKEN_FILE" ] && [ "$MODE" = system ]; then
@@ -413,15 +766,64 @@ enroll() {
   fi
 }
 
+# The runner's unit template in $TMP/runner-unit. An existing unit with --ci-workloads keeps it (KIN-234).
+runner_template() {
+  if [ -n "$UNIT" ] && [ -f "$UNIT" ] && grep -q -- '--ci-workloads' "$UNIT" && [ "$CI_WORKLOADS" = 0 ]; then
+    say "Keeping --ci-workloads of the existing $UNIT"
+    CI_WORKLOADS=1
+  fi
+  runner_unit | ci_unit >"$TMP/runner-unit"
+}
+
+# After a restart: the service stays active and systemd does not restart it for HEALTH_SECONDS.
+runner_healthy() {
+  case $MODE in system | user) ;; *) return 0 ;; esac
+  before=$(ctl show -p NRestarts --value "$NAME" 2>/dev/null) || before=''
+  i=0
+  while [ "$i" -lt "$HEALTH_SECONDS" ]; do
+    sleep 1
+    i=$((i + 1))
+  done
+  ctl is-active --quiet "$NAME" || return 1
+  after=$(ctl show -p NRestarts --value "$NAME" 2>/dev/null) || after=''
+  [ "$before" = "$after" ]
+}
+
+rollback_runner() {
+  if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
+  if [ "$REPLACED" = 0 ] && [ -z "$UNIT_BACKUP" ]; then
+    die "the runner did not stay up after the restart and there is nothing to roll back; see: $logs -u $NAME"
+  fi
+  warn "the new runner did not stay up; rolling back"
+  [ "$REPLACED" = 0 ] || mv -f "$EXE.prev" "$EXE"
+  [ -z "$UNIT_BACKUP" ] || cp -p "$UNIT_BACKUP" "$UNIT"
+  ctl daemon-reload || true
+  if ctl restart "$NAME" && runner_healthy; then
+    die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}, which is running; see: $logs -u $NAME"
+  fi
+  die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}, but that does not stay up either; see: $logs -u $NAME"
+}
+
 setup_runner() {
   check_runner_prerequisites
+  runner_template
   [ "$MODE" != system ] || ensure_user
   if [ -e "$DATA_DIR/config.json" ]; then
     [ -z "$SERVER" ] || say "This runner is already enrolled; keeping its registration"
   elif [ -n "$SERVER" ]; then
     enroll || die "enrollment failed; $EXE is installed, fix the problem and run this again"
   fi
-  [ "$MODE" = none ] || { runner_unit >"$TMP/runner-unit" && write_unit <"$TMP/runner-unit"; }
+  if [ "$CI_WORKLOADS" = 1 ]; then
+    [ "$OS" = linux ] || die "--ci-workloads needs Linux"
+    have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
+    if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
+  fi
+  case $MODE in
+    system | user) install_runner_unit "$TMP/runner-unit" ;;
+    launchd) write_unit <"$TMP/runner-unit" ;;
+  esac
+  install_update_unit
+  ci_polkit
   if [ ! -e "$DATA_DIR/config.json" ]; then
     say "Next: in the Dashboard open Runners -> Add runner, then run this again with --server, or:"
     if [ "$MODE" = system ]; then
@@ -433,8 +835,19 @@ setup_runner() {
   fi
   if [ "$MODE" = none ]; then
     say "No service manager was set up. Start the runner with: $EXE run --data-dir $DATA_DIR"
+  elif [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
+    done_ok "Nothing to do: the runner is already $VERSION"
+    return
+  elif [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
+    if ! start_service || ! runner_healthy; then rollback_runner; fi
+    [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
+    return
   else
     start_service
+    if [ "$INSTALLED" = 1 ]; then # launchd: no health check, no rollback (README)
+      [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
+      return
+    fi
   fi
   say "Next: compare the fingerprint with the runner's card in the Dashboard, approve it, then log the AI CLIs in:"
   if [ "$MODE" = system ]; then
@@ -500,8 +913,19 @@ setup_control_plane() {
     write_unit <"$TMP/cp-unit"
     kept=$(sed -n 's/^ExecStart=.* --addr[ =]\([^ ]*\).*/\1/p' "$UNIT" | head -n 1)
     ADDR=${kept:-$ADDR}
-    start_service
+    if [ "$SAME" = 1 ]; then
+      done_ok "Nothing to do: the Control Plane is already $VERSION"
+      return
+    fi
+    if ! start_service && [ "$REPLACED" = 1 ]; then
+      if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
+      rollback_control_plane
+    fi
     wait_healthy
+    if [ "$INSTALLED" = 1 ]; then
+      done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"
+      return
+    fi
   fi
   case $ADDR in
     127.* | localhost:* | '[::1]:'*) ;;
@@ -540,18 +964,79 @@ setup_caddy() {
   cat "$TMP/site"
 }
 
-wait_healthy() {
+cp_healthy() {
   case $ADDR in 0.0.0.0:* | '[::]:'* | :*) at=127.0.0.1:${ADDR##*:} ;; *) at=$ADDR ;; esac
   i=0
   until "$EXE" health --url "http://$at/api/health" >/dev/null 2>&1; do
     i=$((i + 1))
-    if [ "$i" -ge 30 ]; then
-      if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
-      die "the Control Plane did not become healthy; see: $logs -u $NAME"
-    fi
+    [ "$i" -lt 30 ] || return 1
     sleep 1
   done
+}
+
+wait_healthy() {
+  if [ "$MODE" = user ]; then logs='journalctl --user'; else logs='journalctl'; fi
+  if ! cp_healthy; then
+    [ "$REPLACED" = 1 ] || die "the Control Plane did not become healthy; see: $logs -u $NAME"
+    rollback_control_plane
+  fi
   say "The Control Plane is running on http://$at"
+}
+
+# The new release did not become healthy: the previous binary comes back. A database the new release already
+# migrated is refused by the previous one; that needs the pre-migration backup, which only the operator restores.
+rollback_control_plane() {
+  warn "the new Control Plane did not become healthy; rolling back to ${CURRENT:-the previous binary}"
+  mv -f "$EXE.prev" "$EXE"
+  start_service
+  if cp_healthy; then
+    die "the upgrade to $VERSION failed and was rolled back to ${CURRENT:-the previous version}, which is running; see: $logs -u $NAME"
+  fi
+  b='' # names are pre-migration-<UTC time>-v<from>-to-v<to>.db: the glob sorts them by time
+  for f in "$DATA_DIR"/backups/pre-migration-*.db; do
+    if [ -f "$f" ]; then b=${f##*/}; fi
+  done
+  [ -n "$b" ] || die "the upgrade to $VERSION failed and was rolled back, but the previous Control Plane does not start either; see: $logs -u $NAME"
+  die "the upgrade to $VERSION failed and was rolled back, but the previous Control Plane does not start either. If its log says \"database schema is newer\", the new release migrated the database: restore the backup taken before that. Stop $NAME, copy $DATA_DIR/backups/$b over $DATA_DIR/db/platform.db, delete $DATA_DIR/db/platform.db-wal and platform.db-shm, start $NAME (README: Automatic backup before migrations)"
+}
+
+# What this run does: a new install, or current -> target of an existing one.
+plan() {
+  detect_installed
+  if [ "$UPGRADE" = 1 ] && [ "$INSTALLED" = 0 ]; then
+    die "nothing to upgrade: no $BIN at $EXE (and no service file); install it first (without --upgrade), or pass --bin-dir/--data-dir"
+  fi
+  resolve_version
+  if [ "$INSTALLED" = 0 ]; then
+    step "Installing Kindevai $COMPONENT ${VERSION#v}"
+    return
+  fi
+  step "Upgrading Kindevai $COMPONENT: ${CURRENT:-unknown} -> ${VERSION#v}"
+  if [ "$CURRENT" = "${VERSION#v}" ]; then
+    SAME=1
+    say "The installed $BIN is already ${VERSION#v}"
+  fi
+  if [ "$COMPONENT" = control-plane ] && [ "$SAME" = 0 ]; then
+    say "The Control Plane backs its database up to $DATA_DIR/backups before it applies migrations"
+  fi
+}
+
+# Before an upgrade on a terminal, unless --yes: the operator confirms (no terminal: no question).
+confirm() {
+  [ "$INSTALLED" = 1 ] && [ "$SAME" = 0 ] && [ "$ASSUME_YES" = 0 ] && [ -t 1 ] || return 0
+  (: <"$TTY") 2>/dev/null || return 0
+  printf 'Upgrade %s to %s? [y/N] ' "$COMPONENT" "${VERSION#v}"
+  read -r answer <"$TTY" || answer=''
+  case $answer in y | Y | yes | YES) ;; *) die "cancelled; nothing was changed" ;; esac
+}
+
+dry_run() {
+  if [ "$COMPONENT" = runner ]; then
+    case $MODE in system | user) runner_template && install_runner_unit "$TMP/runner-unit" && install_update_unit ;; esac
+  fi
+  if [ "$SAME" = 1 ]; then say "Would change no binary"; else say "Would install $EXE ${VERSION#v} (the previous one kept as $EXE.prev)"; fi
+  [ "$MODE" = none ] || [ "$INSTALLED" = 0 ] || say "Would restart $NAME and check its health, rolling back on failure"
+  done_ok "Dry run: nothing was changed"
 }
 
 main() {
@@ -559,11 +1044,17 @@ main() {
   for c in curl tar awk; do have "$c" || die "$c is required"; done
   detect_platform
   set_paths
-  resolve_version
+  check_server
+  plan
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' INT TERM
   download
+  if [ "$DRY_RUN" = 1 ]; then
+    dry_run
+    return
+  fi
+  confirm
   install_binary
   case $COMPONENT in
     runner) setup_runner ;;

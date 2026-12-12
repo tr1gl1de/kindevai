@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -40,14 +40,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')"); err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +157,66 @@ func TestSourcesRaiseAndResolve(t *testing.T) {
 	}
 }
 
+// KIN-149: an Owner recovery raises its own critical alert (one per recovery, never grouped with an earlier one).
+func TestOwnerRecoveredRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, id := range []string{"r1", "r2"} {
+		if err := e.deliver(t, e.h.OwnerRecovered, "alerts.owner_recovered",
+			map[string]any{"userId": "u1", "login": "owner", "recoveryId": id, "at": "2026-12-07T12:00:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"r1", "r2"} {
+		a, ok := e.active(t, events.OwnerRecoveredDedupKey(id))
+		if !ok || a.Kind != domain.KindOwnerRecovered || a.Severity != domain.SeverityCritical || a.Subject != "owner" {
+			t.Fatalf("alert %+v, active %v", a, ok)
+		}
+	}
+	err := e.deliver(t, e.h.OwnerRecovered, "alerts.owner_recovered", map[string]any{"login": "owner"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
+// KIN-139 AC: an Owner opening a runner terminal raises an info alert per session ("Terminal opened on <runner> by
+// <user>"), which the Alert Center sends to the Owners over Telegram.
+func TestTerminalOpenedRaisesAnInfoAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened",
+		map[string]any{"runnerId": "r1", "terminalSession": "s1", "userId": "u1", "login": "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.TerminalOpenedDedupKey("s1"))
+	if !ok || a.Kind != domain.KindTerminalOpened || a.Severity != domain.SeverityInfo || a.Subject != "r1" ||
+		a.Details["login"] != "owner" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	if err := e.deliver(t, e.h.TerminalOpened, "alerts.runner_terminal_opened", map[string]any{"login": "x"}); !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
+// KIN-150: a suspected cloned passkey raises a critical alert for the Owners.
+func TestPasskeyCloneSuspectedRaisesACriticalAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"userId": "u1",
+		"login": "alice", "passkeyId": "p1", "name": "MacBook", "at": "2026-12-07T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.active(t, events.PasskeyCloneDedupKey("p1"))
+	if !ok || a.Kind != domain.KindPasskeyCloneSuspected || a.Severity != domain.SeverityCritical || a.Subject != "alice" ||
+		a.Details["name"] != "MacBook" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	err := e.deliver(t, e.h.PasskeyCloneSuspected, "alerts.passkey_clone_suspected", map[string]any{"login": "alice"})
+	if !messaging.IsPermanent(err) {
+		t.Fatalf("incomplete event: %v", err)
+	}
+}
+
 // Malformed events can never succeed: they are permanent failures, not retried.
 func TestSourcesRejectIncompleteEvents(t *testing.T) {
 	t.Parallel()
@@ -182,14 +235,7 @@ func TestSourcesRejectIncompleteEvents(t *testing.T) {
 // KIN-59: a full runner output storage is one grouped Control Plane alert; output stored again resolves it.
 func TestRunnerOutputFullGroupsAndResolves(t *testing.T) {
 	t.Parallel()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	repo := alertsdb.New(d)
 	n := 0
 	svc := &app.Service{Repo: repo, People: nobody{}, Tx: db.Transactor{DB: d},
@@ -247,6 +293,24 @@ func TestTaskFinishedRejectsBadEventsPermanently(t *testing.T) {
 		if !messaging.IsPermanent(err) {
 			t.Fatalf("%s: err = %v, want permanent", payload, err)
 		}
+	}
+}
+
+// KIN-144: a task event that can never succeed is permanent; a valid one is accepted.
+func TestTaskEventRejectsBadEventsPermanently(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.h.Svc.Notices = e.repo
+	for _, payload := range []string{`{`, `{"taskId":"t1","projectId":"p1","event":{"kind":"nope"}}`,
+		`{"projectId":"p1","event":{"kind":"merged"}}`} {
+		err := e.h.TaskEvent(t.Context(), messaging.Delivery{Topic: "telegram.task_event", Key: "k", Payload: []byte(payload)})
+		if !messaging.IsPermanent(err) {
+			t.Fatalf("%s: err = %v, want permanent", payload, err)
+		}
+	}
+	ok := map[string]any{"taskId": "t1", "projectId": "p1", "title": "x", "event": map[string]any{"kind": "pr_opened", "pullRequest": 3}}
+	if err := e.deliver(t, e.h.TaskEvent, "telegram.task_event", ok); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -378,5 +442,86 @@ func TestCLIHeldOlderThanTheLastReadyOpensNoAlert(t *testing.T) {
 	held(t0.Add(3 * time.Hour).Format(time.RFC3339Nano)) // a newer hold opens a new alert
 	if _, ok := e.active(t, key); !ok {
 		t.Fatal("a cli_held after the ready opened no alert")
+	}
+}
+
+// KIN-142: a used-up CLI window is one warning alert per runner, CLI, window and reset time; the optional ≥90%
+// notice is an info alert of its own; both resolve after the reset.
+func TestCLIUsageLimitHitRaisesAndResolves(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	resets := "2026-12-07T17:00:00Z"
+	hit := map[string]any{"runnerId": "r1", "cli": "claude", "window": "five_hour", "level": "full", "resetsAt": resets,
+		"usedPercent": 100, "at": "2026-12-07T12:00:00Z"}
+	for range 2 {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", hit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := events.CLIUsageDedupKey("full", "r1", "claude", "five_hour", resets)
+	if key != "cli-usage/r1/claude/five_hour/1796662800" {
+		t.Fatalf("dedup key = %q", key)
+	}
+	a, ok := e.active(t, key)
+	if !ok || a.Kind != domain.KindCLIUsageLimitHit || a.Severity != domain.SeverityWarning || a.ProjectID != "" ||
+		a.Details["cli"] != "claude" || a.Details["window"] != "five_hour" || a.Details["resetsAt"] != resets ||
+		a.Details["usedPercent"] != "100" || a.Occurrences != 2 {
+		t.Fatalf("alert %+v %v", a, ok)
+	}
+	high := map[string]any{"runnerId": "r1", "cli": "codex", "window": "seven_day", "level": "high", "resetsAt": resets,
+		"usedPercent": 92.4, "at": "2026-12-07T12:00:00Z"}
+	if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_high", high); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := e.active(t, events.CLIUsageDedupKey("high", "r1", "codex", "seven_day", resets)); !ok ||
+		a.Kind != domain.KindCLIUsageHigh || a.Severity != domain.SeverityInfo || a.Details["usedPercent"] != "92" {
+		t.Fatalf("high notice %+v %v", a, ok)
+	}
+	hit["at"] = "2026-12-07T17:00:30Z"
+	if err := e.deliver(t, e.h.CLIUsageReset, "alerts.cli_usage_reset", hit); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.active(t, key); ok {
+		t.Fatal("still active after the reset")
+	}
+	for _, p := range []map[string]any{{"runnerId": "r1"}, {"runnerId": "r1", "cli": "claude", "window": "w", "level": "full", "resetsAt": "soon"}} {
+		if err := e.deliver(t, e.h.CLIUsageLimitHit, "alerts.cli_usage_limit_hit", p); !messaging.IsPermanent(err) {
+			t.Fatalf("%v: err = %v, want permanent", p, err)
+		}
+	}
+}
+
+// KIN-214: a GitHub runner's alert is raised once per runner and reason and resolves on recovery.
+func TestGHRunnerAlertsAreDeduplicatedAndCleared(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	key := "ghrunner.suspended:abc:cpu_pressure"
+	ev := map[string]any{"dedupKey": key, "kind": "suspended", "runnerId": "abc", "nodeId": "n1", "name": "kdv-n1-abc",
+		"repository": "acme/app", "reason": "cpu_pressure"}
+	for range 2 {
+		if err := e.deliver(t, e.h.GHRunnerRaised, "alerts.ghrunner_raised", ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, ok := e.active(t, key)
+	if !ok || a.Kind != domain.KindGHRunnerSuspended || a.Subject != "kdv-n1-abc" || a.Occurrences != 2 ||
+		a.Details["reason"] != "cpu_pressure" {
+		t.Fatalf("alert %+v, active %v", a, ok)
+	}
+	if runners, _ := a.Refs(); len(runners) != 1 || runners[0] != "n1" {
+		t.Fatalf("refs %v", runners)
+	}
+	if err := e.deliver(t, e.h.GHRunnerCleared, "alerts.ghrunner_cleared", map[string]any{"dedupKey": key}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.active(t, key); ok {
+		t.Fatal("the alert did not resolve")
+	}
+	ev["kind"] = "other"
+	if err := e.deliver(t, e.h.GHRunnerRaised, "alerts.ghrunner_raised", ev); !messaging.IsPermanent(err) {
+		t.Fatalf("unknown kind: %v", err)
+	}
+	if err := e.deliver(t, e.h.GHRunnerCleared, "alerts.ghrunner_cleared", map[string]any{"dedupKey": "runner/x"}); !messaging.IsPermanent(err) {
+		t.Fatalf("foreign key: %v", err)
 	}
 }

@@ -39,12 +39,16 @@ type AlertView struct {
 	// KIN-61: the Owner / Project Admin may suggest an analysis task; the requested or created one, if any.
 	CanSuggestAnalysis bool              `json:"canSuggestAnalysis"`
 	AnalysisTask       *AnalysisTaskView `json:"analysisTask"`
+	// Names (KIN-179) names the runners and tasks the alert refers to by id, so the list shows names, not ids.
+	Names map[string]string `json:"names"`
 }
 
 // PreferencesRequest is the body of PUT /api/notifications/preferences.
 type PreferencesRequest struct {
 	Language string   `json:"language"`
 	Disabled []string `json:"disabled"`
+	// MutedProjects (KIN-144): projects whose task events are muted; absent keeps the stored list.
+	MutedProjects *[]string `json:"mutedProjects"`
 }
 
 // PreferencesView is the response of GET/PUT /api/notifications/preferences.
@@ -52,6 +56,7 @@ type PreferencesView struct {
 	Language       string   `json:"language"`
 	Disabled       []string `json:"disabled"`
 	Types          []string `json:"types"` // every notification type
+	MutedProjects  []string `json:"mutedProjects"`
 	TelegramLinked bool     `json:"telegramLinked"`
 }
 
@@ -107,7 +112,7 @@ func alertView(v app.View) AlertView {
 	return AlertView{ID: a.ID, ProjectID: a.ProjectID, ProjectName: v.ProjectName, Kind: string(a.Kind),
 		Severity: string(a.Severity), Subject: a.Subject, Details: d, State: string(a.State), Occurrences: a.Occurrences,
 		FirstSeenAt: a.FirstSeenAt, LastSeenAt: a.LastSeenAt, AckedAt: a.AckedAt, ClosedAt: a.ClosedAt,
-		CanManage: v.CanManage && a.Active(), CanSuggestAnalysis: v.CanSuggest, AnalysisTask: analysisView(v.Analysis)}
+		CanManage: v.CanManage && a.Active(), CanSuggestAnalysis: v.CanSuggest, AnalysisTask: analysisView(v.Analysis), Names: v.Names}
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +163,7 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request) {
 
 func preferencesView(v app.PreferencesView) PreferencesView {
 	out := PreferencesView{Language: string(v.Preferences.Language), Disabled: []string{},
-		TelegramLinked: v.TelegramLinked}
+		MutedProjects: append([]string{}, v.Preferences.MutedProjects...), TelegramLinked: v.TelegramLinked}
 	for _, t := range v.Preferences.Disabled {
 		out.Disabled = append(out.Disabled, string(t))
 	}
@@ -194,11 +199,15 @@ func (h *Handler) savePreferences(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: "too_many", Field: "disabled"})
 		return
 	}
+	if req.MutedProjects != nil && len(*req.MutedProjects) > domain.MaxMutedProjects {
+		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: "too_many", Field: "mutedProjects"})
+		return
+	}
 	types := make([]domain.NotificationType, 0, len(req.Disabled))
 	for _, t := range req.Disabled {
 		types = append(types, domain.NotificationType(t))
 	}
-	v, err := h.Service.SavePreferences(r.Context(), p, req.Language, types)
+	v, err := h.Service.SavePreferences(r.Context(), p, req.Language, types, req.MutedProjects)
 	if err != nil {
 		h.fail(w, err)
 		return

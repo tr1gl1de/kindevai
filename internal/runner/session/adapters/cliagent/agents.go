@@ -3,8 +3,10 @@
 package cliagent
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,9 +15,11 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
-// Agents is the session executor's AI CLIs (app.Agents, KIN-79): the configured adapters by agent name. The CLI
+// Agents is the session executor's AI CLIs (app.Agents, KIN-79): the configured adapters by agent name (installed
+// or not: each finds its binary when an attempt starts, KIN-285; a running attempt is never touched). The CLI
 // runs as `ai-runner agent-exec` (ExecMain) started by the attempt launcher, so it is adopted after a restart like
 // any attempt process; Follow reads the output files it writes.
 type Agents struct {
@@ -23,6 +27,9 @@ type Agents struct {
 	// Poll is how often a follower looks for new output (DefaultPoll when zero) and Save how often it reports the
 	// offsets reached (DefaultSave when zero).
 	Poll, Save time.Duration
+	// Usage receives the CLI limit windows seen in an attempt's output (KIN-141), apart from its events: observing
+	// them never changes the attempt. Nil: not observed.
+	Usage func(limits.Snapshot)
 }
 
 var _ app.Agents = (*Agents)(nil)
@@ -38,6 +45,10 @@ const (
 func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (app.AgentCommand, error) {
 	a := g.Adapters[req.Agent]
 	if a == nil {
+		return app.AgentCommand{}, fmt.Errorf("%w: %s", app.ErrNoAgent, req.Agent)
+	}
+	a, ok := a.Installed()
+	if !ok {
 		return app.AgentCommand{}, fmt.Errorf("%w: %s", app.ErrNoAgent, req.Agent)
 	}
 	if req.Workdir == "" {
@@ -59,7 +70,13 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
+	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
+		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
+		}
+		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs)
+	}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).
 		cmd.TestsFile, cmd.TestsTimeout = filepath.Join(dir, TestsCommandFile), req.TestsTimeout
@@ -70,7 +87,8 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	return cmd, nil
 }
 
-// Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output.
+// Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output, also
+// while a CLI is not installed (an attempt started before may still run).
 func (g *Agents) Secrets() []string {
 	var out []string
 	for _, a := range g.Adapters {
@@ -113,6 +131,9 @@ func (g *Agents) Follow(agent, dir string, h app.AgentFollow) (app.AgentFollower
 	}
 	f := &follower{dir: dir, h: h, parser: d.Parser(), maxLine: maxLine, poll: poll, save: save,
 		stop: make(chan struct{}), done: make(chan struct{})}
+	if g.Usage != nil {
+		f.usage, f.observe = UsageExtractor(agent), g.Usage
+	}
 	f.out.from, f.errs.from = h.From.Stdout, h.From.Stderr
 	go f.run()
 	return f, nil
@@ -129,6 +150,8 @@ type follower struct {
 	dir     string
 	h       app.AgentFollow
 	parser  Parser
+	usage   UsageExtract          // the CLI's limit windows (KIN-141); nil: not observed
+	observe func(limits.Snapshot) // where they go
 	maxLine int
 	poll    time.Duration
 	save    time.Duration
@@ -256,6 +279,11 @@ func (f *follower) parse(line []byte, send bool) {
 		f.tr.Apply(e)
 		if send && f.h.OnEvent != nil {
 			f.h.OnEvent(e)
+		}
+	}
+	if send && f.usage != nil { // a line re-read after a restart was observed before
+		if s, ok := f.usage(line, time.Now(), limits.SourceStream); ok {
+			f.observe(s)
 		}
 	}
 }

@@ -72,6 +72,9 @@ type Assignment struct {
 	Base string
 	// Token is the short-lived git credential for Repository (KIN-28/KIN-29), held in memory only.
 	Token Secret
+	// OutputsToken authorizes uploading the attempt's agent artifacts (KIN-132); kept in the attempt's journal record
+	// so a restarted runner still returns them.
+	OutputsToken Secret
 	// The AI CLI run (KIN-79; Adapter AgentClaude or AgentCodex): the model, the role the step runs as, the
 	// prompt/context package, the native session id to resume, the permission bypass request and the run's timeout
 	// (0: DefaultAgentTimeout).
@@ -94,7 +97,18 @@ type Assignment struct {
 	Attachments []AttachmentRef
 	// Delivered is where they were put (set by the executor before the launch).
 	Delivered Delivered
+	// ForbiddenFiles are the task's plan chat attachments a publish attempt must not push (KIN-229).
+	ForbiddenFiles []FileDigest
 }
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string
+	Size   int64
+}
+
+// MaxForbiddenFiles bounds Assignment.ForbiddenFiles.
+const MaxForbiddenFiles = 500
 
 // RoleReviewer is the platform role of a reviewer attempt: its CLI runs read-only (KIN-35).
 const RoleReviewer = "reviewer"
@@ -199,6 +213,9 @@ func CheckAssignment(a Assignment, p Policy) error {
 	if err := checkAttachments(a); err != nil {
 		return err
 	}
+	if err := checkForbiddenFiles(a); err != nil {
+		return err
+	}
 	if len(p.Projects) > 0 && !slices.Contains(p.Projects, a.Project) {
 		return fmt.Errorf("%w: %s", ErrProjectNotAllowed, a.Project)
 	}
@@ -301,6 +318,11 @@ type Record struct {
 	// Sandbox is the strict egress sandbox the attempt runs in (KIN-81; nil: none): a restarted runner serves its
 	// proxy adapter again at Endpoint, with the profile of (Project, Role), or stops the attempt.
 	Sandbox *SandboxRef `json:"sandbox,omitempty"`
+	// OutputsToken is the attempt's artifact upload token (KIN-132; "" none: the attempt has no outbox), kept so a
+	// restarted runner still returns its files (the journal is the runner's own, 0600); Outputs is how far they were
+	// returned.
+	OutputsToken string         `json:"outputsToken,omitempty"`
+	Outputs      *OutputsResult `json:"outputs,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.
@@ -314,4 +336,21 @@ type SandboxRef struct {
 type OutputOffsets struct {
 	Stdout int64 `json:"stdout,omitempty"`
 	Stderr int64 `json:"stderr,omitempty"`
+}
+
+// checkForbiddenFiles validates a publish assignment's forbidden files (KIN-229): only a publish attempt carries
+// them, bounded, each a lowercase hex SHA-256 of a non-empty file.
+func checkForbiddenFiles(a Assignment) error {
+	if len(a.ForbiddenFiles) == 0 {
+		return nil
+	}
+	if !a.Publish() || len(a.ForbiddenFiles) > MaxForbiddenFiles {
+		return bad("forbidden files")
+	}
+	for _, f := range a.ForbiddenFiles {
+		if f.Size < 1 || !sha256Re.MatchString(f.SHA256) {
+			return bad("forbidden file")
+		}
+	}
+	return nil
 }

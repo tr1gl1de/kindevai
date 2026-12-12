@@ -181,12 +181,7 @@ func wireStrictEgress(wf *workflowapp.Service, strict func(ctx context.Context, 
 // runs the mock agent, whose planner names its step after the scenario.
 type runnerDispatcher struct{ ch *runnersapp.Channel }
 
-func mockScenario(stepKey string) string {
-	if slices.Contains(protocol.MockScenarios, stepKey) {
-		return stepKey
-	}
-	return protocol.ScenarioSuccess
-}
+func mockScenario(stepKey string) string { return workflowapp.MockScenarioOf(stepKey) }
 
 func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflowapp.Assignment) error {
 	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, assignBody(a))
@@ -207,6 +202,11 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
+	}
+	if a.Agent == workflowdomain.AgentPublish { // KIN-229: the runner refuses to push a copy of the task's attachments
+		for _, f := range a.ForbiddenFiles {
+			body.ForbiddenFiles = append(body.ForbiddenFiles, protocol.FileDigest{SHA256: f.SHA256, Size: f.Size})
+		}
 	}
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)

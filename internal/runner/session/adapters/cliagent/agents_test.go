@@ -4,10 +4,13 @@ package cliagent
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
 // The test binary doubles as `ai-runner agent-exec`.
@@ -367,5 +371,106 @@ func TestPrepareWritesTheTestCommandAndTheResultIsRead(t *testing.T) {
 	}
 	if r := readTestsRun(t.TempDir()); r != nil {
 		t.Fatalf("run without a test command %+v", r)
+	}
+}
+
+// TestFollowObservesUsagePassively (KIN-141): the limit windows in an attempt's output reach Agents.Usage while the
+// attempt's events and result stay exactly as without it; lines re-read after a restart are not observed again.
+func TestFollowObservesUsagePassively(t *testing.T) {
+	t.Parallel()
+	run := func(file string, from int64, observe bool) ([]limits.Snapshot, []domain.AgentEvent, domain.AgentResult) {
+		state := t.TempDir()
+		copyFile(t, file, filepath.Join(state, StdoutFile))
+		var (
+			mu     sync.Mutex
+			snaps  []limits.Snapshot
+			events []domain.AgentEvent
+		)
+		g := &Agents{Poll: 5 * time.Millisecond}
+		if observe {
+			g.Usage = func(s limits.Snapshot) { mu.Lock(); snaps = append(snaps, s); mu.Unlock() }
+		}
+		fl, err := g.Follow(domain.AgentClaude, state, app.AgentFollow{From: domain.OutputOffsets{Stdout: from},
+			OnEvent: func(e domain.AgentEvent) { mu.Lock(); events = append(events, e); mu.Unlock() }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := fl.Finish(domain.Exit{}, "")
+		mu.Lock()
+		defer mu.Unlock()
+		return snaps, events, res
+	}
+	for _, f := range []string{"testdata/claude/read.jsonl", "testdata/claude/rate-limit.jsonl"} {
+		snaps, evs, res := run(f, 0, true)
+		_, plainEvs, plainRes := run(f, 0, false)
+		if len(snaps) != 1 || snaps[0].CLI != domain.AgentClaude || snaps[0].Source != limits.SourceStream {
+			t.Fatalf("%s: snapshots %+v", f, snaps)
+		}
+		if !reflect.DeepEqual(evs, plainEvs) || !reflect.DeepEqual(res, plainRes) {
+			t.Fatalf("%s: observing usage changed the attempt: %+v vs %+v", f, res, plainRes)
+		}
+	}
+	all, _ := os.ReadFile("testdata/claude/read.jsonl")
+	if snaps, _, _ := run("testdata/claude/read.jsonl", int64(len(all)), true); len(snaps) != 0 {
+		t.Fatalf("replayed lines observed again: %+v", snaps)
+	}
+}
+
+// AC (KIN-132): Prepare names the outbox to the CLI ($KINDEV_OUTPUTS) and to agent-exec (Collect); after the CLI
+// exited agent-exec collects it (the report taken, the symlink skipped) before it records the end.
+func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	state := t.TempDir()
+	outbox := filepath.Join(state, domain.OutputsDir)
+	if err := os.Mkdir(outbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := agentsFor(f, Claude{})
+	cmd, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: f.workdir, Timeout: time.Minute,
+		Outputs: outbox}, "x", domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) {
+		t.Fatalf("command %+v", cmd)
+	}
+	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs")
+	_ = run.Wait()
+	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
+	if err != nil {
+		t.Fatalf("no manifest: %v", err)
+	}
+	var m domain.Collected
+	if err := json.Unmarshal(b, &m); err != nil || len(m.Files) != 1 || m.Files[0].Name != "report.md" ||
+		len(m.Skipped) != 1 || m.Skipped[0].Reason != domain.SkipSymlink {
+		t.Fatalf("manifest %s", b)
+	}
+	if _, ok := ReadEnd(state); !ok {
+		t.Fatal("no end recorded")
+	}
+}
+
+// AC (KIN-132 review): a CLI stopped by the attempt's timeout still has its outbox collected (the timeout's own
+// SIGTERM to the group is not a cancel).
+func TestExecCollectsAfterATimeout(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	state := t.TempDir()
+	outbox := filepath.Join(state, domain.OutputsDir)
+	if err := os.Mkdir(outbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outbox, "partial.md"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := runExecWith(t, f, state, 300*time.Millisecond, []string{"--collect", outbox}, "FAKE_MODE=hang")
+	_ = run.Wait()
+	if e, ok := ReadEnd(state); !ok || !e.TimedOut {
+		t.Fatalf("end %+v %v", e, ok)
+	}
+	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
+	if err != nil || !strings.Contains(string(b), "partial.md") {
+		t.Fatalf("manifest %s %v", b, err)
 	}
 }

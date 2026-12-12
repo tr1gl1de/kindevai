@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"crypto/rand"
+	"reflect"
 	"testing"
 	"time"
 
@@ -79,14 +80,28 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 
 	c, _ := domain.NewCapabilities("linux", "arm64", true, false, []domain.Tool{{Name: "codex", Version: "0.5"}, {Name: "git", Version: "2.43"}}, t0)
 	c, _ = c.WithMaxParallelSteps(4)
+	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
+	c.Terminal = true                              // KIN-138
+	if cmds, err := r.AdvertisedCommands(ctx, "r1"); err != nil || cmds != nil {
+		t.Fatalf("AdvertisedCommands before a report = %v, %v; want nil (legacy)", cmds, err)
+	}
+	c, _ = c.WithAgent("1.4.0", []string{"execution.assign", "agent.update"}) // KIN-231
+	c.Workloads = &domain.WorkloadsSupport{Docker: true, CgroupV2: true, CgroupDriver: "systemd", PSI: true,
+		StrictSandbox: true, Modes: []string{"dind", "isolated"}} // KIN-214
 	if err := r.SaveCapabilities(ctx, "r1", c); err != nil {
 		t.Fatal(err)
 	}
 	tel, _ = r.Telemetry(ctx)
 	got := tel["r1"].Capabilities
 	if got == nil || got.Arch != "arm64" || !got.WSL || len(got.Tools) != 2 || got.Tools[1].Version != "2.43" ||
-		!got.ReportedAt.Equal(t0) || got.MaxParallelSteps != 4 {
+		!got.ReportedAt.Equal(t0) || got.MaxParallelSteps != 4 ||
+		len(got.SeededRepos) != 1 || got.SeededRepos[0] != "acme/api" || !got.Terminal ||
+		!reflect.DeepEqual(got.Workloads, c.Workloads) || got.AgentVersion != "1.4.0" ||
+		!reflect.DeepEqual(got.Commands, []string{"agent.update", "execution.assign"}) {
 		t.Fatalf("capabilities = %+v", got)
+	}
+	if cmds, err := r.AdvertisedCommands(ctx, "r1"); err != nil || !reflect.DeepEqual(cmds, got.Commands) {
+		t.Fatalf("AdvertisedCommands = %v, %v", cmds, err)
 	}
 	if tel["r1"].LastHeartbeatAt == nil {
 		t.Fatal("capabilities overwrote the heartbeat")
@@ -199,5 +214,48 @@ func TestSpaceConsumersReplaceAndMachineHistory(t *testing.T) {
 	}
 	if s := h[domain.RoleWorkspaces]; len(h) != 1 || len(s) != 2 || !s[0].Hour.Equal(t0) || !s[1].Hour.Equal(t0.Add(2*time.Hour)) {
 		t.Fatalf("history = %+v", h)
+	}
+}
+
+// KIN-231 review finding: an unreadable capability report falls back to the legacy command set instead of failing
+// every command to that runner (including execution.assign and cancel).
+func TestAdvertisedCommandsOfACorruptReportFallBackToLegacy(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	runnerWith(t, r, "r1", true)
+	if _, err := d.ExecContext(t.Context(), `INSERT INTO runner_telemetry(runner_id, capabilities, capabilities_at)
+		VALUES ('r1', '{not json', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if cmds, err := r.AdvertisedCommands(t.Context(), "r1"); err != nil || cmds != nil {
+		t.Fatalf("AdvertisedCommands = %v, %v; want nil (legacy), no error", cmds, err)
+	}
+}
+
+// KIN-232: the self-update outcome is stored with the capabilities and read back per runner.
+func TestRunnerCapabilitiesWithUpdateResult(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	ctx := t.Context()
+	runnerWith(t, r, "r1", true)
+	if c, err := r.RunnerCapabilities(ctx, "r1"); c != nil || err != nil {
+		t.Fatalf("before a report: %+v, %v", c, err)
+	}
+	c, _ := domain.NewCapabilities("linux", "amd64", false, false, nil, t0)
+	c, _ = c.WithAgent("1.5.0", []string{"agent.update"})
+	c.Update = &domain.AgentUpdateResult{RequestID: "q1", Version: "1.5.0", From: "1.4.0", Status: "rolled_back",
+		Error: "did not connect", At: t0}
+	if err := r.SaveCapabilities(ctx, "r1", c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.RunnerCapabilities(ctx, "r1")
+	if err != nil || got == nil || got.AgentVersion != "1.5.0" || !reflect.DeepEqual(got.Update, c.Update) {
+		t.Fatalf("RunnerCapabilities = %+v, %v", got, err)
+	}
+	tel, _ := r.Telemetry(ctx)
+	if !reflect.DeepEqual(tel["r1"].Capabilities.Update, c.Update) {
+		t.Fatalf("telemetry update %+v", tel["r1"].Capabilities.Update)
 	}
 }

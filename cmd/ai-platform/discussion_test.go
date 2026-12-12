@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
+	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -129,6 +131,9 @@ func (cp *controlPlane) auditKinds(t *testing.T) string {
 			t.Fatal(err)
 		}
 		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return strings.Join(out, " ")
 }
@@ -406,5 +411,62 @@ func TestPlanDiscussionWaitsForARunnerTimesOutAndRetries(t *testing.T) {
 	if len(th.Messages) != 2 || th.Messages[0].Status != workflow.MessageAnswered || th.Messages[1].Text != "Nothing to add." ||
 		th.Used != 1 {
 		t.Fatalf("after retry: %+v", th.Messages)
+	}
+}
+
+// planAnswerEvents returns the participants of each telegram.task_event plan_answer of the task.
+func planAnswerEvents(t *testing.T, cp *controlPlane, taskID string) [][]string {
+	t.Helper()
+	rows, err := cp.inst.DB.QueryContext(t.Context(), "SELECT payload FROM outbox_events WHERE topic = ? AND idempotency_key LIKE ? ORDER BY id",
+		workflownotify.TopicTaskEvent, "task/"+taskID+"/plan_answer/%")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out [][]string
+	for rows.Next() {
+		var b []byte
+		var p workflownotify.Payload
+		if err := rows.Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &p); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, p.Participants)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// KIN-144 AC: the AI's answer in the plan chat is announced only to the discussion's participants who are not on
+// its page (no read of the thread within the last 30 s).
+func TestPlanAnswerIsAnnouncedToParticipantsAway(t *testing.T) {
+	t.Parallel()
+	cp, runnerID, _, clk := chatCP(t, t.TempDir())
+	ctx := t.Context()
+	task := plannedTask(t, cp, clk, runnerID, planJSON("Login", "L2", "internal/login/**"))
+	ask := func(text string) {
+		t.Helper()
+		if _, err := cp.wf.PostMessage(ctx, ownerP, task.ID, text); err != nil {
+			t.Fatal(err)
+		}
+		if err := cp.wf.Schedule(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask("Is one step enough?")
+	clk.Add(time.Minute)
+	playTurn(t, cp, clk, runnerID, protocol.AgentReport{Session: "sess-1", Result: "Yes."}, time.Second)
+	if got := planAnswerEvents(t, cp, task.ID); len(got) != 1 || len(got[0]) != 1 || got[0][0] != ownerP.UserID {
+		t.Fatalf("answer events while away = %v", got)
+	}
+	ask("And the tests?")
+	cp.thread(t, task.ID) // the owner is on the page
+	playTurn(t, cp, clk, runnerID, protocol.AgentReport{Session: "sess-1", Result: "Covered."}, time.Second)
+	if got := planAnswerEvents(t, cp, task.ID); len(got) != 1 {
+		t.Fatalf("answer announced to a reader on the page: %v", got)
 	}
 }

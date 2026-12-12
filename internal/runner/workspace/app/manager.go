@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
@@ -87,6 +88,13 @@ type Git interface {
 	RemoveWorktree(ctx context.Context, mirror, dir string) error
 	// Push publishes commit sha of the mirror to branch of repository, fast-forward only (KIN-36).
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
+}
+
+// LeakScanner is implemented by a Git that can check a work branch for copies of given files (KIN-229).
+type LeakScanner interface {
+	// Leaks returns the paths of files head added or changed since its merge base with base (a branch of the
+	// repository) whose content is one of files.
+	Leaks(ctx context.Context, mirror, base, head string, files []domain.FileDigest) ([]string, error)
 }
 
 // Scanner discovers instruction files below a worktree without following symlinks out of it.
@@ -187,6 +195,7 @@ type Manager struct {
 	worktrees map[string]chan struct{}
 	once      sync.Once
 	slots     chan struct{}
+	using     map[string]int // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }
 
 // acquire takes a token of sem (a buffered channel used as a lock or semaphore), reporting queued first when it
@@ -227,10 +236,11 @@ func (m *Manager) mirrorSem(locks *map[string]chan struct{}, mirror string) chan
 	if *locks == nil {
 		*locks = map[string]chan struct{}{}
 	}
-	sem, ok := (*locks)[mirror]
+	k := mirrorKey(mirror)
+	sem, ok := (*locks)[k]
 	if !ok {
 		sem = make(chan struct{}, 1)
-		(*locks)[mirror] = sem
+		(*locks)[k] = sem
 	}
 	return sem
 }
@@ -266,6 +276,7 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	}
 	leaf, _ := domain.Leaf(r.Task, r.Step) // valid: WorkBranch checked it
 	mirror, dir := m.Store.MirrorPath(owner, name), m.Store.WorktreePath(owner, name, leaf)
+	defer m.use(mirror)()
 	unlock, err := m.Store.Lock(dir)
 	if err != nil {
 		return Prepared{}, err
@@ -439,6 +450,39 @@ type PushRequest struct {
 	Repository string
 	Head       string
 	Token      Token
+	// Forbidden are files the work must not contain (KIN-229: the task's plan chat attachments), checked in what
+	// Head changed since its merge base with Base (the repository's integration branch) before anything is pushed.
+	Base      string
+	Forbidden []domain.FileDigest
+}
+
+// ErrAttachmentInWork: the work branch contains a copy of a plan chat attachment of the task (KIN-229).
+var ErrAttachmentInWork = errors.New("the work contains a copy of a plan chat attachment of this task")
+
+// checkLeaks refuses a push whose work contains one of r.Forbidden (KIN-229). A Git that cannot check, or a
+// request without a base to check against, refuses too: an unchecked push could publish an attachment.
+func (m *Manager) checkLeaks(ctx context.Context, mirror string, r PushRequest) error {
+	if len(r.Forbidden) == 0 {
+		return nil
+	}
+	ls, ok := m.Git.(LeakScanner)
+	if !ok || r.Base == "" {
+		return fmt.Errorf("%w: this runner cannot check the work for attachments", ErrAttachmentInWork)
+	}
+	paths, err := ls.Leaks(ctx, mirror, r.Base, r.Head, r.Forbidden)
+	if err != nil {
+		return fmt.Errorf("checking the work for attachments: %w", err)
+	}
+	if len(paths) > 0 {
+		const shown = 5
+		list := strings.Join(paths[:min(len(paths), shown)], ", ")
+		if len(paths) > shown {
+			list += fmt.Sprintf(" and %d more", len(paths)-shown)
+		}
+		return fmt.Errorf("%w: %s; remove it from the branch (attachments are untrusted data, never committed)",
+			ErrAttachmentInWork, list)
+	}
+	return nil
 }
 
 // Push publishes the step's work branch (feature/<task>--<step>) at r.Head from the repository cache to the
@@ -454,12 +498,16 @@ func (m *Manager) Push(ctx context.Context, r PushRequest) (string, error) {
 		return "", err
 	}
 	mirror := m.Store.MirrorPath(owner, name)
+	defer m.use(mirror)()
 	queued := true // nothing to report
 	release, err := acquire(ctx, m.mirrorSem(&m.fetches, mirror), Request{}, &queued)
 	if err != nil {
 		return "", err
 	}
 	defer release()
+	if err := m.checkLeaks(ctx, mirror, r); err != nil {
+		return "", err
+	}
 	if err := m.Git.Push(ctx, mirror, r.Repository, branch, r.Head, r.Token); err != nil {
 		return "", fmt.Errorf("pushing %s: %w", branch, err)
 	}

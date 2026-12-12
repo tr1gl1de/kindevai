@@ -4,7 +4,7 @@ name: CI
 # Production releases live in release.yml: every push to main is released automatically (KIN-A-20, KIN-127).
 on:
   pull_request:
-    branches: [dev, main] # main: the owner's promotion PR gets the same checks
+    branches: [dev, main] # the release PR dev -> main: see the jobs' `if` below
   push:
     branches: [dev, main]
 
@@ -15,11 +15,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# KIN-293: the release PR's head is dev, and the push to dev already runs every job on that commit (the PR shows those
+# checks), so on that PR the jobs skip instead of running twice. Any other PR into main is checked in full, and
+# release.yml lints, scans and tests the merged commit again before it tags. `label` is <owner>:<branch>, so a fork's
+# own "dev" does not match; it is empty outside pull requests.
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
 
 jobs:
   lint:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -27,7 +32,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -40,6 +45,7 @@ jobs:
       - run: make lint
 
   test:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,7 +53,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -55,13 +61,15 @@ jobs:
       - run: npm --prefix web ci
       - name: Go tests with coverage (-race)
         run: make cover
+      - name: Time budgets of the board, blockers and queues
+        run: make test-budget
       - name: Web tests
         run: npm --prefix web test -- --run
       - name: Git guard hook tests
         run: make test-hooks
       - name: Helper script tests
         run: make test-scripts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: coverage.out
@@ -70,6 +78,7 @@ jobs:
   # Integration tests (//go:build integration), e.g. the strict egress sandbox (KIN-31): real user, network and
   # mount namespaces with nftables, so the job enables unprivileged user namespaces and installs nft.
   integration:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -84,8 +93,12 @@ jobs:
       - run: make test-integration
         env:
           KINDEV_REQUIRE_SANDBOX: "1" # the sandbox tests must run here, never skip
+          KINDEV_REQUIRE_DOCKER: "1" # real daemon: CI workloads Docker adapter (KIN-212), SSH provisioning sshd container (KIN-210)
+          KINDEV_REQUIRE_CGROUP_LIMITS: "1" # runner slice limits, set through passwordless sudo
+          GO_TEST_TIMEOUT: 15m # cold pulls of the runner and dind images
 
   vuln:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -93,7 +106,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -102,6 +115,7 @@ jobs:
       - run: make vuln
 
   build:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -109,7 +123,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -123,6 +137,7 @@ jobs:
           args: check
 
   workflows:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -133,6 +148,7 @@ jobs:
           args: -color
 
   docker:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -182,7 +198,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -195,7 +211,7 @@ jobs:
       # Run artifacts, not a release: a moving tag would need the `workflows` permission (GITHUB_TOKEN never has
       # it) whenever dev changes a workflow file, and a tag named like the dev branch makes `dev` ambiguous.
       - name: Upload the dev binaries
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ai-platform-dev-${{ github.sha }}
           path: |

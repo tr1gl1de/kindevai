@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"time"
 
@@ -13,7 +11,7 @@ import (
 )
 
 // Plan chat attachments (KIN-123): upload a draft (multipart, one part "file", streamed — never parsed into memory
-// or temp files by net/http), remove a draft, download. Downloads are served as attachments (inline only for
+// or temp files by net/http), remove a draft (or, for a manager, delete a sent file: KIN-229), download. Downloads are served as attachments (inline only for
 // raster images, for previews) with nosniff and a sandbox CSP, so a stored file never runs as a page of this origin.
 
 // AttachmentView is one attachment.
@@ -24,6 +22,10 @@ type AttachmentView struct {
 	ContentType string    `json:"contentType"`
 	Kind        string    `json:"kind"` // image | video | text | document | archive
 	CreatedAt   time.Time `json:"createdAt"`
+	// PurgedAt is set once the file was removed (KIN-229) and PurgeReason says why (task_finished | expired |
+	// deleted): only the metadata is left, the download answers 410.
+	PurgedAt    *time.Time `json:"purgedAt,omitempty"`
+	PurgeReason string     `json:"purgeReason,omitempty"`
 }
 
 // AttachmentLimitsView is the attachment limits a message must keep.
@@ -41,19 +43,14 @@ type AttachmentErrorBody struct {
 	Limit   int64  `json:"limit,omitempty"`
 }
 
-// Timeouts of one transfer: a 20 MiB file over a slow mobile link takes minutes (the server's own 30 s/60 s read
-// and write timeouts are for JSON requests).
-const (
-	uploadTimeout   = 15 * time.Minute
-	downloadTimeout = 15 * time.Minute
-	// uploadIdle is the longest an upload may send nothing: a stalled client frees its upload slot.
-	uploadIdle     = time.Minute
-	multipartSlack = 64 << 10 // multipart headers and boundaries around the file
-)
-
 func attachmentView(a domain.Attachment) AttachmentView {
-	return AttachmentView{ID: a.ID, Name: a.Name, Size: a.Size, ContentType: a.ContentType, Kind: string(a.Kind),
+	v := AttachmentView{ID: a.ID, Name: a.Name, Size: a.Size, ContentType: a.ContentType, Kind: string(a.Kind),
 		CreatedAt: a.CreatedAt}
+	if a.Purged() {
+		at := a.PurgedAt
+		v.PurgedAt, v.PurgeReason = &at, string(a.PurgeReason)
+	}
+	return v
 }
 
 func attachmentViews(list []domain.Attachment) []AttachmentView {
@@ -96,6 +93,8 @@ func (h *Handler) attachmentFail(w http.ResponseWriter, err error) {
 		l := h.Service.AttachmentLimitsInUse()
 		httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, AttachmentErrorBody{Error: domain.AttachmentFileTooLarge,
 			Message: "the file is too large", Limit: l.MaxFileBytes})
+	case errors.Is(err, domain.ErrAttachmentPurged):
+		httpx.WriteError(w, http.StatusGone, "attachment_purged", "the file was removed; only its name and size are kept")
 	case errors.Is(err, app.ErrAttachmentsUnavailable):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "attachments_unavailable", "attachments are not configured")
 	default:
@@ -108,60 +107,25 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rc := http.NewResponseController(w)
-	end := time.Now().Add(uploadTimeout)
-	_ = rc.SetWriteDeadline(end) // not every writer supports deadlines (tests); the server's defaults stay then
-	r.Body = http.MaxBytesReader(w, &idleReader{r: r.Body, rc: rc, end: end},
-		h.Service.AttachmentLimitsInUse().MaxFileBytes+multipartSlack)
-	mr, err := r.MultipartReader()
-	if err != nil {
+	part, err := httpx.FilePart(w, r, h.Service.AttachmentLimitsInUse().MaxFileBytes)
+	switch {
+	case errors.Is(err, httpx.ErrNotMultipart):
 		httpx.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be multipart/form-data")
 		return
-	}
-	part, err := mr.NextPart()
-	if err != nil {
-		h.attachmentFail(w, maxBytes(err, &domain.ValidationError{Field: "file", Code: "file_required"}))
+	case errors.Is(err, httpx.ErrFileRequired):
+		h.fail(w, &domain.ValidationError{Field: "file", Code: "file_required"})
+		return
+	case err != nil:
+		h.attachmentFail(w, err)
 		return
 	}
 	defer func() { _ = part.Close() }()
-	if part.FormName() != "file" || part.FileName() == "" {
-		h.fail(w, &domain.ValidationError{Field: "file", Code: "file_required"})
-		return
-	}
 	a, err := h.Service.UploadAttachment(r.Context(), p, r.PathValue("id"), part.FileName(), part)
 	if err != nil {
 		h.attachmentFail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, attachmentView(a))
-}
-
-// idleReader moves the connection's read deadline before every read: at most uploadIdle without data, never past
-// end (the whole upload's bound).
-type idleReader struct {
-	r   io.ReadCloser
-	rc  *http.ResponseController
-	end time.Time
-}
-
-func (i *idleReader) Read(p []byte) (int, error) {
-	at := time.Now().Add(uploadIdle)
-	if at.After(i.end) {
-		at = i.end
-	}
-	_ = i.rc.SetReadDeadline(at)
-	return i.r.Read(p)
-}
-
-func (i *idleReader) Close() error { return i.r.Close() }
-
-// maxBytes keeps a body-size error, otherwise err.
-func maxBytes(got, otherwise error) error {
-	var tooBig *http.MaxBytesError
-	if errors.As(got, &tooBig) {
-		return got
-	}
-	return otherwise
 }
 
 func (h *Handler) removeAttachment(w http.ResponseWriter, r *http.Request) {
@@ -187,21 +151,6 @@ func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadTimeout))
-	disposition := "attachment"
-	if a.Kind == domain.AttachmentImage {
-		disposition = "inline" // previews; raster images only (SVG is stored as text)
-	}
-	hd := w.Header()
-	hd.Set("Content-Type", a.ContentType)
-	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}); cd != "" {
-		hd.Set("Content-Disposition", cd)
-	} else {
-		hd.Set("Content-Disposition", disposition)
-	}
-	hd.Set("X-Content-Type-Options", "nosniff")
-	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	hd.Set("Cache-Control", "private, no-cache")
-	hd.Set("ETag", `"`+a.SHA256+`"`)
-	http.ServeContent(w, r, "", a.CreatedAt, f)
+	httpx.ServeUntrustedFile(w, r, httpx.UntrustedFile{Name: a.Name, ContentType: a.ContentType,
+		Inline: a.Kind == domain.AttachmentImage, SHA256: a.SHA256, Modified: a.CreatedAt}, f)
 }

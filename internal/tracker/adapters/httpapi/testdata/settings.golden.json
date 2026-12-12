@@ -1,0 +1,38 @@
+{
+  "projectId": "p1",
+  "provider": "local",
+  "key": "DEMO",
+  "keyLocked": true,
+  "version": 7,
+  "autoRunColumnId": "c-doing",
+  "stateMap": {
+    "VERIFYING": "in_progress"
+  },
+  "defaultStateMap": {
+    "VERIFYING": "review"
+  },
+  "columns": [
+    {
+      "id": "c-todo",
+      "name": "To do",
+      "position": 0,
+      "category": "todo",
+      "count": 1
+    },
+    {
+      "id": "c-doing",
+      "name": "In progress",
+      "position": 1,
+      "category": "in_progress",
+      "wipLimit": 3,
+      "count": 1
+    },
+    {
+      "id": "c-done",
+      "name": "Done",
+      "position": 2,
+      "category": "done",
+      "count": 0
+    }
+  ]
+}

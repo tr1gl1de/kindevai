@@ -3,10 +3,12 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -17,7 +19,8 @@ func (f *fakeOutbox) Enqueue(_ context.Context, m messaging.Message) error {
 	return nil
 }
 
-func TestTaskFinishedEnqueuesOneEventPerStateChange(t *testing.T) {
+// KIN-144 AC: one outbox message per event, keyed task/<id>/<event>/<seq>, carrying ids, codes and numbers only.
+func TestTaskEventEnqueuesOneKeyedEvent(t *testing.T) {
 	t.Parallel()
 	ob := &fakeOutbox{}
 	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
@@ -25,23 +28,25 @@ func TestTaskFinishedEnqueuesOneEventPerStateChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task.State = domain.TaskFailed
-	if err := (Notifier{Outbox: ob}).TaskFinished(t.Context(), task); err != nil {
+	ev := app.TaskEvent{Kind: app.EventArtifacts, Seq: "att1", Count: 2, Names: []string{"a.md", "b.zip"},
+		Artifacts: []string{"A1", "A2"}, Participants: []string{"u2"}}
+	if err := (Notifier{Outbox: ob}).TaskEvent(t.Context(), task, ev); err != nil {
 		t.Fatal(err)
 	}
 	if len(ob.msgs) != 1 {
 		t.Fatalf("messages = %d", len(ob.msgs))
 	}
 	m := ob.msgs[0]
-	if m.Adapter != Adapter || m.Topic != TopicTaskFinished || m.Key != "task/t1/FAILED" {
+	if m.Adapter != Adapter || m.Topic != TopicTaskEvent || m.Key != "task/t1/artifacts/att1" {
 		t.Fatalf("message = %s %s %s", m.Adapter, m.Topic, m.Key)
 	}
 	var p Payload
 	if err := json.Unmarshal(m.Payload, &p); err != nil {
 		t.Fatal(err)
 	}
-	want := Payload{TaskID: "t1", ProjectID: "p1", State: "FAILED", Title: "Fix login", CreatedBy: "u1"}
-	if p != want {
+	want := Payload{TaskID: "t1", ProjectID: "p1", Title: "Fix login", CreatedBy: "u1",
+		Event: Event{Kind: "artifacts", Count: 2, Names: []string{"a.md", "b.zip"}, Artifacts: []string{"A1", "A2"}}, Participants: []string{"u2"}}
+	if !reflect.DeepEqual(p, want) {
 		t.Fatalf("payload = %+v, want %+v", p, want)
 	}
 }

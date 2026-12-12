@@ -96,6 +96,8 @@ func ciError(err error) error {
 	case errors.Is(err, integrations.ErrNotMergeable), errors.Is(err, integrations.ErrNotFound),
 		errors.Is(err, integrations.ErrNotInstalled), errors.Is(err, integrations.ErrNotConfigured):
 		return messaging.Permanent(err)
+	case errors.Is(err, integrations.ErrInstallationUnknown): // KIN-262: the repository is still being read
+		return messaging.NotReady(err)
 	}
 	return err
 }

@@ -1,0 +1,162 @@
+/* KIN-151: account Security page — passkeys, Telegram and password as cards in sign-in order (brand tokens only). */
+.security-intro {
+  color: var(--muted);
+  margin: 0 0 var(--space);
+}
+.security-page > .card + .card {
+  margin-top: var(--space);
+}
+.passkey-list {
+  list-style: none;
+  margin: var(--space) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.passkey-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.passkey-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.passkey-main {
+  min-width: 0;
+}
+.passkey-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.passkey-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.passkey-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.passkey-warning {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.passkey-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.security-remove {
+  margin-top: var(--space);
+  padding-top: var(--space);
+  border-top: 1px solid var(--border);
+}
+/* Phones: the actions move under the passkey, full width of the row. */
+@media (max-width: 560px) {
+  .passkey-item {
+    grid-template-columns: auto 1fr;
+  }
+  .passkey-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+/* KIN-176: active sessions — the same row rhythm as passkeys; a quiet glyph (one Honey per view stays on passkeys). */
+.session-list {
+  list-style: none;
+  margin: var(--space) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.session-list:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.session-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.session-item.is-current {
+  border-color: var(--border-strong);
+}
+.session-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.session-main {
+  min-width: 0;
+}
+.session-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.session-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.session-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.session-network {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.session-only,
+.session-hint {
+  margin: 12px 0 0;
+}
+.session-hint {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.session-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 560px) {
+  .session-item {
+    grid-template-columns: auto 1fr;
+  }
+  .session-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

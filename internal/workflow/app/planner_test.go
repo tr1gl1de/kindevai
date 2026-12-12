@@ -23,10 +23,10 @@ type fakeIssueContext struct {
 	calls []string
 }
 
-func (f *fakeIssueContext) IssueContext(_ context.Context, projectID, issueID string) (domain.PlanningContext, error) {
+func (f *fakeIssueContext) IssueContext(_ context.Context, projectID string, issue domain.IssueRef) (domain.PlanningContext, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, projectID+" "+issueID)
+	f.calls = append(f.calls, projectID+" "+issue.Key)
 	return f.ctx, f.err
 }
 

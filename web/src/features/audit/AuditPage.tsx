@@ -1,16 +1,19 @@
 import type { TFunction } from "i18next";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
-import { isKnownKind, kindKey } from "./kinds";
+import { actorLabel, kindLabel, reasonLabel, type AuditNames } from "./kinds";
 import "./audit.css";
+import { Skeleton } from "../../ui/Skeleton";
 
 /** Filter fields as kept in the URL (dates as YYYY-MM-DD in the viewer's time zone). */
 interface Draft {
@@ -51,7 +54,7 @@ function toFilter(d: Draft): AuditFilter {
 
 /** Owner-only, read-only view of the append-only audit log with filters and "load more" pagination. */
 export function AuditPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const applied = useMemo(() => readDraft(params), [params]);
   const filter = useMemo(() => toFilter(applied), [applied]);
@@ -61,11 +64,19 @@ export function AuditPage() {
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p.name])), [projects.data]);
   const rows = events.data?.pages.flatMap((p) => p.events) ?? [];
+  // KIN-204: each page names its own runners, tasks and approvals; together they name every loaded row.
+  const names = useMemo(
+    () => Object.assign({}, ...(events.data?.pages ?? []).map((p) => p.names ?? {})) as AuditNames,
+    [events.data?.pages],
+  );
+  const columns = useMemo(() => eventColumns(t, i18n.language, projectNames, names), [t, i18n.language, projectNames, names]);
 
   return (
     <>
       <PageHeading>{t("audit.title")}</PageHeading>
-      <p className="muted">{t("audit.intro")}</p>
+      <p className="muted">
+        {t("audit.intro")} <Link to="/audit/review">{t("audit.reviewLink")}</Link>
+      </p>
       <Filters
         initial={applied}
         projects={projects.data ?? []}
@@ -76,7 +87,7 @@ export function AuditPage() {
         }}
         onReset={filtered ? () => setParams(new URLSearchParams()) : undefined}
       />
-      {events.isPending && <Loading />}
+      {events.isPending && <Skeleton variant="table" columns={4} rows={8} />}
       {events.isError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.refetch()} />}
       {events.isSuccess && rows.length === 0 && (
         <EmptyState title={t("audit.emptyTitle")}>
@@ -85,32 +96,27 @@ export function AuditPage() {
       )}
       {rows.length > 0 && (
         <>
-          <div className="table-wrap">
-            <table aria-label={t("audit.title")}>
-              <thead>
-                <tr>
-                  <th scope="col">{t("audit.time")}</th>
-                  <th scope="col">{t("audit.actor")}</th>
-                  <th scope="col">{t("audit.kind")}</th>
-                  <th scope="col">{t("audit.project")}</th>
-                  <th scope="col">{t("audit.details")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((e) => (
-                  <EventRow key={e.id} event={e} projectName={e.projectId ? projectNames.get(e.projectId) : undefined} />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            caption={t("audit.title")}
+            className="audit-log"
+            columns={columns}
+            rows={rows}
+            rowKey={(e) => String(e.id)}
+            cardsBelow={LIST_CARDS_BELOW}
+            details={{
+              label: t("audit.details"),
+              name: (e) => kindLabel(t, e.kind),
+              render: (e) => <EventDetails event={e} names={names} showKind />,
+            }}
+          />
           <div className="list-footer">
             <p className="muted">
               {t("audit.shown", { count: rows.length })}
             </p>
             {events.hasNextPage && (
-              <button type="button" className="button" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-                {events.isFetchingNextPage ? t("audit.loadingMore") : t("audit.loadMore")}
-              </button>
+              <Button loading={events.isFetchingNextPage} loadingText={t("audit.loadingMore")} onClick={() => void events.fetchNextPage()}>
+                {t("audit.loadMore")}
+              </Button>
             )}
           </div>
           {events.isFetchNextPageError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.fetchNextPage()} />}
@@ -191,17 +197,13 @@ function Filters({
       <TextField label={t("audit.from")} type="date" value={draft.from} max={draft.to || undefined} onChange={set("from")} />
       <TextField ref={toRef} label={t("audit.to")} type="date" value={draft.to} min={draft.from || undefined} error={toError} onChange={set("to")} />
       <div className="form-actions">
-        <button type="submit" className="button primary">
+        <Button type="submit" variant="primary">
           {t("audit.apply")}
-        </button>
+        </Button>
         {onReset && (
-          <button
-            type="button"
-            className="button subtle"
-            onClick={onReset}
-          >
+          <Button variant="ghost" onClick={onReset}>
             {t("audit.reset")}
-          </button>
+          </Button>
         )}
       </div>
     </form>
@@ -210,56 +212,118 @@ function Filters({
 
 type T = TFunction;
 
-/** Translated name of a kind; a kind without a label yet (added by a later task) shows its identifier. */
-function kindLabel(t: T, kind: string): string {
-  if (!isKnownKind(kind)) return kind;
-  return t(`audit.kinds.${kindKey(kind)}` as "audit.kinds.user_created");
+/**
+ * The log's columns: when, what, who and where; the recorded facts open under the row (KIN-268), so the log fits its
+ * column without sideways scrolling. On phones each event is a card (DataTable, KIN-163).
+ */
+function eventColumns(t: T, lang: string, projectNames: Map<string, string>, names: AuditNames): Column<AuditEvent>[] {
+  return [
+    { key: "time", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    {
+      key: "kind",
+      header: t("audit.kind"),
+      render: (e) => (
+        <>
+          {kindLabel(t, e.kind)}
+          <NamedSubject event={e} names={names} />
+        </>
+      ),
+    },
+    {
+      key: "actor",
+      header: t("audit.actor"),
+      // A runner by name; its ID stays on hover (KIN-204).
+      render: (e) => (e.actor.type === "runner" ? <span title={e.actor.id}>{actorLabel(t, e.actor, names)}</span> : actorLabel(t, e.actor)),
+    },
+    {
+      key: "project",
+      header: t("audit.project"),
+      className: "cell-clip",
+      hideBelow: 640,
+      render: (e) => (e.projectId ? (projectNames.get(e.projectId) ?? t("audit.deletedProject")) : t("audit.platform")),
+    },
+  ];
 }
 
-function actorLabel(t: T, e: AuditEvent): string {
-  switch (e.actor.type) {
-    case "system":
-      // A failed sign-in has no authenticated actor.
-      return e.actor.id === "anonymous" ? t("audit.actor_anonymous") : t("audit.actor_system");
-    case "runner":
-      return t("audit.actor_runner", { label: e.actor.label || e.actor.id });
-    default:
-      return e.actor.label || e.actor.id;
-  }
-}
+/** Detail keys that hold the id of a nameable object (KIN-204). */
+const REF_KEYS: Record<string, RefType> = { runnerId: "runner", taskId: "task", approvalId: "approval" };
+type RefType = "runner" | "task" | "approval";
+const REF_PATH: Record<RefType, string> = { runner: "/runners/", task: "/tasks/", approval: "/approvals/" };
+/** Detail keys with a translated name; others show as recorded. */
+const DETAIL_KEYS = new Set(["reason", "runnerId", "taskId", "approvalId"]);
 
-function EventRow({ event: e, projectName }: { event: AuditEvent; projectName?: string }) {
-  const { t, i18n } = useTranslation();
-  const details = Object.entries(e.details ?? {}).sort(([a], [b]) => a.localeCompare(b));
+/** A runner, task or approval by its name with a link (the reference on hover); unnamed, the reference as recorded. */
+function Ref({ type, id, names, raw }: { type: RefType; id: string; names: AuditNames; raw: string }) {
+  const { t } = useTranslation();
+  const name = names[`${type}:${id}`];
+  if (!name) return <code>{raw}</code>;
   return (
-    <tr>
-      <td>
-        <time dateTime={e.at}>{formatDateTime(e.at, i18n.language)}</time>
-      </td>
-      <td>{actorLabel(t, e)}</td>
-      <td>
-        {kindLabel(t, e.kind)}
-        {isKnownKind(e.kind) && (
-          <>
-            {" "}
-            <code className="muted">{e.kind}</code>
-          </>
-        )}
-      </td>
-      <td>{e.projectId ? (projectName ?? t("audit.deletedProject")) : t("audit.platform")}</td>
-      <td>
-        {e.subject && <code>{e.subject}</code>}
-        {details.length > 0 && (
-          <dl className="audit-details">
-            {details.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </td>
-    </tr>
+    <Link to={REF_PATH[type] + encodeURIComponent(id)} title={raw}>
+      {type === "approval" ? t("audit.ref_approval", { title: name }) : name}
+    </Link>
+  );
+}
+
+/** A card's human key (PAY-5); some events carry the card's internal id instead, which only the details show. */
+const CARD_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+
+/**
+ * The card, or the runner, task or approval whose name the page knows, that an event is about: the log names it without
+ * opening the row (KIN-268).
+ */
+function NamedSubject({ event: e, names }: { event: AuditEvent; names: AuditNames }) {
+  const [type, id] = e.subject?.split(/:(.*)/s) ?? [];
+  if (type === "issue" && id && CARD_KEY.test(id)) {
+    return (
+      <span className="audit-subject">
+        {e.kind === "tracker.issue_deleted" ? id : <Link to={`/issues/${id}`}>{id}</Link>}
+        {e.details?.title && <span className="muted">{e.details.title}</span>}
+      </span>
+    );
+  }
+  if (!e.subject || !type || !id || !(type in REF_PATH) || !names[`${type}:${id}`]) return null;
+  return (
+    <span className="audit-subject">
+      <Ref type={type as RefType} id={id} names={names} raw={e.subject} />
+    </span>
+  );
+}
+
+/** What was recorded: the subject, the details and, with showKind, the event's code as the API names it. */
+export function EventDetails({ event: e, names = {}, showKind = false }: { event: AuditEvent; names?: AuditNames; showKind?: boolean }) {
+  const { t } = useTranslation();
+  const raw = e.details ?? {};
+  // reasonCode only selects the translated reason; it is not a line of its own.
+  const details = Object.entries(raw).filter(([k]) => k !== "reasonCode").sort(([a], [b]) => a.localeCompare(b));
+  const [subjectType, subjectId] = e.subject?.split(/:(.*)/s) ?? [];
+  return (
+    <>
+      {e.subject &&
+        (subjectType && subjectId && subjectType in REF_PATH ? (
+          <Ref type={subjectType as RefType} id={subjectId} names={names} raw={e.subject} />
+        ) : (
+          <code>{e.subject}</code>
+        ))}
+      {(details.length > 0 || showKind) && (
+        <dl className="audit-details">
+          {showKind && (
+            <div>
+              <dt>{t("audit.kindCode")}</dt>
+              <dd>
+                <code>{e.kind}</code>
+              </dd>
+            </div>
+          )}
+          {details.map(([k, v]) => (
+            <div key={k}>
+              <dt>{DETAIL_KEYS.has(k) ? t(`audit.detail_${k}` as "audit.detail_reason") : k}</dt>
+              <dd>
+                {REF_KEYS[k] ? <Ref type={REF_KEYS[k]} id={v} names={names} raw={v} /> : k === "reason" ? reasonLabel(t, e.kind, raw) : v}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
   );
 }

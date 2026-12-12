@@ -3,7 +3,8 @@
 // bound to the runner, the attempt (step, fence) and the attachment, valid for TokenTTL and never stored in the
 // command log. The runner downloads GET protocol.AttachmentPath+id with "Authorization: Bearer <token>"; the
 // endpoint is outside /api/ (no session) and serves a file only for a valid, unexpired token whose attempt is still
-// current. The signing key lives in memory: after a restart the next send of the command carries new tokens.
+// current. The signing key is the installation's (stored sealed with the master key, KIN-132), so tokens survive a
+// Control Plane restart.
 package runnerfiles
 
 import (
@@ -27,8 +28,12 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// TokenTTL is how long a download token is valid.
-const TokenTTL = time.Hour
+// TokenTTL is how long a download token is valid; OutputsTokenTTL an upload token (an attempt may run for hours;
+// the upload also needs the attempt to be current).
+const (
+	TokenTTL        = time.Hour
+	OutputsTokenTTL = 24 * time.Hour
+)
 
 // downloadTimeout bounds one download (a 20 MiB file over a slow link).
 const downloadTimeout = 15 * time.Minute
@@ -60,28 +65,43 @@ func NewSigner() (*Signer, error) {
 	return &Signer{key: k, Now: time.Now}, nil
 }
 
-func (s *Signer) mac(payload string) []byte {
+// MinKeyBytes is the shortest signing key NewSignerKey takes.
+const MinKeyBytes = 32
+
+// NewSignerKey returns a signer with key, the installation's stored key (KIN-132): tokens issued before a Control
+// Plane restart stay valid after it.
+func NewSignerKey(key []byte) (*Signer, error) {
+	if len(key) < MinKeyBytes {
+		return nil, fmt.Errorf("runner token key: %d bytes, want at least %d", len(key), MinKeyBytes)
+	}
+	return &Signer{key: append([]byte{}, key...), Now: time.Now}, nil
+}
+
+// Token purposes: each signs under its own domain, so a download token never authorizes an upload and back.
+const (
+	purposeAttachment = "kindevai-runner-attachment/1"
+	purposeOutputs    = "kindevai-runner-outputs/1"
+)
+
+func (s *Signer) mac(purpose, payload string) []byte {
 	m := hmac.New(sha256.New, s.key)
-	m.Write([]byte("kindevai-runner-attachment/1\n" + payload))
+	m.Write([]byte(purpose + "\n" + payload))
 	return m.Sum(nil)
 }
 
-// Sign returns a token for runner, the attempt and the attachment, valid for TokenTTL.
-func (s *Signer) Sign(runner, step string, fence int64, attachment string) string {
-	b, _ := json.Marshal(Grant{Runner: runner, Step: step, Fence: fence, Attachment: attachment,
-		Expires: s.Now().Add(TokenTTL).Unix()}) // plain strings and numbers: cannot fail
+func (s *Signer) sign(purpose string, g Grant) string {
+	b, _ := json.Marshal(g) // plain strings and numbers: cannot fail
 	p := base64.RawURLEncoding.EncodeToString(b)
-	return p + "." + base64.RawURLEncoding.EncodeToString(s.mac(p))
+	return p + "." + base64.RawURLEncoding.EncodeToString(s.mac(purpose, p))
 }
 
-// Verify checks a token and returns its grant (ErrToken).
-func (s *Signer) Verify(tok string) (Grant, error) {
+func (s *Signer) verify(purpose, tok string) (Grant, error) {
 	p, sig, ok := strings.Cut(tok, ".")
 	if !ok || len(tok) > protocol.MaxAttachmentToken {
 		return Grant{}, ErrToken
 	}
 	got, err := base64.RawURLEncoding.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, s.mac(p)) {
+	if err != nil || !hmac.Equal(got, s.mac(purpose, p)) {
 		return Grant{}, ErrToken
 	}
 	b, err := base64.RawURLEncoding.DecodeString(p)
@@ -95,6 +115,23 @@ func (s *Signer) Verify(tok string) (Grant, error) {
 	return g, nil
 }
 
+// Sign returns a token for runner, the attempt and the attachment, valid for TokenTTL.
+func (s *Signer) Sign(runner, step string, fence int64, attachment string) string {
+	return s.sign(purposeAttachment, Grant{Runner: runner, Step: step, Fence: fence, Attachment: attachment,
+		Expires: s.Now().Add(TokenTTL).Unix()})
+}
+
+// Verify checks a download token and returns its grant (ErrToken).
+func (s *Signer) Verify(tok string) (Grant, error) { return s.verify(purposeAttachment, tok) }
+
+// SignOutputs returns the upload token of runner's attempt (step, fence), valid for OutputsTokenTTL (KIN-131).
+func (s *Signer) SignOutputs(runner, step string, fence int64) string {
+	return s.sign(purposeOutputs, Grant{Runner: runner, Step: step, Fence: fence, Expires: s.Now().Add(OutputsTokenTTL).Unix()})
+}
+
+// VerifyOutputs checks an upload token and returns its grant (ErrToken).
+func (s *Signer) VerifyOutputs(tok string) (Grant, error) { return s.verify(purposeOutputs, tok) }
+
 // Attachments are the workflow's: the current attempt check and the stored files.
 type Attachments interface {
 	// CurrentPlanningAttempt fails unless runner holds the attempt (step, fence) and it still runs (read only).
@@ -103,16 +140,21 @@ type Attachments interface {
 	RunnerAttachment(ctx context.Context, id string) (domain.Attachment, io.ReadSeekCloser, error)
 }
 
-// Handler serves GET protocol.AttachmentPath{id}.
+// Handler serves GET protocol.AttachmentPath{id} and POST protocol.OutputsPath.
 type Handler struct {
 	Signer      *Signer
 	Attachments Attachments
-	Logger      *slog.Logger
+	// Outputs stores agent artifacts (KIN-131); nil: no upload endpoint.
+	Outputs Outputs
+	Logger  *slog.Logger
 }
 
 // Register mounts the endpoint.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+protocol.AttachmentPath+"{id}", h.download)
+	if h.Outputs != nil {
+		mux.HandleFunc("POST "+protocol.OutputsPath, h.upload)
+	}
 }
 
 func (h *Handler) download(w http.ResponseWriter, r *http.Request) {

@@ -25,6 +25,7 @@ import (
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	approvals "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
@@ -231,9 +232,19 @@ type acceptanceEnv struct {
 	runnerID string
 	other    string // a second approved runner of the project
 	pool     *onePool
+	start    func()         // starts the outbox and inbox dispatchers
+	api      *http.ServeMux // the tracker's routes: boards, cards, runs, blockers (KIN-253)
 }
 
 func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
+	t.Helper()
+	e := newStoppedAcceptanceEnv(t, ytDownFor)
+	e.start()
+	return e
+}
+
+// newStoppedAcceptanceEnv is the environment before its dispatchers run: queued messages wait for start.
+func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	t.Helper()
 	gh, yt := &acceptGitHub{}, &acceptYouTrack{downFor: ytDownFor, article: "# Auth\n\n## Login\n\nNot yet.\n", updated: 1}
 	ghSrv, ytSrv := httptest.NewServer(gh), httptest.NewServer(yt)
@@ -241,7 +252,7 @@ func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	t.Cleanup(ytSrv.Close)
 
 	logger := slog.New(slog.DiscardHandler)
-	inst := bootstrapWhenUnlocked(t, t.Context(), t.TempDir())
+	inst := bootstrapWhenUnlocked(t, t.Context(), newDataDir(t))
 	t.Cleanup(func() { _ = inst.Close() })
 	audit := newAudit(inst, logger)
 	msg := newMessaging(inst, logger)
@@ -255,6 +266,21 @@ func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
 	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
+	// The built-in tracker, as serve wires it: YouTrack tasks go the same way with it (KIN-253).
+	identity, err := newIdentity(t.Context(), inst, audit, msg.Outbox, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trk := newTracker(inst, identity, audit, logger)
+	integ.Service.Trackers = integrationTrackers{trk.Service}
+	if _, err := wireAttachments(apv.Workflow, inst, workflow.DefaultAttachmentLimits(), channel, logger); err != nil {
+		t.Fatal(err)
+	}
+	wireCardAttachments(trk.Service, apv.Workflow, inst)
+	api := http.NewServeMux()
+	trk.HTTP.Register(api)
+	wireTrackerWorkflow(trk, apv.Workflow, logger).Register(api)
+	wireBlockers(inst.DB, trk, apv, &blockerRunners{}).Register(api)
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
 	runnerID, _ := cp.seed(t, "p1")
 	other := cp.enrollRunner(t, "p1")
@@ -270,9 +296,8 @@ func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 		WebhookSecret: acceptHookToken}); err != nil {
 		t.Fatal(err)
 	}
-	stop := msg.start(ctx)
-	t.Cleanup(stop) // runs before inst.Close (cleanups are last in, first out)
-	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool}
+	start := func() { t.Cleanup(msg.start(ctx)) } // stops before inst.Close (cleanups are last in, first out)
+	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, start: start, api: api}
 }
 
 // enrollRunner enrolls one more runner on a seeded Control Plane and approves it for projects.
@@ -365,6 +390,9 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
 	ctx := t.Context()
+	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN"); err != nil {
+		t.Fatal(err)
+	}
 	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")
 	if err != nil {
 		t.Fatal(err)
@@ -381,9 +409,16 @@ func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Tas
 	return e.cp.detail(t, task.ID).Task
 }
 
-// implementAndPublish runs the READY task through the implementer (fake CLI with test evidence and a Knowledge Base
-// section), the independent reviewer and the publisher, and waits until the pull request into dev is open.
+// implementAndPublish publishes the READY task's work and waits until the pull request into dev is open.
 func (e *acceptanceEnv) implementAndPublish(t *testing.T, taskID string) {
+	t.Helper()
+	e.publish(t, taskID)
+	e.pullRequestOpened(t, taskID)
+}
+
+// publish runs the READY task through the implementer (fake CLI with test evidence and a Knowledge Base section),
+// the independent reviewer and the publisher; the pull request is queued.
+func (e *acceptanceEnv) publish(t *testing.T, taskID string) {
 	t.Helper()
 	ctx := t.Context()
 	schedule := func() protocol.Assign {
@@ -421,8 +456,16 @@ func (e *acceptanceEnv) implementAndPublish(t *testing.T, taskID string) {
 	if err := ex.CompleteAttempt(ctx, e.runnerID, pub.Step, pub.Fence, now); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// pullRequestOpened waits until the published task's pull request into dev is open.
+func (e *acceptanceEnv) pullRequestOpened(t *testing.T, taskID string) {
+	t.Helper()
 	eventually(t, "the pull request into dev", func() bool {
-		arts, err := e.cp.wf.TaskChangeSet(ctx, taskID)
+		arts, err := e.cp.wf.TaskChangeSet(t.Context(), taskID)
+		if err == nil && len(arts) == 1 && arts[0].State == workflow.ArtifactFailed {
+			t.Fatalf("the pull request was given up: %s", arts[0].Error)
+		}
 		return err == nil && len(arts) == 1 && arts[0].PRNumber == acceptPR && arts[0].PRBase == "dev" &&
 			arts[0].State == workflow.ArtifactOpen
 	})
@@ -532,6 +575,32 @@ func TestAcceptanceL0IssueIsMergedIntoDev(t *testing.T) {
 	if _, _, failed := e.yt.snapshot(); failed != 2 {
 		t.Fatalf("YouTrack outage: %d failed writes, want 2 (retried)", failed)
 	}
+}
+
+// KIN-262: work published while the repository's first read from GitHub is still pending (its App installation is not
+// known yet) keeps its pull request queued; it opens once the read is done. It used to be given up as "not installed".
+func TestAcceptancePublishBeforeTheRepositoryIsReadOpensThePullRequest(t *testing.T) {
+	t.Parallel()
+	e := newStoppedAcceptanceEnv(t, 0)
+	task := e.issueTask(t, workflow.RiskL0)
+	e.publish(t, task.ID)
+	var payload []byte
+	if err := e.cp.inst.DB.QueryRowContext(t.Context(), "SELECT payload FROM outbox_events WHERE topic = ? AND status = 'pending'",
+		workflowapp.TopicOpenPullRequest).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	// The delivery that overtakes the read: the dispatchers are not running, so the read cannot have finished.
+	err := e.cp.wf.HandleOpenPullRequest(t.Context(), messaging.Delivery{Topic: workflowapp.TopicOpenPullRequest,
+		Payload: payload, Attempt: 1})
+	if !messaging.IsNotReady(err) || messaging.IsPermanent(err) {
+		t.Fatalf("delivery before the read: %v, want a retry that is no GitHub outage", err)
+	}
+	arts, err := e.cp.wf.TaskChangeSet(t.Context(), task.ID)
+	if err != nil || len(arts) != 1 || arts[0].State == workflow.ArtifactFailed {
+		t.Fatalf("change set before the read: %+v %v", arts, err)
+	}
+	e.start()
+	e.pullRequestOpened(t, task.ID)
 }
 
 // AC (KIN-42): an L2 issue waits for the Owner twice: the plan is executed only after its approval, and green CI

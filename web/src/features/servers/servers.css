@@ -1,0 +1,219 @@
+/* KIN-218: Servers and "Add server via SSH". Brand tokens only (Brand System v1.0). */
+.server-meter-cell {
+  min-width: 120px;
+}
+.server-cell-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.server-cell-meter .meter {
+  flex: 1 1 auto;
+}
+.server-cell-meter > span {
+  flex: 0 0 auto;
+  min-width: 3.5ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.server-links {
+  margin-top: 0;
+}
+/* Usage and allocation side by side on a wide screen, stacked below it. */
+.server-resources {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+}
+.server-subhead {
+  margin: 12px 0 4px;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.server-allocation-source {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+/* An allocation is a promise, not a measurement: its fill is hatched and outlined, so it never reads as usage. */
+.server-allocated .meter-track {
+  border: 1px solid var(--meter-fill);
+}
+.server-allocated .meter-track::-webkit-progress-value {
+  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
+}
+.server-allocated .meter-track::-moz-progress-bar {
+  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
+}
+.server-live {
+  margin-top: 12px;
+}
+.server-plain-list {
+  margin: 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+.server-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.server-ok {
+  color: var(--success);
+  font-weight: 700;
+}
+
+/* The wizard: numbered steps, then the current step's card. */
+.server-steps {
+  list-style: none;
+  margin: 0 0 var(--space);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.server-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 4px 12px 4px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+.server-steps li[aria-current="step"] {
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+.server-steps li[data-done] {
+  color: var(--text);
+}
+.server-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 800;
+}
+.server-steps li[aria-current="step"] .server-step-number,
+.server-steps li[data-done] .server-step-number {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.server-step {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.server-step h2 {
+  margin: 0;
+}
+.server-step h2:focus {
+  outline: none;
+}
+.server-step h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.server-form {
+  display: grid;
+  gap: 12px;
+}
+.server-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.server-choice legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+.server-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.server-radio input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--control);
+}
+.server-key {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.server-mismatch p {
+  margin: 0 0 8px;
+}
+.server-plan {
+  margin: 0;
+  padding-inline-start: 24px;
+  display: grid;
+  gap: 8px;
+}
+.server-plan-name {
+  font-weight: 600;
+}
+.server-plan li:not([data-run]) .server-plan-name {
+  color: var(--muted);
+}
+.server-packages code {
+  margin-inline-end: 4px;
+}
+.server-log {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.server-conditions {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+
+/* KIN-220: the policy card's link to the editor keeps a 44 px target. */
+.server-policy-edit {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+/* KIN-231: the agent release with the "outdated" badge beside it. */
+.agent-version {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 4);
+}
+
+/* KIN-232: the list's actions (bulk agent update, add) side by side, wrapping on phones. */
+.page-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 2);
+}

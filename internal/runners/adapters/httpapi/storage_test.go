@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
@@ -33,6 +35,7 @@ func TestRunnerViewShowsAvailabilityLastHeartbeatAndCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := domain.NewCapabilities("linux", "amd64", true, false, []domain.Tool{{Name: "claude", Version: "1.0.3"}}, now)
+	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
 	if err := e.tel.Capabilities(t.Context(), id, "s1", c); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +43,8 @@ func TestRunnerViewShowsAvailabilityLastHeartbeatAndCapabilities(t *testing.T) {
 	if v.Availability != "online" || v.LastHeartbeatAt == nil || !v.LastHeartbeatAt.Equal(now) || v.LastSeenAt == nil {
 		t.Fatalf("after heartbeat = %+v", v)
 	}
-	if v.Capabilities == nil || !v.Capabilities.WSL || len(v.Capabilities.Tools) != 1 || v.Capabilities.Tools[0].Version != "1.0.3" {
+	if v.Capabilities == nil || !v.Capabilities.WSL || len(v.Capabilities.Tools) != 1 || v.Capabilities.Tools[0].Version != "1.0.3" ||
+		len(v.Capabilities.SeededRepos) != 1 || v.Capabilities.SeededRepos[0] != "acme/api" {
 		t.Fatalf("capabilities = %+v", v.Capabilities)
 	}
 	later := now.Add(time.Minute)
@@ -172,5 +176,53 @@ func TestStorageOverviewShowsRunnerOutputStorage(t *testing.T) {
 	}
 	if w := e.do(t, "bob", "GET", "/api/storage/overview", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("member = %d", w.Code)
+	}
+}
+
+// AC (KIN-131): the Storage Overview counts the stored agent artifacts against their quota.
+func TestStorageOverviewCountsAgentArtifacts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	if ov := decode[StorageOverview](t, e.do(t, "owner", "GET", "/api/storage/overview", nil)); ov.AgentArtifacts != nil {
+		t.Fatalf("artifacts without a source = %+v", ov.AgentArtifacts)
+	}
+	e.tel.Artifacts = func(context.Context) (app.ArtifactStorage, error) {
+		return app.ArtifactStorage{UsedBytes: 3 << 20, Files: 4, QuotaBytes: 2 << 30}, nil
+	}
+	ov := decode[StorageOverview](t, e.do(t, "owner", "GET", "/api/storage/overview", nil))
+	if a := ov.AgentArtifacts; a == nil || *a != (AgentArtifactsView{UsedBytes: 3 << 20, Files: 4, QuotaBytes: 2 << 30}) {
+		t.Fatalf("artifacts = %+v", a)
+	}
+}
+
+// KIN-231: the runner view carries the agent version it reported on its last connect and how it compares with the
+// Control Plane's release; the advertised command kinds are part of the capabilities.
+func TestRunnerViewShowsAgentVersionAndStatus(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	id := e.approvedRunner(t)
+	v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil))
+	if v.AgentStatus != "unknown" || v.ControlPlaneVersion != "1.5.0" {
+		t.Fatalf("before any report = %q %q", v.AgentStatus, v.ControlPlaneVersion)
+	}
+	now := *e.now.Load()
+	_ = e.tel.Heartbeat(t.Context(), id, "s1")
+	c, _ := domain.NewCapabilities("linux", "amd64", false, false, nil, now)
+	if err := e.tel.Capabilities(t.Context(), id, "s1", c); err != nil { // a runner from before KIN-231
+		t.Fatal(err)
+	}
+	if v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil)); v.AgentStatus != "outdated" {
+		t.Fatalf("legacy runner status = %q", v.AgentStatus)
+	}
+	later := now.Add(time.Hour) // telemetry reports are rate-limited per session
+	e.now.Store(&later)
+	c, _ = c.WithAgent("1.4.2", []string{"execution.assign"})
+	if err := e.tel.Capabilities(t.Context(), id, "s2", c); err != nil {
+		t.Fatal(err)
+	}
+	v = decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil))
+	if v.AgentVersion != "1.4.2" || v.AgentStatus != "outdated" || v.Capabilities == nil ||
+		len(v.Capabilities.Commands) != 1 || v.Capabilities.Commands[0] != "execution.assign" {
+		t.Fatalf("view = %q %q %+v", v.AgentVersion, v.AgentStatus, v.Capabilities)
 	}
 }

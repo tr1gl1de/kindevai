@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/url"
@@ -50,8 +51,12 @@ const (
 type Git struct {
 	Program string        // "git" when empty
 	Timeout time.Duration // DefaultTimeout when zero
-	base    *url.URL
-	helper  []string
+	// Seeds are the operator's local repositories used as object sources for a new mirror (KIN-167, seed.go).
+	Seeds domain.Seeds
+	// Warn reports a seed that could not be used (the mirror is then cloned as usual); nil: not reported.
+	Warn   func(msg string, args ...any)
+	base   *url.URL
+	helper []string
 }
 
 var _ app.Git = (*Git)(nil)
@@ -128,6 +133,21 @@ func (l *limited) String() string { return l.buf.String() }
 
 // run executes git with args after the hardening config; extraConfig adds -c entries (the credential helper).
 func (g *Git) run(ctx context.Context, env, extraConfig []string, args ...string) ([]byte, error) {
+	return g.runStdin(ctx, nil, env, extraConfig, args...)
+}
+
+// runStdin is run with stdin fed from in (nil: none).
+func (g *Git) runStdin(ctx context.Context, in io.Reader, env, extraConfig []string, args ...string) ([]byte, error) {
+	stdout := &limited{max: maxOutput}
+	err := g.runTo(ctx, in, stdout, env, extraConfig, args...)
+	if err == nil && stdout.over {
+		err = fmt.Errorf("git %s: output too large", args[0])
+	}
+	return stdout.Bytes(), err
+}
+
+// runTo is run with stdout written to out (unbounded: out bounds or digests it).
+func (g *Git) runTo(ctx context.Context, in io.Reader, out io.Writer, env, extraConfig []string, args ...string) error {
 	timeout := g.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -141,17 +161,14 @@ func (g *Git) run(ctx context.Context, env, extraConfig []string, args ...string
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, g.program(), full...) //nolint:gosec // G204: fixed program, validated arguments
 	cmd.Env = environ(env...)
-	stdout, stderr := &limited{max: maxOutput}, &limited{max: 2048}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Stdin = in
+	stderr := &limited{max: 2048}
+	cmd.Stdout, cmd.Stderr = out, stderr
 	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
-	if err == nil && stdout.over {
-		err = errors.New("output too large")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	if err != nil {
-		return stdout.Bytes(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.Bytes(), nil
+	return nil
 }
 
 func (g *Git) mirrorRun(ctx context.Context, mirror string, extraConfig []string, args ...string) ([]byte, error) {
@@ -198,6 +215,13 @@ func (g *Git) FetchBase(ctx context.Context, mirror, repository, base string, to
 			return "", err
 		}
 	}
+	// A mirror that never completed a fetch (new, or its first fetch failed) is filled from the repository's seed.
+	if g.Seeds.For(repository) != "" && !g.fetched(ctx, mirror) {
+		g.seed(ctx, mirror, repository)
+	}
+	// The seed's refs only steer the first fetch; they never stay, even after a crash (an agent sees the mirror's
+	// refs).
+	defer g.dropSeedRefs(context.WithoutCancel(ctx), mirror, repository)
 	extra, done, err := g.credentials(ctx, tok)
 	if err != nil {
 		return "", err

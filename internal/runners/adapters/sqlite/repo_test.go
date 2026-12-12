@@ -7,7 +7,8 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"path/filepath"
+	"maps"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
@@ -26,14 +28,7 @@ var t0 = time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x'), ('p2', 'beta', 'Beta', 'x')",
@@ -276,5 +271,42 @@ func TestMarkSeen(t *testing.T) {
 	}
 	if err := r.MarkSeen(ctx, "nope", seen); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown runner = %v", err)
+	}
+}
+
+// KIN-181: the alert list names its runners with one query for the whole list; unknown ids are left out, and a list
+// longer than SQLite's bound-parameter limit is split into batches.
+func TestHostnamesInOneBatch(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	ctx := t.Context()
+	for i, host := range []string{"build-01", "anna-macbook"} {
+		tok, _, err := domain.NewEnrollmentToken(rand.Reader, "t"+strconv.Itoa(i), "owner1", t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.CreateToken(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+		key, _ := newKey(t)
+		run := domain.Enroll("r"+strconv.Itoa(i), tok, key, domain.Metadata{Hostname: host, OS: "linux", Arch: "amd64"}, t0)
+		if err := r.CreateRunner(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := []string{"r0", "gone", "r1"}
+	for i := range 1200 {
+		ids = append(ids, "x"+strconv.Itoa(i))
+	}
+	got, err := r.Hostnames(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"r0": "build-01", "r1": "anna-macbook"}; !maps.Equal(got, want) {
+		t.Fatalf("Hostnames = %v, want %v", got, want)
+	}
+	if got, err := r.Hostnames(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v, %v", got, err)
 	}
 }

@@ -11,8 +11,11 @@
   --primary: var(--tg-theme-button-color, #ffb928);
   --primary-text: var(--tg-theme-button-text-color, #242420);
   --primary-hover: var(--tg-theme-button-color, #eca91d); /* Telegram: its own button colour, no hover shade */
-  --accent: var(--tg-theme-button-color, #805300); /* current nav/segment/revision, charts: 6.2 / 6.7 / 5.8:1 */
+  --accent: var(--tg-theme-link-color, #805300); /* current nav/segment/revision, charts: 6.2 / 6.7 / 5.8:1 */
   --link: var(--tg-theme-link-color, #805300);
+  /* KIN-186: checked checkboxes, radios, range thumbs (accent-color): dark amber, as Honey on Cream is 1.6:1;
+     Telegram's own button colour in the Mini App. */
+  --control: var(--tg-theme-button-color, #805300);
   --border: #d9d5c9; /* decorative dividers and outlines only */
   --border-strong: #817f74; /* control boundaries, chart axes: 3.7 / 4.0 / 3.5:1 (KIN-111) */
   --danger: #b42335; /* 6.0:1 */
@@ -31,9 +34,22 @@
   --radius-lg: 16px;
   --space: 16px;
   --tap: 44px;
+  /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
+     under Telegram's controls in full screen (webapp.ts followSafeArea). */
+  --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-right: calc(max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)) + var(--tg-content-safe-area-inset-right, 0px));
+  --safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --safe-left: calc(max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)) + var(--tg-content-safe-area-inset-left, 0px));
+  /* KIN-156: width caps of form fields, so a select does not stretch across a 1440 px page. */
+  --measure-short: 16rem;
+  --measure: 32rem;
+  --measure-long: 48rem;
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
+  /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
+  --context-panel: 360px;
+  --scroll-fade: 32px; /* KIN-179: the fade at the bottom of a column that scrolls on its own */
   /* Brandbook type scale: size/line height pairs, always set together. */
   --size-h1: 32px;
   --leading-h1: 40px;
@@ -53,6 +69,16 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  /* KIN-140: the runner terminal is always the brand's dark screen (Charcoal ground, Cream text, Honey cursor) in
+     both themes, so ANSI colours keep their contrast; red/green/yellow/blue are the dark-theme state colours. */
+  --terminal-bg: #191916;
+  --terminal-fg: #f9f6ec;
+  --terminal-cursor: #ffb928;
+  --terminal-selection: #6b5a2e;
+  --terminal-red: #ff9aa5;
+  --terminal-green: #88d2a5;
+  --terminal-yellow: #ffd16a;
+  --terminal-blue: #98c7ff;
   --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-family: var(--font-ui);
@@ -70,8 +96,9 @@
     --primary: var(--tg-theme-button-color, #ffb928);
     --primary-text: var(--tg-theme-button-text-color, #242420);
     --primary-hover: var(--tg-theme-button-color, #ffd16a);
-    --accent: var(--tg-theme-button-color, #ffb928);
+    --accent: var(--tg-theme-link-color, #ffb928);
     --link: var(--tg-theme-link-color, #ffd16a);
+    --control: var(--tg-theme-button-color, #ffb928);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
     --danger: #ff9aa5;
@@ -84,6 +111,14 @@
     --focus: #ffd16a;
     --success: #88d2a5;
     --info: #98c7ff;
+    --terminal-bg: #191916;
+    --terminal-fg: #f9f6ec;
+    --terminal-cursor: #ffb928;
+    --terminal-selection: #6b5a2e;
+    --terminal-red: #ff9aa5;
+    --terminal-green: #88d2a5;
+    --terminal-yellow: #ffd16a;
+    --terminal-blue: #98c7ff;
   }
 }
 
@@ -96,8 +131,9 @@
   --primary: var(--tg-theme-button-color, #ffb928);
   --primary-text: var(--tg-theme-button-text-color, #242420);
   --primary-hover: var(--tg-theme-button-color, #ffd16a);
-  --accent: var(--tg-theme-button-color, #ffb928);
+  --accent: var(--tg-theme-link-color, #ffb928);
   --link: var(--tg-theme-link-color, #ffd16a);
+  --control: var(--tg-theme-button-color, #ffb928);
   --border: #46463c;
   --border-strong: #88887b;
   --danger: #ff9aa5;
@@ -110,6 +146,14 @@
   --focus: #ffd16a;
   --success: #88d2a5;
   --info: #98c7ff;
+  --terminal-bg: #191916;
+  --terminal-fg: #f9f6ec;
+  --terminal-cursor: #ffb928;
+  --terminal-selection: #6b5a2e;
+  --terminal-red: #ff9aa5;
+  --terminal-green: #88d2a5;
+  --terminal-yellow: #ffd16a;
+  --terminal-blue: #98c7ff;
 }
 
 :root[data-theme="light"] {
@@ -128,13 +172,33 @@ body {
   color: var(--text);
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 a {
   color: var(--link);
 }
 
+/* KIN-186: every checkbox, radio and range in the brand control colour, never the browser's default blue. */
+input,
+progress {
+  accent-color: var(--control);
+}
+
+/* A CLI flag inside a sentence breaks between words, never at its own hyphens (KIN-181, ui/CliText.tsx). */
+code.cli-flag {
+  white-space: nowrap;
+}
+/* A hostname, repository or path breaks after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name): each
+   hyphen is glued to the character after it. KIN-195: a name longer than its whole line wraps anywhere, a last resort
+   used only when no allowed break fits, so it never overflows a narrow screen. break-word, not anywhere: a table
+   column or flex item still sizes to the whole name (min-content) instead of shrinking it to a column of letters. */
+.name-text {
+  overflow-wrap: break-word;
+}
+.name-glue {
+  white-space: nowrap;
+}
 code,
 pre,
 kbd,
@@ -191,19 +255,38 @@ h3 {
   top: var(--space);
 }
 
+/* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
+   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
+   running text are exempt (WCAG 2.5.8). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .skip-link,
+  .breadcrumbs a,
+  .card-footer a,
+  .card-actions a,
+  .runner-list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  /* A list-item box (it keeps its disclosure marker): padding instead of flex centring. */
+  summary {
+    padding-block: 10px;
+  }
+}
+
 /* Layout (KIN-120, Brand System components.md): the header spans the top; from 1024 px the navigation is a sticky
    248 px sidebar under it, below 1024 px a drawer that the Menu button opens between the header and the page. */
 .shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
-  grid-template-areas: "header" "sidebar" "main";
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas: "header" "sidebar" "main" "panel";
   min-height: 100vh;
 }
 .topbar {
   grid-area: header;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* KIN-157: one row at every width; the user menu holds language, theme and sign-out */
   align-items: center;
   gap: 8px 16px;
   min-height: var(--header);
@@ -229,6 +312,7 @@ h3 {
 }
 .menu-icon {
   display: block;
+  flex: none;
   width: 20px;
   height: 20px;
 }
@@ -243,6 +327,7 @@ h3 {
 .sidebar a {
   display: flex;
   align-items: center;
+  gap: 12px;
   min-height: var(--tap);
   padding: 0 12px;
   border-radius: var(--radius);
@@ -258,8 +343,178 @@ h3 {
   font-weight: 700;
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.nav-account {
-  margin-top: 8px;
+/* KIN-157: labelled groups (Work, Infrastructure, Administration), an icon per page, counters as badges. */
+.nav-group + .nav-group {
+  margin-top: var(--space);
+}
+.nav-group-label {
+  display: block;
+  padding: 0 12px 4px;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.sidebar a[aria-current="page"] .nav-icon {
+  color: var(--accent);
+}
+.nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar .nav-count {
+  margin-inline-start: auto;
+}
+/* The user menu (KIN-157): avatar initials and login open a panel with the account, language, theme and sign-out. */
+.user-menu {
+  position: relative;
+}
+.user-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 8px 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.user-menu-button:hover,
+.user-menu-button[aria-expanded="true"] {
+  background: var(--bg);
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-login {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.user-menu-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform var(--motion-base) ease-out;
+}
+.user-menu-button[aria-expanded="true"] .user-menu-chevron {
+  transform: rotate(180deg);
+}
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(20rem, calc(100vw - 24px));
+  padding: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.user-menu-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.user-menu-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.user-menu-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* Text colour, not --muted: Telegram's hint colour is not bound to 4.5:1 at this size. */
+.user-menu-role {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.user-menu-item:hover {
+  background: var(--bg);
+}
+.user-menu-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+  margin: 4px 0;
+  border-block: 1px solid var(--border);
+}
+.menu-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.menu-field select {
+  width: 10rem;
 }
 .user-area {
   display: flex;
@@ -285,6 +540,7 @@ h3 {
   }
   .shell[data-nav="open"] .sidebar {
     display: flex;
+    animation: drawer-in var(--motion-base) ease-out; /* KIN-161 */
   }
 }
 @media (min-width: 768px) {
@@ -300,8 +556,8 @@ h3 {
   /* The sidebar column's fill and divider run the full page height; the sticky nav itself is one screen tall. */
   .shell {
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "header header" "sidebar main";
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "header header" "sidebar main" "sidebar panel";
     background-image: linear-gradient(
       to right,
       var(--surface) calc(var(--sidebar) - 1px),
@@ -319,7 +575,8 @@ h3 {
   .brand {
     width: calc(var(--sidebar) - 2 * var(--space));
   }
-  .menu-button {
+  /* Two classes: the shared .button rule later in this sheet would otherwise show it again (KIN-157). */
+  .button.menu-button {
     display: none;
   }
   .sidebar {
@@ -337,9 +594,239 @@ h3 {
     padding: 24px 32px;
   }
 }
+/* KIN-179: the sticky sidebar is one screen tall. With a fine pointer its rows are compact (WCAG 2.5.8 asks 24 px; phones
+   and touch screens keep --tap), so every project of the tree shows on a 900 px tall screen. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .sidebar a,
+  .sidebar .tree-row,
+  .sidebar .tree-skeleton-row {
+    min-height: 34px;
+  }
+}
+/* KIN-179: a column that scrolls on its own (sidebar, context panel) fades out at its bottom edge while more is below,
+   so a card cut by the screen's edge reads as "scroll for more". At the end the fade covers only its own empty strip. */
+@media (min-width: 1024px) {
+  .sidebar::after,
+  .shell.ide .context-panel::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    height: var(--scroll-fade);
+    background: linear-gradient(to bottom, transparent, var(--surface));
+    pointer-events: none;
+  }
+}
 .content:focus {
   outline: none;
 }
+/* KIN-136 "business IDE": the context panel is a section after the page (phones, tablets, Telegram Mini App), a drawer
+   behind the header toggle from 1024 px and a third, independently scrolling column from 1440 px (.shell.ide only:
+   the Mini App keeps the section). The wide sidebar adds the projects → tasks tree. */
+.context-panel {
+  grid-area: panel;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  min-width: 0;
+  padding: var(--space);
+  border-top: 1px solid var(--border);
+}
+.context-panel:focus {
+  outline: none;
+}
+.context-slot:empty {
+  display: none;
+}
+.panel-title {
+  margin: 0 0 8px;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.runner-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.runner-facts dt {
+  color: var(--muted);
+}
+.runner-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.runner-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.runner-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 0;
+}
+.runner-list li + li {
+  border-top: 1px solid var(--border);
+}
+.runner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runner-usage {
+  grid-column: 1 / -1;
+  min-height: 24px;
+}
+.panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-tree-wrap {
+  margin-top: var(--space);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.tree-title {
+  margin: 0;
+  padding: 0 12px 4px;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.tree-note {
+  padding: 4px 12px 4px 36px;
+}
+/* KIN-187: skeleton rows in the tree's place while its projects load, as tall as real rows. */
+.tree-skeleton-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 12px;
+}
+.tree-skeleton-task {
+  padding-inline-start: 36px;
+}
+.tree-skeleton-row .skeleton-block {
+  height: var(--leading-compact);
+}
+.project-tree,
+.tree-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tree-project:focus {
+  outline: none;
+}
+.tree-project:focus-visible > .tree-row {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.tree-row:hover {
+  background: var(--bg);
+}
+.tree-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-base) ease-out;
+}
+.tree-project[aria-expanded="true"] > .tree-row .tree-chevron {
+  transform: rotate(90deg);
+}
+.sidebar .tree-task {
+  padding-left: 32px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tree-task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1439.98px) {
+  .shell.ide .context-panel {
+    position: fixed;
+    top: var(--header);
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: var(--context-panel);
+    max-width: 100%;
+    overflow-y: auto;
+    border-top: 0;
+    border-left: 1px solid var(--border-strong);
+    background: var(--surface);
+    animation: panel-in var(--motion-slow) ease-out;
+  }
+}
+@media (min-width: 1440px) {
+  .shell.ide {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--context-panel);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "header header header" "sidebar main panel";
+    background-image:
+      linear-gradient(
+        to right,
+        var(--surface) calc(var(--sidebar) - 1px),
+        var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
+        transparent var(--sidebar)
+      ),
+      linear-gradient(
+        to left,
+        var(--surface) calc(var(--context-panel) - 1px),
+        var(--border) calc(var(--context-panel) - 1px) var(--context-panel),
+        transparent var(--context-panel)
+      );
+  }
+  .shell.ide[data-panel="collapsed"] {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    grid-template-areas: "header header" "sidebar main";
+    background-image: linear-gradient(
+      to right,
+      var(--surface) calc(var(--sidebar) - 1px),
+      var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
+      transparent var(--sidebar)
+    );
+  }
+  .shell.ide .context-panel {
+    position: sticky;
+    top: var(--header);
+    align-self: start;
+    max-height: calc(100vh - var(--header));
+    overflow-y: auto;
+    padding: 24px var(--space);
+    border-top: 0;
+  }
+}
+
 .center {
   display: grid;
   place-items: center;
@@ -353,6 +840,11 @@ h3 {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+/* A detail page's title with its state badges right after it, not pushed to the far edge (KIN-181). */
+.page-head-badges {
+  justify-content: flex-start;
+  gap: 8px 12px;
 }
 .page-heading {
   margin: 8px 0;
@@ -371,6 +863,27 @@ h3 {
 .muted {
   color: var(--muted);
 }
+/* KIN-165: the detail behind a section's one-sentence help ("Learn more"). */
+.learn-more {
+  /* sits under the help paragraph: half its bottom margin back */
+  margin-block: calc(var(--space) / -2) var(--space);
+}
+.learn-more summary {
+  width: fit-content;
+  color: var(--link);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  cursor: pointer;
+}
+.learn-more p {
+  margin-block: calc(var(--space) / 2) 0;
+}
+/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .learn-more summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}
 
 /* Cards and lists */
 .cards {
@@ -384,10 +897,67 @@ h3 {
   border-radius: var(--radius-lg);
   padding: var(--space);
 }
+/* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
+@media (hover: hover) {
+  .cards > .card {
+    transition:
+      transform var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  .cards > .card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+}
 .card h2 {
   margin-top: 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
+}
+/* Segmented choice of a view (radio group as pills): storage history window, overview period (KIN-158). */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: var(--space) 0 0;
+}
+.segmented legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.segmented label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.segmented label:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
+  font-weight: 600;
+}
+/* Hover tooltip of a chart (storage history, agent hours). */
+.chart-tooltip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+  pointer-events: none;
 }
 .card.warn {
   background: var(--warn-bg);
@@ -425,6 +995,11 @@ h3 {
   border: 1px solid var(--border);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+  /* KIN-161: a badge that changes state eases into its new tone. */
+  transition:
+    border-color var(--motion-base) ease-out,
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
 }
 /* State tones (KIN-120): the text names the state, the icon and colour repeat it. */
 .badge-icon {
@@ -456,19 +1031,116 @@ h3 {
 .tone-danger .badge-icon {
   color: var(--danger);
 }
+/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. The fill carries the tone (the Badge
+   tones: success → warning → danger; the amber accent would read as a warning) over a lighter track of the same
+   colour (dataviz meter); text keeps the text inks, never the tone. */
+.meter {
+  --meter-fill: var(--success);
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.meter + .meter {
+  margin-block-start: 12px;
+}
+.meter-warning {
+  --meter-fill: var(--warn-border);
+}
+.meter-danger {
+  --meter-fill: var(--danger);
+}
+.meter-muted {
+  --meter-fill: var(--border-strong);
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.meter-label {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meter-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter-track {
+  --meter-track: color-mix(in srgb, var(--meter-fill) 22%, var(--surface));
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--meter-track);
+  color: var(--meter-fill);
+}
+.meter-track::-webkit-progress-bar {
+  background: var(--meter-track);
+}
+.meter-track::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--meter-fill);
+  transition: width var(--motion-base) ease-out;
+}
+.meter-track::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--meter-fill);
+}
+/* Unknown value: the empty track only, no indeterminate animation. */
+.meter-track:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+.meter-detail {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.meter-compact .meter-track {
+  height: 6px;
+}
+.meter-compact + .meter-compact {
+  margin-block-start: 8px;
+}
+.meter-mini {
+  width: 48px;
+  flex: none;
+}
+.meter-mini .meter-track {
+  height: 6px;
+}
 .empty-state {
   text-align: center;
   padding: 32px var(--space);
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
 }
-.empty-state h2 {
+/* KIN-162: room from whatever precedes it (a table, a form). */
+* + .empty-state {
+  margin-block-start: var(--space);
+}
+.empty-state :is(h2, h3, h4) {
   margin: 8px 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
 .empty-state p {
   margin-inline: auto;
+  max-inline-size: 40rem;
+}
+/* KIN-162: the next action under the one-line why; wraps on narrow screens. */
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: var(--space);
 }
 /* Kibi (KIN-120): decorative, sized to sit above the empty state's heading. */
 .kibi {
@@ -503,6 +1175,12 @@ td {
 form {
   display: grid;
   gap: var(--space);
+}
+/* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
 }
 .form-card {
   margin: var(--space) 0;
@@ -561,8 +1239,46 @@ textarea[aria-invalid="true"] {
   gap: 8px;
 }
 
+/* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
+   form it sticks to the bottom of the screen while the form is in view. */
+.form-footer {
+  align-items: center;
+}
+.form-footer.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--space);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.card .form-footer.sticky {
+  background: var(--surface);
+}
+.form-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-border);
+}
+
+/* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
+   quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
 .button {
   font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: var(--tap);
   min-width: var(--tap);
   padding: 8px 16px;
@@ -570,10 +1286,19 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--motion-fast) ease-out,
-    border-color var(--motion-fast) ease-out;
+    border-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) ease-out;
+}
+.button:hover:not(:disabled) {
+  border-color: var(--text);
+}
+/* KIN-161: a press sinks the button slightly. */
+.button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .button.primary {
   background: var(--primary);
@@ -586,16 +1311,483 @@ textarea[aria-invalid="true"] {
   border-color: var(--primary-hover);
 }
 .button.danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+  font-weight: 600;
+}
+.button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.dialog-actions .button.danger {
   background: var(--danger);
   color: var(--danger-text);
   border-color: var(--danger);
 }
+.button.ghost,
 .button.subtle {
   background: transparent;
+}
+.button.ghost:hover:not(:disabled),
+.button.subtle:hover:not(:disabled) {
+  background: var(--surface);
 }
 .button:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+.button-sm {
+  padding: 4px 12px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* Small buttons shrink only for a mouse on a wide screen; touch keeps 44 px targets. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .button-sm {
+    min-height: 32px;
+    min-width: 32px;
+  }
+}
+.button-icon {
+  display: inline-flex;
+  flex: none;
+}
+.button-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.icon-button {
+  padding: 8px;
+}
+.button.ghost.icon-button {
+  border-color: transparent;
+}
+.button-spinner {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+/* Cards, sections, description lists, toolbars (KIN-156, web/src/ui/Card.tsx, DescriptionList.tsx, Toolbar.tsx) */
+.card-header,
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.card-header h2,
+.card-header h3 {
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.card-header + .card-body {
+  margin-top: 12px;
+}
+.card-body > :first-child {
+  margin-top: 0;
+}
+.card-body > :last-child {
+  margin-bottom: 0;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space);
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.section-head h2 {
+  margin: 0;
+}
+.section-head {
+  margin-bottom: 8px;
+}
+.details-row {
+  display: contents;
+}
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: var(--space) 0;
+}
+
+/* Field widths (KIN-156): a readable measure instead of the whole content width. */
+.field-short {
+  max-width: var(--measure-short);
+}
+.field-medium {
+  max-width: var(--measure);
+}
+.field-long {
+  max-width: var(--measure-long);
+}
+
+/* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
+.table-caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding: 8px 0;
+}
+.sort-button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sort-icon {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.linked-row {
+  position: relative;
+}
+.linked-row:hover,
+.linked-row:focus-within {
+  background: var(--surface);
+}
+.row-link {
+  font-weight: 600;
+}
+/* The whole row is the link's click target; other controls in the row stay above it. */
+.row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.linked-row button,
+.linked-row a:not(.row-link),
+.linked-row input,
+.linked-row select,
+.linked-row textarea,
+.linked-row label,
+.linked-row .tooltip-wrap {
+  position: relative;
+  z-index: 1;
+}
+/* KIN-182: dense list rows while the list is a table (DataTable's priority columns keep it one beside the context panel).
+   Short values (times, names, badges) stay on one line; the main column (cell-main) takes the rest of the width and
+   cuts a long title with an ellipsis, its key kept beside it. Cards (phones) wrap everything as before. */
+.table-wrap:not(.table-cards) .cell-nowrap,
+.table-wrap:not(.table-cards) .data-table .badge {
+  white-space: nowrap;
+}
+/* A name column (a project) stays on one line too, cut with an ellipsis past 12rem, so a long name neither doubles
+   every row's height nor scrolls the table sideways. */
+.table-wrap:not(.table-cards) td.cell-clip .cell-value {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main {
+  width: 100%;
+  max-width: 0;
+  min-width: 10rem;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > * {
+  flex: none;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) td.cell-main .row-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The focus ring is drawn inside the link's box, which clips what overflows it. */
+.table-wrap:not(.table-cards) td.cell-main .row-link:focus-visible {
+  outline-offset: -2px;
+}
+.table-wrap:not(.table-cards) td.cell-main .cell-value > .muted {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-268: a row's details (DataTable's details): the toggle at the row's end, the facts on a full line under it. */
+.details-toggle {
+  font: inherit;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.details-toggle:hover {
+  text-decoration: underline;
+}
+.details-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fast) ease-out;
+}
+.details-toggle[aria-expanded="true"] .details-chevron {
+  transform: rotate(180deg);
+}
+.table-wrap:not(.table-cards) .cell-toggle {
+  text-align: end;
+  white-space: nowrap;
+}
+.table-wrap:not(.table-cards) tr:has(+ .details-row-line) > td {
+  border-bottom: 0;
+}
+.row-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.table-cards .row-details {
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .details-toggle {
+    min-height: var(--tap);
+  }
+}
+/* Sorting in the card layout (KIN-163): the header row is not shown there. */
+.table-sort {
+  display: none;
+}
+/* KIN-179: a table narrower than its columns need (DataTable's cardsBelow: its own width, not the viewport's) shows
+   each row as a card whose cells show their column label; cards sit side by side where two fit. */
+/* Clipped, not removed: screen readers keep the column headers (DataTable renders them without sort buttons here,
+   the "Sort by" select sorts instead). */
+.table-wrap.table-cards .data-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.table-wrap.table-cards .table-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.table-sort label {
+  font-weight: 600;
+}
+.table-sort select {
+  width: auto;
+  max-width: 100%;
+  min-height: var(--tap);
+}
+.table-wrap.table-cards .data-table,
+.table-wrap.table-cards .data-table tr,
+.table-wrap.table-cards .data-table td {
+  display: block;
+}
+.table-wrap.table-cards .data-table tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 12px;
+}
+.table-wrap.table-cards .data-table tr {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 8px 12px;
+}
+.table-wrap.table-cards .data-table td {
+  border: 0;
+  padding: 6px 0;
+}
+.table-wrap.table-cards .data-table td[data-label] {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: 8px;
+}
+/* Long identifiers (an audit subject, a key) wrap inside the card instead of being cut off (KIN-163). */
+.table-wrap.table-cards .cell-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Sighted users only (alt text ""): screen readers already announce the column header. */
+.table-wrap.table-cards .data-table td[data-label]::before {
+  content: attr(data-label) / "";
+  font-weight: 600;
+  color: var(--muted);
+  /* A long label ("Зарегистрирован") wraps in its column instead of running into the value (KIN-155). */
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+/* Tabs (KIN-156, web/src/ui/Tabs.tsx) */
+.tab-list {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+/* KIN-179: the side with hidden tabs fades out, so a row wider than the screen reads as scrollable (a mask: only the
+   colour's opacity counts). */
+.tab-list[data-more="end"] {
+  mask-image: linear-gradient(to right, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="start"] {
+  mask-image: linear-gradient(to left, var(--text) calc(100% - var(--scroll-fade)), transparent);
+}
+.tab-list[data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--text) var(--scroll-fade),
+    var(--text) calc(100% - var(--scroll-fade)),
+    transparent
+  );
+}
+.tab {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 8px 16px;
+  min-height: var(--tap);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.tab:hover {
+  color: var(--text);
+}
+/* KIN-247: views of one menu entry that are pages of their own: links that look like tabs. */
+a.tab {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.tab[aria-current="page"],
+.tab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
+}
+.tab-panel {
+  padding-top: var(--space);
+}
+
+/* Tooltip (KIN-156, web/src/ui/Tooltip.tsx) */
+.tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: 16rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* Bridges the gap to the trigger, so the pointer can move onto the tooltip without closing it (WCAG 1.4.13). */
+.tooltip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+}
+
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+.menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 12rem;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.menu-item {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--bg);
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 /* Feedback */
@@ -619,24 +1811,163 @@ textarea[aria-invalid="true"] {
     transform: rotate(360deg);
   }
 }
-.error-state {
+/* KIN-161: skeletons take the size of what they stand for (one text line = --leading-body), so nothing shifts when
+   data arrives. A slow pulse built from the motion tokens; the reduced-motion rule below stops it. */
+.skeleton-shapes {
   display: grid;
   gap: 8px;
-  justify-items: start;
 }
+.skeleton-block {
+  display: block;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  animation: skeleton-pulse calc(var(--motion-slow) * 5) ease-in-out infinite alternate;
+}
+.skeleton-line,
+.skeleton-cell {
+  height: var(--leading-body);
+}
+.skeleton-title {
+  width: 40%;
+  height: var(--leading-h3);
+  margin-bottom: 8px;
+}
+.skeleton-heading {
+  width: min(60%, 20rem);
+  height: var(--leading-h1);
+  margin: 0.67em 0;
+}
+.skeleton-figure {
+  width: 30%;
+  height: var(--leading-h1);
+}
+.skeleton-card,
+.skeleton-tile {
+  display: grid;
+  gap: 8px;
+}
+.skeleton[data-variant="tile"] .skeleton-shapes {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space);
+}
+.skeleton-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space);
+  min-height: var(--tap);
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* KIN-161: an item that just arrived in a timeline (useHighlightNew) glows Honey for a moment. */
+[data-fresh="true"] {
+  animation: fresh-item calc(var(--motion-slow) * 6) ease-out;
+}
+@keyframes fresh-item {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+/* KIN-187: the error card — a danger edge and icon on the surface, title, reason, then Try again / the way back. The
+   text stays in the text inks: the colour only repeats what the title says. */
+.error-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: var(--space);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+* + .error-state {
+  margin-block-start: var(--space);
+}
+.error-state-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--danger);
+}
+.error-state-body {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  min-width: 0;
+}
+.error-state-body p {
+  margin: 0;
+}
+.error-state-title {
+  font-weight: 600;
+}
+.error-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* KIN-268: the toast covers neither the focused field nor a form's buttons: notify.tsx moves it to the top edge (under
+   the header) when the bottom one is taken, clicks go through it, and from tablets it keeps to the side. */
 .notice {
   position: fixed;
+  z-index: 30; /* over an open dialog: its result must be seen */
   left: 50%;
-  bottom: calc(var(--space) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space) + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--space));
+  width: max-content;
+  pointer-events: none;
   padding: 10px 16px;
   border-radius: var(--radius);
   background: var(--text);
   color: var(--bg);
+  /* KIN-161: the toast rises in and fades out with its message, then the message is cleared (notify.tsx). */
+  transition:
+    opacity var(--motion-base) ease-out,
+    transform var(--motion-base) ease-out;
+}
+.notice:empty {
+  padding: 0;
+}
+.notice[data-edge="top"] {
+  top: calc(var(--header) + var(--space) + var(--safe-top));
+  bottom: auto;
 }
 .notice[data-visible="false"] {
-  padding: 0;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+@media (min-width: 768px) {
+  .notice {
+    left: auto;
+    right: calc(var(--space) + var(--safe-right));
+    max-width: 420px;
+    transform: none;
+  }
+  .notice[data-visible="false"] {
+    transform: translateY(8px);
+  }
 }
 
 .dialog-backdrop {
@@ -699,17 +2030,43 @@ textarea[aria-invalid="true"] {
   .user-area {
     gap: 4px;
   }
-  .user-area .user {
-    display: none; /* the login is shown on wider screens; sign-out stays reachable */
+  .user-menu-chevron {
+    display: none;
   }
-  /* Keep the label for screen readers, save the width on phones. */
-  .language-switcher label {
+  .demo-badge {
+    white-space: nowrap;
+  }
+  /* The avatar names the user on phones; the menu button keeps its icon (its name stays "Menu"). */
+  .user-menu-login,
+  .menu-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  /* Keep the label for screen readers, save the width on phones (sign-in page; the user menu has room for it). */
+  .language-switcher:not(.menu-field) label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* KIN-157: with the demo badge the 320 px header row has room only for the logo's mark (the lockup keeps its name). */
+@media (max-width: 420px) {
+  .topbar:has(.demo-badge) .brand {
+    flex: none;
+    width: 30px;
+    overflow: hidden;
+  }
+  .topbar:has(.demo-badge) .brand-logo {
+    flex: none;
+    max-width: none;
   }
 }
 
@@ -907,10 +2264,11 @@ textarea {
   gap: 8px;
 }
 .nav-count {
-  display: inline-block;
+  flex: none;
+  justify-content: center;
   min-width: 1.5em;
   margin-inline-start: 6px;
-  padding: 0 6px;
+  padding: 0 8px 0 6px;
   border-radius: 999px;
   background: var(--warn-bg);
   color: var(--warn-text);
@@ -925,4 +2283,163 @@ textarea {
 .small {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+}
+
+/* KIN-187: the auth/system screen column (sign-in, setup, recovery, Telegram, 404) and its centred hero: the mark (Kibi,
+   or a danger mark on a failure), the title and the brand tagline. */
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: var(--space);
+}
+.auth-hero {
+  text-align: center;
+  margin-bottom: var(--space);
+}
+.auth-hero .kibi {
+  width: 72px;
+}
+.auth-tagline {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.auth-mark-error {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  color: var(--danger);
+}
+.auth-mark-icon {
+  width: 32px;
+  height: 32px;
+}
+/* A command to run, as code on its own line with its copy button under it; the code wraps only between words. */
+.cli-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cli-command code {
+  flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: break-word; /* between the command's words, never inside "setup-token" */
+}
+/* The reason an auth screen failed, under its hero's danger mark. */
+.auth-reason {
+  text-align: center;
+}
+/* The setup wizard's "where is the token" block: each command under its one-line label. */
+.setup-token-help {
+  display: grid;
+  gap: 8px;
+  margin-bottom: var(--space);
+}
+.setup-token-help p {
+  margin: 0;
+}
+.auth-actions {
+  justify-content: center;
+}
+/* The 404 page's next steps: centred under the hero. */
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.not-found-text {
+  text-align: center;
+}
+
+/* File attachments shared by the plan chat (KIN-125) and card files (KIN-250). */
+/* Picker, selected files and stored files. */
+.attachment-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.attachment-picker.drag-over {
+  border-color: var(--accent);
+  border-style: solid;
+}
+.attachment-button {
+  min-height: 44px;
+  cursor: pointer;
+}
+.attachment-input:focus-visible + .attachment-button {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.attachment-input:disabled + .attachment-button {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.attachment-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attachment-name {
+  font-weight: 600;
+  min-width: 0;
+}
+.attachment-item progress {
+  width: 8rem;
+  max-width: 100%;
+}
+.message-attachments {
+  margin-top: 8px;
+}
+.attachment-thumb {
+  display: block;
+  max-width: min(100%, 240px);
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* KIN-229: a removed file keeps its name (struck through, muted) and says why it is gone. */
+.attachment-item.purged .attachment-name {
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.attachment-purged {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+
+/* KIN-155: a downloadable attachment's name is a 44 px touch target on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  a.attachment-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
 }

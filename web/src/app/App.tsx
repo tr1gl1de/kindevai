@@ -1,39 +1,75 @@
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Route, Routes, useLocation, useNavigate } from "react-router";
-import { AcceptInvitePage } from "../features/identity/AcceptInvitePage";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
-import { SetupWizard } from "../features/identity/SetupWizard";
 import { useMe, useSetupStatus } from "../features/identity/api";
-import { OverviewPage } from "../features/dashboard/OverviewPage";
-import { ProjectPage } from "../features/projects/ProjectPage";
-import { ProjectsPage } from "../features/projects/ProjectsPage";
-import { AccountPage } from "../features/identity/AccountPage";
-import { ForcedPasswordChange } from "../features/identity/ForcedPasswordChange";
-import { UsersPage } from "../features/identity/UsersPage";
-import { AuditPage } from "../features/audit/AuditPage";
-import { RunnerPage } from "../features/runners/RunnerPage";
-import { ApprovalPage } from "../features/approvals/ApprovalPage";
-import { ApprovalsPage } from "../features/approvals/ApprovalsPage";
-import { TaskPage } from "../features/tasks/TaskPage";
-import { RevisionPage } from "../features/tasks/RevisionPage";
-import { TasksPage } from "../features/tasks/TasksPage";
-import { AlertsPage } from "../features/alerts/AlertsPage";
-import { RunnersPage } from "../features/runners/RunnersPage";
-import { NetworkPage } from "../features/network/NetworkPage";
-import { AgentsPage } from "../features/agents/AgentsPage";
-import { StoragePage } from "../features/runners/StoragePage";
-import { IntegrationsPage } from "../features/integrations/IntegrationsPage";
-import { MaintenancePage } from "../features/maintenance/MaintenancePage";
-import { PageNotFound } from "./PageNotFound";
-import { ErrorState, Loading } from "../ui/feedback";
+import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
+import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
+import { page } from "./page";
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
-import { LinkConfirmPage } from "../features/telegram/LinkConfirmPage";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
-import { TelegramSettingsPage } from "../features/telegram/TelegramSettingsPage";
-import { startPath, startTarget, type TelegramLaunch } from "../features/telegram/webapp";
-import { useEffect, useState } from "react";
+import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
+
+const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
+const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
+const SetupWizard = page(() => import("../features/identity/SetupWizard"), "SetupWizard");
+const ForcedPasswordChange = page(() => import("../features/identity/ForcedPasswordChange"), "ForcedPasswordChange");
+/**
+ * The chunk error boundary resets on a new page; the tabs of one project page (KIN-160, `/projects/:id/<tab>`) are one
+ * page, so switching tabs keeps it mounted (unsaved-changes guard, focus on the section heading).
+ */
+const boundaryKey = (path: string) => path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
+
+// The start page: its strings are in the core catalogue (src/i18n/core.ts), so it does not wait for the rest.
+const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
+const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
+const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
+const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");
+const SecurityPage = page(() => import("../features/identity/SecurityPage"), "SecurityPage");
+const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
+const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
+const ReviewPage = page(() => import("../features/audit/ReviewPage"), "ReviewPage"); // KIN-199
+const RunnerPage = page(() => import("../features/runners/RunnerPage"), "RunnerPage");
+const ApprovalPage = page(() => import("../features/approvals/ApprovalPage"), "ApprovalPage");
+const ApprovalsPage = page(() => import("../features/approvals/ApprovalsPage"), "ApprovalsPage");
+const TaskPage = page(() => import("../features/tasks/TaskPage"), "TaskPage");
+const RevisionPage = page(() => import("../features/tasks/RevisionPage"), "RevisionPage");
+const BoardPage = page(() => import("../features/tracker/board/BoardPage"), "BoardPage"); // KIN-245
+const BoardRedirectPage = page(() => import("../features/tracker/board/BoardPage"), "BoardRedirectPage");
+const BlockersPage = page(() => import("../features/blockers/BlockersPage"), "BlockersPage"); // KIN-247
+const QueuesPage = page(() => import("../features/queues/QueuesPage"), "QueuesPage");
+const IssuePage = page(() => import("../features/tracker/issue/IssuePage"), "IssuePage"); // KIN-246
+const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
+const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
+const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
+const ServersPage = page(() => import("../features/servers/ServersPage"), "ServersPage"); // KIN-218
+const ServerPage = page(() => import("../features/servers/ServerPage"), "ServerPage");
+const AddServerPage = page(() => import("../features/servers/AddServerPage"), "AddServerPage");
+const GHRunnersPage = page(() => import("../features/ghRunners/GHRunnersPage"), "GHRunnersPage"); // KIN-219
+const GHRunnerPage = page(() => import("../features/ghRunners/GHRunnerPage"), "GHRunnerPage");
+const GHDeployPage = page(() => import("../features/ghRunners/DeployPage"), "DeployPage"); // KIN-220
+const ServerPolicyPage = page(() => import("../features/ghRunners/ServerPolicyPage"), "ServerPolicyPage"); // KIN-220
+const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
+const AgentsPage = page(() => import("../features/agents/AgentsPage"), "AgentsPage");
+const StoragePage = page(() => import("../features/runners/StoragePage"), "StoragePage");
+const IntegrationsPage = page(() => import("../features/integrations/IntegrationsPage"), "IntegrationsPage");
+const MaintenancePage = page(() => import("../features/maintenance/MaintenancePage"), "MaintenancePage");
+const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
+const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
+const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
+const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
+const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
+const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
+
+/** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
+const Waiting = () => (
+  <main id="main" className="center">
+    <Skeleton variant="page" />
+  </main>
+);
 
 /**
  * Gate: setup wizard → sign-in → application, with loading and error states for each step. Inside the Telegram
@@ -44,7 +80,11 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
-        <Gate />
+        <ChunkErrorBoundary>
+          <Suspense fallback={<Waiting />}>
+            <Gate />
+          </Suspense>
+        </ChunkErrorBoundary>
       </NotifyProvider>
     </TelegramContext.Provider>
   );
@@ -61,16 +101,16 @@ function Gate() {
 
   // Invitation links are for people without an account: no setup or session checks apply.
   if (location.pathname === "/invite") return <AcceptInvitePage />;
+  // Telegram Login returns here (KIN-148); the page signs in or links, then leaves.
+  if (location.pathname === "/login/telegram" && !tg) return <TelegramWebLoginPage />;
+  // Owner recovery links (printed by `ai-platform recover-owner`) are for an Owner who cannot sign in.
+  if (location.pathname === "/recover") return <RecoverPage />;
   if (tg && target?.kind === "invite")
     return <AcceptInvitePage telegramToken={target.token} onDone={() => setStartDone(true)} />;
   if (tg && target?.kind === "link") return <LinkConfirmPage initData={tg.initData} onDone={() => setStartDone(true)} />;
 
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
-    return (
-      <main id="main" className="center">
-        <Loading />
-      </main>
-    );
+    return <Waiting />;
   }
   const failed = setup.isError ? setup : me.isError ? me : null;
   if (failed) {
@@ -83,47 +123,54 @@ function Gate() {
   if (setup.data?.setupRequired) return <SetupWizard />;
   if (!me.data) return tg ? <MiniAppSignIn initData={tg.initData} /> : <LoginPage />;
   if (me.data.mustChangePassword) return <ForcedPasswordChange />;
-  const startTo = target ? startPath(target) : null;
-  if (startTo) return <StartRedirect to={startTo} onDone={() => setStartDone(true)} />;
+  if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   return (
     <AppShell me={me.data}>
-        <Routes>
-          <Route path="/" element={<OverviewPage />} />
-          <Route path="/projects" element={<ProjectsPage me={me.data} />} />
-          <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
-          <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
-          <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
-          <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/approvals/:id" element={<ApprovalPage />} />
-          <Route path="/alerts" element={<AlertsPage />} />
-          <Route path="/account/password" element={<AccountPage />} />
-          {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
-          {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
-          {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
-          {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
-          {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
-          {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
-          {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
-          {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
-          {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
-          {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
-          <Route path="*" element={<PageNotFound />} />
-        </Routes>
+      <ChunkErrorBoundary key={boundaryKey(location.pathname)}>
+        <Suspense fallback={<Skeleton variant="page" />}>
+          <Routes>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/projects" element={<ProjectsPage me={me.data} />} />
+            <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
+            <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
+            <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
+            <Route path="/board" element={<BoardRedirectPage />} />
+            <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
+            <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
+            <Route path="/blockers" element={<BlockersPage />} />
+            <Route path="/queues" element={<QueuesPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/approvals/:id" element={<ApprovalPage />} />
+            <Route path="/alerts" element={<AlertsPage />} />
+            <Route path="/account/security" element={<SecurityPage />} />
+            <Route path="/account/notifications" element={<AccountPage />} />
+            <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
+            {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
+            {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
+            {me.data.role === "owner" && <Route path="/servers" element={<ServersPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/add" element={<AddServerPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/:id" element={<ServerPage />} />}
+            {me.data.role === "owner" && <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />}
+            {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
+            {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners" element={<GHRunnersPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners/new" element={<GHDeployPage />} />}
+            {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
+            {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
+            {me.data.role === "owner" && <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />}
+            {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
+            {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
+            {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
+            {me.data.role === "owner" && <Route path="/audit/review" element={<ReviewPage />} />}
+            {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
+            {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
+            <Route path="*" element={<PageNotFound />} />
+          </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
     </AppShell>
   );
-}
-
-/**
- * A notification's Mini App link (startapp=approval_<id> / alert_<id> / task_<id>) opens its page once, after the Mini App
- * sign-in: deciding an approval always happens there, with the signed-in session, never from the chat.
- */
-function StartRedirect({ to, onDone }: { to: string; onDone: () => void }) {
-  const navigate = useNavigate();
-  useEffect(() => {
-    navigate(to, { replace: true });
-    onDone();
-  }, [to, navigate, onDone]);
-  return null;
 }

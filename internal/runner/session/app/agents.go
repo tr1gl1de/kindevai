@@ -25,6 +25,8 @@ type AgentCommand struct {
 	Timeout    time.Duration
 	// Unpack are the archives agent-exec unpacks before the CLI, only inside a sandbox (KIN-124).
 	Unpack []string
+	// Collect is the outbox agent-exec collects after the CLI (KIN-132; "" none).
+	Collect string
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration
@@ -64,8 +66,13 @@ type Agents interface {
 // (KIN-83, KIN-86) until the operator runs `ai-runner cli-login`.
 var ErrAgentLoggedOut = errors.New("the AI CLI is not logged in on this runner")
 
-// ErrNoAgent: the runner has no CLI of the assigned agent.
-var ErrNoAgent = errors.New("this runner has no such AI CLI")
+// ErrNoAgent: the runner has no CLI of the assigned agent (never installed, or removed after the Control Plane chose
+// this runner: KIN-285). The attempt is held like one at a CLI limit, for NoAgentRetry, so the task does not fail.
+var ErrNoAgent = errors.New("the AI CLI is not installed on this runner, or not on the PATH of its service")
+
+// NoAgentRetry is when an attempt without its CLI may be tried again: longer than the runner needs to report that the
+// CLI is gone (its poll and the least time between two capability reports), after which routing decides.
+const NoAgentRetry = 2 * time.Minute
 
 // AttachmentDeliverer puts an attempt's attachments into its state directory (KIN-124).
 type AttachmentDeliverer interface {

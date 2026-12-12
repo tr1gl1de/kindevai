@@ -1,6 +1,457 @@
-/* Dashboard: the Runners card counts (KIN-55). */
-.runner-counts {
+/* Overview dashboard (KIN-158): KPI row of stat tiles, activity cards and the Owner's health cards. Brand tokens only. */
+/* KIN-185: the period switch and, beside it, what every trend compares with (named once, not in every tile). */
+.overview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px var(--space);
+  margin: var(--space) 0;
+}
+.overview-toolbar .period-switch {
+  margin: 0;
+}
+.trend-note {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  min-height: var(--tap); /* the pills' height, so the note sits on their middle line */
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.overview-body[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity var(--motion-base) ease-out;
+}
+
+/* KPI row: tiles wrap from one column (320 px) to a full row on wide screens. */
+/* KIN-179: the tiles split evenly by the column's width (next to the context panel a wide screen leaves a medium
+   column): two per row on phones, 4 + 3 or 4 + 4 tiles in a medium column (7 for members, 8 for the Owner, KIN-247). */
+.kpi-section {
+  container: kpi / inline-size;
+}
+.kpi-row {
   list-style: none;
+  margin: 0 0 var(--space);
   padding: 0;
-  margin: 0 0 8px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* KIN-185: every row is full — on phones an odd last tile spans both columns; in a medium column 12 tracks split
+   7 tiles 4 + 3 (the delivery metrics, then what needs attention, stretched) and 8 tiles 4 + 4, wide screens too. */
+.kpi-row[data-tiles="7"] > .stat-tile:last-child {
+  grid-column: span 2;
+}
+@container kpi (min-width: 540px) {
+  .kpi-row,
+  .kpi-row[data-tiles="7"] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .kpi-row > .stat-tile {
+    grid-column: span 3;
+  }
+  .kpi-row[data-tiles="7"] > .stat-tile:nth-child(n + 5) {
+    grid-column: span 4;
+  }
+}
+@container kpi (min-width: 1040px) {
+  .kpi-row[data-tiles="7"] {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .kpi-row[data-tiles="7"] > .stat-tile:nth-child(n) {
+    grid-column: auto;
+  }
+}
+.stat-tile {
+  container-type: inline-size; /* the value's size follows the tile's width */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px var(--space);
+  min-width: 0;
+}
+@container (max-width: 150px) {
+  .stat-value {
+    font-size: var(--size-h3);
+    line-height: var(--leading-h3);
+  }
+}
+.stat-tile.warn {
+  border-color: var(--warn-border);
+  box-shadow: inset 3px 0 0 var(--warn-border); /* an accent edge: the value itself says why */
+}
+.stat-tile p {
+  margin: 0;
+}
+.stat-label {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-179: a value stays on one line ("2 hr 11 min"): h2, or h3 in a narrow tile. */
+.stat-value {
+  font-size: var(--size-h2);
+  line-height: var(--leading-h2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* KIN-268: words instead of a figure ("No merges yet") wrap at the text size, never cut. */
+.stat-tile .stat-none {
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  white-space: normal;
+}
+/* KIN-185: the delta and the tile's link read at the compact size; the delta is a short phrase on one line. */
+.stat-delta,
+.stat-footer {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.stat-delta {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--muted);
+}
+.delta-good .delta-arrow {
+  color: var(--success);
+}
+.delta-bad .delta-arrow {
+  color: var(--danger);
+}
+.stat-footer {
+  margin-top: 4px;
+}
+.stat-footer a {
+  display: inline-block;
+  padding: 3px 0; /* a 24 px target (WCAG 2.2 target size) */
+}
+
+/* Skeletons: the tile's shape while loading; still when the user prefers reduced motion (global rule). */
+/* KPI placeholders use the shared skeleton shapes (ui/Skeleton, KIN-161); only their widths are the row's own. */
+.kpi-row .skeleton-line {
+  width: 70%;
+}
+.kpi-row .skeleton-line.short {
+  width: 45%;
+}
+.kpi-row .skeleton-figure {
+  width: 55%;
+}
+/* KIN-187: the whole page's placeholder keeps the loaded sizes (the period switch, a tile without a footer link, the
+   charts and the activity feed as the demo shows them at 1440 px), so the first view does not jump when it fills in. */
+.period-switch-skeleton {
+  width: min(100%, 14rem);
+  height: var(--tap); /* KIN-185: the pills alone (the legend is for screen readers), between the toolbar margins */
+  margin: var(--space) 0;
+}
+.kpi-row .skeleton-tile {
+  min-height: 98px;
+}
+.overview-chart-skeleton {
+  min-height: 340px;
+}
+.overview-activity-skeleton {
+  min-height: 270px; /* KIN-185: the five newest events */
+}
+
+/* Cards: one column on phones, two from tablets, three on wide screens. KIN-185: the cards of a row share its height. */
+.overview-grid {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: stretch;
+}
+/* Without the limits tile, the integrations take the whole row, their statuses side by side. */
+.overview-grid.health > .integrations-card:first-child {
+  grid-column: 1 / -1;
+}
+.overview-grid.health > .integrations-card:first-child .integration-status {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  column-gap: var(--space);
+}
+.overview-grid .activity-card {
+  grid-column: 1 / -1;
+}
+.overview-grid.health {
+  margin-top: var(--space);
+}
+
+/* Tasks by state: name, bar on one scale, count — the count is text, the bar repeats it. */
+/* KIN-179: the rows share their columns (subgrid), so a long state name moves every bar alike: the bars line up. */
+.state-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 4px 8px;
+}
+.state-bars li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(7rem, auto) 1fr auto; /* where subgrid is missing */
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.state-name,
+.state-count {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.state-count {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.state-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+.state-bar {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+/* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. KIN-185: the plot
+   grows to the height of the card beside it, so no blank area is left under the chart. */
+.agent-hours,
+.agent-hours .card-body,
+.hours-chart {
+  display: flex;
+  flex-direction: column;
+}
+.agent-hours .card-body,
+.hours-chart {
+  flex: 1 1 auto;
+}
+.hours-chart {
+  margin: 0;
+}
+.hours-plot {
+  position: relative;
+  flex: 1 1 140px;
+  min-height: 140px;
+}
+.hours-plot svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hours-plot .baseline {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.hours-plot .column {
+  fill: var(--accent); /* 3:1 or more against the surface in both themes (dataviz validator) */
+}
+.hours-plot .column.active {
+  fill: var(--text); /* the hovered day; its value is in the tooltip and the table */
+}
+.hours-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+
+/* Recent activity: kind, subject with links, time; wraps on phones. KIN-185: one row per event in a wide card. */
+.activity-card {
+  container: activity / inline-size;
+}
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity {
+  display: grid;
+  gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.activity:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.activity-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1; /* narrow: the time shares the kind's line, so the title has the full width */
+  grid-row: 1;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.activity-pr_merged .activity-dot {
+  background: var(--success);
+}
+.activity-task_failed .activity-dot {
+  background: var(--danger);
+}
+.activity-approval_requested .activity-dot {
+  background: var(--warn-border);
+}
+.activity-subject {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity time {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: end;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  white-space: nowrap;
+}
+/* The rows share their columns (subgrid): the kind column is as wide as the longest kind, so every title lines up. */
+@container activity (min-width: 600px) {
+  .activity-list {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    column-gap: var(--space);
+  }
+  .activity {
+    grid-column: 1 / -1;
+    grid-template-columns: max-content minmax(0, 1fr) auto; /* where subgrid is missing */
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+  .activity-kind,
+  .activity-subject,
+  .activity time {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+/* Integrations: name and status badge per row. */
+.integration-status {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.integration-status li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A failed background refresh: the last numbers stay, with what happened and a retry. */
+.overview-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: var(--space);
+}
+.overview-stale p {
+  margin: 0;
+}
+/* KIN-162: Kibi's success moment for the first merged change. */
+.first-merge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  margin-block-end: var(--space);
+}
+.first-merge .kibi {
+  margin: 0;
+  width: 88px;
+}
+.first-merge > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.first-merge h2 {
+  margin-block-start: 0;
+}
+/* KIN-185: on a phone Kibi sits beside the title, so the card stays short under the metrics. */
+@media (max-width: 767.98px) {
+  .first-merge {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .first-merge .kibi {
+    width: 56px;
+  }
+  /* the text and the actions take the card's full width under Kibi and the title */
+  .first-merge > div {
+    display: contents;
+  }
+  .first-merge h2 {
+    margin: 0;
+    align-self: center;
+  }
+  .first-merge > div > :not(h2) {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+
+/* CLI usage limits: one shared Meter per CLI (name, percent, bar), then state, runner and reset time in text. */
+.cli-limits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+/* KIN-185: on a phone the note wraps under the pills with no extra height; tiles and the chart are a little denser. */
+@media (max-width: 767.98px) {
+  .trend-note {
+    min-height: 0;
+  }
+  .stat-tile {
+    padding: 8px 12px;
+  }
+  .hours-plot {
+    min-height: 112px;
+    flex-basis: 112px;
+  }
+}
+
+/* KIN-163: the tile's link is a 44 px touch target on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .stat-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+
+/* KIN-155: the activity feed's task link stands alone in its row: a 44 px touch target (found by the visual suite). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .activity-subject a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
 }

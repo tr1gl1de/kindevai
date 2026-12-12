@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/diskusage"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
@@ -55,7 +57,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("KINDEV_TEST_MOCK_AGENT") == "1" {
 		os.Exit(mockagent.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeDemoTemplate()
+	os.Exit(code)
 }
 
 // End-to-end mock execution (KIN-23): a real SQLite Control Plane wired like `serve` (workflow + approvals +
@@ -187,6 +191,7 @@ func startCPWithClock(t *testing.T, dataDir, addr string, sources checkoutSource
 // this test binary forks mock agents concurrently (only a test runs a Control Plane and runners in one process).
 func bootstrapWhenUnlocked(t *testing.T, ctx context.Context, dataDir string) *bootstrap.Installation {
 	t.Helper()
+	seedDB(t, dataDir)
 	deadline := time.Now().Add(e2eWait)
 	for {
 		inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: dataDir})
@@ -312,7 +317,7 @@ func startRunnerWith(t *testing.T, dir, addr, id string, key ed25519.PrivateKey,
 		t.Fatal(err)
 	}
 	conn := &connapp.Connector{Dialer: controlplane.New(), MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond,
-		Handlers: []connapp.LinkHandler{ch, &connapp.Reporter{Probe: probe.New(dir), HeartbeatEvery: e2eHeartbeat}},
+		Handlers: []connapp.LinkHandler{ch, &connapp.Reporter{Probe: e2eProbe(dir), HeartbeatEvery: e2eHeartbeat}},
 		Halt:     x.StopAll}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	r := &runner{dir: dir, id: id, key: key, launches: launches, x: x, spool: sp, cancel: cancel, done: make(chan struct{})}
@@ -322,6 +327,25 @@ func startRunnerWith(t *testing.T, dir, addr, id string, key ed25519.PrivateKey,
 	}()
 	t.Cleanup(func() { r.disconnect(); x.KillAll(); _ = sp.Close() })
 	return r
+}
+
+// e2eProbe reports the same machine wherever the test runs (KIN-175): git as the only tool, found without running
+// any version command, and a roomy disk that is not WSL. The real probe made placement depend on the host — a full
+// Windows drive under WSL2 is critical, so no step was ever placed — and spawned every CLI's --version.
+func e2eProbe(dir string) *probe.Probe {
+	p := probe.New(dir)
+	p.LookPath = func(name string) (string, error) {
+		if name == "git" {
+			return "/usr/bin/git", nil
+		}
+		return "", exec.ErrNotFound
+	}
+	p.Run = func(context.Context, string, ...string) ([]byte, error) { return []byte("git version 2.0.0"), nil }
+	p.IsWSL = func() bool { return false }
+	p.Stat = func(string) (diskusage.Usage, error) {
+		return diskusage.Usage{MountPoint: "/", TotalBytes: 100 << 30, AvailableBytes: 80 << 30, FreeBytes: 80 << 30}, nil
+	}
+	return p
 }
 
 // disconnect drops the link; the executor and its processes keep running.
@@ -450,7 +474,7 @@ func succeeded(d workflowapp.TaskDetail) bool {
 func TestMockExecutionEndToEnd(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 
@@ -496,7 +520,7 @@ func TestMockExecutionEndToEnd(t *testing.T) {
 func TestSchedulingScopeAndRunnerSideCheck(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	other, otherKey := cp.seed(t, "p2")
 	startRunner(t, t.TempDir(), cp.addr, other, otherKey, nil, nil)
 	task := cp.mockTask(t, "p1", "success")
@@ -510,7 +534,7 @@ func TestSchedulingScopeAndRunnerSideCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cp2 := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp2 := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp2.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp2.addr, id, key, []string{"p2"}, nil) // the runner itself allows only p2
 	task = cp2.mockTask(t, "p1", "success")
@@ -522,7 +546,7 @@ func TestSchedulingScopeAndRunnerSideCheck(t *testing.T) {
 		t.Fatalf("%d processes launched for a refused project", n)
 	}
 
-	cp3 := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp3 := startCP(t, newDataDir(t), "127.0.0.1:0")
 	pending, pendingKey := cp3.seed(t) // enrolled, never approved: it cannot even connect
 	startRunner(t, t.TempDir(), cp3.addr, pending, pendingKey, nil, nil)
 	task = cp3.mockTask(t, "p1", "success")
@@ -533,7 +557,7 @@ func TestSchedulingScopeAndRunnerSideCheck(t *testing.T) {
 func TestCancelKillsTheProcessGroup(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "hang")
@@ -567,7 +591,7 @@ func TestCancelKillsTheProcessGroup(t *testing.T) {
 func TestLostRunnerReconcilesWithoutASecondProcess(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "gate")
@@ -605,7 +629,7 @@ func TestLostRunnerReconcilesWithoutASecondProcess(t *testing.T) {
 func TestDeadProcessIsRetriedAfterReconcile(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "hang")
@@ -635,7 +659,7 @@ func TestDeadProcessIsRetriedAfterReconcile(t *testing.T) {
 func TestOfflineRunnerLosesItsAttemptAfterTheGracePeriod(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "hang")
@@ -714,7 +738,7 @@ func runningPGID(t *testing.T, r *runner) int {
 func TestDisabledRunnerStopsItsAttemptAndTheStepIsRetried(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "hang")
@@ -746,7 +770,7 @@ func TestDisabledRunnerStopsItsAttemptAndTheStepIsRetried(t *testing.T) {
 func TestRevokedRunnerStopsItsAttemptBeforeExiting(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
-	cp := startCP(t, t.TempDir(), "127.0.0.1:0")
+	cp := startCP(t, newDataDir(t), "127.0.0.1:0")
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "hang")

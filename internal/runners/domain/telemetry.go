@@ -56,7 +56,60 @@ type Capabilities struct {
 	// MaxParallelSteps is the parallel-step limit the runner declared (KIN-76): it only ever restricts the runner
 	// itself; 0 = none.
 	MaxParallelSteps int
-	ReportedAt       time.Time
+	// SeededRepos are the repositories ("owner/name", sorted) the runner's operator gave a local seed (KIN-167):
+	// their first mirror is filled from a checkout on the runner machine. Names only: a path never leaves the runner.
+	SeededRepos []string
+	// Terminal: the runner's operator enabled the admin terminal (ai-runner run --allow-terminal, KIN-138). Shown
+	// read-only; nothing on the Control Plane can change it.
+	Terminal bool
+	// Workloads is what a runner started with --ci-workloads can run (KIN-208/KIN-214); nil: no CI workloads. The
+	// Control Plane sends workloads.* commands only to a runner whose Modes are not empty.
+	Workloads *WorkloadsSupport
+	// AgentVersion and Commands are the runner's agent release and the command kinds it implements (KIN-231, see
+	// WithAgent); "" / nil for a runner that predates reporting them.
+	AgentVersion string
+	Commands     []string
+	// Update is the last self-update outcome the runner reported (KIN-232); nil: none.
+	Update     *AgentUpdateResult
+	ReportedAt time.Time
+}
+
+// WorkloadsSupport is Capabilities.Workloads as reported (protocol.WorkloadsCapability, validated by the gateway).
+type WorkloadsSupport struct {
+	Docker        bool
+	DockerVersion string
+	CgroupV2      bool
+	CgroupDriver  string
+	PSI           bool
+	StrictSandbox bool
+	Modes         []string // Docker modes it can run now; empty: it refuses workloads
+}
+
+// MaxSeededRepos bounds the seeded repositories a runner reports.
+const MaxSeededRepos = 64
+
+var seededRepoRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$`)
+
+// WithSeededRepos returns c with the repositories the runner has a local seed for (KIN-167).
+func (c Capabilities) WithSeededRepos(repos []string) (Capabilities, error) {
+	if len(repos) > MaxSeededRepos {
+		return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "too_many"}
+	}
+	rs := slices.Clone(repos)
+	for _, r := range rs {
+		if !seededRepoRe.MatchString(r) {
+			return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "repository_format"}
+		}
+	}
+	slices.Sort(rs)
+	if len(slices.Compact(slices.Clone(rs))) != len(rs) {
+		return Capabilities{}, &ValidationError{Field: "seededRepos", Code: "duplicate_repository"}
+	}
+	if rs == nil {
+		rs = []string{}
+	}
+	c.SeededRepos = rs
+	return c, nil
 }
 
 // MaxParallelSteps bounds a declared parallel-step limit.

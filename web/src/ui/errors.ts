@@ -19,6 +19,16 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.cross_origin");
     case "not_found":
       return t("errors.not_found");
+    case "agent_update_required": // KIN-231: the runner's agent does not implement the command
+      return t("errors.agent_update_required");
+    case "agent_update_running": // KIN-257: the Control Plane refuses a second agent update while one runs
+      return t("errors.agent_update_running");
+    case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks
+      return t("errors.active_tasks");
+    case "local_tracker": // KIN-248: a YouTrack run by ID in a project on the built-in board
+      return t("errors.local_tracker");
+    case "not_local_tracker": // KIN-261: a change on the read-only board of a YouTrack project
+      return t("errors.not_local_tracker");
     case "maintenance":
       return t("errors.maintenance");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)
@@ -31,6 +41,16 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("invite.invitation_revoked");
     case "invitation_expired":
       return t("invite.invitation_expired");
+    case "recovery_invalid":
+      return t("recover.recovery_invalid");
+    case "recovery_used":
+      return t("recover.recovery_used");
+    case "recovery_revoked":
+      return t("recover.recovery_revoked");
+    case "recovery_expired":
+      return t("recover.recovery_expired");
+    case "last_sign_in_method":
+      return t("errors.last_sign_in_method");
     case "invitation_not_found":
       return t("errors.not_found");
     case "not_configured":

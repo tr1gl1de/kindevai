@@ -235,6 +235,10 @@ func TestWithoutIntegrateDevApprovalGreenCINeverMerges(t *testing.T) {
 			held++
 		}
 	}
+	// KIN-204: the reason carries a code the audit view translates; the text stays as the fallback.
+	if d := e.audit.last(KindMergeHeld).Details; d["reasonCode"] != ReasonIntegrateDevNotApproved || d["reason"] == "" {
+		t.Fatalf("merge held details %v", d)
+	}
 	if k := e.audit.kinds(); held != 1 {
 		t.Fatalf("audit (held once) %v", k)
 	}
@@ -554,5 +558,27 @@ func TestEnteringVerifyingIsAnnounced(t *testing.T) {
 	e.ciEvent(t, a, "pending")
 	if got := e.events.verifying(); !slices.Equal(got, want) {
 		t.Fatalf("announced again %v", got)
+	}
+}
+
+// KIN-144 AC: opening the task's pull request is announced once (with its number), and the merge that completes
+// the task is announced as "merged" instead of "completed".
+func TestPullRequestOpenedAndMergedAreAnnounced(t *testing.T) {
+	t.Parallel()
+	e := newCIEnv()
+	n := &fakeNotifier{}
+	e.svc.Notifier = n
+	task, a := e.opened(t)
+	prs := n.of(EventPROpened)
+	if len(prs) != 1 || prs[0].PullRequest != a.PRNumber || prs[0].Seq == "" {
+		t.Fatalf("pr events = %+v (all %v)", prs, n.kinds())
+	}
+	e.ci.set("h1", CIStatus{State: domain.CIPassed})
+	e.ciEvent(t, a, "d1")
+	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
+		t.Fatalf("task = %s", tk.State)
+	}
+	if len(n.of(EventMerged)) != 1 || len(n.of(EventCompleted)) != 0 {
+		t.Fatalf("events = %v", n.kinds())
 	}
 }

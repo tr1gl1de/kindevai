@@ -72,6 +72,22 @@ type TelegramService struct {
 	Rand     io.Reader
 	NewID    func() string
 	Logger   *slog.Logger
+	// Guard keeps a sign-in method on unlink (KIN-149); nil counts the password and Telegram only.
+	Guard *SignInGuard
+
+	// Telegram Login on the website (KIN-148).
+	WebLogins    WebLoginMarks
+	PublicOrigin string           // first --public-url origin; Telegram Login needs it to be HTTPS
+	Passwords    PasswordVerifier // confirms linking from the website
+	// StepUp confirms linking from the website without a password (KIN-173); nil leaves only the password.
+	StepUp StepUpConsumer
+}
+
+func (s *TelegramService) guard() *SignInGuard {
+	if s.Guard != nil {
+		return s.Guard
+	}
+	return &SignInGuard{Users: s.Users, Telegram: s.Repo}
 }
 
 func (s *TelegramService) logger() *slog.Logger {
@@ -217,8 +233,12 @@ func (s *TelegramService) Login(ctx context.Context, initData, client string) (s
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	sess.Via = domain.ViaTelegram
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.stillLinked(ctx, d.User.ID, u.ID); err != nil {
+			return err
+		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)
 		}
@@ -229,6 +249,26 @@ func (s *TelegramService) Login(ctx context.Context, initData, client string) (s
 		return "", domain.User{}, err
 	}
 	return plain, u, nil
+}
+
+// stillLinked checks again, in the transaction that opens a Telegram session, that tgID is linked to the enabled
+// user userID: an unlink, an Owner recovery or a disable committed since the first lookup ends the sign-in (KIN-196).
+func (s *TelegramService) stillLinked(ctx context.Context, tgID int64, userID string) error {
+	id, err := s.Repo.IdentityByTelegramID(ctx, tgID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && id.UserID != userID {
+		return domain.ErrTelegramNotLinked
+	}
+	if err != nil {
+		return fmt.Errorf("looking up Telegram identity: %w", err)
+	}
+	u, err := s.Users.ByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("loading user: %w", err)
+	}
+	if u.Disabled {
+		return domain.ErrInvalidCredentials
+	}
+	return nil
 }
 
 // loginFailed records a failed Mini App sign-in, best-effort (see AuthService.loginFailed).
@@ -463,7 +503,8 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 	return id, nil
 }
 
-// Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one.
+// Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one,
+// domain.ErrLastSignInMethod if it is their only way to sign in.
 func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) error {
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		id, err := s.Repo.IdentityByUser(ctx, actor.UserID)
@@ -473,14 +514,19 @@ func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) erro
 		if err != nil {
 			return fmt.Errorf("loading Telegram identity: %w", err)
 		}
+		if err := s.guard().CheckRemoval(ctx, actor.UserID, domain.MethodTelegram); err != nil {
+			return err
+		}
 		if _, err := s.Repo.DeleteIdentity(ctx, actor.UserID); err != nil {
 			return fmt.Errorf("unlinking Telegram: %w", err)
 		}
 		if err := s.Repo.CancelOpenLinkRequests(ctx, actor.UserID, s.Now()); err != nil {
 			return err
 		}
-		if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, domain.ViaTelegram); err != nil {
-			return err
+		for _, v := range []domain.SessionVia{domain.ViaTelegram, domain.ViaTelegramWeb} {
+			if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, v); err != nil {
+				return err
+			}
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramUnlinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{"telegramId": strconv.FormatInt(id.TelegramID, 10)}})

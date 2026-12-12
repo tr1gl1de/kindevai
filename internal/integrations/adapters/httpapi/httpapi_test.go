@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +21,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/secrets"
 )
@@ -60,26 +60,20 @@ func (s *syncBuf) String() string {
 }
 
 type env struct {
-	h      http.Handler
-	db     *sql.DB
-	outbox *messaging.Outbox
-	svc    *app.Service
-	gh     *app.GitHubService
-	inbox  *messaging.Inbox
-	logs   *syncBuf
+	h       http.Handler
+	handler *Handler
+	db      *sql.DB
+	outbox  *messaging.Outbox
+	svc     *app.Service
+	gh      *app.GitHubService
+	inbox   *messaging.Inbox
+	logs    *syncBuf
 }
 
 // newEnv serves the integrations API; X-Test-User stands in for the identity middleware.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x'), ('bob1', 'bob', 'h', 'user', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -113,7 +107,7 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{h: wrapped, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
+	return &env{h: wrapped, handler: h, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
 }
 
 func (e *env) do(t *testing.T, user, method, path string, body any) *httptest.ResponseRecorder {

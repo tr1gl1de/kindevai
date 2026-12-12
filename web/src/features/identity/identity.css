@@ -10,9 +10,44 @@
   align-items: center;
   padding: 8px var(--space);
 }
-.auth-card {
+/* Owner recovery (KIN-149): the passkeys kept or revoked. */
+.recover-passkeys {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--space);
+}
+
+/* KIN-151: the branded sign-in page — Kibi, heading and tagline, then the ways to sign in in order: passkey (Honey
+   primary), Telegram, and login + password behind a disclosure while another way exists. Buttons span the card. */
+.login-methods {
+  display: grid;
+  gap: 12px;
+}
+.login-method-placeholder {
+  min-height: var(--tap);
+}
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: var(--space) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.passkey-login,
+.login-password-toggle,
+.login-submit {
   width: 100%;
-  max-width: 440px;
-  margin: 0 auto;
-  padding: var(--space);
+}
+.login-password {
+  margin-top: var(--space);
 }

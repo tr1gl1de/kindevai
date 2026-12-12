@@ -68,7 +68,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	case "gate":
 		return gate(stdout, *state, *poll)
 	case "scope": // KIN-51: changes files in the working directory (the attempt's worktree)
-		files := []string{filepath.Join("mock", "scope.txt")}
+		files := []string{scopeFile}
 		if *attempt <= 1 {
 			files = append(files, "outside.txt") // beyond the mock plan's scope
 		}
@@ -126,3 +126,7 @@ func gate(stdout io.Writer, state string, poll time.Duration) int {
 		time.Sleep(poll)
 	}
 }
+
+// scopeFile is the scope scenario's file inside the mock plan's scope (workflow MockScope, "demo"); the runner does
+// not import the Control Plane, so cmd/ai-platform/scope_e2e_test.go checks they agree.
+var scopeFile = filepath.Join("demo", "scope.txt")

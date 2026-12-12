@@ -34,8 +34,10 @@ const (
 
 // Config is the runner's configuration of one CLI. It comes from the runner's operator, never from a task.
 type Config struct {
-	// Binary is the CLI's absolute path (found on the runner's PATH).
-	Binary string
+	// Binary is the CLI's absolute path. Empty: LookPath finds it on the runner's PATH at every use (KIN-285), so a CLI
+	// installed, updated or removed while the runner runs counts at once.
+	Binary   string
+	LookPath func(name string) (string, error)
 	// Home is the CLI's HOME: the runner user's home, where the CLI keeps its local login (~/.claude, ~/.codex).
 	// It must not lie inside a workspace, so the agent never sees the login.
 	Home string
@@ -53,6 +55,32 @@ type Config struct {
 type Adapter struct {
 	Dialect Dialect
 	Config  Config
+}
+
+// Installed returns the adapter with the CLI's binary as it is now; ok false when there is none. Only an absolute path
+// is ever used (a PATH entry relative to the working directory is not trusted).
+func (a *Adapter) Installed() (*Adapter, bool) {
+	if a.Config.Binary != "" {
+		return a, true
+	}
+	if a.Config.LookPath == nil {
+		return nil, false
+	}
+	bin, ok := findCLI(a.Config.LookPath, a.Dialect.Name())
+	if !ok {
+		return nil, false
+	}
+	found := *a
+	found.Config.Binary = bin
+	return &found, true
+}
+
+func findCLI(look func(string) (string, error), name string) (string, bool) {
+	bin, err := look(name)
+	if err != nil || !filepath.IsAbs(bin) {
+		return "", false
+	}
+	return bin, true
 }
 
 // Command validates the request and returns the CLI's command in permission mode p (the caller decided p with
@@ -126,18 +154,23 @@ func openPrompt(name string) (*os.File, error) {
 
 // env is the CLI's whole environment: operator variables, the dialect's, then the fixed base (which wins).
 func (a *Adapter) env() ([]string, error) {
-	path := a.Config.Path
-	if path == "" {
-		path = DefaultPath + ":" + filepath.Dir(a.Config.Binary)
-	}
 	login, _, err := a.Dialect.LoginEnv(a.Config.Home)
 	if err != nil {
 		return nil, err
 	}
+	return a.baseEnv(login), nil
+}
+
+// baseEnv is env with the given login variables.
+func (a *Adapter) baseEnv(login []string) []string {
+	path := a.Config.Path
+	if path == "" {
+		path = DefaultPath + ":" + filepath.Dir(a.Config.Binary)
+	}
 	env := append([]string{}, a.Config.Env...)
 	env = append(env, login...)
 	env = append(env, a.Dialect.Env()...)
-	return append(env, "HOME="+a.Config.Home, "PATH="+path, "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1"), nil
+	return append(env, "HOME="+a.Config.Home, "PATH="+path, "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1")
 }
 
 // tailBuffer keeps the last stderrTail bytes written to it.

@@ -4,8 +4,10 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Alert, ApprovalDetail, Me, NotificationPreferences } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, renderApp, fullText } from "../../test/render";
 import type { TelegramLaunch } from "../telegram/webapp";
+import { en } from "../../i18n/locales/en";
+import { ru } from "../../i18n/locales/ru";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 
@@ -55,11 +57,50 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([held])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      "claude on runner r1: Logged out. Fix it on the runner, then mark it ready on the Agents page")).toBeInTheDocument();
+      "Claude Code on runner r1: Logged out. Fix it on the runner, then mark it ready on the Agents page")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      "claude на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
+      "Claude Code на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
+  });
+
+  // KIN-142: a used-up CLI window names the CLI, the runner, the window and its reset (in the user's locale).
+  it("describes a CLI usage limit alert in English and Russian", async () => {
+    const hit: Alert = { ...runner, id: "A7", kind: "cli_usage_limit_hit", subject: "claude @ r1",
+      details: { runnerId: "r1", cli: "claude", window: "five_hour", resetsAt: "2026-12-07T17:00:00Z", usedPercent: "100" } };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([hit])));
+    const { unmount } = await renderApp("/alerts");
+    expect(await screen.findByText(
+      fullText(/^Claude Code on runner r1 used up its 5-hour limit window until .+; steps go to other runners or CLIs$/))).toBeInTheDocument();
+    unmount();
+    await renderApp("/alerts", "ru");
+    expect(await screen.findByText(
+      fullText(/^Claude Code на раннере r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие раннеры или CLI$/))).toBeInTheDocument();
+  });
+
+  // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
+  it("names runners and tasks instead of their IDs, in English and Russian", async () => {
+    const named: Alert[] = [
+      { ...runner, names: { r1: "build-01" } },
+      { ...disk, details: { machineId: "m1", role: "workspaces", usedPercent: "91" }, subject: "m1/workspaces", names: { m1: "anna-macbook" } },
+      { ...runner, id: "A3", kind: "task_blocked", subject: "T1", details: { reason: "ci" }, names: { T1: "Fix login" } },
+      { ...runner, id: "A4", kind: "cli_held", subject: "claude @ r1", details: { runnerId: "r1", agent: "claude", cause: "auth" }, names: { r1: "build-01" } },
+      { ...runner, id: "A5", subject: "r9", names: {} },
+    ];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json(named)));
+    const { unmount } = await renderApp("/alerts");
+    expect(await screen.findByText(fullText("Runner build-01 is unreachable (no heartbeats)"))).toBeInTheDocument();
+    const diskText = screen.getByText(fullText("Disk anna-macbook/workspaces is 91% full"));
+    // KIN-186: the hostname breaks after its "/" only, never at its hyphen.
+    expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
+    // KIN-186: the reason is a label, never its code.
+    expect(screen.getByText("Task “Fix login” is blocked: waiting for the Owner: CI or the merge into dev")).toBeInTheDocument();
+    expect(screen.getByText(fullText(/^Claude Code on runner build-01: Logged out/))).toBeInTheDocument();
+    expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
+    unmount();
+    await renderApp("/alerts", "ru");
+    expect(await screen.findByText(fullText("Раннер build-01 недоступен (нет сигналов связи)"))).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login» заблокирована: ждёт владельца: CI или слияние в dev")).toBeInTheDocument();
   });
 
   it("lists active alerts with severity and acknowledges one", async () => {
@@ -79,13 +120,21 @@ describe("alert center", () => {
     expect(within(row).getByText("Warning")).toBeInTheDocument();
     expect(within(row).getByText("Platform")).toBeInTheDocument();
     expect(within(row).getByText("Seen 3 times")).toBeInTheDocument();
-    const diskRow = screen.getByText("Disk m1/data is 96% full").closest("tr")!;
+    const diskRow = screen.getByText(fullText("Disk m1/data is 96% full")).closest("tr")!;
     expect(within(diskRow).getByText("Critical")).toBeInTheDocument();
     expect(within(diskRow).getByText("Alpha")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: /Alerts.*2 open alerts/ })).toBeInTheDocument();
     await expectAccessible(container);
 
+    // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
+    expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Acknowledge: Runner r1 is unreachable (no heartbeats)",
+      "More actions: Runner r1 is unreachable (no heartbeats)",
+    ]);
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
+    await user.keyboard("{Escape}");
     await user.click(within(row).getByRole("button", { name: "Acknowledge: Runner r1 is unreachable (no heartbeats)" }));
     await expectStatus("Alert acknowledged.");
     expect(action).toBe("A1/acknowledge");
@@ -99,7 +148,7 @@ describe("alert center", () => {
       http.get("/api/alerts", () => json([{ ...disk, canManage: false }])),
     );
     await renderApp("/alerts");
-    const row = (await screen.findByText("Disk m1/data is 96% full")).closest("tr")!;
+    const row = (await screen.findByText(fullText("Disk m1/data is 96% full"))).closest("tr")!;
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -124,11 +173,14 @@ describe("alert center", () => {
       ),
     );
     await renderApp("/alerts");
-    expect(await screen.findByText("Runner r1: egress check failed (egress_ip_mismatch)")).toBeInTheDocument();
-    expect(screen.getByText("CI failed on acme/shop#7 (failure)")).toBeInTheDocument();
+    // KIN-186: codes are shown as labels, never raw.
+    const cell = (text: string) => screen.getByText(fullText(text));
+    expect(await screen.findByText(/^Runner r1: egress check failed/)).toBeInTheDocument();
+    cell("Runner r1: egress check failed (the egress IP is not the expected one)");
+    cell("CI failed on acme/shop#7 (checks failed)");
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task t9 is blocked (runner)")).toBeInTheDocument();
-    expect(screen.getByText("YouTrack write-back to KIN-7 failed (unauthorized)")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9” is blocked: waiting for a runner")).toBeInTheDocument();
+    cell("YouTrack write-back to KIN-7 failed (YouTrack refused the integration token)");
   });
 
   it("reports a failed action", async () => {
@@ -138,7 +190,9 @@ describe("alert center", () => {
       http.post("/api/alerts/A1/resolve", () => apiError(403, "forbidden")),
     );
     await renderApp("/alerts");
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Resolve/ }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Resolve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/permission/i);
   });
 
@@ -150,7 +204,7 @@ describe("alert center", () => {
     server.use(http.get("/api/alerts", () => json([disk])));
     await renderApp("/alerts", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Алерты" })).toBeInTheDocument();
-    expect(await screen.findByText("Диск m1/data заполнен на 96%")).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Диск m1/data заполнен на 96%"))).toBeInTheDocument();
     expect(screen.getByText("Критично")).toBeInTheDocument();
   });
 });
@@ -168,7 +222,7 @@ describe("notification preferences", () => {
         return json({ ...(saved as object), types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: true });
       }),
     );
-    const { container } = await renderApp("/account/password");
+    const { container } = await renderApp("/account/notifications");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Notifications" });
     const box = await within(section).findByRole("checkbox", { name: "New or escalated alerts" });
@@ -177,8 +231,56 @@ describe("notification preferences", () => {
     await user.selectOptions(within(section).getByLabelText("Notification language"), "ru");
     await user.click(within(section).getByRole("button", { name: "Save notifications" }));
     await expectStatus("Notification settings saved.");
+    // The muted list was not touched: it is left out, so the server keeps it (a mute from another tab survives).
     expect(saved).toEqual({ language: "ru", disabled: ["alert_raised"] });
     await expectAccessible(container);
+  });
+
+  // KIN-145: every type the server knows, with a one-line hint, and the projects the user muted.
+  it("lists every lifecycle type with a hint and unmutes a project from the account page", async () => {
+    const all = ["approval_requested", "alert_raised", "task_finished", "task_pr_opened", "task_merged", "task_needs_input",
+      "task_blocked", "artifact_returned"] as NotificationPreferences["disabled"];
+    let saved: unknown;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([{ id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" }])),
+      http.get("/api/notifications/preferences", () =>
+        json<NotificationPreferences>({ language: "en", disabled: ["task_merged"], types: all, telegramLinked: true,
+          mutedProjects: ["p1", "gone"] }),
+      ),
+      http.put("/api/notifications/preferences", async ({ request }) => {
+        saved = await request.json();
+        return json({ ...(saved as object), types: all, telegramLinked: true });
+      }),
+    );
+    const { container } = await renderApp("/account/notifications");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Notifications" });
+    const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
+    expect(await within(types).findAllByRole("checkbox")).toHaveLength(8);
+    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task or card is blocked",
+      "The agent returned files"]) {
+      expect(within(types).getByRole("checkbox", { name })).toBeInTheDocument();
+    }
+    const merged = within(types).getByRole("checkbox", { name: "Work was merged into dev" });
+    expect(merged).not.toBeChecked();
+    expect(merged).toHaveAccessibleDescription("The task's pull request was merged into dev.");
+
+    const muted = within(section).getByRole("group", { name: "Muted projects" });
+    expect(await within(muted).findByRole("checkbox", { name: "Alpha" })).toBeChecked();
+    expect(within(muted).getByRole("checkbox", { name: "gone" })).toBeChecked(); // a project the user left: its id
+    await user.click(within(muted).getByRole("checkbox", { name: "Alpha" }));
+    await user.click(within(section).getByRole("button", { name: "Save notifications" }));
+    await expectStatus("Notification settings saved.");
+    expect(saved).toEqual({ language: "en", disabled: ["task_merged"], mutedProjects: ["gone"] });
+    await expectAccessible(container);
+  });
+
+  it("explains how to mute a project when none is muted, in Russian", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    await renderApp("/account/notifications", "ru");
+    const section = await screen.findByRole("region", { name: "Уведомления" });
+    expect(await within(section).findByText("Заглушённых проектов нет. Заглушить проект можно на его странице.")).toBeInTheDocument();
   });
 });
 
@@ -204,5 +306,19 @@ describe("Telegram deep links", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([runner])));
     await renderApp("/", "en", launch("alert_A1"));
     expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+  });
+});
+
+// KIN-164 (WCAG 2.5.3 Label in Name): a row action's accessible name names the alert, and starts with the words the
+// button shows, so a speech user can say what they see.
+describe("alert row action names", () => {
+  it.each([
+    ["en", en],
+    ["ru", ru],
+  ] as const)("contain the visible label (%s)", (_, messages) => {
+    const a = messages.alerts as Record<string, string>;
+    const actions = Object.keys(a).filter((k) => /^action_[a-z]+$/.test(k) && `${k}_label` in a);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const k of actions) expect(`${k}: ${a[`${k}_label`]!.toLowerCase()}`).toContain(a[k]!.toLowerCase());
   });
 });

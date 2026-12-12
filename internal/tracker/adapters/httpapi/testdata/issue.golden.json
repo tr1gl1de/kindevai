@@ -1,0 +1,63 @@
+{
+  "id": "i-2",
+  "key": "DEMO-2",
+  "number": 2,
+  "columnId": "c-doing",
+  "rank": "i",
+  "title": "Add login page",
+  "priority": "high",
+  "assignee": "agent",
+  "assigneeName": "Kindevai agent",
+  "labelIds": [
+    "l-ui"
+  ],
+  "estimateMinutes": 120,
+  "blockedNote": "waiting for the design",
+  "blockedBy": [
+    "DEMO-1"
+  ],
+  "task": {
+    "id": "t-9",
+    "state": "BLOCKED",
+    "blockReason": "runner"
+  },
+  "updatedAt": "2026-12-11T09:00:00Z",
+  "version": 4,
+  "projectId": "p1",
+  "description": "## Goal\nA login page.",
+  "createdBy": "u1",
+  "createdByName": "Max",
+  "createdAt": "2026-12-11T09:00:00Z",
+  "links": [
+    {
+      "kind": "blocked_by",
+      "issue": {
+        "id": "i-1",
+        "key": "DEMO-1",
+        "title": "Design",
+        "done": false
+      }
+    },
+    {
+      "kind": "relates",
+      "issue": {
+        "id": "i-3",
+        "key": "DEMO-3",
+        "title": "Docs",
+        "done": true
+      }
+    }
+  ],
+  "canRun": true,
+  "canManage": true,
+  "provider": "local",
+  "youtrackProject": {
+    "key": "SHOP",
+    "href": "https://youtrack.example/issues/SHOP"
+  },
+  "source": {
+    "provider": "youtrack",
+    "key": "SHOP-12",
+    "href": "https://youtrack.example/issue/SHOP-12"
+  }
+}

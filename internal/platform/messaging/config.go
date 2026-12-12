@@ -40,9 +40,11 @@ type Config struct {
 	Workers         int
 	PollInterval    time.Duration // fallback poll when nothing woke the dispatcher (default 1s)
 	DeliveryTimeout time.Duration // per outbox delivery (default 30s)
-	InboxTimeout    time.Duration // per inbox handler, which holds the write transaction (default 5s)
+	// TopicTimeouts replaces DeliveryTimeout for some topics (KIN-134: file uploads to Telegram).
+	TopicTimeouts map[string]time.Duration
+	InboxTimeout  time.Duration // per inbox handler, which holds the write transaction (default 5s)
 	// Lease is how long a claimed message is hidden from other polls; a message whose worker died is retried
-	// after it (default DeliveryTimeout + 30s, so a live delivery is never duplicated).
+	// after it (default the longest delivery timeout + 30s, so a live delivery is never duplicated).
 	Lease            time.Duration
 	MaxAttempts      int           // attempts before a message is dead (default 10)
 	BaseBackoff      time.Duration // wait after the first failure (default 1s), doubled per attempt
@@ -78,7 +80,11 @@ func (c Config) WithDefaults() Config {
 	def(&c.PollInterval, time.Second)
 	def(&c.DeliveryTimeout, 30*time.Second)
 	def(&c.InboxTimeout, 5*time.Second)
-	def(&c.Lease, max(c.DeliveryTimeout, c.InboxTimeout)+30*time.Second)
+	longest := max(c.DeliveryTimeout, c.InboxTimeout)
+	for _, d := range c.TopicTimeouts {
+		longest = max(longest, d)
+	}
+	def(&c.Lease, longest+30*time.Second)
 	defInt(&c.MaxAttempts, 10)
 	def(&c.BaseBackoff, time.Second)
 	def(&c.MaxBackoff, 15*time.Minute)
@@ -122,6 +128,28 @@ func Permanent(err error) error {
 		return nil
 	}
 	return permanentError{err}
+}
+
+// notReadyError marks a delivery that waits for something on our side.
+type notReadyError struct{ err error }
+
+func (e notReadyError) Error() string { return e.err.Error() }
+func (e notReadyError) Unwrap() error { return e.err }
+
+// NotReady wraps an error of a delivery that cannot be made yet because something on our side is still pending: it is
+// retried with backoff within MaxAttempts like any other, but says nothing about the external system, so it never
+// counts towards the adapter's circuit (KIN-262).
+func NotReady(err error) error {
+	if err == nil {
+		return nil
+	}
+	return notReadyError{err}
+}
+
+// IsNotReady reports whether err was marked with NotReady.
+func IsNotReady(err error) bool {
+	var n notReadyError
+	return errors.As(err, &n)
 }
 
 // IsPermanent reports whether err was marked with Permanent.

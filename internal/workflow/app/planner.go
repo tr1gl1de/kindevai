@@ -29,19 +29,21 @@ type PlanningRepository interface {
 	// LatestPlanRun is the task's newest run of kind plan (not a chat turn); domain.ErrNotFound.
 	LatestPlanRun(ctx context.Context, taskID string) (domain.PlanningRun, error)
 	SavePlanningRun(ctx context.Context, r *domain.PlanningRun) error
-	// ActivePlanningRuns lists the runs that have not ended (the scheduler's work).
-	ActivePlanningRuns(ctx context.Context) ([]string, error)
+	// ActivePlanningRuns lists the runs that have not ended (the scheduler's work), oldest first, with their card's
+	// priority.
+	ActivePlanningRuns(ctx context.Context) ([]StartEntry, error)
 	// PlanningRunsHeldBy lists the RUNNING runs whose current attempt is the runner's.
 	PlanningRunsHeldBy(ctx context.Context, runnerID string) ([]string, error)
 	// PlanningRunsSince counts the project's runs created at or after since (KIN-85 auto-start cap).
 	PlanningRunsSince(ctx context.Context, projectID string, since time.Time) (int, error)
 }
 
-// IssueContextSource reads the context package of a YouTrack issue: its text and the Knowledge Base articles it
-// links, bounded. It calls YouTrack, so it only runs from the outbox handler. Errors wrapping
-// ErrContextUnavailable are final (not configured, issue gone); others are retried.
+// IssueContextSource reads the context package of a task's issue, routed by its provider (KIN-242). A YouTrack
+// issue's text and linked Knowledge Base articles come from YouTrack, so they are read only from the outbox
+// handler; a local card's text (description, comments, links) is read from the tracker in the caller's
+// transaction. Errors wrapping ErrContextUnavailable are final (not configured, issue gone); others are retried.
 type IssueContextSource interface {
-	IssueContext(ctx context.Context, projectID, issueID string) (domain.PlanningContext, error)
+	IssueContext(ctx context.Context, projectID string, issue domain.IssueRef) (domain.PlanningContext, error)
 }
 
 // ErrPlannerUnavailable: the planner step is not configured in this process.
@@ -78,6 +80,9 @@ type contextPayload struct {
 // planning run. A task linked to a YouTrack issue first has its context read through the outbox. A replan continues
 // the previous planner session when it runs on the same runner and CLI.
 func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
+	if s.DemoPlanner {
+		return s.RunMock(ctx, p, taskID, MockScenarios[0])
+	}
 	if s.Planning == nil {
 		return domain.Task{}, ErrPlannerUnavailable
 	}
@@ -111,13 +116,19 @@ func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID st
 }
 
 // createPlanningRun stores a new run for the task (ANALYZING) requested by requestedBy, continuing prev's session;
-// a task linked to a YouTrack issue first has its context read through the outbox.
+// a task linked to a YouTrack issue first has its context read through the outbox, a local card's context is read
+// at once in the transaction (KIN-242).
 func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, requestedBy string, prev domain.PlanningRun, now time.Time) error {
-	prepare := t.YouTrackIssue != "" && s.IssueContext != nil && s.Outbox != nil
+	issue := t.Issue()
+	youtrack := issue.Provider == domain.IssueProviderYouTrack
+	prepare := youtrack && s.IssueContext != nil && s.Outbox != nil
 	run := domain.NewPlanningRun(s.NewID(), t.ID, requestedBy, prepare, now)
 	run.Session, run.SessionRunner, run.SessionAgent = prev.Session, prev.SessionRunner, prev.SessionAgent
-	if t.YouTrackIssue != "" && !prepare {
+	switch {
+	case youtrack && !prepare:
 		run.Context.Note = "the issue text is unavailable (YouTrack is not connected); plan from the title and the repository"
+	case issue.Provider == domain.IssueProviderLocal:
+		run.Context = s.localIssueContext(ctx, t.ProjectID, issue)
 	}
 	if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
 		return err
@@ -131,6 +142,19 @@ func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, request
 	}
 	return s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: TopicPlanningContext,
 		Key: "planning-context/" + run.ID, Payload: body})
+}
+
+// localIssueContext reads a local card's context package in the caller's transaction; a card that cannot be read
+// leaves a note instead (planning never waits for it).
+func (s *Service) localIssueContext(ctx context.Context, projectID string, issue domain.IssueRef) domain.PlanningContext {
+	if s.IssueContext == nil {
+		return domain.PlanningContext{Note: "the card text is unavailable; plan from the title and the repository"}
+	}
+	c, err := s.IssueContext.IssueContext(ctx, projectID, issue)
+	if err != nil {
+		return domain.PlanningContext{Note: "the card text is unavailable; plan from the title and the repository"}
+	}
+	return c.Bounded()
 }
 
 // AutoPlanOutcome says what AutoStartPlanning did.
@@ -219,7 +243,7 @@ func (s *Service) HandlePlanningContext(ctx context.Context, d messaging.Deliver
 	if err != nil {
 		return err
 	}
-	c, err := s.IssueContext.IssueContext(ctx, t.ProjectID, t.YouTrackIssue)
+	c, err := s.IssueContext.IssueContext(ctx, t.ProjectID, t.Issue())
 	if err != nil {
 		if !errors.Is(err, ErrContextUnavailable) && d.Attempt < MaxContextFetchAttempts {
 			return err
@@ -245,20 +269,20 @@ func (s *Service) HandlePlanningContext(ctx context.Context, d messaging.Deliver
 	})
 }
 
-// schedulePlanning is the scheduler's planner pass: expired leases end their attempt, due runs are routed to a
+// schedulePlanning is the scheduler's planner pass, in the start order: expired leases end their attempt, due runs are routed to a
 // runner with the planner role's CLI; a run that cannot be placed BLOCKs its task with the reason.
 func (s *Service) schedulePlanning(ctx context.Context) error {
 	if s.Planning == nil {
 		return nil
 	}
-	ids, err := s.Planning.ActivePlanningRuns(ctx)
+	runs, err := s.Planning.ActivePlanningRuns(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, id := range ids {
-		if err := s.schedulePlanningRun(ctx, id); err != nil && !errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("planning run %s: %w", id, err))
+	for _, r := range startEntries(runs) {
+		if err := s.schedulePlanningRun(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+			errs = append(errs, fmt.Errorf("planning run %s: %w", r.ID, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -343,11 +367,15 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
 			return err
 		}
+		files, err := s.cardFiles(ctx, t) // the card's files (KIN-250), delivered like the plan chat's
+		if err != nil {
+			return err
+		}
 		prompt := domain.PlannerPrompt(domain.PlannerInput{Task: t, Repositories: repos, Context: run.Context,
-			Feedback: feedback, Resumed: resume != ""})
+			Feedback: feedback, Resumed: resume != "", Attachments: len(files)})
 		return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
 			ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: repos[0], Agent: choice.Agent,
-			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume})
+			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume, Attachments: files})
 	})
 }
 
@@ -375,7 +403,7 @@ func (s *Service) routePlanner(ctx context.Context, projectID string) (Candidate
 	if err != nil {
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, err
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.Chain, r.Cooling)
+	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
 }
 

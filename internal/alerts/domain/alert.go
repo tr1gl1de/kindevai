@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -70,6 +71,18 @@ const (
 	KindRunnerOutputFull       Kind = "runner_output_full"       // KIN-59: runner output is dropped, the Control Plane's output storage is full
 	KindCLIHeld                Kind = "cli_held"                 // KIN-83: a runner's AI CLI is logged out, refused by billing or keeps hitting its limit
 	KindYouTrackWriteFailed    Kind = "youtrack_write_failed"    // KIN-107: a task's write-back to YouTrack was given up
+	KindOwnerRecovered         Kind = "owner_recovered"          // KIN-149: an Owner's access was recovered from the host shell
+	KindCLIUsageLimitHit       Kind = "cli_usage_limit_hit"      // KIN-142: a runner's AI CLI used up a limit window
+	KindCLIUsageHigh           Kind = "cli_usage_high"           // KIN-142: optional notice, a window is 90% used or more
+	KindTerminalOpened         Kind = "runner_terminal_opened"   // KIN-139: an Owner opened a shell on a runner
+	// KIN-150: a passkey's signature counter did not advance.
+	KindPasskeyCloneSuspected Kind = "passkey_clone_suspected" //nolint:gosec // G101: an alert kind, not a credential
+	// KIN-134: Telegram gave up on returned files sent to a user (they got a link into the app instead).
+	KindArtifactTelegramFailed Kind = "artifact_telegram_failed"
+	// KIN-214: a GitHub Actions runner was suspended by its node's governor, or needs attention (failed, its
+	// registration was lost, its repository is unavailable). Subject is the runner's GitHub name.
+	KindGHRunnerSuspended Kind = "ghrunner_suspended"
+	KindGHRunnerProblem   Kind = "ghrunner_problem"
 )
 
 // Limits of stored alert fields.
@@ -166,6 +179,28 @@ func NewAlert(id string, o Occurrence, now time.Time) (Alert, error) {
 	}
 	return Alert{ID: id, ProjectID: o.ProjectID, Kind: o.Kind, Severity: o.Severity, DedupKey: o.DedupKey,
 		Subject: o.Subject, Details: o.details(), State: StateOpen, Occurrences: 1, FirstSeenAt: now, LastSeenAt: now}, nil
+}
+
+// ControlPlaneMachine is the machine id of the Control Plane's own disks in storage alerts.
+const ControlPlaneMachine = "control-plane"
+
+// Refs lists the runner and task ids the alert's text names (KIN-179), so a list can show their names instead.
+func (a Alert) Refs() (runners, tasks []string) {
+	switch a.Kind {
+	case KindRunnerUnreachable, KindEgressCheckFailed, KindTerminalOpened:
+		runners = []string{a.Subject}
+	case KindStorageLevel:
+		if m := a.Details["machineId"]; m != ControlPlaneMachine {
+			runners = []string{m}
+		}
+	case KindCLIHeld, KindCLIUsageLimitHit, KindCLIUsageHigh:
+		runners = []string{a.Details["runnerId"]}
+	case KindGHRunnerSuspended, KindGHRunnerProblem:
+		runners = []string{a.Details["nodeId"]}
+	case KindTaskBlocked:
+		tasks = []string{a.Subject}
+	}
+	return slices.DeleteFunc(runners, func(s string) bool { return s == "" }), tasks
 }
 
 // Active reports whether the alert still groups repeats (OPEN or ACKNOWLEDGED).

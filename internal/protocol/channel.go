@@ -160,7 +160,23 @@ type Assign struct {
 	// AttachmentPath with its Token (added by Channel.Prepare like Credential, never stored) into the attempt's
 	// state directory, outside the worktree, before the CLI starts. Untrusted data: they change nothing else.
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
+	// OutputsToken authorizes uploading the attempt's agent artifacts (KIN-131) to OutputsPath: added by
+	// Channel.Prepare for CLI attempts like Credential, never stored; bound to the runner and the attempt (step, fence)
+	// and accepted only while the attempt is current.
+	OutputsToken string `json:"outputsToken,omitempty"`
+	// ForbiddenFiles are the task's plan chat attachments a publish attempt (KIN-229) must not push: the runner
+	// refuses when a file the work changed has one's size and SHA-256. Additive: a runner that predates it ignores it.
+	ForbiddenFiles []FileDigest `json:"forbiddenFiles,omitempty"`
 }
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+// MaxForbiddenFiles bounds Assign.ForbiddenFiles: a publish assignment with that many stays below MaxBodyBytes.
+const MaxForbiddenFiles = 500
 
 // AttachmentRef is one file an attempt's CLI gets (KIN-124).
 type AttachmentRef struct {
@@ -184,6 +200,35 @@ const (
 	MaxAttachmentsBytes = 128 << 20
 	MaxAttachmentToken  = 1024
 )
+
+// Agent artifact upload (KIN-131, KB KIN-A-29). The runner POSTs each file of an attempt's outbox to OutputsPath
+// with "Authorization: Bearer <Assign.OutputsToken>", the raw bytes as the body (Content-Length = the file's size)
+// and its manifest in headers: OutputNameHeader (the display name, URL query-escaped UTF-8) and OutputSHA256Header
+// (lowercase hex). 201 answers with OutputStored; a refusal is OutputRefused with a status: 401 invalid_token,
+// 409 stale_fence (nothing stored), 413 file_too_large | attempt_too_large, 422 too_many_files | empty_file |
+// checksum_mismatch | invalid_manifest, 429 upload_busy (retry later), 507 quota_exceeded.
+// The cheap checks (token, manifest, per-file size) answer before the body is read: a runner whose body write
+// fails reads the response before treating the upload as a network failure.
+const (
+	OutputsPath        = "/runner/outputs"
+	OutputNameHeader   = "X-Kindev-Output-Name"
+	OutputSHA256Header = "X-Kindev-Output-Sha256"
+)
+
+// OutputStored is the stored artifact: Name is unique in the attempt (the Control Plane may suffix it).
+type OutputStored struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+}
+
+// OutputRefused is a refused upload: Error the code, Limit the limit reached when there is one.
+type OutputRefused struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Limit   int64  `json:"limit,omitempty"`
+}
 
 // Agent adapters a runner may be assigned: the mock agent and the AI CLIs (KIN-32/KIN-79).
 const (
@@ -210,8 +255,8 @@ const (
 	ScenarioCrash   = "crash"   // kills itself with SIGKILL (no result)
 	ScenarioHang    = "hang"    // runs until it is cancelled
 	ScenarioGate    = "gate"    // waits until the file "release" appears in its working directory, then exits 0
-	// ScenarioScope changes files in its worktree (KIN-51): the first attempt writes mock/scope.txt and outside.txt
-	// (beyond the mock plan's scope "mock") and waits like gate; a later attempt writes mock/scope.txt and exits 0.
+	// ScenarioScope changes files in its worktree (KIN-51): the first attempt writes demo/scope.txt and outside.txt
+	// (beyond the mock plan's scope "demo") and waits like gate; a later attempt writes demo/scope.txt and exits 0.
 	ScenarioScope = "scope"
 )
 
@@ -329,7 +374,36 @@ type AgentReport struct {
 	Version string      `json:"version,omitempty"`
 	Usage   *AgentUsage `json:"usage,omitempty"`
 	Result  string      `json:"result,omitempty"`
+	// Outputs is what became of the files the agent left in its outbox (KIN-132); nil when the attempt had none.
+	Outputs *OutputsReport `json:"outputs,omitempty"`
 }
+
+// OutputsReport is the attempt's agent artifacts (KIN-132, KB KIN-A-29): the files uploaded (their manifest), the
+// entries skipped with the reason (at most MaxOutputSkips, MoreSkipped counts the rest), and Lost, why the files
+// were not returned at all ("" when they were handled).
+type OutputsReport struct {
+	Returned    []ReturnedOutput `json:"returned,omitempty"`
+	Skipped     []SkippedOutput  `json:"skipped,omitempty"`
+	MoreSkipped int              `json:"moreSkipped,omitempty"`
+	Lost        string           `json:"lost,omitempty"`
+}
+
+// ReturnedOutput is one uploaded artifact: ID and Name as the Control Plane stored it.
+type ReturnedOutput struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// SkippedOutput is an outbox entry that was not returned and why (a runner reason or a Control Plane code).
+type SkippedOutput struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// MaxOutputSkips bounds OutputsReport.Skipped.
+const MaxOutputSkips = 50
 
 // MaxAgentResult bounds AgentReport.Result (bytes).
 const MaxAgentResult = 24 << 10

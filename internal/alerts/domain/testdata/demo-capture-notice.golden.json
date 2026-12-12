@@ -1,0 +1,10 @@
+{
+  "en": {
+    "text": "{title}\nProject: {project}\n• Merged into dev: the task is done.\n• Pull request #{pr} opened into dev.",
+    "button": "Open task"
+  },
+  "ru": {
+    "text": "{title}\nПроект: {project}\n• Смержено в dev: задача выполнена.\n• Открыт pull request #{pr} в dev.",
+    "button": "Открыть задачу"
+  }
+}

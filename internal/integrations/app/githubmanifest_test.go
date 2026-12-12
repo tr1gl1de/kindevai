@@ -31,6 +31,17 @@ func (s *manifestStore) SaveGitHubManifest(_ context.Context, m domain.GitHubMan
 
 func (s *manifestStore) DeleteGitHubManifest(context.Context) error { s.m = nil; return nil }
 
+// busyTx fails the first transactions, as a locked database does.
+type busyTx struct{ fail int }
+
+func (b *busyTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if b.fail > 0 {
+		b.fail--
+		return errors.New("database is locked")
+	}
+	return fn(ctx)
+}
+
 var sessA = []byte("session-a")
 
 type manifestEnv struct {
@@ -243,6 +254,32 @@ func TestManifestExchangeFailures(t *testing.T) {
 			t.Fatalf("dead: %v %+v", err, e.flows.m)
 		}
 		e.wantNoLeaks(t)
+	})
+	t.Run("the database is busy after the exchange", func(t *testing.T) {
+		t.Parallel()
+		e := newManifestEnv(t)
+		d := e.toExchange(t, 0)
+		e.gh.Tx = &busyTx{fail: 2}
+		if err := e.gh.HandleManifestExchange(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		if a, err := e.store.GitHubApp(t.Context()); err != nil || a.AppID != 77 || len(e.api.calls) != 1 {
+			t.Fatalf("the App was lost: %v, GitHub calls %v", err, e.api.calls)
+		}
+	})
+	t.Run("not dropped at the deadline while on the wire", func(t *testing.T) {
+		t.Parallel()
+		e := newManifestEnv(t)
+		d := e.toExchange(t, 0)
+		e.api.during = func() {
+			e.now = e.now.Add(domain.ManifestExchangeTTL + time.Second)
+			if err := e.gh.CancelManifest(t.Context(), owner); !errors.Is(err, domain.ErrManifestBusy) {
+				t.Errorf("cancel: %v", err)
+			}
+		}
+		if err := e.gh.HandleManifestExchange(t.Context(), d); err != nil || e.flows.m.Status != domain.ManifestDone {
+			t.Fatalf("%v %+v", err, e.flows.m)
+		}
 	})
 	t.Run("superseded while on the wire", func(t *testing.T) {
 		t.Parallel()

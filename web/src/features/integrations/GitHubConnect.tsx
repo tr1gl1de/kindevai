@@ -25,13 +25,9 @@ const flowCodes = ["expired", "code_refused", "unreachable", "bad_response", "ap
 export function FlowNotice({ flow }: { flow: GitHubManifest["flow"] }) {
   const { t } = useTranslation();
   const cancel = useCancelGitHubManifest();
-  if (!flow || flow.status === "done") return null;
-  if (flow.status === "exchanging") {
-    return (
-      <p className="check-result" aria-live="polite" aria-busy="true">
-        {t("githubConnect.exchanging")}
-      </p>
-    );
+  // The live region is always there, so its text is announced when it appears.
+  if (!flow || flow.status === "done" || flow.status === "exchanging") {
+    return <div aria-live="polite">{flow?.status === "exchanging" && <p className="check-result">{t("githubConnect.exchanging")}</p>}</div>;
   }
   const code = flowCodes.find((c) => c === flow.code);
   const text = flow.status === "open" ? t("githubConnect.unfinished") : code ? t(`githubConnect.fail_${code}`) : t("githubConnect.fail_unknown");
@@ -194,6 +190,9 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   );
 }
 
+/** At most one automatic check in this time; the button always checks. */
+const AUTO_CHECK_MS = 15_000;
+
 /** Where to install the App on GitHub; undefined while its name is unknown. */
 const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
 
@@ -207,10 +206,14 @@ export function AppInstallations({ app }: { app: GitHubApp }) {
   const list = app.installations;
   const todo = !!list && (list.length === 0 || list.some((i) => i.suspended || i.missing.length > 0));
   const busy = check.isPending || app.check.status === "pending";
+  const lastAuto = useRef(0);
   const recheck = useRef(() => {});
   useEffect(() => {
     recheck.current = () => {
-      if (todo && !busy) check.mutate();
+      // Switching tabs back and forth must not flood GitHub and the audit log.
+      if (!todo || busy || Date.now() - lastAuto.current < AUTO_CHECK_MS) return;
+      lastAuto.current = Date.now();
+      check.mutate();
     };
   });
   useEffect(() => {

@@ -114,6 +114,14 @@ func (m GitHubManifest) At(now time.Time) GitHubManifest {
 	return m
 }
 
+// manifestExchangeGrace covers a call to GitHub that started just before the deadline and is still on the wire.
+const manifestExchangeGrace = time.Minute
+
+// Busy reports that the code is (or may still be) being exchanged: dropping the flow now would lose the new App's key.
+func (m GitHubManifest) Busy(now time.Time) bool {
+	return m.Status == ManifestExchanging && now.Before(m.ExpiresAt.Add(manifestExchangeGrace))
+}
+
 // Leave binds a fresh state to the flow as the Owner leaves for GitHub; a state given out before stops working. Only
 // the session that started the flow may leave with it.
 func (m *GitHubManifest) Leave(userID string, sessionHash []byte, state string, now time.Time) error {

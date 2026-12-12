@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -26,6 +27,12 @@ const (
 
 // TopicManifestExchange exchanges the code of a manifest flow.
 const TopicManifestExchange = "github.exchange_manifest"
+
+// Storing the App after a successful exchange is tried again this often, waiting 50, 100, 200, ... ms in between.
+const (
+	connectRetries   = 5
+	connectRetryWait = 50 * time.Millisecond
+)
 
 // GitHubWebURL is where App manifests are sent.
 const GitHubWebURL = "https://github.com"
@@ -125,7 +132,7 @@ func (s *GitHubService) newManifest(ctx context.Context, actor auth.Principal, i
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return none, fmt.Errorf("loading github manifest: %w", err)
 	}
-	if err == nil && last.At(s.Now()).Status == domain.ManifestExchanging {
+	if err == nil && last.Busy(s.Now()) {
 		return none, domain.ErrManifestBusy
 	}
 	current, err := s.connectedAppID(ctx)
@@ -279,7 +286,7 @@ func (s *GitHubService) CancelManifest(ctx context.Context, actor auth.Principal
 		if err != nil {
 			return fmt.Errorf("loading github manifest: %w", err)
 		}
-		if m.At(s.Now()).Status == domain.ManifestExchanging {
+		if m.Busy(s.Now()) {
 			return domain.ErrManifestBusy
 		}
 		if err := s.Vault.Delete(ctx, domain.SecretGitHubManifestCode); err != nil {
@@ -331,7 +338,18 @@ func (s *GitHubService) HandleManifestExchange(ctx context.Context, d messaging.
 	case err != nil:
 		return s.failManifest(ctx, p.FlowID, domain.ManifestBadAnswer)
 	}
-	return s.connectManifestApp(ctx, p.FlowID, conv)
+	// The code is used up and GitHub never shows the key again: a busy database must not lose the App.
+	for attempt := 0; ; attempt++ {
+		if err = s.connectManifestApp(ctx, p.FlowID, conv); err == nil || attempt >= connectRetries {
+			return err
+		}
+		s.logger().Warn("storing the new github app failed", "flow", p.FlowID, "attempt", attempt+1, "err", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(connectRetryWait << attempt):
+		}
+	}
 }
 
 // ManifestExchangeDead is the dead-letter hook of TopicManifestExchange: the flow fails instead of waiting for ever.

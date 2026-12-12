@@ -187,8 +187,10 @@ describe("one-click GitHub App (KIN-280)", () => {
 
   it("checks again when the Owner comes back from installing, then lists accounts and repositories", async () => {
     const state = installation({ github: app({ installations: [] }) });
+    let checks = 0;
     server.use(
       http.post("/api/integrations/github/check", () => {
+        checks++;
         state.github = app({
           installations: [
             { account: "acme", url: "https://github.com/settings/installations/7", suspended: false, missing: ["pull_requests"], runners: false },
@@ -208,6 +210,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     expect(within(card).getByText(/runners are off/)).toBeInTheDocument();
     expect(within(card).getByText("Suspended")).toBeInTheDocument();
     expect(await within(card).findByText("acme/api")).toBeInTheDocument();
+    act(() => void document.dispatchEvent(new Event("visibilitychange"))); // still something to do, but just checked
+    expect(checks).toBe(1);
     await expectAccessible(container);
   });
 

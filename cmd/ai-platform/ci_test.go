@@ -57,12 +57,16 @@ func TestCIAndMergeResultsAreTranslated(t *testing.T) {
 		{integrations.ErrHeadMoved, false, false, true},
 		{integrations.ErrNotMergeable, true, false, false},
 		{integrations.ErrNotInstalled, true, false, false},
+		{integrations.ErrInstallationUnknown, false, false, false}, // KIN-262
 		{errors.New("unreachable: timeout"), false, false, false},
 	} {
 		_, err := workflowCI{gh: &fakeCIGitHub{err: c.err}}.MergePullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})
 		if messaging.IsPermanent(err) != c.permanent || errors.Is(err, workflow.ErrProtectedBranch) != c.protected ||
 			errors.Is(err, workflowapp.ErrHeadMoved) != c.moved {
 			t.Errorf("%v → %v", c.err, err)
+		}
+		if messaging.IsNotReady(err) != errors.Is(c.err, integrations.ErrInstallationUnknown) {
+			t.Errorf("%v → not ready %v", c.err, messaging.IsNotReady(err))
 		}
 	}
 	gh := &fakeCIGitHub{}

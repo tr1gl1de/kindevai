@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { signIn } from "./support/flow";
 
 // KIN-245: the kanban board clicked through on a fresh `make demo` seed (playwright.demo.config.ts): open Acme
 // Payments' board from its project page, drag a card with the mouse, move one with the keyboard, filter by priority
@@ -12,12 +12,7 @@ const column = (page: Page, name: string) => page.locator(".board-grid").getByRo
 const cardIn = (col: Locator, title: string) => col.locator("li.board-card").filter({ hasText: title });
 
 test("the board moves cards by mouse and keyboard, filters in the URL and creates cards inline", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Use login and password" }).click();
-  await page.getByLabel("Login").fill(DEMO_LOGIN);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await signIn(page);
 
   // From the project page to its board.
   await page.goto("/projects");

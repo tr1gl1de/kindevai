@@ -9,7 +9,7 @@ A new board has six columns: Backlog, To do, In progress, Review, Blocked and Do
 counts its cards. Done shows the newest 50.
 
 A column can have a **WIP limit** (work in progress). Over the limit it gets a strong outline and a warning. The limit
-only warns: you can still move cards in.
+only warns: you can still move cards in. Columns and limits are set in [Task tracker](tracker.md#set-up-the-board).
 
 ## What a card shows
 

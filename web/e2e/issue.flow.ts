@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { signIn } from "./support/flow";
 
 // KIN-246: the card page clicked through on a fresh `make demo` seed (playwright.demo.config.ts): open a card from the
 // board, edit it with a preview, survive someone else's edit without losing the text, comment, link (a cycle is
@@ -9,15 +9,6 @@ test.describe.configure({ mode: "serial" });
 test.use({ actionTimeout: 15_000 });
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-
-async function signIn(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Use login and password" }).click();
-  await page.getByLabel("Login").fill(DEMO_LOGIN);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-}
 
 test("a card is opened from the board, edited, discussed, linked and given a file", async ({ page }) => {
   await signIn(page);

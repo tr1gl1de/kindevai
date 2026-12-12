@@ -788,3 +788,49 @@ func TestOutboxTopicTimeout(t *testing.T) {
 		t.Fatalf("long %d short %d", long, short)
 	}
 }
+
+// KIN-262: a delivery waiting for something on our side is retried, but however often it happens the adapter stays
+// healthy and its other messages go out; the waiting one is delivered once it can be.
+func TestOutboxNotReadyIsRetriedWithoutOpeningTheCircuit(t *testing.T) {
+	t.Parallel()
+	d, _ := newDB(t)
+	c := newClock()
+	cfg := config(c)
+	cfg.BreakerThreshold = 2
+	o := messaging.NewOutbox(d, cfg)
+	attempts := 0
+	o.Handle("youtrack.comment", func(context.Context, messaging.Delivery) error {
+		attempts++
+		return messaging.NotReady(errors.New("still being read"))
+	})
+	var other recorder
+	o.Handle("youtrack.other", other.deliver)
+	if err := o.Enqueue(t.Context(), msg("waiting")); err != nil {
+		t.Fatal(err)
+	}
+	poll := func() {
+		t.Helper()
+		if _, err := o.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		c.Advance(5 * time.Minute)
+	}
+	for range 4 {
+		poll()
+	}
+	if s := o.Health().Status("youtrack"); attempts != 4 || s.State != messaging.StateOK {
+		t.Fatalf("after %d attempts: %+v, want 4 and ok", attempts, s)
+	}
+	if err := o.Enqueue(t.Context(), messaging.Message{Adapter: "youtrack", Topic: "youtrack.other", Key: "other",
+		Payload: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	o.Handle("youtrack.comment", func(context.Context, messaging.Delivery) error { return nil })
+	poll()
+	if got := other.got(); len(got) != 1 {
+		t.Fatalf("other message deliveries %v, want 1", got)
+	}
+	if n := count(t, d, "SELECT count(*) FROM outbox_events WHERE status = 'done'"); n != 2 {
+		t.Fatalf("%d messages done, want 2", n)
+	}
+}

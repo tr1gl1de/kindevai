@@ -56,7 +56,9 @@ func (p workflowPullRequests) OpenPullRequest(ctx context.Context, r workflowapp
 }
 
 // workflowReleases translates the integrations context's release pull request (KIN-292) for the workflow.
-type workflowReleases struct{ gh *integrationsapp.GitHubService }
+type workflowReleases struct {
+	gh *integrationsapp.GitHubService
+}
 
 var _ workflowapp.ReleasePullRequests = workflowReleases{}
 

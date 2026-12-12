@@ -7,9 +7,9 @@ import { HttpResponse } from "msw";
 import { apiError, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 
-const off: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false };
+const off: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
 const ask: AutonomySetting = { ...off, preset: "ask", setBy: "", setAt: null };
-const dev: AutonomySetting = { start: true, merge: true, mergeWithoutCi: false, preset: "dev", setBy: "owner", setAt: "2026-12-12T10:00:00Z" };
+const dev: AutonomySetting = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: "2026-12-12T10:00:00Z" };
 const project: Project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const repo = (repository: string, own: AutonomySetting | null = null) => ({ repository, own, inForce: own ?? ask });
 const base: ProjectAutonomy = { project: ask, repositories: [repo("acme/web")], pause: null, exposures: [], canEdit: true };
@@ -60,6 +60,8 @@ describe("agent autonomy of a project", () => {
     expect(screen.queryByRole("heading", { name: "Repositories" })).not.toBeInTheDocument(); // one repository: one setting
     await user.click(screen.getByRole("radio", { name: "Work alone up to dev" }));
     expect(screen.getByText(/You merge into main/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Work alone and open a pull request into main" }));
+    expect(screen.getByText(/opens a pull request from dev into main; you merge into main/)).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "My own combination" }));
     await user.click(screen.getByRole("checkbox", { name: "Start without my approval of the plan" }));
     expect(screen.getByText(/asks you before the merge into dev/)).toBeInTheDocument();
@@ -80,7 +82,7 @@ describe("agent autonomy of a project", () => {
     await confirmWithPassword(user);
     await expectStatus(/Agent autonomy saved/);
     expect(puts.at(-1)).toEqual({
-      project: { start: true, merge: true, mergeWithoutCi: false },
+      project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false },
       repositories: {},
       acknowledged: ["public_repository", "external_tracker"],
     });
@@ -95,7 +97,7 @@ describe("agent autonomy of a project", () => {
     await user.click(screen.getByRole("button", { name: "Save autonomy" }));
     await confirmWithPassword(user);
     await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts.at(-1)).toEqual({ project: { start: true, merge: true, mergeWithoutCi: false }, repositories: { "acme/web": off }, acknowledged: [] });
+    expect(puts.at(-1)).toEqual({ project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false }, repositories: { "acme/web": off }, acknowledged: [] });
   });
 
   it("pauses at once and confirms before it resumes", async () => {

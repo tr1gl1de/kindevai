@@ -890,8 +890,10 @@ export interface AutonomySwitches {
   start: boolean;
   merge: boolean;
   mergeWithoutCi: boolean;
+  /** KIN-292: after a merge, keep a pull request into main/master open. */
+  releasePr: boolean;
 }
-export type AutonomyPreset = "ask" | "dev" | "custom";
+export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
   preset: AutonomyPreset;
   setBy: string;
@@ -916,13 +918,13 @@ export interface AutonomyRequest {
   repositories: Record<string, AutonomySwitches>;
   acknowledged: AutonomyExposure[];
 }
-export type AutoAction = "start" | "merge" | "merge_without_ci";
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
 /** GET/PUT /api/tasks/{id}/autonomy. */
 export interface TaskAutonomy {
   inForce: AutonomySetting;
   askMe: AutonomyHold | null;
   pause: AutonomyHold | null;
-  actions: { action: AutoAction; planRevision: number; repository?: string; at: string; enabledBy: string; enabledAt: string }[];
+  actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
   canEdit: boolean;
 }
 

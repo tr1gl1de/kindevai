@@ -66,6 +66,18 @@ func (m *memChangeSets) BranchArtifacts(_ context.Context, repo, branch string) 
 	return out, nil
 }
 
+func (m *memChangeSets) MergedArtifacts(_ context.Context, repo string, commits []string) ([]domain.GitArtifact, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.GitArtifact
+	for _, x := range m.arts {
+		if x.Repository == repo && slices.Contains(commits, x.MergeSHA) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 // VerifyingArtifacts lists the open, unmerged artifacts (the handlers check the task's state themselves).
 func (m *memChangeSets) VerifyingArtifacts(_ context.Context, limit int) ([]domain.GitArtifact, error) {
 	m.mu.Lock()

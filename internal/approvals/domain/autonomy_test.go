@@ -14,6 +14,8 @@ func TestAutonomyPresets(t *testing.T) {
 		{Autonomy{}, PresetAsk},
 		{Autonomy{Start: true, Merge: true}, PresetDev},
 		{Autonomy{Start: true, Merge: true, MergeWithoutCI: true}, PresetDev}, // a fact about the repository, not a level
+		{Autonomy{Start: true, Merge: true, ReleasePR: true}, PresetMain},
+		{Autonomy{ReleasePR: true}, PresetCustom},
 		{Autonomy{Start: true}, PresetCustom},
 		{Autonomy{Merge: true}, PresetCustom},
 		{Autonomy{MergeWithoutCI: true}, PresetCustom}, // never shown as "ask me": it lifts a check

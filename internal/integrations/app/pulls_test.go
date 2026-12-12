@@ -16,6 +16,54 @@ func (g *githubAPI) OpenPullRequest(_ context.Context, tok domain.Secret, owner,
 	return domain.PullRequestRef{Number: 5, URL: "https://github.com/" + owner + "/" + name + "/pull/5", Base: in.Base}, nil
 }
 
+func (g *githubAPI) Unreleased(_ context.Context, _ domain.Secret, owner, name, head string) (domain.Unreleased, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "compare "+owner+"/"+name+" "+head)
+	return domain.Unreleased{Head: head, Base: "main", Ahead: 1}, nil
+}
+
+func (g *githubAPI) SaveReleasePullRequest(_ context.Context, _ domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "release "+owner+"/"+name+" "+in.Head+"->"+in.Base+" "+in.Body)
+	return domain.PullRequestRef{Number: 6, Base: in.Base}, nil
+}
+
+// KIN-292: the release pull request goes from the registered integration branch into main/master only, for the
+// project's own repository; its text carries the marker that says the platform may rewrite it.
+func TestReleasePullRequestUsesTheRegistrysBranch(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "main"}}
+	e.deliver(t, app.TopicRepositorySync)
+	ctx := t.Context()
+	if u, err := e.gh.Unreleased(ctx, "p1", "acme/api"); err != nil || u.Head != "dev" {
+		t.Fatalf("%+v %v", u, err)
+	}
+	in := app.ReleaseInput{ProjectID: "p1", Repository: "acme/api", Base: "main", Title: "Release", Body: "x"}
+	if _, err := e.gh.SaveReleasePullRequest(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if last := e.api.calls[len(e.api.calls)-1]; last != "release acme/api dev->main x\n\n"+domain.ReleaseMarker+"\n" {
+		t.Fatalf("call %q", last)
+	}
+	n := len(e.api.calls)
+	in.Base = "staging"
+	if _, err := e.gh.SaveReleasePullRequest(ctx, in); err == nil {
+		t.Error("another base")
+	}
+	in.Base, in.ProjectID = "main", "p2"
+	if _, err := e.gh.SaveReleasePullRequest(ctx, in); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("another project: %v", err)
+	}
+	if len(e.api.calls) != n {
+		t.Errorf("calls %v", e.api.calls[n:])
+	}
+}
+
 // KIN-36: a pull request goes into the registered repository's integration branch with a token for that repository
 // only; another project's repository, a head that is no feature branch and a main/master base are refused before
 // GitHub is called.

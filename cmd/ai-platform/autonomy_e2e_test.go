@@ -2,10 +2,12 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	approvals "github.com/tr1gl1de/kindevai/internal/approvals/domain"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -129,5 +131,37 @@ func TestAcceptancePauseAndAskMeHoldTheStart(t *testing.T) {
 	e.approve(t, e.pendingApproval(t, task.ID, approvals.ScopeExecute))
 	if s := state(); s != workflow.TaskRunning { // the Owner's own answer works during a pause
 		t.Fatalf("approved: %s", s)
+	}
+}
+
+// "Work alone and open a pull request into main" (KIN-292): after the merge one pull request dev → main lists the
+// task. Creating it is the only write that names main, and it is never merged.
+func TestAcceptanceMainPresetOpensThePullRequestIntoMain(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, ReleasePR: true})
+	task := e.issueTask(t, workflow.RiskL2)
+	e.implementAndPublish(t, task.ID)
+	e.greenCI(t, task.ID, "delivery-1")
+	e.cp.waitTask(t, task.ID, func(d workflowapp.TaskDetail) bool { return d.Task.State == workflow.TaskCompleted })
+	var last approvals.AutoActionRecord
+	eventually(t, "the recorded pull request into main", func() bool {
+		v, err := e.cp.approvals.TaskAutonomy(t.Context(), ownerP, task.ID)
+		if err != nil || len(v.Actions) == 0 {
+			return false
+		}
+		last = v.Actions[len(v.Actions)-1]
+		return last.Action == approvals.AutoReleasePR
+	})
+	if last.URL != "https://github.com/acme/app/pull/40" || last.Repository != "acme/app" {
+		t.Errorf("%+v", last)
+	}
+	merges, _, protected := e.gh.snapshot()
+	if len(merges) != 1 || merges[0] != acceptHead+" merge" {
+		t.Errorf("merges %v, want only the one into dev", merges)
+	}
+	if len(protected) != 1 || !strings.HasPrefix(protected[0], "POST /repos/acme/app/pulls ") ||
+		!strings.Contains(protected[0], acceptIssue) || !strings.Contains(protected[0], `"head":"dev"`) {
+		t.Errorf("writes naming main: %v", protected)
 	}
 }

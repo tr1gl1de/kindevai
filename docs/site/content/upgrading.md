@@ -29,7 +29,13 @@ works **while the Control Plane is serving** (an online, consistent SQLite snaps
 
     ```bash
     ai-platform export --data-dir ./data --out backup.tar.gz --key-out backup.key
-    # or --without-key and copy data/s## Upgrade { #upgrade }
+    # or --without-key and copy data/secrets/master.key yourself
+    ```
+
+The archive holds a manifest (format, version, schema, installation id, SHA-256 of every file), the database and
+`data/artifacts/`.
+
+## Upgrade { #upgrade }
 
 ```mermaid
 flowchart LR
@@ -49,6 +55,21 @@ flowchart LR
 
     To roll back, set the previous tag again; if the new release already migrated the database, restore the
     [pre-migration backup](#pre-migration-backup) first.
+
+=== "docker run"
+
+    A container started with `docker run` (the command in the README) is replaced; the data stays in its volume:
+
+    ```bash
+    docker exec kindevai ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # optional
+    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker rm -f kindevai
+    docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:X.Y.Z
+    docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
+    ```
+
+    The export stays in the volume: copy it out with `docker cp kindevai:/data/pre-upgrade.tar.gz .` and keep it safe.
+    Repeat the options you started the container with. The volume here is `kindevai-data`, not Compose's `kindevai_data`: use that
+    name in the commands on this page.
 
 === "Installer"
 
@@ -123,7 +144,7 @@ Restore one (Docker paths; for a binary install use its data directory, e.g. `/v
 docker compose stop cp                                   # or: systemctl stop kindevai
 b=pre-migration-20261211T170405Z-v0061-to-v0062.db       # list the backups directory to pick one
 docker run --rm -v kindevai_data:/data busybox sh -c \
-  "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+  "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
 ```
 
 Then start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again would back the
@@ -176,9 +197,6 @@ service file (keeping your own flags, previous file `kindevai-runner.service.bak
 An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`). The installer rolls
 a failed upgrade back by itself; to go back later, restore the [pre-migration backup](#pre-migration-backup) (or the
 export taken before the upgrade) and start the older image or binary.
-
-rm` refuses a database migrated by a newer one (`database schema is newer`). Roll back by
-restoring the export taken before the upgrade with the older image or binary.
 
 ## Restore or move to a new host { #restore }
 

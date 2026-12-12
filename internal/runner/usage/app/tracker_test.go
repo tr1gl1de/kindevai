@@ -117,6 +117,26 @@ func TestRefreshIsRateLimited(t *testing.T) {
 	}
 }
 
+// KIN-285: a CLI that is not installed is not refreshed and spends no rate limit; once installed, the next refresh
+// reads it at once.
+func TestRefreshFollowsTheInstalledCLIs(t *testing.T) {
+	t.Parallel()
+	c := &clock{now: t0}
+	codex := &fakeRefresher{snap: snap("codex", domain.SourceRollout, t0, 77)}
+	installed := false
+	tr := &Tracker{Now: c.Now, CLIs: []string{"codex"}, Refreshers: map[string]Refresher{"codex": codex},
+		Installed: func(string) bool { return installed }}
+	tr.Refresh(t.Context(), "")
+	if codex.n() != 0 {
+		t.Fatal("refreshed a CLI that is not installed")
+	}
+	installed = true
+	tr.Refresh(t.Context(), "codex")
+	if codex.n() != 1 {
+		t.Fatal("not refreshed right after it was installed")
+	}
+}
+
 // TestRefreshFailureKeepsLast: a failing source keeps the last snapshot.
 func TestRefreshFailureKeepsLast(t *testing.T) {
 	t.Parallel()

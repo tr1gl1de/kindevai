@@ -68,6 +68,17 @@ func TestRunnerCLIStatusAPI(t *testing.T) {
 		t.Fatalf("member read = %d", w.Code)
 	}
 
+	// KIN-285: a CLI the runner sees but its service cannot use: not installed, and why.
+	e.clis.Record(id, protocol.CLIStatus{Layout: protocol.LayoutUser, CLIs: []protocol.CLIState{
+		{Name: "claude", Login: protocol.LoginUnknown, OutsidePath: true}, {Name: "codex", Installed: true, Login: protocol.LoginSignedIn}}})
+	v = get()
+	if c := cliByName(t, v, "claude"); *c.Installed || !c.OutsidePath || c.SignIn != nil {
+		t.Fatalf("outside the PATH %+v", c)
+	}
+	if cliByName(t, v, "codex").OutsidePath {
+		t.Fatal("codex is on the PATH")
+	}
+
 	later := e.now.Load().Add(time.Hour) // silent since: unknown, not signed in for ever
 	e.now.Store(&later)
 	if c := cliByName(t, get(), "codex"); c.Login != protocol.LoginUnknown {

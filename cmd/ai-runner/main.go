@@ -17,11 +17,11 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/term"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/configfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/keyfile"
@@ -442,8 +442,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if look == nil {
 		look = exec.LookPath
 	}
-	agents := cliAgents(home, look, logger) // KIN-79 CLI agents
-	logCLILogins(agents, logger, time.Now())
+	agents := cliAgents(home, look) // KIN-79 CLI agents
+	clis := cliStatus(exe, home, look)
+	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
+	watcher.Look()
+	go watcher.Run(ctx)                                // KIN-285: CLIs installed, updated or removed from now on
 	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
@@ -471,26 +474,29 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	ch.Commands = withSelfUpdate(updates, withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))))
 	pr := probe.New(d.Path())
+	pr.LookPath = look // what is advertised is what an attempt will find
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
 	pr.SeededRepos = ws.SeededRepos                                                       // KIN-167: names only
 	pr.Terminal = terminal.Enabled                                                        // KIN-138: advertised read-only; the Control Plane cannot change it
 	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil) // KIN-231
 	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
-	if *measureSpace {                                                                    // KIN-55: only with the operator's explicit permission
+	recheck := []<-chan struct{}{clisChanged}
+	if *measureSpace { // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
 	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
-		&hostmetrics.Reporter{Source: metrics}, cliStatusReporter(exe, home, look)}
+		&hostmetrics.Reporter{Source: metrics}, &clistatus.Reporter{Source: clis}}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
-		rep.Recheck = updates.Changed() // KIN-257: an outcome that needs no restart is reported at once
+		recheck = append(recheck, updates.Changed()) // KIN-257: an outcome that needs no restart is reported at once
 		go updates.Watch(ctx)
 		handlers = append(handlers, selfUpdateLink{updates})
 	}
+	advertise(ctx, rep, recheck...)
 	ciDone := make(chan struct{})
 	ciCtx, stopCI := context.WithCancel(ctx) // the manager also ends when the connector stops on a fatal error
 	defer stopCI()

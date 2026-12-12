@@ -29,6 +29,8 @@
 | Runner connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
 | Runner stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
 | Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Runners and Agents. |
+| A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners.md#cli-path). |
+| "the AI CLI is not installed on this runner" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
 | Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |
 | Step `WAITING` (`network`) | The strict sandbox preflight failed (proxy, egress IP, allowlist). Run **Test the network** / `ai-runner test-network`. |
 | Strict egress unavailable | Needs Linux 5.12+, `nft` and unprivileged user namespaces; on Ubuntu 24.04 set `kernel.apparmor_restrict_unprivileged_userns=0`. |

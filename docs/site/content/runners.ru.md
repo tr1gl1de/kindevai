@@ -105,7 +105,33 @@ systemd, apt) без вашего входа на него. Нужен `--public
     Для системного сервиса укажите его каталог CLI: установщик печатает точную строку
     `sudo -u kindevai-runner ai-runner cli-login claude --cli-home …`.
 
+    CLI, который установили, обновили или удалили позже, тоже не требует перезапуска: раннер заметит это примерно за минуту.
+
 3. `ai-runner test-network` проверяет выход в сеть и доступность строгой песочницы.
+
+### Служба не находит CLI { #cli-path }
+
+Раннер использует только CLI из `PATH` своей **службы**. Служба не читает профиль вашей оболочки, поэтому CLI,
+установленный через nvm, через npm в домашний каталог или в `~/.local/bin`, может работать в терминале и всё же быть
+«не установлен» для раннера. Тогда каталог назван в логе раннера. Добавьте его службе (подставьте свои пути):
+
+```bash
+systemctl --user edit kindevai-runner    # системная служба: sudo systemctl edit kindevai-runner
+```
+
+```ini
+[Service]
+Environment=PATH=%h/.local/bin:%h/.nvm/versions/node/v22.11.0/bin:/usr/local/bin:/usr/bin:/bin
+```
+
+```bash
+systemctl --user restart kindevai-runner # перезапуск нужен только после этой правки
+```
+
+На macOS добавьте словарь `EnvironmentVariables` с `PATH` в `~/Library/LaunchAgents/io.kindevai.runner.plist`.
+Системная служба работает от `kindevai-runner` и не может прочитать CLI в вашем домашнем каталоге: установите его для
+всей машины (`sudo npm install -g @openai/codex`). Добавляйте только каталоги, в которые можете писать лишь вы или root:
+раннер запускает то, что там найдёт.
 
 ## Строгая сетевая песочница (Linux, WSL2)
 

@@ -194,7 +194,11 @@ func (p *ClaudeProbe) Refresh(ctx context.Context) (limits.Snapshot, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	env, err := p.Adapter.env()
+	a, ok := p.Adapter.Installed()
+	if !ok {
+		return limits.Snapshot{}, errors.New("claude is not installed")
+	}
+	env, err := a.env()
 	if err != nil {
 		return limits.Snapshot{}, err
 	}
@@ -203,7 +207,7 @@ func (p *ClaudeProbe) Refresh(ctx context.Context) (limits.Snapshot, error) {
 		return limits.Snapshot{}, fmt.Errorf("creating the probe's directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	ver, err := runBounded(ctx, p.Adapter.Config.Binary, []string{"--version"}, env, dir)
+	ver, err := runBounded(ctx, a.Config.Binary, []string{"--version"}, env, dir)
 	if err != nil {
 		return limits.Snapshot{}, fmt.Errorf("claude --version: %w", err)
 	}
@@ -211,7 +215,7 @@ func (p *ClaudeProbe) Refresh(ctx context.Context) (limits.Snapshot, error) {
 		return limits.Snapshot{}, fmt.Errorf("claude %s is not verified for a zero-token /usage (needs %s or newer)",
 			domain.Truncate(strings.TrimSpace(string(ver)), 64), MinClaudeUsageVersion)
 	}
-	out, err := runBounded(ctx, p.Adapter.Config.Binary, claudeUsageArgs(), env, dir)
+	out, err := runBounded(ctx, a.Config.Binary, claudeUsageArgs(), env, dir)
 	if err != nil {
 		return limits.Snapshot{}, fmt.Errorf("claude -p /usage: %w", err)
 	}

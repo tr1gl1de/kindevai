@@ -59,7 +59,8 @@ func TestWireModelsGolden(t *testing.T) {
 			Issues: []IssueCardView{plain, boardCard()}, Labels: []LabelView{{ID: "l-ui", Name: "ui", Color: "#3b82f6"}},
 			DoneTruncated: true},
 		"issue": IssueView{IssueCardView: sampleCard(), ProjectID: "p1", Description: "## Goal\nA login page.",
-			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, Links: []LinkView{
+			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true,
+			Source: &IssueRefView{Provider: "youtrack", Key: "SHOP-12", Href: "https://youtrack.example/issue/SHOP-12"}, Links: []LinkView{
 				{Kind: "blocked_by", Issue: LinkedIssueView{ID: "i-1", Key: "DEMO-1", Title: "Design", Done: false}},
 				{Kind: "relates", Issue: LinkedIssueView{ID: "i-3", Key: "DEMO-3", Title: "Docs", Done: true}},
 			}},
@@ -91,8 +92,16 @@ func TestWireModelsGolden(t *testing.T) {
 		"settings_request": TrackerSettingsRequest{Version: 7, Provider: "local", Key: "DEMO",
 			AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: []ColumnRequest{
 				{ID: "c-todo", Name: "To do", Category: "todo"}, {Name: "QA", Category: "review", WIPLimit: 2}}},
-		"blockers": sampleBlockers(),
-		"label":    LabelRequest{Name: "ui", Color: "#3b82f6"},
+		"import": ImportStatusView{Available: true, SourceProject: "SHOP", Import: &ImportView{ID: "im1", State: "failed",
+			SourceProject: "SHOP", CanContinue: true, Error: "source_unavailable", Truncated: true,
+			Counts: ImportCountsView{Found: 15, Pending: 5, Imported: 4, Existing: 3, Deleted: 2, Skipped: 1, Attachments: 6,
+				Comments: 7, CommentsSkipped: 8, LabelsSkipped: 9, TextsCut: 10, Links: 11, LinksSkipped: 12},
+			States:    []ImportStateView{{Name: "Open", Count: 9, ColumnID: "c-todo"}},
+			Skipped:   []ImportSkippedView{{Key: "SHOP-4", Reason: "restricted"}},
+			CreatedAt: at, FinishedAt: &edit}},
+		"import_start": StartImportRequest{ImportID: "im1", StateColumns: map[string]string{"Open": "c-todo"}},
+		"blockers":     sampleBlockers(),
+		"label":        LabelRequest{Name: "ui", Color: "#3b82f6"},
 		"card_attachments": CardAttachmentsView{CanUpload: true, Limits: CardAttachmentLimitsView{MaxFileBytes: 20 << 20,
 			MaxCardBytes: 50 << 20, MaxCardFiles: 10}, Attachments: []CardAttachmentView{
 			{ID: "f1", Name: "shot.png", Size: 2048, ContentType: "image/png", Kind: "image", CreatedAt: at,

@@ -12,7 +12,30 @@ export interface Screen {
   noMiniApp?: boolean;
   /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
   fail?: RegExp;
+  /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
+  answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>) => Promise<unknown> };
 }
+
+/** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
+const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
+  json: async (get) => {
+    const { columns } = (await get(`/api/projects/${await project(get)}/tracker`)) as { columns: { id: string; category: string }[] };
+    const column = (c: string) => columns.find((x) => x.category === c)?.id ?? "";
+    return {
+      available: true,
+      sourceProject: "PAY",
+      import: {
+        id: "demo-import", state: "ready", sourceProject: "PAY", canContinue: false, truncated: false, createdAt: "2026-12-01T08:55:00Z",
+        counts: { found: 48, pending: 42, imported: 0, existing: 4, deleted: 0, skipped: 2, attachments: 17, comments: 0, commentsSkipped: 0,
+          labelsSkipped: 0, textsCut: 0, links: 0, linksSkipped: 0 },
+        states: [{ name: "Backlog", count: 25, columnId: column("backlog") }, { name: "In Progress", count: 6, columnId: column("in_progress") },
+          { name: "Open", count: 8, columnId: column("todo") }, { name: "To Verify", count: 3, columnId: column("review") }],
+        skipped: [{ key: "PAY-31", reason: "restricted" }, { key: "PAY-44", reason: "restricted" }],
+      },
+    };
+  },
+});
 
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
@@ -27,6 +50,11 @@ export const screens: Screen[] = [
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  {
+    name: "project-tracker-import",
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    answer: importPreview(async (get) => ((await get("/api/projects")) as { id: string; name: string }[]).find((p) => p.name === "Acme Payments")!.id),
+  },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   { name: "approvals", path: () => "/approvals" },

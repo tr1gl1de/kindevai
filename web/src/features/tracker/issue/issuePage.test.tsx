@@ -106,7 +106,8 @@ describe("reading a card", () => {
   it("shows the card with safe Markdown, its fields, comments and history, accessibly", async () => {
     setup({
       issue: { description: "# Goal\nShow the **refund** state. <img src=x onerror=alert(1)> [x](javascript:alert(1))", labelIds: ["l-ui"], assignee: "user:u2", assigneeName: "anna.k",
-        estimateMinutes: 90, links: [blocker, { kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: true } }], blockedBy: ["DEMO-9"] },
+        estimateMinutes: 90, source: { provider: "youtrack", key: "SHOP-4", href: "https://yt.example/issue/SHOP-4" },
+        links: [blocker, { kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: true } }], blockedBy: ["DEMO-9"] },
       comments: [
         { id: "m1", authorKind: "user", authorId: "u2", authorName: "anna.k", body: "Use the **new** badge", createdAt: at, deleted: false },
         { id: "m2", authorKind: "agent", taskId: "t3", body: "Plan accepted", createdAt: at, deleted: false },
@@ -133,6 +134,8 @@ describe("reading a card", () => {
     await waitFor(() => expect(within(details).getByRole("combobox", { name: "Assignee" })).toHaveDisplayValue("anna.k"));
     expect(within(details).getByRole("textbox", { name: "Estimate" })).toHaveValue("1h 30m");
     expect(await within(details).findByText("ui")).toBeInTheDocument();
+
+    expect(within(details).getByRole("link", { name: "SHOP-4" })).toHaveAttribute("href", "https://yt.example/issue/SHOP-4"); // KIN-252
 
     // The agent's comment is told apart by a badge, not only its look, and leads to its task.
     const agent = await screen.findByRole("listitem", { name: "Comment by Agent" });

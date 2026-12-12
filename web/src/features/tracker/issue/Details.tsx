@@ -64,6 +64,14 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
       <Assignee issue={issue} me={me} />
       <Labels issue={issue} />
       <Estimate issue={issue} />
+      {issue.source?.href && (
+        // KIN-252: the YouTrack issue an imported card was made from.
+        <Row label={t("trackerImport.source")}>
+          <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
+            {issue.source.key}
+          </a>
+        </Row>
+      )}
     </Card>
   );
 }

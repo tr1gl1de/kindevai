@@ -106,6 +106,8 @@ type IssueView struct {
 	Links         []LinkView `json:"links"`
 	CanRun        bool       `json:"canRun"`    // the viewer may start the agent (Owner / project admin)
 	CanManage     bool       `json:"canManage"` // the viewer may delete the card
+	// Source is the YouTrack issue an imported card was made from (KIN-252).
+	Source *IssueRefView `json:"source,omitempty"`
 }
 
 // CommentView is a comment on a card; a deleted one keeps its place without its body.

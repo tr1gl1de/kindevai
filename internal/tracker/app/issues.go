@@ -22,6 +22,7 @@ type IssueDetails struct {
 	Names     map[string]string // user id -> login (assignee, creator)
 	CanRun    bool
 	CanManage bool
+	Source    *domain.IssueSource // where an imported card came from (KIN-252)
 }
 
 // LinkDetails is a link seen from the card.
@@ -314,6 +315,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	}
 	if t, ok := ts[i.ID]; ok {
 		d.Task = &t
+	}
+	if src, err := s.Repo.SourceOfIssue(ctx, i.ID); err == nil {
+		d.Source = &src
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return IssueDetails{}, err
 	}
 	d.Names, err = s.People.Names(ctx, nonEmpty(i.Assignee.UserID(), i.CreatedBy))
 	return d, err

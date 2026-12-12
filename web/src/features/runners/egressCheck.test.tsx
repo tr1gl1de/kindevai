@@ -93,6 +93,14 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     expect(within(c).queryByRole("button", { name: /Confirm|Check now/ })).not.toBeInTheDocument();
   });
 
+  it("does not nag about an old agent once the check is skipped", async () => {
+    serve({ ...undecided, mode: "skip", supported: false, routes: [], checkedAt: null });
+    await renderApp("/runners/r1");
+    const c = await card();
+    expect(await within(c).findByText("AI CLIs start from any address.")).toBeInTheDocument();
+    expect(within(c).queryByText(/agent on this machine is too old/)).not.toBeInTheDocument();
+  });
+
   it("asks on the runners page to choose for a runner from before the check (RU)", async () => {
     serve({ ...undecided, mode: "legacy" });
     await renderApp("/runners", "ru");

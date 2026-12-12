@@ -106,7 +106,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
         <Badge tone={tones[state]}>{t(`egressCheck.state_${state}`)}</Badge>{" "}
         <span>{state === "failed" && codes.has(c.code) ? t(`egressCheck.code_${c.code}` as "egressCheck.code_egress_ip_mismatch") : t(`egressCheck.text_${state}`)}</span>
       </p>
-      {!c.supported && <p className="warning">{t("egressCheck.outdated")}</p>}
+      {!c.supported && c.mode !== "skip" && <p className="warning">{t("egressCheck.outdated")}</p>}
       <DescriptionList
         items={[
           { label: t("egressCheck.allowed"), value: c.expectedIpv4 ? <code>{join([spaced(c.expectedIpv4), spaced(c.expectedIpv6)])}</code> : "—" },

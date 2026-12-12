@@ -1,7 +1,7 @@
 /* KIN-107: the task state → YouTrack state fields, one column on phones, two from 40rem. */
 .state-map {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 @media (min-width: 40rem) {
   .state-map {
@@ -22,7 +22,7 @@ textarea.code-value {
 .repo-github {
   font-weight: normal;
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
   justify-items: start;
 }
 .repo-github p {
@@ -33,7 +33,7 @@ textarea.code-value {
 
 /* KIN-280: the one-click GitHub App: the other way stays folded, notices and lists of accounts and repositories. */
 .github-way > summary {
-  padding-block: 10px;
+  padding-block: var(--space-12);
   cursor: pointer;
   font-weight: 600;
 }
@@ -42,21 +42,21 @@ textarea.code-value {
   margin: 0;
 }
 .github-way > * + * {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .github-notice p {
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
 }
 .github-connect .check input {
   flex: none;
 }
 .github-actions {
-  margin-block: var(--space);
+  margin-block: var(--space-16);
 }
 .github-accounts,
 .github-repos {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -69,7 +69,7 @@ textarea.code-value {
   min-height: var(--tap);
 }
 .github-accounts p {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
 }
 .github-repos li {
   overflow-wrap: anywhere;

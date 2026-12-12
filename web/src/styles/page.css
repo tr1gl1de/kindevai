@@ -1,0 +1,57 @@
+.center {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-16);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+/* A detail page's title with its state badges right after it, not pushed to the far edge (KIN-181). */
+.page-head-badges {
+  justify-content: flex-start;
+  gap: var(--space-8) var(--space-12);
+}
+.page-heading {
+  margin: var(--space-8) 0;
+  font-size: var(--size-h1);
+  line-height: var(--leading-h1);
+}
+.page-heading:focus {
+  outline: none;
+}
+.breadcrumbs {
+  margin: 0;
+}
+.section {
+  margin-top: var(--space-24);
+}
+.muted {
+  color: var(--muted);
+}
+/* KIN-165: the detail behind a section's one-sentence help ("Learn more"). */
+.learn-more {
+  /* sits under the help paragraph: half its bottom margin back */
+  margin-block: calc(var(--space-16) / -2) var(--space-16);
+}
+.learn-more summary {
+  width: fit-content;
+  color: var(--link);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  cursor: pointer;
+}
+.learn-more p {
+  margin-block: calc(var(--space-16) / 2) 0;
+}
+/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .learn-more summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}

@@ -1,0 +1,42 @@
+/* KIN-268: the toast covers neither the focused field nor a form's buttons: notify.tsx moves it to the top edge (under
+   the header) when the bottom one is taken, clicks go through it, and from tablets it keeps to the side. */
+.notice {
+  position: fixed;
+  z-index: var(--z-toast); /* over an open dialog: its result must be seen */
+  left: 50%;
+  bottom: calc(var(--space-16) + var(--safe-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--space-16));
+  width: max-content;
+  pointer-events: none;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--bg);
+  /* KIN-161: the toast rises in and fades out with its message, then the message is cleared (notify.tsx). */
+  transition:
+    opacity var(--motion-base) var(--ease-enter),
+    transform var(--motion-base) var(--ease-enter);
+}
+.notice:empty {
+  padding: 0;
+}
+.notice[data-edge="top"] {
+  top: calc(var(--header) + var(--space-16) + var(--safe-top));
+  bottom: auto;
+}
+.notice[data-visible="false"] {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+@media (min-width: 768px) {
+  .notice {
+    left: auto;
+    right: calc(var(--space-16) + var(--safe-right));
+    max-width: 420px;
+    transform: none;
+  }
+  .notice[data-visible="false"] {
+    transform: translateY(8px);
+  }
+}

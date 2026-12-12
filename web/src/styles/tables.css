@@ -1,0 +1,19 @@
+.table-wrap {
+  overflow-x: auto;
+  /* contains absolutely positioned visually-hidden labels, which would otherwise widen the page */
+  position: relative;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: left;
+  padding: var(--space-8);
+  border-bottom: 1px solid var(--border);
+}
+/* Digits line up in columns of counts, sizes and times (brandbook §04). */
+td {
+  font-variant-numeric: tabular-nums;
+}

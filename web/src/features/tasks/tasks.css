@@ -1,13 +1,13 @@
 /* Tasks & Executions (KIN-25) */
 .task-filters {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  margin: var(--space) 0;
+  margin: var(--space-16) 0;
 }
 /* KIN-182: the filter's agent time is a summary line above the list, not a card that pushes the list down. */
 .task-total {
-  margin: var(--space) 0;
+  margin: var(--space-16) 0;
 }
 .task-total p {
   margin: 0;
@@ -20,7 +20,7 @@
 }
 .agent-time .badge,
 .time-incomplete {
-  margin-left: 8px;
+  margin-left: var(--space-8);
 }
 .time-incomplete {
   border-color: var(--warn-border);
@@ -33,17 +33,17 @@
 .task-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space);
+  gap: var(--space-16);
   align-items: flex-start;
 }
 .stages {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 .stages h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
@@ -54,7 +54,7 @@
   overflow-wrap: anywhere;
 }
 .attempt-details {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 /* KIN-186: a flex summary has no disclosure triangle, so it draws a chevron that turns when open, in the link colour
    with an underline on hover, so "Log of attempt N" reads as a control. */
@@ -63,7 +63,7 @@
   min-height: var(--tap);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   width: fit-content;
   color: var(--link);
   cursor: pointer;
@@ -82,7 +82,7 @@
   border-right: 2px solid currentcolor;
   border-bottom: 2px solid currentcolor;
   transform: rotate(-45deg);
-  transition: transform var(--motion-fast);
+  transition: transform var(--motion-fast) var(--ease-move);
 }
 .attempt-details[open] > summary::before,
 .review-loop details[open] > summary::before {
@@ -93,12 +93,12 @@
   text-decoration: underline;
 }
 .log:focus-visible {
-  border-radius: 4px; /* the base focus ring's radius */
+  border-radius: var(--radius-sm); /* the base focus ring's radius */
 }
 .log {
   max-height: 24rem;
   overflow: auto;
-  padding: 8px;
+  padding: var(--space-8);
   margin: 0;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -122,7 +122,7 @@
 }
 /* Attempt workspace (KIN-70): paths are long and untrusted text — wrap anywhere, never widen the page */
 .attempt-workspace h5 {
-  margin: var(--space) 0 4px;
+  margin: var(--space-16) 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
@@ -139,7 +139,7 @@ td.ws-path {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .ws-note {
   border-color: var(--warn-border);
@@ -153,7 +153,7 @@ td.ws-path {
   border-color: var(--danger);
 }
 .attempt-workspace .badge + .badge {
-  margin-left: 4px;
+  margin-left: var(--space-4);
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
@@ -166,7 +166,7 @@ td.ws-path {
   white-space: pre-wrap;
 }
 .planner {
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-16);
 }
 .planner h3 {
   margin-top: 0;
@@ -177,13 +177,13 @@ td.ws-path {
 }
 /* Implementation and review loop (KIN-35) */
 .review-loop {
-  margin: 8px 0;
-  padding: 8px 12px;
+  margin: var(--space-8) 0;
+  padding: var(--space-8) var(--space-12);
   border-left: 3px solid var(--border);
 }
 .review-loop h5,
 .review-loop h6 {
-  margin: 8px 0 4px;
+  margin: var(--space-8) 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
@@ -192,11 +192,11 @@ td.ws-path {
   overflow-wrap: anywhere;
 }
 .review-loop .file-list {
-  padding-left: 20px;
+  padding-left: var(--space-24);
   overflow-wrap: anywhere;
 }
 .review-loop .list-title {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   font-weight: 600;
 }
 .tests-failed,
@@ -216,14 +216,14 @@ td.ws-path {
 .revision-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space);
-  margin: var(--space) 0;
+  gap: var(--space-16);
+  margin: var(--space-16) 0;
 }
 .revision-compare {
   max-width: 320px;
 }
 .diff-group {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .diff-items,
 .diff-steps {
@@ -231,10 +231,10 @@ td.ws-path {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .diff-steps {
-  gap: var(--space);
+  gap: var(--space-16);
 }
 .diff-step {
   overflow-wrap: anywhere;
@@ -267,7 +267,7 @@ td.ws-path {
 .demo-run-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   font-size: var(--size-body);
   line-height: var(--leading-body);
@@ -276,14 +276,14 @@ td.ws-path {
 /* Task page (KIN-159): header with the next action, activity timeline. Brand tokens only. */
 .task-header {
   display: grid;
-  gap: 12px;
-  margin-bottom: var(--space);
+  gap: var(--space-12);
+  margin-bottom: var(--space-16);
 }
 .task-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--space-8) var(--space-12);
 }
 .task-title-row h1 {
   margin: 0;
@@ -295,15 +295,15 @@ td.ws-path {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .task-chip {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-height: 32px;
-  padding: 4px 12px;
+  padding: var(--space-4) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -318,32 +318,32 @@ td.ws-path {
 .task-status {
   display: block; /* an <output>, inline by default */
   margin: 0;
-  max-width: var(--measure-long);
+  max-width: var(--width-form);
 }
 .task-actions-bar {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .task-actions-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .task-action-hint {
   margin: 0;
-  max-width: var(--measure-long);
+  max-width: var(--width-form);
 }
 
 .timeline {
   list-style: none;
   padding: 0;
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .timeline-day h3 {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   color: var(--muted);
@@ -353,8 +353,8 @@ td.ws-path {
 .timeline-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding-left: 16px;
+  gap: var(--hairline);
+  padding-left: var(--space-16);
   border-left: 2px solid var(--border);
   overflow-wrap: anywhere;
 }
@@ -375,7 +375,7 @@ td.ws-path {
   line-height: var(--leading-code);
 }
 .timeline-composer {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 
 /* KIN-155: a chip's link (project, YouTrack issue) is a 44 px touch target; the chip drops its own padding for it. */

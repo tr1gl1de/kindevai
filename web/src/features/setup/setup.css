@@ -1,14 +1,14 @@
 /* KIN-146: first-run setup guide and the Overview banner. Brand tokens only (Brand System v1.0). */
 .setup-guide {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   max-width: 880px;
 }
 .setup-welcome {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 .setup-welcome .kibi {
   margin: 0;
@@ -34,17 +34,17 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 .setup-step {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   width: 100%;
   min-height: var(--tap);
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   text-align: start;
   font: inherit;
   color: var(--text);
@@ -52,7 +52,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   cursor: pointer;
-  transition: border-color var(--motion-fast) ease-out;
+  transition: border-color var(--motion-fast) var(--ease-enter);
 }
 .setup-step:hover {
   border-color: var(--accent);
@@ -66,7 +66,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--primary);
   color: var(--primary-text);
   font-weight: 800;
@@ -76,7 +76,7 @@
 }
 .setup-panel {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   min-width: 0;
 }
 .setup-panel h2:focus {
@@ -87,7 +87,7 @@
   outline-offset: 2px;
 }
 .setup-panel h3 {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
@@ -99,7 +99,7 @@
 .setup-secret,
 .setup-runner {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 .setup-secret .command {
@@ -113,13 +113,13 @@
 }
 .setup-dismiss {
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
   justify-items: start;
 }
 .setup-banner {
   border-color: var(--primary);
   border-width: 2px;
-  margin-bottom: var(--space);
+  margin-bottom: var(--space-16);
 }
 /* KIN-185: the shared Meter (ui/Meter) across the banner's width: brand meter track and fill in every theme. */
 .setup-banner .setup-meter {
@@ -128,10 +128,10 @@
 /* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */
 .setup-checklist {
   list-style: none;
-  margin: var(--space) 0;
+  margin: var(--space-16) 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 .setup-checklist li {
@@ -139,9 +139,9 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: 44px;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }

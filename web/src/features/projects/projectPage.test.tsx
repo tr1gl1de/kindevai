@@ -4,13 +4,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { baseCss } from "../../test/baseCss";
 
 const web: Project = { id: "p1", slug: "web", name: "Web", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const bob: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
@@ -231,7 +230,7 @@ describe("project page (KIN-160)", () => {
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");
-    const css = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
+    const css = baseCss();
     expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
   });
 

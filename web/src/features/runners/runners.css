@@ -6,17 +6,17 @@
 /* KIN-185: on the Overview one line per machine — name and availability, then its fullest volume (bar, level, use);
    warnings (stale report, disk-heavy paused) take their own line under it. Stacks in a narrow card. */
 .storage-card .machine-list {
-  gap: 8px;
+  gap: var(--space-8);
 }
 .storage-card .machine + .machine {
-  padding-top: 8px;
+  padding-top: var(--space-8);
 }
 .storage-card .volume {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  margin-top: 4px;
+  gap: var(--space-4) var(--space-12);
+  margin-top: var(--space-4);
 }
 .storage-card .volume p {
   margin: 0;
@@ -27,7 +27,7 @@
   line-height: var(--leading-compact);
 }
 .storage-card .storage-more {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
 }
 .storage-card .volume .storage-meter {
   flex: 0 0 96px;
@@ -42,7 +42,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 .storage-card .machine > :not(.machine-head):not(.volume),
 .storage-card .machine .volume > :not(.storage-meter) {
@@ -64,10 +64,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
   border-top: 1px solid var(--border);
-  padding-top: 8px;
-  margin-top: 8px;
+  padding-top: var(--space-8);
+  margin-top: var(--space-8);
 }
 .storage-card .output-storage > :not(.storage-meter):not(.volume-head) {
   grid-column: 1 / -1;
@@ -78,7 +78,7 @@
 @container storage (min-width: 560px) {
   .storage-card .machine {
     grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
-    gap: 4px 16px;
+    gap: var(--space-4) var(--space-16);
   }
   .storage-card .machine > :not(.machine-head):not(.volume) {
     grid-column: 2;
@@ -122,17 +122,17 @@
   padding: 0;
   margin: 0;
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 .machine + .machine {
   border-top: 1px solid var(--border);
-  padding-top: var(--space);
+  padding-top: var(--space-16);
 }
 .machine-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--space-8) var(--space-12);
 }
 .machine-head h3 {
   margin: 0;
@@ -140,10 +140,10 @@
   line-height: var(--leading-body);
 }
 .volume {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .volume p {
-  margin: 4px 0;
+  margin: var(--space-4) 0;
 }
 .volume-role {
   font-weight: 600;
@@ -166,31 +166,31 @@
 }
 /* Infrastructure → Storage (KIN-55) */
 .storage-machine {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .storage-machine h2 {
   margin: 0;
 }
 .volume-detail {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
   min-width: 0;
 }
 .volume-detail h3 {
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
 }
 .volume-detail code,
 .consumers code {
   overflow-wrap: anywhere;
 }
 table.compact {
-  margin: 8px 0;
+  margin: var(--space-8) 0;
 }
 table.compact caption {
   text-align: left;
   font-weight: 600;
-  padding: 4px 0;
+  padding: var(--space-4) 0;
 }
 table.compact caption h3 {
   font-size: var(--size-body);
@@ -202,15 +202,15 @@ table.compact caption span {
 }
 table.compact th,
 table.compact td {
-  padding: 4px 8px 4px 0;
+  padding: var(--space-4) var(--space-8) var(--space-4) 0;
 }
 .history-chart {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
 }
 .history-plot {
   position: relative;
   height: 160px;
-  margin-right: 40px; /* room for the level labels */
+  margin-right: var(--space-48); /* room for the level labels */
   border-left: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border-strong);
   touch-action: pan-y;
@@ -251,8 +251,8 @@ table.compact td {
   position: absolute;
   width: 8px;
   height: 8px;
-  margin: -4px 0 0 -4px;
-  border-radius: 50%;
+  margin: calc(-1 * var(--space-4)) 0 0 calc(-1 * var(--space-4));
+  border-radius: var(--radius-full);
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -260,7 +260,7 @@ table.compact td {
   position: absolute;
   left: 100%;
   transform: translateY(-50%);
-  padding-left: 4px;
+  padding-left: var(--space-4);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   color: var(--muted);
@@ -268,8 +268,8 @@ table.compact td {
 .history-axis {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  margin-right: 40px;
+  gap: var(--space-8);
+  margin-right: var(--space-48);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
@@ -287,7 +287,7 @@ table.compact td {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 
 /* Runner terminal (KIN-140): the screen fills the card's width and never scrolls the page sideways (320 px). */
@@ -297,7 +297,7 @@ table.compact td {
 }
 .terminal-panel {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 .terminal-head {
@@ -305,7 +305,7 @@ table.compact td {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 .terminal-head h3,
 .terminal-state,
@@ -330,7 +330,7 @@ table.compact td {
   width: 100%;
   height: min(60vh, 480px);
   min-height: 220px;
-  padding: 8px;
+  padding: var(--space-8);
   overflow: hidden;
   background: var(--terminal-bg);
   border: 1px solid var(--border-strong);
@@ -343,13 +343,13 @@ table.compact td {
 .extra-keys {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--tap), 1fr));
-  gap: 6px;
+  gap: var(--space-8);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .extra-key {
   min-width: var(--tap);
   min-height: var(--tap);
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   font-family: var(--font-mono);
   touch-action: manipulation;
 }
@@ -367,17 +367,17 @@ table.compact td {
 /* CLI limits (KIN-143): one block per CLI on the runner page, a compact list in the context panel. */
 .usage-clis {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 .usage-cli {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   align-content: start;
   min-width: 0;
 }
 .usage-clis .usage-cli {
-  padding: var(--space);
+  padding: var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -389,7 +389,7 @@ table.compact td {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
 }
 .usage-cli-head h3 {
   margin: 0;
@@ -405,12 +405,12 @@ table.compact td {
 }
 .usage-compact {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .usage-indicator {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   white-space: nowrap;
 }
 
@@ -426,14 +426,14 @@ table.compact td {
 
 /* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
 .parallel-form {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 
 /* KIN-266: Add runner — one column of the command, its notes and the token. */
 .add-runner {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: calc(var(--space) / 2);
+  gap: calc(var(--space-16) / 2);
   justify-items: start;
 }
 .add-runner > * {
@@ -445,13 +445,13 @@ table.compact td {
   width: 100%;
 }
 .add-runner > h3 {
-  margin-top: calc(var(--space) / 2);
+  margin-top: calc(var(--space-16) / 2);
 }
 .add-runner .add-runner-options {
   margin-block: 0;
 }
 .add-runner-options > summary {
-  padding-block: 4px; /* a 24 px target next to the Copy button (WCAG 2.5.8); phones get 44 px from .learn-more */
+  padding-block: var(--space-4); /* a 24 px target next to the Copy button (WCAG 2.5.8); phones get 44 px from .learn-more */
 }
 @media (pointer: coarse), (max-width: 767.98px) {
   .add-runner-options > summary {
@@ -459,20 +459,20 @@ table.compact td {
   }
 }
 .add-runner-options .segmented {
-  margin-top: calc(var(--space) / 2);
+  margin-top: calc(var(--space-16) / 2);
 }
 .add-runner-token {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .add-runner-status {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--leading-body);
-  margin-bottom: var(--space);
+  margin-bottom: var(--space-16);
   font-weight: 600;
 }
 .add-runner > h3:focus,
@@ -480,5 +480,5 @@ table.compact td {
   outline: none;
 }
 .add-runner-actions {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }

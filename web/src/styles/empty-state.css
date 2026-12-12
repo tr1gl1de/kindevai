@@ -1,0 +1,35 @@
+.empty-state {
+  text-align: center;
+  padding: var(--space-32) var(--space-16);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+/* KIN-162: room from whatever precedes it (a table, a form). */
+* + .empty-state {
+  margin-block-start: var(--space-16);
+}
+.empty-state :is(h2, h3, h4) {
+  margin: var(--space-8) 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.empty-state p {
+  margin-inline: auto;
+  max-inline-size: 40rem;
+}
+/* KIN-162: the next action under the one-line why; wraps on narrow screens. */
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
+  margin-block-start: var(--space-16);
+}
+/* Kibi (KIN-120): decorative, sized to sit above the empty state's heading. */
+.kibi {
+  display: block;
+  width: 96px;
+  height: auto;
+  margin: 0 auto;
+  color: var(--text);
+}

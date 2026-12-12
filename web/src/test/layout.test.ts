@@ -3,10 +3,11 @@
 // the stylesheets are the contract here; Playwright checks the rendered result at 360/768/1440 px.
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { baseCss } from "./baseCss";
 
 const src = fileURLToPath(new URL("..", import.meta.url));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
-const base = strip(readFileSync(`${src}/styles.css`, "utf8"));
+const base = strip(baseCss());
 const sheets: Record<string, string> = {
   "styles.css": base,
   ...Object.fromEntries(
@@ -89,8 +90,10 @@ describe("layout", () => {
   });
 
   it("keeps the content within 1600 px and long text within 72ch", () => {
-    expect(decl(".content", "max-width")).toBe("1600px");
-    expect(decl(".content p", "max-width")).toBe("72ch");
+    expect(decl(".content", "max-width")).toBe("var(--width-list)");
+    expect(decl(".content p", "max-width")).toBe("var(--width-text)");
+    expect(decl(":root", "--width-list")).toBe("1600px");
+    expect(decl(":root", "--width-text")).toBe("72ch");
   });
 });
 
@@ -108,7 +111,7 @@ describe("phones and the Telegram Mini App", () => {
       );
     }
     expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".notice", "bottom")).toBe("calc(var(--space) + var(--safe-bottom))");
+    expect(decl(".notice", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom))");
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
@@ -117,7 +120,7 @@ describe("phones and the Telegram Mini App", () => {
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
-    expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
+    expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
     expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
     expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
     // KIN-155: found by the rendered touch-target check of the visual suite.

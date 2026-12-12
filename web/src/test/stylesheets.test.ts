@@ -1,11 +1,12 @@
 // @vitest-environment node
-// KIN-68: styles.css holds the base (tokens, layout, shared components); each feature's rules live next to it in
+// KIN-68, KIN-269: styles.css imports the base (styles/: tokens, layout, shared components) in cascade order; each feature's rules live next to it in
 // features/<context>/<context>.css, imported by that feature's components. The bundle keeps import order, so the
 // base must be imported before anything that pulls in a feature stylesheet: feature rules then follow the base
 // rules they refine, as they did in the single stylesheet.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { baseCss, baseParts } from "./baseCss";
 
 const src = fileURLToPath(new URL("../", import.meta.url));
 
@@ -55,8 +56,29 @@ describe("stylesheets", () => {
     expect(imports("main.tsx")[0]).toBe("./styles.css");
   });
 
+  // KIN-269: a part nobody imports would silently style nothing; tokens come first, every other part uses them.
+  it("imports every part of the base once, tokens first, and holds no rules itself", () => {
+    expect(baseParts[0]).toBe("styles/tokens.css");
+    expect([...baseParts].sort()).toEqual(all.filter((f) => f.startsWith("styles/")).sort());
+    const index = readFileSync(join(src, "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(index.replace(/@import "[^"]+";/g, "").trim()).toBe("");
+  });
+
+  // KIN-269: the browser drops a declaration with an unknown token without a word (e.g. the former --space).
+  it("uses only custom properties that are declared", () => {
+    const sheets = [["styles.css", baseCss()] as const, ...all.filter((f) => /^features\/.*\.css$/.test(f)).map((f) => [f, readFileSync(join(src, f), "utf8")] as const)];
+    const declared = new Set(sheets.flatMap(([, css]) => [...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!)));
+    const inCode = sources.map((f) => readFileSync(join(src, f), "utf8")).join("\n");
+    const unknown = sheets.flatMap(([f, css]) =>
+      [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/var\((--[\w-]+)\s*(,)?/g)]
+        .filter((m) => !m[2] && !declared.has(m[1]!) && !inCode.includes(`"${m[1]}"`))
+        .map((m) => `${f} ${m[1]}`),
+    );
+    expect([...new Set(unknown)]).toEqual([]);
+  });
+
   it("keeps feature stylesheets inside their feature and imports each one there", () => {
-    const sheets = all.filter((f) => f.endsWith(".css") && f !== "styles.css");
+    const sheets = all.filter((f) => f.endsWith(".css") && f !== "styles.css" && !f.startsWith("styles/"));
     expect(sheets.length).toBeGreaterThan(0);
     for (const sheet of sheets) {
       const [, feature, name] = sheet.match(/^features\/([^/]+)\/([^/]+)$/) ?? [];
@@ -70,15 +92,16 @@ describe("stylesheets", () => {
 
   it("puts a feature class in every selector of a feature stylesheet", () => {
     const sheets = all.filter((f) => /^features\/[^/]+\/[^/]+\.css$/.test(f));
+    const code = sources.map((f) => [f, readFileSync(join(src, f), "utf8")] as const); // read once: there are hundreds of selectors
     for (const sheet of sheets) {
       const feature = sheet.split("/")[1]!;
-      const others = sources.filter((f) => !f.startsWith(`features/${feature}/`));
+      const others = code.filter(([f]) => !f.startsWith(`features/${feature}/`));
       const outside = (cls: string) => {
         const used = new RegExp(`className=[^>]*(?<![\\w-])${cls}(?![\\w-])`);
-        return others.some((f) => used.test(readFileSync(join(src, f), "utf8")));
+        return others.some(([, text]) => text.includes(cls) && used.test(text));
       };
       for (const { selector, classes } of selectorClasses(readFileSync(join(src, sheet), "utf8"))) {
-        expect(classes.some((c) => !outside(c)), `${selector} in ${sheet} styles only classes used outside ${feature}; move it to styles.css`).toBe(true);
+        expect(classes.some((c) => !outside(c)), `${selector} in ${sheet} styles only classes used outside ${feature}; move it to src/styles/`).toBe(true);
       }
     }
   });

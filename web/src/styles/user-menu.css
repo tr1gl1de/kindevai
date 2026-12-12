@@ -1,0 +1,134 @@
+/* The user menu (KIN-157): avatar initials and login open a panel with the account, language, theme and sign-out. */
+.user-menu {
+  position: relative;
+}
+.user-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  padding: 0 var(--space-8) 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+.user-menu-button:hover,
+.user-menu-button[aria-expanded="true"] {
+  background: var(--bg);
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-login {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.user-menu-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform var(--motion-base) var(--ease-enter);
+}
+.user-menu-button[aria-expanded="true"] .user-menu-chevron {
+  transform: rotate(180deg);
+}
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(20rem, calc(100vw - 24px));
+  padding: var(--space-8);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.user-menu-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-4);
+}
+.user-menu-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.user-menu-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* Text colour, not --muted: Telegram's hint colour is not bound to 4.5:1 at this size. */
+.user-menu-role {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+.user-menu-item:hover {
+  background: var(--bg);
+}
+.user-menu-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  margin: var(--space-4) 0;
+  border-block: 1px solid var(--border);
+}
+.menu-field {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: 0 var(--space-8);
+}
+.menu-field select {
+  width: 10rem;
+}

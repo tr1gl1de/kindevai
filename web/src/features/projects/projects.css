@@ -8,16 +8,16 @@
 .project-stats .details,
 .project-kpis .details {
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: 12px;
-  margin: var(--space) 0;
+  gap: var(--space-12);
+  margin: var(--space-16) 0;
 }
 .project-stats .details-row,
 .project-kpis .details-row {
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  gap: 2px;
-  padding: 12px 16px;
+  gap: var(--hairline);
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -38,7 +38,7 @@
   font-variant-numeric: tabular-nums;
 }
 .project-tabs {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 /* KIN-245: "Open board" right after the role, at the far end of the heading row. */
 @media (min-width: 768px) {

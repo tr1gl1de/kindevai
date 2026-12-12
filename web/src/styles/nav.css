@@ -1,0 +1,39 @@
+/* KIN-157: labelled groups (Work, Infrastructure, Administration), an icon per page, counters as badges. */
+.nav-group + .nav-group {
+  margin-top: var(--space-16);
+}
+.nav-group-label {
+  display: block;
+  padding: 0 var(--space-12) var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hairline);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.sidebar a[aria-current="page"] .nav-icon {
+  color: var(--accent);
+}
+.nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar .nav-count {
+  margin-inline-start: auto;
+}

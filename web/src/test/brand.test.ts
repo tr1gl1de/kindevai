@@ -3,10 +3,11 @@
 // Nunito Sans / JetBrains Mono served from the app itself (no font CDN), page title and favicon.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { baseCss, baseParts } from "./baseCss";
 
 const web = fileURLToPath(new URL("../../", import.meta.url));
 const read = (f: string) => readFileSync(`${web}${f}`, "utf8");
-const css = read("src/styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = baseCss().replace(/\/\*[\s\S]*?\*\//g, "");
 
 // The value a `<selector> { … }` block of styles.css gives a custom property, its var() fallback when it has one.
 function token(selector: string, name: string): string {
@@ -68,7 +69,7 @@ describe("typography", () => {
     const main = read("src/main.tsx");
     expect(main).toContain('import "@fontsource-variable/nunito-sans/wght.css";');
     expect(main).toContain('import "@fontsource-variable/jetbrains-mono/wght.css";');
-    for (const f of ["index.html", "src/styles.css", "src/main.tsx"]) {
+    for (const f of ["index.html", "src/styles.css", ...baseParts.map((p) => `src/${p}`), "src/main.tsx"]) {
       expect(`${f}: ${read(f)}`).not.toMatch(/fonts\.(googleapis|gstatic)\.com|fonts\.bunny\.net|use\.typekit/);
     }
   });

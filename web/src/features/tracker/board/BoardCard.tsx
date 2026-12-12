@@ -36,8 +36,10 @@ export function BoardCardBody({ card, board, onOpen, actions }: { card: IssueCar
   return (
     <>
       <div className="board-card-top">
-        <span className="board-card-key">{card.key}</span>
-        {card.priority !== "normal" && <Priority priority={card.priority} />}
+        <span className="board-card-ids">
+          <span className="board-card-key">{card.key}</span>
+          {card.priority !== "normal" && <Priority priority={card.priority} />}
+        </span>
         {actions}
       </div>
       <h3 className="board-card-title">

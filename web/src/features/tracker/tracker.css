@@ -178,8 +178,17 @@
   gap: 8px;
   min-height: 32px;
 }
+/* A long key or priority name goes to a second line as a whole; neither breaks inside. */
+.board-card-ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+}
 .board-card-key {
   margin: 0;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);

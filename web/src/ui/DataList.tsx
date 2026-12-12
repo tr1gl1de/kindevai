@@ -29,6 +29,8 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
   const title = columns.find((c) => c.inList === "title") ?? columns.find((c) => !c.hideHeader && !c.inList);
   const at = (place: Column<T>["inList"]) => columns.filter((c) => c !== title && (c.inList ?? (c.hideHeader ? "actions" : undefined)) === place);
   const [lead, status, facts, below, actions, rest] = [at("lead"), at("status"), at("facts"), at("below"), at("actions"), rowHref ? [] : at(undefined)];
+  // What opens under a row without a page: also the facts, as the line shows only those it has room for.
+  const more = rest.length > 0 || (details && !rowHref) ? columns.filter((c) => facts.includes(c) || rest.includes(c)) : [];
 
   return (
     // The stylesheet takes the bullets away, and with them the list for VoiceOver: the role keeps it.
@@ -106,7 +108,7 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
             )}
             {expanded && (details || rest.length > 0) && (
               <div id={detailsId} className="row-details">
-                {rest.length > 0 && <DescriptionList items={rest.map((c) => ({ key: c.key, label: c.header, value: c.render(row) }))} />}
+                {more.length > 0 && <DescriptionList items={more.map((c) => ({ key: c.key, label: c.header, value: c.render(row) }))} />}
                 {details?.render(row)}
               </div>
             )}

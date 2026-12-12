@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Dialog } from "../../ui/Dialog";
@@ -60,6 +60,15 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     return () => ctl.abort();
   }, [given, t]);
 
+  // Cancelled while a password or passkey is on its way: the answer must not run the action any more.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
   // Waiting for the Telegram answer: poll the challenge until it is decided or expires.
   const waitingId = tg.phase === "waiting" ? tg.id : null;
   useEffect(() => {
@@ -98,7 +107,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     setPasswordError(undefined);
     try {
       await confirmWithPassword(scope, password);
-      onGranted();
+      if (open.current) onGranted();
     } catch (err) {
       if (isApiError(err, "invalid_password")) setPasswordError(t("stepUp.passwordWrong"));
       else if (isApiError(err, "rate_limited")) setError(t("stepUp.rateLimited"));
@@ -118,7 +127,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       const credential = await getAssertion(begin.options);
       const done = await finishPasskeyStepUp(scope, begin.id, credential);
       if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
-      onGranted();
+      if (open.current) onGranted();
     } catch (err) {
       if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));
       else if (isApiError(err, "passkey_invalid")) setError(t("stepUp.passkeyInvalid"));

@@ -63,6 +63,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     const id = ++last.current;
     setNotices((all) => {
       const rest = all.filter((n) => n.message !== message); // a repeat is announced again, not stacked
+      // The oldest makes room, one with an action only when all have one.
       if (rest.length >= MAX) rest.splice(Math.max(0, rest.findIndex((n) => !n.action)), 1);
       return [...rest, { id, message, action }];
     });

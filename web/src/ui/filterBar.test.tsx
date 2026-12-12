@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, fill, renderWithI18n } from "../test/render";
 import { SelectField } from "./Field";
@@ -79,6 +80,25 @@ describe("FilterBar (KIN-270)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps what is typed while an earlier value is still on its way to the address", async () => {
+    const field = (value: string) => <FilterText label="Title" value={value} onChange={(v) => changed({ v })} />;
+    const { i18n, rerender } = await renderWithI18n(field(""));
+    const arrive = (value: string) => rerender(<I18nextProvider i18n={i18n}>{field(value)}</I18nextProvider>);
+    const user = userEvent.setup();
+    const title = screen.getByLabelText("Title");
+    await fill(user, title, "abc ");
+    await user.keyboard("{Enter}");
+    expect(changed).toHaveBeenLastCalledWith({ v: "abc" }); // sent without the space around it
+    expect(title).toHaveValue("abc ");
+    await user.paste("d");
+    arrive("abc");
+    expect(title).toHaveValue("abc d");
+    arrive(""); // changed elsewhere: the Back button
+    expect(title).toHaveValue("");
+    arrive("abc");
+    expect(title).toHaveValue("abc");
   });
 
   describe("on a phone", () => {

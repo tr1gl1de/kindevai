@@ -119,6 +119,8 @@ export function GHRunnersPage() {
       render: (r) => (
         <>
           <StateBadge state={r.actual} />
+          {/* A warning of the GitHub column, which a narrow table and a phone do not show. */}
+          {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
           {/* What the Control Plane wants is news only when the runner is not doing it. */}
           {(r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual)) && (
             <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>

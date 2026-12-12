@@ -194,6 +194,7 @@ function AlertTable({ items }: { items: Alert[] }) {
     },
     {
       key: "state",
+      inList: "facts",
       header: t("alerts.colState"),
       render: (a) => <span className="badge">{t(`alerts.state_${a.state}`)}</span>,
       hideBelow: 900,

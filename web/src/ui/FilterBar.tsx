@@ -91,17 +91,24 @@ export function FilterText({ value, onChange, ...field }: {
   error?: string;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur" | "onKeyDown">) {
   const [draft, setDraft] = useState(value);
-  const [applied, setApplied] = useState(value);
+  const [seen, setSeen] = useState(value);
+  const [sent, setSent] = useState(value);
   const timer = useRef<number | undefined>(undefined);
-  if (value !== applied) {
-    setApplied(value);
-    setDraft(value);
+  if (value !== seen) {
+    setSeen(value);
+    // What this field sent comes back later, when more may be typed: only another value replaces the text.
+    if (value !== sent) {
+      setSent(value);
+      setDraft(value);
+    }
   }
+  // Not applied on the way out: the address may already be another page's.
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const apply = (text: string) => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    onChange(text);
+    setSent(text.trim());
+    onChange(text.trim());
   };
   return (
     <TextField

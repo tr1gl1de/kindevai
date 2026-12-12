@@ -303,8 +303,9 @@ describe("DataTable", () => {
       await user.click(toggle);
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       const facts = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-      expect(within(facts).getByRole("term")).toHaveTextContent("Note");
-      expect(within(facts).getByRole("definition")).toHaveTextContent("note b");
+      // Every field but the title and the state, also a fact the line above had no room for.
+      expect(within(facts).getAllByRole("term").map((x) => x.textContent)).toEqual(["Size", "Owner", "Note"]);
+      expect(within(facts).getByText("note b")).toBeInTheDocument();
       await expectAccessible(container);
       await user.click(toggle);
       expect(screen.queryByText("note b")).not.toBeInTheDocument();

@@ -201,6 +201,32 @@ describe("step-up dialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/No way to confirm this action/);
   });
 
+  it("does not go on when it was cancelled before the server answered", async () => {
+    let answer: () => void = () => {};
+    const asked = new Promise<void>((seen) => {
+      server.use(
+        http.post("/api/auth/step-up", async () => {
+          seen();
+          await new Promise<void>((go) => (answer = go));
+          return json({ status: "granted", scope: "terminal:r1", method: "password", expiresAt: "2026-12-07T10:05:00Z" });
+        }),
+      );
+    });
+    const { onGranted, r } = renderDialog(["password"]);
+    const { unmount } = await r;
+    const user = userEvent.setup();
+    await fill(user, screen.getByLabelText("Your password"), "secret-enough");
+    await user.keyboard("{Enter}");
+    await asked;
+    const done = vi.spyOn(Response.prototype, "text");
+    unmount(); // what the owner of the dialog does on Cancel
+    answer();
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    await new Promise((later) => setTimeout(later, 0));
+    expect(onGranted).not.toHaveBeenCalled();
+    done.mockRestore();
+  });
+
   it("fails closed with an explanation when no method is available", async () => {
     server.use(http.get("/api/auth/step-up", () => json({ methods: [] })));
     const { onCancel } = renderDialog();

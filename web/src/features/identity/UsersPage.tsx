@@ -62,7 +62,7 @@ export function UsersPage() {
     { key: "role", inList: "facts", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
     {
       key: "status",
-      inList: "facts",
+      inList: "status",
       header: t("users.status"),
       render: (u) => (u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")),
     },

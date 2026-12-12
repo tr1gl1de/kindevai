@@ -34,7 +34,7 @@ export interface Column<T> {
   hideBelow?: number;
   /**
    * KIN-270: the column's place in a list row (a phone): "title" (the first column by default), "status" (a badge) and
-   * "facts" on the line under it, short and few, "actions" at the row's end (the default with hideHeader), "lead"
+   * "facts" on the line under it, short and few: those without room are not shown, "actions" at the row's end (the default with hideHeader), "lead"
    * before the title (a checkbox), "below" whole under all of that (a warning with its button). A column without a place is read on the record's page (rowHref) or opens under the row.
    */
   inList?: "title" | "status" | "facts" | "actions" | "lead" | "below";

@@ -164,7 +164,7 @@ function Filters({ applied, projects, onChange }: { applied: Draft; projects: Pr
           </option>
         ))}
       </SelectField>
-      <FilterText label={t("audit.actor")} placeholder={t("audit.actorHint")} autoCapitalize="none" spellCheck={false} value={applied.actor} onChange={(actor) => onChange({ actor: actor.trim() })} />
+      <FilterText label={t("audit.actor")} placeholder={t("audit.actorHint")} autoCapitalize="none" spellCheck={false} value={applied.actor} onChange={(actor) => onChange({ actor })} />
       <FilterText label={t("audit.from")} type="date" max={range.to || undefined} value={range.from} onChange={(from) => setDate({ from })} />
       <FilterText label={t("audit.to")} type="date" min={range.from || undefined} value={range.to} error={range === applied ? undefined : t("audit.toBeforeFrom")} onChange={(to) => setDate({ to })} />
     </FilterBar>

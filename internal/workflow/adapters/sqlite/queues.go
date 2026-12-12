@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -47,13 +48,14 @@ func (r *Repository) QueueState(ctx context.Context) (app.QueueState, error) {
 		if !ok || !okRev {
 			continue
 		}
-		out.Executions = append(out.Executions, app.QueuedExecution{Execution: e, Task: t, Revision: rev})
+		out.Executions = append(out.Executions, app.QueuedExecution{Execution: e, Task: t, Revision: rev,
+			Priority: tasks.priority[t.ID]})
 	}
 	for _, t := range tasks.ordered {
 		switch {
 		case t.State == domain.TaskReady:
 			if rev, ok := revs[revKey{t.ID, t.PlanRevision}]; ok {
-				out.Ready = append(out.Ready, app.QueuedTask{Task: t, Revision: rev})
+				out.Ready = append(out.Ready, app.QueuedTask{Task: t, Revision: rev, Priority: tasks.priority[t.ID]})
 			}
 		case t.State == domain.TaskAwaitingApproval ||
 			t.State == domain.TaskBlocked && (t.BlockReason == domain.WaitApproval || t.BlockReason == domain.WaitCI):
@@ -72,7 +74,7 @@ func (r *Repository) QueueState(ctx context.Context) (app.QueueState, error) {
 			return out, err
 		}
 		if t, ok := tasks.taskIndex[run.TaskID]; ok {
-			out.Planning = append(out.Planning, app.QueuedPlanning{Run: run, Task: t})
+			out.Planning = append(out.Planning, app.QueuedPlanning{Run: run, Task: t, Priority: tasks.priority[t.ID]})
 		}
 	}
 	return out, rows.Err()
@@ -169,7 +171,7 @@ type taskIndex = map[string]domain.Task
 
 // queueTasks loads the tasks of running executions and active planning runs, the READY tasks and the held ones.
 func (r *Repository) queueTasks(ctx context.Context, c db.Executor) (queueTasks, error) {
-	rows, err := c.QueryContext(ctx, `SELECT `+taskSelect+` FROM tasks t WHERE state = 'READY' OR `+heldTasks+`
+	rows, err := c.QueryContext(ctx, `SELECT `+taskSelect+`, `+cardPriority+` FROM tasks t WHERE state = 'READY' OR `+heldTasks+`
 		OR id IN (SELECT task_id FROM executions WHERE state = 'RUNNING')
 		OR id IN (SELECT task_id FROM planning_runs WHERE `+activePlanning+`)
 		ORDER BY created_at, id`)
@@ -177,23 +179,33 @@ func (r *Repository) queueTasks(ctx context.Context, c db.Executor) (queueTasks,
 		return queueTasks{}, fmt.Errorf("reading queued tasks: %w", err)
 	}
 	defer rows.Close()
-	out := queueTasks{taskIndex: taskIndex{}}
+	out := queueTasks{taskIndex: taskIndex{}, priority: map[string]trackerdomain.Priority{}}
 	for rows.Next() {
-		t, err := scanTask(rows)
+		var p trackerdomain.Priority
+		t, err := scanTask(withColumn{rows, &p})
 		if err != nil {
 			return queueTasks{}, err
 		}
-		out.taskIndex[t.ID] = t
+		out.taskIndex[t.ID], out.priority[t.ID] = t, p
 		out.ordered = append(out.ordered, t)
 	}
 	return out, rows.Err()
 }
 
-// queueTasks is the tasks by id, and in order.
+// queueTasks is the tasks by id, and in order, with their cards' priorities.
 type queueTasks struct {
 	taskIndex
-	ordered []domain.Task
+	ordered  []domain.Task
+	priority map[string]trackerdomain.Priority
 }
+
+// withColumn scans one more column after the ones the reader asks for.
+type withColumn struct {
+	scanner
+	extra any
+}
+
+func (w withColumn) Scan(dest ...any) error { return w.scanner.Scan(append(dest, w.extra)...) }
 
 type revKey struct {
 	task string

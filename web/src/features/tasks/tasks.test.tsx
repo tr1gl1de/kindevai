@@ -140,6 +140,22 @@ describe("task list", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Try it" })).toBeInTheDocument();
   });
 
+  it("says that the project's board is full and keeps the form (KIN-296)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [], total: { ms: 0, status: "none" } })),
+      http.post("/api/tasks", () => apiError(409, "too_many_issues")),
+    );
+    await renderApp("/tasks");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await fill(user, screen.getByLabelText("Title"), "Try it");
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The project's board is full.");
+    expect(screen.getByLabelText("Title")).toHaveValue("Try it");
+  });
+
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.
   it("offers New task in the page header, above the list, and opens the form there", async () => {
     server.use(

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskList, TaskState } from "../../api/types";
+import { boardKey } from "../tracker/board/api";
 
 export interface TaskFilter {
   projectId: string; // "" = every visible project
@@ -88,7 +89,10 @@ export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { projectId: string; title: string }) => api<TaskDetail>("POST", "/api/tasks", body),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+    onSettled: (_d, _e, body) => {
+      void qc.invalidateQueries({ queryKey: boardKey(body.projectId) }); // KIN-296: the task has a card on the built-in board
+      return qc.invalidateQueries({ queryKey: keys.all });
+    },
   });
 }
 

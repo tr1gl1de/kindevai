@@ -121,6 +121,7 @@ export const en = {
     cross_origin: "The request was blocked because it came from another site. Reload the page and try again.",
     not_found: "It no longer exists. Reload the page.",
     active_tasks: "The project has active agent tasks. Wait until they finish or cancel them, then try again.",
+    too_many_issues: "The project's board is full. Delete cards you no longer need and try again.",
     not_local_tracker: "Not saved: the project has switched to YouTrack, so its board is read-only.",
     local_tracker: "The project uses the built-in board. Switch it to YouTrack in the Tracker tab first.",
     last_sign_in_method: "This is your only way to sign in. Add another sign-in method first.",

@@ -109,7 +109,7 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 	use("local")
 	do("POST", path+"/issues", `{"title":"Kept"}`, 201, nil)
 	use("youtrack")
-	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 409, &refused)
+	do("PATCH", "/api/issues/WEB-2", `{"version":1,"title":"Changed"}`, 409, &refused)
 	var board struct {
 		Provider string `json:"provider"`
 		Issues   []struct {
@@ -117,9 +117,10 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 		} `json:"issues"`
 	}
 	do("GET", path+"/board", "", 200, &board)
-	if board.Provider != "youtrack" || len(board.Issues) != 1 || board.Issues[0].Title != "Kept" {
+	if board.Provider != "youtrack" || len(board.Issues) != 2 || board.Issues[0].Title != "Kept" ||
+		board.Issues[1].Title != "Fix the form" { // the cancelled task's card stays too (KIN-296)
 		t.Fatalf("archive = %+v", board)
 	}
 	use("local")
-	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 200, nil)
+	do("PATCH", "/api/issues/WEB-2", `{"version":1,"title":"Changed"}`, 200, nil)
 }

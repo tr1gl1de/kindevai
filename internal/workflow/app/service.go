@@ -169,6 +169,8 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// Cards gives a task created on the Tasks page its card on the built-in board (KIN-296); nil: no cards.
+	Cards TaskCards
 	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the
 	// leak guard lists them and they count against the attachments quota.
 	CardFiles CardFiles
@@ -237,15 +239,24 @@ func (s *Service) maxAttempts() int {
 
 // CreateTask creates a CREATED task, optionally linked to a YouTrack issue (one task per issue and project).
 func (s *Service) CreateTask(ctx context.Context, projectID, title, youtrackIssue, createdBy string) (domain.Task, error) {
+	t, err := s.newTask(ctx, projectID, title, youtrackIssue, createdBy)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if err := s.Repo.CreateTask(ctx, &t); err != nil {
+		return domain.Task{}, err
+	}
+	return t, nil
+}
+
+// newTask validates a task of an existing project; it is not stored yet.
+func (s *Service) newTask(ctx context.Context, projectID, title, youtrackIssue, createdBy string) (domain.Task, error) {
 	t, err := domain.NewTask(s.NewID(), projectID, title, youtrackIssue, createdBy, s.now())
 	if err != nil {
 		return domain.Task{}, err
 	}
 	if _, err := s.Projects.Repositories(ctx, projectID); err != nil {
 		return domain.Task{}, fmt.Errorf("project %s: %w", projectID, err)
-	}
-	if err := s.Repo.CreateTask(ctx, &t); err != nil {
-		return domain.Task{}, err
 	}
 	return t, nil
 }

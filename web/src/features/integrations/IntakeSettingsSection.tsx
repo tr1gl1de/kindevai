@@ -9,7 +9,7 @@ import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { fieldError } from "./IntegrationsPage";
+import { fieldError } from "./fieldError";
 import {
   useDisableWebhook,
   useIntakeSettings,

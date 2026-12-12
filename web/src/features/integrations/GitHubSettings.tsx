@@ -10,8 +10,9 @@ import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { useCheckGitHub, useDisconnectGitHub, useSaveGitHub } from "./api";
-import { fieldError } from "./IntegrationsPage";
+import { useCheckGitHub, useDisconnectGitHub, useGitHubManifest, useSaveGitHub } from "./api";
+import { fieldError } from "./fieldError";
+import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
 import "./integrations.css";
 
 /** Failure codes of the GitHub client with their own message; others read as "unknown". */
@@ -105,8 +106,76 @@ function SetupGuide() {
 
 const ghFields = ["appId", "privateKey", "webhookSecret"] as const;
 
-/** Owner-only: the installation's GitHub App (App ID, private key, webhook secret; write-only credentials). */
+/** The connected App: the last test, the last webhook, where it is installed and which repositories it reaches. */
+export function GitHubAppStatus({ app }: { app: GitHubApp }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <>
+      <p>{t("github.connected", { id: app.appId })}</p>
+      <AppCheck check={app.check} />
+      <p className="muted">
+        {app.lastDeliveryAt
+          ? t("github.lastDelivery", { event: app.lastEvent ?? "", date: formatDateTime(app.lastDeliveryAt, i18n.language) })
+          : app.webhookSecret.set
+            ? t("github.noDelivery")
+            : t("githubConnect.withoutWebhook")}
+      </p>
+      <AppInstallations app={app} />
+    </>
+  );
+}
+
+/**
+ * Owner-only: the installation's GitHub App. One click creates it on GitHub (KIN-280); by hand (always possible) takes
+ * the App ID, private key and webhook secret (write-only credentials).
+ */
 export function GitHubSettings({ app }: { app: GitHubApp | null }) {
+  const { t } = useTranslation();
+  const manifest = useGitHubManifest();
+  const m = manifest.data;
+  const oneClick = !!m?.available && m.flow?.status !== "exchanging";
+  return (
+    <>
+      {app ? (
+        <GitHubAppStatus app={app} />
+      ) : (
+        <p>
+          <strong>{t("github.notConfigured")}</strong>
+        </p>
+      )}
+      {m && <FlowNotice flow={m.flow} />}
+      {m?.reason && <p className="muted">{t(`githubConnect.unavailable_${m.reason}`)}</p>}
+      {oneClick && !app && <CreateApp manifest={m} app={null} />}
+      <ManualApp app={app} open={!!app || manifest.isError || (!!m && !m.available)} />
+      {oneClick && app && (
+        <details className="github-way">
+          <summary>{t("githubConnect.replaceSummary")}</summary>
+          <CreateApp manifest={m} app={app} />
+        </details>
+      )}
+    </>
+  );
+}
+
+/** The manual way: the step-by-step guide and the form for the App's three values. */
+function ManualApp({ app, open }: { app: GitHubApp | null; open: boolean }) {
+  const { t } = useTranslation();
+  const body = (
+    <>
+      <SetupGuide />
+      <ManualForm app={app} />
+    </>
+  );
+  if (open) return body;
+  return (
+    <details className="github-way">
+      <summary>{t("githubConnect.manualSummary")}</summary>
+      {body}
+    </details>
+  );
+}
+
+function ManualForm({ app }: { app: GitHubApp | null }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSaveGitHub();
@@ -170,22 +239,6 @@ export function GitHubSettings({ app }: { app: GitHubApp | null }) {
 
   return (
     <>
-      {app ? (
-        <>
-          <p>{t("github.connected", { id: app.appId })}</p>
-          <AppCheck check={app.check} />
-          <p className="muted">
-            {app.lastDeliveryAt
-              ? t("github.lastDelivery", { event: app.lastEvent ?? "", date: formatDateTime(app.lastDeliveryAt, i18n.language) })
-              : t("github.noDelivery")}
-          </p>
-        </>
-      ) : (
-        <p>
-          <strong>{t("github.notConfigured")}</strong>
-        </p>
-      )}
-      <SetupGuide />
       <form noValidate onSubmit={onSubmit} aria-label={t("github.form")} className="card form-card">
         <FormAlert message={count ? t("form.summary", { count }) : formError} />
         <TextField

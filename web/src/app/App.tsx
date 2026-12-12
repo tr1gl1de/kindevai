@@ -52,6 +52,7 @@ const ServerPolicyPage = page(() => import("../features/ghRunners/ServerPolicyPa
 const NetworkPage = page(() => import("../features/network/NetworkPage"), "NetworkPage");
 const AgentsPage = page(() => import("../features/agents/AgentsPage"), "AgentsPage");
 const StoragePage = page(() => import("../features/runners/StoragePage"), "StoragePage");
+const GitHubCallbackPage = page(() => import("../features/integrations/GitHubCallbackPage"), "GitHubCallbackPage");
 const IntegrationsPage = page(() => import("../features/integrations/IntegrationsPage"), "IntegrationsPage");
 const MaintenancePage = page(() => import("../features/maintenance/MaintenancePage"), "MaintenancePage");
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
@@ -155,6 +156,7 @@ function Gate() {
             {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
             {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
             {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
+            {me.data.role === "owner" && <Route path="/integrations/github/callback" element={<GitHubCallbackPage />} />}
             {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
             {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
             {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}

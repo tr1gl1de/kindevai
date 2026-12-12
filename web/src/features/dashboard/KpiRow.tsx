@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewTrend } from "../../api/types";
 import { formatDuration } from "../../ui/format";
+import { useBlockerSummary } from "./api";
 import { formatCount, formatHours, signed } from "./format";
 
 /** good: up is better; bad: up is worse; neutral: the direction carries no judgement. */
@@ -71,6 +72,7 @@ export function KpiRow({ o }: { o: Overview }) {
   const lng = i18n.language;
   const days = o.agentSecondsByDay.length;
   const delta = useDelta(days);
+  const blockers = useBlockerSummary().data;
   const count = (n: number) => formatCount(n, lng);
   const hours = (s: number) => formatHours(s, lng);
   const duration = (s: number) => formatDuration(s * 1000, lng);
@@ -88,7 +90,7 @@ export function KpiRow({ o }: { o: Overview }) {
   return (
     <section className="kpi-section" aria-labelledby="kpi-title">
       <h2 id="kpi-title" className="visually-hidden">{t("overview.kpiTitle")}</h2>
-      <ul className="kpi-row" data-tiles={o.runners ? 7 : 6}>
+      <ul className="kpi-row" data-tiles={o.runners ? 8 : 7}>
         <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
         <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
         <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />
@@ -107,6 +109,16 @@ export function KpiRow({ o }: { o: Overview }) {
           />
         )}
         <StatTile
+          label={t("overview.blockers")}
+          value={blockers ? count(blockers.total) : "—"}
+          tone={blockers && blockers.mine > 0 ? "warn" : undefined}
+          footer={
+            <Link to={blockers && blockers.mine > 0 ? "/blockers?mine=1" : "/blockers"}>
+              {blockers && blockers.mine > 0 ? t("overview.blockersMine", { count: blockers.mine }) : t("overview.openBlockers")}
+            </Link>
+          }
+        />
+        <StatTile
           label={t("overview.approvalsWaiting")}
           value={count(o.approvalsWaiting)}
           tone={o.approvalsWaiting > 0 ? "warn" : undefined}
@@ -124,10 +136,10 @@ export function KpiRow({ o }: { o: Overview }) {
 }
 
 /**
- * Placeholder tiles while the first response is on its way, in the real row's container and tile count (7 for the
+ * Placeholder tiles while the first response is on its way, in the real row's container and tile count (8 for the
  * Owner, who also sees runners), so the container queries give the same columns and nothing moves when data arrives.
  */
-export function KpiSkeleton({ tiles }: { tiles: 6 | 7 }) {
+export function KpiSkeleton({ tiles }: { tiles: 7 | 8 }) {
   const { t } = useTranslation();
   return (
     <div className="kpi-section">

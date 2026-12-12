@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { useProjects } from "../projects/api";
+import { RunnerWork } from "../queues/RunnerWork";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CliText } from "../../ui/CliText";
@@ -116,6 +117,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         />
       </Card>
 
+      {(r.status === "approved" || r.status === "disabled") && <RunnerWork runnerId={r.id} />}
       {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}
       {r.status === "approved" && <TerminalSection runner={r} />}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 )
 
 // LoginStatus tells, for every AI CLI, whether it is installed, its version and whether it is signed in (KIN-281, KB
@@ -31,6 +33,9 @@ type LoginStatus struct {
 	// Layout is how this runner is installed (protocol.LayoutUser, …), reported with the states.
 	Layout  string
 	Timeout time.Duration // of one CLI call; DefaultStatusTimeout when zero
+	// UserBins are patterns (filepath.Glob) of the directories people install CLIs to (UserBinDirs). A CLI found only
+	// there is reported as outside the PATH, never run. Nil: not looked for.
+	UserBins []string
 
 	mu       sync.Mutex
 	versions map[string]string // printed version by binary (fileID)
@@ -81,13 +86,57 @@ func (Codex) StoredLogin(string, time.Time) bool { return false }
 // statusDialects are the CLIs reported, in this order.
 func statusDialects() []Dialect { return []Dialect{Claude{}, Codex{}} }
 
+// UserBinDirs are the usual per-user places of npm, nvm and the CLIs' own installers under the given homes, and
+// Homebrew's: a service manager's PATH often lacks them.
+func UserBinDirs(homes ...string) []string {
+	out := []string{"/usr/local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin"}
+	for i, h := range homes {
+		if !filepath.IsAbs(h) || slices.Contains(homes[:i], h) {
+			continue
+		}
+		for _, rel := range []string{".local/bin", "bin", ".npm-global/bin", ".npm-packages/bin", ".nvm/versions/node/*/bin",
+			".local/share/fnm/node-versions/*/installation/bin", ".volta/bin", ".bun/bin", ".asdf/shims",
+			".local/share/mise/shims", ".local/share/pnpm", ".claude/local"} {
+			out = append(out, filepath.Join(h, rel))
+		}
+	}
+	return out
+}
+
+// Binaries are the CLIs' binaries as they are now, by name. It only stats files: what it finds outside the PATH is
+// reported, never run.
+func (s *LoginStatus) Binaries() map[string]clistatus.Binary {
+	out := map[string]clistatus.Binary{}
+	for _, d := range statusDialects() {
+		if bin, ok := findCLI(s.LookPath, d.Name()); ok {
+			out[d.Name()] = clistatus.Binary{Path: bin, ID: fileID(bin)}
+		} else {
+			out[d.Name()] = clistatus.Binary{Outside: s.outside(d.Name())}
+		}
+	}
+	return out
+}
+
+// outside finds an executable file called name in UserBins.
+func (s *LoginStatus) outside(name string) string {
+	for _, dir := range s.UserBins {
+		found, _ := filepath.Glob(filepath.Join(dir, name))
+		for _, f := range found {
+			if fi, err := os.Stat(f); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+				return f
+			}
+		}
+	}
+	return ""
+}
+
 // Fingerprint changes when a CLI is installed, updated or removed and when a login file appears, changes or goes: the
 // moment to Inspect again. It only stats files.
 func (s *LoginStatus) Fingerprint() string {
 	var b strings.Builder
+	bins := s.Binaries()
 	for _, d := range statusDialects() {
-		bin, _ := s.find(d.Name())
-		fmt.Fprintf(&b, "%s=%s;", d.Name(), fileID(bin))
+		fmt.Fprintf(&b, "%s=%+v;", d.Name(), bins[d.Name()])
 		for _, rel := range d.LoginFiles() {
 			fmt.Fprintf(&b, "%s;", fileID(filepath.Join(s.Home, rel)))
 		}
@@ -106,8 +155,9 @@ func (s *LoginStatus) Inspect(ctx context.Context) protocol.CLIStatus {
 
 func (s *LoginStatus) inspect(ctx context.Context, d Dialect) protocol.CLIState {
 	c := protocol.CLIState{Name: d.Name(), Login: protocol.LoginUnknown}
-	bin, ok := s.find(d.Name())
+	bin, ok := findCLI(s.LookPath, d.Name())
 	if !ok {
+		c.OutsidePath = s.outside(d.Name()) != ""
 		return c
 	}
 	c.Installed = true
@@ -157,14 +207,6 @@ func fileLogin(usable bool, goos string) string {
 		return protocol.LoginSignedOut
 	}
 	return protocol.LoginUnknown
-}
-
-func (s *LoginStatus) find(name string) (string, bool) {
-	bin, err := s.LookPath(name)
-	if err != nil || !filepath.IsAbs(bin) {
-		return "", false
-	}
-	return bin, true
 }
 
 func (s *LoginStatus) timeout() time.Duration {
@@ -217,13 +259,18 @@ func versionLine(out string) string {
 	return line
 }
 
-// fileID identifies a file's current content by its metadata; "-" when there is no such file.
+// fileID identifies a file's current content by its metadata; "-" when there is no such file. The inode tells two
+// releases of an npm package apart: npm gives every file the same time, and a small launcher may keep its size.
 func fileID(name string) string {
 	fi, err := os.Stat(name)
 	if err != nil {
 		return "-"
 	}
-	return fmt.Sprintf("%d.%d", fi.ModTime().UnixNano(), fi.Size())
+	id := fmt.Sprintf("%d.%d", fi.ModTime().UnixNano(), fi.Size())
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		id += fmt.Sprintf(".%d", st.Ino)
+	}
+	return id
 }
 
 // exitCode runs a fixed command like runBounded, its whole output discarded, and returns its exit code; ok false when

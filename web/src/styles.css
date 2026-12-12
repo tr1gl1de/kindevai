@@ -1700,6 +1700,13 @@ textarea[aria-invalid="true"] {
 .tab:hover {
   color: var(--text);
 }
+/* KIN-247: views of one menu entry that are pages of their own: links that look like tabs. */
+a.tab {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.tab[aria-current="page"],
 .tab[aria-selected="true"] {
   color: var(--text);
   font-weight: 700;

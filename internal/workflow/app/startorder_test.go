@@ -6,6 +6,7 @@ import (
 	"time"
 
 	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // KIN-251: the start order is the card's priority, then first in first out; waiting PriorityAgeing longer makes up
@@ -95,6 +96,10 @@ func TestQueuedPlanningRunsStartByPriority(t *testing.T) {
 	var shown, got []string
 	for _, it := range snapshot(t, q).Queue {
 		shown = append(shown, it.TaskID)
+		// KIN-247: the item names its card and the priority that put it there.
+		if it.Priority != e.repo.priorities[it.TaskID] || it.Issue.Provider != domain.IssueProviderLocal || it.Issue.Key == "" {
+			t.Errorf("item %s: priority %q issue %+v", it.TaskID, it.Priority, it.Issue)
+		}
 	}
 	e.schedule(t)
 	for _, a := range e.disp.takeAssigned() {

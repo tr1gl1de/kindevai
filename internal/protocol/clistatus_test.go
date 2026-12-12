@@ -26,6 +26,7 @@ func TestCLIStatusValidate(t *testing.T) {
 		"control in version":    func(s *CLIStatus) { s.CLIs[0].Version = "1\x1b[31m" },
 		"missing but signed in": func(s *CLIStatus) { s.CLIs[1].Login = LoginSignedIn },
 		"missing with version":  func(s *CLIStatus) { s.CLIs[1].Version = "1.0.0" },
+		"on and off the PATH":   func(s *CLIStatus) { s.CLIs[0].OutsidePath = true },
 		"too many":              func(s *CLIStatus) { s.CLIs = make([]CLIState, MaxCLIStates+1) },
 	}
 	for name, breakIt := range bad {

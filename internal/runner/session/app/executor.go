@@ -681,6 +681,9 @@ func (x *Executor) launchFailed(r *run, a domain.Assignment, err error) error {
 		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureNetwork}
 	case errors.Is(err, ErrAgentLoggedOut):
 		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureCLILimit, Cause: domain.CauseAuth}
+	case errors.Is(err, ErrNoAgent):
+		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureCLILimit, Cause: domain.CauseRateLimit,
+			ResetsAt: time.Now().Add(NoAgentRetry).UnixMilli()}
 	}
 	if err := r.stream.Emit(protocol.EventFailed, f); err != nil {
 		return x.abandon(r, err) // the re-sent command tries again

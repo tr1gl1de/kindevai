@@ -79,6 +79,14 @@ type BoardView struct {
 	Labels    []LabelView     `json:"labels"`
 	// DoneTruncated: done columns show only their newest cards (RFC §6).
 	DoneTruncated bool `json:"doneTruncated"`
+	// YouTrackProject: an archived board (provider youtrack) points to the linked project, if there is one (KIN-261).
+	YouTrackProject *LinkedProjectView `json:"youtrackProject,omitempty"`
+}
+
+// LinkedProjectView is the YouTrack project a project's tasks come from.
+type LinkedProjectView struct {
+	Key  string `json:"key"`
+	Href string `json:"href"`
 }
 
 // LinkedIssueView is the other end of a link.
@@ -106,6 +114,9 @@ type IssueView struct {
 	Links         []LinkView `json:"links"`
 	CanRun        bool       `json:"canRun"`    // the viewer may start the agent (Owner / project admin)
 	CanManage     bool       `json:"canManage"` // the viewer may delete the card
+	// Provider youtrack: the card is in an archive, nobody changes it (KIN-261); canRun and canManage are false.
+	Provider        string             `json:"provider"`
+	YouTrackProject *LinkedProjectView `json:"youtrackProject,omitempty"`
 	// Source is the YouTrack issue an imported card was made from (KIN-252).
 	Source *IssueRefView `json:"source,omitempty"`
 }

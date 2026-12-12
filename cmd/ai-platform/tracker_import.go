@@ -23,9 +23,11 @@ import (
 // wireTrackerImport turns on the import of open YouTrack issues into the built-in board (KIN-252): its HTTP API and
 // the outbox handler that reads YouTrack step by step. Call it before msg.start.
 func wireTrackerImport(trk *trackerModule, inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule) server.Module {
+	source := trackerImportSource{integrationsapp.IssueExport{Integrations: integ.Service, Source: &youtrack.Client{}}}
+	trk.Service.Linked = source // KIN-261: an archived board links to its YouTrack project
 	imports := &trackerapp.Imports{Board: trk.Service, Store: trackerdb.New(inst.DB), Outbox: msg.Outbox,
 		Rights: trk.Service.People.(trackerProjects),
-		Source: trackerImportSource{integrationsapp.IssueExport{Integrations: integ.Service, Source: &youtrack.Client{}}}}
+		Source: source}
 	msg.Outbox.Handle(trackerapp.TopicImport, imports.HandleStep)
 	msg.Outbox.OnDead(trackerapp.TopicImport, imports.HandleDead)
 	return &trackerhttp.ImportHandler{Imports: imports, Errors: trk.HTTP.(*trackerhttp.Handler),

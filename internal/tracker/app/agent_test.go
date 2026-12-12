@@ -188,7 +188,7 @@ func TestRunWithAgentPermissions(t *testing.T) {
 	}
 	yt := newMemAgentStore(domain.ProviderYouTrack)
 	yt.addCard(3, "todo", domain.AssigneeAgent)
-	if _, err := newRuns(yt, &fakeWorkflow{}, &memAudit{}).Run(t.Context(), ownerActor, "DEMO-3", false); !errors.Is(err, ErrNotLocalProject) {
+	if _, err := newRuns(yt, &fakeWorkflow{}, &memAudit{}).Run(t.Context(), ownerActor, "DEMO-3", false); !errors.Is(err, domain.ErrNotLocalTracker) {
 		t.Fatalf("youtrack project: %v", err)
 	}
 }

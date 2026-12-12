@@ -205,7 +205,8 @@ by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/previe
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
-`sort=age|impact`. Members see their projects only. Board cards carry the same blockers.
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
+the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI).
 
 **Start order**: queued agent work (planning, tasks ready to start, next steps waiting for a runner) starts by the
 card's priority, then first in first out; `GET /api/agent-queues` shows the same order. Work without a card and
@@ -942,6 +943,12 @@ The runner also tells the panel whether each CLI is installed, its version and w
 (`claude auth status` / `codex login status`, the exit code only; never a token, an account or a path): on connect,
 every 5 minutes and within about 15 seconds of a change to a login file (a macOS keychain login: up to 5 minutes). `GET /api/runners` carries it as `clis`, with the commands to
 sign in on that machine. It is informational: routing and permissions ignore it (KIN-281).
+
+A CLI installed, updated or removed while the runner runs needs no restart (KIN-285): every attempt looks the CLI up on
+the service's `PATH` when it starts, and within about a minute the runner reports its capabilities again, so routing
+follows. Running attempts are not touched. An attempt whose CLI has just gone is held for 2 minutes without using the
+retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
+(`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt

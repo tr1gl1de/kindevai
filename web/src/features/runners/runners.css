@@ -21,6 +21,14 @@
 .storage-card .volume p {
   margin: 0;
 }
+/* KIN-268: level and figure at the size of the neighbouring cards' details, so a line per machine stays a line. */
+.storage-card .volume p:not(.volume-head) {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.storage-card .storage-more {
+  margin: 12px 0 0;
+}
 .storage-card .volume .storage-meter {
   flex: 0 0 96px;
   width: 96px;

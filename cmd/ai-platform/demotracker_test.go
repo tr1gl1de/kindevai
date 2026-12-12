@@ -62,3 +62,40 @@ func TestDemoSeedHasACardWithAStory(t *testing.T) {
 		}
 	}
 }
+
+// KIN-253: a demo keeps its files on any day. Its data has the seed's dates, so by the wall clock the retention of a real
+// installation would remove them when the server starts (from 30 days after the visual suite's pinned "now").
+func TestDemoKeepsItsFilesOnAnyDay(t *testing.T) {
+	t.Parallel()
+	dir := demoTemplate.copy(t)
+	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"tracker_attachments", "plan_discussion_attachments", "agent_artifacts"} {
+		res, err := d.ExecContext(t.Context(), "UPDATE "+table+" SET created_at = '2020' || substr(created_at, 5)")
+		if err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			t.Fatalf("the demo has no %s", table)
+		}
+	}
+	const live = `SELECT (SELECT count(*) FROM tracker_attachments WHERE purged_at IS NULL),
+		(SELECT count(*) FROM plan_discussion_attachments WHERE purged_at IS NULL), (SELECT count(*) FROM agent_artifacts)`
+	before := queryText(t, d, live)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	base, stop := startServe(t, dir)
+	signInDemo(t, base)
+	stop()
+	d, err = sql.Open("sqlite", "file:"+filepath.Join(dir, "db", "platform.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if after := queryText(t, d, live); after != before {
+		t.Fatalf("files after a start %q, want %q", after, before)
+	}
+}

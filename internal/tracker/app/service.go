@@ -88,7 +88,11 @@ func (s *Service) inTx(ctx context.Context, fn func(ctx context.Context) error) 
 	return s.Tx.InTx(ctx, fn)
 }
 
+// audit records the actor's change. A card's key is taken from the URL in any case: the record has it as the card shows it.
 func (s *Service) audit(ctx context.Context, a projects.Actor, kind, projectID, subject string, details map[string]string) error {
+	if key, ok := strings.CutPrefix(subject, "issue:"); ok {
+		subject = "issue:" + cardKey(key)
+	}
 	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.User(a.UserID, a.Login), Kind: kind,
 		ProjectID: projectID, Subject: subject, Details: details})
 }
@@ -175,9 +179,12 @@ func candidateKeys(slug string, newID func() string) []domain.Key {
 	return out
 }
 
+// cardKey is a card key from a URL as ParseIssueKey takes it.
+func cardKey(key string) string { return strings.ToUpper(strings.TrimSpace(key)) }
+
 // issueByKey resolves "<KEY>-<n>" for the actor; an unknown key or an invisible project is domain.ErrNotFound.
 func (s *Service) issueByKey(ctx context.Context, a projects.Actor, key string) (project, domain.Issue, error) {
-	k, err := domain.ParseIssueKey(strings.ToUpper(strings.TrimSpace(key)))
+	k, err := domain.ParseIssueKey(cardKey(key))
 	if err != nil {
 		return project{}, domain.Issue{}, domain.ErrNotFound
 	}

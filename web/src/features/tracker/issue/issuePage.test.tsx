@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type {
-  AddLinkRequest, IssueComment, IssueDetail, IssueEvent, IssueRun, Me, Member, MoveIssueRequest, PatchIssueRequest, RunIssueRequest,
+  Blocker, AddLinkRequest, IssueComment, IssueDetail, IssueEvent, IssueRun, Me, Member, MoveIssueRequest, PatchIssueRequest, RunIssueRequest,
   TrackerSettings,
 } from "../../../api/types";
 import { apiError, json, owner, server } from "../../../test/msw";
@@ -24,10 +24,11 @@ interface World {
   comments?: IssueComment[];
   history?: IssueEvent[];
   runs?: IssueRun[];
+  blockers?: Blocker[];
 }
 
 /** A server holding one card; change() is "someone else" editing it. */
-function setup({ issue = {}, me = owner, settings, comments = [], history = [], runs = [] }: World = {}) {
+function setup({ issue = {}, me = owner, settings, comments = [], history = [], runs = [], blockers = [] }: World = {}) {
   let card = issueFixture(issue);
   const list = [...comments];
   const sent = { patches: [] as PatchIssueRequest[], moves: [] as MoveIssueRequest[], runs: [] as RunIssueRequest[], links: [] as [string, AddLinkRequest][], comments: [] as unknown[], deletes: [] as string[] };
@@ -42,6 +43,7 @@ function setup({ issue = {}, me = owner, settings, comments = [], history = [], 
     http.get("/api/issues/DEMO-5/comments", () => json(list)),
     http.get("/api/issues/DEMO-5/history", () => json(history)),
     http.get("/api/issues/DEMO-5/runs", () => json(runs)),
+    http.get("/api/blockers", ({ request }) => (new URL(request.url).search === "?issue=DEMO-5" ? json({ generatedAt: at, blockers, truncated: false, summary: { total: blockers.length, mine: 0, byKind: {}, byWho: {} } }) : apiError(404, "not_found"))),
     http.patch("/api/issues/DEMO-5", async ({ request }) => {
       const body = (await request.json()) as PatchIssueRequest;
       sent.patches.push(body);
@@ -439,6 +441,42 @@ describe("Run with agent", () => {
     expect(within(agent).getByRole("link", { name: "DEMO-9 Idempotency keys" })).toBeInTheDocument();
     expect(within(agent).getByText("Only the Owner can start the agent before that.")).toBeInTheDocument();
     expect(within(agent).queryByRole("button", { name: "Run anyway" })).not.toBeInTheDocument();
+  });
+
+  // KIN-287: every blocker with who acts, what to do and where.
+  const held = (b: Partial<Blocker>): Blocker => ({
+    id: "b1", kind: "approval_plan", projectId: "p1", projectName: "Acme", title: "Show refund status", since: at, impact: 1, actionable: false, mine: false,
+    who: { kind: "owner" }, action: "approve_plan", where: { href: "/tasks/t3" }, ...b,
+  });
+
+  it("says who settles each blocker, what to do and where, accessibly", async () => {
+    const { container } = (setup({
+      issue: { links: [blocker], blockedBy: ["DEMO-9"] },
+      blockers: [
+        held({ id: "b1", kind: "dependency", who: { kind: "user", id: "u2", label: "anna.k" }, action: "finish_issue", where: { href: "/issues/DEMO-9" }, blockedBy: { key: "DEMO-9", title: "Idempotency keys", href: "/issues/DEMO-9" } }),
+        held({ id: "b2", kind: "manual", who: { kind: "issue", id: "DEMO-5" }, action: "unblock_issue", where: { href: "/issues/DEMO-5" }, detail: "<b>waits</b> for the bank" }),
+        held({ id: "b3", actionable: true, where: { href: "/approvals/a1" } }),
+      ],
+    }), await open());
+    const agent = await region("Agent");
+    const items = await waitFor(() => {
+      const all = within(agent).getAllByRole("listitem");
+      expect(all).toHaveLength(3);
+      return all;
+    });
+    expect(items[0]).toHaveTextContent(/DEMO-9 Idempotency keys.*Who acts: anna\.k/);
+    expect(items[1]).toHaveTextContent("<b>waits</b> for the bank"); // untrusted: text
+    expect(within(items[1]!).queryByRole("link")).not.toBeInTheDocument(); // it is settled on this page
+    expect(items[2]).toHaveTextContent("Who acts: You");
+    expect(within(items[2]!).getByRole("link", { name: "Review and decide" })).toHaveAttribute("href", "/approvals/a1");
+    await expectAccessible(container);
+  });
+
+  it("shows what holds a running task, also in Russian", async () => {
+    setup({ issue: { task: { id: "t3", state: "BLOCKED", blockReason: "runner" } }, blockers: [held({ kind: "no_runner", action: "add_runner", where: { href: "/runners" } })] });
+    await open("ru");
+    const agent = (await screen.findByRole("heading", { level: 3, name: "Что держит" })).parentElement!;
+    expect(within(agent).getByRole("link", { name: "Открыть раннеры" })).toHaveAttribute("href", "/runners");
   });
 
   it("the Owner may run a blocked card after a confirmation that names the blockers", async () => {

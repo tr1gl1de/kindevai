@@ -154,7 +154,7 @@ export function wipState(c: Pick<BoardColumn, "count" | "wipLimit">): WipState {
 }
 
 /** The English names new boards get (KIN-241 stores them in English only): shown translated by category. */
-const DEFAULT_NAMES: Record<BoardColumn["category"], string> = {
+export const DEFAULT_NAMES: Record<BoardColumn["category"], string> = {
   backlog: "Backlog",
   todo: "To do",
   in_progress: "In progress",

@@ -131,6 +131,14 @@ func (m *memAgentStore) ColumnRanks(_ context.Context, columnID string) ([]domai
 	return out, nil
 }
 
+func (m *memAgentStore) LastRank(ctx context.Context, columnID, _ string) (domain.Rank, error) {
+	ranks, err := m.ColumnRanks(ctx, columnID)
+	if len(ranks) == 0 {
+		return "", err
+	}
+	return ranks[len(ranks)-1], err
+}
+
 func (m *memAgentStore) Respread(context.Context, string) error { return nil }
 
 func (m *memAgentStore) Links(_ context.Context, issueID string) ([]domain.Link, error) {
@@ -157,16 +165,16 @@ func (m *memAgentStore) OpenBlockers(_ context.Context, ids []string) (map[strin
 	return out, nil
 }
 
-func (m *memAgentStore) Comments(_ context.Context, issueID string) ([]domain.Comment, error) {
+func (m *memAgentStore) RecentHumanComments(_ context.Context, issueID string, limit int) ([]domain.Comment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.Comment
 	for _, c := range m.comments {
-		if c.IssueID == issueID {
+		if c.IssueID == issueID && (c.AuthorKind == domain.AuthorUser || c.Imported()) && c.DeletedAt == nil {
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	return out[max(len(out)-limit, 0):], nil
 }
 
 func (m *memAgentStore) SaveComment(_ context.Context, c domain.Comment) error {

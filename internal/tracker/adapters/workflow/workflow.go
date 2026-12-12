@@ -107,5 +107,9 @@ func (a Adapter) CancelForIssue(ctx context.Context, issueID string, actor proje
 	if !ok || t.State.Terminal() {
 		return nil
 	}
-	return a.Cancel(ctx, principal(actor), t.TaskID, "the card was moved out of the agent's columns")
+	err = a.Cancel(ctx, principal(actor), t.TaskID, "the card was moved out of the agent's columns")
+	if errors.Is(err, workflowapp.ErrForbidden) { // only the Owner and the project's admins stop the agent
+		return fmt.Errorf("%w: %w", tracker.ErrForbidden, err)
+	}
+	return err
 }

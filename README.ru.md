@@ -49,7 +49,7 @@ Code, ZCode) на внешних runners по правилам согласов�
 | `web/` | Dashboard на React + TypeScript (Vite); `web/embed.go` встраивает сборку |
 | `docs/brand/` | Фирменные материалы: логотип Kindevai, знак и wordmark (SVG; светлый, тёмный, монохромный); аватар Telegram-бота, фото Mini App и тексты бота в `telegram/` |
 | `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его |
-| `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замер нагрузки `measure-cp.sh`) |
+| `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замеры нагрузки `measure-cp.sh` и `measure-tracker.sh`) |
 | `.claude/` | Правила, агенты и skills Claude Code для разработки репозитория |
 
 ## Требования

@@ -5,6 +5,7 @@ import "./runners.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
 import { Drops, Usage } from "./OutputStorageSummary";
+import { StorageMeter } from "./StorageMeter";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18).
 
@@ -92,7 +93,7 @@ export function AgentArtifactsSection({ a }: { a: AgentArtifactsStorage }) {
       <h2 id="storage-artifacts">{t("storageArtifacts.title")}</h2>
       <p className="muted">{t("storageArtifacts.intro")}</p>
       {a.quotaBytes > 0 && (
-        <meter min={0} max={100} low={75} high={90} optimum={0} value={pct} aria-label={t("storageArtifacts.meterLabel", { percent: pct })} />
+        <StorageMeter label={t("storageArtifacts.title")} percent={pct} level={pct >= 90 ? "critical" : pct >= 75 ? "high" : "ok"} />
       )}
       <p>
         {a.quotaBytes > 0

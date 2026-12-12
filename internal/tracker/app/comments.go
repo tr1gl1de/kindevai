@@ -59,6 +59,11 @@ func (s *Service) AddComment(ctx context.Context, a projects.Actor, key, body st
 		if err := c.Validate(); err != nil {
 			return err
 		}
+		if n, err := s.Repo.CountComments(ctx, i.ID); err != nil {
+			return err
+		} else if n >= domain.MaxCommentsPerIssue {
+			return &domain.ValidationError{Field: "body", Code: "too_many_comments"}
+		}
 		if err := s.Repo.SaveComment(ctx, c); err != nil {
 			return err
 		}

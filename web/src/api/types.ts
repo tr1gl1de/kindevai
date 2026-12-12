@@ -25,6 +25,8 @@ export interface SetupGuide {
   dismissedAt: string | null;
   /** Some project, however many there are, has a registered repository (KIN-162). */
   hasRepository: boolean;
+  /** Some project takes its tasks from YouTrack (KIN-268). */
+  usesYouTrack: boolean;
   /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
   publicUrl: string;
 }

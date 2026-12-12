@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
@@ -59,6 +60,17 @@ func (s *Service) AddLink(ctx context.Context, a projects.Actor, key, kind, othe
 				return &domain.ValidationError{Field: "to", Code: "link_cycle"}
 			}
 		}
+		for _, end := range []string{i.ID, o.ID} {
+			links, err := s.Repo.Links(ctx, end)
+			if err != nil {
+				return err
+			}
+			if len(links) >= domain.MaxLinksPerIssue && !slices.ContainsFunc(links, func(k domain.Link) bool {
+				return k.From == l.From && k.To == l.To && k.Kind == l.Kind // an existing link is domain.ErrLinkExists
+			}) {
+				return &domain.ValidationError{Field: "issueKey", Code: "too_many_links"}
+			}
+		}
 		l.CreatedBy, l.CreatedAt = actorRef(a), s.Now()
 		if err := s.Repo.AddLink(ctx, l); err != nil {
 			return err
@@ -76,7 +88,8 @@ func (s *Service) AddLink(ctx context.Context, a projects.Actor, key, kind, othe
 	})
 }
 
-// RemoveLink is DELETE /api/issues/{key}/links: any project member; a missing link is domain.ErrNotFound.
+// RemoveLink is DELETE /api/issues/{key}/links: any project member; a missing link is domain.ErrNotFound. Taking away
+// what blocks a card opens the way for the agent (§12-5), so it is audited on the blocked card.
 func (s *Service) RemoveLink(ctx context.Context, a projects.Actor, key, kind, otherKey string) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
 		p, i, o, l, err := s.linkBetween(ctx, a, key, kind, otherKey)
@@ -85,6 +98,16 @@ func (s *Service) RemoveLink(ctx context.Context, a projects.Actor, key, kind, o
 		}
 		if err := s.Repo.RemoveLink(ctx, l); err != nil {
 			return err
+		}
+		if l.Kind == domain.LinkBlocks {
+			blocked, by := o, i
+			if l.To == i.ID {
+				blocked, by = i, o
+			}
+			if err := s.audit(ctx, a, KindBlockerRemoved, i.ProjectID, "issue:"+blocked.Key(p.settings.Key).String(),
+				map[string]string{"blockedBy": by.Key(p.settings.Key).String()}); err != nil {
+				return err
+			}
 		}
 		return s.linkChanged(ctx, a, p, i, o, kind, false)
 	})

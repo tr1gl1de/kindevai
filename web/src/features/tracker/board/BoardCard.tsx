@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import type { Board, BoardColumn, IssueCard, IssuePriority } from "../../../api/types";
 import { formatDuration } from "../../../ui/format";
 import { TaskStateBadge } from "../../tasks/badges";
@@ -25,7 +26,13 @@ function initials(name: string): string {
  * What a card shows on the board: key, priority (not "normal"), title, blocker strip, labels, the agent task's state,
  * estimate and assignee. Text only — card fields are untrusted input. Everything coloured also has text.
  */
-export function BoardCardBody({ card, board, onOpen, actions }: { card: IssueCard; board: Board; onOpen?: () => void; actions?: ReactNode }) {
+export function BoardCardBody({ card, board, link, actions }: {
+  card: IssueCard;
+  board: Board;
+  /** The title opens the card's page (not on the drag overlay). */
+  link?: boolean;
+  actions?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const labels = card.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => l !== undefined);
   const blocked = card.blockedBy?.length
@@ -43,10 +50,11 @@ export function BoardCardBody({ card, board, onOpen, actions }: { card: IssueCar
         {actions}
       </div>
       <h3 className="board-card-title">
-        {onOpen ? (
-          <button type="button" className="board-card-open" onClick={onOpen}>
+        {link ? (
+          // Not draggable itself: the browser's own link drag would take over the card's.
+          <Link to={`/issues/${encodeURIComponent(card.key)}`} className="board-card-open" draggable={false}>
             {card.title}
-          </button>
+          </Link>
         ) : (
           card.title
         )}

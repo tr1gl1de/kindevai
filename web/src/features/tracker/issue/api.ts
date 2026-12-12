@@ -19,7 +19,6 @@ export const HISTORY_LIMIT = 1000;
 const path = (key: string) => `/api/issues/${encodeURIComponent(key)}`;
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
-/** The card's own query is the one the board's preview uses. */
 const keys = {
   one: (key: string) => ["issue", key] as const,
   comments: (key: string) => ["issue", key, "comments"] as const,

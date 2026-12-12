@@ -238,7 +238,7 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-/* The title is the card's open button: a 44 px tall hit area around one line of text, without the space. */
+/* The title is the card's link: a 44 px tall hit area around one line of text, without the space. */
 .board-card-open {
   display: block;
   width: 100%;
@@ -250,6 +250,7 @@
   color: inherit;
   font: inherit;
   text-align: start;
+  text-decoration: none;
   cursor: pointer;
 }
 .board-card-open:hover {
@@ -384,50 +385,11 @@
   color: var(--muted);
 }
 
-/* ---- the read-only card drawer (the card page is KIN-246) */
-.board-drawer-backdrop {
-  place-items: stretch end;
-  padding: 0;
-}
-.board-drawer {
-  max-width: min(480px, 100%);
-  height: 100%;
-  overflow-y: auto;
-  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
-  padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) 20px;
-}
-.board-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.board-drawer h3 {
-  margin-bottom: 4px;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
-.board-drawer-text {
-  margin-top: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .board-column {
     transition: none;
   }
 }
-/* the drawer is a <dialog open> placed by its backdrop: no UA margins, borders or positioning */
-dialog.board-drawer {
-  position: static;
-  inset: auto;
-  margin: 0;
-  border: 0;
-  color: var(--text);
-  background: var(--bg);
-}
-
 /* ---- KIN-246: the card page. The side column is placed by the page's own width (the context panel takes some). */
 .issue-page {
   container: issue / inline-size;
@@ -578,8 +540,19 @@ dialog.board-drawer {
 }
 
 /* details */
+.issue-details > .card-body {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: minmax(0, 1fr);
+}
 .issue-details .field {
+  justify-items: start;
   max-width: none;
+  margin: 0;
+}
+.issue-details .field > .button {
+  width: fit-content;
+  margin-top: 8px;
 }
 .issue-field-label {
   margin: 0 0 4px;
@@ -601,11 +574,13 @@ dialog.board-drawer {
   width: 100%;
   margin-bottom: 0;
 }
-.issue-details .issue-property {
-  margin-bottom: var(--space);
+.issue-details .issue-column,
+.issue-details .field > select,
+.issue-details .field > input {
+  width: 100%;
 }
-.issue-labels-form {
-  margin-bottom: var(--space);
+.issue-labels-form .issue-form-actions {
+  margin-top: 12px;
 }
 .issue-labels-form fieldset {
   margin: 0 0 8px;
@@ -637,18 +612,20 @@ dialog.board-drawer {
 }
 .issue-links-list li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
   padding: 4px 0;
 }
-.issue-links-list li > .button {
-  margin-inline-start: auto;
+.issue-links-list li > a {
+  flex: 1;
+  min-width: 0;
+}
+.issue-links-list li > :not(a) {
+  flex: none;
 }
 .issue-add-link {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
   gap: 8px 16px;
   margin-top: 12px;
 }
@@ -656,8 +633,8 @@ dialog.board-drawer {
   flex: 1 1 160px;
   margin: 0;
 }
-.issue-add-link > .button {
-  margin-top: 28px; /* level with the inputs, under their labels */
+.issue-add-link > .issue-form-actions {
+  flex-basis: 100%;
 }
 
 /* comments: the agent's have a stripe, a tinted surface and an "Agent" badge (never colour alone) */
@@ -678,6 +655,16 @@ dialog.board-drawer {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+}
+.issue-comment-head > .menu-wrap {
+  margin-inline-start: auto;
+  margin-block: -8px;
+}
+.issue-page .card .markdown-view ul {
+  list-style: disc;
+}
+.issue-text .markdown-view > :last-child {
+  margin-bottom: 0;
 }
 .issue-comment .markdown-view > :first-child {
   margin-top: 8px;

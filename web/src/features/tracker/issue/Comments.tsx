@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { errorMessage } from "../../../ui/errors";
 import { TextAreaField } from "../../../ui/Field";
 import { ErrorState, FormAlert } from "../../../ui/feedback";
+import { Menu } from "../../../ui/Menu";
 import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
@@ -65,6 +66,15 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
           {c.editedAt && !c.deleted && ` · ${t("issue.commentEdited")}`}
         </span>
         {c.taskId && <Link to={`/tasks/${encodeURIComponent(c.taskId)}`}>{t("issue.openTask")}</Link>}
+        {!c.deleted && mode !== "edit" && (own || issue.canManage) && (
+          <Menu
+            label={t("issue.commentActions", { name })}
+            items={[
+              ...(own ? [{ id: "edit", label: t("issue.commentEdit"), onSelect: () => setMode("edit") }] : []),
+              { id: "delete", label: t("issue.commentDelete"), danger: true, onSelect: () => setMode("delete") },
+            ]}
+          />
+        )}
       </div>
       {c.deleted ? (
         <p className="muted">{t("issue.commentDeleted")}</p>
@@ -78,21 +88,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
           }}
         />
       ) : (
-        <>
-          <MarkdownView text={c.body} />
-          {(own || issue.canManage) && (
-            <div className="issue-form-actions">
-              {own && (
-                <Button variant="ghost" size="sm" onClick={() => setMode("edit")}>
-                  {t("issue.commentEdit")}
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => setMode("delete")}>
-                {t("issue.commentDelete")}
-              </Button>
-            </div>
-          )}
-        </>
+        <MarkdownView text={c.body} />
       )}
       {mode === "delete" && (
         <ConfirmDialog

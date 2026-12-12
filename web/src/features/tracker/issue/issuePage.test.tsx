@@ -69,6 +69,13 @@ function setup({ issue = {}, me = owner, settings, comments = [], history = [], 
       list.push({ id: `m${list.length + 1}`, authorKind: "user", authorId: me.id, authorName: me.login, body, createdAt: at, deleted: false });
       return json(list.at(-1)!, 201);
     }),
+    http.patch("/api/issues/DEMO-5/comments/:id", async ({ params, request }) => {
+      const { body } = (await request.json()) as { body: string };
+      sent.comments.push([params.id, body]);
+      const i = list.findIndex((c) => c.id === params.id);
+      list[i] = { ...list[i]!, body, editedAt: at };
+      return json(list[i]);
+    }),
     http.delete("/api/issues/DEMO-5", ({ request }) => {
       sent.deletes.push(new URL(request.url).search);
       return new Response(null, { status: 204 });
@@ -331,7 +338,8 @@ describe("comments", () => {
   });
 
   it("lets people edit and delete only their own comments", async () => {
-    setup({
+    const user = userEvent.setup();
+    const { sent } = setup({
       me: member,
       issue: { canManage: false, canRun: false },
       comments: [
@@ -341,8 +349,19 @@ describe("comments", () => {
     });
     await open();
     const mine = await screen.findByRole("listitem", { name: "Comment by anna.k" });
-    expect(within(mine).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(within(mine).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    await user.click(within(mine).getByRole("button", { name: "Actions for the comment by anna.k" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByRole("alertdialog", { name: "Delete this comment by anna.k?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep comment" }));
+    await user.click(within(mine).getByRole("button", { name: "Actions for the comment by anna.k" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const box = within(mine).getByRole("textbox", { name: "Edit your comment" });
+    expect(box).toHaveFocus();
+    await user.clear(box);
+    await fill(user, box, "Mine, better");
+    await user.click(within(mine).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mine).toHaveTextContent("Mine, better"));
+    expect(sent.comments).toEqual([["m1", "Mine, better"]]);
     expect(within(screen.getByRole("listitem", { name: "Comment by ivan.p" })).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete card" })).not.toBeInTheDocument();
   });

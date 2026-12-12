@@ -127,7 +127,9 @@ type TrackerSettingsView struct {
 	KeyLocked       bool              `json:"keyLocked"` // the project has cards
 	Version         int64             `json:"version"`   // the settings token; PUT sends it back (409 when stale)
 	AutoRunColumnID string            `json:"autoRunColumnId,omitempty"`
-	StateMap        map[string]string `json:"stateMap"` // workflow task state -> column category
+	StateMap        map[string]string `json:"stateMap"` // workflow task state -> column category: the project's overrides
+	// DefaultStateMap applies to the states without an override; a state absent here leaves the card in place.
+	DefaultStateMap map[string]string `json:"defaultStateMap"`
 	Columns         []ColumnView      `json:"columns"`
 }
 

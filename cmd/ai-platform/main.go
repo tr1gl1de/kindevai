@@ -214,6 +214,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
 	trk := newTracker(inst, identity, audit, logger) // KIN-241 local tracker (wired to the workflow below, KIN-242)
 	modules = append(modules, trk.HTTP)
+	integ.Service.Trackers = integrationTrackers{trk.Service}         // KIN-248: the intake follows the project's tracker
 	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
 	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
 	modules = append(modules, alerts)

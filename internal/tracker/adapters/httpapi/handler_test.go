@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -95,6 +96,7 @@ func (fakeProjects) CanAssign(_ context.Context, projectID, userID string) (bool
 type fakeWorkflow struct {
 	tasks     map[string]app.TaskSummary
 	cancelled []string
+	active    []string
 }
 
 func (w *fakeWorkflow) StartForIssue(context.Context, app.RunRequest) (string, error) { return "", nil }
@@ -107,7 +109,7 @@ func (w *fakeWorkflow) Tasks(_ context.Context, ids []string) (map[string]app.Ta
 	}
 	return out, nil
 }
-func (w *fakeWorkflow) ActiveTasks(context.Context, string) ([]string, error) { return nil, nil }
+func (w *fakeWorkflow) ActiveTasks(context.Context, string) ([]string, error) { return w.active, nil }
 func (w *fakeWorkflow) CancelForIssue(_ context.Context, issueID string, _ projects.Actor) error {
 	w.cancelled = append(w.cancelled, issueID)
 	t := w.tasks[issueID]
@@ -117,10 +119,11 @@ func (w *fakeWorkflow) CancelForIssue(_ context.Context, issueID string, _ proje
 }
 
 type env struct {
-	t  *testing.T
-	h  http.Handler
-	db *sql.DB
-	wf *fakeWorkflow
+	t   *testing.T
+	h   http.Handler
+	db  *sql.DB
+	wf  *fakeWorkflow
+	svc *app.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -153,7 +156,7 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{t: t, h: h, db: d, wf: wf}
+	return &env{t: t, h: h, db: d, wf: wf, svc: svc}
 }
 
 func (e *env) do(user, method, path string, body any, hdr ...string) *httptest.ResponseRecorder {
@@ -805,5 +808,47 @@ func TestDeletesAreAuditedAndLinksNotDuplicated(t *testing.T) {
 	e.ok(e.do("alice", "POST", "/api/issues/DEMO-1/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-2"}), http.StatusNoContent, nil)
 	if w := e.do("alice", "POST", "/api/issues/DEMO-2/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-1"}); w.Code != http.StatusConflict || errCode(t, w) != "link_exists" {
 		t.Fatalf("duplicate link = %d %s", w.Code, w.Body)
+	}
+}
+
+// KIN-248: the provider switches only without active agent tasks (owner decision §12-3), by the settings form or by
+// linking a YouTrack project; members may not switch it.
+func TestProviderSwitch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.settings("admin", "p1")
+	if s.Provider != "local" || s.DefaultStateMap["VERIFYING"] != "review" {
+		t.Fatalf("settings = %+v", s)
+	}
+	req := TrackerSettingsRequest{Version: s.Version, Provider: "youtrack", Key: s.Key}
+	for _, c := range s.Columns {
+		req.Columns = append(req.Columns, ColumnRequest{ID: c.ID, Name: c.Name, Category: c.Category})
+	}
+	if w := e.do("alice", "PUT", "/api/projects/p1/tracker", req); w.Code != http.StatusForbidden {
+		t.Fatalf("member switches = %d", w.Code)
+	}
+	e.wf.active = []string{"t1"}
+	if w := e.do("admin", "PUT", "/api/projects/p1/tracker", req); w.Code != http.StatusConflict || errCode(t, w) != "active_tasks" {
+		t.Fatalf("switch with active tasks = %d %s", w.Code, w.Body)
+	}
+	owner := projects.Actor{UserID: "u-owner", Login: "owner", Owner: true}
+	if err := e.svc.UseYouTrack(t.Context(), owner, "p1"); !errors.Is(err, domain.ErrActiveTasks) {
+		t.Fatalf("link with active tasks: %v", err)
+	}
+	if yt, err := e.svc.UsesYouTrack(t.Context(), "p1"); err != nil || yt {
+		t.Fatalf("uses YouTrack = %v %v", yt, err)
+	}
+	e.wf.active = nil
+	if err := e.svc.UseYouTrack(t.Context(), owner, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if yt, err := e.svc.UsesYouTrack(t.Context(), "p1"); err != nil || !yt {
+		t.Fatalf("uses YouTrack = %v %v", yt, err)
+	}
+	s = e.settings("admin", "p1")
+	req.Version, req.Provider = s.Version, "local"
+	e.ok(e.do("admin", "PUT", "/api/projects/p1/tracker", req), http.StatusOK, &s)
+	if s.Provider != "local" || !contains(e.auditKinds(), app.KindProviderSwitched) {
+		t.Fatalf("switched back = %+v", s)
 	}
 }

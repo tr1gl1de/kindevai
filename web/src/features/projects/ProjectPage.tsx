@@ -25,13 +25,14 @@ import { ProjectAgentsPanel } from "../agents/ProjectAgentsPanel";
 import { MuteProjectSwitch } from "../alerts/MuteProjectSwitch";
 import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
 import { isTerminal, useTasks } from "../tasks/api";
+import { TrackerSettingsPanel } from "../tracker/settings/TrackerSettingsPanel";
 import { NotFoundPage } from "./NotFoundPage";
 import { RoleLabel } from "./RoleLabel";
 import "./projects.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
-const TABS = ["overview", "members", "repositories", "risk-policy", "agents"] as const;
+const TABS = ["overview", "members", "repositories", "tracker", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
 const RECENT = 5;
 /** KIN-182: three short columns fit a card beside the context panel; only phones get cards. */
@@ -108,6 +109,8 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
             {owner && <ProjectIntegrationsPanel project={p} />}
           </>
         );
+      case "tracker":
+        return <TrackerSettingsPanel project={p} canManage={manages} />;
       case "risk-policy":
         return <RiskPolicyPanel projectId={p.id} canEdit={owner} />;
       case "agents":

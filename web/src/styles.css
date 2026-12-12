@@ -1176,6 +1176,12 @@ form {
   display: grid;
   gap: var(--space);
 }
+/* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
 .form-card {
   margin: var(--space) 0;
 }

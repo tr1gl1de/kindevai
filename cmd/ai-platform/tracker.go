@@ -8,6 +8,8 @@ import (
 	"time"
 
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
+	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
@@ -82,4 +84,19 @@ func (p trackerProjects) Names(ctx context.Context, ids []string) (map[string]st
 
 func (p trackerProjects) CanAssign(ctx context.Context, projectID, userID string) (bool, error) {
 	return p.svc.CanView(ctx, projectID, userID)
+}
+
+// integrationTrackers gives the integrations context the tracker's app API (KIN-248).
+type integrationTrackers struct{ svc *trackerapp.Service }
+
+func (t integrationTrackers) UsesYouTrack(ctx context.Context, projectID string) (bool, error) {
+	return t.svc.UsesYouTrack(ctx, projectID)
+}
+
+func (t integrationTrackers) UseYouTrack(ctx context.Context, p auth.Principal, projectID string) error {
+	err := t.svc.UseYouTrack(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner}, projectID)
+	if errors.Is(err, tracker.ErrActiveTasks) {
+		return integrations.ErrActiveTasks
+	}
+	return err
 }

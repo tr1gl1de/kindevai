@@ -152,6 +152,8 @@ func (h *IntakeHandler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotBound):
 		httpx.WriteError(w, http.StatusConflict, "not_bound", "the project is not bound to a YouTrack project")
+	case errors.Is(err, domain.ErrLocalTracker):
+		httpx.WriteError(w, http.StatusConflict, "local_tracker", "the project uses the built-in board")
 	case errors.Is(err, domain.ErrYouTrackLoginTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "youtrack_login_taken", Message: "YouTrack login already linked", Field: "youtrackLogin"})
 	default:

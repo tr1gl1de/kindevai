@@ -185,6 +185,12 @@ is not done does not start unless the Owner forces it (`{"force": true}`, audite
 auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
 done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
 
+**Start order**: queued agent work (planning, tasks ready to start, next steps waiting for a runner) starts by the
+card's priority, then first in first out; `GET /api/agent-queues` shows the same order. Work without a card and
+YouTrack projects count as `normal`. A running step is never interrupted: a `critical` card takes the next free
+slot. Changing a card's priority moves its work that is still queued. So that `low` cards are not starved, having
+waited 24 hours longer makes up for one priority level.
+
 ### Runners
 
 The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid

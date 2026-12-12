@@ -54,6 +54,10 @@ type Repository interface {
 	// ExpiredLeaseExecutions lists running executions with a step lease that ran out at now.
 	ExpiredLeaseExecutions(ctx context.Context, now time.Time) ([]string, error)
 	RunningExecutions(ctx context.Context) ([]string, error)
+	// ExecutionQueue and ReadyQueue list the running executions and the READY tasks, oldest first, with their card's
+	// priority (KIN-251): what Schedule puts in the start order.
+	ExecutionQueue(ctx context.Context) ([]StartEntry, error)
+	ReadyQueue(ctx context.Context) ([]StartEntry, error)
 	TasksInState(ctx context.Context, s domain.TaskState) ([]string, error)
 	// ExecutionsHeldBy lists running executions with a step whose claim or unknown attempt is the runner's.
 	ExecutionsHeldBy(ctx context.Context, runnerID string) ([]string, error)

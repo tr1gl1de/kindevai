@@ -29,8 +29,9 @@ type PlanningRepository interface {
 	// LatestPlanRun is the task's newest run of kind plan (not a chat turn); domain.ErrNotFound.
 	LatestPlanRun(ctx context.Context, taskID string) (domain.PlanningRun, error)
 	SavePlanningRun(ctx context.Context, r *domain.PlanningRun) error
-	// ActivePlanningRuns lists the runs that have not ended (the scheduler's work).
-	ActivePlanningRuns(ctx context.Context) ([]string, error)
+	// ActivePlanningRuns lists the runs that have not ended (the scheduler's work), oldest first, with their card's
+	// priority.
+	ActivePlanningRuns(ctx context.Context) ([]StartEntry, error)
 	// PlanningRunsHeldBy lists the RUNNING runs whose current attempt is the runner's.
 	PlanningRunsHeldBy(ctx context.Context, runnerID string) ([]string, error)
 	// PlanningRunsSince counts the project's runs created at or after since (KIN-85 auto-start cap).
@@ -268,20 +269,20 @@ func (s *Service) HandlePlanningContext(ctx context.Context, d messaging.Deliver
 	})
 }
 
-// schedulePlanning is the scheduler's planner pass: expired leases end their attempt, due runs are routed to a
+// schedulePlanning is the scheduler's planner pass, in the start order: expired leases end their attempt, due runs are routed to a
 // runner with the planner role's CLI; a run that cannot be placed BLOCKs its task with the reason.
 func (s *Service) schedulePlanning(ctx context.Context) error {
 	if s.Planning == nil {
 		return nil
 	}
-	ids, err := s.Planning.ActivePlanningRuns(ctx)
+	runs, err := s.Planning.ActivePlanningRuns(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, id := range ids {
-		if err := s.schedulePlanningRun(ctx, id); err != nil && !errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("planning run %s: %w", id, err))
+	for _, r := range startEntries(runs) {
+		if err := s.schedulePlanningRun(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+			errs = append(errs, fmt.Errorf("planning run %s: %w", r.ID, err))
 		}
 	}
 	return errors.Join(errs...)

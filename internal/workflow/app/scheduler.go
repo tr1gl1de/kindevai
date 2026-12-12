@@ -171,7 +171,8 @@ func routedWait(r domain.WaitReason) bool {
 
 // Schedule is one scheduler pass (KIN-23): leases that ran out are handled, READY tasks start their execution, and
 // every running execution's schedulable steps are claimed for a candidate runner with an execution.assign command
-// in the same transaction. A step without a candidate waits for a runner, and a task that cannot progress is
+// in the same transaction. Work goes in the start order (card priority, then first in first out; startorder.go). A step
+// without a candidate waits for a runner, and a task that cannot progress is
 // BLOCKED with reason runner until a candidate appears (resumed automatically). While Pause reports maintenance
 // mode only the lease pass runs.
 func (s *Service) Schedule(ctx context.Context) error {
@@ -193,23 +194,23 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err := s.schedulePlanning(ctx); err != nil {
 		errs = append(errs, err)
 	}
-	ready, err := s.Repo.TasksInState(ctx, domain.TaskReady)
+	ready, err := s.Repo.ReadyQueue(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, id := range ready {
-		if _, err := s.StartExecution(ctx, id); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
+	for _, r := range startEntries(ready) {
+		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
 			!errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("starting task %s: %w", id, err))
+			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
 		}
 	}
-	running, err := s.Repo.RunningExecutions(ctx)
+	running, err := s.Repo.ExecutionQueue(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, id := range running {
-		if err := s.scheduleExecution(ctx, id); err != nil && !errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("scheduling execution %s: %w", id, err))
+	for _, r := range startEntries(running) {
+		if err := s.scheduleExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+			errs = append(errs, fmt.Errorf("scheduling execution %s: %w", r.ID, err))
 		}
 	}
 	return errors.Join(errs...)

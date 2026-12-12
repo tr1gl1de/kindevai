@@ -25,12 +25,19 @@ type RepositoryProbe interface {
 	AnyRepository(ctx context.Context) (bool, error)
 }
 
+// TrackerProbe answers whether any project takes its tasks from YouTrack (the tracker context owns the choice).
+type TrackerProbe interface {
+	AnyOnYouTrack(ctx context.Context) (bool, error)
+}
+
 // SetupGuideView is the Owner's view of the guide setting, with the facts the web UI cannot read cheaply itself.
 type SetupGuideView struct {
 	Dismissed   bool
 	DismissedAt *time.Time
 	// HasRepository: some project, however many there are, has a registered repository (KIN-162).
 	HasRepository bool
+	// UsesYouTrack: some project takes its tasks from YouTrack; otherwise a missing connection is not a problem (KIN-268).
+	UsesYouTrack bool
 	// PublicURL is the first --public-url origin ("" when none): the Telegram Mini App address (KIN-162).
 	PublicURL string
 }
@@ -42,6 +49,7 @@ type SetupGuideService struct {
 	Audit        AuditLog
 	Now          func() time.Time
 	Repositories RepositoryProbe // nil reports no repository
+	Trackers     TrackerProbe    // nil reports no project on YouTrack
 	PublicURL    string
 }
 
@@ -60,14 +68,17 @@ func (s *SetupGuideService) Guide(ctx context.Context, actor auth.Principal) (Se
 // withFacts adds the installation facts to the view.
 func (s *SetupGuideService) withFacts(ctx context.Context, v SetupGuideView) (SetupGuideView, error) {
 	v.PublicURL = s.PublicURL
-	if s.Repositories == nil {
-		return v, nil
+	var err error
+	if s.Repositories != nil {
+		if v.HasRepository, err = s.Repositories.AnyRepository(ctx); err != nil {
+			return SetupGuideView{}, fmt.Errorf("reading setup guide: %w", err)
+		}
 	}
-	ok, err := s.Repositories.AnyRepository(ctx)
-	if err != nil {
-		return SetupGuideView{}, fmt.Errorf("reading setup guide: %w", err)
+	if s.Trackers != nil {
+		if v.UsesYouTrack, err = s.Trackers.AnyOnYouTrack(ctx); err != nil {
+			return SetupGuideView{}, fmt.Errorf("reading setup guide: %w", err)
+		}
 	}
-	v.HasRepository = ok
 	return v, nil
 }
 

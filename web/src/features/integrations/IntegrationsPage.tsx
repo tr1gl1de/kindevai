@@ -29,7 +29,9 @@ export function IntegrationsPage() {
   return (
     <>
       <PageHeading>{t("integrations.title")}</PageHeading>
-      <p className="muted">{t("integrations.intro")}</p>
+      <p className="muted">
+        {t("integrations.intro")} <Link to="/setup">{t("integrations.setupGuide")}</Link>
+      </p>
       <section aria-labelledby="youtrack-title" className="section">
         <h2 id="youtrack-title">{t("integrations.youtrack")}</h2>
         {integrations.isPending && <Loading />}

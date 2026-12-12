@@ -102,6 +102,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* KIN-268: words instead of a figure ("No merges yet") wrap at the text size, never cut. */
+.stat-tile .stat-none {
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  white-space: normal;
+}
 /* KIN-185: the delta and the tile's link read at the compact size; the delta is a short phrase on one line. */
 .stat-delta,
 .stat-footer {

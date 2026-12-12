@@ -4,14 +4,14 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column } from "../../ui/DataTable";
+import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
-import { actorLabel, isKnownKind, kindLabel, reasonLabel, type AuditNames } from "./kinds";
+import { actorLabel, kindLabel, reasonLabel, type AuditNames } from "./kinds";
 import "./audit.css";
 import { Skeleton } from "../../ui/Skeleton";
 
@@ -96,7 +96,19 @@ export function AuditPage() {
       )}
       {rows.length > 0 && (
         <>
-          <DataTable caption={t("audit.title")} columns={columns} rows={rows} rowKey={(e) => String(e.id)} />
+          <DataTable
+            caption={t("audit.title")}
+            className="audit-log"
+            columns={columns}
+            rows={rows}
+            rowKey={(e) => String(e.id)}
+            cardsBelow={LIST_CARDS_BELOW}
+            details={{
+              label: t("audit.details"),
+              name: (e) => kindLabel(t, e.kind),
+              render: (e) => <EventDetails event={e} names={names} showKind />,
+            }}
+          />
           <div className="list-footer">
             <p className="muted">
               {t("audit.shown", { count: rows.length })}
@@ -200,11 +212,23 @@ function Filters({
 
 type T = TFunction;
 
-
-/** The log's columns; on phones each event is a card (DataTable, KIN-163). */
+/**
+ * The log's columns: when, what, who and where; the recorded facts open under the row (KIN-268), so the log fits its
+ * column without sideways scrolling. On phones each event is a card (DataTable, KIN-163).
+ */
 function eventColumns(t: T, lang: string, projectNames: Map<string, string>, names: AuditNames): Column<AuditEvent>[] {
   return [
-    { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    { key: "time", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    {
+      key: "kind",
+      header: t("audit.kind"),
+      render: (e) => (
+        <>
+          {kindLabel(t, e.kind)}
+          <NamedSubject event={e} names={names} />
+        </>
+      ),
+    },
     {
       key: "actor",
       header: t("audit.actor"),
@@ -212,26 +236,12 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>, nam
       render: (e) => (e.actor.type === "runner" ? <span title={e.actor.id}>{actorLabel(t, e.actor, names)}</span> : actorLabel(t, e.actor)),
     },
     {
-      key: "kind",
-      header: t("audit.kind"),
-      render: (e) => (
-        <>
-          {kindLabel(t, e.kind)}
-          {isKnownKind(e.kind) && (
-            <>
-              {" "}
-              <code className="muted">{e.kind}</code>
-            </>
-          )}
-        </>
-      ),
-    },
-    {
       key: "project",
       header: t("audit.project"),
+      className: "cell-clip",
+      hideBelow: 640,
       render: (e) => (e.projectId ? (projectNames.get(e.projectId) ?? t("audit.deletedProject")) : t("audit.platform")),
     },
-    { key: "details", header: t("audit.details"), render: (e) => <EventDetails event={e} names={names} /> },
   ];
 }
 
@@ -254,7 +264,33 @@ function Ref({ type, id, names, raw }: { type: RefType; id: string; names: Audit
   );
 }
 
-export function EventDetails({ event: e, names = {} }: { event: AuditEvent; names?: AuditNames }) {
+/** A card's human key (PAY-5); some events carry the card's internal id instead, which only the details show. */
+const CARD_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+
+/**
+ * The card, or the runner, task or approval whose name the page knows, that an event is about: the log names it without
+ * opening the row (KIN-268).
+ */
+function NamedSubject({ event: e, names }: { event: AuditEvent; names: AuditNames }) {
+  const [type, id] = e.subject?.split(/:(.*)/s) ?? [];
+  if (type === "issue" && id && CARD_KEY.test(id)) {
+    return (
+      <span className="audit-subject">
+        {e.kind === "tracker.issue_deleted" ? id : <Link to={`/issues/${id}`}>{id}</Link>}
+        {e.details?.title && <span className="muted">{e.details.title}</span>}
+      </span>
+    );
+  }
+  if (!e.subject || !type || !id || !(type in REF_PATH) || !names[`${type}:${id}`]) return null;
+  return (
+    <span className="audit-subject">
+      <Ref type={type as RefType} id={id} names={names} raw={e.subject} />
+    </span>
+  );
+}
+
+/** What was recorded: the subject, the details and, with showKind, the event's code as the API names it. */
+export function EventDetails({ event: e, names = {}, showKind = false }: { event: AuditEvent; names?: AuditNames; showKind?: boolean }) {
   const { t } = useTranslation();
   const raw = e.details ?? {};
   // reasonCode only selects the translated reason; it is not a line of its own.
@@ -268,8 +304,16 @@ export function EventDetails({ event: e, names = {} }: { event: AuditEvent; name
         ) : (
           <code>{e.subject}</code>
         ))}
-      {details.length > 0 && (
+      {(details.length > 0 || showKind) && (
         <dl className="audit-details">
+          {showKind && (
+            <div>
+              <dt>{t("audit.kindCode")}</dt>
+              <dd>
+                <code>{e.kind}</code>
+              </dd>
+            </div>
+          )}
           {details.map(([k, v]) => (
             <div key={k}>
               <dt>{DETAIL_KEYS.has(k) ? t(`audit.detail_${k}` as "audit.detail_reason") : k}</dt>

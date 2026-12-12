@@ -103,6 +103,23 @@ export const screens: Screen[] = [
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
+  // KIN-268: the log on one page width, an event's facts open under its row. The newest events only: the suite's own
+  // sign-ins are not part of the seed, and a full page of 50 cards is 14 000 px tall on a phone.
+  {
+    name: "audit",
+    path: () => "/audit",
+    answer: {
+      path: /^\/api\/audit$/,
+      json: async (get) => {
+        const page = (await get("/api/audit")) as { events: { kind: string }[] };
+        return { ...page, events: page.events.filter((e) => !e.kind.startsWith("auth.")).slice(0, 8) };
+      },
+    },
+    open: async (page) => {
+      await page.locator(".details-toggle").nth(1).click();
+      await page.mouse.move(0, 0);
+    },
+  },
   // KIN-199: a fixed start before the seed, so the heading and the listed objects never move with the wall clock.
   { name: "security-review", path: () => "/audit/review?window=custom&since=2026-11-01T00:00:00.000Z" },
 ];

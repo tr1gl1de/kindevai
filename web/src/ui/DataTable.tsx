@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Skeleton } from "./Skeleton";
@@ -57,6 +57,11 @@ interface Props<T> {
    * follows its container, not the viewport: next to the context panel a wide screen leaves it a narrow column.
    */
   cardsBelow?: number;
+  /**
+   * KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row (in a card, its last
+   * field). `name` completes the toggle's accessible name ("Details: Signed in").
+   */
+  details?: { label: string; name: (row: T) => string; render: (row: T) => ReactNode };
 }
 
 /** The element's content width, following resizes; undefined until measured or without ResizeObserver (jsdom). */
@@ -109,9 +114,12 @@ export function DataTable<T>({
   empty,
   className,
   cardsBelow = DEFAULT_CARDS_BELOW,
+  details,
 }: Props<T>) {
   const { t } = useTranslation();
   const [chosenSort, setSort] = useState(initialSort);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const id = useId();
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
   const width = useWidth(wrap);
   const narrowViewport = useMediaQuery(CARD_LAYOUT_QUERY);
@@ -149,6 +157,13 @@ export function DataTable<T>({
 
   const toggle = (key: string) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+
+  const toggleDetails = (key: string) =>
+    setOpen((s) => {
+      const next = new Set(s);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   const sortable = columns.filter((c) => c.sortValue && !c.hideHeader);
   const sortSelect = cards && sortable.length > 0 && sorted.length > 1 && (
@@ -191,23 +206,54 @@ export function DataTable<T>({
                 </th>
               );
             })}
+            {details && (
+              <th role="columnheader" scope="col">
+                <span className="visually-hidden">{details.label}</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {sorted.map((row) => (
-            <tr role="row" key={rowKey(row)} id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
-              {shown.map((c, i) => (
-                <td role="cell" key={c.key} data-label={c.hideHeader ? undefined : c.header} className={c.className}>
-                  {c.hideHeader ? (
-                    content(c, row, i)
-                  ) : (
-                    // One box for the value, so the phone card layout keeps a label | value grid of two items.
-                    <div className="cell-value">{content(c, row, i)}</div>
+          {sorted.map((row) => {
+            const key = rowKey(row);
+            const expanded = open.has(key);
+            const detailsId = `${id}-${key}`;
+            return (
+              <Fragment key={key}>
+                <tr role="row" id={rowId?.(row)} className={rowHref ? "linked-row" : undefined}>
+                  {shown.map((c, i) => (
+                    <td role="cell" key={c.key} data-label={c.hideHeader ? undefined : c.header} className={c.className}>
+                      {c.hideHeader ? (
+                        content(c, row, i)
+                      ) : (
+                        // One box for the value, so the phone card layout keeps a label | value grid of two items.
+                        <div className="cell-value">{content(c, row, i)}</div>
+                      )}
+                    </td>
+                  ))}
+                  {details && (
+                    <td role="cell" className="cell-toggle">
+                      <button type="button" className="details-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined} onClick={() => toggleDetails(key)}>
+                        {details.label}
+                        <span className="visually-hidden">: {details.name(row)}</span>
+                        <svg className="details-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {cards && expanded && <div id={detailsId} className="row-details">{details.render(row)}</div>}
+                    </td>
                   )}
-                </td>
-              ))}
-            </tr>
-          ))}
+                </tr>
+                {details && !cards && expanded && (
+                  <tr role="row" className="details-row-line">
+                    <td role="cell" id={detailsId} colSpan={shown.length + 1}>
+                      <div className="row-details">{details.render(row)}</div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>

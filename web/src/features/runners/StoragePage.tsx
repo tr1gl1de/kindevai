@@ -9,6 +9,7 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { useStorageMachine, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
+import { StorageMeter } from "./StorageMeter";
 import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
 import { MirrorTable } from "./Mirrors";
 import "./runners.css";
@@ -105,7 +106,7 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
       <h3>
         {role} <code className="muted"><Name>{v.mountOrVolumeId}</Name></code>
       </h3>
-      <meter min={0} max={100} low={75} high={85} optimum={0} value={used} aria-label={t("storage.meterLabel", { role, percent: used })} />
+      <StorageMeter label={role} percent={used} level={v.level} stale={v.stale} />
       <p>
         <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>{" "}
         <span>{t("storage.used", { percent: used })}</span> ·{" "}

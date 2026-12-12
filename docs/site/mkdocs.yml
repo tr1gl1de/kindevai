@@ -72,6 +72,8 @@ plugins:
             Concepts: Как устроено
             How it works: Как это работает
             Security model: Модель безопасности
+            Working with tasks: Работа с задачами
+            Kanban board: Канбан-доска
             Integrations: Интеграции
             GitHub App: GitHub App
             GitHub Actions runners: Раннеры GitHub Actions
@@ -90,6 +92,8 @@ nav:
   - Concepts:
       - How it works: how-it-works.md
       - Security model: security.md
+  - Working with tasks:
+      - Kanban board: board.md
   - Integrations:
       - GitHub App: github.md
       - GitHub Actions runners: github-runners.md

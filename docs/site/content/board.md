@@ -1,0 +1,62 @@
+# Kanban board
+
+Every project has a board: its tasks as cards in columns, without an external tracker. Open it from **Board** in the
+navigation (the last board you used) or with **Open board** on the project page.
+
+## Columns
+
+A new board has six columns: Backlog, To do, In progress, Review, Blocked and Done. The number next to a column's name
+counts its cards. Done shows the newest 50.
+
+A column can have a **WIP limit** (work in progress). Over the limit it gets a strong outline and a warning. The limit
+only warns: you can still move cards in.
+
+## What a card shows
+
+| Element | Meaning |
+|---|---|
+| Key, e.g. `PAY-3` | The card's permanent ID |
+| Priority | Critical, High or Low; a normal priority is not shown |
+| Blocked strip | The open cards this one waits for, or the reason someone wrote down |
+| Labels, estimate | As set on the card |
+| Agent task | The state of the agent's task, when the card has one |
+| Circle | The person's initials, or a spark for the agent |
+
+Select a card's title to read its description and to open its agent task.
+
+## Moving cards
+
+=== "Mouse or touch"
+
+    Drag the card to its place. On a touch screen, press and hold it first.
+
+=== "Keyboard"
+
+    1. Go to the card's move button (six dots) and press ++space++ or ++enter++.
+    2. Choose the place with the arrow keys: up and down in the column, left and right between columns.
+    3. Press ++space++ or ++enter++ to drop the card, ++esc++ to cancel.
+
+    Screen readers announce every step.
+
+=== "Menu"
+
+    Open the card's **…** menu: **Move to …** another column, to the top or to the bottom. On a phone this is the
+    quickest way to another column, because the board shows one column at a time.
+
+If someone changed the card before you, it goes back to its place, the board reloads and a message tells you.
+
+If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first.
+
+## Adding and finding cards
+
+**Add card** at the foot of a column creates a card there: type a title and press ++enter++. The form stays open for the
+next card.
+
+Filter by text or key, assignee, label, priority, or **Blocked only**. The filters are part of the page address, so you
+can bookmark a filtered board or send the link to a teammate.
+
+The board updates itself every 5 seconds while its tab is visible.
+
+## Who can do what
+
+Every project member can create and move cards. People outside the project do not see its board.

@@ -212,11 +212,11 @@ tr:has(+ .details-row-line) > td {
   max-width: 100%;
   white-space: nowrap;
 }
-.data-list-status:has(> div) {
+.data-list-status:has(> :not(.badge, .visually-hidden)) {
   flex: 0 1 auto;
   min-width: 0;
 }
-.data-list-status > div {
+.data-list-status > :not(.badge, .visually-hidden) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -241,6 +241,9 @@ tr:has(+ .details-row-line) > td {
 }
 .data-list-fact * {
   white-space: nowrap; /* also a name, which breaks at its slashes elsewhere (ui/CliText) */
+}
+.data-list-fact wbr {
+  display: none;
 }
 .data-list-fact > div {
   display: inline;

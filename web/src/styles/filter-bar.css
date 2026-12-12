@@ -14,6 +14,13 @@
   flex: 1 1 7rem; /* five fit on one line beside the context panel */
   min-width: 0;
 }
+.filter-bar > .field > :is(input, select) {
+  min-width: 0;
+}
+/* A date and its calendar button do not shrink; the other fields give way. */
+.filter-bar > .field:has(> [type="date"]) {
+  flex: 1 0 10.25rem;
+}
 /* The pills are as tall as the fields beside them. */
 .filter-bar .segmented input {
   min-height: 0;

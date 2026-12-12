@@ -96,5 +96,7 @@ test("filters keep to one line beside the context panel", async ({ page }, info)
     await settle(page);
     const bottoms = await page.locator(".filter-bar > *").evaluateAll((xs) => xs.map((x) => Math.round(x.getBoundingClientRect().bottom)));
     expect.soft(Math.max(...bottoms) - Math.min(...bottoms), `lines of filters on ${path}`).toBeLessThanOrEqual(8);
+    const spill = await page.locator(".filter-bar .field").evaluateAll((xs) => xs.map((x) => Math.round(x.scrollWidth - x.clientWidth)));
+    expect.soft(Math.max(...spill), `fields wider than their place on ${path} (px)`).toBeLessThanOrEqual(0);
   }
 });

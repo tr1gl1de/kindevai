@@ -4,7 +4,7 @@ name: CI
 # Production releases live in release.yml: every push to main is released automatically (KIN-A-20, KIN-127).
 on:
   pull_request:
-    branches: [dev, main] # main: the owner's promotion PR gets the same checks
+    branches: [dev, main] # the release PR dev -> main: see the jobs' `if` below
   push:
     branches: [dev, main]
 
@@ -15,11 +15,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# KIN-293: the release PR's head is dev, and the push to dev already runs every job on that commit (the PR shows those
+# checks), so on that PR the jobs skip instead of running twice. Any other PR into main is checked in full, and
+# release.yml lints, scans and tests the merged commit again before it tags. `label` is <owner>:<branch>, so a fork's
+# own "dev" does not match; it is empty outside pull requests.
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
 
 jobs:
   lint:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,6 +45,7 @@ jobs:
       - run: make lint
 
   test:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,6 +76,7 @@ jobs:
   # Integration tests (//go:build integration), e.g. the strict egress sandbox (KIN-31): real user, network and
   # mount namespaces with nftables, so the job enables unprivileged user namespaces and installs nft.
   integration:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -89,6 +96,7 @@ jobs:
           GO_TEST_TIMEOUT: 15m # cold pulls of the runner and dind images
 
   vuln:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -105,6 +113,7 @@ jobs:
       - run: make vuln
 
   build:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -126,6 +135,7 @@ jobs:
           args: check
 
   workflows:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -136,6 +146,7 @@ jobs:
           args: -color
 
   docker:
+    if: github.event.pull_request.head.label != format('{0}:dev', github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

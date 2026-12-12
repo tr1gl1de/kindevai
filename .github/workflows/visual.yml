@@ -1,22 +1,13 @@
 name: Visual
 # KIN-155: screenshot regression + page checks (no horizontal scroll, no console errors, axe WCAG 2.2 AA) of the key
-# screens over the demo dataset on Linux with the Chromium pinned by @playwright/test, then the investor demo path
-# (make test-demo-flow, KIN-183/KIN-184). Separate from ci.yml so it never slows `make test`. When it fails it
-# re-records the changed screenshots here and uploads them ("visual-baselines") next to the HTML report with the
-# diffs ("visual-report"); `make test-visual-pull` copies them into the branch.
-# Workflow: .claude/rules/testing.md.
+# screens over the demo dataset (make test-visual: the same pinned container here and on a laptop, KIN-293), and next
+# to it the investor demo path (make test-demo-flow, KIN-183/KIN-184).
+#
+# KIN-293: off the PR path, never a merge condition. It runs after a merge into dev (only the newest commit matters: a
+# newer one cancels the older run), by hand (Run workflow on any branch), and once when a PR gets the label `visual`
+# (remove and add the label to run it again). Red on dev = the screens differ from the baselines: fix the UI, or
+# `make test-visual-pull` and one small PR. Workflow: .claude/rules/testing.md.
 on:
-  pull_request:
-    branches: [dev, main]
-    paths:
-      - "web/**"
-      - "cmd/**" # the demo seed and the API the screens show
-      - "internal/**"
-      - "go.mod"
-      - "go.sum"
-      - "scripts/visual-baselines.sh"
-      - "Makefile"
-      - ".github/workflows/visual.yml"
   push:
     branches: [dev]
     paths:
@@ -25,20 +16,25 @@ on:
       - "internal/**"
       - "go.mod"
       - "go.sum"
-      - "scripts/visual-baselines.sh"
+      - "scripts/visual.sh"
       - "Makefile"
       - ".github/workflows/visual.yml"
+  pull_request:
+    branches: [dev, main]
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# The label is part of the group: adding another label starts a run that skips its jobs and must not cancel this one.
 concurrency:
-  group: visual-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: visual-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
 
 jobs:
   visual:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'visual'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -55,20 +51,6 @@ jobs:
       - name: Visual suite
         id: visual
         run: make test-visual
-      # KIN-183/KIN-184: the investor demo path end to end, on its own fresh demo seed (runs even if screenshots differ).
-      - name: Investor demo flow
-        id: flow
-        if: success() || steps.visual.outcome == 'failure'
-        run: make test-demo-flow
-      - name: Upload the demo flow report
-        if: failure() && steps.flow.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: demo-flow-report
-          path: |
-            web/playwright-report/demo-flow
-            web/test-results/demo-flow
-          retention-days: 14
       - name: Upload the report with the diffs
         if: failure() && steps.visual.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,7 +68,7 @@ jobs:
         id: rerecord
         if: failure() && steps.ran.outcome == 'success'
         continue-on-error: true
-        run: make test-visual-update PW_ARGS=--last-failed
+        run: scripts/visual.sh update --last-failed # the binary is already built
       - name: Upload the re-recorded baselines
         if: failure() && steps.rerecord.conclusion == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -94,4 +76,32 @@ jobs:
           name: visual-baselines
           path: web/e2e/__screenshots__
           if-no-files-found: error
+          retention-days: 14
+
+  # KIN-183/KIN-184: the investor demo path end to end, on its own fresh demo seed.
+  demo-flow:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'visual'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - name: Investor demo flow
+        run: make test-demo-flow
+      - name: Upload the demo flow report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-flow-report
+          path: |
+            web/playwright-report/demo-flow
+            web/test-results/demo-flow
           retention-days: 14

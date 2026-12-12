@@ -1,35 +1,43 @@
 #!/usr/bin/env bash
-# KIN-155: copies the screenshot baselines the "Visual" CI job recorded for the current branch into
-# web/e2e/__screenshots__ (`make test-visual-pull`). When the visual job fails it re-records the changed screenshots
-# on CI's pinned Linux + Chromium and uploads them as the artifact "visual-baselines"; review the diffs in the
-# "visual-report" artifact, then pull, commit and push.
-#   scripts/visual-baselines.sh [run-id]   (default: the newest failed Visual run of this branch)
+# KIN-155/KIN-293: copies the screenshot baselines a "Visual" CI run re-recorded into web/e2e/__screenshots__
+# (`make test-visual-pull`), for one small PR after the merges that changed the UI. A red Visual run uploads them as
+# the artifact "visual-baselines"; look at the diffs in its "visual-report" first.
+#   scripts/visual-baselines.sh [run-id]   (default: the newest finished Visual run of dev)
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
-dest="$root/web/e2e/__screenshots__"
-branch=$(git rev-parse --abbrev-ref HEAD)
+shots=web/e2e/__screenshots__
 run=${1:-}
 
 if [[ -z "$run" ]]; then
-  read -r run sha < <(gh run list --workflow visual.yml --branch "$branch" --status failure --limit 1 \
-    --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"') || true
-  if [[ -z "${run:-}" || "$run" == "null" ]]; then
-    echo "no failed Visual CI run for branch $branch: push first, and wait for the run (a green run has nothing to pull)" >&2
-    exit 1
+  # dev is also the head of the release PR: only runs of the branch itself count. Superseded runs end as "cancelled".
+  read -r run sha conclusion < <(gh run list --workflow visual.yml --branch dev --limit 50 \
+    --json databaseId,headSha,event,conclusion \
+    --jq '[.[] | select(.event != "pull_request" and (.conclusion == "success" or .conclusion == "failure"))][0]
+      | select(.) | "\(.databaseId) \(.headSha) \(.conclusion)"') || true
+  [[ -n "${run:-}" ]] || { echo "no finished Visual run on dev" >&2; exit 1; }
+  if [[ "$conclusion" == success ]]; then
+    echo "the newest Visual run on dev ($run, ${sha:0:7}) is green: the baselines are up to date"
+    exit 0
   fi
-  if [[ "$sha" != "$(git rev-parse HEAD)" ]]; then
-    echo "warning: the newest failed Visual run ($run) is for ${sha:0:7}, HEAD is $(git rev-parse --short HEAD)" >&2
-  fi
+else
+  sha=$(gh run view "$run" --json headSha --jq .headSha)
+fi
+
+# The artifact is the whole set as of that commit: over a branch whose baselines differ it would undo newer ones.
+git -C "$root" cat-file -e "$sha^{commit}" 2>/dev/null || git -C "$root" fetch --quiet origin "$sha"
+if ! git -C "$root" diff --quiet "$sha" HEAD -- "$shots"; then
+  echo "the committed baselines differ between run $run (${sha:0:7}) and HEAD: branch from the current dev, or wait for its newer Visual run" >&2
+  exit 1
 fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if ! gh run download "$run" --name visual-baselines --dir "$tmp"; then
-  echo "run $run has no visual-baselines artifact (the visual job passed, is still running, or failed before screenshots)" >&2
+  echo "run $run has no visual-baselines artifact (the screenshots passed, or it failed before them)" >&2
   exit 1
 fi
-mkdir -p "$dest"
-cp -R "$tmp"/. "$dest"/
-echo "baselines from run $run copied into web/e2e/__screenshots__:"
-git -C "$root" status --short -- web/e2e/__screenshots__
+mkdir -p "$root/$shots"
+cp -R "$tmp"/. "$root/$shots"/
+echo "baselines from run $run (${sha:0:7}) copied into $shots:"
+git -C "$root" status --short -- "$shots"

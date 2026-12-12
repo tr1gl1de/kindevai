@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Tests for visual.sh and visual-baselines.sh (KIN-293) against fake docker and gh. Run: make test-scripts
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+unset SCREENS VARIANTS VISUAL_CPUS VISUAL_WORKERS RUN
+fail=0
+check() { case $2 in *"$3"*) ;; *) echo "FAIL: $1: missing '$3' in:"; printf '%s\n' "$2"; fail=1 ;; esac; }
+refute() { case $2 in *"$3"*) echo "FAIL: $1: unexpected '$3' in:"; printf '%s\n' "$2"; fail=1 ;; esac; }
+code() { [ "$2" = "$3" ] || { echo "FAIL: $1: exit $2, want $3"; fail=1; }; }
+
+# ---- the pinned image is the Playwright version of web/package.json ----
+want=$(sed -n 's/.*"@playwright\/test": "\([0-9.]*\)".*/\1/p' "$here/../web/package.json")
+check "image version = @playwright/test $want (update IMAGE in scripts/visual.sh)" \
+  "$(grep '^IMAGE=' "$here/visual.sh")" "playwright:v$want-noble@sha256:"
+
+# ---- a throwaway checkout with fake docker and gh ----
+r="$tmp/repo"
+mkdir -p "$tmp/bin" "$r/scripts" "$r/bin/visual" "$r/web/e2e/support" "$r/web/e2e/__screenshots__/desktop-light-en"
+cp "$here/visual.sh" "$here/visual-baselines.sh" "$r/scripts/"
+printf '  { name: "overview" },\n  { name: "board" },\n' >"$r/web/e2e/support/screens.ts"
+printf '#!/bin/sh\n' >"$r/bin/visual/ai-platform"; chmod +x "$r/bin/visual/ai-platform"
+echo 'SECRET=1' >"$r/.env"
+cat >"$tmp/bin/docker" <<'D'
+#!/bin/sh
+[ "$1" = info ] && { echo "${FAKE_NCPU:-12}"; exit 0; }
+for a in "$@"; do printf '[%s]' "$a"; done
+exit "${FAKE_DOCKER_RC:-0}"
+D
+cat >"$tmp/bin/gh" <<'G'
+#!/bin/sh
+case "$1 $2" in
+  "run list") while [ "$1" != --jq ]; do shift; done; printf '%s' "$FAKE_RUNS" | jq -r "$2" ;;
+  "run view") echo "$FAKE_SHA" ;;
+  "run download") echo "download $3" >&2; [ -z "${FAKE_NO_ARTIFACT:-}" ] || exit 1
+    while [ "$1" != --dir ]; do shift; done; mkdir -p "$2/desktop-light-en"; echo new >"$2/desktop-light-en/overview.png" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+G
+chmod +x "$tmp/bin/docker" "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+
+# ---- visual.sh ----
+v() { "$r/scripts/visual.sh" "$@" 2>&1; }
+out=$(v check); code "check" $? 0
+check "isolated: no network" "$out" "[--network][none]"
+check "isolated: data in memory" "$out" "[--tmpfs][/work/data:mode=1777]"
+check "bounded CPU" "$out" "[--cpus][4]"
+check "mounts web" "$out" "[$r/web:/work/web]"
+refute "never mounts the checkout (.env)" "$out" "[$r:"
+refute "check does not record" "$out" "--update-snapshots"
+refute "no filter by default" "$out" "[-g]"
+check "fewer CPUs than the limit" "$(FAKE_NCPU=2 v check)" "[--cpus][2]"
+check "update re-records the changed ones" "$(v update --last-failed)" "[--update-snapshots=changed][--last-failed]"
+out=$(SCREENS="overview board" VARIANTS="desktop-light-en mobile-dark-ru" v check)
+check "screens" "$out" "[-g][ (overview|board) looks right]"
+check "variants" "$out" "[--project=desktop-light-en][--project=mobile-dark-ru]"
+check "terminal alone" "$(SCREENS=terminal v check)" "[--project=terminal][--no-deps]"
+out=$(SCREENS="overview bord" v check); code "unknown screen" $? 1
+check "unknown screen" "$out" "unknown screen 'bord'"
+(FAKE_DOCKER_RC=1 v check >/dev/null); code "differing screens fail the run" $? 1
+v >/dev/null; code "no mode" $? 1
+
+# ---- visual-baselines.sh ----
+g() { git -C "$r" "$@"; }
+png="$r/web/e2e/__screenshots__/desktop-light-en/overview.png"
+git init -q -b dev "$r"
+echo old >"$png"; g add web; g commit -qm one; sha=$(g rev-parse HEAD)
+export FAKE_SHA=$sha
+pull() { (cd "$r" && scripts/visual-baselines.sh "$@" 2>&1); }
+runs() { FAKE_RUNS=$(jq -nc --arg s "$sha" "[$1] | map({databaseId:.[0], headSha:\$s, event:.[1], conclusion:.[2]})"); export FAKE_RUNS; }
+
+runs '[9,"push",""],[8,"push","cancelled"],[7,"pull_request","failure"],[6,"push","failure"],[5,"push","success"]'
+out=$(pull); code "pull" $? 0
+check "newest finished run of dev itself" "$out" "download 6"
+check "copied" "$(cat "$png")" "new"
+g checkout -q -- web
+runs '[6,"push","success"],[5,"push","failure"]'
+out=$(pull); code "green" $? 0
+check "green: nothing to pull" "$out" "up to date"
+refute "green: no download" "$out" "download"
+check "explicit run" "$(pull 42)" "download 42"
+g checkout -q -- web
+runs ''; pull >/dev/null; code "no runs" $? 1
+runs '[6,"push","failure"]'
+FAKE_NO_ARTIFACT=1 pull >/dev/null; code "no artifact" $? 1
+echo newer >"$png"; g commit -qam two
+out=$(pull); code "stale set" $? 1
+check "stale set is refused" "$out" "differ between run 6"
+check "stale set leaves the files" "$(cat "$png")" "newer"
+
+[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh: all tests passed"
+exit "$fail"

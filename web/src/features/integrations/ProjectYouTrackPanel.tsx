@@ -12,7 +12,7 @@ import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useTrackerSettings } from "../tracker/settings/api";
-import { fieldError } from "./IntegrationsPage";
+import { fieldError } from "./fieldError";
 import { YouTrackLink } from "./ProjectIntegrationsPanel";
 import { StateText } from "./IntakeSettingsSection";
 import {

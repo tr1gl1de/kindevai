@@ -30,3 +30,47 @@ textarea.code-value {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+
+/* KIN-280: the one-click GitHub App: the other way stays folded, notices and lists of accounts and repositories. */
+.github-way > summary {
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.github-connect p,
+.github-connect legend {
+  margin: 0;
+}
+.github-way > * + * {
+  margin-top: var(--space);
+}
+.github-notice p {
+  margin: 0 0 var(--space);
+}
+.github-connect .check input {
+  flex: none;
+}
+.github-actions {
+  margin-block: var(--space);
+}
+.github-accounts,
+.github-repos {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Accounts stand alone on a line: 44 px touch targets (KIN-163). */
+.github-accounts a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+.github-accounts p {
+  margin: 4px 0 0;
+}
+.github-repos li {
+  overflow-wrap: anywhere;
+}

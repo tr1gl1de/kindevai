@@ -3,7 +3,10 @@ import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
+  GHRepository,
   GitHubApp,
+  GitHubManifest,
+  GitHubManifestRequest,
   GitHubRequest,
   Integrations,
   ProjectIntegrations,
@@ -75,6 +78,55 @@ export function useDisconnectGitHub() {
   return useMutation({
     mutationFn: () => api<void>("DELETE", "/api/integrations/github"),
     onSuccess: () => qc.setQueryData<Integrations>(keys.all, (old) => ({ youtrack: null, ...old, github: null })),
+  });
+}
+
+const manifestKey = ["github", "manifest"] as const;
+const manifestPath = "/api/integrations/github/manifest";
+
+/** KIN-280: the one-click way to create the App and its last attempt; polls while the App is being connected. */
+export function useGitHubManifest() {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: manifestKey,
+    queryFn: async ({ signal }) => {
+      const before = qc.getQueryData<GitHubManifest>(manifestKey)?.flow?.status;
+      const m = await api<GitHubManifest>("GET", manifestPath, undefined, signal);
+      if (before === "exchanging" && m.flow?.status === "done") void qc.invalidateQueries({ queryKey: keys.all });
+      return m;
+    },
+    refetchInterval: (q) => (q.state.data?.flow?.status === "exchanging" ? CHECK_POLL_MS : false),
+  });
+}
+
+/** Opens a flow; the answer is the server's page that hands the browser over to GitHub. */
+export function useStartGitHubManifest() {
+  return useMutation({ mutationFn: (req: GitHubManifestRequest) => api<{ path: string }>("POST", manifestPath, req) });
+}
+
+export function useCancelGitHubManifest() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api<void>("DELETE", manifestPath), onSuccess: () => qc.invalidateQueries({ queryKey: manifestKey }) });
+}
+
+/** Hands the temporary code GitHub returned to the server, which exchanges it for the App's credentials. */
+export function useReturnFromGitHub() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: { code: string; state: string }) => api<GitHubManifest>("POST", `${manifestPath}/return`, req),
+    gcTime: 0, // do not keep the code around
+    onSuccess: (m) => qc.setQueryData<GitHubManifest>(manifestKey, m),
+  });
+}
+
+/** The repositories the App reaches, from the last sync; asks again soon while `expected` ones have not shown up. */
+export function useReachableRepositories({ enabled = true, expected = false } = {}) {
+  return useQuery({
+    queryKey: ["github", "repositories", ""],
+    enabled,
+    queryFn: async ({ signal }) =>
+      (await api<{ repositories: GHRepository[] }>("GET", "/api/github/repositories?query=", undefined, signal)).repositories,
+    refetchInterval: (q) => (expected && q.state.data?.length === 0 ? 3_000 : false),
   });
 }
 

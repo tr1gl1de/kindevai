@@ -254,6 +254,10 @@ func sessionHash(r *http.Request) []byte {
 	return h
 }
 
+// SessionHash names the request's session for handlers of other contexts that bind something to it (KIN-280); nil
+// without a session. The session token itself is never exposed.
+func SessionHash(r *http.Request) []byte { return sessionHash(r) }
+
 func (h *TelegramHandler) status(w http.ResponseWriter, r *http.Request) {
 	p, ok := principal(w, r)
 	if !ok {

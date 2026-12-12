@@ -146,6 +146,9 @@ type GitHubApp struct {
 	Check          Check
 	LastDeliveryAt *time.Time // last webhook delivery processed
 	LastEvent      string     // its event name
+	Slug           string     // github.com/apps/<slug>; "" until the App was created or tested (KIN-280)
+	// Installations as of the last successful test; nil when they have not been read, empty when there are none.
+	Installations []InstallationState
 }
 
 // NewGitHubApp is an App connection that has not been tested yet.

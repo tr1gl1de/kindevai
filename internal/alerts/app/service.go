@@ -131,6 +131,8 @@ type Service struct {
 	// events. PublicURL (the first --public-url origin) adds an "Open in browser" button when it is HTTPS.
 	Notices   TaskNotices
 	PublicURL string
+	// Cards drops the notice of a card's blocker that is gone by the time it would be sent (KIN-249); nil sends it.
+	Cards CardBlockers
 	// Artifacts lets the flusher send the files an "artifacts" event announced (KIN-134); nil sends none.
 	Artifacts ArtifactCatalog
 	// Names lets the list name the runners and tasks of its alerts (KIN-179); nil names none.

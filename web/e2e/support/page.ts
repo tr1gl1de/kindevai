@@ -56,6 +56,8 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
     if (s.fail?.test(path)) {
       return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
     }
+    const answer = route.request().method() === "GET" ? s.answers?.[path] : undefined;
+    if (answer !== undefined) return route.fulfill({ json: answer });
     if (s.write && s.write.path === path && s.write.method === route.request().method()) {
       return route.fulfill({ status: s.write.status, json: s.write.json });
     }

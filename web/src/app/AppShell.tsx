@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { BrandLogo } from "../ui/BrandLogo";
@@ -7,7 +7,6 @@ import { useAlerts } from "../features/alerts/api";
 import { useApprovals } from "../features/approvals/api";
 import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
 import { DemoBadge } from "../features/demo/DemoBadge";
-import { useTelegramBackButton } from "../features/telegram/buttons";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { useTask } from "../features/tasks/api";
 import { Badge } from "../ui/Badge";
@@ -17,6 +16,14 @@ import { ContextPanel } from "./ContextPanel";
 import { NavIcon, type NavPage } from "./NavIcon";
 import { ProjectTree } from "./ProjectTree";
 import { UserMenu } from "./UserMenu";
+
+// Only inside Telegram, so not in the first visit's JS (KIN-249). The page works without it if its chunk fails to load.
+const TelegramBackButton = lazy(() =>
+  import("../features/telegram/buttons").then(
+    (m) => ({ default: m.TelegramBackButton }),
+    () => ({ default: () => null }),
+  ),
+);
 
 /**
  * Where the context panel goes (KIN-136): a third column from 1440 px, a drawer behind a header toggle from 1024 px,
@@ -31,7 +38,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const waiting = useApprovals("pending").data?.length ?? 0;
   const drawer = useDrawer();
   const telegram = useTelegramLaunch() !== null;
-  useTelegramBackButton();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const wide = useMediaQuery("(min-width: 1440px)");
   const mode: PanelMode = telegram || !desktop ? "inline" : wide ? "column" : "drawer";
@@ -93,6 +99,11 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <UserMenu me={me} themeChoice={!telegram} />
         </div>
       </header>
+      {telegram && (
+        <Suspense fallback={null}>
+          <TelegramBackButton />
+        </Suspense>
+      )}
       {/* The context drawer covers the page's right side: what lies under it is inert while it is open (WCAG 2.4.11). */}
       <nav id="main-nav" aria-label={t("nav.label")} className="sidebar" inert={panel.drawer || undefined}>
         <NavGroup label={t("nav.groupWork")}>

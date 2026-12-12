@@ -157,6 +157,13 @@ describe("reading a card", () => {
     await expectAccessible(container);
   });
 
+  it("makes its project's board the one Telegram's Back button opens (KIN-249)", async () => {
+    localStorage.setItem("kindevai.lastBoard", "another-project");
+    const { now } = setup({});
+    await open();
+    expect(localStorage.getItem("kindevai.lastBoard")).toBe(now().projectId);
+  });
+
   it("reads in Russian", async () => {
     setup({ issue: { task: { id: "t1", state: "BLOCKED", blockReason: "runner" } } });
     const { container } = await open("ru");

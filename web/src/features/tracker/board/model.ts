@@ -118,9 +118,8 @@ export function readFilters(sp: URLSearchParams): BoardFilters {
 
 const FILTER_KEYS = ["assignee", "label", "priority", "blocked", "q"] as const;
 
-/** The query string with the filters set (empty ones removed); other parameters stay. */
-export function writeFilters(f: BoardFilters, base: URLSearchParams): URLSearchParams {
-  const sp = new URLSearchParams(base);
+/** Writes the filters into sp (empty ones removed); other parameters stay. */
+export function writeFilters(f: BoardFilters, sp: URLSearchParams): URLSearchParams {
   for (const k of FILTER_KEYS) sp.delete(k);
   if (f.assignee) sp.set("assignee", f.assignee);
   if (f.label) sp.set("label", f.label);

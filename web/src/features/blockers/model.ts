@@ -46,9 +46,9 @@ export function readFilters(p: URLSearchParams): BlockerFilters {
   };
 }
 
-/** The filters as URL parameters, defaults left out; the same names the API uses. */
-export function writeFilters(f: BlockerFilters): URLSearchParams {
-  const p = new URLSearchParams();
+/** Writes the filters into p in place of what it has, defaults left out; the same names the API uses. */
+export function writeFilters(f: BlockerFilters, p = new URLSearchParams()): URLSearchParams {
+  for (const k of [...p.keys()]) p.delete(k);
   if (f.projectId) p.set("projectId", f.projectId);
   if (f.kind) p.set("kind", f.kind);
   if (f.who) p.set("who", f.who);

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import type { GHRunner, GHRunnerOp } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
@@ -14,6 +14,7 @@ import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
+import { useUrlParams } from "../../ui/useUrlParams";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
@@ -40,7 +41,7 @@ export function GHRunnersPage() {
   const { t } = useTranslation();
   const runners = useGHRunners(15_000);
   const names = useServerNames();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
   const node = params.get("server") ?? "";
   const repo = params.get("repo") ?? "";
   const state = params.get("state") ?? "";
@@ -53,15 +54,7 @@ export function GHRunnersPage() {
 
   const setFilter = (key: keyof Filters, value: string) => {
     setSelected(new Set()); // a selection hidden by a filter would come back unseen when it is cleared
-    setParams(
-      (p) => {
-        const next = new URLSearchParams(p);
-        if (value) next.set(FILTER_PARAMS[key], value);
-        else next.delete(FILTER_PARAMS[key]);
-        return next;
-      },
-      { replace: true },
-    );
+    changeParams((p) => (value ? p.set(FILTER_PARAMS[key], value) : p.delete(FILTER_PARAMS[key])));
   };
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -218,7 +211,7 @@ export function GHRunnersPage() {
                 ))}
               </SelectField>
               {filtered && (
-                <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
+                <Button size="sm" variant="ghost" onClick={() => changeParams((p) => [...p.keys()].forEach((k) => p.delete(k)))}>
                   {t("ghRunners.clearFilters")}
                 </Button>
               )}

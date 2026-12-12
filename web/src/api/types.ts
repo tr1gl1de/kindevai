@@ -2201,6 +2201,23 @@ export interface IssueEvent {
   field: string;
   old: string;
   new: string;
+  /** The names behind the ids (KIN-246): the actor's login, and assignee, labels and column values as people know them. */
+  actorName?: string;
+  oldText?: string;
+  newText?: string;
+}
+
+/** One entry of GET /api/issues/{key}/runs (KIN-246): a workflow task the agent ran for the card, newest first. */
+export interface IssueRun {
+  taskId: string;
+  state: TaskState;
+  blockReason?: WaitReason;
+  /** The card's own task; a later run of a finished card leaves the others behind. */
+  current: boolean;
+  /** Absent: the start was not recorded. */
+  startedAt?: string;
+  startedBy?: string;
+  startedByName?: string;
 }
 
 export type ImportState = "previewing" | "ready" | "importing" | "linking" | "completed" | "failed" | "cancelled";

@@ -122,12 +122,3 @@ export function useCreateIssue(projectId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: boardKey(projectId) }),
   });
 }
-
-/** GET /api/issues/{key} for the read-only card preview (the full card page is KIN-246). */
-export function useIssue(key: string | null) {
-  return useQuery({
-    queryKey: ["issue", key],
-    enabled: key !== null,
-    queryFn: ({ signal }) => api<IssueDetail>("GET", `/api/issues/${encodeURIComponent(key ?? "")}`, undefined, signal),
-  });
-}

@@ -559,12 +559,3 @@ func (s *Service) cancelIfActive(ctx context.Context, a projects.Actor, issueID 
 	}
 	return c.CancelForIssue(ctx, issueID, a)
 }
-
-// History is GET /api/issues/{key}/history: the newest limit events, oldest first.
-func (s *Service) History(ctx context.Context, a projects.Actor, key string, limit int) ([]domain.IssueEvent, error) {
-	_, i, err := s.issueByKey(ctx, a, key)
-	if err != nil {
-		return nil, err
-	}
-	return s.Repo.Events(ctx, i.ID, limit)
-}

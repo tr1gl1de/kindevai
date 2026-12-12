@@ -181,6 +181,11 @@ func TestRunWithAgentPermissions(t *testing.T) {
 	if k := audit.kinds(); !slices.Equal(k, []string{KindRunStarted}) {
 		t.Fatalf("audit %v", k)
 	}
+	// KIN-246: the run is in the card's history with its task, so it stays reachable after a later run.
+	if len(m.events) != 1 || m.events[0].Field != domain.EventRun || m.events[0].New != "t-DEMO-3" ||
+		m.events[0].Old != "" || m.events[0].Actor != "user:admin" || m.events[0].IssueID != "i3" {
+		t.Fatalf("history %+v", m.events)
+	}
 	yt := newMemAgentStore(domain.ProviderYouTrack)
 	yt.addCard(3, "todo", domain.AssigneeAgent)
 	if _, err := newRuns(yt, &fakeWorkflow{}, &memAudit{}).Run(t.Context(), ownerActor, "DEMO-3", false); !errors.Is(err, ErrNotLocalProject) {
@@ -215,6 +220,9 @@ func TestRunWithAgentBlockedByGate(t *testing.T) {
 	if k := audit.kinds(); !slices.Equal(k, []string{KindRunForced, KindRunStarted}) ||
 		audit.entries[0].Details["blockers"] != "DEMO-2" {
 		t.Fatalf("audit %v %+v", k, audit.entries)
+	}
+	if len(m.events) != 1 || m.events[0].Old != domain.RunForced {
+		t.Fatalf("history of a forced run %+v", m.events)
 	}
 	// Once the blocker is done, the card starts without an override.
 	m2, wf2 := newMemAgentStore(domain.ProviderLocal), &fakeWorkflow{}
@@ -258,6 +266,9 @@ func TestAutoRunColumn(t *testing.T) {
 	}
 	if len(wf.starts) != 1 || audit.entries[0].Details["trigger"] != "auto_run_column" {
 		t.Fatalf("starts %+v audit %+v", wf.starts, audit.entries)
+	}
+	if len(m.events) != 1 || m.events[0].Old != domain.RunAuto {
+		t.Fatalf("history of an auto-run %+v", m.events)
 	}
 	// Without the planner (or racing another run) the move stands and nothing starts.
 	for _, e := range []error{ErrAgentUnavailable, ErrRunActive} {

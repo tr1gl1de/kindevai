@@ -50,6 +50,9 @@ export const screens: Screen[] = [
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
+  { name: "issue", path: () => "/issues/PAY-5" },
+  { name: "issue-blocked", path: () => "/issues/PAY-4" },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {

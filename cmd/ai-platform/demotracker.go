@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
@@ -11,8 +12,10 @@ import (
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/tracker/adapters/workflowfiles"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 )
 
 // KIN-245: the demo's kanban board — Acme Payments' cards across the six default columns, with labels, assignees
@@ -55,8 +58,8 @@ var demoCards = []demoCard{
 		Text: "Cards that require a challenge fail today. Handle the challenge redirect and resume the payment."},
 	{Column: tracker.CategoryTodo, Title: "Charge saved cards for subscriptions", Assignee: "ivan.p", Labels: []string{"backend"},
 		Estimate: 360, Text: "Monthly plans charge the saved card on the renewal date, with retries."},
-	{Column: tracker.CategoryTodo, Title: "Show refund status on the order page", Assignee: "anna.k", Labels: []string{"frontend"},
-		Estimate: 180, Text: "Customers should see when a refund was requested, approved and paid out."},
+	{Column: tracker.CategoryTodo, Title: demoStoryCard, Assignee: "anna.k", Labels: []string{"frontend"},
+		Estimate: 180, Text: demoStoryText},
 	{Column: tracker.CategoryInProgress, Title: "Retry failed card captures with backoff", Priority: tracker.PriorityCritical,
 		Assignee: "agent", Labels: []string{"backend"}, Estimate: 300,
 		Text: "Captures that fail with a network error are lost. Retry with exponential backoff, at most five times."},
@@ -75,6 +78,25 @@ var demoCards = []demoCard{
 		Labels: []string{"security"}, Text: "Every refund is recorded with who approved it."},
 }
 
+// demoStoryCard is the card with a story (KIN-246, the card page's screen): the agent ran for it once (the seeded task
+// of the same title), then people reopened it — a Markdown description, comments by people and the agent, a file, links
+// and a previous run.
+const (
+	demoStoryCard = "Show refund status on the order page"
+	demoStoryText = `# Goal
+
+Customers should see when a refund was **requested**, **approved** and **paid out**.
+
+## Done when
+
+- The order page shows the current state and its date
+- A declined refund names the reason from ` + "`refund.decline_reason`" + `
+- Screen readers announce a change of state
+
+> Support gets about 40 "where is my refund" questions a week.`
+	demoStoryRelated = "Localise checkout error messages"
+)
+
 // demoBlocks: the first card blocks the second (titles), so the second shows "Blocked by …".
 var demoBlocks = [][2]string{{"Idempotency keys for payment intents", "Charge saved cards for subscriptions"}}
 
@@ -88,6 +110,10 @@ func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountReposito
 		Tx: db.Transactor{DB: s.inst.DB}, Audit: audit.Service, Now: s.clk.Now, NewID: s.ids.Next}
 	actor := projects.Actor{UserID: s.owner.UserID, Login: s.owner.Login, Owner: true}
 	projectID := s.projects[demoBoardProject]
+	// The board's story is a few days old: a card is never created "in 3 hours".
+	now := s.clk.Now()
+	defer s.clk.Set(now)
+	s.clk.Set(now.Add(-4 * day))
 
 	cur, err := svc.Settings(s.ctx, actor, projectID)
 	if err != nil {
@@ -152,5 +178,67 @@ func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountReposito
 			return fmt.Errorf("link %s -> %s: %w", b[0], b[1], err)
 		}
 	}
-	return nil
+	return s.cardStory(svc, dir, projectID, keys)
+}
+
+// cardStory fills demoStoryCard: its previous run is the finished task of the same title.
+func (s *demoSeeder) cardStory(svc *trackerapp.Service, dir userDirectory, projectID string, keys map[string]string) error {
+	key := keys[demoStoryCard]
+	owner := projects.Actor{UserID: s.owner.UserID, Login: s.owner.Login, Owner: true}
+	card, err := svc.Issue(s.ctx, owner, key)
+	if err != nil {
+		return err
+	}
+	var taskID string
+	for _, id := range s.tasks {
+		t, err := s.wf.Task(s.ctx, id)
+		if err != nil {
+			return err
+		}
+		if t.ProjectID == projectID && t.Title == demoStoryCard {
+			taskID = t.ID
+		}
+	}
+	if taskID == "" {
+		return fmt.Errorf("no finished task %q", demoStoryCard)
+	}
+	say := func(login, text string) error {
+		u, err := dir.ByLogin(s.ctx, login)
+		if err != nil {
+			return fmt.Errorf("comment by %s: %w", login, err)
+		}
+		_, err = svc.AddComment(s.ctx, projects.Actor{UserID: u.ID, Login: login}, key, text)
+		return err
+	}
+	// The agent's start and note, as Run with agent and the workflow's write-back leave them.
+	s.clk.Add(3 * time.Hour)
+	if err := svc.Repo.AppendEvents(s.ctx, []tracker.IssueEvent{{IssueID: card.Issue.ID, At: s.clk.Now(),
+		Actor: string(tracker.UserAssignee(s.owner.UserID)), Field: tracker.EventRun, New: taskID}}); err != nil {
+		return err
+	}
+	s.clk.Add(50 * time.Minute)
+	if err := svc.Repo.SaveComment(s.ctx, tracker.Comment{ID: s.ids.Next(), IssueID: card.Issue.ID,
+		AuthorKind: tracker.AuthorAgent, TaskID: taskID, CreatedAt: s.clk.Now(),
+		Body: "Merged into `dev`: the order page shows a **refund status card** with the state and its date.\n\n" +
+			"- Tests: 14 passed\n- Not covered: the decline reason, the API does not return it yet"}); err != nil {
+		return err
+	}
+	s.clk.Add(19 * time.Hour)
+	if err := say("anna.k", "The card looks good. I reopened it for the decline reason: the API returns "+
+		"`refund.decline_reason` since yesterday."); err != nil {
+		return err
+	}
+	s.clk.Add(40 * time.Minute)
+	if err := say("ivan.p", "The reasons and their texts are in the attached list."); err != nil {
+		return err
+	}
+	if err := svc.AddLink(s.ctx, owner, key, "relates", keys[demoStoryRelated]); err != nil {
+		return err
+	}
+	store := workflowfiles.Store{Files: attachfs.Store{Root: s.inst.Dir.Join(workflowfiles.Dir)}}
+	svc.AttachmentRows, svc.Files = trackerdb.New(s.inst.DB), store
+	svc.Intake = workflowfiles.Intake{Workflow: s.wf, Store: store}
+	_, err = svc.UploadAttachment(s.ctx, owner, key, "decline-reasons.md", strings.NewReader(
+		"# Decline reasons\n\n- expired: The refund window has closed\n- duplicate: This payment was already refunded\n"))
+	return err
 }

@@ -34,7 +34,7 @@ cat >"$tmp/bin/gh" <<'G'
 #!/bin/sh
 case "$1 $2" in
   "run list") while [ "$1" != --jq ]; do shift; done; printf '%s' "$FAKE_RUNS" | jq -r "$2" ;;
-  "run view") echo "$FAKE_SHA" ;;
+  "run view") case "$*" in *headSha*) echo "$FAKE_SHA" ;; *) echo "${FAKE_VISUAL_JOB:-failure}" ;; esac ;;
   "run download") echo "download $3" >&2; [ -z "${FAKE_NO_ARTIFACT:-}" ] || exit 1
     while [ "$1" != --dir ]; do shift; done; mkdir -p "$2/desktop-light-en"; echo new >"$2/desktop-light-en/overview.png" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -78,8 +78,11 @@ out=$(pull); code "pull" $? 0
 check "newest finished run of dev itself" "$out" "download 6"
 check "copied" "$(cat "$png")" "new"
 g checkout -q -- web
+runs '[6,"push","failure"],[5,"push","failure"]'
+out=$(FAKE_VISUAL_JOB=success pull); code "only the demo flow is red" $? 0
+check "only the demo flow is red" "$out" "up to date"
 runs '[6,"push","success"],[5,"push","failure"]'
-out=$(pull); code "green" $? 0
+out=$(FAKE_VISUAL_JOB=success pull); code "green" $? 0
 check "green: nothing to pull" "$out" "up to date"
 refute "green: no download" "$out" "download"
 check "explicit run" "$(pull 42)" "download 42"

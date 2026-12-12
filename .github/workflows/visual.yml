@@ -68,7 +68,13 @@ jobs:
         id: rerecord
         if: failure() && steps.ran.outcome == 'success'
         continue-on-error: true
-        run: scripts/visual.sh update --last-failed # the binary is already built
+        # The matrix projects only: "terminal" depends on all of them and --last-failed would run the whole suite
+        # again for it, so it follows on its own. The binary is already built.
+        run: |
+          rc=0
+          scripts/visual.sh update --last-failed '--project=*-en' '--project=*-ru' || rc=$?
+          SCREENS=terminal scripts/visual.sh update || rc=$?
+          exit $rc
       - name: Upload the re-recorded baselines
         if: failure() && steps.rerecord.conclusion == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -11,13 +11,14 @@ run=${1:-}
 
 if [[ -z "$run" ]]; then
   # dev is also the head of the release PR: only runs of the branch itself count. Superseded runs end as "cancelled".
-  read -r run sha conclusion < <(gh run list --workflow visual.yml --branch dev --limit 50 \
+  read -r run sha < <(gh run list --workflow visual.yml --branch dev --limit 50 \
     --json databaseId,headSha,event,conclusion \
     --jq '[.[] | select(.event != "pull_request" and (.conclusion == "success" or .conclusion == "failure"))][0]
-      | select(.) | "\(.databaseId) \(.headSha) \(.conclusion)"') || true
+      | select(.) | "\(.databaseId) \(.headSha)"') || true
   [[ -n "${run:-}" ]] || { echo "no finished Visual run on dev" >&2; exit 1; }
-  if [[ "$conclusion" == success ]]; then
-    echo "the newest Visual run on dev ($run, ${sha:0:7}) is green: the baselines are up to date"
+  # The run may be red because of its other job (the demo flow): only the screenshots matter here.
+  if [[ "$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "visual") | .conclusion')" == success ]]; then
+    echo "the screenshots passed in the newest Visual run on dev ($run, ${sha:0:7}): the baselines are up to date"
     exit 0
   fi
 else

@@ -191,6 +191,12 @@ and moves no data. On the built-in board the project's YouTrack intake is paused
 linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
 and the state map.
 
+**Start order**: queued agent work (planning, tasks ready to start, next steps waiting for a runner) starts by the
+card's priority, then first in first out; `GET /api/agent-queues` shows the same order. Work without a card and
+YouTrack projects count as `normal`. A running step is never interrupted: a `critical` card takes the next free
+slot. Changing a card's priority moves its work that is still queued. So that `low` cards are not starved, having
+waited 24 hours longer makes up for one priority level.
+
 Cards carry files (KIN-250): members upload, anyone who sees the project downloads, the uploader or a project admin
 deletes (`GET/POST /api/issues/{key}/attachments`, `GET/DELETE /api/issues/{key}/attachments/{id}`). The plan chat's
 rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB per card, one shared quota

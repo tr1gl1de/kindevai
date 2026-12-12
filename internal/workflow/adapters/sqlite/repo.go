@@ -468,6 +468,45 @@ func (r *Repository) RunningExecutions(ctx context.Context) ([]string, error) {
 		`SELECT id FROM executions WHERE state = 'RUNNING' ORDER BY created_at, id`)
 }
 
+// cardPriority is the priority of the card of task t; ” without a local card (it queues as normal, KIN-251). A
+// project switched to YouTrack keeps its cards, but they no longer order its work.
+const cardPriority = `coalesce((SELECT i.priority FROM tracker_issues i
+	JOIN tracker_settings s ON s.project_id = i.project_id AND s.provider = 'local' WHERE i.id = t.local_issue_id), '')`
+
+// ExecutionQueue implements app.Repository.
+func (r *Repository) ExecutionQueue(ctx context.Context) ([]app.StartEntry, error) {
+	return r.startEntries(ctx, "listing running executions", `SELECT e.id, `+cardPriority+`, e.created_at FROM executions e
+		JOIN tasks t ON t.id = e.task_id WHERE e.state = 'RUNNING' ORDER BY e.created_at, e.id`)
+}
+
+// ReadyQueue implements app.Repository.
+func (r *Repository) ReadyQueue(ctx context.Context) ([]app.StartEntry, error) {
+	return r.startEntries(ctx, "listing ready tasks", `SELECT t.id, `+cardPriority+`, t.created_at FROM tasks t
+		WHERE t.state = 'READY' ORDER BY t.created_at, t.id`)
+}
+
+// startEntries reads (id, priority, created_at) rows.
+func (r *Repository) startEntries(ctx context.Context, op, q string) ([]app.StartEntry, error) {
+	var out []app.StartEntry
+	err := each(ctx, db.Conn(ctx, r.db), q, func(rows *sql.Rows) error {
+		var e app.StartEntry
+		var created string
+		if err := rows.Scan(&e.ID, &e.Priority, &created); err != nil {
+			return err
+		}
+		var err error
+		if e.Since, err = parseTS(created); err != nil {
+			return fmt.Errorf("%s: %w", e.ID, err)
+		}
+		out = append(out, e)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	return out, nil
+}
+
 // TasksInState lists the ids of the tasks in state, oldest first.
 func (r *Repository) TasksInState(ctx context.Context, state domain.TaskState) ([]string, error) {
 	return r.ids(ctx, "listing tasks by state", `SELECT id FROM tasks WHERE state = ? ORDER BY created_at, id`, state)

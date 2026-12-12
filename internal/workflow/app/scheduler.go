@@ -96,29 +96,40 @@ type FileDigest struct {
 const maxForbiddenFiles = 500
 
 // attachmentDigests are the distinct digests of the task's sent plan chat attachments, newest first up to
-// maxForbiddenFiles, then ordered (none when attachments are off).
-func (s *Service) attachmentDigests(ctx context.Context, taskID string) ([]FileDigest, error) {
-	if s.Attachments == nil {
-		return nil, nil
-	}
-	byMessage, err := s.Attachments.MessageAttachments(ctx, taskID)
-	if err != nil {
-		return nil, fmt.Errorf("attachments of %s: %w", taskID, err)
-	}
+// maxForbiddenFiles, and of its local card's files (KIN-250), then ordered.
+func (s *Service) attachmentDigests(ctx context.Context, t domain.Task) ([]FileDigest, error) {
+	taskID := t.ID
 	var all []domain.Attachment
-	for _, list := range byMessage {
-		all = append(all, list...)
+	if s.Attachments != nil {
+		byMessage, err := s.Attachments.MessageAttachments(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("attachments of %s: %w", taskID, err)
+		}
+		for _, list := range byMessage {
+			all = append(all, list...)
+		}
 	}
 	slices.SortFunc(all, func(a, b domain.Attachment) int {
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
 	seen := map[FileDigest]bool{}
 	var out []FileDigest
-	for _, a := range all {
-		d := FileDigest{SHA256: a.SHA256, Size: a.Size}
+	add := func(d FileDigest) {
 		if !seen[d] && len(out) < maxForbiddenFiles {
 			seen[d] = true
 			out = append(out, d)
+		}
+	}
+	for _, a := range all {
+		add(FileDigest{SHA256: a.SHA256, Size: a.Size})
+	}
+	if s.CardFiles != nil && t.LocalIssueID != "" {
+		card, err := s.CardFiles.CardFileDigests(ctx, t.LocalIssueID)
+		if err != nil {
+			return nil, fmt.Errorf("card files of %s: %w", taskID, err)
+		}
+		for _, d := range card {
+			add(d)
 		}
 	}
 	slices.SortFunc(out, func(a, b FileDigest) int {
@@ -339,7 +350,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			}
 			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)
 			if a.Role == domain.StepRolePublisher {
-				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t.ID); err != nil {
+				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
 				}
 			}

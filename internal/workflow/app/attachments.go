@@ -1,10 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strconv"
@@ -136,7 +134,7 @@ func (s *Service) reserveUpload(ctx context.Context, userID string, lim domain.A
 	if g.uploads >= MaxConcurrentUploads || g.byUser[userID] >= MaxUserUploads {
 		return nil, &domain.AttachmentError{Code: domain.AttachmentUploadBusy}
 	}
-	used, err := s.Attachments.AttachmentBytes(ctx)
+	used, err := s.storedBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -198,28 +196,14 @@ func (s *Service) UploadAttachment(ctx context.Context, p auth.Principal, taskID
 	}
 	defer release()
 
-	name = domain.AttachmentName(name)
-	head := make([]byte, domain.SniffBytes)
-	n, err := io.ReadFull(body, head)
-	complete := errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
-	if err != nil && !complete {
-		return domain.Attachment{}, fmt.Errorf("receiving the attachment: %w", err)
-	}
-	head = head[:n]
-	ct, kind, err := domain.SniffAttachment(name, head, complete)
+	a := domain.Attachment{ID: s.NewID(), TaskID: t.ID, UploadedBy: p.UserID, CreatedAt: s.now()}
+	f, err := receive(name, body, lim, func(r io.Reader, max int64) (int64, string, error) {
+		return s.AttachmentFiles.Write(ctx, t.ID, a.ID, r, max)
+	})
 	if err != nil {
 		return domain.Attachment{}, err
 	}
-	a := domain.Attachment{ID: s.NewID(), TaskID: t.ID, UploadedBy: p.UserID, Name: name, ContentType: ct, Kind: kind,
-		CreatedAt: s.now()}
-	size, sum, err := s.AttachmentFiles.Write(ctx, t.ID, a.ID, io.MultiReader(bytes.NewReader(head), body), lim.MaxFileBytes)
-	if errors.Is(err, ErrFileTooLarge) {
-		return domain.Attachment{}, &domain.AttachmentError{Code: domain.AttachmentFileTooLarge, Limit: lim.MaxFileBytes}
-	}
-	if err != nil {
-		return domain.Attachment{}, err
-	}
-	a.Size, a.SHA256 = size, sum
+	a.Name, a.ContentType, a.Kind, a.Size, a.SHA256 = f.Name, f.ContentType, f.Kind, f.Size, f.SHA256
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, _, err := s.discussionTask(ctx, p, taskID)
 		if err != nil {
@@ -476,6 +460,9 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 		return domain.Attachment{}, nil, err
 	}
 	a, err := s.Attachments.Attachment(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) && s.CardFiles != nil {
+		return s.CardFiles.OpenCardFile(ctx, id) // a card's file given to its task's planner (KIN-250)
+	}
 	if err != nil {
 		return domain.Attachment{}, nil, err
 	}

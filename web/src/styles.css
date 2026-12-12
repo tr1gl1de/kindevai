@@ -2278,3 +2278,87 @@ textarea {
 .not-found-text {
   text-align: center;
 }
+
+/* File attachments shared by the plan chat (KIN-125) and card files (KIN-250). */
+/* Picker, selected files and stored files. */
+.attachment-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.attachment-picker.drag-over {
+  border-color: var(--accent);
+  border-style: solid;
+}
+.attachment-button {
+  min-height: 44px;
+  cursor: pointer;
+}
+.attachment-input:focus-visible + .attachment-button {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.attachment-input:disabled + .attachment-button {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.attachment-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attachment-name {
+  font-weight: 600;
+  min-width: 0;
+}
+.attachment-item progress {
+  width: 8rem;
+  max-width: 100%;
+}
+.message-attachments {
+  margin-top: 8px;
+}
+.attachment-thumb {
+  display: block;
+  max-width: min(100%, 240px);
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* KIN-229: a removed file keeps its name (struck through, muted) and says why it is gone. */
+.attachment-item.purged .attachment-name {
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.attachment-purged {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+
+/* KIN-155: a downloadable attachment's name is a 44 px touch target on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  a.attachment-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

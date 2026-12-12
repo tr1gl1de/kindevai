@@ -110,6 +110,8 @@ func withCLIInstall(run context.Context, a *cliinstall.Agent, next app.CommandFu
 	}
 }
 
+var errRootInstall = errors.New("cli-install does not run as root: run it as the runner's user (sudo -u kindevai-runner …)")
+
 var errCLIInstallUsage = errors.New("usage: ai-runner cli-install claude|codex [--cli-home DIR]")
 
 // cliInstall is `ai-runner cli-install claude|codex`, run by the operator as the runner's user.
@@ -120,6 +122,9 @@ func cliInstall(ctx context.Context, args []string, e *env) error {
 	spec, ok := domain.SpecOf(args[0])
 	if !ok {
 		return errCLIInstallUsage
+	}
+	if os.Geteuid() == 0 {
+		return errRootInstall
 	}
 	fs, dataDir := flags("cli-install "+spec.CLI, e)
 	homeFlag := cliHomeFlag(fs)

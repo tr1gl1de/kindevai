@@ -495,6 +495,10 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	var installs *cliinstall.Agent // KIN-290 "Install Claude Code" / "Install Codex" in the panel
 	cliReports := &clistatus.Reporter{Source: clis}
+	if installCLIs && os.Geteuid() == 0 {
+		logger.Warn("installing AI CLIs from the Dashboard is off: this runner runs as root")
+		installCLIs = false
+	}
 	if installCLIs {
 		netConfig := networkConfigPath(d)
 		installs = cliInstallAgent(cliInstaller(ownCLIs, onPATH, func() (cliinstall.Source, error) { return cliSource(netConfig) }, logger),

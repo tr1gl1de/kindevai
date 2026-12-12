@@ -109,13 +109,13 @@ func (c *Client) Download(ctx context.Context, p domain.Package, w io.Writer, pr
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	idle := time.AfterFunc(idleTimeout, func() { cancel(errors.New("the download stalled")) })
-	defer idle.Stop()
 	resp, err := c.get(ctx, "/"+p.Name+"/-/"+p.File())
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	idle := time.AfterFunc(idleTimeout, func() { cancel(errors.New("the download stalled")) })
+	defer idle.Stop()
 	if resp.ContentLength > domain.MaxArchive {
 		return domain.Fail(protocol.InstallErrPackage, "%s is larger than expected", p.File())
 	}

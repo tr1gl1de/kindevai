@@ -121,6 +121,10 @@ func (c *CLIInstalls) Observe(ctx context.Context, runnerID string, s protocol.C
 	if !s.Ended() {
 		return nil
 	}
+	// The runner repeats its last outcome with every status: no transaction (SQLite has one writer) for a known one.
+	if i, err := c.Log.CLIInstall(ctx, runnerID, s.RequestID); err != nil || i != nil && i.FinishedAt != nil {
+		return err
+	}
 	return c.Tx.InTx(ctx, func(ctx context.Context) error {
 		i, err := c.Log.CLIInstall(ctx, runnerID, s.RequestID)
 		if err != nil {

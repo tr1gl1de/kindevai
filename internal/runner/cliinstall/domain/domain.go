@@ -65,7 +65,8 @@ type Spec struct {
 	CLI  string
 	Main string // the npm package people install; its dist-tag Tag names the release
 	Tag  string
-	// Min is the oldest release accepted: a registry answer cannot bring back an old one.
+	// Min is the oldest release accepted. Tags are not signed, only releases are: whoever can answer for the registry
+	// could name an older genuine release, but none before Min. Raise it now and then.
 	Min protocol.Version
 }
 

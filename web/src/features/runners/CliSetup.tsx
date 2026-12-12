@@ -26,7 +26,7 @@ import "./cliSetup.css";
 
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const INSTALLING_MS = 2_000;
-const SETUP_MS = 10_000; // until every CLI is ready: a sign-in on the machine shows here by itself
+const SETUP_MS = 10_000; // until a CLI is ready: a sign-in on the machine shows here by itself
 
 type State = "ready" | "sign_in" | "login_unknown" | "missing" | "outside" | "unknown";
 
@@ -68,7 +68,8 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
   const i = r.cliInstall;
   const active = running(i) ? i : undefined;
   const busy = active !== undefined;
-  const unfinished = clis.some((c) => cliState(c) !== "ready");
+  const states = clis.map(cliState);
+  const unfinished = !states.includes("ready") || states.includes("sign_in"); // one CLI is enough
   const every = busy ? INSTALLING_MS : unfinished ? SETUP_MS : 0;
   useEffect(() => {
     if (!every) return;

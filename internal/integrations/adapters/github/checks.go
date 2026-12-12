@@ -51,6 +51,7 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		State          string `json:"state"`
 		Merged         bool   `json:"merged"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
+		MergeableState string `json:"mergeable_state"`
 		Head           ghRef  `json:"head"`
 		Base           ghRef  `json:"base"`
 	}
@@ -59,7 +60,15 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		return domain.PullRequestState{}, err
 	}
 	return domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
-		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref}, nil
+		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref,
+		MergeableState: p.MergeableState}, nil
+}
+
+// HasWorkflows reports whether branch holds anything in .github/workflows.
+func (c *Client) HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error) {
+	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/contents/.github/workflows?"+url.Values{"ref": {branch}}.Encode(),
+		tok.Reveal(), nil, nil, http.StatusOK, http.StatusNotFound)
+	return code == http.StatusOK, err
 }
 
 type ghRef struct {

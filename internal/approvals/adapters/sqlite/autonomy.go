@@ -1,0 +1,149 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/approvals/app"
+	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
+)
+
+var _ app.AutonomyStore = (*Repository)(nil)
+
+// Autonomy loads the project's autonomy settings (KIN-291); the zero value when it has none.
+func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.ProjectAutonomy, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT repository, start, merge, merge_without_ci, COALESCE(set_by_id, ''), set_by, set_at
+		FROM agent_autonomy WHERE project_id = ?`, projectID)
+	if err != nil {
+		return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
+	}
+	defer rows.Close()
+	out := domain.ProjectAutonomy{Repositories: map[string]domain.AutonomySetting{}}
+	for rows.Next() {
+		var repo, at string
+		var s domain.AutonomySetting
+		if err := rows.Scan(&repo, &s.Start, &s.Merge, &s.MergeWithoutCI, &s.ByID, &s.By, &at); err != nil {
+			return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
+		}
+		if s.At, err = time.Parse(tsFormat, at); err != nil {
+			return domain.ProjectAutonomy{}, fmt.Errorf("agent autonomy time: %w", err)
+		}
+		if repo == "" {
+			out.Project = s
+		} else {
+			out.Repositories[repo] = s
+		}
+	}
+	return out, rows.Err()
+}
+
+// SaveAutonomy replaces the project's autonomy settings.
+func (r *Repository) SaveAutonomy(ctx context.Context, projectID string, a domain.ProjectAutonomy) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM agent_autonomy WHERE project_id = ?`, projectID); err != nil {
+		return err
+	}
+	put := func(repo string, s domain.AutonomySetting) error {
+		_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy(project_id, repository, start, merge, merge_without_ci,
+			set_by_id, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, projectID, repo, s.Start, s.Merge, s.MergeWithoutCI,
+			nullStr(s.ByID), s.By, ts(s.At))
+		return err
+	}
+	if !a.Project.At.IsZero() {
+		if err := put("", a.Project); err != nil {
+			return err
+		}
+	}
+	for repo, s := range a.Repositories {
+		if err := put(domain.RepositoryKey(repo), s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Repository) hold(ctx context.Context, query, id string) (*domain.Hold, error) {
+	var h domain.Hold
+	var at string
+	err := r.conn(ctx).QueryRowContext(ctx, query, id).Scan(&h.ByID, &h.By, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if h.At, err = time.Parse(tsFormat, at); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+// Pause is the project's pause, nil when it is not paused.
+func (r *Repository) Pause(ctx context.Context, projectID string) (*domain.Hold, error) {
+	return r.hold(ctx, `SELECT COALESCE(set_by_id, ''), set_by, set_at FROM agent_autonomy_pauses WHERE project_id = ?`, projectID)
+}
+
+// SetPause pauses the project, or resumes it with nil.
+func (r *Repository) SetPause(ctx context.Context, projectID string, h *domain.Hold) error {
+	if h == nil {
+		_, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM agent_autonomy_pauses WHERE project_id = ?`, projectID)
+		return err
+	}
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_pauses(project_id, set_by_id, set_by, set_at)
+		VALUES (?, ?, ?, ?)`, projectID, nullStr(h.ByID), h.By, ts(h.At))
+	return err
+}
+
+// AskMe is the task's "ask me on this one", nil when the project's setting applies.
+func (r *Repository) AskMe(ctx context.Context, taskID string) (*domain.Hold, error) {
+	return r.hold(ctx, `SELECT COALESCE(set_by_id, ''), set_by, set_at FROM agent_autonomy_tasks WHERE task_id = ?`, taskID)
+}
+
+// SetAskMe sets the task's "ask me on this one", or clears it with nil.
+func (r *Repository) SetAskMe(ctx context.Context, taskID string, h *domain.Hold) error {
+	if h == nil {
+		_, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM agent_autonomy_tasks WHERE task_id = ?`, taskID)
+		return err
+	}
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_tasks(task_id, set_by_id, set_by, set_at)
+		VALUES (?, ?, ?, ?)`, taskID, nullStr(h.ByID), h.By, ts(h.At))
+	return err
+}
+
+// AddAutoAction stores an automatic action; the same one again is ignored.
+func (r *Repository) AddAutoAction(ctx context.Context, a domain.AutoActionRecord) error {
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_actions(id, project_id, task_id, plan_revision, action,
+		repository, head_sha, enabled_by, enabled_at, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(task_id, plan_revision, action, repository, head_sha) DO NOTHING`, a.ID, a.ProjectID, a.TaskID, a.Revision,
+		string(a.Action), a.Repository, a.Head, a.EnabledBy, ts(a.EnabledAt), ts(a.At))
+	return err
+}
+
+// AutoActions lists the task's automatic actions, oldest first.
+func (r *Repository) AutoActions(ctx context.Context, taskID string) ([]domain.AutoActionRecord, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT id, project_id, task_id, plan_revision, action, repository, head_sha,
+		enabled_by, enabled_at, at FROM agent_autonomy_actions WHERE task_id = ? ORDER BY at, rowid`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("reading automatic actions: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.AutoActionRecord
+	for rows.Next() {
+		var a domain.AutoActionRecord
+		var enabled, at string
+		if err := rows.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.Revision, &a.Action, &a.Repository, &a.Head, &a.EnabledBy,
+			&enabled, &at); err != nil {
+			return nil, fmt.Errorf("reading automatic actions: %w", err)
+		}
+		if a.EnabledAt, err = time.Parse(tsFormat, enabled); err != nil {
+			return nil, err
+		}
+		if a.At, err = time.Parse(tsFormat, at); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

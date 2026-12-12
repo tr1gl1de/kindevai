@@ -146,11 +146,14 @@ type GitArtifact struct {
 	// CIWaivedHead is the head the Owner chose to merge without CI (KIN-113): it counts only while that head still
 	// has no check run at all.
 	CIWaivedHead string
-	Merge        MergeState
-	MergeSHA     string
-	MergeError   string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// CIWaivedByPolicy: the waiver comes from the project's autonomy (KIN-291), which is read again before the merge;
+	// otherwise the Owner gave it for this head.
+	CIWaivedByPolicy bool
+	Merge            MergeState
+	MergeSHA         string
+	MergeError       string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // NewGitArtifact records step s's publication in e's change set, its pull request still to be opened.

@@ -211,7 +211,7 @@ func (s *Service) Schedule(ctx context.Context) error {
 	}
 	for _, r := range startEntries(ready) {
 		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
-			!errors.Is(err, domain.ErrConflict) {
+			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
 		}
 	}
@@ -237,7 +237,7 @@ func (s *Service) ScheduleTask(ctx context.Context, taskID string) error {
 	}
 	if t.State == domain.TaskReady {
 		if _, err := s.StartExecution(ctx, taskID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
-			!errors.Is(err, domain.ErrConflict) {
+			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			return fmt.Errorf("starting task %s: %w", taskID, err)
 		}
 	}

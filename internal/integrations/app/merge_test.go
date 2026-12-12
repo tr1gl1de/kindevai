@@ -17,6 +17,12 @@ func (g *githubAPI) CheckRuns(_ context.Context, tok domain.Secret, owner, name,
 	return g.runs, len(g.runs), nil
 }
 
+func (g *githubAPI) HasWorkflows(_ context.Context, _ domain.Secret, _, _, branch string) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.workflows == branch, nil
+}
+
 func (g *githubAPI) PullRequest(_ context.Context, _ domain.Secret, owner, name string, number int) (domain.PullRequestState, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -94,5 +100,48 @@ func TestCIStatusAndMergeOfAPlatformPullRequest(t *testing.T) {
 	}
 	if n != merges {
 		t.Fatalf("merges sent %d, want %d: %v", n, merges, e.api.calls)
+	}
+}
+
+// KIN-291: GitHub's own view of a pull request before a merge nobody approved.
+func TestCheckPullRequest(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	public := true
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7,
+		DefaultBranch: "dev", Public: &public}}
+	e.deliver(t, app.TopicRepositorySync)
+	ctx := t.Context()
+	if r, err := e.gh.Store.RepositoryByFullName(ctx, "acme/api"); err != nil || r.GitHub.Public == nil || !*r.GitHub.Public {
+		t.Fatalf("visibility not stored: %+v %v", r.GitHub, err)
+	}
+	in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
+	for state, want := range map[string]app.PullRequestCheck{
+		"clean": {Clean: true}, "has_hooks": {Clean: true}, "unstable": {NotGreen: true}, "blocked": {},
+		"unknown": {Unknown: true}, "": {Unknown: true},
+	} {
+		e.api.pr = domain.PullRequestState{Number: 9, HeadSHA: "h1", MergeableState: state}
+		if got, err := e.gh.CheckPullRequest(ctx, in); err != nil || got != want {
+			t.Errorf("%q: %+v %v", state, got, err)
+		}
+	}
+	// CI on pull requests only: no check run on dev, but its workflow files are there, whatever the pull request did.
+	e.api.workflows = "dev"
+	if got, err := e.gh.CheckPullRequest(ctx, in); err != nil || !got.HasCI {
+		t.Errorf("dev's workflows: %+v %v", got, err)
+	}
+	e.api.workflows, e.api.runs = "", []domain.CheckRun{{Name: "test", Status: "completed", Conclusion: "success"}}
+	if got, err := e.gh.CheckPullRequest(ctx, in); err != nil || !got.HasCI {
+		t.Errorf("dev's checks: %+v %v", got, err)
+	}
+	in.HeadSHA = "h0"
+	if _, err := e.gh.CheckPullRequest(ctx, in); !errors.Is(err, domain.ErrHeadMoved) {
+		t.Errorf("moved head: %v", err)
+	}
+	in.ProjectID, in.HeadSHA = "p2", "h1"
+	if _, err := e.gh.CheckPullRequest(ctx, in); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("another project: %v", err)
 	}
 }

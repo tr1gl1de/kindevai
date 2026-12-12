@@ -380,6 +380,11 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
 }
 
+// CheckPullRequest: the demo's pull requests have nothing failing beyond their check runs.
+func (g *demoGitHub) CheckPullRequest(_ context.Context, _ workflowapp.MergeRequest) (workflowapp.PullRequestCheck, error) {
+	return workflowapp.PullRequestCheck{Clean: true, HasCI: true}, nil
+}
+
 // demoFirstPR is where a repository's numbers start; a marker from before KIN-184 has no seeded numbers, so its live
 // runs start at demoLegacyFirstPR, above any number that seed opened.
 const (

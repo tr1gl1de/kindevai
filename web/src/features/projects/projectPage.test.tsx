@@ -92,7 +92,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const first = await renderApp("/projects/p1");
     expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Risk policy", "AI agents"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Autonomy", "Risk policy", "AI agents"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     first.unmount();
 
@@ -214,7 +214,7 @@ describe("project page (KIN-160)", () => {
 
   it("has one primary action at most on every tab", async () => {
     setup();
-    for (const tab of ["", "/members", "/repositories", "/risk-policy", "/agents"]) {
+    for (const tab of ["", "/members", "/repositories", "/autonomy", "/risk-policy", "/agents"]) {
       const { container, unmount } = await renderApp(`/projects/p1${tab}`);
       await screen.findByRole("tablist", { name: "Project sections" });
       await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
@@ -239,7 +239,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Политика риска", "ИИ-агенты"]);
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Самостоятельность", "Политика риска", "ИИ-агенты"]);
     await waitFor(() => expect(stat("Активные задачи", "Проект кратко")).toBe("2"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);

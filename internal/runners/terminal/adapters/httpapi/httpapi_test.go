@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,6 +129,16 @@ func newEnvWith(t *testing.T, withStepUp bool, configure func(*Handler)) *env {
 	return e
 }
 
+// do sends a request through the server's own client. Never http.DefaultClient: closing any httptest server closes the
+// idle connections of the shared http.DefaultTransport, which can break a parallel test's request (KIN-286).
+func (e *env) do(ctx context.Context, method, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, e.srv.URL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	return e.srv.Client().Do(req)
+}
+
 func (e *env) as(p auth.Principal) { e.who.Store(&p) }
 
 func (e *env) wsURL(path string) string { return "ws" + strings.TrimPrefix(e.srv.URL, "http") + path }
@@ -142,7 +155,8 @@ func (e *env) dialHost(t *testing.T, origin, host string) (*websocket.Conn, *htt
 	if origin != "" {
 		hdr.Set("Origin", origin)
 	}
-	c, resp, err := websocket.Dial(t.Context(), e.wsURL("/api/runners/r1/terminal?cols=100&rows=30"), &websocket.DialOptions{HTTPHeader: hdr, Host: host})
+	c, resp, err := websocket.Dial(t.Context(), e.wsURL("/api/runners/r1/terminal?cols=100&rows=30"), &websocket.DialOptions{
+		HTTPClient: e.srv.Client(), HTTPHeader: hdr, Host: host})
 	if c != nil {
 		t.Cleanup(func() { _ = c.CloseNow() })
 	}
@@ -187,8 +201,7 @@ func TestOwnerOnly(t *testing.T) {
 		{"DELETE", "/api/runners/r1/terminal/sessions/s1"}, {"GET", "/api/runners/r1/terminal/recordings"},
 		{"GET", "/api/runners/r1/terminal/recordings/s1"},
 	} {
-		req, _ := http.NewRequestWithContext(t.Context(), c.method, e.srv.URL+c.path, nil)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := e.do(t.Context(), c.method, c.path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +298,7 @@ func TestPreconditionsBeforeStepUp(t *testing.T) {
 	if e.step.consumed.Load() != 0 {
 		t.Fatal("grant consumed")
 	}
-	resp, err := http.Get(e.srv.URL + "/api/runners/r1/terminal/status")
+	resp, err := e.do(t.Context(), http.MethodGet, "/api/runners/r1/terminal/status")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,15 +350,17 @@ func TestSessionRelay(t *testing.T) {
 	if err != nil || typ != websocket.MessageBinary || string(b) != "root\n" {
 		t.Fatalf("output %v %q %v", typ, b, err)
 	}
-	resp, _ := http.Get(e.srv.URL + "/api/runners/r1/terminal/sessions")
+	resp, err := e.do(t.Context(), http.MethodGet, "/api/runners/r1/terminal/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var list []SessionView
 	_ = json.NewDecoder(resp.Body).Decode(&list)
 	_ = resp.Body.Close()
 	if len(list) != 1 || list[0].ID != o.Session || list[0].Login != "owner" || list[0].BytesIn != 7 {
 		t.Fatalf("sessions %+v", list)
 	}
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, e.srv.URL+"/api/runners/r1/terminal/sessions/"+o.Session, nil)
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = e.do(t.Context(), http.MethodDelete, "/api/runners/r1/terminal/sessions/"+o.Session)
 	if err != nil || resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("kill %v %v", resp, err)
 	}
@@ -356,6 +371,42 @@ func TestSessionRelay(t *testing.T) {
 	}
 	if _, _, err := c.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 		t.Fatalf("close %v", err)
+	}
+}
+
+// KIN-286: a parallel test closing its httptest server must not break this test's request. net/http returns the
+// connection of a bodiless response (the 204 of a kill) to the idle pool before it hands the response to the caller;
+// PutIdleConn runs exactly in between, so the neighbour closes there.
+func TestKillSurvivesNeighbourServerClose(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	e.step.granted.Store(true)
+	if _, _, err := e.dial(t, e.srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	var o protocol.TerminalOpen
+	e.next(t, protocol.TypeTerminalOpen, &o)
+	neighbour := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(neighbour.Close)
+	var conn net.Conn
+	connErr := errors.New("the connection was not returned to the idle pool")
+	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		GotConn: func(i httptrace.GotConnInfo) { conn = i.Conn },
+		PutIdleConn: func(error) {
+			neighbour.Close()
+			connErr = conn.SetDeadline(time.Time{}) // fails if the close above took this request's connection along
+		},
+	})
+	resp, err := e.do(ctx, http.MethodDelete, "/api/runners/r1/terminal/sessions/"+o.Session)
+	if err != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("kill = %d", resp.StatusCode)
+	}
+	if connErr != nil {
+		t.Fatalf("connection after the neighbour closed: %v", connErr)
 	}
 }
 
@@ -386,7 +437,7 @@ func TestRecordingDownload(t *testing.T) {
 	r, _ := st.Start("r1", "s9", 80, 24, time.Unix(1_800_000_000, 0))
 	r.Write(time.Unix(1_800_000_001, 0), []byte("out"))
 	_ = r.Close()
-	resp, err := http.Get(e.srv.URL + "/api/runners/r1/terminal/recordings")
+	resp, err := e.do(t.Context(), http.MethodGet, "/api/runners/r1/terminal/recordings")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +447,7 @@ func TestRecordingDownload(t *testing.T) {
 	if !v.Enabled || len(v.Recordings) != 1 || v.Recordings[0].Session != "s9" {
 		t.Fatalf("recordings %+v", v)
 	}
-	resp, err = http.Get(e.srv.URL + "/api/runners/r1/terminal/recordings/s9")
+	resp, err = e.do(t.Context(), http.MethodGet, "/api/runners/r1/terminal/recordings/s9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +457,10 @@ func TestRecordingDownload(t *testing.T) {
 		!strings.Contains(resp.Header.Get("Content-Disposition"), "attachment") || !strings.Contains(string(body), `"o","out"`) {
 		t.Fatalf("download %d %v %s", resp.StatusCode, resp.Header, body)
 	}
-	resp, _ = http.Get(e.srv.URL + "/api/runners/r1/terminal/recordings/..%2f..%2fx")
+	resp, err = e.do(t.Context(), http.MethodGet, "/api/runners/r1/terminal/recordings/..%2f..%2fx")
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("traversal %d", resp.StatusCode)

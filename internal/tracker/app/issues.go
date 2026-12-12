@@ -217,6 +217,10 @@ func (s *Service) neighbours(ctx context.Context, columnID, self, after, before 
 		}
 		return i.Rank, err
 	}
+	if after == "" && before == "" {
+		last, err := s.Repo.LastRank(ctx, columnID, self)
+		return last, "", err
+	}
 	var prev, next domain.Rank
 	var err error
 	if after != "" {
@@ -243,27 +247,22 @@ func (s *Service) neighbours(ctx context.Context, columnID, self, after, before 
 		return "", "", err
 	}
 	ranks = slices.DeleteFunc(ranks, func(r domain.Rank) bool { return selfRank != "" && r == selfRank })
-	switch {
-	case after != "": // the next card after it
+	if after != "" { // the next card after it
 		for _, r := range ranks {
 			if r > prev {
 				return prev, r, nil
 			}
 		}
 		return prev, "", nil
-	case before != "": // the card before it
-		var p domain.Rank
-		for _, r := range ranks {
-			if r >= next {
-				break
-			}
-			p = r
-		}
-		return p, next, nil
-	case len(ranks) > 0: // the end
-		return ranks[len(ranks)-1], "", nil
 	}
-	return "", "", nil
+	var p domain.Rank // the card before it
+	for _, r := range ranks {
+		if r >= next {
+			break
+		}
+		p = r
+	}
+	return p, next, nil
 }
 
 // Issue is GET /api/issues/{key}.

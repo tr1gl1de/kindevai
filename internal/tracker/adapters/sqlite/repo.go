@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -452,9 +453,26 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// The cards of a column (bind: the column) are found through the board index, which starts with the project.
+const (
+	inColumnSQL    = "FROM tracker_issues WHERE project_id = (SELECT project_id FROM tracker_columns WHERE id = ?1) AND column_id = ?1"
+	columnRanksSQL = "SELECT rank " + inColumnSQL + " ORDER BY rank"
+	lastRankSQL    = "SELECT rank " + inColumnSQL + " AND id != ?2 ORDER BY rank DESC LIMIT 1"
+)
+
+// LastRank is the rank of a column's last card other than exceptID ("" = no such card).
+func (r *Repository) LastRank(ctx context.Context, columnID, exceptID string) (domain.Rank, error) {
+	var s string
+	err := r.conn(ctx).QueryRowContext(ctx, lastRankSQL, columnID, exceptID).Scan(&s)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("reading the last rank: %w", err)
+	}
+	return domain.Rank(s), nil
+}
+
 // ColumnRanks lists a column's ranks in order.
 func (r *Repository) ColumnRanks(ctx context.Context, columnID string) ([]domain.Rank, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT rank FROM tracker_issues WHERE column_id = ? ORDER BY rank", columnID)
+	rows, err := r.conn(ctx).QueryContext(ctx, columnRanksSQL, columnID)
 	if err != nil {
 		return nil, fmt.Errorf("listing ranks: %w", err)
 	}
@@ -487,7 +505,7 @@ func (r *Repository) Respread(ctx context.Context, columnID string) error {
 
 // columnIDs lists a column's cards in rank order.
 func (r *Repository) columnIDs(ctx context.Context, columnID string) ([]string, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT id FROM tracker_issues WHERE column_id = ? ORDER BY rank, id", columnID)
+	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT id "+inColumnSQL+" ORDER BY rank, id", columnID)
 	if err != nil {
 		return nil, err
 	}
@@ -699,9 +717,23 @@ func (r *Repository) comments(ctx context.Context, q string, args ...any) ([]dom
 	return out, rows.Err()
 }
 
-// Comments lists all of a card's comments oldest first.
-func (r *Repository) Comments(ctx context.Context, issueID string) ([]domain.Comment, error) {
-	return r.comments(ctx, "SELECT "+commentCols+" FROM tracker_comments WHERE issue_id = ? ORDER BY created_at, rowid", issueID)
+// RecentHumanComments lists the newest limit live comments people wrote, here or in YouTrack (domain.Comment.Imported),
+// oldest first. A card's other comments are not read.
+func (r *Repository) RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error) {
+	out, err := r.comments(ctx, "SELECT "+commentCols+` FROM tracker_comments WHERE issue_id = ? AND deleted_at IS NULL
+		AND (author_kind = ? OR author_kind = ? AND author_id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+		issueID, string(domain.AuthorUser), string(domain.AuthorSystem), domain.ImportAuthorID, limit)
+	slices.Reverse(out)
+	return out, err
+}
+
+// CountComments counts a card's comments, deleted ones too.
+func (r *Repository) CountComments(ctx context.Context, issueID string) (int, error) {
+	var n int
+	if err := r.conn(ctx).QueryRowContext(ctx, "SELECT count(*) FROM tracker_comments WHERE issue_id = ?", issueID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting comments: %w", err)
+	}
+	return n, nil
 }
 
 // CommentsPage lists a page of a card's comments oldest first.

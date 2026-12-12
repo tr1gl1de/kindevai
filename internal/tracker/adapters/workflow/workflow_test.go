@@ -77,6 +77,10 @@ func TestAdapterCancelsOnlyAnActiveTask(t *testing.T) {
 	if err := a.CancelForIssue(t.Context(), "i1", projects.Actor{UserID: "u1"}); err != nil || len(cancelled) != 1 || cancelled[0] != "u1:t1" {
 		t.Fatalf("cancel %v %v", cancelled, err)
 	}
+	refused := Adapter{WF: wf, Cancel: func(context.Context, auth.Principal, string, string) error { return workflowapp.ErrForbidden }}
+	if err := refused.CancelForIssue(t.Context(), "i1", projects.Actor{UserID: "u3"}); !errors.Is(err, tracker.ErrForbidden) {
+		t.Fatalf("a member's cancel -> %v, want forbidden (403)", err)
+	}
 	wf.tasks["i1"] = workflowapp.LocalIssueTask{TaskID: "t1", State: domain.TaskCompleted}
 	if err := a.CancelForIssue(t.Context(), "i1", projects.Actor{UserID: "u1"}); err != nil || len(cancelled) != 1 {
 		t.Fatalf("a finished task was cancelled: %v %v", cancelled, err)

@@ -35,14 +35,20 @@ type trackerModule struct {
 	Projects trackerProjects
 }
 
+// A user creates at most 60 cards a minute (RFC KB KIN-A-34 §11) and makes 120 changes of any kind (KIN-253).
+var (
+	cardCreateLimit = ratelimit.Config{Burst: 60, Every: time.Second, MaxKeys: 10_000}
+	cardWriteLimit  = ratelimit.Config{Burst: 120, Every: time.Minute / 120, MaxKeys: 10_000}
+)
+
 func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditModule, logger *slog.Logger) *trackerModule {
 	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB), Users: userDirectory{id.Users},
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
 	tp := trackerProjects{svc: projectsSvc, youtrack: integrationsdb.New(inst.DB), users: userDirectory{id.Users}}
 	svc := &trackerapp.Service{Repo: trackerdb.New(inst.DB), Access: tp, Projects: tp, People: tp,
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
-	api := &trackerhttp.Handler{Service: svc, Logger: logger,
-		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}
+	api := &trackerhttp.Handler{Service: svc, Logger: logger, CreateLimiter: ratelimit.New(cardCreateLimit, time.Now),
+		WriteLimiter: ratelimit.New(cardWriteLimit, time.Now)}
 	return &trackerModule{Service: svc, API: api, HTTP: api, Projects: tp}
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,25 @@ func TestRankRandomInsertsStayOrdered(t *testing.T) {
 		if !slices.IsSorted(col) || len(slices.Compact(slices.Clone(col))) != len(col) {
 			t.Fatal("column is not strictly ordered")
 		}
+	}
+}
+
+// Cards added at the end of a column (new cards, an import, the agent's moves) keep short ranks: 10 000 in a row never
+// exhaust them, also after a rank an older version left close to the end.
+func TestRanksAtTheEndStayShort(t *testing.T) {
+	t.Parallel()
+	for _, start := range []Rank{"", "i", "zzzzzzi", Rank(strings.Repeat("z", 40)), SpreadRanks(MaxIssuesPerProject)[MaxIssuesPerProject-1]} {
+		prev := start
+		for range MaxIssuesPerProject {
+			r := mustBetween(t, prev, "")
+			if (len(start)/appendWidth+2)*appendWidth < len(r) {
+				t.Fatalf("after %q: %q is long", start, r)
+			}
+			prev = r
+		}
+	}
+	if _, err := RankBetween(Rank(strings.Repeat("z", MaxRankLen)), ""); !errors.Is(err, ErrRankExhausted) {
+		t.Fatalf("after the last rank: %v", err)
 	}
 }
 

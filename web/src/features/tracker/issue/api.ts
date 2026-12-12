@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import { api } from "../../../api/client";
+import { api, isApiError } from "../../../api/client";
 import type {
   AddLinkRequest, IssueComment, IssueDetail, IssueEvent, IssueLabel, IssueRun, LabelRequest, MoveIssueRequest, PatchIssueRequest,
   RunIssueResponse,
@@ -33,8 +33,8 @@ export function useIssuePage(key: string) {
   return useQuery({
     queryKey: keys.one(key),
     queryFn: ({ signal }) => api<IssueDetail>("GET", path(key), undefined, signal),
-    // A deleted card stays deleted: an error stops the polling, the page offers Try again.
-    refetchInterval: (q) => (q.state.status === "error" ? false : POLL_MS),
+    // A card that is gone stays gone; after any other failure the polling goes on, so a blip heals itself.
+    refetchInterval: (q) => (isApiError(q.state.error, "not_found") ? false : POLL_MS),
     refetchIntervalInBackground: false,
   });
 }

@@ -647,7 +647,7 @@
   margin: 12px 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-inline-start: 4px solid var(--primary);
+  border-inline-start: 4px solid var(--accent);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -683,7 +683,7 @@
   border-inline-start: 2px solid var(--border);
 }
 .issue-history li[data-author="agent"] {
-  border-inline-start-color: var(--primary);
+  border-inline-start-color: var(--accent);
 }
 .issue-history li p {
   margin: 0;

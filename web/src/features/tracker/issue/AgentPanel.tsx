@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
@@ -63,11 +63,19 @@ export function AgentPanel({ issue, isOwner, provider }: { issue: IssueDetail; i
   const label = t(`issue.${how}`);
   const whyId = useId();
   const force = confirm === "force";
+  // The Run button goes away once the agent works: the focus it had moves to the task's state, not to the page.
+  const stateRef = useRef<HTMLOutputElement>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!active || !started.current || confirm) return;
+    started.current = false;
+    if (!document.activeElement || document.activeElement === document.body) stateRef.current?.focus();
+  }, [active, confirm]);
 
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       {/* Always in place, so a change of the task's state is announced. */}
-      <output className="issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
+      <output ref={stateRef} tabIndex={-1} className="issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
       {task && (
         <p>
           <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
@@ -129,7 +137,10 @@ export function AgentPanel({ issue, isOwner, provider }: { issue: IssueDetail; i
           onConfirm={() => {
             setError(undefined);
             run.mutate(force, {
-              onSuccess: () => notify(t("issue.runStarted", { key: issue.key })),
+              onSuccess: () => {
+                started.current = true;
+                notify(t("issue.runStarted", { key: issue.key }));
+              },
               onError: (e) => setError(runErrorMessage(t, e)),
               onSettled: () => setConfirm(undefined),
             });
@@ -161,7 +172,7 @@ function PreviousRuns({ runs }: { runs: IssueRun[] }) {
             <TaskStateBadge state={r.state} />{" "}
             <Link
               to={`/tasks/${encodeURIComponent(r.taskId)}`}
-              aria-label={t("issue.openTaskOf", { date: r.startedAt ? formatDateTime(r.startedAt, i18n.language) : r.taskId })}
+              aria-label={r.startedAt && t("issue.openTaskOf", { date: formatDateTime(r.startedAt, i18n.language) })}
             >
               {t("issue.openTask")}
             </Link>

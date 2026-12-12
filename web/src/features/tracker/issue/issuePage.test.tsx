@@ -116,6 +116,7 @@ describe("reading a card", () => {
         { at, actor: "user:u1", actorName: "owner", field: "created", old: "", new: "DEMO-5" },
         { at, actor: "user:u1", actorName: "owner", field: "assignee", old: "", new: "user:u2", newText: "anna.k" },
         { at, actor: "agent", field: "column", old: "todo", new: "doing", oldText: "To do", newText: "In progress" },
+        { at, actor: "agent", field: "column", old: "doing", new: "c-gone", oldText: "In progress" },
         { at, actor: "user:u1", actorName: "owner", field: "link", old: "", new: "blocked_by DEMO-9" },
         { at, actor: "user:u1", actorName: "owner", field: "run", old: "forced", new: "t3" },
       ],
@@ -144,6 +145,7 @@ describe("reading a card", () => {
     expect(lines).toEqual([
       "Started the agent despite open blocking cards",
       "Added a link: Blocked by DEMO-9",
+      "Moved it from In progress to a deleted column",
       "Moved it from To do to In progress",
       "Assignee: Unassigned → anna.k",
       "Created the card",
@@ -407,6 +409,7 @@ describe("Run with agent", () => {
     expect(await within(agent).findByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t9");
     expect(within(agent).queryByRole("button")).not.toBeInTheDocument();
     expect(sent.runs).toEqual([{}]);
+    await waitFor(() => expect(within(agent).getByRole("status")).toHaveFocus()); // the button it had is gone
   });
 
   it("is not available to members, and says why", async () => {

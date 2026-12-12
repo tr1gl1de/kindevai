@@ -93,7 +93,8 @@ func TestHistoryNamesPeopleLabelsAndColumns(t *testing.T) {
 		LabelIDs: &labels}), http.StatusOK, nil)
 	todo, doing := e.column("p1", domain.CategoryTodo), e.column("p1", domain.CategoryInProgress)
 	if err := e.svc.Repo.AppendEvents(t.Context(), []domain.IssueEvent{{IssueID: v.ID, At: time.Now(),
-		Actor: app.ActorAgent, Field: "column", Old: todo, New: doing}}); err != nil {
+		Actor: app.ActorAgent, Field: "column", Old: todo, New: doing}, {IssueID: v.ID, At: time.Now(),
+		Actor: app.ActorAgent, Field: "column", Old: doing, New: "id-gone"}}); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]IssueEventView{}
@@ -106,7 +107,11 @@ func TestHistoryNamesPeopleLabelsAndColumns(t *testing.T) {
 	if ev := got["labels"]; ev.NewText != "ui" || ev.OldText != "" {
 		t.Errorf("labels event = %+v", ev)
 	}
-	if ev := got["column"]; ev.Actor != "agent" || ev.ActorName != "" || ev.OldText != "To do" || ev.NewText != "In progress" {
+	h := e.history("DEMO-1")
+	if ev := h[len(h)-2]; ev.Actor != "agent" || ev.ActorName != "" || ev.OldText != "To do" || ev.NewText != "In progress" {
 		t.Errorf("column event = %+v", ev)
+	}
+	if ev := got["column"]; ev.OldText != "In progress" || ev.NewText != "" { // a deleted column: no raw id as its name
+		t.Errorf("move to a deleted column = %+v", ev)
 	}
 }

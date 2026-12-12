@@ -256,7 +256,8 @@ function TextProperty({
         maxLength={maxLength}
         error={error}
         autoComplete="off"
-        onChange={(e) => setDraft({ text: e.target.value, base: draft?.base ?? issue })}
+        // Back to the saved value: no edit, so the field follows the card again.
+        onChange={(e) => setDraft(e.target.value === text ? undefined : { text: e.target.value, base: draft?.base ?? issue })}
       />
       {dirty && (
         <div className="issue-form-actions">

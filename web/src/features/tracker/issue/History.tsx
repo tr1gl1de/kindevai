@@ -44,11 +44,12 @@ export function eventText(t: TFunction, lng: string, ev: IssueEvent, columns: re
     case "blockedNote":
       return ev.new ? t("issue.ev_noteSet", { note: ev.new }) : t("issue.ev_noteCleared");
     case "column": {
-      const name = (v: string) => {
-        const c = columns.find((x) => x.name === v);
-        return c ? columnTitle(t, c) : v;
+      const name = (text: string | undefined, raw: string) => {
+        const c = columns.find((x) => x.name === text);
+        // The agent's events hold column ids; a deleted column has no name left.
+        return c ? columnTitle(t, c) : text || (ev.actor === "agent" ? t("issue.ev_deletedColumn") : raw);
       };
-      return t("issue.ev_column", { from: name(ev.oldText ?? ev.old), to: name(ev.newText ?? ev.new) });
+      return t("issue.ev_column", { from: name(ev.oldText, ev.old), to: name(ev.newText, ev.new) });
     }
     case "link": {
       const [kind = "", key = ""] = (ev.new || ev.old).split(" ");

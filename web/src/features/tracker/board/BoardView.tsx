@@ -212,7 +212,23 @@ export function BoardView({
 
   const columnOf = (id: string) => (columnIds.includes(id) ? id : view.issues.find((c) => c.id === id)?.columnId);
 
+  // A drag that ends over the card's title ends in a click on its link. @dnd-kit only keeps that click from React's
+  // handlers, so the browser itself would follow the link and reload the app: while a card is dragged, and a moment
+  // after, no click does anything.
+  const allowClicks = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => allowClicks.current?.(), []);
+  const blockClicks = () => {
+    allowClicks.current?.();
+    const block = (e: Event) => e.preventDefault();
+    window.addEventListener("click", block, true);
+    allowClicks.current = () => window.removeEventListener("click", block, true);
+  };
+  const dragOver = () => {
+    window.setTimeout(() => allowClicks.current?.(), 50);
+  };
+
   const onDragStart = ({ active }: DragStartEvent) => {
+    blockClicks();
     const origin = spotOf(board, String(active.id));
     if (origin) setDrag({ cardId: String(active.id), spot: origin });
   };
@@ -233,6 +249,7 @@ export function BoardView({
   };
 
   const onDragEnd = ({ over }: DragEndEvent) => {
+    dragOver();
     const d = drag;
     setDrag(null);
     if (!d || !over) return; // released outside the columns: the card stays where it was
@@ -296,7 +313,10 @@ export function BoardView({
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
-        onDragCancel={() => setDrag(null)}
+        onDragCancel={() => {
+          dragOver();
+          setDrag(null);
+        }}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t("board.instructions") } }}
       >
         <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined}>

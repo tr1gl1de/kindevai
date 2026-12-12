@@ -3961,6 +3961,7 @@ export const en = {
     ev_description: "Changed the description",
     ev_changed: "{{field}}: {{from}} → {{to}}",
     ev_none: "none",
+    ev_deletedColumn: "a deleted column",
     ev_column: "Moved it from {{from}} to {{to}}",
     ev_noteSet: "Blocked: {{note}}",
     ev_noteCleared: "Cleared the blocker note",

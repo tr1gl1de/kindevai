@@ -52,13 +52,16 @@ func (s *Service) History(ctx context.Context, a projects.Actor, key string, lim
 	for _, l := range ls {
 		labels[l.ID] = l.Name
 	}
-	text := func(field, v string) string {
+	text := func(actor, field, v string) string {
 		switch field {
 		case "assignee":
 			return names[domain.Assignee(v).UserID()]
 		case "column": // the agent's moves name column ids, people's moves their names
 			if c, ok := cols[v]; ok {
 				return c.Name
+			}
+			if actor == ActorAgent {
+				return "" // the id of a column deleted since
 			}
 			return v
 		case "labels":
@@ -76,7 +79,7 @@ func (s *Service) History(ctx context.Context, a projects.Actor, key string, lim
 	out := make([]HistoryEntry, len(evs))
 	for n, e := range evs {
 		out[n] = HistoryEntry{IssueEvent: e, ActorName: names[domain.Assignee(e.Actor).UserID()],
-			OldText: text(e.Field, e.Old), NewText: text(e.Field, e.New)}
+			OldText: text(e.Actor, e.Field, e.Old), NewText: text(e.Actor, e.Field, e.New)}
 	}
 	return out, nil
 }

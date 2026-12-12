@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./artifacts.css";
 
 /*
  * Markdown for untrusted agent files (KIN-135). Only React elements from a fixed set are produced — headings,

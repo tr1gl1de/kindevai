@@ -3959,6 +3959,7 @@ export const ru: Messages = {
     ev_description: "Изменено описание",
     ev_changed: "{{field}}: {{from}} → {{to}}",
     ev_none: "нет",
+    ev_deletedColumn: "удалённая колонка",
     ev_column: "Перенос из «{{from}}» в «{{to}}»",
     ev_noteSet: "Блокер: {{note}}",
     ev_noteCleared: "Причина блокировки убрана",

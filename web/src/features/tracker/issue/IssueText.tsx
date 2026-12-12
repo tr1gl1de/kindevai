@@ -10,7 +10,6 @@ import { FormAlert } from "../../../ui/feedback";
 import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
 import { MarkdownView } from "../../artifacts/markdown";
-import "../../artifacts/artifacts.css";
 import { useSaveIssue } from "./api";
 import { EditConflict, type IssueChanges } from "./model";
 

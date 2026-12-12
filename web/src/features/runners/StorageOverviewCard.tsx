@@ -8,6 +8,7 @@ import { formatDateTime } from "../../ui/format";
 import { useStorageOverview } from "./queries";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { OutputStorageSummary } from "./OutputStorageSummary";
+import { StorageMeter } from "./StorageMeter";
 import "./runners.css";
 import { Skeleton } from "../../ui/Skeleton";
 import { Name } from "../../ui/CliText";
@@ -77,8 +78,7 @@ function VolumeRow({ v, machine }: { v: StorageVolume; machine: string }) {
   const used = Math.round(v.usedPercent);
   return (
     <div className={`volume level-${v.level}${v.stale ? " stale" : ""}`}>
-      <meter min={0} max={100} low={75} high={85} optimum={0} value={used}
-        aria-label={t("storage.fullestLabel", { machine, role, percent: used })} />
+      <StorageMeter label={`${machine}, ${role}`} percent={used} level={v.level} stale={v.stale} />
       <p>
         <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>{" "}
         {t("storage.fullest", { role, percent: used })}

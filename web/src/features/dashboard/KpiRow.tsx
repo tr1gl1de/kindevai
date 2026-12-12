@@ -13,9 +13,11 @@ type Polarity = "good" | "bad" | "neutral";
  * A stat tile (dataviz: label, value, delta vs a named period). The delta is always text with its sign or words, so
  * the colour only repeats what the text says; text keeps the text inks, the arrow alone wears the status colour.
  */
-function StatTile({ label, value, delta, tone, footer }: {
+function StatTile({ label, value, none, delta, tone, footer }: {
   label: string;
   value: string;
+  /** The value is words for "no data yet", not a figure: they wrap at the text size instead of being cut (KIN-268). */
+  none?: boolean;
   delta?: Delta;
   tone?: "warn";
   footer?: ReactNode;
@@ -25,7 +27,7 @@ function StatTile({ label, value, delta, tone, footer }: {
     <li className={["stat-tile", tone].filter(Boolean).join(" ")}>
       <article aria-labelledby={id}>
         <p id={id} className="stat-label">{label}</p>
-        <p className="stat-value">{value}</p>
+        <p className={none ? "stat-value stat-none" : "stat-value"}>{value}</p>
         {delta && (
           <p className={`stat-delta delta-${delta.tone}`}>
             <span className="delta-arrow" aria-hidden="true">{delta.dir > 0 ? "▲" : delta.dir < 0 ? "▼" : "–"}</span>
@@ -95,6 +97,7 @@ export function KpiRow({ o }: { o: Overview }) {
         <StatTile
           label={t("overview.leadTime")}
           value={lead.current === null ? t("overview.leadNone") : duration(lead.current)}
+          none={lead.current === null}
           delta={leadDelta}
         />
         {o.runners && (

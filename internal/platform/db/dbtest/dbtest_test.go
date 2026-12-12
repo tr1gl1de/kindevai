@@ -60,3 +60,35 @@ func TestPathIsAFreshFileInTheTestTempDir(t *testing.T) {
 		t.Fatalf("migrate = %d, %v; want a no-op", n, err)
 	}
 }
+
+// KIN-253: the counted database runs statements as the plain one and counts each of them, in transactions too.
+func TestOpenCountedCountsStatements(t *testing.T) {
+	t.Parallel()
+	d, c := dbtest.OpenCounted(t)
+	ctx := t.Context()
+	n := c.Count(func() {
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, "CREATE TABLE x(a INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO x(a) VALUES (?)", 7); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		var a int
+		if err := d.QueryRowContext(ctx, "SELECT a FROM x WHERE a = ?", 7).Scan(&a); err != nil || a != 7 {
+			t.Fatalf("a = %d, %v", a, err)
+		}
+	})
+	if n != 3 {
+		t.Fatalf("counted %d statements, want 3", n)
+	}
+	if n := c.Count(func() {}); n != 0 {
+		t.Fatalf("counted %d statements of nothing", n)
+	}
+}

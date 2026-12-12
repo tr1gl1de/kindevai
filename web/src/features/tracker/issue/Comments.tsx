@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { isApiError } from "../../../api/client";
 import type { IssueComment, IssueDetail, Me } from "../../../api/types";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
@@ -158,7 +159,7 @@ function CommentForm({ issueKey, comment, archived, onClose }: { issueKey: strin
           setText("");
           input.current?.focus();
         },
-        onError: (err) => refuse(errorMessage(t, err)),
+        onError: (err) => refuse(isApiError(err, "validation") && err.detail === "too_many_comments" ? t("issue.commentLimit") : errorMessage(t, err)),
       },
     );
   };

@@ -75,12 +75,16 @@ describe("storage overview on the dashboard", () => {
     expect(within(wsl).getByText(/Critical/)).toBeInTheDocument();
     expect(within(wsl).getByText(/Workspaces: 96% used/)).toBeInTheDocument();
     expect(within(wsl).getByText("Disk-heavy steps are paused on this runner")).toBeInTheDocument();
-    expect(within(wsl).getByRole("meter", { name: "wsl-box, Workspaces: 96% used" })).toHaveAttribute("value", "96");
+    const bar = within(wsl).getByRole("progressbar", { name: "wsl-box, Workspaces" }); // KIN-268: the shared Meter
+    expect(bar).toHaveAttribute("value", "96");
+    expect(bar).toHaveAttribute("aria-valuetext", "96% used");
+    expect(bar.closest(".meter")).toHaveClass("meter-danger"); // the tone of the badge beside it
     expect(within(wsl).queryByText(/in about 5 days/)).not.toBeInTheDocument(); // forecasts are on the Storage page
 
     const mac = within(card).getByRole("link", { name: "mac-mini" }).closest("li")!;
     expect(within(mac).getByText("Unreachable")).toBeInTheDocument();
     expect(within(mac).getByText(/Stale/)).toBeInTheDocument();
+    expect(within(mac).getByRole("progressbar").closest(".meter")).toHaveClass("meter-muted");
 
     const fresh = within(card).getByRole("link", { name: "new-box" }).closest("li")!;
     expect(within(fresh).getByText("No storage report yet")).toBeInTheDocument();
@@ -95,7 +99,7 @@ describe("storage overview on the dashboard", () => {
     const { container } = await renderApp("/");
     const card = await screen.findByRole("region", { name: "Storage" });
     expect(await within(card).findByText("Runner output (server database)")).toBeInTheDocument();
-    expect(within(card).getByRole("meter", { name: "Runner output: 100% of the limit used" })).toHaveAttribute("value", "100");
+    expect(within(card).getByRole("progressbar", { name: "Runner output (server database)" })).toHaveAttribute("value", "100");
     expect(within(card).getByText("Full")).toBeInTheDocument();
     expect(within(card).getByText(/1\.1 GB of 1\.1 GB used \(100%\)/)).toBeInTheDocument();
     expect(within(card).getByText(/Output storage is full: new output of active runs is saved without its text/)).toBeInTheDocument();

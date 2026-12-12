@@ -94,6 +94,7 @@ describe("Infrastructure → Storage page", () => {
     const chart = within(ws).getByRole("img", { name: /Used space of Workspaces over the last 7 days: from 50% to 62%/ });
     expect(chart).toBeInTheDocument();
     expect(within(ws).getByText("62% used")).toBeInTheDocument();
+    expect(within(ws).getByRole("progressbar", { name: "Workspaces" })).toHaveAttribute("value", "62");
     expect(within(ws).getByText(/38 GB free of 100 GB/)).toBeInTheDocument();
     const forecast = within(ws).getByRole("table", { name: "Forecast" });
     expect(within(forecast).getByRole("row", { name: /Last 7 days.*\+2 GB per day.*in about 12 days.*in about 14 days/ })).toBeInTheDocument();
@@ -126,7 +127,7 @@ describe("Infrastructure → Storage page", () => {
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
     const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
-    expect(within(sec).getByRole("meter", { name: "Runner output: 95% of the limit used" })).toHaveAttribute("value", "95");
+    expect(within(sec).getByRole("progressbar", { name: "Runner output (server database)" })).toHaveAttribute("value", "95");
     expect(within(sec).getByText("Near the limit")).toBeInTheDocument();
     expect(within(sec).getByText("1.1 GB (1024 MiB)")).toBeInTheDocument();
     expect(within(sec).getByText("--runner-output-limit-mb")).toBeInTheDocument();
@@ -149,7 +150,7 @@ describe("Infrastructure → Storage page", () => {
       json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
     const { container } = await renderApp("/infrastructure/storage");
     const sec = await screen.findByRole("region", { name: "Agent artifacts" });
-    expect(within(sec).getByRole("meter", { name: "Agent artifacts: 25% of the quota used" })).toHaveAttribute("value", "25");
+    expect(within(sec).getByRole("progressbar", { name: "Agent artifacts" })).toHaveAttribute("value", "25");
     expect(within(sec).getByText(/in 3 files/)).toBeInTheDocument();
     expect(within(sec).getByText("--artifacts-quota-mb")).toBeInTheDocument();
     await expectAccessible(container);
@@ -162,7 +163,7 @@ describe("Infrastructure → Storage page", () => {
       json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
     await renderApp("/infrastructure/storage", "ru");
     const sec = await screen.findByRole("region", { name: "Артефакты агентов" });
-    expect(within(sec).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(sec).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(within(sec).getByText(/1 файл, без квоты/)).toBeInTheDocument();
   });
 

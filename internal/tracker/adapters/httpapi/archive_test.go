@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/tracker/app"
@@ -355,4 +356,25 @@ func (s switchingIntake) Receive(ctx context.Context, userID, issueID, id, name 
 	f, release, err := s.FileIntake.Receive(ctx, userID, issueID, id, name, body)
 	s.received()
 	return f, release, err
+}
+
+// KIN-253 (decision): retention goes on in an archive. Nobody can delete its files by hand, so without it they would stay
+// forever; their names, sizes and reasons stay on the cards.
+func TestRetentionGoesOnInAnArchive(t *testing.T) {
+	t.Parallel()
+	a := newArchive(t)
+	if w := a.do("admin", "DELETE", "/api/issues/"+a.card.Key+"/attachments/"+a.file.ID, nil); w.Code != http.StatusConflict {
+		t.Fatalf("delete by hand = %d", w.Code)
+	}
+	if n, err := a.svc.SweepAttachments(t.Context()); err != nil || n != 0 {
+		t.Fatalf("a fresh file was removed: %d %v", n, err)
+	}
+	a.later(31 * 24 * time.Hour)
+	if n, err := a.svc.SweepAttachments(t.Context()); err != nil || n != 1 {
+		t.Fatalf("removed %d, %v", n, err)
+	}
+	l := a.list("alice", a.card.Key)
+	if len(l.Attachments) != 1 || l.Attachments[0].Name != "notes.md" || l.Attachments[0].PurgeReason != "expired" || len(a.files()) != 0 {
+		t.Fatalf("after retention: %+v, files %v", l.Attachments, a.files())
+	}
 }

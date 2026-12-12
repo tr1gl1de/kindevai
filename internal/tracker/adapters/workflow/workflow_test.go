@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -101,5 +102,23 @@ func TestAdapterReadsTasksByID(t *testing.T) {
 	}
 	if _, err := a.TasksByID(t.Context(), []string{"broken"}); err == nil {
 		t.Fatal("a failed read was swallowed")
+	}
+}
+
+// KIN-296: the workflow reads the tracker's refusals of a task's card as its own errors.
+func TestCardErrorsAreTranslated(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[error]error{tracker.ErrTooManyIssues: workflowapp.ErrBoardFull, tracker.ErrNotFound: domain.ErrNotFound,
+		tracker.ErrForbidden: workflowapp.ErrForbidden} {
+		if err := cardError(fmt.Errorf("adding: %w", in)); !errors.Is(err, want) {
+			t.Errorf("%v -> %v, want %v", in, err, want)
+		}
+	}
+	var ve *domain.ValidationError
+	if err := cardError(&tracker.ValidationError{Field: "title", Code: "title_format"}); !errors.As(err, &ve) || ve.Field != "title" {
+		t.Errorf("validation -> %v", err)
+	}
+	if err := cardError(nil); err != nil {
+		t.Errorf("nil -> %v", err)
 	}
 }

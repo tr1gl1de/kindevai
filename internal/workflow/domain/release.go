@@ -17,9 +17,9 @@ type ReleaseEntry struct {
 const maxReleaseEntries = 100
 
 // ReleaseText is the title and the description of the pull request of head into base: the tasks it carries, newest
-// first, and how many commits came from elsewhere. Task titles are other people's text: each goes into a code span,
+// first, and the number of commits; partial says that not all of them were searched for tasks. Task titles are other people's text: each goes into a code span,
 // where GitHub resolves no mention, closing keyword, link or markup.
-func ReleaseText(head, base string, entries []ReleaseEntry, commits int) (title, body string) {
+func ReleaseText(head, base string, entries []ReleaseEntry, commits int, partial bool) (title, body string) {
 	title = fmt.Sprintf("Release: %s → %s", head, base)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Everything in `%s` that is not in `%s` yet. Kindevai opened this pull request and keeps it up to date; "+
@@ -40,6 +40,9 @@ func ReleaseText(head, base string, entries []ReleaseEntry, commits int) (title,
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "Commits: %d. Some may come from outside Kindevai; see the Commits tab.\n", commits)
+	if partial {
+		b.WriteString("There are too many commits to list every task.\n")
+	}
 	return title, b.String()
 }
 

@@ -31,7 +31,7 @@ func (g *githubAPI) SaveReleasePullRequest(_ context.Context, _ domain.Secret, o
 }
 
 // KIN-292: the release pull request goes from the registered integration branch into main/master only, for the
-// project's own repository; its text carries the marker that says the platform may rewrite it.
+// project's own repository; its text is signed, so the platform rewrites only its own.
 func TestReleasePullRequestUsesTheRegistrysBranch(t *testing.T) {
 	t.Parallel()
 	e := newGitHubEnv(t)
@@ -47,7 +47,7 @@ func TestReleasePullRequestUsesTheRegistrysBranch(t *testing.T) {
 	if _, err := e.gh.SaveReleasePullRequest(ctx, in); err != nil {
 		t.Fatal(err)
 	}
-	if last := e.api.calls[len(e.api.calls)-1]; last != "release acme/api dev->main x\n\n"+domain.ReleaseMarker+"\n" {
+	if last := e.api.calls[len(e.api.calls)-1]; last != "release acme/api dev->main "+domain.SignReleaseText("Release", "x") {
 		t.Fatalf("call %q", last)
 	}
 	n := len(e.api.calls)

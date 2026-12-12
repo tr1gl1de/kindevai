@@ -955,7 +955,7 @@ func (s *GitHubService) SaveReleasePullRequest(ctx context.Context, in ReleaseIn
 		return domain.PullRequestRef{}, err
 	}
 	return s.API.SaveReleasePullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: in.Base, Head: head,
-		Title: in.Title, Body: in.Body + "\n\n" + domain.ReleaseMarker + "\n"})
+		Title: in.Title, Body: domain.SignReleaseText(in.Title, in.Body)})
 }
 
 // projectRepository returns the registered repository ("owner/name") of the project (domain.ErrNotFound otherwise).

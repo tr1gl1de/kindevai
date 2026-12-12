@@ -155,7 +155,7 @@ func TestOneReleasePullRequestIsKeptUpToDate(t *testing.T) {
 	if err != nil || u.Base != "master" || u.Ahead != 130 || len(u.Commits) != 130 {
 		t.Fatalf("%+v %v", u, err)
 	}
-	in := domain.PullRequestInput{Head: "dev", Base: u.Base, Title: "Release", Body: "one\n" + domain.ReleaseMarker}
+	in := domain.PullRequestInput{Head: "dev", Base: u.Base, Title: "Release", Body: domain.SignReleaseText("Release", "one")}
 	if pr, err := c.SaveReleasePullRequest(ctx, tok, "acme", "api", in); err != nil || pr.Number != 9 || pr.Reused {
 		t.Fatalf("opened %+v %v", pr, err)
 	}
@@ -164,13 +164,23 @@ func TestOneReleasePullRequestIsKeptUpToDate(t *testing.T) {
 			t.Fatalf("reused %+v %v", pr, err)
 		}
 	}
-	in.Body = "two\n" + domain.ReleaseMarker
+	in.Body = domain.SignReleaseText("Release", "two")
 	if _, err := c.SaveReleasePullRequest(ctx, tok, "acme", "api", in); err != nil || f.pr["body"] != in.Body {
 		t.Fatalf("updated %v %v", f.pr, err)
 	}
-	f.pr["body"] = "a person's own words"
-	if pr, err := c.SaveReleasePullRequest(ctx, tok, "acme", "api", in); err != nil || pr.Number != 9 || f.pr["body"] != "a person's own words" {
-		t.Fatalf("a person's pull request: %v %v", f.pr, err)
+	ours := f.pr["body"].(string)
+	in.Body = domain.SignReleaseText("Release", "three")
+	for name, edit := range map[string][2]string{
+		"own words":           {"Release", "a person's own words"},
+		"edited, marker kept": {"Release", "note: wait for QA\n" + ours},
+		"after the marker":    {"Release", ours + "\nnote: wait for QA"},
+		"title only":          {"Release 2.0", ours},
+	} {
+		f.pr["title"], f.pr["body"] = edit[0], edit[1]
+		if pr, err := c.SaveReleasePullRequest(ctx, tok, "acme", "api", in); err != nil || pr.Number != 9 ||
+			f.pr["title"] != edit[0] || f.pr["body"] != edit[1] {
+			t.Fatalf("%s: %v %v", name, f.pr, err)
+		}
 	}
 	if !slices.Equal(f.writes, []string{"POST /pulls", "PATCH /pulls/9"}) {
 		t.Errorf("writes %v", f.writes)

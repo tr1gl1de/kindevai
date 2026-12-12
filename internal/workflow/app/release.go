@@ -101,7 +101,7 @@ func (s *Service) HandleReleasePullRequest(ctx context.Context, d messaging.Deli
 	if err != nil {
 		return err
 	}
-	title, body := domain.ReleaseText(u.Head, u.Base, entries, u.Ahead)
+	title, body := domain.ReleaseText(u.Head, u.Base, entries, u.Ahead, u.Ahead > len(u.Commits))
 	pr, err := s.Releases.SaveReleasePullRequest(ctx, t.ProjectID, a.Repository, u.Base, title, body)
 	if err != nil {
 		return s.releaseFailed(ctx, t, a, err)

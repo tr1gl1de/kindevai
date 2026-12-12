@@ -77,7 +77,7 @@ func (c *Client) Unreleased(ctx context.Context, tok domain.Secret, owner, name,
 }
 
 // SaveReleasePullRequest opens the pull request of head into base, or returns the open one; the text of one the
-// platform wrote (domain.ReleaseMarker) is brought up to date, a person's is left alone.
+// platform wrote (domain.ReleaseTextIsOurs) is brought up to date, one a person wrote or edited is left alone.
 func (c *Client) SaveReleasePullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error) {
 	marked, err := allowRelease(ctx, owner, name, in.Head, in.Base)
 	if err != nil {
@@ -115,7 +115,7 @@ func (c *Client) updateRelease(ctx context.Context, tok domain.Secret, owner, na
 	if _, err := c.call(ctx, http.MethodGet, path, tok.Reveal(), nil, &cur, http.StatusOK); err != nil {
 		return pr, false, err
 	}
-	if !domain.ReleaseTextIsOurs(cur.Body) || cur.Title == in.Title && domain.SameText(cur.Body, in.Body) {
+	if !domain.ReleaseTextIsOurs(cur.Title, cur.Body) || cur.Title == in.Title && domain.SameText(cur.Body, in.Body) {
 		return pr, true, nil
 	}
 	// No base and no state: only the text changes.

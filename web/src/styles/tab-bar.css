@@ -1,4 +1,4 @@
-/* The main navigation below 1024 px and in the Telegram Mini App (KIN-271): five tabs at the bottom edge. --bottom-bar
+/* The main navigation below 1024 px, so on phones and in the Mini App (KIN-271): five tabs at the bottom edge. --bottom-bar
    is the height it takes from the page: its end padding, the toast, the drawer and scrolling to a focused control. */
 :root:has(.tab-bar) {
   --bottom-bar: 60px;

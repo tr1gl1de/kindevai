@@ -192,6 +192,7 @@ describe("old addresses", () => {
     expect(navPageOf("/projects/p1/autonomy")).toBe("projects");
     expect(navPageOf("/issues/PAY-5")).toBe("board");
     expect(navPageOf("/no-such-page")).toBeUndefined();
+    expect(navPageOf("/constructor")).toBeUndefined();
   });
 });
 
@@ -228,6 +229,15 @@ describe("the tab bar on phones and in the Mini App", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // The current page is behind More: the tab says so.
     expect(within(menu()).getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("leaves the place to the sidebar in a Mini App window as wide as a desktop", async () => {
+    restore = stubViewport(1100);
+    as(owner);
+    await renderApp("/", "en", launch);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(within(menu()).getAllByRole("link")).toHaveLength(9);
+    expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
   });
 
   it("closes the sheet on the page that is already open", async () => {

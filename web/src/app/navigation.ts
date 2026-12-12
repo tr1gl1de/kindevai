@@ -57,5 +57,8 @@ const OWNER: Record<string, NavPage> = {
 };
 
 /** The menu item a page belongs to; undefined for the account pages and unknown addresses. */
-export const navPageOf = (pathname: string): NavPage | undefined =>
-  /^\/projects\/[^/]+\/board$/.test(pathname) ? "board" : OWNER[pathname.split("/")[1] ?? ""];
+export function navPageOf(pathname: string): NavPage | undefined {
+  if (/^\/projects\/[^/]+\/board$/.test(pathname)) return "board";
+  const segment = pathname.split("/")[1] ?? "";
+  return Object.hasOwn(OWNER, segment) ? OWNER[segment] : undefined;
+}

@@ -137,6 +137,7 @@ function useContextPanel(userId: string, column: boolean, filled: boolean) {
   // Open for the page it was opened on: choosing another page closes it.
   const { pathname } = useLocation();
   const [openOn, setOpenOn] = useState<string | null>(null);
+  if (column && openOn !== null) setOpenOn(null); // the window grew: the drawer does not come back when it shrinks
   const drawerOpen = openOn === pathname;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);

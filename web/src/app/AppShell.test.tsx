@@ -1,5 +1,5 @@
 // The shell: project tree, context panel and user menu. The menu itself is in navigation.test.tsx (KIN-271).
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -175,6 +175,20 @@ describe("business IDE layout", () => {
     expect(screen.getByRole("main")).not.toHaveAttribute("inert");
     // The drawer is not remembered: it starts closed again.
     expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
+  });
+
+  it("does not reopen the drawer after the window was wide enough for the column", async () => {
+    const viewport = stubViewport(1280);
+    restore = viewport;
+    ideServer();
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Context panel" }));
+    expect(screen.getByRole("complementary", { name: "Context" })).toBeInTheDocument();
+    act(() => viewport.resize(1440));
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    act(() => viewport.resize(1280));
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
   });
 
   it.each([

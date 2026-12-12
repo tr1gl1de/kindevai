@@ -11,7 +11,7 @@ const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.Mor
 const TABS = ["overview", "inbox", "board", "tasks"] as const;
 
 /**
- * The main navigation below 1024 px and in the Telegram Mini App (KIN-271): four tabs and "More", a sheet with the rest
+ * The main navigation below 1024 px, so on phones and in the Telegram Mini App's window (KIN-271): four tabs and "More", a sheet with the rest
  * of the menu. A member has one page left, so it takes the fifth place itself. The bar steps aside for the on-screen
  * keyboard and for Telegram's Main button (styles/tab-bar.css).
  */

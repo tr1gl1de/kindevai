@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
-import type { IssueDetail, IssueRun, TaskState, TrackerProvider, WaitReason } from "../../../api/types";
+import type { IssueDetail, IssueRun, TaskState, WaitReason } from "../../../api/types";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
@@ -14,6 +14,7 @@ import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { TaskStateBadge } from "../../tasks/badges";
 import { useIssueRuns, useRunAgent } from "./api";
+import { isArchived } from "./model";
 
 const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
 
@@ -46,19 +47,20 @@ export function runErrorMessage(t: TFunction, e: unknown): string {
  * The card's agent: its task's live state, "Run with agent" with the reason when it is not available (role, YouTrack
  * project, active task, open blocking cards — which only the Owner may override, confirmed), and the previous runs.
  */
-export function AgentPanel({ issue, isOwner, provider }: { issue: IssueDetail; isOwner: boolean; provider?: TrackerProvider }) {
+export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const run = useRunAgent(issue);
   const runs = useIssueRuns(issue.key);
   const [confirm, setConfirm] = useState<"run" | "force">();
   const [error, setError] = useState<string>();
+  const archived = isArchived(issue);
   const task = issue.task;
   const active = !!task && !ended(task.state);
   const blockers = issue.links.filter((l) => l.kind === "blocked_by" && !l.issue.done);
   const blocked = blockers.length > 0;
   const previous = (runs.data ?? []).filter((r) => r.taskId !== task?.id);
-  const reason = !issue.canRun ? t("issue.runNoRight") : provider === "youtrack" ? t("issue.runYouTrack") : active ? t("issue.runActive") : undefined;
+  const reason = archived ? t("issue.runYouTrack") : !issue.canRun ? t("issue.runNoRight") : active ? t("issue.runActive") : undefined;
   const how = task?.state === "FAILED" ? "retry" : task || previous.length > 0 ? "runAgain" : "run";
   const label = t(`issue.${how}`);
   const whyId = useId();
@@ -83,7 +85,7 @@ export function AgentPanel({ issue, isOwner, provider }: { issue: IssueDetail; i
           </Link>
         </p>
       )}
-      {blocked && !active && (
+      {blocked && !active && !archived && (
         <div className="issue-blocked" id={reason ? undefined : whyId}>
           <h3>{t("issue.blockedTitle")}</h3>
           <p>{t("issue.blockedText")}</p>
@@ -100,7 +102,7 @@ export function AgentPanel({ issue, isOwner, provider }: { issue: IssueDetail; i
         </div>
       )}
       <FormAlert message={error} />
-      {!active && (
+      {!active && !archived && (
         <div className="issue-form-actions">
           <Button
             variant="primary"

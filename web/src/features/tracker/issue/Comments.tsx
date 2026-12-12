@@ -17,6 +17,7 @@ import { useUnsavedChanges } from "../../../ui/unsaved";
 import { MarkdownView } from "../../artifacts/markdown";
 import { useChangeComment, useComments } from "./api";
 import { tooBig } from "./IssueText";
+import { isArchived } from "./model";
 
 const MAX_COMMENT_KB = 16;
 
@@ -42,7 +43,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
           {t("issue.moreComments")}
         </Button>
       )}
-      <CommentForm issueKey={issue.key} />
+      <CommentForm issueKey={issue.key} archived={isArchived(issue)} />
     </Card>
   );
 }
@@ -55,7 +56,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
   const [error, setError] = useState<string>();
   const item = useRef<HTMLLIElement>(null);
   const name = c.authorKind === "agent" ? t("issue.agent") : c.authorKind === "system" ? t("issue.system") : c.authorName || t("issue.someone");
-  const own = c.authorKind === "user" && c.authorId === me.id;
+  const own = c.authorKind === "user" && c.authorId === me.id && !isArchived(issue);
   const focusItem = () => item.current?.focus();
   return (
     <li ref={item} tabIndex={-1} className="issue-comment" data-author={c.authorKind} aria-label={t("issue.commentBy", { name })}>
@@ -122,8 +123,11 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
   );
 }
 
-/** Adds a comment, or edits the given one; what was typed stays until the server has it. */
-function CommentForm({ issueKey, comment, onClose }: { issueKey: string; comment?: IssueComment; onClose?: () => void }) {
+/**
+ * Adds a comment, or edits the given one; what was typed stays until the server has it. A card archived meanwhile
+ * takes no new comment, but a text already typed is not thrown away.
+ */
+function CommentForm({ issueKey, comment, archived, onClose }: { issueKey: string; comment?: IssueComment; archived?: boolean; onClose?: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const change = useChangeComment(issueKey);
@@ -158,6 +162,7 @@ function CommentForm({ issueKey, comment, onClose }: { issueKey: string; comment
       },
     );
   };
+  if (archived && !text) return null;
   return (
     <form className="issue-comment-form" onSubmit={submit} noValidate>
       <TextAreaField

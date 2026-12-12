@@ -11,7 +11,7 @@ import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
 import { MarkdownView } from "../../artifacts/markdown";
 import { useSaveIssue } from "./api";
-import { EditConflict, type IssueChanges } from "./model";
+import { EditConflict, isArchived, type IssueChanges } from "./model";
 
 const MAX_TITLE = 200;
 const MAX_DESCRIPTION_KB = 64;
@@ -39,7 +39,7 @@ export function IssueText({ issue }: { issue: IssueDetail }) {
       className="issue-text"
       title={t("issue.description")}
       actions={
-        !editing && (
+        !editing && !isArchived(issue) && (
           <Button ref={opener} variant="ghost" size="sm" onClick={() => setEditing(true)}>
             {t("issue.edit")}
           </Button>

@@ -84,7 +84,8 @@ func settingsToken(st domain.Settings, cols []domain.Column) int64 {
 
 // UpdateSettings is PUT /api/projects/{id}/tracker: the Owner and the project admin change the key (only while the
 // project has no cards), the columns (left-out columns are deleted, only empty ones), the auto-run column, the
-// state map and the provider (only while the project has no active agent tasks, owner decision §12-3).
+// state map and the provider (only while the project has no active agent tasks, owner decision §12-3). While the
+// provider is and stays YouTrack the rest cannot change (domain.ErrNotLocalTracker).
 func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectID string, in SettingsUpdate) (TrackerSettings, error) {
 	var out TrackerSettings
 	err := s.inTx(ctx, func(ctx context.Context) error {
@@ -145,6 +146,10 @@ func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectI
 		next.UpdatedAt = s.Now()
 		if err := next.Validate(); err != nil {
 			return err
+		}
+		// An archive keeps its board as it is (KIN-261); only the switch back to it gets through.
+		if p.archived() && !switched && (colsChanged || settingsChanged(p.settings, next)) {
+			return domain.ErrNotLocalTracker
 		}
 		if colsChanged {
 			// the auto-run column may be a new one: save the columns first, without the old auto-run reference

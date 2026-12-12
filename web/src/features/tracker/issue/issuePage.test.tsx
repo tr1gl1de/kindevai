@@ -483,12 +483,54 @@ describe("Run with agent", () => {
     expect(within(agent).getByRole("button", { name: "Run again" })).toBeEnabled();
   });
 
-  it("offers a retry of a failed task and nothing for a YouTrack project", async () => {
-    setup({ issue: { task: { id: "t1", state: "FAILED" } }, settings: { provider: "youtrack" } });
+  it("offers a retry of a failed task", async () => {
+    setup({ issue: { task: { id: "t1", state: "FAILED" } } });
     await open();
-    const run = within(await region("Agent")).getByRole("button", { name: "Retry with agent" });
-    await waitFor(() => expect(run).toBeDisabled());
-    expect(run).toHaveAccessibleDescription(/come from YouTrack/);
+    expect(within(await region("Agent")).getByRole("button", { name: "Retry with agent" })).toBeEnabled();
+  });
+});
+
+describe("a card of a YouTrack project (KIN-261)", () => {
+  const archived: Partial<IssueDetail> = {
+    provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" }, canRun: false, canManage: false,
+    labelIds: ["l-ui"], assignee: "user:u2", assigneeName: "anna.k", estimateMinutes: 90, blockedNote: "Waits for the bank",
+    links: [blocker], task: { id: "t1", state: "FAILED" },
+  };
+  const mine: IssueComment = { id: "m1", authorKind: "user", authorId: owner.id, authorName: owner.login, body: "Use the new badge", createdAt: at, deleted: false };
+
+  it("stays readable, says why nothing can be changed and offers no change", async () => {
+    setup({ issue: archived, settings: { provider: "youtrack" }, comments: [mine] });
+    server.use(http.get("/api/issues/DEMO-5/attachments", () =>
+      json({ attachments: [], canUpload: false, limits: { maxFileBytes: 1024, maxCardBytes: 4096, maxCardFiles: 10 } })));
+    const { container } = await open();
+    const note = await region("This card is read-only");
+    expect(within(note).getByRole("link", { name: "Open SHOP in YouTrack" })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
+    expect(within(note).getByRole("link", { name: "Tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
+    const details = await region("Details");
+    for (const text of ["To do", "Normal", "anna.k", "Waits for the bank", /1 hr,? 30 min|1h 30m/]) expect(within(details).getByText(text)).toBeInTheDocument();
+    expect(await within(details).findByText("ui")).toBeInTheDocument();
+    expect(await screen.findByText("Use the new badge")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /DEMO-9/ })).toBeInTheDocument();
+    expect(within(await region("Agent")).getByText(/come from YouTrack/)).toBeInTheDocument();
+    const main = within(screen.getByRole("main"));
+    expect(main.queryAllByRole("button").map((b) => b.textContent)).toEqual([]);
+    expect([...main.queryAllByRole("textbox"), ...main.queryAllByRole("combobox")]).toEqual([]);
+    await expectAccessible(container);
+  });
+
+  it("keeps a comment being written when the project switches, and says why it is not sent", async () => {
+    const user = userEvent.setup();
+    const { change } = setup();
+    server.use(http.post("/api/issues/DEMO-5/comments", () => {
+      change(archived);
+      return apiError(409, "not_local_tracker");
+    }));
+    await open();
+    await fill(user, await screen.findByLabelText("Add a comment"), "A long thought");
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    expect(await screen.findByText(/switched to YouTrack/)).toBeInTheDocument();
+    await region("This card is read-only");
+    expect(screen.getByLabelText("Add a comment")).toHaveValue("A long thought");
   });
 });
 

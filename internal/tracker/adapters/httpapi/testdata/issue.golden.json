@@ -50,6 +50,11 @@
   ],
   "canRun": true,
   "canManage": true,
+  "provider": "local",
+  "youtrackProject": {
+    "key": "SHOP",
+    "href": "https://youtrack.example/issues/SHOP"
+  },
   "source": {
     "provider": "youtrack",
     "key": "SHOP-12",

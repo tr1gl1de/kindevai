@@ -126,11 +126,11 @@ func (s *Service) Attachments(ctx context.Context, a projects.Actor, key string)
 	if err != nil {
 		return AttachmentList{}, err
 	}
-	out := AttachmentList{Items: items, CanUpload: p.access.CanEditIssues(), CanDelete: map[string]bool{},
+	out := AttachmentList{Items: items, CanUpload: p.change(p.access.CanEditIssues()) == nil, CanDelete: map[string]bool{},
 		Limits: s.Intake.Limits()}
 	var ids []string
 	for _, f := range items {
-		out.CanDelete[f.ID] = mayDelete(p.access, a, f)
+		out.CanDelete[f.ID] = p.change(mayDelete(p.access, a, f)) == nil
 		ids = append(ids, f.UploadedBy)
 	}
 	if out.Names, err = s.People.Names(ctx, ids); err != nil {
@@ -150,8 +150,8 @@ func (s *Service) UploadAttachment(ctx context.Context, a projects.Actor, key, n
 	if err != nil {
 		return domain.Attachment{}, err
 	}
-	if !p.access.CanEditIssues() {
-		return domain.Attachment{}, domain.ErrForbidden
+	if err := p.change(p.access.CanEditIssues()); err != nil {
+		return domain.Attachment{}, err
 	}
 	live, err := s.AttachmentRows.IssueAttachments(ctx, i.ID)
 	if err != nil {
@@ -169,10 +169,15 @@ func (s *Service) UploadAttachment(ctx context.Context, a projects.Actor, key, n
 	f.Name, f.ContentType, f.Kind, f.Size, f.SHA256, f.CreatedAt = stored.Name, stored.ContentType, stored.Kind,
 		stored.Size, stored.SHA256, s.Now()
 	err = s.inTx(ctx, func(ctx context.Context) error {
-		if _, cur, err := s.issueByKey(ctx, a, key); err != nil { // deleted meanwhile
+		p, cur, err := s.issueByKey(ctx, a, key)
+		if err != nil { // deleted meanwhile
 			return err
-		} else if cur.ID != i.ID {
+		}
+		if cur.ID != i.ID {
 			return domain.ErrNotFound
+		}
+		if err := p.change(p.access.CanEditIssues()); err != nil { // switched to YouTrack during the upload
+			return err
 		}
 		live, err := s.AttachmentRows.IssueAttachments(ctx, i.ID)
 		if err != nil {
@@ -251,8 +256,8 @@ func (s *Service) DeleteAttachment(ctx context.Context, a projects.Actor, key, i
 		if f.Purged() {
 			return nil
 		}
-		if !mayDelete(p.access, a, f) {
-			return domain.ErrForbidden
+		if err := p.change(mayDelete(p.access, a, f)); err != nil {
+			return err
 		}
 		if n, err := s.AttachmentRows.PurgeAttachments(ctx, []string{f.ID}, domain.PurgeDeleted, s.Now()); err != nil || n == 0 {
 			return err

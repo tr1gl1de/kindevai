@@ -12,14 +12,16 @@ import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { UnsavedChangesGuard } from "../../../ui/unsaved";
 import { CardAttachments } from "../../cardAttachments/CardAttachments";
+import { ArchiveNotice } from "../ArchiveNotice";
 import { AgentPanel } from "./AgentPanel";
 import { useTrackerSettings } from "../settings/api";
 import { useDeleteIssue, useIssuePage } from "./api";
 import { Comments } from "./Comments";
-import { Details } from "./Details";
+import { ArchivedDetails, Details } from "./Details";
 import { History } from "./History";
 import { IssueText } from "./IssueText";
 import { Links } from "./Links";
+import { isArchived } from "./model";
 import "../styles";
 
 // KIN-246: a card of the local tracker, /issues/:key (RFC KB KIN-A-34 §6).
@@ -55,6 +57,7 @@ function LoadedIssue({ issueKey, me }: { issueKey: string; me: Me }) {
 function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: React.ReactNode }) {
   const { t } = useTranslation();
   const settings = useTrackerSettings(issue.projectId);
+  const archived = isArchived(issue);
   return (
     <article className="issue-page">
       <Breadcrumb back={{ to: `/projects/${encodeURIComponent(issue.projectId)}/board`, label: t("issue.back"), className: "tap-link" }} />
@@ -69,12 +72,17 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
         </p>
       </header>
       {stale}
+      {archived && <ArchiveNotice what="card" projectId={issue.projectId} youtrack={issue.youtrackProject} />}
       <div className="issue-layout">
         <IssueText issue={issue} />
         <div className="issue-side">
-          <AgentPanel issue={issue} isOwner={me.role === "owner"} provider={settings.data?.provider} />
+          <AgentPanel issue={issue} isOwner={me.role === "owner"} />
           {settings.data ? (
-            <Details issue={issue} settings={settings.data} me={me} />
+            archived ? (
+              <ArchivedDetails issue={issue} settings={settings.data} />
+            ) : (
+              <Details issue={issue} settings={settings.data} me={me} />
+            )
           ) : settings.isError ? (
             <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
           ) : (

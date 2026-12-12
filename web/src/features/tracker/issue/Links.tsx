@@ -15,7 +15,7 @@ import { useNotify } from "../../../ui/notify";
 import { boardViewKey, fetchBoard } from "../board/api";
 import { boardPath, NO_FILTERS } from "../board/model";
 import { useChangeLink } from "./api";
-import { cardKey } from "./model";
+import { cardKey, isArchived } from "./model";
 
 const KINDS: readonly IssueLinkKind[] = ["blocked_by", "blocks", "relates"];
 
@@ -36,6 +36,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
   const change = useChangeLink(issue);
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLDivElement>(null);
+  const archived = isArchived(issue);
   return (
     <Card title={t("issue.links")} className="issue-links">
       <div ref={heading} tabIndex={-1} className="issue-links-list">
@@ -53,7 +54,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
                       {o.key} {o.title}
                     </Link>
                     <Badge tone={o.done ? "success" : "neutral"}>{t(o.done ? "issue.linkDone" : "issue.linkOpen")}</Badge>
-                    <Button
+                    {!archived && <Button
                       variant="ghost"
                       size="sm"
                       disabled={change.isPending}
@@ -74,7 +75,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
                       }}
                     >
                       {t("issue.removeLinkShort")}
-                    </Button>
+                    </Button>}
                   </li>
                 ))}
               </ul>
@@ -83,7 +84,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
         })}
       </div>
       <FormAlert message={error} />
-      <AddLink issue={issue} />
+      {!archived && <AddLink issue={issue} />}
     </Card>
   );
 }

@@ -64,15 +64,44 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
       <Assignee issue={issue} me={me} />
       <Labels issue={issue} />
       <Estimate issue={issue} />
-      {issue.source?.href && (
-        // KIN-252: the YouTrack issue an imported card was made from.
-        <Row label={t("trackerImport.source")}>
-          <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
-            {issue.source.key}
-          </a>
-        </Row>
-      )}
+      <Source issue={issue} />
     </Card>
+  );
+}
+
+/** KIN-261: the fields of a card in a read-only archive, as text. */
+export function ArchivedDetails({ issue, settings }: { issue: IssueDetail; settings: TrackerSettings }) {
+  const { t, i18n } = useTranslation();
+  const labels = useLabels(issue.projectId);
+  const column = settings.columns.find((c) => c.id === issue.columnId);
+  return (
+    <Card title={t("issue.details")} className="issue-details">
+      <Row label={t("issue.column")}>{column ? columnTitle(t, column) : "—"}</Row>
+      {issue.blockedNote && <Row label={t("issue.blockedNote")}>{issue.blockedNote}</Row>}
+      <Row label={t("board.priority")}>{t(`board.priority_${issue.priority}`)}</Row>
+      <Row label={t("board.assignee")}>
+        {issue.assignee === "agent" ? t("board.agent") : issue.assignee ? issue.assigneeName || t("issue.someone") : t("board.unassigned")}
+      </Row>
+      <Row label={t("board.labels")}>
+        <LabelChips issue={issue} labels={labels.data} />
+        {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
+      </Row>
+      <Row label={t("board.estimateLabel")}>{estimateText(issue.estimateMinutes, i18n.language) || "—"}</Row>
+      <Source issue={issue} />
+    </Card>
+  );
+}
+
+/** KIN-252: the YouTrack issue an imported card was made from. */
+function Source({ issue }: { issue: IssueDetail }) {
+  const { t } = useTranslation();
+  if (!issue.source?.href) return null;
+  return (
+    <Row label={t("trackerImport.source")}>
+      <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
+        {issue.source.key}
+      </a>
+    </Row>
   );
 }
 
@@ -325,7 +354,6 @@ function Labels({ issue }: { issue: IssueDetail }) {
   const labels = useLabels(issue.projectId);
   const [editing, setEditing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const shown = issue.labelIds.map((id) => labels.data?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (editing && labels.data) {
     return (
       <LabelForm
@@ -340,15 +368,7 @@ function Labels({ issue }: { issue: IssueDetail }) {
   }
   return (
     <Row label={t("board.labels")}>
-      {shown.length > 0 ? (
-        <ul className="board-card-labels">
-          {shown.map((l) => (
-            <LabelChip key={l.id} l={l} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">{t("issue.noLabels")}</p>
-      )}
+      <LabelChips issue={issue} labels={labels.data} />
       {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
       <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
         {t("issue.editLabels")}
@@ -357,12 +377,21 @@ function Labels({ issue }: { issue: IssueDetail }) {
   );
 }
 
-const LabelChip = ({ l }: { l: IssueLabel }) => (
-  <li>
-    <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-    {l.name}
-  </li>
-);
+function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel[] }) {
+  const { t } = useTranslation();
+  const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
+  if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
+  return (
+    <ul className="board-card-labels">
+      {shown.map((l) => (
+        <li key={l.id}>
+          <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
+          {l.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: IssueLabel[]; onClose: () => void }) {
   const { t } = useTranslation();

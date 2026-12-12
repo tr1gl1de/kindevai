@@ -108,6 +108,38 @@ describe("board page", () => {
     await expectStatus("DEMO-1 moved to In progress.");
   });
 
+  it("is a read-only archive in a YouTrack project: cards to read, where the tasks are, nothing to change", async () => {
+    setup({ board: boardFixture({ provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" } }) });
+    const { container } = await renderApp("/projects/p1/board");
+    const note = await screen.findByRole("region", { name: "This board is read-only" });
+    expect(within(note).getByRole("link", { name: "Open SHOP in YouTrack" })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
+    expect(within(note).getByRole("link", { name: "Tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
+    expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]);
+    expect(screen.getByRole("link", { name: "Set up CI" })).toHaveAttribute("href", "/issues/DEMO-1");
+    expect(within(boardEl()).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drag a card|can move and create cards/)).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("explains the archive in Russian, also without a linked YouTrack project", async () => {
+    setup({ board: boardFixture({ provider: "youtrack" }) });
+    await renderApp("/projects/p1/board", "ru");
+    const note = await screen.findByRole("region", { name: "Доска только для чтения" });
+    expect(within(note).getAllByRole("link")).toHaveLength(1);
+    expect(within(note).getByRole("link", { name: "Настройки трекера" })).toBeInTheDocument();
+  });
+
+  it("says why a card is not created when the project has just switched to YouTrack", async () => {
+    setup();
+    server.use(http.post("/api/projects/p1/issues", () => apiError(409, "not_local_tracker")));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Add card to To do" }));
+    await fill(user, screen.getByLabelText("Card title"), "Late");
+    await user.click(screen.getByRole("button", { name: "Create card" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/switched to YouTrack/);
+  });
+
   it("moves a card with the keyboard: Space picks it up, arrows move it, Space drops it with the right neighbours", async () => {
     const { moves } = setup();
     const user = userEvent.setup();

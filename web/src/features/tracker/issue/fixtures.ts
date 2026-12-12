@@ -21,6 +21,7 @@ export const issueFixture = (over: Partial<IssueDetail> = {}): IssueDetail => ({
   links: [],
   canRun: true,
   canManage: true,
+  provider: "local",
   ...over,
 });
 

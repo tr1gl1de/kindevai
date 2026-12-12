@@ -7,8 +7,8 @@ import { storedName, TASK_STATES, toDraft } from "./model";
 import { StateTarget } from "./StateTarget";
 import { useCategoryName } from "./useCategoryName";
 
-/** The board settings as a project member reads them. */
-export function ReadOnlySettings({ settings: s }: { settings: TrackerSettings }) {
+/** The board settings as text: for members (note: who may change them), and for everyone while YouTrack is in use. */
+export function ReadOnlySettings({ settings: s, note }: { settings: TrackerSettings; note: boolean }) {
   const { t } = useTranslation();
   const categoryName = useCategoryName();
   const name = (c: BoardColumn) => storedName(c, categoryName);
@@ -22,7 +22,7 @@ export function ReadOnlySettings({ settings: s }: { settings: TrackerSettings })
   ];
   return (
     <>
-      <p className="muted">{t("trackerSettings.readOnly")}</p>
+      {note && <p className="muted">{t("trackerSettings.readOnly")}</p>}
       <Card title={t("trackerSettings.boardTitle")} headingLevel={3}>
         <DescriptionList
           items={[

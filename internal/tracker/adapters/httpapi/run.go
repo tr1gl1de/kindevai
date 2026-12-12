@@ -64,7 +64,7 @@ func (h *RunHandler) fail(w http.ResponseWriter, err error) {
 			"blocked by issues that are not done: "+strings.Join(blocked.Keys, ", "))
 	case errors.Is(err, app.ErrRunActive):
 		httpx.WriteError(w, http.StatusConflict, "task_active", "the card's agent task is still active")
-	case errors.Is(err, app.ErrNotLocalProject):
+	case errors.Is(err, domain.ErrNotLocalTracker):
 		httpx.WriteError(w, http.StatusConflict, "not_local_tracker", "the project uses YouTrack")
 	case errors.Is(err, domain.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", "the card changed; try again")

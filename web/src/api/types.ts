@@ -2191,6 +2191,13 @@ export interface Board {
   issues: IssueCard[];
   labels: IssueLabel[];
   doneTruncated: boolean;
+  youtrackProject?: LinkedYouTrackProject;
+}
+
+/** KIN-261: the YouTrack project a read-only board (provider youtrack) points to; absent while none is linked. */
+export interface LinkedYouTrackProject {
+  key: string;
+  href: string;
 }
 
 export interface LinkedIssue {
@@ -2215,6 +2222,9 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** "youtrack": the card is in a read-only archive (KIN-261). */
+  provider: TrackerProvider;
+  youtrackProject?: LinkedYouTrackProject;
   /** The YouTrack issue an imported card was made from (KIN-252). */
   source?: IssueRef;
 }

@@ -129,12 +129,12 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
-		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts),
+		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts, h.now()),
 		CanDeleteAttachments: th.CanDeleteAttachments}
 	for _, m := range th.Messages {
 		v := messageView(m)
 		if list := th.Attachments[m.ID]; len(list) > 0 {
-			v.Attachments = attachmentViews(list)
+			v.Attachments = attachmentViews(list, h.now())
 		}
 		if list := th.Artifacts[m.ID]; len(list) > 0 {
 			v.Artifacts = artifactViews(list)
@@ -168,7 +168,7 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, err)
 			return
 		}
-		v.Attachments = attachmentViews(list)
+		v.Attachments = attachmentViews(list, h.now())
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, v)
 }

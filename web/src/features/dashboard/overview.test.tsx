@@ -1,8 +1,9 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CLIUsageSnapshot, Me, Overview, Runner } from "../../api/types";
+import * as catalogue from "../../i18n";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -575,5 +576,57 @@ describe("CLI usage limits on the overview (KIN-172)", () => {
     expect(within(card).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "100");
     // KIN-202: product names, never the CLI ids.
     expect(within(card).queryByText("claude")).not.toBeInTheDocument();
+  });
+});
+
+// KIN-297: an upgrade keeps the plan chat files from before the retention rules for a while and says so here.
+describe("files from before the retention rules", () => {
+  const keep = { files: 27, bytes: 5_000_000, until: "2027-01-11T10:00:00Z",
+    tasks: [{ id: "t1", title: "Add login", files: 2 }, { id: "t2", title: "Fix VAT export", files: 1 }] };
+
+  it("says until when they stay, how many there are and in which tasks", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const { container } = await renderApp("/");
+    const notice = await screen.findByRole("region", { name: "Old files are kept until January 11, 2027" });
+    expect(notice).toHaveTextContent("27 files (5 MB)");
+    expect(within(notice).getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
+    expect(within(notice).getAllByRole("listitem")[1]).toHaveTextContent("Fix VAT export 1 file");
+    expect(notice).toHaveTextContent("Only the latest tasks are listed.");
+    await expectAccessible(container);
+  });
+
+  it("is in Russian too, and absent without such files", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const first = await renderApp("/", "ru");
+    expect(await screen.findByRole("region", { name: "Старые файлы хранятся до 11 января 2027 г." })).toHaveTextContent("27 файлов");
+    first.unmount();
+    server.use(http.get("/api/attachments/kept", () => json({ files: 0, bytes: 0, until: null, tasks: [] })));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the page without the notice when its strings do not arrive", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(load).toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
+    load.mockRestore();
+  });
+
+  it("does not hold back the page when the read fails", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => apiError(500, "internal")));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
   });
 });

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { BlockerList, Overview, OverviewPeriod } from "../../api/types";
+import type { BlockerList, KeptAttachments, Overview, OverviewPeriod } from "../../api/types";
 
 /** The Overview dashboard (KIN-158), refreshed every minute; the previous period stays on screen while switching. */
 export function useOverview(period: OverviewPeriod) {
@@ -19,5 +19,14 @@ export function useBlockerSummary() {
     queryFn: ({ signal }) => api<BlockerList>("GET", "/api/blockers?mine=1", undefined, signal),
     select: (d) => d.summary,
     refetchInterval: 60_000,
+  });
+}
+
+/** Files from before the retention rules that an upgrade keeps for a while (KIN-297). */
+export function useKeptFiles(enabled: boolean) {
+  return useQuery({
+    queryKey: ["kept-files"] as const,
+    queryFn: ({ signal }) => api<KeptAttachments>("GET", "/api/attachments/kept", undefined, signal),
+    enabled,
   });
 }

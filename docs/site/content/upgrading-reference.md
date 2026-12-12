@@ -147,6 +147,15 @@ docker run --rm -v kindevai_data:/data busybox sh -c \
 Then start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again would back the
 restored database up and migrate it once more.
 
+The copy is only the database, without the files people attached. Files are in an [export](#backup).
+
+### Files from before the retention rules { #old-files }
+
+v0.1.0 kept the files of a plan chat as long as the task. Newer versions [remove them](configuration.md) some time after
+the task is finished. Files you already have are not removed right after the update: they stay **30 days** from the
+first start of the new version, whatever periods are configured. The **Overview** shows the date and the tasks to the
+Owner and the project admins, and the file in the chat says **Kept until …**. Download the ones you need by then.
+
 ### Update agents from the panel { #update-agent }
 
 Once the Control Plane is upgraded, **Infrastructure → Servers** marks every runner whose agent is older than the

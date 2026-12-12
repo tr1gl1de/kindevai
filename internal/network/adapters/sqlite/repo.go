@@ -190,6 +190,36 @@ func (r *Repository) DeleteAssignment(ctx context.Context, s domain.Scope) error
 	return err
 }
 
+// RunnerChecks lists the stored egress address decisions (KIN-289).
+func (r *Repository) RunnerChecks(ctx context.Context) ([]domain.RunnerCheck, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT runner_id, mode, decided_by, decided_at FROM network_runner_checks")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.RunnerCheck
+	for rows.Next() {
+		var c domain.RunnerCheck
+		var at string
+		if err := rows.Scan(&c.RunnerID, &c.Mode, &c.DecidedBy, &at); err != nil {
+			return nil, err
+		}
+		if c.DecidedAt, err = parseTS(at); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SetRunnerCheck inserts or replaces a runner's decision.
+func (r *Repository) SetRunnerCheck(ctx context.Context, c domain.RunnerCheck) error {
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO network_runner_checks (runner_id, mode, decided_by, decided_at)
+		VALUES (?, ?, ?, ?) ON CONFLICT (runner_id) DO UPDATE SET mode = excluded.mode, decided_by = excluded.decided_by,
+		decided_at = excluded.decided_at`, c.RunnerID, string(c.Mode), c.DecidedBy, ts(c.DecidedAt))
+	return err
+}
+
 // NextRevision increments the configuration revision.
 func (r *Repository) NextRevision(ctx context.Context) (int64, error) {
 	var rev int64

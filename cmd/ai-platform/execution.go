@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	networkapp "github.com/tr1gl1de/kindevai/internal/network/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
@@ -122,6 +123,8 @@ type workflowRunners struct {
 	hub *runnersapp.Hub
 	// strict says, per project, which runners' network profile is strict (KIN-31); nil: none is.
 	strict func(ctx context.Context, projectID string) (func(runnerID string) bool, error)
+	// aiGates says which runners may get AI work and whose egress address check fails (KIN-289); nil: all may.
+	aiGates func(ctx context.Context) (func(runnerID string, supported bool) networkapp.AIGate, error)
 }
 
 // Candidates lists the project's candidate runners. A runner whose effective network profile is strict is a
@@ -138,7 +141,23 @@ func (w workflowRunners) Candidates(ctx context.Context, projectID string) ([]wo
 			return nil, err
 		}
 	}
-	return schedulable(cs, isStrict), nil
+	out := schedulable(cs, isStrict)
+	if w.aiGates == nil || len(out) == 0 {
+		return out, nil
+	}
+	gate, err := w.aiGates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	supported := map[string]bool{}
+	for _, c := range cs {
+		supported[c.ID] = c.EgressCheck
+	}
+	for i := range out {
+		g := gate(out[i].ID, supported[out[i].ID])
+		out[i].NoAI, out[i].EgressFailing = g.Blocked, g.Failing
+	}
+	return out, nil
 }
 
 // schedulable converts candidates for the scheduler, dropping those that must enforce strict egress and cannot.
@@ -166,13 +185,14 @@ func diskLevel(l runnersdomain.Level) workflowdomain.DiskLevel {
 	}
 }
 
-// wireStrictEgress makes the scheduler check strict network profiles (KIN-31) once the network service exists.
-func wireStrictEgress(wf *workflowapp.Service, strict func(ctx context.Context, projectID string) (func(string) bool, error)) {
+// wireStrictEgress makes the scheduler check strict network profiles (KIN-31) and the runners' egress address checks
+// (KIN-289) once the network service exists.
+func wireStrictEgress(wf *workflowapp.Service, svc *networkapp.Service) {
 	r, ok := wf.Runners.(workflowRunners)
 	if !ok { // a wiring error: strict steps would reach runners that cannot enforce them
 		panic("wireStrictEgress: the scheduler's runners are not workflowRunners")
 	}
-	r.strict = strict
+	r.strict, r.aiGates = svc.StrictFor, svc.AIGates
 	wf.Runners = r
 }
 

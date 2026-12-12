@@ -156,6 +156,8 @@ type Executor struct {
 	Workspaces Workspaces
 	// Egress confines attempts whose network profile is strict (KIN-31); nil: no attempt is confined.
 	Egress Confiner
+	// Address checks the public address an AI CLI outside the sandbox leaves from (KIN-289); nil: not checked.
+	Address AddressCheck
 	// Agents runs the AI CLIs (KIN-79); without it a CLI assignment fails.
 	Agents Agents
 	Grace  time.Duration // DefaultGrace when zero
@@ -470,8 +472,12 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	r.sandbox, r.launching = sandbox, true
 	x.runs[k] = r // listed while it launches: a cancel finds it, a repeated assignment is known
 	x.mu.Unlock()
-	proc, err := x.Launcher.Launch(ctx, LaunchSpec{Dir: dir, Workdir: workdir, Scenario: a.ScenarioOrDefault(),
-		Attempt: a.Fence, Stdout: stdout, Stderr: stderr, Sandbox: sandbox, Agent: agent})
+	var proc Process
+	err := x.verifyAddress(ctx, a, sandbox) // last, so the CLI starts right after the address was seen
+	if err == nil {
+		proc, err = x.Launcher.Launch(ctx, LaunchSpec{Dir: dir, Workdir: workdir, Scenario: a.ScenarioOrDefault(),
+			Attempt: a.Fence, Stdout: stdout, Stderr: stderr, Sandbox: sandbox, Agent: agent})
+	}
 	x.mu.Lock()
 	r.launching = false
 	if err != nil {
@@ -499,6 +505,9 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	}
 	x.runs[k] = r
 	x.guardEgress(r)
+	if agent != nil && sandbox == nil {
+		x.guardAddress(r, a.Project, a.Adapter, false)
+	}
 	x.guardQuota(r)
 	x.guardOutbox(r)
 	if err := r.stream.Emit(protocol.EventStarted, protocol.Started{Agent: a.Adapter}); err != nil {
@@ -677,7 +686,7 @@ func (x *Executor) launchFailed(r *run, a domain.Assignment, err error) error {
 	switch {
 	case r.cancelled != "": // cancelled while it launched (KIN-104): whatever then failed, it was cancelled
 		f = protocol.Failure{Reason: domain.Truncate(r.mask("cancelled: "+r.cancelled), protocol.MaxReasonLen)}
-	case errors.Is(err, ErrNetwork):
+	case errors.Is(err, ErrNetwork), errors.Is(err, ErrAddress):
 		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureNetwork}
 	case errors.Is(err, ErrAgentLoggedOut):
 		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureCLILimit, Cause: domain.CauseAuth}
@@ -1155,6 +1164,55 @@ func (x *Executor) guardEgress(r *run) {
 	})
 }
 
+// verifyAddress checks the address an AI CLI outside the sandbox would leave from (KIN-289). It runs without the
+// executor's lock; a cancel that arrives meanwhile refuses the launch.
+func (x *Executor) verifyAddress(ctx context.Context, a domain.Assignment, sandbox Sandbox) error {
+	if x.Address == nil || sandbox != nil || !a.CLI() {
+		return nil
+	}
+	if err := x.Address.Verify(ctx, a.Project, a.Adapter); err != nil {
+		return fmt.Errorf("%w: %w", ErrAddress, err)
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if r := x.runs[key{a.Step, a.Fence}]; r == nil || r.cancelled != "" {
+		return errors.New("cancelled before the CLI started")
+	}
+	return nil
+}
+
+// guardAddress stops a running AI CLI once the address it leaves from is no longer an allowed one (KIN-289); the step
+// then waits for the network like one that lost its sandbox. now: check at once (an adopted attempt).
+func (x *Executor) guardAddress(r *run, project, cli string, now bool) {
+	if x.Address == nil {
+		return
+	}
+	ctx, stop := context.WithCancel(x.lifetime())
+	x.wg.Go(func() {
+		defer stop()
+		select {
+		case <-r.done:
+		case <-ctx.Done():
+		}
+	})
+	x.wg.Go(func() {
+		defer stop()
+		why := x.Address.Watch(ctx, project, cli, now)
+		if why == "" {
+			return
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.closed.Load() || ended(r) || r.network != "" || r.cancelled != "" {
+			return
+		}
+		k := r.key()
+		x.logger().Warn("egress address check failed while the attempt ran; stopping it", "step", k.step, "fence", k.fence)
+		r.network = why
+		x.terminate(r, r.network)
+	})
+}
+
 // DefaultQuotaEvery is how often a running attempt's session store is measured (KIN-115). An agent can write past
 // the quota for at most this long (plus the grace period); the measurement stops as soon as the store is over, so
 // its cost is bounded by the quota.
@@ -1460,6 +1518,9 @@ func (x *Executor) Recover(ctx context.Context) error {
 		x.logger().Info("adopted attempt after restart", "step", rec.Step, "fence", rec.Fence, "pid", rec.PID)
 		x.watch(r)
 		x.guardEgress(r)
+		if rec.Agent != "" && rec.Sandbox == nil {
+			x.guardAddress(r, rec.Project, rec.Agent, true)
+		}
 		x.guardQuota(r)
 		x.guardOutbox(r)
 	}

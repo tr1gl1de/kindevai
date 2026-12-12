@@ -1,231 +1,93 @@
-# Upgrading and backups
+# Updating and backups
 
-!!! abstract "The short version"
-    1. Export a backup (and keep the encryption key apart).
-    2. Upgrade the Control Plane — it backs the database up by itself and migrates on start.
-    3. Upgrade every runner to the **same release**: `install.sh runner --upgrade` on the host, or
-       **Update agent** in the panel.
+Update in this order: **backup → panel → machines**. The panel and the machines should have the same version.
 
-## Back up { #backup }
+## 1. Make a backup { #backup }
 
-The only automatic backup is the [copy taken before migrations](#pre-migration-backup): export regularly. Export
-works **while the Control Plane is serving** (an online, consistent SQLite snapshot).
+You need two files: the **backup** (make a new one regularly) and the **encryption key** (copy it once). Keep them in
+different places: together they open all your stored tokens.
 
-!!! danger "The encryption key is never inside the archive"
-    Copy `data/secrets/master.key` once and keep it apart from the archives — it never changes. Whoever has both the
-    archive and the key can read every stored secret; without the key nothing can be restored.
-
-=== "Docker Compose"
+=== "Docker"
 
     ```bash
-    docker compose cp cp:/data/secrets/master.key ./kindevai-master.key && chmod 600 ./kindevai-master.key  # once
+    # the key, only once
+    docker compose cp cp:/data/secrets/master.key ./kindevai-master.key && chmod 600 ./kindevai-master.key
+
+    # the backup
     f=backup-$(date +%F).tar.gz
     docker compose exec cp ai-platform export --data-dir /data --out /data/$f --without-key
     docker compose cp cp:/data/$f .
-    docker run --rm -v kindevai_data:/data busybox rm /data/$f   # the image has no shell: remove the copy from the volume
+    docker run --rm -v kindevai_data:/data busybox rm /data/$f
     ```
-
-=== "Binary / installer"
-
-    ```bash
-    ai-platform export --data-dir ./data --out backup.tar.gz --key-out backup.key
-    # or --without-key and copy data/secrets/master.key yourself
-    ```
-
-The archive holds a manifest (format, version, schema, installation id, SHA-256 of every file), the database and
-`data/artifacts/`.
-
-## Upgrade { #upgrade }
-
-```mermaid
-flowchart LR
-  E["ai-platform export"] --> CP["Upgrade Control Plane<br/>(backup + migrations on start)"] --> R["Upgrade runners<br/>same release"] --> C["Check Overview,<br/>Runners, Servers"]
-```
-
-=== "Docker Compose"
-
-    Upgrading is a tag change. Keep `DOMAIN` and `KINDEV_PUBLIC_URL` set as before:
-
-    ```bash
-    docker compose exec cp ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # optional
-    export KINDEV_IMAGE_TAG=X.Y.Z          # the new release
-    docker compose --profile https pull && docker compose --profile https up -d
-    docker compose logs cp | grep -E 'backed up before applying migrations|control plane listening'
-    ```
-
-    To roll back, set the previous tag again; if the new release already migrated the database, restore the
-    [pre-migration backup](#pre-migration-backup) first.
-
-=== "docker run"
-
-    A container started with `docker run` (the command in the README) is replaced; the data stays in its volume:
-
-    ```bash
-    docker exec kindevai ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # optional
-    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker rm -f kindevai
-    docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:X.Y.Z
-    docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
-    ```
-
-    The export stays in the volume: copy it out with `docker cp kindevai:/data/pre-upgrade.tar.gz .` and keep it safe.
-    Repeat the options you started the container with. The volume here is `kindevai-data`, not Compose's `kindevai_data`: use that
-    name in the commands on this page.
 
 === "Installer"
 
-    The same `install.sh` upgrades in place. It finds the installation (binary, service file and the data directory
-    named in it) by itself; with `--upgrade` it also refuses to run when nothing is installed:
+    ```bash
+    ai-platform export --data-dir ~/.local/share/kindevai --out backup.tar.gz --key-out backup.key
+    ```
+
+    Installed with `sudo`? Then the folder is `/var/lib/kindevai`, and the command starts with `sudo -u kindevai`. Choose
+    files in a folder where this user may write.
+
+**You should see** a file `backup…tar.gz` in the current folder. The panel keeps working meanwhile.
+
+## 2. Update the panel { #upgrade }
+
+=== "Docker"
+
+    Find the newest version on the [releases page](https://github.com/tr1gl1de/kindevai/releases) and put it in:
+
+    ```bash
+    export KINDEV_IMAGE_TAG=X.Y.Z
+    docker compose --profile https pull && docker compose --profile https up -d
+    ```
+
+    `DOMAIN` and `KINDEV_PUBLIC_URL` must be set as before. Without your own address leave `--profile https` out.
+    Did you start the panel with `docker run`? Use [these commands](upgrading-reference.md#upgrade).
+
+=== "Installer"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade
-    # a system service (installed as root):  ... | sudo sh -s -- control-plane --upgrade
     ```
 
-Then **every runner**, on its host (or from the panel, see [Update agent](#update-agent)):
+    Installed with `sudo`? Write `| sudo sh -s --` instead of `| sh -s --`.
+
+**You should see** the panel again after about half a minute. Before it changes the database, it saves a copy by itself.
+
+**If not:** [The panel does not start after an update](troubleshooting.md#after-update).
+
+## 3. Update the machines { #update-agent }
+
+Old machines keep working, but new functions are missing. The list **Servers** marks them **Agent outdated**.
+
+In the menu open **Servers** and click the machine.
+
+![The Agent card: 1 the Update agent button](shot:server-update)
+
+1. Click **Update agent** and confirm.
+
+**You should see** the new version after a minute or two. If the new program does not connect within 2 minutes, the old one
+comes back by itself.
+
+Several machines? The button **Update outdated agents** in the list updates all of them.
+
+**There is no button?** Then run this on the machine itself:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
-# a system service (installed as root):  ... | sudo sh -s -- runner --upgrade
 ```
 
-Older runners keep working with a newer Control Plane: they miss the new features, **Servers** marks them
-**Agent outdated**, and an action they do not implement is refused with `agent_update_required` instead of being
-silently ignored.
+## Go back to the previous version
 
-| Option | Meaning |
-|---|---|
-| `--upgrade` | upgrade the existing installation; fails if there is none |
-| `--version X.Y.Z` | this release instead of the latest one (`vX.Y.Z` works too) |
-| `--dry-run` | download and verify, print the plan and the service file changes; change nothing |
-| `--yes`, `-y` | do not ask before upgrading (automation; without a terminal nothing is asked anyway) |
-| `--verify-attestation` | fail unless `gh attestation verify` confirms the build provenance |
+The installer returns to the old version by itself when an update fails. To go back later you also need the old database:
+[Roll back](upgrading-reference.md#roll-back).
 
-```bash
-# see what would change, then pin a release and run without a question
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade --dry-run
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade --version X.Y.Z --yes
-```
+## Restore a backup or move to another server
 
-### What the installer does { #installer-steps }
+The steps are in [Update details](upgrading-reference.md#restore). In short: stop the old panel, import the backup with its
+key into an empty folder, start the new one.
 
-1. Shows `current -> target`. When they are the same, the binary stays; the runner's service file is still brought
-   up to date.
-2. Downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
-   in it also checks the build provenance (`--verify-attestation` makes that mandatory). The new binary must run
-   (`version`) before anything is replaced.
-3. Asks on a terminal (unless `--yes`), keeps the old binary as `<binary>.prev` and swaps in the new one with a rename.
-4. **Runner: merges the service file.** Kindevai's own settings come from the new release (`Restart`,
-   `TimeoutStopSec`, `KillMode`, hardening, CI settings, `--self-update`); everything of yours stays — every other
-   flag on the `ExecStart` line, `Environment=`, `User=`, other settings and sections. The previous file is kept as
-   `<unit>.bak`; an unchanged file is not touched. The **Control Plane's** service file is kept as it is.
-5. Restarts the service and checks its health: the **Control Plane** must answer `/api/health` within 30 s; the
-   **runner** must stay active, without an automatic restart, for 15 s.
-6. **On failure it rolls back by itself** — systemd services only: the previous binary (and the runner's previous
-   service file) come back and the service restarts. A macOS launchd runner is only replaced and restarted; an
-   install without a service just gets the new binary. If the previous Control Plane refuses a database the new one
-   already migrated, the installer prints the newest pre-migration backup and the commands to restore it.
-
-### Automatic backup before migrations { #pre-migration-backup }
-
-Before a new Control Plane applies pending migrations to an existing database, it writes a consistent copy
-(SQLite `VACUUM INTO`) to `<data-dir>/backups/pre-migration-<UTC time>-v<from>-to-v<to>.db` (mode 0600) and logs
-`database backed up before applying migrations`. Nothing is written when the schema is already current.
-
-- The newest **3** copies are kept: `ai-platform serve --pre-migration-backups N` or `KINDEV_PRE_MIGRATION_BACKUPS=N`
-  (0–100; `0` turns them off and logs a warning). Other files in that directory are never touched.
-- **If the backup fails, nothing is migrated and the Control Plane does not start** — free disk space or fix the
-  directory's permissions and start it again.
-- The copy holds secrets encrypted with the installation key, which it does not contain: restore it on the same
-  installation.
-
-Restore one (Docker paths; for a binary install use its data directory, e.g. `/var/lib/kindevai`):
-
-```bash
-docker compose stop cp                                   # or: systemctl stop kindevai
-b=pre-migration-20261211T170405Z-v0061-to-v0062.db       # list the backups directory to pick one
-docker run --rm -v kindevai_data:/data busybox sh -c \
-  "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
-```
-
-Then start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again would back the
-restored database up and migrate it once more.
-
-### Update agents from the panel { #update-agent }
-
-Once the Control Plane is upgraded, **Infrastructure → Servers** marks every runner whose agent is older than the
-Control Plane with **Agent outdated**.
-
-- **Update agent** on a server's page updates that runner; **Update outdated agents (n)** on the list updates all
-  outdated ones. Owner only, after a confirmation and a step-up; `runners.agent_update_requested` and
-  `runners.agent_update_result` are audited.
-- The Control Plane sends only its own release version — never a URL or a checksum. The runner's
-  `kindevai-runner-update.service` downloads that release from `https://github.com/tr1gl1de/kindevai/releases`,
-  checks the SHA-256 against `SHA256SUMS`, keeps `ai-runner.prev`, swaps the binary and restarts the runner. If the new
-  agent does not connect within **2 minutes**, the previous binary comes back. The outcome (updated, rolled back,
-  failed) shows on the server page; a failure before anything is replaced arrives within seconds, without restarting
-  the runner.
-- While an update has no outcome yet (at most 45 minutes), the server shows **Updating to …** and a second update of
-  that server is refused (`409 agent_update_running`).
-- It works for runners installed or upgraded by this `install.sh` on **Linux with systemd**: the installer adds the
-  update unit, `--self-update=system|user` on the runner's `ExecStart` and, for a system install, a polkit rule that
-  lets the `kindevai-runner` user start only that unit. Other agents show the `install.sh` command to run instead.
-- Build provenance is not checked here (that needs `gh`): use `install.sh runner --upgrade --verify-attestation` when
-  you require it.
-- To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag would
-  come back from the template). When the installer adds the flag to an existing runner it prints a notice.
-- Safety: downloads follow redirects only to `github.com` and GitHub's release asset hosts. If the update is
-  interrupted while it waits for the new agent (a reboot, the OOM killer), the runner finishes it when it starts again:
-  the new agent is confirmed or the previous binary comes back. Attempts are at least a minute apart.
-- The runner's own user can trigger its update unit, but only towards a newer official release. The Control Plane
-  checks every reported outcome against the requests it sent; one it never asked for, or one that contradicts the
-  request, is audited with an `integrity` flag (`unsolicited`, `target_mismatch`, `agent_version_mismatch`).
-
-### Enable CI workloads on an existing runner { #ci-workloads }
-
-Servers added with **Add server via SSH** get it automatically. On an existing Linux runner with Docker, as root:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sudo sh -s -- runner --ci-workloads
-```
-
-It writes the polkit rule `/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules`, merges `--ci-workloads`,
-`SupplementaryGroups=docker`, `Restart=always`, `TimeoutStopSec=90s` and `KINDEV_RUNNER_SHUTDOWN_GRACE=60s` into the
-service file (keeping your own flags, previous file `kindevai-runner.service.bak`) and restarts the runner.
-
-## Roll back
-
-An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`). The installer rolls
-a failed upgrade back by itself; to go back later, restore the [pre-migration backup](#pre-migration-backup) (or the
-export taken before the upgrade) and start the older image or binary.
-
-## Restore or move to a new host { #restore }
-
-```mermaid
-sequenceDiagram
-  participant Old as Old host
-  participant New as New host
-  Old->>Old: Maintenance mode on, wait for running steps
-  Old->>Old: ai-platform export (+ key, separately)
-  Old->>Old: stop (docker compose down)
-  Old-->>New: archive and key over different channels
-  New->>New: ai-platform import into an empty data dir
-  New->>New: start, point DNS / --public-url, maintenance off
-  Note over New: runners reconnect by themselves
-```
-
-1. **Maintenance mode** (Owner, *Maintenance* in the menu): no new steps start; running ones finish. Wait until none are.
-2. **Export** as above.
-3. **Stop** the old Control Plane — two instances must never run on the same data (a lock and an instance record in
-   the database enforce it).
-4. **Import** into an empty data directory:
-
-    ```bash
-    ai-platform import --data-dir ./data --archive backup.tar.gz --key backup.key
-    # Docker (files readable by uid 65532):
-    # docker compose run --rm --no-deps -v "$PWD:/backup:ro" cp import --data-dir /data --archive /backup/backup.tar.gz --key /backup/backup.key
-    ```
-
-    Import checks the manifest, every checksum, database integrity, the schema version and that the key matches.
-    Then it applies pending migrations.
-
-5. **Start** the new Control Plane, point DNS / `--public-url` at it and switch maintenance mode off.
+??? info "All the options"
+    Pin a version, only look what would change, how the automatic copies work, what the installer does:
+    [Update details](upgrading-reference.md).

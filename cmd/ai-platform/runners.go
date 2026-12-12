@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -95,11 +96,14 @@ func parseAudiences(s string) ([]string, error) {
 	return out, nil
 }
 
-// wireRunnerInstall gives the runners API what the install command in Add runner needs (KIN-266).
-func wireRunnerInstall(modules []server.Module, publicURL string) {
+// wireRunnerInstall gives the runners API what the install command in Add runner needs (KIN-266): the public address
+// and this build's release.
+func wireRunnerInstall(modules []server.Module, publicURL, version string) error {
 	for _, m := range modules {
 		if h, ok := m.(*runnershttp.Handler); ok {
 			h.Install = runnersapp.NewInstallInfo(taskLinkBase(publicURL), version, kindevai.InstallScript)
+			return nil
 		}
 	}
+	return errors.New("runner install command: the runners module is not wired")
 }

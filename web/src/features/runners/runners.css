@@ -470,6 +470,7 @@ table.compact td {
   margin-bottom: var(--space);
   font-weight: 600;
 }
+.add-runner > h3:focus,
 .add-runner-status:focus {
   outline: none;
 }

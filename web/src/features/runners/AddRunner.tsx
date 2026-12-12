@@ -34,8 +34,10 @@ export function useEnrollment() {
   const create = useCreateEnrollmentToken();
   const [issued, setIssued] = useState<Issued | null>(null);
   const [error, setError] = useState<string>();
-  const tokens = useEnrollmentTokens(issued ? POLL_MS : false);
+  const [done, setDone] = useState(false);
+  const tokens = useEnrollmentTokens(issued && !done ? POLL_MS : false);
   const current = issued ? tokens.data?.find((tok) => tok.id === issued.id) : undefined;
+  if (!done && current?.runnerId) setDone(true); // a used token does not change any more
 
   async function issue() {
     setError(undefined);
@@ -133,6 +135,11 @@ export function InstallSteps({ enrollment, issued }: { enrollment: ReturnType<ty
   const [options, setOptions] = useState(defaultInstallOptions);
   const { install } = issued;
   const { dead } = enrollment;
+  const tokenHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // The button that asked for this token is gone; a dialog that just opened keeps the focus on its title.
+    if (issued.id && (!document.activeElement || document.activeElement === document.body)) tokenHeading.current?.focus();
+  }, [issued.id]);
   return (
     <div className="add-runner">
       <p>{t("addRunner.commandText")}</p>
@@ -145,7 +152,9 @@ export function InstallSteps({ enrollment, issued }: { enrollment: ReturnType<ty
       {!install.version && <p className="field-hint">{t("addRunner.latestNote")}</p>}
       <AddressNotice address={serverAddress(install)} />
       <Options install={install} value={options} onChange={setOptions} />
-      <h3>{t("addRunner.tokenTitle")}</h3>
+      <h3 ref={tokenHeading} tabIndex={-1}>
+        {t("addRunner.tokenTitle")}
+      </h3>
       {dead ? (
         <>
           <FormAlert message={enrollment.error} />

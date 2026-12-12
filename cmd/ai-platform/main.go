@@ -278,9 +278,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err != nil {
 		return err
 	}
-	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger)            // KIN-168 mirror sizes and prune
-	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)                // KIN-232 update agents from the panel
-	wireRunnerInstall(modules, *publicURL)                                                                 // KIN-266 the install command of Add runner
+	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)     // KIN-232 update agents from the panel
+	if err := wireRunnerInstall(modules, *publicURL, version); err != nil {                     // KIN-266 the install command of Add runner
+		return err
+	}
 	prov, err := newProvisioning(ctx, inst, audit, stepUp.HTTP.RequireStepUp, modules, *publicURL, logger) // KIN-210 SSH provisioning
 	if err != nil {
 		return err

@@ -151,6 +151,7 @@ describe("add runner", () => {
     expect(primaryOverflow(document.body)).toEqual([]);
     await user.click(renew);
     expect(await within(dialog).findByText("secret-token-2")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "One-time token" })).toHaveFocus(); // the pressed button is gone
     expect(within(dialog).queryByRole("button", { name: "Create a new token" })).not.toBeInTheDocument();
   });
 

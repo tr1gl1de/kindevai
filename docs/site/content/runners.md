@@ -26,7 +26,7 @@ sequenceDiagram
 Open **Runners → Add runner**, copy the command, run it on the machine and paste the one-time token when the installer
 asks. The dialog then shows the machine, its fingerprint and the approval, and says when it is online.
 
-The command is filled in for you: the address is `--public-url` (without it, the address your browser uses) and
+The command is filled in for you: the address is the first `--public-url` (without it, the address your browser uses) and
 `--version` pins the Control Plane's own release. **Other system or options** switches it to a system service (`sudo`),
 macOS or [CI workloads](#ci-workloads). An expired token is replaced in the same dialog.
 

@@ -153,13 +153,14 @@ describe("plan chat attachments", () => {
   it("offers no delete without the right and words removed files in Russian", async () => {
     const m: DiscussionMessage = { id: "m1", role: "user", author: "u1", planRevision: 1, text: "x", status: "ANSWERED",
       createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z",
-      attachments: [att({ id: "e1", name: "old.png", purgedAt: "2026-12-24T10:00:00Z", purgeReason: "expired" }), att({ id: "a2", name: "b.png" })] };
+      attachments: [att({ id: "e1", name: "old.png", purgedAt: "2026-12-24T10:00:00Z", purgeReason: "expired" }), att({ id: "a2", name: "b.png", keepUntil: "2027-01-11T10:00:00Z" })] };
     page(() => base({ messages: [m], used: 1 }));
     await renderApp("/tasks/t1", "ru");
     const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
     expect(await within(log).findByText("Удалён по сроку хранения")).toBeInTheDocument();
     expect(within(log).queryByRole("img", { name: "old.png" })).not.toBeInTheDocument();
     expect(within(log).getByRole("img", { name: "b.png" })).toBeInTheDocument();
+    expect(within(log).getByText("Хранится до 11 января 2027 г.")).toBeInTheDocument(); // KIN-297
     expect(within(log).queryByRole("button", { name: /Удалить/ })).not.toBeInTheDocument();
   });
 

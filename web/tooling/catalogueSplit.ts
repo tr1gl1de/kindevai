@@ -61,7 +61,7 @@ async function evaluate(file: string): Promise<Tree> {
  * At build time it also fails when code the first visit runs without the full catalogue (everything reachable from the
  * entry, except the pages `gatedBy` loads after the rest) names a key outside core.
  */
-export function catalogueSplit({ core, gatedBy, ungated }: { core: readonly string[]; gatedBy: string; ungated: string[] }): Plugin {
+export function catalogueSplit({ core, gatedBy, ungated }: { core: readonly string[]; gatedBy: string[]; ungated: string[] }): Plugin {
   return {
     name: "kindevai-catalogue-split",
     enforce: "pre",
@@ -92,7 +92,7 @@ export function catalogueSplit({ core, gatedBy, ungated }: { core: readonly stri
         if (own && info.code && usesUncheckedKeys(info.code)) missing.push("(keyPrefix / namespace: name full keys instead)");
         if (missing.length) problems.push(`${id.replace(/^.*\/src\//, "src/")}: ${missing.join(", ")}`);
         queue.push(...info.importedIds);
-        const gated = id.endsWith(`/${gatedBy}`);
+        const gated = gatedBy.some((g) => id.endsWith(`/${g}`));
         queue.push(...info.dynamicallyImportedIds.filter((d) => !gated || ungated.some((u) => d.endsWith(`/${u}`))));
       }
       if (problems.length) {

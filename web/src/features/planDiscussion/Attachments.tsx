@@ -7,7 +7,7 @@ import { errorMessage } from "../../ui/errors";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
-import { formatBytes } from "../../ui/format";
+import { formatBytes, formatDay } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, useDeleteSentAttachment, type Upload } from "./api";
 
@@ -252,6 +252,9 @@ export function MessageAttachments({ taskId, files, canDelete }: { taskId: strin
               {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
               <a href={url} download={a.name} className="attachment-name">{a.name}</a>
               <span className="muted">{meta}</span>
+              {a.keepUntil && (
+                <span className="muted">{t("planDiscussion.attachments.keptUntil", { date: formatDay(a.keepUntil, i18n.language) })}</span>
+              )}
               {canDelete && (
                 <Button variant="danger" size="sm" aria-label={t("planDiscussion.attachments.deleteName", { name: a.name })}
                   onClick={() => setConfirming(a)}>

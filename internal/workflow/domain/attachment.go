@@ -42,6 +42,8 @@ type Attachment struct {
 	// the chat shows the file was there, and its digest still guards the task's commits.
 	PurgedAt    time.Time
 	PurgeReason PurgeReason
+	// KeepUntil holds a file from before the retention rules (KIN-297): they do not remove it earlier. Zero: no hold.
+	KeepUntil time.Time
 }
 
 // Purged reports that the attachment's file was removed.

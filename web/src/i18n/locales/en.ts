@@ -1199,6 +1199,20 @@ export const en = {
     bannerOpen: "Continue setup",
     checklistLabel: "Setup checklist",
   },
+  keptFiles: {
+    title: "Old files are kept until {{date}}",
+    text_one: "{{count}} file ({{size}}) in the plan chats was uploaded before Kindevai began to remove the files of finished tasks.",
+    text_few: "{{count}} files ({{size}}) in the plan chats were uploaded before Kindevai began to remove the files of finished tasks.",
+    text_many: "{{count}} files ({{size}}) in the plan chats were uploaded before Kindevai began to remove the files of finished tasks.",
+    text_other: "{{count}} files ({{size}}) in the plan chats were uploaded before Kindevai began to remove the files of finished tasks.",
+    save: "After this date they are removed like any other file once their task is finished. Open the task and download what you need.",
+    tasks: "Tasks with old files",
+    files_one: "{{count}} file",
+    files_few: "{{count}} files",
+    files_many: "{{count}} files",
+    files_other: "{{count}} files",
+    more: "Only the latest tasks are listed.",
+  },
   overview: {
     blockers: "Blockers",
     blockersMine_one: "{{count}} for you",
@@ -3572,6 +3586,7 @@ export const en = {
       deleteConfirm: "Delete file",
       deleteKeep: "Keep",
       deleted: "{{name}} deleted.",
+      keptUntil: "Kept until {{date}}",
       purged: {
         task_finished: "Removed after the task finished",
         expired: "Removed: older than the retention period",

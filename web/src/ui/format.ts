@@ -1,6 +1,11 @@
 import type { TFunction } from "i18next";
 
 /** Date and time in the UI language, e.g. "24 Nov 2026, 15:00" / "24 нояб. 2026 г., 15:00". */
+/** A date in words, without the time. */
+export function formatDay(iso: string, lng: string): string {
+  return new Intl.DateTimeFormat(lng, { dateStyle: "long" }).format(new Date(iso));
+}
+
 export function formatDateTime(iso: string, lng: string): string {
   return new Intl.DateTimeFormat(lng, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 }

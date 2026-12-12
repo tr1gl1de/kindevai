@@ -307,6 +307,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()                                                       // KIN-37
 		defer ghr.start(ctx)()                                                                                                       // KIN-214 GitHub runners sync
 		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()                                                           // KIN-52
+		logKeptAttachments(ctx, apv.Workflow, logger)                                                                                // KIN-297
 		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments)() // KIN-123, KIN-250
 		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()                                                    // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online

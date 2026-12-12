@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
@@ -6,17 +6,26 @@ import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMediaQuery } from "../../ui/useMediaQuery";
+import { page } from "../../app/page";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { GHRunnersTile } from "../ghRunners/GHRunnersTile";
 import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
 import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
-import { useOverview } from "./api";
+import { useKeptFiles, useOverview } from "./api";
 import { CliLimitsCard } from "./CliLimitsCard";
 import { IntegrationsCard } from "./IntegrationsCard";
 import { KpiRow, KpiSkeleton } from "./KpiRow";
 import "./dashboard.css";
+
+// Only for the weeks after an upgrade from a version without retention (KIN-297), so it and its strings are not in the
+// first load. The page works without it if its chunk fails to load.
+const KeptFilesNotice = page(() => import("./KeptFilesNotice").catch(() => ({ KeptFilesNotice: KeptFilesMissing })), "KeptFilesNotice");
+function KeptFilesMissing({ onSettled }: { onSettled: () => void }) {
+  useEffect(onSettled, [onSettled]);
+  return null;
+}
 
 /** Phones (ux.md breakpoints): the KPI row before the notices. */
 const PHONE = "(max-width: 767.98px)";
@@ -44,9 +53,14 @@ export function OverviewPage() {
   const [setupSettled, setSetupSettled] = useState(!owner);
   const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
   const onSetup = useCallback(() => setSetupSettled(true), []);
+  const kept = useKeptFiles(me !== undefined);
+  const keptFiles = (kept.data?.files ?? 0) > 0;
+  const [keptShown, setKeptShown] = useState(false);
+  const onKept = useCallback(() => setKeptShown(true), []);
+  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || keptShown));
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [revealed, setRevealed] = useState(false);
-  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled))) setRevealed(true);
+  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled && keptSettled))) setRevealed(true);
   const ready = revealed;
   // KIN-185: on a phone the metrics come first; the success card and the setup checklist follow the KPI row. The
   // content is revealed in one step (above), so the order never changes in front of the user.
@@ -56,6 +70,11 @@ export function OverviewPage() {
     <>
       {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
       {owner && <SetupBanner onSettled={onSetup} />}
+      {kept.data && keptFiles && (
+        <Suspense fallback={null}>
+          <KeptFilesNotice kept={kept.data} onSettled={onKept} />
+        </Suspense>
+      )}
     </>
   );
   return (

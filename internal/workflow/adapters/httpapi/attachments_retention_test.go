@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -315,5 +316,68 @@ func TestSentAttachmentDeletedByManager(t *testing.T) {
 	list, err := e.svc.MessageAttachments(t.Context(), th.Messages[0].ID)
 	if err != nil || len(list) != 1 || list[0].ID != files[1].ID {
 		t.Fatalf("turn attachments %+v %v", list, err)
+	}
+}
+
+// KIN-297: files that existed before the retention rules stay until their date although their task finished long ago or
+// they are past the maximum age; the Owner and the project's admins see how many, until when and where; then the rules apply.
+func TestFilesFromBeforeTheRetentionRulesAreKeptAndAnnounced(t *testing.T) {
+	t.Parallel()
+	e := newRetentionEnv(t, domain.DefaultAttachmentLimits())
+	files := e.send("old.txt", "new.txt")
+	kept := func(user string) KeptAttachmentsView {
+		t.Helper()
+		var v KeptAttachmentsView
+		if c := e.do(user, "GET", "/api/attachments/kept", "", &v); c != http.StatusOK {
+			t.Fatalf("kept as %s = %d", user, c)
+		}
+		return v
+	}
+	if v := kept("owner"); v.Files != 0 || v.Until != nil || v.Tasks == nil {
+		t.Fatalf("nothing is held, yet %+v", v)
+	}
+	until := e.svc.Now().UTC().Add(40 * 24 * time.Hour).Truncate(time.Second)
+	hold := func(at time.Time) {
+		t.Helper()
+		if _, err := e.svc.Tx.(db.Transactor).DB.ExecContext(t.Context(), "UPDATE plan_discussion_attachments SET keep_until = ? WHERE id = ?",
+			at.Format("2006-01-02T15:04:05.000000000Z07:00"), files[0].ID); err != nil { // as the migration does
+			t.Fatal(err)
+		}
+	}
+	hold(until)
+	e.later(31 * 24 * time.Hour) // past the maximum age: only the file without a hold goes
+	e.sweep()
+	if !e.stored(files[0]) || e.stored(files[1]) {
+		t.Fatal("the maximum age removed a held file or kept another one")
+	}
+	if _, err := e.svc.CancelTask(t.Context(), e.task, "done here"); err != nil {
+		t.Fatal(err)
+	}
+	e.later(8 * 24 * time.Hour)
+	e.sweep()
+	if !e.stored(files[0]) {
+		t.Fatal("a held file went with its finished task")
+	}
+	for _, u := range []string{"owner", "admin"} {
+		if v := kept(u); v.Files != 1 || v.Bytes != files[0].Size || v.Until == nil || !v.Until.Equal(until) || len(v.Tasks) != 1 ||
+			v.Tasks[0].ID != e.task || v.Tasks[0].Title == "" || v.Tasks[0].Files != 1 {
+			t.Errorf("kept as %s = %+v", u, v)
+		}
+	}
+	for _, u := range []string{"member", "viewer", "outsider"} {
+		if v := kept(u); v.Files != 0 || len(v.Tasks) != 0 {
+			t.Errorf("%s sees %+v", u, v)
+		}
+	}
+	if a := e.thread()[files[0].ID]; a.KeepUntil == nil || !a.KeepUntil.Equal(until) {
+		t.Errorf("the chat shows %+v", a)
+	}
+	e.later(48 * time.Hour)
+	e.sweep()
+	if a := e.thread()[files[0].ID]; e.stored(files[0]) || a.PurgeReason != "task_finished" || a.KeepUntil != nil {
+		t.Errorf("after its date the file is still there: %+v", a)
+	}
+	if v := kept("owner"); v.Files != 0 {
+		t.Errorf("kept after the date = %+v", v)
 	}
 }

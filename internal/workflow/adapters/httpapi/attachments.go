@@ -26,6 +26,24 @@ type AttachmentView struct {
 	// deleted): only the metadata is left, the download answers 410.
 	PurgedAt    *time.Time `json:"purgedAt,omitempty"`
 	PurgeReason string     `json:"purgeReason,omitempty"`
+	// KeepUntil is set on a file from before the retention rules while an upgrade keeps it (KIN-297).
+	KeepUntil *time.Time `json:"keepUntil,omitempty"`
+}
+
+// KeptAttachmentsView is GET /api/attachments/kept (KIN-297): files from before the retention rules, in the projects
+// the user manages, that the rules leave alone until Until (null: there are none). Tasks names at most 20 of them.
+type KeptAttachmentsView struct {
+	Files int            `json:"files"`
+	Bytes int64          `json:"bytes"`
+	Until *time.Time     `json:"until"`
+	Tasks []KeptTaskView `json:"tasks"`
+}
+
+// KeptTaskView is a task with such files.
+type KeptTaskView struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Files int    `json:"files"`
 }
 
 // AttachmentLimitsView is the attachment limits a message must keep.
@@ -43,20 +61,22 @@ type AttachmentErrorBody struct {
 	Limit   int64  `json:"limit,omitempty"`
 }
 
-func attachmentView(a domain.Attachment) AttachmentView {
+func attachmentView(a domain.Attachment, now time.Time) AttachmentView {
 	v := AttachmentView{ID: a.ID, Name: a.Name, Size: a.Size, ContentType: a.ContentType, Kind: string(a.Kind),
 		CreatedAt: a.CreatedAt}
 	if a.Purged() {
 		at := a.PurgedAt
 		v.PurgedAt, v.PurgeReason = &at, string(a.PurgeReason)
+	} else if keep := a.KeepUntil; keep.After(now) {
+		v.KeepUntil = &keep
 	}
 	return v
 }
 
-func attachmentViews(list []domain.Attachment) []AttachmentView {
+func attachmentViews(list []domain.Attachment, now time.Time) []AttachmentView {
 	out := make([]AttachmentView, 0, len(list))
 	for _, a := range list {
-		out = append(out, attachmentView(a))
+		out = append(out, attachmentView(a, now))
 	}
 	return out
 }
@@ -65,6 +85,27 @@ func (h *Handler) registerAttachments(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/attachments", h.uploadAttachment)
 	mux.HandleFunc("GET /api/tasks/{id}/discussion/attachments/{att}", h.downloadAttachment)
 	mux.HandleFunc("DELETE /api/tasks/{id}/discussion/attachments/{att}", h.removeAttachment)
+	mux.HandleFunc("GET /api/attachments/kept", h.keptAttachments)
+}
+
+func (h *Handler) keptAttachments(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	k, err := h.Service.KeptAttachmentsAs(r.Context(), p)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	v := KeptAttachmentsView{Files: k.Files, Bytes: k.Bytes, Tasks: make([]KeptTaskView, 0, len(k.Tasks))}
+	if k.Files > 0 {
+		v.Until = &k.Until
+	}
+	for _, t := range k.Tasks {
+		v.Tasks = append(v.Tasks, KeptTaskView{ID: t.ID, Title: t.Title, Files: t.Files})
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 var attachmentStatus = map[string]int{
@@ -125,7 +166,7 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		h.attachmentFail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, attachmentView(a))
+	httpx.WriteJSON(w, http.StatusCreated, attachmentView(a, h.now()))
 }
 
 func (h *Handler) removeAttachment(w http.ResponseWriter, r *http.Request) {

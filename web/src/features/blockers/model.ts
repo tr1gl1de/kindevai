@@ -80,6 +80,11 @@ export function grouped(list: Blocker[]): { group: BlockerGroup; items: Blocker[
   return GROUPS.map((group) => ({ group, items: list.filter((b) => groupOf(b) === group) })).filter((g) => g.items.length > 0);
 }
 
+/** Runner waits say everything in their kind; the scheduler's sentence only adds a runner's id. */
+const WITHOUT_DETAIL: readonly BlockerKind[] = ["runner_offline", "runner_disabled", "pinned_runner_offline", "pinned_runner_disabled",
+  "runner_lost", "runners_at_limit", "planning_queued"];
+export const blockerDetail = (b: Pick<Blocker, "kind" | "detail">) => (WITHOUT_DETAIL.includes(b.kind) ? undefined : b.detail);
+
 /** What the action link opens, for its text; the API decides the address. */
 export type Destination = "ci" | "task" | "approval" | "issue" | "runner" | "runners" | "agents" | "network" | "page";
 

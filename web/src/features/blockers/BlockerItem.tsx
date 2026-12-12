@@ -10,7 +10,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { destination } from "./model";
+import { blockerDetail, destination } from "./model";
 
 /** Who acts, as a short sentence part: "You", "The Owner", a login. */
 function whoIs(t: TFunction, who: BlockerWho, you: boolean): string {
@@ -28,6 +28,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const own = b.taskId ? `/tasks/${encodeURIComponent(b.taskId)}` : b.issue ? issueHref(b.issue.key) : undefined;
+  const detail = blockerDetail(b);
   const to = destination(b.where.href);
   const action = to === "approval" && b.actionable
     ? t("blockers.decide")
@@ -47,11 +48,11 @@ export function BlockerItem({ b }: { b: Blocker }) {
           <span className="visually-hidden">{t("blockers.heldBy")}: </span>
           <strong>{t(`blockers.kind_${b.kind}`)}</strong>
         </p>
+        <p className="blocker-todo">
+          <span className="visually-hidden">{t("blockers.todo")}: </span>
+          <span>{t(`blockers.action_${b.action}`)}</span>
+        </p>
         <dl className="blocker-facts">
-          <div className="blocker-todo">
-            <dt>{t("blockers.todo")}</dt>
-            <dd>{t(`blockers.action_${b.action}`)}</dd>
-          </div>
           <div>
             <dt>{t("blockers.who")}</dt>
             <dd>{whoIs(t, b.who, b.actionable)}</dd>
@@ -78,11 +79,11 @@ export function BlockerItem({ b }: { b: Blocker }) {
           )}
         </dl>
         {b.blockedBy && <Chain b={b} />}
-        {b.detail && (
+        {detail && (
           <p className="blocker-detail small">
             <span className="muted">{t(b.kind === "manual" ? "blockers.note" : "blockers.detail")}: </span>
             {/* The platform and GitHub write it in English; a card's note is in whatever language its author used. */}
-            <span lang={b.kind === "manual" || i18n.language === "en" ? undefined : "en"}><CliText>{b.detail}</CliText></span>
+            <span lang={b.kind === "manual" || i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></span>
           </p>
         )}
         <p className="blocker-action">

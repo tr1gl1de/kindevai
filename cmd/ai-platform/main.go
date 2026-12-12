@@ -265,8 +265,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
-	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger))                        // KIN-243 agent queues
-	modules = append(modules, wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})) // KIN-244 blockers
+	queues := newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)                          // KIN-243 agent queues
+	blockers := wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online}) // KIN-244 blockers
+	modules = append(modules, queues, blockers)
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
@@ -301,6 +302,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
 		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync
 	} else { // KIN-154: the demo dataset stays as seeded; its online runners stay online
+		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()
 		defer startDemoRunner(ctx, demo, apv.Workflow, demoGH, *demoPace, logger)()
 		defer startDemoTerminal(ctx, demo, term.broker)() // KIN-183: a simulated shell, never a process

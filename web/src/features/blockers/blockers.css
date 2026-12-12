@@ -53,29 +53,37 @@
 .blocker-icon[data-tone="info"] {
   color: var(--info);
 }
+/* Who, since when and how much it holds up: one line of label and value pairs that wraps. */
 .blocker-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: 8px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
 }
-.blocker-facts .blocker-todo {
-  grid-column: 1 / -1;
+.blocker-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
 }
 .blocker-facts dt,
 .blocker-chain dt {
   color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
 }
 .blocker-facts dd,
 .blocker-chain dd {
   margin: 0;
+  min-width: 0;
 }
 .blocker-chain {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   padding-inline-start: 12px;
   border-inline-start: 3px solid var(--border-strong);
+}
+.blocker-chain > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
 }
 .blocker-path {
   display: flex;
@@ -88,4 +96,32 @@
 .blocker-path li + li::before {
   content: "→ " / "";
   color: var(--muted);
+}
+/* Phones: the selects pair up instead of a column of five. */
+@media (max-width: 767.98px) {
+  .blocker-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .blocker-filters .blocker-scope {
+    grid-column: 1 / -1;
+  }
+  .blocker-filters select {
+    width: 100%;
+  }
+}
+/* Wide: the action sits at the card's right, level with the title. */
+@media (min-width: 1024px) {
+  .blocker article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+  }
+  .blocker article > * {
+    grid-column: 1;
+  }
+  .blocker article > .blocker-action {
+    grid-area: 1 / 2 / span 3;
+    align-self: center;
+  }
 }

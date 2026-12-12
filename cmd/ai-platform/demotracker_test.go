@@ -25,7 +25,7 @@ func TestDemoSeedHasABoard(t *testing.T) {
 		t.Fatalf("board columns (category, cards, WIP limit):\n%s\nwant:\n%s", got, want)
 	}
 	checks := map[string]string{
-		"SELECT count(*) FROM tracker_links WHERE kind = 'blocks'":                   "1\n",
+		"SELECT count(*) FROM tracker_links WHERE kind = 'blocks'":                   "2\n",
 		"SELECT count(*) FROM tracker_issues WHERE blocked_note != ''":               "1\n",
 		"SELECT count(*) FROM tracker_issues WHERE assignee = 'agent'":               "4\n",
 		"SELECT count(*) FROM tracker_issues WHERE assignee GLOB 'user:*'":           "6\n",

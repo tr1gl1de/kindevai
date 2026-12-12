@@ -2,8 +2,8 @@ import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewTrend } from "../../api/types";
-import { useBlockerSummary } from "../blockers/api";
 import { formatDuration } from "../../ui/format";
+import { useBlockerSummary } from "./api";
 import { formatCount, formatHours, signed } from "./format";
 
 /** good: up is better; bad: up is worse; neutral: the direction carries no judgement. */

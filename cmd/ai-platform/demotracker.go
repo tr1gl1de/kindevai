@@ -75,8 +75,13 @@ var demoCards = []demoCard{
 		Labels: []string{"security"}, Text: "Every refund is recorded with who approved it."},
 }
 
-// demoBlocks: the first card blocks the second (titles), so the second shows "Blocked by …".
-var demoBlocks = [][2]string{{"Idempotency keys for payment intents", "Charge saved cards for subscriptions"}}
+// demoBlocks: the first card blocks the second (titles), so the second shows "Blocked by …"; together a chain whose
+// root is the SDK upgrade (KIN-247).
+var demoBlocks = [][2]string{{"Idempotency keys for payment intents", "Charge saved cards for subscriptions"},
+	{"Upgrade the payment SDK to v12", "Idempotency keys for payment intents"}}
+
+// demoCardRef is a seeded card: its id and key.
+type demoCardRef struct{ ID, Key string }
 
 // board seeds the demo project's kanban board through the tracker's own service, as the board page would.
 func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountRepository) error {
@@ -120,7 +125,6 @@ func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountReposito
 		labels[l.Name] = saved.ID
 	}
 
-	keys := map[string]string{}
 	for _, c := range demoCards {
 		s.clk.Add(17 * time.Minute)
 		in := tracker.IssueInput{Title: c.Title, Description: c.Text, Priority: c.Priority, BlockedNote: c.Note}
@@ -145,10 +149,10 @@ func (s *demoSeeder) board(audit *auditModule, users identityapp.AccountReposito
 		if err != nil {
 			return fmt.Errorf("card %q: %w", c.Title, err)
 		}
-		keys[c.Title] = d.Key
+		s.cards[c.Title] = demoCardRef{ID: d.Issue.ID, Key: d.Key}
 	}
 	for _, b := range demoBlocks {
-		if err := svc.AddLink(s.ctx, actor, keys[b[0]], "blocks", keys[b[1]]); err != nil {
+		if err := svc.AddLink(s.ctx, actor, s.cards[b[0]].Key, "blocks", s.cards[b[1]].Key); err != nil {
 			return fmt.Errorf("link %s -> %s: %w", b[0], b[1], err)
 		}
 	}

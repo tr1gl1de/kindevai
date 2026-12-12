@@ -13,8 +13,6 @@
 }
 .queue-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
   gap: var(--space);
   margin-top: var(--space);
 }

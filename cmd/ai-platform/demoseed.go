@@ -290,6 +290,7 @@ type demoTask struct {
 	TestFailures                int    // implementer attempts whose tests fail
 	Chat                        bool   // a plan discussion with an attachment
 	CIPending                   bool   // demoEndVerifying: CI has not reported yet
+	Runner                      string // the host that does the work; "" = one of the online ones
 	Files                       bool   // the implementer returns sample artifacts (KIN-183: the Files panel)
 }
 
@@ -302,6 +303,8 @@ const (
 	demoEndVerifying = "verifying" // pull request open, CI running (or waiting for integrate_dev)
 	demoEndApproval  = "approval"  // plan waits for the Owner's approval
 	demoEndRunning   = "running"   // first step done, the next one claimed
+	demoEndWorking   = "working"   // the first step's first attempt is running
+	demoEndOffline   = "offline"   // the runner went offline with the work branch
 	demoEndReady     = "ready"
 	demoEndAnalyzing = "analyzing"
 	demoEndCreated   = "created"
@@ -452,7 +455,24 @@ var demoTasks = []demoTask{
 				Scope: []string{"internal/applepay"}, Files: []string{"internal/applepay/session.go", "internal/applepay/session_test.go"}},
 			{Key: "button", Title: "Apple Pay button in checkout", Repo: "acme-payments/checkout-web",
 				Scope: []string{"src/checkout"}, Files: []string{"src/checkout/ApplePay.tsx"}, DependsOn: []string{"merchant"}}},
-		End: demoEndRunning},
+		End: demoEndRunning, Runner: "anna-macbook"},
+	{Project: "atlas-mobile", Issue: "ATLAS-104", Title: "Offline maps for saved trips", Ago: 9 * time.Hour, Risk: "L1",
+		Text:    "Saved trips should show their map without a connection.",
+		Summary: "Download the map tiles of a saved trip and read them from the cache when offline.",
+		Steps: []demoStep{{Key: "tiles", Title: "Cache map tiles per saved trip", Repo: "atlas-mobile/atlas-app",
+			Scope: []string{"src/maps"}, Files: []string{"src/maps/offline.ts", "src/maps/offline.test.ts"}}},
+		End: demoEndOffline, Runner: "win-ws-07"},
+	// KIN-247: the agent's tasks of two cards of the board (demoCards; the titles match).
+	{Project: demoBoardProject, Title: "Retry failed card captures with backoff", Ago: 70 * time.Minute, Risk: "L1",
+		Summary: "Retry captures that fail with a network error with exponential backoff, at most five times.",
+		Steps: []demoStep{{Key: "retry", Title: "Retry captures with backoff", Repo: "acme-payments/payments-api",
+			Scope: []string{"internal/captures"}, Files: []string{"internal/captures/retry.go", "internal/captures/retry_test.go"}}},
+		End: demoEndWorking, Runner: "build-01"},
+	{Project: demoBoardProject, Title: "Add 3-D Secure 2 challenge flow", Ago: 55 * time.Minute, Risk: "L1",
+		Summary: "Handle the challenge redirect and resume the payment afterwards.",
+		Steps: []demoStep{{Key: "challenge", Title: "3-D Secure challenge redirect", Repo: "acme-payments/payments-api",
+			Scope: []string{"internal/threeds"}}},
+		End: demoEndReady},
 	{Project: "atlas-mobile", Issue: "ATLAS-108", Title: "Haptic feedback on successful booking", Ago: 3 * time.Hour, Risk: "L1",
 		Text:    "A short haptic tap when a booking is confirmed.",
 		Summary: "Trigger a success haptic on the booking confirmation.",
@@ -487,8 +507,10 @@ type demoSeeder struct {
 	heads     map[string]string // step id → head of the latest implementation
 	sessions  int
 	runnerSvc *runnersapp.Service
-	runnerIDs map[string]string // host → id
-	tasks     []string          // the seeded tasks, in creation order
+	runnerIDs map[string]string      // host → id
+	tasks     []string               // the seeded tasks, in creation order
+	now       time.Time              // the seed's "now"
+	cards     map[string]demoCardRef // the board's cards by title
 }
 
 // seedDemo creates the demo dataset in dataDir (which must be new or empty) and writes the demo marker last.
@@ -516,7 +538,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	ids := &demoIDs{}
 	s := &demoSeeder{ctx: ctx, clk: clk, ids: ids, inst: inst,
 		rng: mrand.New(mrand.NewPCG(154, 2026)), //nolint:gosec // G404: a fixed seed on purpose, the dataset must repeat
-		gh:  newDemoGitHub(nil), pool: &demoPool{}, disp: &demoDispatcher{}, projects: map[string]string{},
+		now: now, cards: map[string]demoCardRef{}, gh: newDemoGitHub(nil), pool: &demoPool{}, disp: &demoDispatcher{}, projects: map[string]string{},
 		turns: map[string]int{}, reviews: map[string]int{}, heads: map[string]string{}}
 	audit := newAudit(inst, logger)
 	audit.Service.Now = clk.Now
@@ -565,6 +587,13 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	if err := s.runners(audit, tel); err != nil {
 		return fmt.Errorf("runners: %w", err)
 	}
+	if err := s.limitRunners(); err != nil {
+		return err
+	}
+	s.clk.Set(now.Add(-4 * day)) // the board comes before the stories: two of them are its cards' tasks (KIN-247)
+	if err := s.board(audit, users); err != nil {
+		return fmt.Errorf("board: %w", err)
+	}
 	if err := s.stories(now); err != nil {
 		return err
 	}
@@ -573,9 +602,6 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	}
 	if err := s.ghRunners(now); err != nil {
 		return fmt.Errorf("GitHub runners: %w", err)
-	}
-	if err := s.board(audit, users); err != nil {
-		return fmt.Errorf("board: %w", err)
 	}
 	// KIN-183: the demo is set up end to end (its fakes stand in for GitHub, YouTrack and the runners), so the Owner
 	// has done with the "Finish setup" guide.
@@ -768,7 +794,7 @@ func (s *demoSeeder) stories(now time.Time) error {
 		}
 	}
 	slices.SortStableFunc(done, func(a, b demoTask) int { return int(b.Ago - a.Ago) })
-	order := []string{demoEndBlocked, demoEndVerifying, demoEndApproval, demoEndRunning, demoEndReady, demoEndAnalyzing, demoEndCreated}
+	order := []string{demoEndOffline, demoEndBlocked, demoEndVerifying, demoEndApproval, demoEndRunning, demoEndWorking, demoEndReady, demoEndAnalyzing, demoEndCreated}
 	slices.SortStableFunc(open, func(a, b demoTask) int {
 		return slices.Index(order, a.End) - slices.Index(order, b.End)
 	})
@@ -801,27 +827,27 @@ func (s *demoSeeder) still() ([]string, error) {
 }
 
 func (s *demoSeeder) story(t demoTask) error {
-	task, err := s.wf.CreateTask(s.ctx, s.projects[t.Project], t.Title, t.Issue, s.owner.UserID)
+	id, err := s.createStoryTask(t)
 	if err != nil {
 		return err
 	}
-	s.tasks = append(s.tasks, task.ID)
+	s.tasks = append(s.tasks, id)
 	switch t.End {
 	case demoEndCreated:
 		return nil
 	case demoEndAnalyzing:
-		_, err := s.wf.StartPlanning(s.ctx, s.owner, task.ID)
+		_, err := s.wf.StartPlanning(s.ctx, s.owner, id)
 		if err != nil {
 			return err
 		}
 		return s.poll()
 	}
 	s.clk.Add(time.Duration(2+s.rng.IntN(20)) * time.Minute)
-	if err := s.plan(task.ID, t); err != nil {
+	if err := s.plan(id, t); err != nil {
 		return err
 	}
 	if t.Chat {
-		if err := s.chat(task.ID); err != nil {
+		if err := s.chat(id); err != nil {
 			return fmt.Errorf("plan discussion: %w", err)
 		}
 	}
@@ -830,24 +856,27 @@ func (s *demoSeeder) story(t demoTask) error {
 		return nil
 	case demoEndCancelled:
 		s.clk.Add(26 * time.Hour)
-		_, err := s.wf.CancelTaskAs(s.ctx, s.owner, task.ID, "Superseded: the invoice service moves to a hosted PDF API")
+		_, err := s.wf.CancelTaskAs(s.ctx, s.owner, id, "Superseded: the invoice service moves to a hosted PDF API")
 		return err
 	}
-	if cur, err := s.wf.Task(s.ctx, task.ID); err != nil {
+	if cur, err := s.wf.Task(s.ctx, id); err != nil {
 		return err
 	} else if cur.State == workflow.TaskAwaitingApproval { // the policy wants the Owner's approval
 		s.clk.Add(time.Duration(20+s.rng.IntN(90)) * time.Minute)
-		if err := s.approve(task.ID, approvals.ScopeExecute); err != nil {
+		if err := s.approve(id, approvals.ScopeExecute); err != nil {
 			return err
 		}
 	}
-	return s.execute(task.ID, t)
+	return s.execute(id, t)
 }
 
-// plan runs the planner: the issue's context through the outbox, then a planner attempt answering with the plan.
+// plan runs the planner: the issue's context through the outbox, then a planner attempt answering with the plan. A
+// card's task started its planner when it was created.
 func (s *demoSeeder) plan(taskID string, t demoTask) error {
-	if _, err := s.wf.StartPlanning(s.ctx, s.owner, taskID); err != nil {
-		return err
+	if _, card := s.cards[t.Title]; !card {
+		if _, err := s.wf.StartPlanning(s.ctx, s.owner, taskID); err != nil {
+			return err
+		}
 	}
 	if err := s.poll(); err != nil {
 		return err
@@ -871,7 +900,7 @@ func (s *demoSeeder) plan(taskID string, t demoTask) error {
 }
 
 func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Duration) error {
-	as, err := s.schedule(s.online[0])
+	as, err := s.schedulePlanner(s.online[0])
 	if err != nil {
 		return err
 	}
@@ -940,10 +969,18 @@ func (s *demoSeeder) approve(taskID string, scope approvals.Scope) error {
 // execute runs the task's steps through the review loop and, for the finished stories, CI and the merge.
 func (s *demoSeeder) execute(taskID string, t demoTask) error {
 	runner := s.online[s.sessions%len(s.online)] // the work branch stays on one runner (KIN-35)
+	if t.Runner != "" {
+		runner = s.runnerIDs[t.Runner]
+	}
+	switch t.End {
+	case demoEndOffline:
+		return s.loseRunner(t)
+	case demoEndWorking:
+		return s.startNext(runner, demoWorkingFor)
+	}
 	for range 40 {
 		if t.End == demoEndRunning && s.firstStepDone(taskID) {
-			_, err := s.schedule(runner) // the next step is claimed; nobody plays it
-			return err
+			return s.startNext(runner, demoNextStepFor)
 		}
 		as, err := s.schedule(runner)
 		if err != nil {

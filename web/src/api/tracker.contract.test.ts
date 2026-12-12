@@ -251,7 +251,8 @@ const samples = {
     keyLocked: true,
     version: 7,
     autoRunColumnId: "c-doing",
-    stateMap: { VERIFYING: "review" },
+    stateMap: { VERIFYING: "in_progress" },
+    defaultStateMap: { VERIFYING: "review" },
     columns,
   } satisfies TrackerSettings,
   create_issue: {

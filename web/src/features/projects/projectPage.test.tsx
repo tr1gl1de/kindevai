@@ -92,14 +92,14 @@ describe("project page (KIN-160)", () => {
     setup();
     const first = await renderApp("/projects/p1");
     expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Risk policy", "AI agents"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Risk policy", "AI agents"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     first.unmount();
 
     setup(bob, { ...web, myRole: "member" });
     await renderApp("/projects/p1");
     await screen.findByRole("tablist", { name: "Project sections" });
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker"]);
     // Without access to the repository registry the counter is left out rather than shown as zero.
     await waitFor(() => expect(stat("Members")).toBe("2"));
     expect(screen.queryByText("Repositories", { selector: "dt" })).not.toBeInTheDocument();
@@ -231,7 +231,7 @@ describe("project page (KIN-160)", () => {
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");
-    const css = readFileSync(join(process.cwd(), "src/features/projects/projects.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
     expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
   });
 
@@ -239,7 +239,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Политика риска", "ИИ-агенты"]);
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Политика риска", "ИИ-агенты"]);
     await waitFor(() => expect(stat("Активные задачи", "Проект кратко")).toBe("2"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);

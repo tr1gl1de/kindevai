@@ -21,6 +21,10 @@ var (
 	ErrIssueNotFound = errors.New("youtrack issue not found")
 	// ErrNotBound: the project is not bound to a YouTrack project.
 	ErrNotBound = errors.New("project not bound to a youtrack project")
+	// ErrLocalTracker: the project uses the built-in board, so its YouTrack issues do not become tasks (KIN-248).
+	ErrLocalTracker = errors.New("project uses the local tracker")
+	// ErrActiveTasks: the project's tracker changes only while it has no active agent tasks (KIN-248, RFC §9).
+	ErrActiveTasks = errors.New("project has active tasks")
 	// ErrWebhookDisabled: no webhook secret is set, so the webhook endpoint does not exist.
 	ErrWebhookDisabled = errors.New("youtrack webhook disabled")
 	// ErrWebhookUnauthorized: the webhook request did not carry the shared secret.
@@ -207,6 +211,8 @@ const (
 	// ReasonTagNotAllowed: the user who applied the trigger tag is unknown (the tag history is missing, ambiguous or
 	// unreadable), not linked to an account, or that account may not start AI in the project (KIN-50).
 	ReasonTagNotAllowed = "tag_not_allowed"
+	// ReasonLocalTracker: the project switched to the built-in board before the queued run was read (KIN-248).
+	ReasonLocalTracker = "local_tracker"
 )
 
 // Intake channels.

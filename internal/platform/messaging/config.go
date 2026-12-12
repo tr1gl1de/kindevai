@@ -130,6 +130,28 @@ func Permanent(err error) error {
 	return permanentError{err}
 }
 
+// notReadyError marks a delivery that waits for something on our side.
+type notReadyError struct{ err error }
+
+func (e notReadyError) Error() string { return e.err.Error() }
+func (e notReadyError) Unwrap() error { return e.err }
+
+// NotReady wraps an error of a delivery that cannot be made yet because something on our side is still pending: it is
+// retried with backoff within MaxAttempts like any other, but says nothing about the external system, so it never
+// counts towards the adapter's circuit (KIN-262).
+func NotReady(err error) error {
+	if err == nil {
+		return nil
+	}
+	return notReadyError{err}
+}
+
+// IsNotReady reports whether err was marked with NotReady.
+func IsNotReady(err error) bool {
+	var n notReadyError
+	return errors.As(err, &n)
+}
+
 // IsPermanent reports whether err was marked with Permanent.
 func IsPermanent(err error) bool { return isPermanent(err) }
 

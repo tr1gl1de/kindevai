@@ -30,6 +30,8 @@ const (
 	TaskEventAwaitingApproval TaskEventKind = "awaiting_approval" // a plan revision waits for review and approval
 	TaskEventPlanAnswer       TaskEventKind = "plan_answer"       // the AI answered in the plan chat
 	TaskEventBlocked          TaskEventKind = "blocked"           // the task entered BLOCKED
+	TaskEventReleasePR        TaskEventKind = "release_pr"        // a pull request into main/master is open (KIN-292)
+	TaskEventReleasePRFailed  TaskEventKind = "release_pr_failed" // … could not be opened
 	TaskEventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
 	// A card of the built-in tracker got a new blocker (KIN-249). The notice's TaskID is the card's id.
 	TaskEventCardBlocked   TaskEventKind = "card_blocked"    // someone put it into a blocked column
@@ -47,6 +49,8 @@ var taskEventTypes = map[TaskEventKind]NotificationType{
 	TaskEventAwaitingApproval: NotifyTaskNeedsInput,
 	TaskEventPlanAnswer:       NotifyTaskNeedsInput,
 	TaskEventBlocked:          NotifyTaskBlocked,
+	TaskEventReleasePR:        NotifyTaskPROpened,
+	TaskEventReleasePRFailed:  NotifyTaskPROpened,
 	TaskEventArtifacts:        NotifyArtifactReturned,
 	TaskEventCardBlocked:      NotifyTaskBlocked,
 	TaskEventCardBlockedBy:    NotifyTaskBlocked,
@@ -68,6 +72,7 @@ func (t NotificationType) Task() bool {
 type TaskEvent struct {
 	Kind        TaskEventKind `json:"kind"`
 	PullRequest int           `json:"pullRequest,omitempty"` // pr_opened
+	Base        string        `json:"base,omitempty"`        // release_pr: main or master
 	Revision    int           `json:"revision,omitempty"`    // awaiting_approval
 	Reason      string        `json:"reason,omitempty"`      // blocked: the reason category (runner, network, …)
 	Count       int           `json:"count,omitempty"`       // artifacts
@@ -193,6 +198,16 @@ func eventLine(l Language, e TaskEvent) string {
 			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
 		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
+	case TaskEventReleasePR:
+		base := "main"
+		if e.Base == "master" {
+			base = e.Base
+		}
+		return pick(fmt.Sprintf("Pull request #%d into %s is ready: you merge it.", e.PullRequest, base),
+			fmt.Sprintf("Pull request #%d в %s готов: мержите вы.", e.PullRequest, base))
+	case TaskEventReleasePRFailed:
+		return pick("The pull request into main could not be opened: see the audit log.",
+			"Не удалось открыть pull request в main: причина в журнале аудита.")
 	case TaskEventAwaitingApproval:
 		return pick(fmt.Sprintf("Plan revision %d waits for review and approval.", e.Revision),
 			fmt.Sprintf("Ревизия плана %d ждёт проверки и одобрения.", e.Revision))

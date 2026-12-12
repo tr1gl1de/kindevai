@@ -868,6 +868,17 @@ func (r *Repository) BranchArtifacts(ctx context.Context, repository, branch str
 		WHERE repository = ? AND branch = ? ORDER BY created_at`, repository, branch)
 }
 
+// MergedArtifacts implements app.ChangeSets (KIN-292).
+func (r *Repository) MergedArtifacts(ctx context.Context, repository string, commits []string) ([]domain.GitArtifact, error) {
+	b, err := json.Marshal(commits)
+	if err != nil {
+		return nil, err
+	}
+	return r.artifacts(ctx, `SELECT `+artifactCols+` FROM change_set_artifacts
+		WHERE repository = ? AND merge_state = 'merged' AND merge_sha <> '' AND merge_sha IN (SELECT value FROM json_each(?))
+		ORDER BY updated_at, execution_id`, repository, string(b))
+}
+
 // VerifyingArtifacts implements app.ChangeSets (KIN-37): the open, unmerged artifacts of VERIFYING tasks and of
 // tasks BLOCKED on CI.
 func (r *Repository) VerifyingArtifacts(ctx context.Context, limit int) ([]domain.GitArtifact, error) {

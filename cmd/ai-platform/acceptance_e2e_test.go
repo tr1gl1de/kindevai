@@ -56,7 +56,8 @@ type acceptGitHub struct {
 	pr          map[string]any
 	merges      []string // "<sha> <merge_method>"
 	requests    []string
-	protected   []string // requests naming main or master
+	protected   []string       // requests naming main or master
+	release     map[string]any // KIN-292: the open pull request dev → main
 }
 
 func (f *acceptGitHub) set(fn func(f *acceptGitHub)) {
@@ -98,6 +99,18 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"protected": true})
 	case strings.HasPrefix(route, "GET /repos/acme/app/rules/branches/"):
 		reply(200, []any{map[string]any{"type": "pull_request"}})
+	case route == "GET /repos/acme/app/pulls" && r.URL.Query().Get("base") == "main":
+		if f.release == nil {
+			reply(200, []any{})
+			return
+		}
+		reply(200, []any{f.release})
+	case route == "GET /repos/acme/app/compare/main...dev":
+		reply(200, map[string]any{"ahead_by": 2, "commits": []any{map[string]any{"sha": acceptHead}, map[string]any{"sha": acceptMergeSHA}}})
+	case route == "POST /repos/acme/app/pulls" && strings.Contains(string(body), `"base":"main"`):
+		_ = json.Unmarshal(body, &f.release)
+		f.release["number"], f.release["html_url"], f.release["base"] = 40, "https://github.com/acme/app/pull/40", map[string]any{"ref": "main"}
+		reply(201, f.release)
 	case route == "GET /repos/acme/app/pulls":
 		if f.pr == nil || f.pr["state"] != "open" {
 			reply(200, []any{})

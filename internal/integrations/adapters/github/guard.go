@@ -63,7 +63,8 @@ func AllowMerge(ctx context.Context, base string) (context.Context, error) {
 // Guard is the transport of every GitHub client (KIN-A-20: main/master are Owner-only). Reads pass. A write passes
 // only when it is one of the platform's known writes (default deny: GraphQL, settings, branch protection and any
 // unknown endpoint are refused) and it does not create, move, delete or commit to main/master, open or retarget a
-// pull request to them, or merge into them. Refused requests never leave the process.
+// pull request to them, or merge into them — except creating the release pull request the Owner turned on (allowRelease,
+// KIN-292). Refused requests never leave the process.
 type Guard struct {
 	Next   http.RoundTripper
 	Prefix string // path of the API base URL (GitHub Enterprise Server: "/api/v3"), stripped before matching
@@ -91,12 +92,12 @@ func (g Guard) RoundTrip(r *http.Request) (*http.Response, error) {
 		if m == nil || !strings.Contains(" "+rule.methods+" ", " "+r.Method+" ") {
 			continue
 		}
-		return g.check(r, rule, m)
+		return g.check(r, rule, m, path)
 	}
 	return nil, refuse(r)
 }
 
-func (g Guard) check(r *http.Request, rule writeRule, m []string) (*http.Response, error) {
+func (g Guard) check(r *http.Request, rule writeRule, m []string, path string) (*http.Response, error) {
 	if rule.branch > 0 && domain.IsProtectedBranch(m[rule.branch]) {
 		return nil, refuse(r)
 	}
@@ -124,12 +125,28 @@ func (g Guard) check(r *http.Request, rule writeRule, m []string) (*http.Respons
 		}
 	}
 	v, ok := fields[rule.field].(string)
+	if ok && rule.field == "base" && domain.IsProtectedBranch(v) && g.release(r, path, fields) {
+		return g.send(r, body)
+	}
 	if (rule.require && (!ok || strings.TrimSpace(v) == "")) || (ok && domain.IsProtectedBranch(v)) {
 		return nil, refuse(r)
 	}
 	if _, present := fields[rule.field]; present && !ok { // a non-string target cannot be checked
 		return nil, refuse(r)
 	}
+	return g.send(r, body)
+}
+
+// release reports the one write naming main/master that passes (KIN-292): creating the pull request the caller
+// marked with allowRelease, same repository, head and base. Merging or pushing there has no such mark.
+func (Guard) release(r *http.Request, path string, fields map[string]any) bool {
+	m, ok := r.Context().Value(releaseKey{}).(releaseMark)
+	return ok && r.Method == http.MethodPost && path == m.path && fields["base"] == m.base && fields["head"] == m.head &&
+		!domain.IsProtectedBranch(m.head)
+}
+
+// send forwards the request with the body the guard has read.
+func (g Guard) send(r *http.Request, body []byte) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))

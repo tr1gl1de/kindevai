@@ -46,6 +46,8 @@ type ChangeSets interface {
 	TaskArtifacts(ctx context.Context, taskID string) ([]domain.GitArtifact, error)
 	// BranchArtifacts lists the artifacts of a repository's branch (KIN-37: CI of a platform pull request).
 	BranchArtifacts(ctx context.Context, repository, branch string) ([]domain.GitArtifact, error)
+	// MergedArtifacts lists the repository's artifacts merged as one of commits, oldest merge first (KIN-292).
+	MergedArtifacts(ctx context.Context, repository string, commits []string) ([]domain.GitArtifact, error)
 	// VerifyingArtifacts lists at most limit open, unmerged artifacts of VERIFYING tasks and of tasks BLOCKED on CI.
 	VerifyingArtifacts(ctx context.Context, limit int) ([]domain.GitArtifact, error)
 }

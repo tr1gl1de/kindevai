@@ -32,7 +32,13 @@ export function TaskAutonomyNotice({ taskId, state }: { taskId: string; state: T
           <ul className="autonomy-done">
             {a.actions.map((x) => (
               <li key={`${x.action} ${x.planRevision} ${x.repository ?? ""} ${x.at}`}>
-                {t(`autonomy.action_${x.action}`, { revision: x.planRevision, repository: x.repository ?? "" })}{" "}
+                {x.url?.startsWith("https://") ? (
+                  <a href={x.url} target="_blank" rel="noreferrer noopener">
+                    {t(`autonomy.action_${x.action}`, { revision: x.planRevision, repository: x.repository ?? "" })}
+                  </a>
+                ) : (
+                  t(`autonomy.action_${x.action}`, { revision: x.planRevision, repository: x.repository ?? "" })
+                )}{" "}
                 <span className="muted small">
                   {formatDateTime(x.at, i18n.language)} ·{" "}
                   {t("autonomy.allowedBy", { by: x.enabledBy, at: formatDateTime(x.enabledAt, i18n.language) })}
@@ -71,7 +77,7 @@ export function TaskAutonomyControl({ taskId, state }: { taskId: string; state: 
   return (
     <section aria-labelledby="task-autonomy" className="section">
       <h2 id="task-autonomy">{t("autonomy.title")}</h2>
-      <p>{t(`autonomy.${resultKeys(a.askMe ? { start: false, merge: false, mergeWithoutCi: false } : a.inForce)[0]}`)}</p>
+      <p>{t(`autonomy.${resultKeys(a.askMe ? { start: false, merge: false, mergeWithoutCi: false, releasePr: false } : a.inForce)[0]}`)}</p>
       <FormAlert message={error} />
       {!ended(state) &&
         (a.canEdit ? (

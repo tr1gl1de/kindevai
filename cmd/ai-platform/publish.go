@@ -22,6 +22,8 @@ func wirePublishing(wf *workflowapp.Service, inst *bootstrap.Installation, msg *
 	wf.ChangeSets = workflowdb.New(inst.DB)
 	wf.PullRequests = workflowPullRequests{gh: gh}
 	msg.Outbox.Handle(workflowapp.TopicOpenPullRequest, wf.HandleOpenPullRequest)
+	wf.Releases = workflowReleases{gh: gh} // KIN-292: where the Owner turned it on
+	msg.Outbox.Handle(workflowapp.TopicReleasePullRequest, wf.HandleReleasePullRequest)
 }
 
 // pullRequestOpener is the integrations context's GitHubService as publishing needs it.
@@ -49,6 +51,30 @@ func (p workflowPullRequests) OpenPullRequest(ctx context.Context, r workflowapp
 		return workflowapp.PullRequest{}, messaging.NotReady(err)
 	case err != nil:
 		return workflowapp.PullRequest{}, err
+	}
+	return workflowapp.PullRequest{Number: pr.Number, URL: pr.URL, Base: pr.Base, Reused: pr.Reused}, nil
+}
+
+// workflowReleases translates the integrations context's release pull request (KIN-292) for the workflow.
+type workflowReleases struct {
+	gh *integrationsapp.GitHubService
+}
+
+var _ workflowapp.ReleasePullRequests = workflowReleases{}
+
+func (r workflowReleases) Unreleased(ctx context.Context, projectID, repository string) (workflowapp.Unreleased, error) {
+	u, err := r.gh.Unreleased(ctx, projectID, repository)
+	if err != nil {
+		return workflowapp.Unreleased{}, ciError(err)
+	}
+	return workflowapp.Unreleased{Head: u.Head, Base: u.Base, Ahead: u.Ahead, Commits: u.Commits}, nil
+}
+
+func (r workflowReleases) SaveReleasePullRequest(ctx context.Context, projectID, repository, base, title, body string) (workflowapp.PullRequest, error) {
+	pr, err := r.gh.SaveReleasePullRequest(ctx, integrationsapp.ReleaseInput{ProjectID: projectID, Repository: repository,
+		Base: base, Title: title, Body: body})
+	if err != nil {
+		return workflowapp.PullRequest{}, ciError(err)
 	}
 	return workflowapp.PullRequest{Number: pr.Number, URL: pr.URL, Base: pr.Base, Reused: pr.Reused}, nil
 }

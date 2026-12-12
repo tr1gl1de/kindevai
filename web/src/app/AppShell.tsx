@@ -40,6 +40,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const onBoard = useMatch("/projects/:id/board") !== null; // KIN-245: the board is its own nav item
+  const onQueues = useMatch("/queues") !== null; // KIN-247: the second view of the Blockers entry
   const task = useTask(taskId ?? "", taskId !== null && mode === "column");
   const openAlerts = open > 0 && <NavCount count={open} text={t("nav.alertsOpen", { count: open })} />;
   return (
@@ -97,6 +98,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <NavItem to="/projects" page="projects" current={onBoard ? false : undefined} />
           <NavItem to="/board" page="board" current={onBoard ? true : undefined} />
           <NavItem to="/tasks" page="tasks" />
+          <NavItem to="/blockers" page="blockers" current={onQueues ? true : undefined} />
           <NavItem to="/approvals" page="approvals" count={waiting} countText={t("nav.approvalsWaiting", { count: waiting })} />
           <NavItem to="/alerts" page="alerts" count={open} countText={t("nav.alertsOpen", { count: open })} />
         </NavGroup>

@@ -1,0 +1,96 @@
+import type { Blocker, BlockerAction, BlockerKind, BlockerWhoKind } from "../../api/types";
+
+// KIN-247: the blockers view's model — the codes of GET /api/blockers, the filters kept in the page URL and the
+// groups of the list. codes.test.ts compares the code lists with the Go sources.
+
+export const BLOCKER_KINDS = [
+  "approval_plan", "approval_scope", "approval_merge",
+  "ci_failing", "ci_no_checks", "merge_failed", "pr_failed",
+  "review_findings", "failed", "plan_needed", "planning_queued",
+  "dependency", "manual",
+  "runner_offline", "runner_disabled", "pinned_runner_offline", "pinned_runner_disabled", "runner_lost", "no_runner",
+  "runners_at_limit", "cli_limit", "agent_unavailable", "network",
+] as const satisfies readonly BlockerKind[];
+
+export const BLOCKER_ACTIONS = [
+  "wait", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
+  "start_runner", "enable_runner", "add_runner", "restore_cli", "enable_agent", "check_network", "plan_task",
+  "review_findings", "retry_task", "finish_issue", "unblock_issue",
+] as const satisfies readonly BlockerAction[];
+
+export const BLOCKER_WHO = ["owner", "role", "user", "agent", "issue", "system"] as const satisfies readonly BlockerWhoKind[];
+
+export type BlockerSort = "age" | "impact";
+
+/** The page's filters; "" = any. */
+export interface BlockerFilters {
+  projectId: string;
+  kind: BlockerKind | "";
+  who: BlockerWhoKind | "";
+  mine: boolean;
+  sort: BlockerSort;
+}
+
+export const NO_FILTERS: BlockerFilters = { projectId: "", kind: "", who: "", mine: false, sort: "age" };
+
+const oneOf = <T extends string>(list: readonly T[], v: string | null): T | "" => list.find((x) => x === v) ?? "";
+
+/** The filters in the URL; a value the API does not know is ignored (it would refuse the whole request). */
+export function readFilters(p: URLSearchParams): BlockerFilters {
+  return {
+    projectId: p.get("projectId") ?? "",
+    kind: oneOf<BlockerKind>(BLOCKER_KINDS, p.get("kind")),
+    who: oneOf<BlockerWhoKind>(BLOCKER_WHO, p.get("who")),
+    mine: p.get("mine") === "1",
+    sort: p.get("sort") === "impact" ? "impact" : "age",
+  };
+}
+
+/** The filters as URL parameters, defaults left out; the same names the API uses. */
+export function writeFilters(f: BlockerFilters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.projectId) p.set("projectId", f.projectId);
+  if (f.kind) p.set("kind", f.kind);
+  if (f.who) p.set("who", f.who);
+  if (f.mine) p.set("mine", "1");
+  if (f.sort !== "age") p.set("sort", f.sort);
+  return p;
+}
+
+export function blockersQuery(f: BlockerFilters): string {
+  const q = writeFilters(f).toString();
+  return q && `?${q}`;
+}
+
+/** The order does not hide anything, so it does not count as a filter. */
+export const isFiltered = (f: BlockerFilters) => f.projectId !== "" || f.kind !== "" || f.who !== "" || f.mine;
+
+/** you: waits for the caller; yours: their card waits for someone else; others; system: ends by itself. */
+export const GROUPS = ["you", "yours", "others", "system"] as const;
+export type BlockerGroup = (typeof GROUPS)[number];
+
+export function groupOf(b: Blocker): BlockerGroup {
+  if (b.actionable) return "you";
+  if (b.mine) return "yours";
+  return b.who.kind === "system" ? "system" : "others";
+}
+
+/** The non-empty groups in reading order; inside a group the API's order (age or impact) stays. */
+export function grouped(list: Blocker[]): { group: BlockerGroup; items: Blocker[] }[] {
+  return GROUPS.map((group) => ({ group, items: list.filter((b) => groupOf(b) === group) })).filter((g) => g.items.length > 0);
+}
+
+/** What the action link opens, for its text; the API decides the address. */
+export type Destination = "ci" | "task" | "approval" | "issue" | "runner" | "runners" | "agents" | "network" | "page";
+
+export function destination(href: string): Destination {
+  if (/^\/tasks\/[^/]+#ci$/.test(href)) return "ci";
+  if (href.startsWith("/tasks/")) return "task";
+  if (href.startsWith("/approvals/")) return "approval";
+  if (href.startsWith("/issues/")) return "issue";
+  if (href.startsWith("/runners/")) return "runner";
+  if (href === "/runners") return "runners";
+  if (href === "/agents") return "agents";
+  if (href === "/network") return "network";
+  return "page";
+}

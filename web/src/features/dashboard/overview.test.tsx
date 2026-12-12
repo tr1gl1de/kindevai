@@ -81,9 +81,23 @@ describe("overview dashboard", () => {
     expect(within(runners).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
     expect(within(await tile("Approvals waiting")).getByRole("link", { name: "Review approvals" })).toHaveAttribute("href", "/approvals");
     expect(within(await tile("Open alerts")).getByRole("link", { name: "Open alerts" })).toHaveAttribute("href", "/alerts");
-    // KIN-179: the row knows its tile count, so the stylesheet splits 7 tiles 4 + 3 (not 5 + 2) in a medium column.
-    expect(runners.closest("ul")).toHaveAttribute("data-tiles", "7");
+    // KIN-179: the row knows its tile count, so the stylesheet splits 8 tiles 4 + 4 (not 5 + 3) in a medium column.
+    expect(runners.closest("ul")).toHaveAttribute("data-tiles", "8");
     await expectAccessible(container);
+  });
+
+  it("counts the blockers and links to the ones that wait for the user (KIN-247)", async () => {
+    signedIn();
+    serve();
+    const { unmount } = await renderApp("/");
+    expect(within(await tile("Blockers")).getByRole("link", { name: "Open blockers" })).toHaveAttribute("href", "/blockers");
+    unmount();
+    server.use(http.get("/api/blockers", () =>
+      json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [], summary: { total: 8, mine: 3, byKind: {}, byWho: {} }, truncated: false })));
+    await renderApp("/");
+    const blockers = await tile("Blockers");
+    expect(await within(blockers).findByText("8")).toBeInTheDocument();
+    expect(within(blockers).getByRole("link", { name: "3 for you" })).toHaveAttribute("href", "/blockers?mine=1");
   });
 
   it("switches between 7 and 30 days", async () => {
@@ -229,7 +243,7 @@ describe("overview dashboard", () => {
     await renderApp("/");
     expect(await tile("Tasks completed")).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Runners online" })).not.toBeInTheDocument();
-    expect((await tile("Tasks completed")).closest("ul")).toHaveAttribute("data-tiles", "6");
+    expect((await tile("Tasks completed")).closest("ul")).toHaveAttribute("data-tiles", "7");
     expect(screen.queryByRole("region", { name: "Storage" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
   });
@@ -281,8 +295,8 @@ describe("overview dashboard", () => {
     const row = await screen.findByLabelText("Loading metrics");
     // The same container and tile count as the real KPI row, so its container queries give it the same columns.
     expect(row.closest(".kpi-section")).not.toBeNull();
-    expect(row).toHaveAttribute("data-tiles", "7");
-    expect(row.querySelectorAll(".stat-tile")).toHaveLength(7);
+    expect(row).toHaveAttribute("data-tiles", "8");
+    expect(row.querySelectorAll(".stat-tile")).toHaveLength(8);
     // The three activity cards (agent hours, tasks by state, recent activity) are reserved too.
     expect(document.querySelectorAll(".overview-grid .skeleton-card")).toHaveLength(3);
   });

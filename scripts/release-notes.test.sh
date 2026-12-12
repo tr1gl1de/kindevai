@@ -97,5 +97,21 @@ check "dev: new PR listed" "$out" "Add exports (KIN-5"
 refute "dev: released PRs left out" "$out" "Add runner pools"
 check "dev: compare from the last tag" "$out" "compare/v0.2.0...v0.2.1"
 
+# KIN-295: a release branch, and hand-written highlights for the version being released.
+pr 6 feature/KIN-6-queue "KIN-6: add a queue page"
+mkdir -p "$r/docs/releases"; printf '# Highlights of v0.3.0\n' >"$r/docs/releases/v0.3.0.md"
+g add docs/releases/v0.3.0.md; g commit -q -m "KIN-7: highlights"
+g checkout -q -b release/v0.3.0
+g checkout -q main
+g merge -q --no-ff release/v0.3.0 -m "Merge pull request #7 from acme/release/v0.3.0" -m "[minor] Release v0.3.0: exports"
+out=$(cd "$r" && "$script" -v v0.3.0 -r https://github.com/acme/app 2>"$tmp/err") || { echo "FAIL: highlights: $(cat "$tmp/err")"; fail=1; }
+[ "$(printf '%s\n' "$out" | head -n1)" = "# Highlights of v0.3.0" ] || { echo "FAIL: highlights are not first: $out"; fail=1; }
+check "highlights: generated list is collapsed" "$out" "<details><summary>Все изменения по задачам / All changes by issue</summary>"
+check "highlights: PRs still listed" "$out" "Add a queue page (KIN-6"
+refute "release branch PR excluded" "$out" "pull/7)"
+out=$(cd "$r" && "$script" -v v0.3.1 -r https://github.com/acme/app 2>"$tmp/err") || { echo "FAIL: no highlights: $(cat "$tmp/err")"; fail=1; }
+refute "highlights of another version are not used" "$out" "Highlights of"
+refute "without highlights nothing is collapsed" "$out" "All changes by issue"
+
 [ "$fail" = 0 ] && echo "release-notes.sh: all tests passed"
 exit "$fail"

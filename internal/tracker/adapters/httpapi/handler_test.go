@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +97,7 @@ type fakeWorkflow struct {
 	tasks     map[string]app.TaskSummary
 	byID      map[string]app.TaskSummary // task id -> task (KIN-246)
 	cancelled []string
+	active    []string
 }
 
 func (w *fakeWorkflow) TasksByID(_ context.Context, ids []string) (map[string]app.TaskSummary, error) {
@@ -118,7 +120,7 @@ func (w *fakeWorkflow) Tasks(_ context.Context, ids []string) (map[string]app.Ta
 	}
 	return out, nil
 }
-func (w *fakeWorkflow) ActiveTasks(context.Context, string) ([]string, error) { return nil, nil }
+func (w *fakeWorkflow) ActiveTasks(context.Context, string) ([]string, error) { return w.active, nil }
 func (w *fakeWorkflow) CancelForIssue(_ context.Context, issueID string, _ projects.Actor) error {
 	w.cancelled = append(w.cancelled, issueID)
 	t := w.tasks[issueID]
@@ -817,5 +819,47 @@ func TestDeletesAreAuditedAndLinksNotDuplicated(t *testing.T) {
 	e.ok(e.do("alice", "POST", "/api/issues/DEMO-1/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-2"}), http.StatusNoContent, nil)
 	if w := e.do("alice", "POST", "/api/issues/DEMO-2/links", AddLinkRequest{Kind: "relates", IssueKey: "DEMO-1"}); w.Code != http.StatusConflict || errCode(t, w) != "link_exists" {
 		t.Fatalf("duplicate link = %d %s", w.Code, w.Body)
+	}
+}
+
+// KIN-248: the provider switches only without active agent tasks (owner decision §12-3), by the settings form or by
+// linking a YouTrack project; members may not switch it.
+func TestProviderSwitch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.settings("admin", "p1")
+	if s.Provider != "local" || s.DefaultStateMap["VERIFYING"] != "review" {
+		t.Fatalf("settings = %+v", s)
+	}
+	req := TrackerSettingsRequest{Version: s.Version, Provider: "youtrack", Key: s.Key}
+	for _, c := range s.Columns {
+		req.Columns = append(req.Columns, ColumnRequest{ID: c.ID, Name: c.Name, Category: c.Category})
+	}
+	if w := e.do("alice", "PUT", "/api/projects/p1/tracker", req); w.Code != http.StatusForbidden {
+		t.Fatalf("member switches = %d", w.Code)
+	}
+	e.wf.active = []string{"t1"}
+	if w := e.do("admin", "PUT", "/api/projects/p1/tracker", req); w.Code != http.StatusConflict || errCode(t, w) != "active_tasks" {
+		t.Fatalf("switch with active tasks = %d %s", w.Code, w.Body)
+	}
+	owner := projects.Actor{UserID: "u-owner", Login: "owner", Owner: true}
+	if err := e.svc.UseYouTrack(t.Context(), owner, "p1"); !errors.Is(err, domain.ErrActiveTasks) {
+		t.Fatalf("link with active tasks: %v", err)
+	}
+	if yt, err := e.svc.UsesYouTrack(t.Context(), "p1"); err != nil || yt {
+		t.Fatalf("uses YouTrack = %v %v", yt, err)
+	}
+	e.wf.active = nil
+	if err := e.svc.UseYouTrack(t.Context(), owner, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if yt, err := e.svc.UsesYouTrack(t.Context(), "p1"); err != nil || !yt {
+		t.Fatalf("uses YouTrack = %v %v", yt, err)
+	}
+	s = e.settings("admin", "p1")
+	req.Version, req.Provider = s.Version, "local"
+	e.ok(e.do("admin", "PUT", "/api/projects/p1/tracker", req), http.StatusOK, &s)
+	if s.Provider != "local" || !contains(e.auditKinds(), app.KindProviderSwitched) {
+		t.Fatalf("switched back = %+v", s)
 	}
 }

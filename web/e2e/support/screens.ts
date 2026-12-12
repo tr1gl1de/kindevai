@@ -25,6 +25,8 @@ export const screens: Screen[] = [
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
+  // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
+  { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   { name: "approvals", path: () => "/approvals" },

@@ -1,0 +1,129 @@
+/* KIN-248: the project's Tracker tab — the two sources of tasks, the columns editor and the state map. */
+.tracker-sources {
+  display: grid;
+  gap: var(--space);
+  margin: var(--space) 0;
+}
+.tracker-source {
+  display: flex;
+  flex-direction: column;
+}
+.tracker-source .card-body {
+  flex: 1;
+}
+.tracker-source-current {
+  border-color: var(--accent);
+}
+.tracker-consequences {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 8px;
+}
+.tracker-blocked {
+  margin: var(--space) 0;
+}
+.tracker-blocked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tracker-blocked-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.tracker-form {
+  gap: 24px;
+}
+.tracker-form h3 {
+  margin: 0;
+}
+.tracker-conflict {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.tracker-fieldset {
+  min-width: 0;
+}
+.tracker-fieldset > .muted {
+  margin: 4px 0 12px;
+}
+.tracker-columns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  container-type: inline-size;
+}
+.tracker-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.75rem;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.tracker-column > :first-child,
+.tracker-column-side {
+  grid-column: 1 / -1;
+}
+.tracker-column-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tracker-column-count {
+  flex: 1;
+  white-space: nowrap;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tracker-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.tracker-states {
+  display: grid;
+  gap: var(--space);
+}
+@media (min-width: 40rem) {
+  .tracker-sources,
+  .tracker-states {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* With room for one line per column, the list reads as a table: the first row's labels are its header. */
+@container (min-width: 44rem) {
+  .tracker-column {
+    grid-template-columns: minmax(0, 1fr) 11rem 7.75rem 14.5rem;
+    align-items: start;
+    padding: 0;
+    border: 0;
+  }
+  .tracker-column > :first-child,
+  .tracker-column-side {
+    grid-column: auto;
+  }
+  .tracker-column-side {
+    min-height: var(--tap);
+  }
+  .tracker-column:first-child .tracker-column-side {
+    margin-top: calc(var(--leading-body) + 4px);
+  }
+  .tracker-column:not(:first-child) label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

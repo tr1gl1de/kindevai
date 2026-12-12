@@ -457,14 +457,19 @@ func (h *Handler) deleteComment(w http.ResponseWriter, r *http.Request) {
 
 // ---- settings and labels
 
-func settingsView(s app.TrackerSettings) TrackerSettingsView {
-	sm := make(map[string]string, len(s.Settings.StateMap))
-	for k, v := range s.Settings.StateMap {
-		sm[k] = string(v)
+func stateMapView(m map[string]domain.Category) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = string(v)
 	}
+	return out
+}
+
+func settingsView(s app.TrackerSettings) TrackerSettingsView {
 	return TrackerSettingsView{ProjectID: s.Settings.ProjectID, Provider: string(s.Settings.Provider),
 		Key: string(s.Settings.Key), KeyLocked: s.KeyLocked, Version: s.Version,
-		AutoRunColumnID: s.Settings.AutoRunColumnID, StateMap: sm, Columns: columnViews(s.Columns, s.Counts)}
+		AutoRunColumnID: s.Settings.AutoRunColumnID, StateMap: stateMapView(s.Settings.StateMap),
+		DefaultStateMap: stateMapView(domain.DefaultStateMap), Columns: columnViews(s.Columns, s.Counts)}
 }
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {

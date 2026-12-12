@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { api } from "../../../api/client";
 import type {
   AddLinkRequest, IssueComment, IssueDetail, IssueEvent, IssueLabel, IssueRun, LabelRequest, MoveIssueRequest, PatchIssueRequest,
-  RunIssueResponse, TrackerSettings,
+  RunIssueResponse,
 } from "../../../api/types";
 import { boardKey } from "../board/api";
 import { saveChanges, type IssueChanges } from "./model";
@@ -24,7 +24,6 @@ const keys = {
   comments: (key: string) => ["issue", key, "comments"] as const,
   history: (key: string) => ["issue", key, "history"] as const,
   runs: (key: string) => ["issue", key, "runs"] as const,
-  settings: (projectId: string) => ["tracker-settings", projectId] as const,
   labels: (projectId: string) => ["tracker-labels", projectId] as const,
 };
 
@@ -39,13 +38,6 @@ export function useIssuePage(key: string) {
     refetchIntervalInBackground: false,
   });
 }
-
-/** Columns and provider of the card's project. */
-export const useTrackerSettings = (projectId: string) =>
-  useQuery({
-    queryKey: keys.settings(projectId),
-    queryFn: ({ signal }) => api<TrackerSettings>("GET", `${projectPath(projectId)}/tracker`, undefined, signal),
-  });
 
 export const useLabels = (projectId: string) =>
   useQuery({

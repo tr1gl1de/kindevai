@@ -22,7 +22,7 @@ only warns: you can still move cards in.
 | Agent task | The state of the agent's task, when the card has one |
 | Circle | The person's initials, or a spark for the agent |
 
-Select a card's title to read its description and to open its agent task.
+Select a card's title to open [its page](card.md): description, comments, links, files and the agent.
 
 ## Moving cards
 

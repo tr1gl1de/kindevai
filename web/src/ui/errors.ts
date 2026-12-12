@@ -23,6 +23,10 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.agent_update_required");
     case "agent_update_running": // KIN-257: the Control Plane refuses a second agent update while one runs
       return t("errors.agent_update_running");
+    case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks
+      return t("errors.active_tasks");
+    case "local_tracker": // KIN-248: a YouTrack run by ID in a project on the built-in board
+      return t("errors.local_tracker");
     case "maintenance":
       return t("errors.maintenance");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)

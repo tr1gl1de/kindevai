@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey } from "./queries";
+import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
   GitHubApp,
   GitHubRequest,
@@ -99,7 +100,11 @@ export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shortName: string) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, { shortName }),
-    onSuccess: (pi) => qc.setQueryData(keys.project(id), pi),
+    onSuccess: (pi) => {
+      qc.setQueryData(keys.project(id), pi);
+      // KIN-248: a new link makes YouTrack the project's tracker; the intake status shows the link.
+      return Promise.all([qc.invalidateQueries({ queryKey: trackerSettingsKey(id) }), qc.invalidateQueries({ queryKey: ["integrations", "intake", "project", id] })]);
+    },
   });
 }
 

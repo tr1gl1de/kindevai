@@ -2207,7 +2207,7 @@ export interface IssueRun {
   startedByName?: string;
 }
 
-/** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category. */
+/** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category, the project's overrides. */
 export interface TrackerSettings {
   projectId: string;
   provider: TrackerProvider;
@@ -2217,6 +2217,8 @@ export interface TrackerSettings {
   version: number;
   autoRunColumnId?: string;
   stateMap: Partial<Record<TaskState, ColumnCategory>>;
+  /** Applies to the states without an override; a state absent here leaves the card in place. */
+  defaultStateMap: Partial<Record<TaskState, ColumnCategory>>;
   columns: BoardColumn[];
 }
 

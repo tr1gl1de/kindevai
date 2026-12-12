@@ -31,6 +31,7 @@ export const settingsFixture = (over: Partial<TrackerSettings> = {}): TrackerSet
   keyLocked: true,
   version: 1,
   stateMap: {},
+  defaultStateMap: {},
   columns: [
     { id: "todo", name: "To do", position: 0, category: "todo", count: 1 },
     { id: "doing", name: "In progress", position: 1, category: "in_progress", count: 0 },

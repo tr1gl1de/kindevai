@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/http/cookiejar"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -219,8 +218,7 @@ func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 
 	base, stop := startServe(t, dataDir)
 	defer stop()
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	do := func(method, path, body string, out any) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))

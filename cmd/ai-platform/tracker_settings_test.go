@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,8 +30,7 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 	base, stop := startServe(t, dataDir)
 	defer stop()
 	tok, _ := os.ReadFile(filepath.Join(dataDir, "secrets", "setup-token"))
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	do := func(method, path, body string, want int, out any) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))

@@ -48,15 +48,16 @@ func (l *kindLog) count(kind string) int {
 }
 
 type artifactEnv struct {
-	t     *testing.T
-	do    func(user, method, path, body string, out any) int
-	get   func(user, path string) (*http.Response, []byte)
-	svc   *app.Service
-	task  string
-	root  string
-	url   string
-	run   domain.PlanningRun
-	fence int64
+	t      *testing.T
+	do     func(user, method, path, body string, out any) int
+	get    func(user, path string) (*http.Response, []byte)
+	svc    *app.Service
+	task   string
+	root   string
+	url    string
+	client *http.Client // the test server's own; never http.DefaultClient (KIN-286)
+	run    domain.PlanningRun
+	fence  int64
 }
 
 // artifactServer is the task API with artifacts on and a plan chat turn running on runner r1.
@@ -68,7 +69,7 @@ func artifactServer(t *testing.T, lim domain.ArtifactLimits) *artifactEnv {
 	svc.Artifacts, svc.ArtifactFiles, svc.ArtifactUploads, svc.ArtifactLimits = repo, attachfs.Store{Root: root},
 		app.NewArtifactGate(), lim
 	svc.ArtifactDownloads = app.NewArtifactDownloads()
-	e := &artifactEnv{t: t, svc: svc, task: id, root: root, url: srv.URL,
+	e := &artifactEnv{t: t, svc: svc, task: id, root: root, url: srv.URL, client: srv.Client(),
 		do: func(user, method, path, body string, out any) int { return call(t, srv, user, method, path, body, out) }}
 	e.get = func(user, path string) (*http.Response, []byte) {
 		t.Helper()
@@ -329,7 +330,7 @@ func TestArtifactsAudit(t *testing.T) {
 		r, _ := http.NewRequestWithContext(t.Context(), "GET", e.url+path, nil)
 		r.Header.Set("X-User", "viewer")
 		r.Header.Set(header, value)
-		resp, err := http.DefaultClient.Do(r)
+		resp, err := e.client.Do(r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -367,7 +368,7 @@ func (e *artifactEnv) artifactRequest(method, user, path string, headers ...stri
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
-	resp, err := http.DefaultClient.Do(r)
+	resp, err := e.client.Do(r)
 	if err != nil {
 		e.t.Fatal(err)
 	}

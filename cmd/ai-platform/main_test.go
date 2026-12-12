@@ -48,7 +48,7 @@ func TestServeHealthAndShutdown(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr.String()+"/api/health", nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newClient(t).Do(req)
 	if err != nil {
 		t.Fatalf("GET /api/health: %v", err)
 	}
@@ -175,11 +175,26 @@ func tryServe(t *testing.T, dataDir string, extra ...string) (string, func(), er
 	return "", nil, nil
 }
 
+// newClient is one browser: its own cookie jar and its own connections. Never http.DefaultClient or a client without a
+// Transport: closing any httptest server closes the idle connections of the shared http.DefaultTransport, which can
+// break a parallel test's request (KIN-286).
+func newClient(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &http.Transport{}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Jar: jar, Transport: tr}
+}
+
+// call sends one request without a session.
 func call(t *testing.T, method, url, body string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newClient(t).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}
@@ -236,8 +251,7 @@ func TestLoginAfterSetupEndToEnd(t *testing.T) {
 	if code, _ := call(t, "POST", base+"/api/webhooks/youtrack", `{"issueId":"KIN-1"}`); code != 404 {
 		t.Fatalf("youtrack webhook without a secret = %d, want 404", code)
 	}
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	post := func(path, body string) int {
 		req, _ := http.NewRequestWithContext(t.Context(), "POST", base+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -386,8 +400,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if code, body := call(t, "POST", base+"/api/setup", setup); code != 201 {
 		t.Fatalf("setup = %d %s", code, body)
 	}
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	owner := func(method, path, body string) (int, string) {
 		req, _ := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -431,7 +444,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 
 	// The approved runner connects over the WebSocket gateway (no dashboard session) and revocation closes it.
 	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(base, "http")+protocol.ConnectPath,
-		&websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+		&websocket.DialOptions{HTTPClient: newClient(t), Subprotocols: []string{protocol.Subprotocol}})
 	if err != nil {
 		t.Fatalf("dial gateway: %v", err)
 	}

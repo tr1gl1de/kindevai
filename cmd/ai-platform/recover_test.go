@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"io"
-	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,8 +47,7 @@ func TestRecoverOwnerWhileServing(t *testing.T) {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
 
-	jar, _ := cookiejar.New(nil)
-	s := session{t: t, base: base, client: &http.Client{Jar: jar}}
+	s := session{t: t, base: base, client: newClient(t)}
 	if code, body := s.do("POST", "/api/auth/recover", `{"token":"`+m[1]+`","password":"a brand new owner secret"}`); code != 200 {
 		t.Fatalf("recover = %d %s", code, body)
 	}

@@ -85,7 +85,7 @@ func TestDemoOffersPasskeysOnLocalhost(t *testing.T) {
 	methods := func(host string) map[string]any {
 		req, _ := http.NewRequestWithContext(t.Context(), "GET", base+"/api/auth/methods", nil)
 		req.Host = host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := newClient(t).Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

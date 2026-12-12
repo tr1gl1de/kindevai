@@ -17,6 +17,7 @@ import (
 	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -60,14 +61,8 @@ func TestCardFilesReachTheCardTasksPlanner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cp.inst.DB.ExecContext(ctx, "UPDATE tasks SET local_issue_id = 'card1' WHERE id = ?", task.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cp.wf.StartPlanning(ctx, ownerP, task.ID); err != nil {
+	if _, err := cp.wf.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: "p1", IssueID: "card1", IssueKey: "DEMO-1",
+		Title: "Login", Principal: ownerP}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cp.wf.Schedule(ctx); err != nil {

@@ -177,7 +177,7 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	if d.ChangeSet, err = s.TaskChangeSet(ctx, t.ID); err != nil {
 		return TaskDetail{}, err
 	}
-	if s.IssueSync != nil && t.YouTrackIssue != "" {
+	if s.IssueSync != nil && t.Issue().Provider == domain.IssueProviderYouTrack {
 		pub, err := s.IssueSync.Publication(ctx, t.ID)
 		if err != nil {
 			return TaskDetail{}, err

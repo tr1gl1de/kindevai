@@ -25,7 +25,7 @@ import (
 )
 
 // trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
-// workflow wiring (KIN-242); until then cards show no agent task.
+// workflow wiring (wireTrackerWorkflow, KIN-242).
 type trackerModule struct {
 	Service *trackerapp.Service
 	HTTP    server.Module

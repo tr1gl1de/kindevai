@@ -6,7 +6,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,7 +34,6 @@ type Installer interface {
 // RunnerUnit restarts the daemon's service (adapters/systemctl).
 type RunnerUnit interface {
 	Restart(ctx context.Context, unit string) error
-	TryRestart(ctx context.Context, unit string) error
 }
 
 // UpdaterFiles are the files the updater reads (the daemon's request and status) and writes (the result and the
@@ -287,25 +285,19 @@ func (u *Updater) save(res protocol.AgentUpdateResult) {
 	}
 }
 
-// finish records the result and restarts the daemon so it reports it: a full restart after a rollback, a restart
-// only if it runs otherwise (nothing was replaced).
+// finish records the result; after a rollback (replaced) it restarts the daemon on the restored binary. Nothing
+// replaced: the running daemon picks the result up itself (KIN-257), no restart.
 func (u *Updater) finish(ctx context.Context, res protocol.AgentUpdateResult, status string, cause error, replaced bool) *protocol.AgentUpdateResult {
 	r := u.stamp(res, status, cause)
 	u.save(r)
-	if replaced {
-		u.clearPending()
-	}
 	u.Logger.Warn("agent update did not complete", "status", status, "err", cause)
-	if errors.Is(cause, domain.ErrNotNewer) || errors.Is(cause, domain.ErrDevBuild) {
-		return &r // the daemon never asks for these: nothing to report by restarting it
+	if !replaced {
+		return &r
 	}
+	u.clearPending()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	restart := u.Units.TryRestart
-	if replaced {
-		restart = u.Units.Restart
-	}
-	if err := restart(ctx, u.Unit); err != nil {
+	if err := u.Units.Restart(ctx, u.Unit); err != nil {
 		u.Logger.Error("restarting the runner", "err", err)
 	}
 	return &r

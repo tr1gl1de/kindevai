@@ -21,6 +21,8 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.not_found");
     case "agent_update_required": // KIN-231: the runner's agent does not implement the command
       return t("errors.agent_update_required");
+    case "agent_update_running": // KIN-257: the Control Plane refuses a second agent update while one runs
+      return t("errors.agent_update_running");
     case "maintenance":
       return t("errors.maintenance");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)

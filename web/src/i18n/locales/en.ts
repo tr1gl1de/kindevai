@@ -113,6 +113,7 @@ export const en = {
     rate_limited: "Too many attempts. Wait a minute and try again.",
     internal: "Something went wrong on the server. Try again; if it keeps happening, check the server log.",
     agent_update_required: "The agent on this server does not support this yet. Update the agent first.",
+    agent_update_running: "An agent update of this server is still running. Wait for its result (at most 45 minutes).",
     unknown: "Unexpected error. Try again.",
     forbidden: "You do not have permission to do this.",
     unauthenticated: "Your session has ended. Sign in again.",

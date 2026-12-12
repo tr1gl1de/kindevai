@@ -475,3 +475,64 @@ func TestDeliveredConsumersAreNotResentAfterTheLinkDrops(t *testing.T) {
 		t.Fatalf("delivered consumers resent %d times on the next link", n)
 	}
 }
+
+// KIN-257: a self-update outcome that appears while the link is up is reported at once: a signal on Recheck re-sends
+// the capabilities (no earlier than RecheckGap after the previous report, the Control Plane's throttle).
+func TestReporterResendsCapabilitiesOnRecheck(t *testing.T) {
+	t.Parallel()
+	recheck := make(chan struct{}, 1)
+	s := newRecSender()
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick,
+		Recheck: recheck, RecheckGap: time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- r.Report(ctx, s) }()
+	s.await(t, protocol.TypeCapabilities)
+	recheck <- struct{}{}
+	s.await(t, protocol.TypeCapabilities)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(protocol.TypeCapabilities); n != 2 {
+		t.Fatalf("capabilities sent %d times", n)
+	}
+}
+
+// KIN-257: the re-send waits out the gap since the previous capabilities report on the link.
+func TestReporterRecheckRespectsTheGap(t *testing.T) {
+	t.Parallel()
+	recheck := make(chan struct{}, 1)
+	s := newRecSender()
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick,
+		Recheck: recheck, RecheckGap: 300 * time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = r.Report(ctx, s) }()
+	s.await(t, protocol.TypeCapabilities)
+	first := time.Now()
+	recheck <- struct{}{}
+	s.await(t, protocol.TypeCapabilities)
+	if waited := time.Since(first); waited < 250*time.Millisecond {
+		t.Fatalf("re-sent after %s", waited)
+	}
+}
+
+// KIN-257 review: a signal left from while the link was down is covered by the capabilities sent on connect; it does
+// not cause a second report.
+func TestReporterDropsAStaleRecheck(t *testing.T) {
+	t.Parallel()
+	recheck := make(chan struct{}, 1)
+	recheck <- struct{}{}
+	s := newRecSender()
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick,
+		Recheck: recheck, RecheckGap: time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = r.Report(ctx, s) }()
+	s.await(t, protocol.TypeCapabilities)
+	time.Sleep(100 * time.Millisecond) // nothing to wait for: proving the absence of a report
+	if n := s.count(protocol.TypeCapabilities); n != 1 {
+		t.Fatalf("capabilities sent %d times", n)
+	}
+}

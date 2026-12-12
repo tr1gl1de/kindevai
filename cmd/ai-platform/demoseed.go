@@ -151,8 +151,8 @@ func (d *demoDispatcher) take() []demoAssign {
 // demoIssues gives the planner the "YouTrack issue" text of the seeded tasks (no YouTrack is configured).
 type demoIssues map[string]string
 
-func (m demoIssues) IssueContext(_ context.Context, _, issueID string) (workflow.PlanningContext, error) {
-	return workflow.PlanningContext{IssueText: m[issueID]}, nil
+func (m demoIssues) IssueContext(_ context.Context, _ string, issue workflow.IssueRef) (workflow.PlanningContext, error) {
+	return workflow.PlanningContext{IssueText: m[issue.Key]}, nil
 }
 
 // demoProject is a fake customer project.

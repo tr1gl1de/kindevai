@@ -289,6 +289,14 @@ export interface Runner {
   agentVersion?: string;
   agentStatus?: AgentStatus;
   controlPlaneVersion?: string;
+  /** KIN-257: the agent update requested and not reported yet (null: none); a second one is refused meanwhile. */
+  agentUpdatePending?: AgentUpdatePending | null;
+}
+
+export interface AgentUpdatePending {
+  requestId: string;
+  to: string;
+  requestedAt: string;
 }
 
 /** KIN-231: outdated = older than the Control Plane (or from before version reporting); unknown = dev build or never connected. */

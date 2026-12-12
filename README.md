@@ -179,6 +179,12 @@ project admin delete cards and configure columns, WIP limits, the key and the pr
 `GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
 `GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
 
+**Run with agent** (`POST /api/issues/{key}/run`, Owner and project admin) creates the card's one workflow task and
+starts planning with the card's description, comments and links as untrusted context; a card blocked by a card that
+is not done does not start unless the Owner forces it (`{"force": true}`, audited). Moving an agent's card into the
+auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
+done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
+
 Cards carry files (KIN-250): members upload, anyone who sees the project downloads, the uploader or a project admin
 deletes (`GET/POST /api/issues/{key}/attachments`, `GET/DELETE /api/issues/{key}/attachments/{id}`). The plan chat's
 rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB per card, one shared quota
@@ -222,7 +228,10 @@ agent does not connect to the Control Plane within 2 minutes, the previous binar
 outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build provenance is not checked here (that needs
 `gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
 command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
-`agent_update_required`, `agent_current`, or `no_release_version` for a development build of the Control Plane).
+`agent_update_required`, `agent_current`, `agent_update_running`, or `no_release_version` for a development build of
+the Control Plane). While a requested update has no outcome yet (at most 45 minutes), the server shows it as running and
+a second request is refused with `409 agent_update_running` (KIN-257); a failure before anything is replaced (download,
+checksum, missing release) is reported within seconds, without restarting the runner.
 Hardening (KIN-259): redirects of a download are followed only to `github.com` and GitHub's release asset hosts
 (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`); leftovers of a killed download are removed;
 `--timeout` is at most 10 minutes and the update unit has 45 minutes to finish and 5 minutes to roll back when it is

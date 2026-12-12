@@ -483,6 +483,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		&hostmetrics.Reporter{Source: metrics}}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
+		rep.Recheck = updates.Changed() // KIN-257: an outcome that needs no restart is reported at once
+		go updates.Watch(ctx)
 		handlers = append(handlers, selfUpdateLink{updates})
 	}
 	ciDone := make(chan struct{})

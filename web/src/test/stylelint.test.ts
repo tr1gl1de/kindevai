@@ -39,6 +39,9 @@ describe("stylesheet lint", () => {
     "padding: var(--space-8) 1rem",
     "padding-inline-start: 1.25em",
     "gap: 4px",
+    "gap: 8PX",
+    "margin-top: 1lh",
+    "padding: 2vw",
     "border-radius: 4px",
     "border-radius: 50%",
     "z-index: 20",
@@ -47,6 +50,7 @@ describe("stylesheet lint", () => {
     "transition: color var(--motion-fast) cubic-bezier(0, 0, 1, 1)",
     "animation: spin 0.8s linear infinite",
     "animation-duration: 2s",
+    "animation: blink var(--motion-slow) step-end infinite",
   ])("refuses a value past the tokens: %s", async (declaration) => {
     const result = await lintCode(`.a {\n  ${declaration};\n}\n`);
 
@@ -61,6 +65,7 @@ describe("stylesheet lint", () => {
     "gap: var(--hairline)",
     "border-radius: var(--radius) var(--radius) 0 0",
     "z-index: var(--z-dialog)",
+    "z-index: -1",
     "transition: color var(--motion-fast) var(--ease-move)",
     "transition: none",
     "animation: spin var(--motion-spin) linear infinite",

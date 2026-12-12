@@ -11,12 +11,12 @@ export default {
     // A value the scale cannot express needs a stylelint-disable comment that says why.
     "declaration-property-value-disallowed-list": [
       {
-        "/^(margin|padding|gap|row-gap|column-gap)(-|$)/": [/(?<![\w.-])-?(?:\d*\.)?\d+(?:px|rem|em|ch)\b/],
-        "/^border-([a-z]+-)*radius$/": [/(?<![\w.-])(?:\d*\.)?\d+(?:px|rem|em|%)/],
-        "z-index": [/^-?\d/],
+        "/^(margin|padding|gap|row-gap|column-gap)(-|$)/": [/(?<![\w.-])-?(?:\d*\.)?\d+(?:px|r?em|r?ex|r?lh|ch|[sdl]?v[whib]|vmin|vmax|pt|cm|mm)\b/i],
+        "/^border-([a-z]+-)*radius$/": [/(?<![\w.-])(?:\d*\.)?\d+(?:px|rem|em|%)/i],
+        "z-index": [/^(?!(?:0|-1)$)-?\d/],
         "/^(transition|animation)(-|$)/": [
-          /(?<![\w.-])(?:\d*\.)?\d+m?s\b/,
-          /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|cubic-bezier|steps)(?![\w-])/,
+          /(?<![\w.-])(?:\d*\.)?\d+m?s\b/i,
+          /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|cubic-bezier|steps|step-start|step-end|linear(?=\())(?![\w-])/,
         ],
       },
       { message: (property, value) => `"${property}: ${value}": use a token of src/styles/tokens.css` },

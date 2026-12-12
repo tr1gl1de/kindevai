@@ -13,6 +13,7 @@ import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
 import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../api/types";
@@ -97,10 +98,11 @@ function MetricsGate({ q, children }: { q: MetricsQuery; children: (m: NodeMetri
 }
 
 function ResourcesTab({ runner, metrics }: { runner: Runner; metrics: MetricsQuery }) {
+  const loading = useFirstLoad(metrics);
   return (
     <div className="server-resources">
       <UsageCard q={metrics} />
-      <AllocationCard id={runner.id} metrics={metrics.data} />
+      {!loading && <AllocationCard id={runner.id} metrics={metrics.data} />}
     </div>
   );
 }

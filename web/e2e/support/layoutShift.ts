@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 
 export interface Shift {
   total: number;
-  /** The largest shifts and the elements they moved, for the failure message. */
+  /** The largest shifts and the elements they moved, with where from and to, for the failure message. */
   worst: string[];
 }
 type Recorded = { kindevaiShifts: { value: number; what: string }[] };
@@ -18,8 +18,8 @@ export async function recordLayoutShift(page: Page) {
     const name = (n: Node | null | undefined) =>
       n instanceof Element ? `${n.tagName.toLowerCase()}${n.getAttribute("class") ? `.${n.getAttribute("class")!.trim().split(/\s+/).join(".")}` : ""}` : "?";
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean; sources?: { node?: Node | null }[] }[]) {
-        if (!e.hadRecentInput) w.kindevaiShifts.push({ value: e.value, what: (e.sources ?? []).map((s) => name(s.node)).join(" ") });
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean; sources?: { node?: Node | null; previousRect: DOMRect; currentRect: DOMRect }[] }[]) {
+        if (!e.hadRecentInput) w.kindevaiShifts.push({ value: e.value, what: (e.sources ?? []).map((s) => `${name(s.node)} y ${s.previousRect.y}→${s.currentRect.y}, height ${s.previousRect.height}→${s.currentRect.height}`).join(" | ") });
       }
     }).observe({ type: "layout-shift", buffered: true });
   });

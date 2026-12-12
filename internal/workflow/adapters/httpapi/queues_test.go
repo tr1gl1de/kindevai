@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files in testdata/")
@@ -31,6 +33,7 @@ func TestAgentQueuesGolden(t *testing.T) {
 		Since: started, StartedAt: &started, Elapsed: 2 * time.Minute,
 		ETA: &app.ETA{FinishIn: 3 * time.Minute, Median: 5 * time.Minute, Samples: 12}}
 	waiting := app.QueueItem{ID: "t2/web", Kind: app.QueueItemTask, TaskID: "t2", TaskTitle: "Docs", ProjectID: "p1",
+		Issue: domain.LocalRef("WEB-7"), Priority: trackerdomain.PriorityHigh,
 		StepKey: "web", StepTitle: "UI", Phase: "implement", Agent: "codex", Status: app.QueueWaiting, Position: 1,
 		EligibleRunners: []string{"r1"}, Wait: app.WaitRunnersBusy, WaitDetail: "every runner is at its limit", Since: at,
 		ETA: &app.ETA{StartIn: 5 * time.Minute, FinishIn: 10 * time.Minute, Median: 5 * time.Minute, Samples: 12}}

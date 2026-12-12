@@ -15,7 +15,7 @@ import { useMembers } from "../../projects/api";
 import { columnTitle, safeColor } from "../board/BoardCard";
 import { PRIORITIES } from "../board/model";
 import { useCreateLabel, useLabels, useMoveToColumn, useSaveIssue } from "./api";
-import { EditConflict, estimateText, fieldValue, parseEstimate, type IssueChanges } from "./model";
+import { EditConflict, estimateText, fieldValue, isArchived, parseEstimate, type IssueChanges } from "./model";
 
 const MAX_LABELS = 20;
 const MAX_NOTE = 1000;
@@ -52,7 +52,10 @@ function useSaveField(issue: IssueDetail, now?: (card: IssueDetail) => string) {
   };
 }
 
-/** The card's fields; each change is saved on its own. */
+/**
+ * The card's fields; each change is saved on its own. In a read-only archive (KIN-261) each field is text, except one
+ * with an unsaved draft: what was typed before the project switched is not thrown away.
+ */
 export function Details({ issue, settings, me }: { issue: IssueDetail; settings: TrackerSettings; me: Me }) {
   const { t } = useTranslation();
   const column = settings.columns.find((c) => c.id === issue.columnId);
@@ -64,15 +67,21 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
       <Assignee issue={issue} me={me} />
       <Labels issue={issue} />
       <Estimate issue={issue} />
-      {issue.source?.href && (
-        // KIN-252: the YouTrack issue an imported card was made from.
-        <Row label={t("trackerImport.source")}>
-          <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
-            {issue.source.key}
-          </a>
-        </Row>
-      )}
+      <Source issue={issue} />
     </Card>
+  );
+}
+
+/** KIN-252: the YouTrack issue an imported card was made from. */
+function Source({ issue }: { issue: IssueDetail }) {
+  const { t } = useTranslation();
+  if (!issue.source?.href) return null;
+  return (
+    <Row label={t("trackerImport.source")}>
+      <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
+        {issue.source.key}
+      </a>
+    </Row>
   );
 }
 
@@ -109,6 +118,7 @@ function ColumnField({ issue, settings, column }: { issue: IssueDetail; settings
       },
     );
   };
+  if (isArchived(issue)) return <Row label={t("issue.column")}>{column ? columnTitle(t, column) : "—"}</Row>;
   return (
     <Row label={t("issue.column")}>
       <div className="issue-column">
@@ -149,6 +159,7 @@ function Priority({ issue }: { issue: IssueDetail }) {
   const { t } = useTranslation();
   const save = useSaveField(issue);
   const [error, setError] = useState<string>();
+  if (isArchived(issue)) return <Row label={t("board.priority")}>{t(`board.priority_${issue.priority}`)}</Row>;
   return (
     <SelectField
       label={t("board.priority")}
@@ -175,6 +186,10 @@ function Assignee({ issue, me }: { issue: IssueDetail; me: Me }) {
   const [error, setError] = useState<string>();
   const current = issue.assignee ?? "";
   const listed = current === "" || current === "agent" || members.data?.some((m) => `user:${m.userId}` === current);
+  if (isArchived(issue)) {
+    const name = current === "agent" ? t("board.agent") : current ? issue.assigneeName || t("issue.someone") : t("board.unassigned");
+    return <Row label={t("board.assignee")}>{name}</Row>;
+  }
   return (
     <SelectField
       label={t("board.assignee")}
@@ -254,6 +269,7 @@ function TextProperty({
       draft.base,
     );
   };
+  if (isArchived(issue) && !dirty) return <Row label={label}>{text || "—"}</Row>;
   return (
     <form className="issue-property" onSubmit={submit} noValidate>
       <TextField
@@ -325,7 +341,6 @@ function Labels({ issue }: { issue: IssueDetail }) {
   const labels = useLabels(issue.projectId);
   const [editing, setEditing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const shown = issue.labelIds.map((id) => labels.data?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (editing && labels.data) {
     return (
       <LabelForm
@@ -340,29 +355,32 @@ function Labels({ issue }: { issue: IssueDetail }) {
   }
   return (
     <Row label={t("board.labels")}>
-      {shown.length > 0 ? (
-        <ul className="board-card-labels">
-          {shown.map((l) => (
-            <LabelChip key={l.id} l={l} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">{t("issue.noLabels")}</p>
-      )}
+      <LabelChips issue={issue} labels={labels.data} />
       {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
-      <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
-        {t("issue.editLabels")}
-      </Button>
+      {!isArchived(issue) && (
+        <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
+          {t("issue.editLabels")}
+        </Button>
+      )}
     </Row>
   );
 }
 
-const LabelChip = ({ l }: { l: IssueLabel }) => (
-  <li>
-    <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-    {l.name}
-  </li>
-);
+function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel[] }) {
+  const { t } = useTranslation();
+  const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
+  if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
+  return (
+    <ul className="board-card-labels">
+      {shown.map((l) => (
+        <li key={l.id}>
+          <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
+          {l.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: IssueLabel[]; onClose: () => void }) {
   const { t } = useTranslation();

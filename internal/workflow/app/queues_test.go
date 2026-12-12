@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -35,7 +36,7 @@ func (r *memRepo) QueueState(ctx context.Context) (QueueState, error) {
 		for _, id := range held {
 			t, _ := r.Task(ctx, id)
 			if t.State == domain.TaskAwaitingApproval || t.BlockReason == domain.WaitCI || t.BlockReason == domain.WaitApproval {
-				out.Held = append(out.Held, t)
+				out.Held = append(out.Held, QueuedTask{Task: t, Priority: r.priorities[t.ID]})
 			}
 		}
 	}
@@ -346,6 +347,7 @@ func TestHeldTasksAndMaintenance(t *testing.T) {
 	e.task(t, onlyStep())
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
 	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}})
+	e.repo.setPriority(approval.ID, trackerdomain.PriorityHigh)
 	snap := snapshot(t, q)
 	var held, next *QueueItem
 	for i := range snap.Queue {
@@ -356,7 +358,8 @@ func TestHeldTasksAndMaintenance(t *testing.T) {
 			next = &snap.Queue[i]
 		}
 	}
-	if held == nil || held.TaskID != approval.ID || held.Wait != WaitForApproval || held.Position != 0 {
+	if held == nil || held.TaskID != approval.ID || held.Wait != WaitForApproval || held.Position != 0 ||
+		held.Priority != trackerdomain.PriorityHigh {
 		t.Fatalf("held %+v (queue %+v)", held, snap.Queue)
 	}
 	if next == nil || next.Status != QueueNext || next.Position != 1 {

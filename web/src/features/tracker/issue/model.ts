@@ -96,3 +96,6 @@ export async function saveChanges(
     }
   }
 }
+
+/** KIN-261: the project takes its tasks from YouTrack; its cards are there to read (the server refuses every write). */
+export const isArchived = (issue: Pick<IssueDetail, "provider">) => issue.provider === "youtrack";

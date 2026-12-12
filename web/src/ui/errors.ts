@@ -27,6 +27,8 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.active_tasks");
     case "local_tracker": // KIN-248: a YouTrack run by ID in a project on the built-in board
       return t("errors.local_tracker");
+    case "not_local_tracker": // KIN-261: a change on the read-only board of a YouTrack project
+      return t("errors.not_local_tracker");
     case "maintenance":
       return t("errors.maintenance");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)

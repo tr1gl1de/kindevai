@@ -14,9 +14,13 @@ import (
 
 // usageTracker wires the CLI usage limits (KIN-141, KB KIN-A-29 §4): every attempt's output is watched for the
 // CLI's limit windows (passive, free); a cli.usage_refresh reads Codex's newest session rollout and, only when the
-// operator allowed it (--usage-probe), runs Claude Code's zero-token `/usage`. Quota is never spent to poll.
+// operator allowed it (--usage-probe), runs Claude Code's zero-token `/usage`. Quota is never spent to poll. A CLI
+// counts while it is installed (KIN-285).
 func usageTracker(g *cliagent.Agents, probe bool, logger *slog.Logger) *usageapp.Tracker {
-	tr := &usageapp.Tracker{Refreshers: map[string]usageapp.Refresher{}, Logger: logger}
+	tr := &usageapp.Tracker{Refreshers: map[string]usageapp.Refresher{}, Logger: logger, Installed: func(cli string) bool {
+		_, ok := g.Adapters[cli].Installed()
+		return ok
+	}}
 	for name, a := range g.Adapters {
 		tr.CLIs = append(tr.CLIs, name)
 		switch name {

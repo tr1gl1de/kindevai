@@ -20,7 +20,7 @@ export interface Screen {
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
-  answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>) => Promise<unknown> };
+  answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
 
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
@@ -52,6 +52,19 @@ const githubApp = (installations: unknown[]) => ({
 });
 const manifest = (flow: unknown = null) => ({ "/api/integrations/github/manifest": { available: true, webhook: true, flow } });
 
+/** KIN-261: the demo board as it is after a switch to YouTrack — a read-only archive. */
+const archive: Screen["answer"] = {
+  path: /^\/api\/(projects\/[^/]+\/(board|tracker)|issues\/PAY-\d+(\/attachments)?)$/,
+  json: async (get, path) => {
+    const body = (await get(path)) as Record<string, unknown>;
+    if (path.endsWith("/attachments")) {
+      return { ...body, canUpload: false, attachments: (body.attachments as object[]).map((a) => ({ ...a, canDelete: false })) };
+    }
+    const youtrack = { provider: "youtrack", youtrackProject: { key: "PAY", href: "https://youtrack.example.com/issues/PAY" } };
+    return { ...body, ...youtrack, ...("canRun" in body ? { canRun: false, canManage: false } : {}) };
+  },
+};
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -63,6 +76,8 @@ export const screens: Screen[] = [
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
+  { name: "board-archive", path: (ids) => `/projects/${ids.project}/board`, answer: archive },
+  { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {
@@ -72,6 +87,10 @@ export const screens: Screen[] = [
   },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
+  { name: "blockers", path: () => "/blockers" },
+  { name: "queues", path: () => "/queues" },
+  { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },

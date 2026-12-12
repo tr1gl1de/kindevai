@@ -92,6 +92,7 @@ flowchart LR
 | Понять процесс и модель безопасности | [Как это работает](how-it-works.md), [Модель безопасности](security.md) |
 | Подключить GitHub, YouTrack, Telegram | [GitHub App](github.md), [Установка → YouTrack](installation.md#connect-youtrack), [Telegram](telegram.md) |
 | Вести задачи на доске | [Канбан-доска](board.md) |
+| Узнать, что застряло и что запустится дальше | [Блокеры и очередь агентов](blockers.md) |
 | Держать раннеры GitHub Actions на своих серверах | [Раннеры GitHub Actions](github-runners.md) |
 | Найти флаг или переменную | [Справочник настроек](configuration.md) |
 | Обновить, сделать бэкап, восстановить | [Обновление и бэкапы](upgrading.md) |

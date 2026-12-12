@@ -9,6 +9,7 @@ import { Button, buttonClass } from "../../../ui/Button";
 import { Skeleton } from "../../../ui/Skeleton";
 import { NotFoundPage } from "../../projects/NotFoundPage";
 import { useMembers, useProject, useProjects } from "../../projects/api";
+import { ArchiveNotice } from "../ArchiveNotice";
 import { useBoard } from "./api";
 import { BoardFilterBar } from "./BoardFilters";
 import { BoardView } from "./BoardView";
@@ -80,7 +81,11 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
       <div className="page-head">
         <PageHeading>{t("board.pageTitle", { project: project.name })}</PageHeading>
       </div>
-      <p className="muted board-intro">{editable ? t("board.intro") : t("board.readOnly")}</p>
+      {board.data?.provider === "youtrack" ? (
+        <ArchiveNotice what="board" projectId={project.id} youtrack={board.data.youtrackProject} />
+      ) : (
+        <p className="muted board-intro">{editable ? t("board.intro") : t("board.readOnly")}</p>
+      )}
       <BoardFilterBar filters={filters} onChange={setFilters} onSearch={setQuery} members={members.data ?? []} labels={board.data?.labels ?? []} />
       <BoardData project={project} board={board} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
@@ -118,7 +123,6 @@ function BoardData({
   const filtered = activeFilterCount(filters) > 0;
   return (
     <>
-      {board.data.provider === "youtrack" && <p className="muted board-note">{t("board.youtrackNote")}</p>}
       {filtered && board.data.issues.length === 0 ? (
         <EmptyState
           title={t("board.noMatchTitle")}
@@ -129,7 +133,7 @@ function BoardData({
           <p>{t("board.noMatchText")}</p>
         </EmptyState>
       ) : (
-        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable} filtered={filtered} onHold={onHold} />
+        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable && board.data.provider === "local"} filtered={filtered} onHold={onHold} />
       )}
     </>
   );

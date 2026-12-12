@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -69,6 +70,11 @@ const (
 type ImportProject struct {
 	Key      string // short name, e.g. "KIN"
 	Instance string // base URL of the YouTrack instance
+}
+
+// URL is the project's issue list in YouTrack.
+func (p ImportProject) URL() string {
+	return strings.TrimRight(p.Instance, "/") + "/issues/" + url.PathEscape(p.Key)
 }
 
 // Import is one preview with the import it may lead to; a project keeps its latest one. Step numbers its queue

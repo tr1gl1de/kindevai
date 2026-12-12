@@ -75,6 +75,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", "changed by someone else; reload and retry")
+	case errors.Is(err, domain.ErrNotLocalTracker):
+		httpx.WriteError(w, http.StatusConflict, "not_local_tracker", "the project uses YouTrack; its built-in board is read-only")
 	case errors.Is(err, domain.ErrActiveTask):
 		httpx.WriteError(w, http.StatusConflict, "active_task", "the card's agent task is active")
 	case errors.Is(err, domain.ErrActiveTasks):
@@ -159,7 +161,7 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 	}
 	out := BoardView{ProjectID: id, Provider: string(b.Settings.Provider), Version: b.Settings.BoardVersion,
 		Columns: columnViews(b.Columns, b.Counts), Issues: make([]IssueCardView, 0, len(b.Issues)),
-		Labels: labelViews(b.Labels), DoneTruncated: b.DoneTruncated}
+		Labels: labelViews(b.Labels), DoneTruncated: b.DoneTruncated, YouTrackProject: linkedView(b.Linked)}
 	for _, i := range b.Issues {
 		var t *app.TaskSummary
 		if ts, ok := b.Tasks[i.ID]; ok {
@@ -171,6 +173,13 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", etag(b.Settings.BoardVersion, b.BlockersStamp, r))
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func linkedView(p *domain.ImportProject) *LinkedProjectView {
+	if p == nil {
+		return nil
+	}
+	return &LinkedProjectView{Key: p.Key, Href: p.URL()}
 }
 
 func columnViews(cols []domain.Column, counts map[string]int) []ColumnView {
@@ -233,7 +242,8 @@ func (h *Handler) createIssue(w http.ResponseWriter, r *http.Request) {
 func issueView(d app.IssueDetails) IssueView {
 	v := IssueView{IssueCardView: cardView(d.Issue, d.Key, d.BlockedBy, d.Task, d.Names), ProjectID: d.Issue.ProjectID,
 		Description: d.Issue.Description, CreatedBy: d.Issue.CreatedBy, CreatedByName: d.Names[d.Issue.CreatedBy],
-		CreatedAt: d.Issue.CreatedAt, Links: make([]LinkView, 0, len(d.Links)), CanRun: d.CanRun, CanManage: d.CanManage}
+		CreatedAt: d.Issue.CreatedAt, Links: make([]LinkView, 0, len(d.Links)), CanRun: d.CanRun, CanManage: d.CanManage,
+		Provider: string(d.Provider), YouTrackProject: linkedView(d.Linked)}
 	for _, l := range d.Links {
 		v.Links = append(v.Links, LinkView{Kind: l.Kind, Issue: LinkedIssueView{ID: l.Issue.ID, Key: l.Key,
 			Title: l.Issue.Title, Done: l.Done}})

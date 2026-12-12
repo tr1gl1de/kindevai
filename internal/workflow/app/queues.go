@@ -40,8 +40,9 @@ type QueueState struct {
 	Planning   []QueuedPlanning  // PREPARING, QUEUED and RUNNING runs, oldest first (ActivePlanningRuns order)
 	Executions []QueuedExecution // running executions, oldest first (ExecutionQueue order)
 	Ready      []QueuedTask      // READY tasks, oldest first (ReadyQueue order)
-	// Held are the tasks waiting for the Owner's plan approval (AWAITING_APPROVAL) or BLOCKED for an approval or CI.
-	Held []domain.Task
+	// Held are the tasks waiting for the Owner's plan approval (AWAITING_APPROVAL) or BLOCKED for an approval or CI
+	// (without their plan revision).
+	Held []QueuedTask
 }
 
 // QueuedPlanning is an active planning run with its task.
@@ -144,6 +145,8 @@ type QueueItem struct {
 	TaskID    string
 	TaskTitle string
 	ProjectID string
+	Issue     domain.IssueRef        // the task's card or YouTrack issue (zero: a manual task)
+	Priority  trackerdomain.Priority // the card's; "" without a card (queued as normal)
 	StepKey   string
 	StepTitle string
 	Phase     string // domain.QueuePhase*
@@ -367,13 +370,14 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 	for _, w := range inStartOrder(works, func(w work) StartEntry {
 		return StartEntry{ID: w.Execution.ID, Priority: w.Priority, Since: w.Execution.CreatedAt}
 	}) {
-		if err := r.execution(ctx, w.Execution, w.Task, w.Revision, w.kind); err != nil {
+		if err := r.execution(ctx, w.QueuedExecution, w.kind); err != nil {
 			return err
 		}
 	}
-	for _, t := range st.Held {
+	for _, x := range st.Held {
+		t := x.Task
 		it := QueueItem{ID: t.ID, Kind: QueueItemHeld, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
-			Status: QueueWaiting, Wait: WaitForApproval, WaitDetail: t.Reason.Detail, Since: t.UpdatedAt}
+			Issue: t.Issue(), Priority: x.Priority, Status: QueueWaiting, Wait: WaitForApproval, WaitDetail: t.Reason.Detail, Since: t.UpdatedAt}
 		if !t.BlockedAt.IsZero() {
 			it.Since = t.BlockedAt
 		}
@@ -409,7 +413,7 @@ func (r *replay) planning(ctx context.Context, p QueuedPlanning) error {
 		}
 	}
 	it := QueueItem{ID: run.ID, Kind: QueueItemPlanning, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
-		Phase: domain.QueuePhasePlan, Agent: run.Agent, Since: run.CreatedAt}
+		Issue: t.Issue(), Priority: p.Priority, Phase: domain.QueuePhasePlan, Agent: run.Agent, Since: run.CreatedAt}
 	if run.State == domain.PlanningRunning {
 		it.Status, it.RunnerID, it.StartedAt = QueueRunning, run.RunnerID, &run.UpdatedAt
 		it.Elapsed = max(0, r.now.Sub(run.UpdatedAt))
@@ -503,8 +507,9 @@ func (r *replay) queue(it QueueItem) {
 	r.queued = append(r.queued, it)
 }
 
-// execution replays scheduleExecution on a copy of e.
-func (r *replay) execution(ctx context.Context, e domain.Execution, t domain.Task, rev domain.PlanRevision, kind string) error {
+// execution replays scheduleExecution on x's copy of the execution.
+func (r *replay) execution(ctx context.Context, x QueuedExecution, kind string) error {
+	e, t, rev := x.Execution, x.Task, x.Revision
 	caps := map[string]domain.PlanStep{}
 	for _, ps := range rev.Plan().Steps {
 		caps[ps.Key] = ps
@@ -522,7 +527,8 @@ func (r *replay) execution(ctx context.Context, e domain.Execution, t domain.Tas
 		if kind == QueueItemTask {
 			since = t.UpdatedAt
 		}
-		return QueueItem{ID: id, Kind: kind, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID, StepKey: st.Key,
+		return QueueItem{ID: id, Kind: kind, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
+			Issue: t.Issue(), Priority: x.Priority, StepKey: st.Key,
 			StepTitle: st.Title, Phase: st.QueuePhase(), Agent: st.Agent, PinnedRunner: st.PinnedRunner, Since: since}
 	}
 	for i := range e.Steps {

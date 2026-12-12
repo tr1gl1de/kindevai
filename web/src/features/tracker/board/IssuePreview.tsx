@@ -84,6 +84,13 @@ export function IssuePreview({ issueKey, onClose }: { issueKey: string; onClose:
                 ...(d.blockedBy?.length ? [{ key: "blocked", label: t("board.blockedByLabel"), value: d.blockedBy.join(", ") }] : []),
                 ...(d.blockedNote ? [{ key: "note", label: t("board.blockedNoteLabel"), value: d.blockedNote }] : []),
                 ...(d.task ? [{ key: "task", label: t("board.agentTask"), value: <TaskStateBadge state={d.task.state} /> }] : []),
+                ...(d.source?.href
+                  ? [{
+                      key: "source", // KIN-252
+                      label: t("trackerImport.source"),
+                      value: <a href={d.source.href} target="_blank" rel="noopener noreferrer">{d.source.key}</a>,
+                    }]
+                  : []),
               ]}
             />
             <h3>{t("board.description")}</h3>

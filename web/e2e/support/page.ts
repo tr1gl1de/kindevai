@@ -56,9 +56,10 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
     if (s.fail?.test(path)) {
       return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
     }
-    if (s.answer && s.answer.path === path && s.answer.method === route.request().method()) {
-      return route.fulfill({ status: s.answer.status, json: s.answer.json });
+    if (s.write && s.write.path === path && s.write.method === route.request().method()) {
+      return route.fulfill({ status: s.write.status, json: s.write.json });
     }
+    if (s.answer?.path.test(path)) return route.fulfill({ json: await s.answer.json(async (p) => (await page.request.get(p)).json()) });
     if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     const res = await route.fetch();
     if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });

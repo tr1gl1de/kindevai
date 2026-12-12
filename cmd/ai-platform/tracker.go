@@ -102,6 +102,11 @@ func (p trackerProjects) CanAssign(ctx context.Context, projectID, userID string
 	return p.svc.CanView(ctx, projectID, userID)
 }
 
+// CanManageTracker reports an enabled account that is the Owner or an admin of the project (KIN-252 import steps).
+func (p trackerProjects) CanManageTracker(ctx context.Context, projectID, userID string) (bool, error) {
+	return p.svc.CanManageAI(ctx, projectID, userID)
+}
+
 // integrationTrackers gives the integrations context the tracker's app API (KIN-248).
 type integrationTrackers struct{ svc *trackerapp.Service }
 

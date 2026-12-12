@@ -69,6 +69,16 @@ describe("shared components", () => {
     expect(base).toMatch(new RegExp(`${esc}\\.table-sort \\{[^}]*display: flex;`));
   });
 
+  // KIN-270: one icon module; brand art and charts draw their own.
+  it("draws every icon with ui/Icon", () => {
+    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);
+    const offenders = (readdirSync(src, { recursive: true }) as string[])
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx") && !own.has(f))
+      .filter((f) => /<svg[\s>]/.test(readFileSync(join(src, f), "utf8")));
+    expect(offenders).toEqual([]);
+  });
+
   it("defines no .btn class anywhere", () => {
     const all = [baseCss(), ...featureSheets.map((f) => readFileSync(join(src, f), "utf8"))];
     expect(all.filter((css) => /\.btn(?![\w-])/.test(strip(css)))).toEqual([]);

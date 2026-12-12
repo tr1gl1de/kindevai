@@ -16,6 +16,7 @@ import { ContextPanel } from "./ContextPanel";
 import { NavIcon, type NavPage } from "./NavIcon";
 import { ProjectTree } from "./ProjectTree";
 import { UserMenu } from "./UserMenu";
+import { Icon } from "../ui/Icon";
 
 // Only inside Telegram, so not in the first visit's JS (KIN-249). The page works without it if its chunk fails to load.
 const TelegramBackButton = lazy(() =>
@@ -69,9 +70,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           aria-controls="main-nav"
           onClick={drawer.toggle}
         >
-          <svg className="menu-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
+          <Icon name="menu" className="menu-icon" />
           <span className="menu-label">{t("nav.menu")}</span>{" "}
           {!drawer.open && openAlerts}
         </button>
@@ -89,10 +88,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
               aria-controls="context-panel"
               onClick={panel.toggle}
             >
-              <svg className="menu-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M15 4v16" />
-              </svg>
+              <Icon name="panel" className="menu-icon" />
               {t("workspace.panelToggle")}
             </button>
           )}

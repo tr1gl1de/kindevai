@@ -1,9 +1,10 @@
-import { useId, useState, type PointerEvent } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMediaQuery } from "../../ui/useMediaQuery";
@@ -38,95 +39,30 @@ export function TasksByState({ o }: { o: Overview }) {
 
 const dayFormat = (lng: string) => new Intl.DateTimeFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
 
-/**
- * Agent hours per UTC day of the period: a single-series column chart in the accent hue with a baseline, a hover
- * tooltip per day, the summary as the image's name and every value in a table (dataviz: values in text).
- */
+/** Agent hours per UTC day of the period. */
 export function AgentHoursChart({ o }: { o: Overview }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
-  const [hover, setHover] = useState<number | null>(null);
-  const pts = o.agentSecondsByDay;
-  const days = pts.length;
-  const max = Math.max(...pts.map((p) => p.seconds), 0);
   const fmtDay = dayFormat(lng);
-  const day = (iso: string) => fmtDay.format(new Date(`${iso}T00:00:00Z`));
-  const peak = pts.reduce((a, p) => (p.seconds > a.seconds ? p : a), pts[0] ?? { day: "", seconds: 0 });
-  const onMove = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    if (r.width <= 0 || days === 0) return;
-    setHover(Math.min(days - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * days))));
-  };
-  const h = hover === null ? null : (pts[hover] ?? null);
-  const gap = days > 14 ? 0.2 : 0.3; // fraction of a slot left as the surface gap between columns
+  const columns = o.agentSecondsByDay.map((p) => ({
+    key: p.day,
+    label: fmtDay.format(new Date(`${p.day}T00:00:00Z`)),
+    value: p.seconds,
+    text: formatHours(p.seconds, lng),
+  }));
+  const days = columns.length;
+  const peak = columns.reduce<(typeof columns)[number] | undefined>((a, c) => (a && a.value >= c.value ? a : c), undefined);
   return (
     <Card title={t("overview.agentHoursTitle")} className="agent-hours">
-      {max === 0 ? (
+      {!peak?.value ? (
         <p className="muted">{t("overview.noAgentTime", { days })}</p>
       ) : (
-        <figure className="hours-chart">
-          <div className="hours-plot" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
-            <svg
-              viewBox={`0 0 ${days} 100`}
-              preserveAspectRatio="none"
-              role="img"
-              focusable="false"
-              aria-label={t("overview.agentHoursLabel", {
-                total: formatHours(o.agentSeconds.current, lng),
-                days,
-                peakDay: day(peak.day),
-                peak: formatHours(peak.seconds, lng),
-              })}
-            >
-              <line className="baseline" x1="0" x2={days} y1="100" y2="100" vectorEffect="non-scaling-stroke" />
-              {pts.map((p, i) => {
-                const height = (100 * p.seconds) / max;
-                return (
-                  <rect
-                    key={p.day}
-                    className={`column${i === hover ? " active" : ""}`}
-                    x={i + gap / 2}
-                    width={1 - gap}
-                    y={100 - height}
-                    height={height}
-                  />
-                );
-              })}
-            </svg>
-            {h && hover !== null && (
-              <span className="chart-tooltip" style={{ left: `${Math.min(Math.max((100 * (hover + 0.5)) / days, 15), 85)}%` }} aria-hidden="true">
-                {day(h.day)}: {formatHours(h.seconds, lng)}
-              </span>
-            )}
-          </div>
-          <figcaption className="hours-axis muted" aria-hidden="true">
-            <span>{pts[0] && day(pts[0].day)}</span>
-            <span>{t("overview.peak", { value: formatHours(max, lng) })}</span>
-            <span>{pts[days - 1] && day(pts[days - 1]!.day)}</span>
-          </figcaption>
-          <details>
-            <summary>{t("overview.showData")}</summary>
-            <div className="table-wrap">
-              <table>
-                <caption className="visually-hidden">{t("overview.agentHoursTitle")}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">{t("overview.colDay")}</th>
-                    <th scope="col">{t("overview.agentHours")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pts.map((p) => (
-                    <tr key={p.day}>
-                      <td>{day(p.day)}</td>
-                      <td>{formatHours(p.seconds, lng)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </figure>
+        <ColumnChart
+          columns={columns}
+          label={t("overview.agentHoursLabel", { total: formatHours(o.agentSeconds.current, lng), days, peakDay: peak.label, peak: peak.text })}
+          middle={t("overview.peak", { value: peak.text })}
+          data={{ toggle: t("overview.showData"), caption: t("overview.agentHoursTitle"), columns: [t("overview.colDay"), t("overview.agentHours")] }}
+        />
       )}
     </Card>
   );

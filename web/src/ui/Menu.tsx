@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { IconButton } from "./Button";
+import { Icon } from "./Icon";
 
 export interface MenuItem {
   id: string;
@@ -11,11 +12,9 @@ export interface MenuItem {
 }
 
 const Dots = () => (
-  <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor">
-    <circle cx="4" cy="10" r="1.75" />
-    <circle cx="10" cy="10" r="1.75" />
-    <circle cx="16" cy="10" r="1.75" />
-  </svg>
+  <Icon strokeWidth={4.2}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" />
+  </Icon>
 );
 
 /**

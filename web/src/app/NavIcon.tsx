@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "../ui/Icon";
 
 /** The pages of the main navigation (KIN-157); each has one icon. */
 export type NavPage =
@@ -106,9 +107,8 @@ const PATHS: Record<NavPage, ReactNode> = {
 /** A page's icon: decorative (the link text names the page), drawn in the text colour. */
 export function NavIcon({ page }: { page: NavPage }) {
   return (
-    <svg className="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <Icon className="nav-icon" strokeWidth={1.75}>
       {PATHS[page]}
-    </svg>
+    </Icon>
   );
 }

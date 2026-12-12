@@ -1,6 +1,7 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { Icon } from "./Icon";
 import { Skeleton } from "./Skeleton";
 import { useMediaQuery } from "./useMediaQuery";
 
@@ -236,9 +237,7 @@ export function DataTable<T>({
                       <button type="button" className="details-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined} onClick={() => toggleDetails(key)}>
                         {details.label}
                         <span className="visually-hidden">: {details.name(row)}</span>
-                        <svg className="details-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="m6 9 6 6 6-6" />
-                        </svg>
+                        <Icon name="chevronDown" className="details-chevron" />
                       </button>
                       {cards && expanded && <div id={detailsId} className="row-details">{details.render(row)}</div>}
                     </td>

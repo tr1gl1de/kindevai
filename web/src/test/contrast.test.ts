@@ -194,7 +194,7 @@ describe.each(Object.keys(sheets))("%s", (file) => {
   });
 
   it("draws control boundaries and chart axes with --border-strong, not the decorative --border", () => {
-    const control = /(^|[\s,])(input|select|textarea)\b|\.button\b|\.segmented label|^\.history-plot$/;
+    const control = /(^|[\s,])(input|select|textarea)\b|\.button\b|\.segmented label|\.chart-plot$/;
     const offenders = sheetRules
       .filter(({ selector, body }) => control.test(selector) && /border[\w-]*\s*:[^;]*var\(--border\)/.test(body))
       .map(({ selector }) => selector);

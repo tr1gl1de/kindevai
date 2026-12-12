@@ -2204,6 +2204,8 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** The YouTrack issue an imported card was made from (KIN-252). */
+  source?: IssueRef;
 }
 
 export interface IssueComment {
@@ -2224,6 +2226,66 @@ export interface IssueEvent {
   field: string;
   old: string;
   new: string;
+}
+
+export type ImportState = "previewing" | "ready" | "importing" | "linking" | "completed" | "failed" | "cancelled";
+export type ImportError =
+  | "source_unavailable"
+  | "source_refused"
+  | "source_not_connected"
+  | "source_changed"
+  | "not_local_tracker"
+  | "board_full"
+  | "forbidden"
+  | "internal";
+
+/** GET /api/projects/{id}/tracker/import and the answer of its actions (Owner / project admin, KIN-252). */
+export interface TrackerImportStatus {
+  available: boolean;
+  reason?: "not_local_tracker" | "not_linked" | "source_not_connected";
+  /** The linked YouTrack project. */
+  sourceProject?: string;
+  /** The latest preview with the import it led to. */
+  import: TrackerImport | null;
+}
+
+export interface TrackerImport {
+  id: string;
+  state: ImportState;
+  sourceProject: string;
+  /** Failed on the way: start continues it. */
+  canContinue: boolean;
+  error?: ImportError;
+  /** More open issues than one import takes. */
+  truncated: boolean;
+  /** found = pending + imported + existing + deleted + skipped (issues); attachments = files that stay in YouTrack. */
+  counts: {
+    found: number;
+    pending: number;
+    imported: number;
+    existing: number;
+    deleted: number;
+    skipped: number;
+    attachments: number;
+    comments: number;
+    commentsSkipped: number;
+    labelsSkipped: number;
+    textsCut: number;
+    links: number;
+    linksSkipped: number;
+  };
+  /** The YouTrack states of the issues to import ("" = none) and the column they go to. */
+  states: { name: string; count: number; columnId: string }[];
+  /** The first issues left out. */
+  skipped: { key: string; reason: "restricted" | "resolved" | "gone" | "invalid" }[];
+  createdAt: string;
+  finishedAt?: string;
+}
+
+/** POST /api/projects/{id}/tracker/import/start; stateColumns: state name -> column id, over the suggested ones. */
+export interface StartImportRequest {
+  importId: string;
+  stateColumns?: Record<string, string>;
 }
 
 /** GET|PUT /api/projects/{id}/tracker. stateMap: workflow task state -> column category, the project's overrides. */

@@ -191,6 +191,15 @@ and moves no data. On the built-in board the project's YouTrack intake is paused
 linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
 and the state map.
 
+**Import from YouTrack** (same tab, Owner and project admin, KIN-252) is a separate, explicit action for a project on
+the built-in board that is still linked to a YouTrack project. *Check open issues* lists them with a suggested column
+for each state and what is left out; *Import* then creates one card per issue: title, description, state, priority,
+estimate, tags as labels, comments (author and date as text), links between imported issues and a reference to the
+source. It runs in small steps through the outbox, survives a restart, can be cancelled or continued, and only reads
+YouTrack. Importing again adds new issues only: existing cards are never changed, deleted ones do not come back.
+Attachments, assignees, and issues or comments with restricted visibility are not imported, and the agent never starts
+by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/preview|start|cancel`.
+
 **Blockers** (`GET /api/blockers`) answer who and where blocks which task, for local and YouTrack projects: pending
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since

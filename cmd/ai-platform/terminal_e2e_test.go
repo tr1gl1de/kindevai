@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,8 +33,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	if code, body := call(t, "POST", base+"/api/setup", setup); code != 201 {
 		t.Fatalf("setup = %d %s", code, body)
 	}
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	owner := func(method, path, body string) (int, string) {
 		req, _ := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -69,7 +67,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 
 	// The runner connects and learns the terminal key.
 	rws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(base, "http")+protocol.ConnectPath,
-		&websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+		&websocket.DialOptions{HTTPClient: newClient(t), Subprotocols: []string{protocol.Subprotocol}})
 	if err != nil {
 		t.Fatal(err)
 	}

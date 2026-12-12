@@ -9,6 +9,7 @@ linters:
     - bodyclose
     - copyloopvar
     - errorlint
+    - forbidigo
     - gosec
     - misspell
     - noctx
@@ -24,6 +25,11 @@ linters:
         - (*database/sql.Rows).Close
         - (*database/sql.Tx).Rollback
         - (*database/sql.DB).Close
+    forbidigo:
+      forbid:
+        # Closing any httptest server closes the idle connections of http.DefaultTransport (KIN-286, KIN-288).
+        - pattern: ^http\.(Get|Head|Post|PostForm|DefaultClient|DefaultTransport)$
+          msg: a parallel test closing its httptest server can break this request; use srv.Client() or a client with its own transport
     gosec:
       excludes:
         - G304 # file paths come from operator flags/config (data dir), not from request input
@@ -32,6 +38,8 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, errcheck, unparam, noctx, bodyclose]
+      - path-except: _test\.go
+        linters: [forbidigo]
       # G407 false positive: the GCM nonce is filled from crypto/rand into the output buffer before Seal.
       - path: internal/platform/secrets/secrets\.go
         linters: [gosec]

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,8 +31,7 @@ func (s session) do(method, path, body string) (int, string) {
 
 func ownerSession(t *testing.T, base string) session {
 	t.Helper()
-	jar, _ := cookiejar.New(nil)
-	s := session{t: t, base: base, client: &http.Client{Jar: jar}}
+	s := session{t: t, base: base, client: newClient(t)}
 	if code, body := s.do("POST", "/api/auth/login", `{"login":"owner","password":"correct horse battery"}`); code != 200 {
 		t.Fatalf("login = %d %s", code, body)
 	}

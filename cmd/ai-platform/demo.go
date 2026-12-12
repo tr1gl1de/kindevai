@@ -381,7 +381,7 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 
 // CheckPullRequest: the demo's pull requests have nothing failing beyond their check runs.
 func (g *demoGitHub) CheckPullRequest(_ context.Context, _ workflowapp.MergeRequest) (workflowapp.PullRequestCheck, error) {
-	return workflowapp.PullRequestCheck{Clean: true, BaseHasCheck: true}, nil
+	return workflowapp.PullRequestCheck{Clean: true, HasCI: true}, nil
 }
 
 // demoFirstPR is where a repository's numbers start; a marker from before KIN-184 has no seeded numbers, so its live

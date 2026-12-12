@@ -79,6 +79,8 @@ type GitHubAPI interface {
 	// (merge commit) only while its head is sha: domain.ErrHeadMoved, domain.ErrNotMergeable (KIN-37).
 	CheckRuns(ctx context.Context, tok domain.Secret, owner, name, sha string) (runs []domain.CheckRun, total int, err error)
 	PullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int) (domain.PullRequestState, error)
+	// HasWorkflows reports GitHub Actions workflow files on branch (KIN-291).
+	HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error)
 	MergePullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int, sha, base string) (string, error)
 	// Unreleased compares head with the repository's main or master; SaveReleasePullRequest opens the pull request
 	// between them or updates the text of the open one the platform wrote (KIN-292).
@@ -818,10 +820,10 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 
 // PullRequestCheck is GitHub's own view of a pull request before a merge nobody approved (KIN-291): Clean means
 // nothing on it is failing, pending or missing; NotGreen that a check or a commit status is not green (commit
-// statuses are not check runs, so CIStatus does not see them); BaseHasChecks that the base branch's tip has check
-// runs, i.e. the repository does have CI.
+// statuses are not check runs, so CIStatus does not see them); Unknown that GitHub is still working it out; HasCI that
+// the integration branch, which the pull request cannot change, has check runs on its tip or GitHub Actions workflows.
 type PullRequestCheck struct {
-	Clean, NotGreen, BaseHasChecks bool
+	Clean, NotGreen, Unknown, HasCI bool
 }
 
 // CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
@@ -842,13 +844,20 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 		return PullRequestCheck{}, fmt.Errorf("pull request #%d: %w", in.Number, domain.ErrHeadMoved)
 	}
 	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
-		NotGreen: pr.MergeableState == "unstable"}
-	if pr.BaseSHA != "" {
-		_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, pr.BaseSHA)
-		if err != nil {
+		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == ""}
+	base := r.IntegrationBranch
+	if base == "" {
+		base = domain.DefaultIntegrationBranch
+	}
+	_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, base)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	if out.HasCI = total > 0; !out.HasCI {
+		// CI that runs on pull requests only leaves nothing on the branch: an agent could delete it in its own.
+		if out.HasCI, err = s.API.HasWorkflows(ctx, tok, r.Owner, r.Name, base); err != nil {
 			return PullRequestCheck{}, err
 		}
-		out.BaseHasChecks = total > 0
 	}
 	return out, nil
 }

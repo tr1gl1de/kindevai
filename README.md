@@ -674,8 +674,8 @@ ai-runner fingerprint                                    # compare with the runn
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
   the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
-  "no CI" needs its own switch, 10 minutes without a check run, no check runs on the base branch and a pull request
-  GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
+  "no CI" needs its own switch, 10 minutes without a check run, no check runs or workflow files on the base branch and a
+  pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - CI fix rounds in practice (KIN-106): the implementer of a CI fix round is told the failed checks' output title and

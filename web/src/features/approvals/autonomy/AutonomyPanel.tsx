@@ -41,10 +41,12 @@ interface Draft extends AutonomySwitches {
 /** A repository's draft; null follows the project. */
 type Drafts = { project: Draft; repositories: Record<string, Draft | null> };
 
+const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false };
+
 const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi });
 
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return { start: false, merge: false, mergeWithoutCi: false };
+  if (d.mode === "ask") return ASK;
   if (d.mode === "dev") return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi };
   return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi };
 }
@@ -127,6 +129,13 @@ function AutonomyForm({ projectId, a }: { projectId: string; a: ProjectAutonomy 
               </span>
             ))}
           </output>
+          {a.exposures.length > 0 && (loosens(ASK, a.project) || a.repositories.some((r) => loosens(ASK, r.inForce))) && (
+            // A repository may have become public, or been added, after the Owner confirmed the warning.
+            <>
+              <p>{t("autonomy.exposedNow")}</p>
+              <Exposures a={a} />
+            </>
+          )}
           {a.project.setAt && <SetBy s={a.project} />}
         </Card>
         {perRepository && (
@@ -180,11 +189,7 @@ function AutonomyForm({ projectId, a }: { projectId: string; a: ProjectAutonomy 
           onConfirm={() => void put()}
           onCancel={() => setWarning(false)}
         >
-          <ul>
-            {a.exposures.map((e) => (
-              <li key={e.code}>{t(`autonomy.warn_${e.code}`, { repositories: e.repositories.join(", ") })}</li>
-            ))}
-          </ul>
+          <Exposures a={a} />
         </ConfirmDialog>
       )}
       {stepUp && (
@@ -200,6 +205,17 @@ function AutonomyForm({ projectId, a }: { projectId: string; a: ProjectAutonomy 
         />
       )}
     </>
+  );
+}
+
+function Exposures({ a }: { a: ProjectAutonomy }) {
+  const { t } = useTranslation();
+  return (
+    <ul>
+      {a.exposures.map((e) => (
+        <li key={e.code}>{t(`autonomy.warn_${e.code}`, { repositories: e.repositories.join(", ") })}</li>
+      ))}
+    </ul>
   );
 }
 

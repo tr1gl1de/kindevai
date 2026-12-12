@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +15,8 @@ import (
 )
 
 // Agent queues (KIN-243, RFC KB KIN-A-34 §5): a read-only projection of the scheduler. Queues.Snapshot replays one
-// Schedule pass — planning runs, then the steps of running executions, then the READY tasks that would start — on
-// in-memory copies of the aggregates with the scheduler's own routing (route, PickRoute, ClaimStep), so the queue
+// Schedule pass — planning runs, then the steps of running executions and of the READY tasks that would start, each in
+// the scheduler's start order (inStartOrder, KIN-251) — on in-memory copies of the aggregates with the scheduler's own routing (route, PickRoute, ClaimStep), so the queue
 // order and the runner each step would get are the scheduler's. Nothing is saved and no runner command is queued.
 
 // QueueRepository reads the scheduler's inputs in a fixed number of queries (no query per task or step).
@@ -39,16 +38,17 @@ type QueueKey struct {
 // QueueState is what Schedule would look at now.
 type QueueState struct {
 	Planning   []QueuedPlanning  // PREPARING, QUEUED and RUNNING runs, oldest first (ActivePlanningRuns order)
-	Executions []QueuedExecution // running executions, oldest first (RunningExecutions order)
-	Ready      []QueuedTask      // READY tasks, oldest first (TasksInState order)
+	Executions []QueuedExecution // running executions, oldest first (ExecutionQueue order)
+	Ready      []QueuedTask      // READY tasks, oldest first (ReadyQueue order)
 	// Held are the tasks waiting for the Owner's plan approval (AWAITING_APPROVAL) or BLOCKED for an approval or CI.
 	Held []domain.Task
 }
 
 // QueuedPlanning is an active planning run with its task.
 type QueuedPlanning struct {
-	Run  domain.PlanningRun
-	Task domain.Task
+	Run      domain.PlanningRun
+	Task     domain.Task
+	Priority trackerdomain.Priority // StartEntry.Priority
 }
 
 // QueuedExecution is a running execution with its task and plan revision.
@@ -56,12 +56,14 @@ type QueuedExecution struct {
 	Execution domain.Execution
 	Task      domain.Task
 	Revision  domain.PlanRevision
+	Priority  trackerdomain.Priority // StartEntry.Priority
 }
 
 // QueuedTask is a READY task with its current plan revision.
 type QueuedTask struct {
 	Task     domain.Task
 	Revision domain.PlanRevision
+	Priority trackerdomain.Priority // StartEntry.Priority
 }
 
 // RunnerAvailability is how a runner shows in the queues.
@@ -203,13 +205,6 @@ type Queues struct {
 // DefaultSampleTTL caches the ETA samples.
 const DefaultSampleTTL = time.Minute
 
-// startOrder is the order queued work starts in: priority (trackerdomain.Priority.Order), then first in first out.
-// Every item has no priority yet (normal), as Schedule starts work first in first out; KIN-251 gives READY tasks and
-// planning runs their card's priority here and in Schedule together.
-func startOrder(pa, pb trackerdomain.Priority, ca, cb time.Time) int {
-	return cmp.Or(cmp.Compare(pa.Order(), pb.Order()), ca.Compare(cb))
-}
-
 // Snapshot returns the queues p may see: the Owner every project's, a member those of their projects. The scheduler
 // is replayed over every project (other projects' work takes runner slots too), then filtered.
 func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, error) {
@@ -340,23 +335,26 @@ func (r *replay) routeCache(projectID string) map[[2]string]AgentRoute {
 }
 
 func (r *replay) run(ctx context.Context, st QueueState) error {
-	planning := slices.Clone(st.Planning)
-	slices.SortStableFunc(planning, func(a, b QueuedPlanning) int {
-		return startOrder("", "", a.Run.CreatedAt, b.Run.CreatedAt)
-	})
-	for _, p := range planning {
+	for _, p := range inStartOrder(st.Planning, func(p QueuedPlanning) StartEntry {
+		return StartEntry{ID: p.Run.ID, Priority: p.Priority, Since: p.Run.CreatedAt}
+	}) {
 		if err := r.planning(ctx, p); err != nil {
 			return err
 		}
 	}
-	for _, x := range st.Executions {
-		if err := r.execution(ctx, x.Execution.Clone(), x.Task, x.Revision, QueueItemStep); err != nil {
-			return err
-		}
+	// Schedule starts the READY tasks first, so their new executions are ordered together with the running ones.
+	type work struct {
+		QueuedExecution
+		kind string
 	}
-	ready := slices.Clone(st.Ready)
-	slices.SortStableFunc(ready, func(a, b QueuedTask) int { return startOrder("", "", a.Task.CreatedAt, b.Task.CreatedAt) })
-	for _, x := range ready {
+	var works []work
+	for _, x := range st.Executions {
+		x.Execution = x.Execution.Clone()
+		works = append(works, work{x, QueueItemStep})
+	}
+	for _, x := range inStartOrder(st.Ready, func(x QueuedTask) StartEntry {
+		return StartEntry{ID: x.Task.ID, Priority: x.Priority, Since: x.Task.CreatedAt}
+	}) {
 		n := 0
 		e := domain.NewExecution("ready/"+x.Task.ID, x.Revision, func() string {
 			n++
@@ -364,7 +362,12 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 		}, r.now)
 		t := x.Task
 		t.State = domain.TaskRunning // StartExecution's transition
-		if err := r.execution(ctx, e, t, x.Revision, QueueItemTask); err != nil {
+		works = append(works, work{QueuedExecution{Execution: e, Task: t, Revision: x.Revision, Priority: x.Priority}, QueueItemTask})
+	}
+	for _, w := range inStartOrder(works, func(w work) StartEntry {
+		return StartEntry{ID: w.Execution.ID, Priority: w.Priority, Since: w.Execution.CreatedAt}
+	}) {
+		if err := r.execution(ctx, w.Execution, w.Task, w.Revision, w.kind); err != nil {
 			return err
 		}
 	}

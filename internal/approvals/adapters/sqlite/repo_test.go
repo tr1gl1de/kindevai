@@ -198,6 +198,9 @@ func TestCountPendingByProject(t *testing.T) {
 		if n, err := repo.CountPending(ctx, c.ids); err != nil || n != c.want {
 			t.Errorf("CountPending(%v) = %d, %v; want %d", c.ids, n, err, c.want)
 		}
+		if as, err := repo.PendingIn(ctx, c.ids); err != nil || len(as) != c.want || c.want > 0 && as[0].ID != "a1" { // KIN-244
+			t.Errorf("PendingIn(%v) = %+v, %v; want %d", c.ids, as, err, c.want)
+		}
 	}
 }
 

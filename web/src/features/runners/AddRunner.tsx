@@ -87,7 +87,7 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   }, [qc, state]);
 
   const waiting = (issued && !dead && !runnerId) || state === "approved";
-  const text = r ? t(`addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
+  const text = r ? t(state === "online" && needsCli(r) ? "addRunner.state_online_cli" : `addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
   return (
     <Dialog title={t("runners.add")} onClose={onClose}>
       {/* One region for the whole flow, so each change of the state is announced. */}
@@ -282,6 +282,10 @@ function stateOf(r: Runner): "pending" | "approved" | "online" | "blocked" {
   if (r.status !== "approved") return "blocked";
   return r.availability === "online" ? "online" : "approved";
 }
+
+/** The runner said that none of its AI CLIs can work yet (KIN-290); one that predates the report said nothing. */
+const needsCli = (r: Runner) =>
+  !!r.clis?.length && r.clis.every((c) => c.installed === false || (c.installed && c.login === "signed_out"));
 
 function Approval({ runner }: { runner: Runner }) {
   const { t } = useTranslation();

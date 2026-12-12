@@ -168,6 +168,12 @@ function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
   const state = cliState(c);
   const absent = state === "missing" || state === "outside";
   const shell = (command: string) => <Command command={command} copyLabel={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />;
+  const byHand = c.install && (
+    <div className="cli-setup-option">
+      {shell(c.install.command)}
+      {!c.install.exact && <p className="field-hint">{t("cliSetup.notExact")}</p>}
+    </div>
+  );
   return (
     <>
       <div className="cli-setup-head">
@@ -191,7 +197,7 @@ function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
       )}
       {absent && c.installable && (
         <div className="form-actions">
-          <Button variant={state === "missing" ? "primary" : "secondary"} disabled={busy || !online} aria-describedby={hintId} onClick={onInstall}>
+          <Button disabled={busy || !online} aria-describedby={hintId} onClick={onInstall}>
             {t(state === "missing" ? "cliSetup.install" : "cliSetup.installCopy", { name })}
           </Button>
           <span id={hintId} className="field-hint">
@@ -199,13 +205,17 @@ function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
           </span>
         </div>
       )}
-      {absent && c.install && (
+      {absent && c.install && (c.installable ? (
+        <details className="learn-more">
+          <summary>{t("cliSetup.orByHand", { name })}</summary>
+          {byHand}
+        </details>
+      ) : (
         <>
-          <p>{t(c.installable ? "cliSetup.orByHand" : "cliSetup.byHand", { name })}</p>
-          {shell(c.install.command)}
-          {!c.install.exact && <p className="field-hint">{t("cliSetup.notExact")}</p>}
+          <p>{t("cliSetup.byHand", { name })}</p>
+          {byHand}
         </>
-      )}
+      ))}
       {c.signIn && (state === "sign_in" || state === "login_unknown") && (
         <>
           <p>{t(`cliSetup.next_${state}`, { name })}</p>

@@ -3,6 +3,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 8px;
   font-weight: 600;
 }
 .cli-setup-status:empty {
@@ -12,6 +13,12 @@
   outline: none;
 }
 .cli-setup .meter {
+  margin-bottom: 12px;
+}
+.cli-setup-list .learn-more {
+  margin-block: 0;
+}
+.cli-setup-list .learn-more > .cli-setup-option {
   margin-top: 8px;
 }
 .cli-setup-list {

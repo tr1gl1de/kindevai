@@ -121,7 +121,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     serve({ clis: [claude, { ...codexMissing, installable: false, install: { exact: false, command: "npm install -g @openai/codex" } }] });
     await renderApp("/runners/r1");
     const c = await card();
-    expect(within(c).queryByRole("button", { name: /Install/ })).not.toBeInTheDocument();
+    expect(within(c).queryByRole("button", { name: "Install Codex" })).not.toBeInTheDocument();
     expect(within(c).getByText(/does not install CLIs from the panel/)).toBeInTheDocument();
     expect(within(c).getByText("npm install -g @openai/codex")).toBeInTheDocument();
     expect(within(c).getByText(/as the user of the runner's service/)).toBeInTheDocument();

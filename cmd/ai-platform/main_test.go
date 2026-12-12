@@ -412,6 +412,9 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &created); code != 201 || err != nil || created.Token == "" {
 		t.Fatalf("create token = %d %s", code, body)
 	}
+	if !strings.Contains(body, `"install":{"server":"","version":"","ciWorkloads":false}`) { // KIN-266: a dev build, no --public-url
+		t.Fatalf("create token: install info = %s", body)
+	}
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	enroll := `{"token":"` + created.Token + `","publicKey":"` + base64.StdEncoding.EncodeToString(pub) + `","hostname":"wsl-box","os":"linux","arch":"amd64","version":"0.1.0"}`
 	code, body = call(t, "POST", base+"/api/runners/enroll", enroll) // no session

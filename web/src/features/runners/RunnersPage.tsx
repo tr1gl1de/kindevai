@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { EnrollmentToken, Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { CopyButton } from "../../ui/CopyButton";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { enrollCommand, needsHttpsForRemote, useCreateEnrollmentToken, useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
+import { AddRunnerDialog } from "./AddRunner";
+import { useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
 import { UsageIndicator, usageSortValue } from "./CliUsage";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
@@ -18,99 +18,28 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
 import { Name } from "../../ui/CliText";
 
-/** Owner-only: enrolled machines and the "Add runner" flow with a one-time enrollment token. */
+/** Owner-only: enrolled machines and the "Add runner" dialog with the install command (KIN-266). */
 export function RunnersPage() {
   const { t } = useTranslation();
-  const create = useCreateEnrollmentToken();
-  const [shown, setShown] = useState<{ token: string; expiresAt: string } | null>(null);
-  const [error, setError] = useState<string>();
+  const [adding, setAdding] = useState(false);
   // KIN-162: with no runner the empty state carries the one primary action instead of the heading.
   const empty = useRunners().data?.length === 0;
-
-  async function add() {
-    setError(undefined);
-    try {
-      const r = await create.mutateAsync();
-      create.reset(); // drop the response (with the token) from the mutation cache
-      setShown({ token: r.token, expiresAt: r.enrollmentToken.expiresAt });
-    } catch (err) {
-      setError(errorMessage(t, err));
-    }
-  }
-
+  const add = (
+    <Button variant="primary" onClick={() => setAdding(true)}>
+      {t("runners.add")}
+    </Button>
+  );
   return (
     <>
       <div className="page-head">
         <PageHeading>{t("runners.title")}</PageHeading>
-        {!empty && (
-          <Button
-            variant="primary"
-            onClick={() => void add()}
-            disabled={shown !== null}
-            loading={create.isPending}
-            loadingText={t("form.submitting")}
-          >
-            {t("runners.add")}
-          </Button>
-        )}
+        {!empty && add}
       </div>
       <Intro text={t("runners.intro")} more={t("runners.introMore")} />
-      <FormAlert message={error} />
-      {shown && <TokenCard key={shown.token} {...shown} onDone={() => setShown(null)} />}
-      <RunnerList
-        enroll={
-          <Button
-            variant="primary"
-            onClick={() => void add()}
-            disabled={shown !== null}
-            loading={create.isPending}
-            loadingText={t("form.submitting")}
-          >
-            {t("runners.emptyAction")}
-          </Button>
-        }
-      />
+      <RunnerList enroll={add} />
       <PendingTokens />
+      {adding && <AddRunnerDialog onClose={() => setAdding(false)} />}
     </>
-  );
-}
-
-/** One-time display of the token with install steps; the command never contains the token. */
-function TokenCard({ token, expiresAt, onDone }: { token: string; expiresAt: string; onDone: () => void }) {
-  const { t, i18n } = useTranslation();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
-  const command = enrollCommand();
-  return (
-    <section className="card secret" aria-label={t("runners.tokenTitle")}>
-      <h2 ref={heading} tabIndex={-1}>
-        {t("runners.tokenTitle")}
-      </h2>
-      <p>{t("runners.tokenText", { date: formatDateTime(expiresAt, i18n.language) })}</p>
-      <p>
-        <code className="secret-value link">{token}</code>
-      </p>
-      <div className="form-actions">
-        <CopyButton text={token} label={t("runners.copyToken")} failedHint={t("runners.copyFailed")} />
-      </div>
-      <ol className="steps">
-        <li>{t("runners.step1")}</li>
-        <li>
-          {t("runners.step2")}
-          <pre className="command">
-            <code>{command}</code>
-          </pre>
-          <CopyButton text={command} label={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />
-        </li>
-        <li>{t("runners.step3")}</li>
-      </ol>
-      {needsHttpsForRemote() && <p className="warning">{t("runners.httpsWarning")}</p>}
-      <div className="form-actions">
-        <Button variant="primary" onClick={onDone}>
-          {t("users.done")}
-        </Button>
-      </div>
-    </section>
   );
 }
 

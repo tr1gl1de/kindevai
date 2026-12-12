@@ -10,7 +10,7 @@ sequenceDiagram
   participant CP as Control Plane
   participant R as Runner host
   O->>CP: Runners → Add runner
-  CP-->>O: one-time token (10 min)
+  CP-->>O: install command + one-time token (10 min)
   O->>R: install.sh runner --server https://…
   R->>R: generate Ed25519 key
   R->>CP: enroll(token, public key)
@@ -21,13 +21,20 @@ sequenceDiagram
   CP-->>R: work for approved projects only
 ```
 
-## Option 1: the installer
+## Option 1: copy the command from the panel
+
+Open **Runners → Add runner**, copy the command, run it on the machine and paste the one-time token when the installer
+asks. The dialog then shows the machine, its fingerprint and the approval, and says when it is online.
+
+The command is filled in for you: the address is the first `--public-url` (without it, the address your browser uses) and
+`--version` pins the Control Plane's own release. **Other system or options** switches it to a system service (`sudo`),
+macOS or [CI workloads](#ci-workloads). An expired token is replaced in the same dialog.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 ```
 
-- Asks for the one-time token from **Runners → Add runner** with a hidden prompt (or `--token-file <0600 file>`).
+- Asks for the one-time token with a hidden prompt (or `--token-file <0600 file>`).
   The token is never a command-line argument.
 - Checks the host (git, `nft`, user namespaces, kernel) and prints the fixes.
 - **As root**: a system service `kindevai-runner` with its own user, data in `/var/lib/kindevai-runner` and a
@@ -36,6 +43,10 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 - Run it again with `--upgrade` to upgrade: the enrollment is kept, the service file is merged (your flags stay,
   previous file `<unit>.bak`), and a runner that does not stay up is rolled back. With systemd the runner can later be
   updated from the panel — see [Updating runners](#update).
+
+!!! warning "The address must be reachable from the machine"
+    A loopback address (`127.0.0.1`) works only for a runner on the Control Plane's own host, and the runner refuses
+    plain HTTP to any other one. For remote machines [set up HTTPS and `--public-url`](installation.md#start) first.
 
 !!! tip "Keep a user service running after logout"
     `sudo loginctl enable-linger "$(id -un)"`

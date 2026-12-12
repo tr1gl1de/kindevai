@@ -82,7 +82,8 @@ func newEnv(t *testing.T, burst int) *env {
 			NewID: func() string { return "id" + string(rune('a'+n.Add(1))) },
 		},
 		Limiter: ratelimit.New(ratelimit.Config{Burst: burst, Every: time.Hour, MaxKeys: 100}, time.Now),
-		Version: "1.5.0", // KIN-231: the Control Plane's release
+		Version: "1.5.0",                                                                                       // KIN-231: the Control Plane's release
+		Install: app.InstallInfo{Server: "https://kindevai.example.com", Version: "v1.5.0", CIWorkloads: true}, // KIN-266
 		Telemetry: &app.Telemetry{Repo: sqlite.New(d), Runners: sqlite.New(d), Tx: db.Transactor{DB: d},
 			Outbox: messaging.NewOutbox(d, messaging.Config{}), Now: clock,
 			Output: sqlite.New(d), OutputPolicy: domain.RetentionPolicy{Output: 3 * domain.Day, Events: 7 * domain.Day, MaxOutputBytes: 100 << 20}},
@@ -336,5 +337,16 @@ func TestOnlyTheOwnerManagesRunners(t *testing.T) {
 		if w := e.do(t, "", rt.method, rt.path, body); w.Code != http.StatusUnauthorized {
 			t.Errorf("anonymous %s %s = %d, want 401", rt.method, rt.path, w.Code)
 		}
+	}
+}
+
+// KIN-266: the one-time token comes with what the install command needs; the command itself never carries the token.
+func TestCreateTokenReturnsInstallInfo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	w := e.do(t, "owner", "POST", "/api/runners/enrollment-tokens", nil)
+	got := decode[CreateTokenResult](t, w).Install
+	if want := (InstallView{Server: "https://kindevai.example.com", Version: "v1.5.0", CIWorkloads: true}); got != want {
+		t.Fatalf("install = %+v, want %+v", got, want)
 	}
 }

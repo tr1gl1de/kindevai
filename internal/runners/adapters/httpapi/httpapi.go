@@ -36,6 +36,8 @@ type Handler struct {
 	Metrics *app.NodeMetrics
 	// Version is the Control Plane's release: runner agents are compared with it (KIN-231).
 	Version string
+	// Install fills the install command shown with a new enrollment token (KIN-266).
+	Install app.InstallInfo
 	// AgentUpdates updates runner agents from the panel (KIN-232); StepUp guards it (nil: refused).
 	AgentUpdates *app.AgentUpdates
 }
@@ -51,8 +53,16 @@ type TokenView struct {
 
 // CreateTokenResult carries the token, shown to the Owner once.
 type CreateTokenResult struct {
-	EnrollmentToken TokenView `json:"enrollmentToken"`
-	Token           string    `json:"token"`
+	EnrollmentToken TokenView   `json:"enrollmentToken"`
+	Token           string      `json:"token"`
+	Install         InstallView `json:"install"`
+}
+
+// InstallView fills the install command (app.InstallInfo, KIN-266).
+type InstallView struct {
+	Server      string `json:"server"`      // "": no --public-url, use the address of the browser
+	Version     string `json:"version"`     // "": a dev build, the latest release is installed
+	CIWorkloads bool   `json:"ciWorkloads"` // that release's installer knows --ci-workloads
 }
 
 // ProjectRef is a project a runner may execute.
@@ -228,7 +238,8 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusCreated, CreateTokenResult{
-		EnrollmentToken: tokenView(app.TokenView{Token: tok, State: domain.TokenPending}), Token: plain})
+		EnrollmentToken: tokenView(app.TokenView{Token: tok, State: domain.TokenPending}), Token: plain,
+		Install: InstallView(h.Install)})
 }
 
 func (h *Handler) listTokens(w http.ResponseWriter, r *http.Request) {

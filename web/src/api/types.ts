@@ -256,6 +256,17 @@ export interface EnrollmentToken {
 export interface CreateEnrollmentTokenResult {
   enrollmentToken: EnrollmentToken;
   token: string;
+  install: RunnerInstall;
+}
+
+/** KIN-266: what the install command of "Add runner" needs. */
+export interface RunnerInstall {
+  /** The configured public URL's origin; "" when not set (the browser's address is used). */
+  server: string;
+  /** The Control Plane's release to pin ("v1.4.0"); "" for a development build (the latest release is installed). */
+  version: string;
+  /** That release's installer knows --ci-workloads. */
+  ciWorkloads: boolean;
 }
 
 /** An enrolled runner machine. The fingerprint is OpenSSH-style ("SHA256:…") of its Ed25519 public key. */

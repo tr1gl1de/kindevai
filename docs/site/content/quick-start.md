@@ -64,17 +64,19 @@ Open `http://127.0.0.1:8080`, paste the token (valid for an hour, renewed automa
 
 On the same machine (it needs `git`, and `claude` and/or `codex` on the `PATH`):
 
-1. Dashboard → **Runners → Add runner**: copy the one-time token (valid 10 minutes).
-2. Install and enroll — the token is asked for with a hidden prompt, never as an argument:
+1. Dashboard → **Runners → Add runner**: copy the command — the panel's address is already in it — and run it in a
+   terminal. It looks like this:
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server http://127.0.0.1:8080
     ```
 
-3. Compare the fingerprint and approve the runner for your project:
+2. When the installer asks, paste the **one-time token** shown under the command (valid 10 minutes; the prompt hides
+   it, and it is never an argument).
+3. The dialog shows the machine as soon as it registers. Compare the fingerprint and approve it for your project there:
 
     ```bash
-    ai-runner fingerprint      # must match the runner's card in the Dashboard
+    ai-runner fingerprint      # must match the fingerprint in the dialog
     ```
 
 4. Log the AI CLIs in for the runner:

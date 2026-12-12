@@ -91,6 +91,7 @@ flowchart LR
 | Add a machine that does the work | [Connecting runners](runners.md) |
 | Understand the flow and the safety model | [How it works](how-it-works.md), [Security model](security.md) |
 | Connect GitHub, YouTrack, Telegram | [GitHub App](github.md), [Installation → YouTrack](installation.md#connect-youtrack), [Telegram](telegram.md) |
+| Track tasks on a board | [Kanban board](board.md) |
 | Host GitHub Actions runners on my servers | [GitHub Actions runners](github-runners.md) |
 | Look up a flag or variable | [Configuration reference](configuration.md) |
 | Upgrade, back up, restore | [Upgrading and backups](upgrading.md) |

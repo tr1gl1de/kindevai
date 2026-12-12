@@ -15,6 +15,10 @@
 | No setup token | Setup is completed, or the Control Plane has not started yet. The token is valid for 1 h and renewed automatically. |
 | Lost the Owner password | `ai-platform recover-owner` on the host — see [Security model](security.md#accounts). |
 | Mini App login inside Telegram Web fails behind a proxy | Set `--trusted-proxies` (and/or an HTTPS `--public-url`) so cookies are `Secure`. |
+| `install.sh`: `unknown command "attestation" for "gh"`, then `the build provenance could not be verified` | The v0.1.0 installer with a GitHub CLI that is too old for `gh attestation` (Ubuntu's package, e.g. 2.45.0). The download is fine: its SHA-256 was already checked. Update `gh` from the [official repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) and run the installer again. Newer installers check the SHA-256 only and say so. |
+| `install.sh`: `GitHub could not be asked for the build provenance` | A network, proxy or GitHub API error, not a failed check. Check `gh auth status` and [GitHub's status](https://www.githubstatus.com), then run it again. |
+| `install.sh`: `the build provenance could not be verified` without the line about `attestation` | The archive is not confirmed as built by Kindevai's release workflow. Do not install it; report it. |
+| `install.sh`: `cannot reach the Control Plane at …` | Nothing answers at the `--server` address. `127.0.0.1` and `localhost` mean the machine the runner is being installed on: when the Control Plane runs elsewhere, pass its public `https://` URL. |
 | `database schema is newer` | You started an older binary on a newer database. Use the newer release, or restore a backup taken before the upgrade. |
 
 ## Runners

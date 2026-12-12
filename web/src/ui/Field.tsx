@@ -14,11 +14,11 @@ export type Measure = "short" | "medium" | "long" | "full";
 const fieldClass = (m: Measure) => `field field-${m}`;
 
 /** While an error is shown it carries the guidance, so the hint is hidden unless it helps fix the error. */
-function visibleHint(hint?: string, error?: string, keepHint?: boolean) {
+function visibleHint<T extends ReactNode>(hint?: T, error?: string, keepHint?: boolean) {
   return error && !keepHint ? undefined : hint;
 }
 
-function describedBy(hintId: string, errorId: string, hint?: string, error?: string) {
+function describedBy(hintId: string, errorId: string, hint?: ReactNode, error?: string) {
   return [error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") || undefined;
 }
 
@@ -109,7 +109,7 @@ export function TextAreaField({
   id,
   ref,
   ...area
-}: Common & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+}: Omit<Common, "hint"> & { hint?: ReactNode } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
   const hint = visibleHint(rawHint, error, keepHint);
   const auto = useId();
   const fid = id ?? auto;

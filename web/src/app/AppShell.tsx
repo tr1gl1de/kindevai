@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, useLocation, useMatch } from "react-router";
+import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { BrandLogo } from "../ui/BrandLogo";
 import type { Me } from "../api/types";
 import { useAlerts } from "../features/alerts/api";
@@ -39,6 +39,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   // The panel's slot: the page is not inside the panel, so the shell hands the slot to it (ContextPanelContent).
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
+  const onBoard = useMatch("/projects/:id/board") !== null; // KIN-245: the board is its own nav item
   const task = useTask(taskId ?? "", taskId !== null && mode === "column");
   const openAlerts = open > 0 && <NavCount count={open} text={t("nav.alertsOpen", { count: open })} />;
   return (
@@ -93,7 +94,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       <nav id="main-nav" aria-label={t("nav.label")} className="sidebar" inert={panel.drawer || undefined}>
         <NavGroup label={t("nav.groupWork")}>
           <NavItem to="/" page="overview" end />
-          <NavItem to="/projects" page="projects" />
+          <NavItem to="/projects" page="projects" current={onBoard ? false : undefined} />
+          <NavItem to="/board" page="board" current={onBoard ? true : undefined} />
           <NavItem to="/tasks" page="tasks" />
           <NavItem to="/approvals" page="approvals" count={waiting} countText={t("nav.approvalsWaiting", { count: waiting })} />
           <NavItem to="/alerts" page="alerts" count={open} countText={t("nav.alertsOpen", { count: open })} />
@@ -144,20 +146,46 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A page link with its icon and, when something waits there, a counter badge that says what it counts. */
-function NavItem({ to, page, end, count = 0, countText }: { to: string; page: Exclude<NavPage, "account">; end?: boolean; count?: number; countText?: string }) {
+function NavItem({
+  to,
+  page,
+  end,
+  count = 0,
+  countText,
+  current,
+}: {
+  to: string;
+  page: Exclude<NavPage, "account">;
+  end?: boolean;
+  count?: number;
+  countText?: string;
+  /** Overrides the path match: a page under another item's path (a project's board under /projects). */
+  current?: boolean;
+}) {
   const { t } = useTranslation();
+  const inner = (
+    <>
+      <NavIcon page={page} />
+      <span className="nav-text">{t(`nav.${page}`)}</span>
+      {count > 0 && (
+        <>
+          {" "}
+          <NavCount count={count} text={countText ?? ""} />
+        </>
+      )}
+    </>
+  );
   return (
     <li>
-      <NavLink to={to} end={end}>
-        <NavIcon page={page} />
-        <span className="nav-text">{t(`nav.${page}`)}</span>
-        {count > 0 && (
-          <>
-            {" "}
-            <NavCount count={count} text={countText ?? ""} />
-          </>
-        )}
-      </NavLink>
+      {current === undefined ? (
+        <NavLink to={to} end={end}>
+          {inner}
+        </NavLink>
+      ) : (
+        <Link to={to} aria-current={current ? "page" : undefined} className={current ? "active" : undefined}>
+          {inner}
+        </Link>
+      )}
     </li>
   );
 }

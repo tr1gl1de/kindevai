@@ -52,23 +52,6 @@ describe("shared components", () => {
     expect(base).toMatch(/\n\.dialog-actions \.button\.danger \{[^}]*background: var\(--danger\);/);
   });
 
-  // KIN-179: by the table's own width (DataTable's cardsBelow sets .table-cards), not the viewport's.
-  it("reflows data tables into labelled cards when the table is narrow", () => {
-    const base = strip(baseCss());
-    const c = ".table-wrap.table-cards ";
-    const esc = c.replace(/\./g, "\\.");
-    expect(base).toMatch(new RegExp(`${esc}\\.data-table tr,?[^{]*\\{[^}]*display: block`));
-    expect(base).toMatch(new RegExp(`${esc}\\.cell-value \\{[^}]*overflow-wrap: anywhere;`));
-    // The label is drawn for sighted users only: screen readers already hear the column header (KIN-163).
-    expect(base).toMatch(new RegExp(`${esc}\\.data-table td\\[data-label\\]::before \\{[^}]*content: attr\\(data-label\\) / "";`));
-    // Clipped, not display: none — screen readers keep the column headers; DataTable renders them without sort
-    // buttons there, and a "Sort by" select sorts instead (KIN-163).
-    expect(base).not.toMatch(/\.data-table thead \{[^}]*display: none/);
-    expect(base).toMatch(new RegExp(`${esc}\\.data-table thead \\{[^}]*clip-path: inset\\(50%\\);`));
-    expect(base).toMatch(/\n\.table-sort \{[^}]*display: none;/);
-    expect(base).toMatch(new RegExp(`${esc}\\.table-sort \\{[^}]*display: flex;`));
-  });
-
   // KIN-270: one icon module; brand art and charts draw their own.
   it("draws every icon with ui/Icon", () => {
     const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);

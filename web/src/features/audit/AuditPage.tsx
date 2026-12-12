@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
+import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -102,7 +102,7 @@ export function AuditPage() {
             columns={columns}
             rows={rows}
             rowKey={(e) => String(e.id)}
-            cardsBelow={LIST_CARDS_BELOW}
+            listBelow={DENSE_LIST_BELOW}
             details={{
               label: t("audit.details"),
               name: (e) => kindLabel(t, e.kind),
@@ -218,9 +218,10 @@ type T = TFunction;
  */
 function eventColumns(t: T, lang: string, projectNames: Map<string, string>, names: AuditNames): Column<AuditEvent>[] {
   return [
-    { key: "time", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    { key: "time", inList: "facts", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
     {
       key: "kind",
+      inList: "title",
       header: t("audit.kind"),
       render: (e) => (
         <>
@@ -231,6 +232,7 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>, nam
     },
     {
       key: "actor",
+      inList: "facts",
       header: t("audit.actor"),
       // A runner by name; its ID stays on hover (KIN-204).
       render: (e) => (e.actor.type === "runner" ? <span title={e.actor.id}>{actorLabel(t, e.actor, names)}</span> : actorLabel(t, e.actor)),

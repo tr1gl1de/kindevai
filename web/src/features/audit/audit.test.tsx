@@ -64,9 +64,6 @@ describe("audit log (owner)", () => {
     expect(rows[1]).toHaveTextContent("Alpha");
     expect(rows[2]).toHaveTextContent("User created");
     expect(rows[2]).toHaveTextContent("Platform");
-    // A DataTable (KIN-163): on phones each event is a card whose cells name their column.
-    expect(table).toHaveClass("data-table");
-    expect(within(rows[1]!).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Event");
     // KIN-268: the time keeps one line; the recorded facts open under the row.
     expect(within(rows[1]!).getAllByRole("cell")[0]).toHaveClass("cell-nowrap");
     expect(within(table).queryByText("[redacted]")).not.toBeInTheDocument();

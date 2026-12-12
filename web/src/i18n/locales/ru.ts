@@ -7,6 +7,7 @@ export const ru: Messages = {
     sortDefault: "По умолчанию",
     sortAscending: "{{column}}, по возрастанию",
     sortDescending: "{{column}}, по убыванию",
+    details: "Подробнее",
     learnMore: "Подробнее",
     timeAgo: "{{duration}} назад",
     timeIn: "через {{duration}}",

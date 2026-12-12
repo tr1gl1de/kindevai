@@ -6,6 +6,7 @@ export const en = {
     sortDefault: "Default order",
     sortAscending: "{{column}}, ascending",
     sortDescending: "{{column}}, descending",
+    details: "Details",
     learnMore: "Learn more",
     // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
     timeAgo: "{{duration}} ago",

@@ -59,14 +59,16 @@ export function UsersPage() {
 
   const columns: Column<Account>[] = [
     { key: "login", header: t("users.login"), render: (u) => u.login, sortValue: (u) => u.login },
-    { key: "role", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
+    { key: "role", inList: "facts", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
     {
       key: "status",
+      inList: "facts",
       header: t("users.status"),
       render: (u) => (u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")),
     },
     {
       key: "actions",
+      inList: "actions",
       header: t("users.actions"),
       render: (u) =>
         u.role !== "owner" && (

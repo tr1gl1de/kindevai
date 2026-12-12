@@ -40,7 +40,7 @@ type Tab = (typeof TABS)[number];
 const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 const RECENT = 5;
 /** KIN-182: three short columns fit a card beside the context panel; only phones get cards. */
-const RECENT_CARDS_BELOW = 480;
+const RECENT_LIST_BELOW = 480;
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
@@ -198,8 +198,8 @@ function Overview({ project }: { project: Project }) {
       render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
       className: "cell-main",
     },
-    { key: "state", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
-    { key: "updated", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
+    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
+    { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
   return (
@@ -229,7 +229,7 @@ function Overview({ project }: { project: Project }) {
           rows={recent}
           rowKey={(x) => x.id}
           rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
-          cardsBelow={RECENT_CARDS_BELOW}
+          listBelow={RECENT_LIST_BELOW}
           error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
           empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={4} />}
         />
@@ -269,7 +269,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
 
   const columns: Column<Member>[] = [
     { key: "login", header: t("members.login"), render: (m) => m.login, sortValue: (m) => m.login },
-    { key: "role", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
+    { key: "role", inList: "facts", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
     ...(canManage
       ? [
           {

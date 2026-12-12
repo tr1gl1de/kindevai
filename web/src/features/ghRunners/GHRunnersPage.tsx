@@ -7,7 +7,7 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
+import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { Intro } from "../../ui/Intro";
@@ -67,6 +67,7 @@ export function GHRunnersPage() {
   const columns: Column<GHRunner>[] = [
     {
       key: "select",
+      inList: "lead",
       header: t("ghRunners.colSelect"),
       hideHeader: true,
       className: "cell-select",
@@ -92,6 +93,7 @@ export function GHRunnersPage() {
     },
     {
       key: "repo",
+      inList: "facts",
       header: t("ghRunners.colRepo"),
       sortValue: (r) => r.repository,
       render: (r) => (
@@ -110,6 +112,7 @@ export function GHRunnersPage() {
     },
     {
       key: "state",
+      inList: "status",
       header: t("ghRunners.colState"),
       sortValue: (r) => r.actual,
       render: (r) => (
@@ -125,7 +128,7 @@ export function GHRunnersPage() {
         </>
       ),
     },
-    { key: "reason", header: t("ghRunners.colReason"), className: "gh-col-reason", render: (r) => <ReasonCell r={r} /> },
+    { key: "reason", inList: "facts", header: t("ghRunners.colReason"), className: "gh-col-reason", render: (r) => <ReasonCell r={r} /> },
     { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} />, hideBelow: 880 },
     { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1100, className: "cell-nowrap" },
     {
@@ -240,7 +243,7 @@ export function GHRunnersPage() {
           rows={shown}
           rowKey={(r) => r.id}
           initialSort={{ key: "name", dir: "asc" }}
-          cardsBelow={LIST_CARDS_BELOW}
+          listBelow={DENSE_LIST_BELOW}
           className="gh-table"
           error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={

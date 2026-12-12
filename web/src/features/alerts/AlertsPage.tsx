@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { Toolbar } from "../../ui/Toolbar";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -160,12 +160,14 @@ function AlertTable({ items }: { items: Alert[] }) {
   const columns: Column<Alert>[] = [
     {
       key: "severity",
+      inList: "status",
       header: t("alerts.colSeverity"),
       render: (a) => <LevelBadge level={a.severity}>{t(`alerts.severity_${a.severity}`)}</LevelBadge>,
       sortValue: (a) => severityRank[a.severity],
     },
     {
       key: "alert",
+      inList: "title",
       header: t("alerts.colAlert"),
       render: (a) => (
         <>
@@ -177,9 +179,10 @@ function AlertTable({ items }: { items: Alert[] }) {
       ),
     },
     // KIN-182: beside the context panel (1440 px) and on a tablet the state and project columns drop out first.
-    { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
+    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
     {
       key: "seen",
+      inList: "facts",
       header: t("alerts.colSeen"),
       render: (a) => <RelativeTime iso={a.lastSeenAt} />,
       sortValue: (a) => a.lastSeenAt,
@@ -192,6 +195,7 @@ function AlertTable({ items }: { items: Alert[] }) {
     },
     {
       key: "actions",
+      inList: "actions",
       header: t("alerts.colActions"),
       // KIN-186: one visible action, the next step of the alert's lifecycle; the others in its "…" menu.
       render: (a) => {
@@ -239,7 +243,7 @@ function AlertTable({ items }: { items: Alert[] }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
-        cardsBelow={LIST_CARDS_BELOW}
+        listBelow={DENSE_LIST_BELOW}
       />
       {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
     </>

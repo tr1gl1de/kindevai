@@ -16,7 +16,7 @@ export function ReadOnlySettings({ settings: s, note }: { settings: TrackerSetti
   const states = toDraft(s).states;
   const columns: Column<BoardColumn>[] = [
     { key: "name", header: t("trackerSettings.name"), render: name, className: "cell-main" },
-    { key: "category", header: t("trackerSettings.category"), render: (c) => categoryName(c.category) },
+    { key: "category", inList: "facts", header: t("trackerSettings.category"), render: (c) => categoryName(c.category) },
     { key: "wip", header: t("trackerSettings.wip"), render: (c) => c.wipLimit ?? t("trackerSettings.wipNone") },
     { key: "cards", header: t("trackerSettings.cardsHeader"), render: (c) => c.count },
   ];
@@ -31,7 +31,7 @@ export function ReadOnlySettings({ settings: s, note }: { settings: TrackerSetti
           ]}
         />
       </Card>
-      <DataTable caption={t("trackerSettings.columnsTable")} showCaption columns={columns} rows={s.columns} rowKey={(c) => c.id} cardsBelow={480} />
+      <DataTable caption={t("trackerSettings.columnsTable")} showCaption columns={columns} rows={s.columns} rowKey={(c) => c.id} listBelow={480} />
       <Card title={t("trackerSettings.statesTitle")} headingLevel={3}>
         <DescriptionList
           items={TASK_STATES.map((st) => ({

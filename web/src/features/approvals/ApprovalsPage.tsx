@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { Approval } from "../../api/types";
-import { Button } from "../../ui/Button";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
-import { Toolbar } from "../../ui/Toolbar";
+import { FilterBar } from "../../ui/FilterBar";
+import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useApprovals, type ApprovalFilter } from "./api";
@@ -24,13 +24,17 @@ export function ApprovalsPage() {
     <>
       <PageHeading>{t("approvals.title")}</PageHeading>
       <Intro text={t("approvals.intro")} more={t("approvals.introMore")} />
-      <Toolbar label={t("approvals.filterLabel")} className="filter-group">
-        {filters.map((f) => (
-          <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
-            {t(`approvals.filter_${f}`)}
-          </Button>
-        ))}
-      </Toolbar>
+      <FilterBar
+        label={t("approvals.filters")}
+        lead={
+          <Segmented
+            label={t("approvals.filterLabel")}
+            value={filter}
+            onChange={setFilter}
+            options={filters.map((f) => ({ value: f, label: t(`approvals.filter_${f}`) }))}
+          />
+        }
+      />
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (

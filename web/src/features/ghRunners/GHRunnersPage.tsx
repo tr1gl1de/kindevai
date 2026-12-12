@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
+import { FilterBar } from "../../ui/FilterBar";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -188,7 +189,11 @@ export function GHRunnersPage() {
       >
         {all && all.length > 0 && (
           <>
-            <Toolbar label={t("ghRunners.filters")} className="gh-filters">
+            <FilterBar
+              label={t("ghRunners.filters")}
+              active={[node, repo, state].filter(Boolean).length}
+              onClear={() => changeParams((p) => [...p.keys()].forEach((k) => p.delete(k)))}
+            >
               <SelectField label={t("ghRunners.filterServer")} measure="short" value={filters.node} onChange={(e) => setFilter("node", e.target.value)}>
                 <option value="">{t("ghRunners.all")}</option>
                 {servers.map((id) => (
@@ -213,12 +218,7 @@ export function GHRunnersPage() {
                   </option>
                 ))}
               </SelectField>
-              {filtered && (
-                <Button size="sm" variant="ghost" onClick={() => changeParams((p) => [...p.keys()].forEach((k) => p.delete(k)))}>
-                  {t("ghRunners.clearFilters")}
-                </Button>
-              )}
-            </Toolbar>
+            </FilterBar>
             <div className="gh-listbar">
               <label className="gh-selectall">
                 <input

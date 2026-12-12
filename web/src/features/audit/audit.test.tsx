@@ -92,7 +92,7 @@ describe("audit log (owner)", () => {
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
     await user.selectOptions(within(form).getByLabelText("Event"), "Invitation created");
     await fill(user, within(form).getByLabelText("Actor"), "owner");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("1 event shown.")).toBeInTheDocument();
     const last = queries.at(-1)!;
     expect(last.get("project")).toBe("p1");
@@ -104,9 +104,7 @@ describe("audit log (owner)", () => {
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument();
     expect(within(form).getByLabelText("Project")).toHaveValue("");
     expect(within(form).getByLabelText("Actor")).toHaveValue("");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     expect(await screen.findByText("1 event shown.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -131,12 +129,13 @@ describe("audit log (owner)", () => {
     const form = screen.getByRole("form", { name: "Filter events" });
     await fill(user, within(form).getByLabelText("From"), "2026-11-24");
     await fill(user, within(form).getByLabelText("To"), "2026-11-20");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(within(form).getByLabelText("To")).toHaveAccessibleDescription(/not be before/i);
-    expect(within(form).getByLabelText("To")).toHaveFocus();
+    expect(within(form).getByLabelText("To")).toHaveValue("2026-11-20"); // what was typed stays, and is not sent
+    expect(queries.at(-1)!.get("to")).toBeNull();
     await user.clear(within(form).getByLabelText("To"));
     await fill(user, within(form).getByLabelText("To"), "2026-11-24");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("No events match these filters.")).toBeInTheDocument();
     const q = queries.at(-1)!;
     expect(q.get("from")).toBe(new Date(2026, 10, 24).toISOString());

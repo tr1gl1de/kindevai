@@ -6,6 +6,8 @@ import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
+import { FilterBar } from "../../ui/FilterBar";
+import { Segmented } from "../../ui/Segmented";
 import { Skeleton } from "../../ui/Skeleton";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { useProjects } from "../projects/api";
@@ -127,16 +129,22 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
   const kinds = BLOCKER_KINDS.filter((k) => k === filters.kind || summary?.byKind[k]);
   const who = BLOCKER_WHO.filter((w) => w === filters.who || summary?.byWho[w]);
   return (
-    <form aria-label={t("blockers.filtersLabel")} className="blocker-filters" onSubmit={(e) => e.preventDefault()}>
-      <fieldset className="segmented blocker-scope">
-        <legend>{t("blockers.scope")}</legend>
-        {[false, true].map((mine) => (
-          <label key={String(mine)}>
-            <input type="radio" name="blocker-scope" checked={filters.mine === mine} onChange={() => onChange({ mine })} />
-            {t(mine ? "blockers.scopeMine" : "blockers.scopeAll", { count: (mine ? summary?.mine : summary?.total) ?? 0 })}
-          </label>
-        ))}
-      </fieldset>
+    <FilterBar
+      label={t("blockers.filtersLabel")}
+      active={[filters.projectId, filters.kind, filters.who].filter(Boolean).length}
+      onClear={() => onChange({ ...NO_FILTERS, sort: filters.sort })}
+      lead={
+        <Segmented
+          label={t("blockers.scope")}
+          value={filters.mine}
+          onChange={(mine) => onChange({ mine })}
+          options={[
+            { value: false, label: t("blockers.scopeAll", { count: summary?.total ?? 0 }) },
+            { value: true, label: t("blockers.scopeMine", { count: summary?.mine ?? 0 }) },
+          ]}
+        />
+      }
+    >
       <SelectField label={t("blockers.filterProject")} measure="short" value={filters.projectId}
         onChange={(e) => onChange({ projectId: e.target.value })}>
         <option value="">{t("blockers.allProjects")}</option>
@@ -169,11 +177,6 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
         <option value="age">{t("blockers.sort_age")}</option>
         <option value="impact">{t("blockers.sort_impact")}</option>
       </SelectField>
-      {isFiltered(filters) && (
-        <Button variant="ghost" onClick={() => onChange({ ...NO_FILTERS, sort: filters.sort })}>
-          {t("blockers.clearFilters")}
-        </Button>
-      )}
-    </form>
+    </FilterBar>
   );
 }

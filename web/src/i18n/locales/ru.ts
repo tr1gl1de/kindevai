@@ -8,6 +8,10 @@ export const ru: Messages = {
     sortAscending: "{{column}}, по возрастанию",
     sortDescending: "{{column}}, по убыванию",
     details: "Подробнее",
+    filters: "Фильтры",
+    filtersSet: "Фильтры: {{count}}",
+    clearFilters: "Сбросить фильтры",
+    showResults: "Показать",
     learnMore: "Подробнее",
     timeAgo: "{{duration}} назад",
     timeIn: "через {{duration}}",
@@ -438,6 +442,7 @@ export const ru: Messages = {
     err_link_not_confirmed: "Сначала подтвердите привязку в Telegram.",
   },
   alerts: {
+    filters: "Фильтр алертов",
     title: "Алерты",
     intro: "Проблемы, которые нашёл Kindevai: например, недоступные раннеры или заполняющиеся диски.",
     introMore: "Ничего не меняется автоматически. Подтвердите алерт, когда взяли его в работу; отметьте решённым или отклоните, когда разобрались.",
@@ -552,6 +557,7 @@ export const ru: Messages = {
     saved: "Настройки уведомлений сохранены.",
   },
   approvals: {
+    filters: "Фильтр согласований",
     title: "Согласования",
     detailTitle: "Согласование", // KIN-187: the heading of its page while the data is missing
     intro: "Здесь владелец решает по планам уровня L2/L3 и по шагам, вышедшим за согласованную область изменений.",
@@ -732,6 +738,7 @@ export const ru: Messages = {
     readOnly: "Менять политику может только владелец.",
   },
   tasks: {
+    filters: "Фильтр задач",
     title: "Задачи",
     detailTitle: "Задача", // KIN-187: the heading of its page while the data is missing
     projectLink: "Задачи проекта",
@@ -2751,7 +2758,6 @@ export const ru: Messages = {
     empty: "Раннеров GitHub пока нет",
     emptyHint: "Развёрнутые раннеры появятся здесь с состоянием, лимитами и причиной любой паузы.",
     noMatch: "Ни один раннер не подходит под фильтры.",
-    clearFilters: "Сбросить фильтры",
     filters: "Фильтр раннеров",
     filterServer: "Сервер",
     filterRepo: "Репозиторий",
@@ -3823,8 +3829,6 @@ export const ru: Messages = {
     from: "С",
     to: "По",
     toBeforeFrom: "Дата окончания не может быть раньше даты начала.",
-    apply: "Применить фильтры",
-    reset: "Сбросить фильтры",
     time: "Время",
     kindCode: "Код события",
     details: "Подробности",

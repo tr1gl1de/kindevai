@@ -19,6 +19,7 @@
 @import "./styles/forms.css";
 @import "./styles/buttons.css";
 @import "./styles/sections.css";
+@import "./styles/filter-bar.css";
 @import "./styles/data-table.css";
 @import "./styles/tabs.css";
 @import "./styles/popovers.css";

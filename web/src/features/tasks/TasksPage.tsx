@@ -7,6 +7,7 @@ import { Card } from "../../ui/Card";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { FilterBar } from "../../ui/FilterBar";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -71,7 +72,11 @@ export function TasksPage() {
       />
       <p className="muted">{t("tasks.intro")}</p>
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
-      <div className="task-filters">
+      <FilterBar
+        label={t("tasks.filters")}
+        active={[projectId, state].filter(Boolean).length}
+        onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
+      >
         <SelectField label={t("tasks.filterProject")} value={projectId} onChange={(e) => setFilter("projectId", e.target.value)}>
           <option value="">{t("tasks.allProjects")}</option>
           {(projects.data ?? []).map((p) => (
@@ -88,7 +93,7 @@ export function TasksPage() {
             </option>
           ))}
         </SelectField>
-      </div>
+      </FilterBar>
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (

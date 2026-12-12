@@ -32,7 +32,9 @@
   background-color: #FFB928; border-color: #FFB928; color: #242420;
 }
 .md-typeset .md-button--primary:hover { background-color: #e6a51f; border-color: #e6a51f; color: #242420; }
-.md-typeset .md-button { border-radius: .6rem; }
+.md-typeset .md-button { border-radius: .6rem; margin-bottom: .4rem; }
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) { color: #F9F6EC; border-color: #F9F6EC; }
+.md-typeset .md-button:not(.md-button--primary):is(:hover, :focus) { color: #242420; background-color: #FFB928; border-color: #FFB928; }
 .kv-hero { text-align: center; margin: 1rem 0 2rem; }
 .kv-hero img { max-width: 360px; width: 80%; }
 .kv-hero .kv-tagline { font-size: 1.1rem; color: #899680; margin-top: .4rem; }

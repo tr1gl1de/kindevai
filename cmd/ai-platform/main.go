@@ -214,6 +214,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
 	trk := newTracker(inst, identity, audit, logger) // KIN-241 local tracker (wired to the workflow below, KIN-242)
 	modules = append(modules, trk.HTTP)
+	integ.Service.Trackers = integrationTrackers{trk.Service}         // KIN-248: the intake follows the project's tracker
 	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger) // KIN-40
 	alertsPublicURL(alerts, *publicURL)                               // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
@@ -264,7 +265,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
-	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)) // KIN-243 agent queues
+	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger))                        // KIN-243 agent queues
+	modules = append(modules, wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})) // KIN-244 blockers
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
+	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
@@ -27,8 +29,10 @@ import (
 // trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
 // workflow wiring (wireTrackerWorkflow, KIN-242).
 type trackerModule struct {
-	Service *trackerapp.Service
-	HTTP    server.Module
+	Service  *trackerapp.Service
+	API      *trackerhttp.Handler
+	HTTP     server.Module
+	Projects trackerProjects
 }
 
 func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditModule, logger *slog.Logger) *trackerModule {
@@ -37,8 +41,9 @@ func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditMo
 	tp := trackerProjects{svc: projectsSvc, youtrack: integrationsdb.New(inst.DB), users: userDirectory{id.Users}}
 	svc := &trackerapp.Service{Repo: trackerdb.New(inst.DB), Access: tp, Projects: tp, People: tp,
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
-	return &trackerModule{Service: svc, HTTP: &trackerhttp.Handler{Service: svc, Logger: logger,
-		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}}
+	api := &trackerhttp.Handler{Service: svc, Logger: logger,
+		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}
+	return &trackerModule{Service: svc, API: api, HTTP: api, Projects: tp}
 }
 
 // wireCardAttachments turns on card attachments (KIN-250): rows in the tracker, files under
@@ -95,4 +100,19 @@ func (p trackerProjects) Names(ctx context.Context, ids []string) (map[string]st
 
 func (p trackerProjects) CanAssign(ctx context.Context, projectID, userID string) (bool, error) {
 	return p.svc.CanView(ctx, projectID, userID)
+}
+
+// integrationTrackers gives the integrations context the tracker's app API (KIN-248).
+type integrationTrackers struct{ svc *trackerapp.Service }
+
+func (t integrationTrackers) UsesYouTrack(ctx context.Context, projectID string) (bool, error) {
+	return t.svc.UsesYouTrack(ctx, projectID)
+}
+
+func (t integrationTrackers) UseYouTrack(ctx context.Context, p auth.Principal, projectID string) error {
+	err := t.svc.UseYouTrack(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner}, projectID)
+	if errors.Is(err, tracker.ErrActiveTasks) {
+		return integrations.ErrActiveTasks
+	}
+	return err
 }

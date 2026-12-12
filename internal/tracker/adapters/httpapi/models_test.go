@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/tracker/app"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files in testdata/")
@@ -33,6 +35,14 @@ func sampleCard() IssueCardView {
 		Task: &IssueTaskView{ID: "t-9", State: "BLOCKED", BlockReason: "runner"}, UpdatedAt: at, Version: 4}
 }
 
+func boardCard() IssueCardView {
+	c := sampleCard()
+	c.Blockers = []CardBlockerView{{Kind: "runner_offline", Since: at, Who: BlockerWhoView{Kind: "owner"}, Action: "start_runner"},
+		{Kind: "dependency", Since: at, Who: BlockerWhoView{Kind: "user", ID: "u1", Label: "max"}, Action: "finish_issue",
+			BlockedBy: "DEMO-1"}}
+	return c
+}
+
 // The wire models of the tracker API (RFC KB KIN-A-34 §7). The golden files are also read by
 // web/src/api/tracker.contract.test.ts, which checks them against the TypeScript types: change both together.
 func TestWireModelsGolden(t *testing.T) {
@@ -46,7 +56,7 @@ func TestWireModelsGolden(t *testing.T) {
 	for name, v := range map[string]any{
 		"issue_ref": IssueRefView{Provider: "local", Key: "DEMO-2", Href: "/issues/DEMO-2"},
 		"board": BoardView{ProjectID: "p1", Provider: "local", Version: 7, Columns: sampleColumns(),
-			Issues: []IssueCardView{plain, sampleCard()}, Labels: []LabelView{{ID: "l-ui", Name: "ui", Color: "#3b82f6"}},
+			Issues: []IssueCardView{plain, boardCard()}, Labels: []LabelView{{ID: "l-ui", Name: "ui", Color: "#3b82f6"}},
 			DoneTruncated: true},
 		"issue": IssueView{IssueCardView: sampleCard(), ProjectID: "p1", Description: "## Goal\nA login page.",
 			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, Links: []LinkView{
@@ -61,7 +71,8 @@ func TestWireModelsGolden(t *testing.T) {
 		},
 		"history": []IssueEventView{{At: at, Actor: "user:u1", Field: "column", Old: "To do", New: "In progress"}},
 		"settings": TrackerSettingsView{ProjectID: "p1", Provider: "local", Key: "DEMO", KeyLocked: true,
-			Version: 7, AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: sampleColumns()},
+			Version: 7, AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "in_progress"},
+			DefaultStateMap: map[string]string{"VERIFYING": "review"}, Columns: sampleColumns()},
 		"create_issue": CreateIssueRequest{Title: "Add login", Description: "## Goal", ColumnID: "c-todo",
 			Priority: "high", Assignee: "agent", LabelIDs: []string{"l-ui"}, EstimateMinutes: &est},
 		"patch_issue": PatchIssueRequest{Version: 4, Title: &title, Description: &desc, Priority: &prio,
@@ -74,7 +85,8 @@ func TestWireModelsGolden(t *testing.T) {
 		"settings_request": TrackerSettingsRequest{Version: 7, Provider: "local", Key: "DEMO",
 			AutoRunColumnID: "c-doing", StateMap: map[string]string{"VERIFYING": "review"}, Columns: []ColumnRequest{
 				{ID: "c-todo", Name: "To do", Category: "todo"}, {Name: "QA", Category: "review", WIPLimit: 2}}},
-		"label": LabelRequest{Name: "ui", Color: "#3b82f6"},
+		"blockers": sampleBlockers(),
+		"label":    LabelRequest{Name: "ui", Color: "#3b82f6"},
 		"card_attachments": CardAttachmentsView{CanUpload: true, Limits: CardAttachmentLimitsView{MaxFileBytes: 20 << 20,
 			MaxCardBytes: 50 << 20, MaxCardFiles: 10}, Attachments: []CardAttachmentView{
 			{ID: "f1", Name: "shot.png", Size: 2048, ContentType: "image/png", Kind: "image", CreatedAt: at,
@@ -105,4 +117,27 @@ func TestWireModelsGolden(t *testing.T) {
 			}
 		})
 	}
+}
+
+func sampleBlockers() BlockersView {
+	retry := at.Add(time.Hour)
+	owner := app.BlockerWho{Kind: app.WhoOwner}
+	return blockersView(app.BlockerList{GeneratedAt: at, Truncated: true,
+		Summary: app.BlockerSummary{Total: 3, Mine: 1, ByKind: map[app.BlockerKind]int{"dependency": 1, "cli_limit": 1, "approval_plan": 1},
+			ByWho: map[string]int{"owner": 1, "user": 1, "system": 1}},
+		Blockers: []app.Blocker{
+			{WorkBlocker: app.WorkBlocker{ID: "dependency/i-2/i-1", Kind: app.BlockerDependency, ProjectID: "p1",
+				IssueProvider: "local", IssueKey: "DEMO-2", Since: at}, ProjectName: "Demo", Title: "Add login page", Priority: "high",
+				Who: app.BlockerWho{Kind: app.WhoUser, ID: "u1", Label: "max"}, Action: app.ActionFinishIssue, Href: "/issues/DEMO-1",
+				BlockedBy: &app.BlockerIssue{Key: "DEMO-1", Title: "Design"}, Chain: []string{"DEMO-1", "DEMO-3"}, ChainLength: 2,
+				Root:   &app.BlockerRoot{BlockerIssue: app.BlockerIssue{Key: "DEMO-3", Title: "Docs"}, Who: owner, Kind: "approval_plan"},
+				Impact: 2, Actionable: true, Mine: true},
+			{WorkBlocker: app.WorkBlocker{ID: "cli_limit/t-9", Kind: "cli_limit", ProjectID: "p2", IssueProvider: "youtrack",
+				IssueKey: "LEG-7", TaskID: "t-9", TaskState: "BLOCKED", StepKey: "api", StepTitle: "API", Since: at, RetryAt: &retry,
+				Detail: "usage limit", Agent: "codex", RunnerID: "r1"}, ProjectName: "Legacy", Title: "Billing",
+				Who: app.BlockerWho{Kind: app.WhoSystem}, Action: app.ActionWait, Href: "/agents", Impact: 1},
+			{WorkBlocker: app.WorkBlocker{ID: "approval_plan/t-8/a-1", Kind: "approval_plan", ProjectID: "p2", TaskID: "t-8",
+				TaskState: "AWAITING_APPROVAL", Since: at}, ProjectName: "Legacy", Title: "Manual task", Who: owner,
+				Action: app.ActionApprovePlan, Href: "/approvals/a-1", Impact: 1},
+		}})
 }

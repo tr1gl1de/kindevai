@@ -178,6 +178,43 @@ func (s *Service) UpdateSettings(ctx context.Context, a projects.Actor, projectI
 	return out, err
 }
 
+// UsesYouTrack reports whether the project's tracker is YouTrack; a project without tracker settings yet counts as
+// YouTrack (ensureSettings picks it for a linked project).
+func (s *Service) UsesYouTrack(ctx context.Context, projectID string) (bool, error) {
+	st, err := s.Repo.Settings(ctx, projectID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return true, nil
+	}
+	return st.Provider != domain.ProviderLocal, err
+}
+
+// UseYouTrack makes YouTrack the project's tracker because a YouTrack project is being linked to it (RFC §3.3), under
+// the rules of a provider switch: Owner or project admin, no active agent tasks (domain.ErrActiveTasks).
+func (s *Service) UseYouTrack(ctx context.Context, a projects.Actor, projectID string) error {
+	return s.inTx(ctx, func(ctx context.Context) error {
+		p, err := s.open(ctx, a, projectID)
+		if err != nil {
+			return err
+		}
+		if !p.access.CanManageTracker() {
+			return domain.ErrForbidden
+		}
+		if p.settings.Provider == domain.ProviderYouTrack {
+			return nil
+		}
+		if err := s.checkNoActiveTasks(ctx, projectID); err != nil {
+			return err
+		}
+		from := p.settings.Provider
+		p.settings.Provider, p.settings.UpdatedAt = domain.ProviderYouTrack, s.Now()
+		if err := s.Repo.SaveSettings(ctx, &p.settings); err != nil {
+			return err
+		}
+		return s.audit(ctx, a, KindProviderSwitched, projectID, "project:"+projectID,
+			map[string]string{"from": string(from), "to": string(domain.ProviderYouTrack)})
+	})
+}
+
 func (s *Service) checkNoActiveTasks(ctx context.Context, projectID string) error {
 	if s.Workflow == nil {
 		return domain.ErrWorkflowUnavailable

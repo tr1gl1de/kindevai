@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
 import { Section } from "../../ui/Card";
@@ -10,6 +11,7 @@ import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
+import { useTrackerSettings } from "../tracker/settings/api";
 import { fieldError } from "./IntegrationsPage";
 import { YouTrackLink } from "./ProjectIntegrationsPanel";
 import { StateText } from "./IntakeSettingsSection";
@@ -26,7 +28,7 @@ import {
 } from "./intakeApi";
 import "./integrations.css";
 
-const knownReasons = ["unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
+const knownReasons = ["local_tracker", "unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
 
 /** The project's YouTrack intake for its members: status, "run by issue ID" and why recent issues did (not) become tasks. */
 export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; isOwner: boolean }) {
@@ -41,6 +43,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
       {data.isSuccess && data.data.connected && !data.data.binding && <p className="muted">{t("intake.notBound")}</p>}
       {data.isSuccess && data.data.connected && data.data.binding && (
         <>
+          <LocalTrackerNote project={project} />
           <p>{t("intake.boundTo", { shortName: data.data.binding.shortName, tag: data.data.binding.triggerTag })}</p>
           <p aria-live="polite">
             {t("intake.statusTitle")}: <StateText state={data.data.status} />{" "}
@@ -59,6 +62,21 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
         </>
       )}
     </Section>
+  );
+}
+
+/** KIN-248: a linked project on the built-in board creates no tasks from YouTrack. */
+function LocalTrackerNote({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const tracker = useTrackerSettings(project.id);
+  if (tracker.data?.provider !== "local") return null;
+  return (
+    <div className="card warn">
+      <p>{t("intake.localTracker")}</p>
+      <Link to={`/projects/${encodeURIComponent(project.id)}/tracker`} className="tap-link">
+        {t("intake.trackerSettings")}
+      </Link>
+    </div>
   );
 }
 

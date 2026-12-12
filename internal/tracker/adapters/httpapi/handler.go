@@ -107,10 +107,12 @@ func intParam(r *http.Request, name string, def int) int {
 
 // ---- board
 
-// etag is the board's validator: its version and the filter, so each filtered view has its own.
-func etag(version int64, r *http.Request) string {
+// etag is the board's validator: its version, the stamp of the workflow's blockers (KIN-244) and the filter, so each
+// filtered view has its own.
+func etag(version int64, blockers string, r *http.Request) string {
 	q := r.URL.Query()
 	h := fnv.New32a()
+	_, _ = h.Write([]byte("blockers=" + blockers + "&"))
 	for _, k := range []string{"assignee", "label", "priority", "blocked", "q"} {
 		_, _ = h.Write([]byte(k + "=" + q.Get(k) + "&"))
 	}
@@ -136,12 +138,12 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if inm := r.Header.Get("If-None-Match"); inm != "" {
-		v, err := h.Service.BoardVersion(r.Context(), a, id)
+		v, stamp, err := h.Service.BoardVersion(r.Context(), a, id)
 		if err != nil {
 			h.fail(w, err)
 			return
 		}
-		if tag := etag(v, r); matches(inm, tag) {
+		if tag := etag(v, stamp, r); matches(inm, tag) {
 			w.Header().Set("ETag", tag)
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -162,9 +164,11 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 		if ts, ok := b.Tasks[i.ID]; ok {
 			t = &ts
 		}
-		out.Issues = append(out.Issues, cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names))
+		v := cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names)
+		v.Blockers = cardBlockers(b.Blockers[i.ID])
+		out.Issues = append(out.Issues, v)
 	}
-	w.Header().Set("ETag", etag(b.Settings.BoardVersion, r))
+	w.Header().Set("ETag", etag(b.Settings.BoardVersion, b.BlockersStamp, r))
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -428,14 +432,19 @@ func (h *Handler) deleteComment(w http.ResponseWriter, r *http.Request) {
 
 // ---- settings and labels
 
-func settingsView(s app.TrackerSettings) TrackerSettingsView {
-	sm := make(map[string]string, len(s.Settings.StateMap))
-	for k, v := range s.Settings.StateMap {
-		sm[k] = string(v)
+func stateMapView(m map[string]domain.Category) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = string(v)
 	}
+	return out
+}
+
+func settingsView(s app.TrackerSettings) TrackerSettingsView {
 	return TrackerSettingsView{ProjectID: s.Settings.ProjectID, Provider: string(s.Settings.Provider),
 		Key: string(s.Settings.Key), KeyLocked: s.KeyLocked, Version: s.Version,
-		AutoRunColumnID: s.Settings.AutoRunColumnID, StateMap: sm, Columns: columnViews(s.Columns, s.Counts)}
+		AutoRunColumnID: s.Settings.AutoRunColumnID, StateMap: stateMapView(s.Settings.StateMap),
+		DefaultStateMap: stateMapView(domain.DefaultStateMap), Columns: columnViews(s.Columns, s.Counts)}
 }
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {

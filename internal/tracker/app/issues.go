@@ -436,7 +436,9 @@ func diff(old, cur domain.Issue, now time.Time, actor string) []domain.IssueEven
 // DeleteIssue is DELETE /api/issues/{key}: the Owner and the project admin; a card whose agent task is active is
 // not deleted (domain.ErrActiveTask).
 func (s *Service) DeleteIssue(ctx context.Context, a projects.Actor, key string, version int64) error {
-	return s.inTx(ctx, func(ctx context.Context) error {
+	var issueID string
+	var files []domain.Attachment // its files go with it (KIN-250)
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		p, i, err := s.issueByKey(ctx, a, key)
 		if err != nil {
 			return err
@@ -452,6 +454,12 @@ func (s *Service) DeleteIssue(ctx context.Context, a projects.Actor, key string,
 		} else if active {
 			return domain.ErrActiveTask
 		}
+		if s.AttachmentRows != nil {
+			if files, err = s.AttachmentRows.IssueAttachments(ctx, i.ID); err != nil {
+				return err
+			}
+		}
+		issueID = i.ID
 		if err := s.Repo.DeleteIssue(ctx, i.ID, version); err != nil {
 			return err
 		}
@@ -460,6 +468,11 @@ func (s *Service) DeleteIssue(ctx context.Context, a projects.Actor, key string,
 		}
 		return s.audit(ctx, a, KindIssueDeleted, i.ProjectID, "issue:"+key, map[string]string{"title": i.Title})
 	})
+	if err != nil {
+		return err
+	}
+	s.removeCardFiles(issueID, files)
+	return nil
 }
 
 // MoveIssue is POST /api/issues/{key}/move: any project member. A card whose agent task is active moves freely

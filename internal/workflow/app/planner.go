@@ -366,11 +366,15 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
 			return err
 		}
+		files, err := s.cardFiles(ctx, t) // the card's files (KIN-250), delivered like the plan chat's
+		if err != nil {
+			return err
+		}
 		prompt := domain.PlannerPrompt(domain.PlannerInput{Task: t, Repositories: repos, Context: run.Context,
-			Feedback: feedback, Resumed: resume != ""})
+			Feedback: feedback, Resumed: resume != "", Attachments: len(files)})
 		return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
 			ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: repos[0], Agent: choice.Agent,
-			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume})
+			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume, Attachments: files})
 	})
 }
 

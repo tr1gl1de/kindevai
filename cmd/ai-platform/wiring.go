@@ -37,6 +37,7 @@ import (
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 )
 
 // messagingModule is the durable outbox/inbox. Bounded contexts register their handlers on Outbox/Inbox while
@@ -190,7 +191,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Users: sqlite.NewUserRepository(inst.DB), Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now},
 		Logger: logger}
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
-		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB)} // KIN-146, KIN-162
+		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB), // KIN-146, KIN-162
+		Trackers: trackerdb.New(inst.DB)} // KIN-268
 	return &identityModule{
 		SetupGuide: guide,
 		Modules: []server.Module{

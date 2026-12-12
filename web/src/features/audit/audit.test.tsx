@@ -16,6 +16,14 @@ const ev = (id: number, kind: string, extra: Partial<AuditEvent> = {}): AuditEve
   ...extra,
 });
 
+/** Opens the details of every event (KIN-268); [0] is the header, [n] the n-th event's row and the line under it. */
+async function openAll(table: HTMLElement) {
+  const user = userEvent.setup();
+  for (const b of within(table).getAllByRole("button", { expanded: false })) await user.click(b);
+  const [head, ...lines] = within(table).getAllByRole("row");
+  return [{ row: head!, facts: head! }, ...Array.from({ length: lines.length / 2 }, (_, i) => ({ row: lines[2 * i]!, facts: lines[2 * i + 1]! }))];
+}
+
 describe("audit log (owner)", () => {
   it("lists events, filters them and loads more", async () => {
     const queries: URLSearchParams[] = [];
@@ -54,19 +62,33 @@ describe("audit log (owner)", () => {
     expect(rows[1]).toHaveTextContent("Invitation accepted");
     expect(rows[1]).toHaveTextContent("carol");
     expect(rows[1]).toHaveTextContent("Alpha");
-    expect(rows[1]).toHaveTextContent("[redacted]");
     expect(rows[2]).toHaveTextContent("User created");
     expect(rows[2]).toHaveTextContent("Platform");
     // A DataTable (KIN-163): on phones each event is a card whose cells name their column.
     expect(table).toHaveClass("data-table");
-    expect(within(rows[1]!).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Actor");
+    expect(within(rows[1]!).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Event");
+    // KIN-268: the time keeps one line; the recorded facts open under the row.
+    expect(within(rows[1]!).getAllByRole("cell")[0]).toHaveClass("cell-nowrap");
+    expect(within(table).queryByText("[redacted]")).not.toBeInTheDocument();
+    const toggle = within(rows[1]!).getByRole("button", { name: "Details: Invitation accepted" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const facts = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(facts).toHaveTextContent("[redacted]");
+    expect(facts).toHaveTextContent("invitation.accepted");
+    expect(facts).toHaveAttribute("colspan", "5");
+    await expectAccessible(container);
+    await user.click(toggle);
+    expect(within(table).queryByText("[redacted]")).not.toBeInTheDocument();
     expect(screen.getByText("2 events shown.")).toBeInTheDocument();
     await expectAccessible(container);
 
     await user.click(screen.getByRole("button", { name: "Load more events" }));
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument();
     expect(within(table).getAllByRole("row")[3]).toHaveTextContent("System");
-    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("runner.enrolled");
+    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("Runner enrolled");
     expect(screen.queryByRole("button", { name: "Load more events" })).not.toBeInTheDocument();
 
     const form = screen.getByRole("form", { name: "Filter events" });
@@ -148,7 +170,7 @@ describe("audit log (owner)", () => {
     const { container } = await renderApp("/audit", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Журнал аудита" })).toBeInTheDocument();
     // The kind filter also lists the label once /api/audit/kinds loads, so look for it in the table only.
-    expect(await screen.findByRole("cell", { name: /Пользователь отключён/ })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "Пользователь отключён" })).toBeInTheDocument();
     expect(screen.getByText("Показано 1 событие.")).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -184,7 +206,7 @@ describe("audit log (non-owner)", () => {
     );
     await renderApp("/audit", lang);
     for (const label of labels) {
-      expect(await screen.findByRole("cell", { name: new RegExp(label) })).toBeInTheDocument();
+      expect(await screen.findByRole("cell", { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole("cell", { name: anonymous })).toBeInTheDocument();
   });
@@ -203,7 +225,7 @@ describe("audit log (non-owner)", () => {
     );
     await renderApp("/audit", lang);
     for (const label of labels) {
-      expect(await screen.findByRole("cell", { name: new RegExp(label) })).toBeInTheDocument();
+      expect(await screen.findByRole("cell", { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole("cell", { name: "future.something_new" })).toBeInTheDocument();
   });
@@ -243,24 +265,46 @@ describe("audit log names and reasons (KIN-204)", () => {
     serve();
     const { container } = await renderApp("/audit", lng);
     const table = await screen.findByRole("table", { name: title });
-    const rows = within(table).getAllByRole("row");
+    // The object an event is about is named without opening the row (KIN-268).
+    expect(within(table).getAllByRole("link", { name: "Export CSV" })[0]).toHaveAttribute("href", "/tasks/T1");
+    const [, stored, held, approved, refused] = await openAll(table);
     // A runner actor by name; its ID stays available on hover.
-    const actor = within(rows[1]!).getByText(runner);
+    const actor = within(stored!.row).getByText(runner);
     expect(actor).toHaveAttribute("title", RUNNER);
-    expect(rows[1]).not.toHaveTextContent(RUNNER);
-    const tasks = within(rows[1]!).getAllByRole("link", { name: "Export CSV" });
-    expect(tasks[0]).toHaveAttribute("href", "/tasks/T1");
-    expect(within(rows[1]!).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/runners/${RUNNER}`);
+    expect(stored!.row).not.toHaveTextContent(RUNNER);
+    expect(stored!.facts).not.toHaveTextContent(RUNNER);
+    expect(within(stored!.facts).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/runners/${RUNNER}`);
     // A known reason code is translated; the code itself is not shown.
-    expect(rows[2]).toHaveTextContent(reason);
-    expect(rows[2]).toHaveTextContent(reasonKey);
-    expect(rows[2]).not.toHaveTextContent(/integrate_dev is not approved|reasonCode/);
-    expect(within(rows[3]!).getByRole("link", { name: approval })).toHaveAttribute("href", "/approvals/A1");
+    expect(held!.facts).toHaveTextContent(reason);
+    expect(held!.facts).toHaveTextContent(reasonKey);
+    expect(held!.facts).not.toHaveTextContent(/integrate_dev is not approved|reasonCode/);
+    expect(within(approved!.row).getByRole("link", { name: approval })).toHaveAttribute("href", "/approvals/A1");
     // Unknown text and unknown objects keep what the server sent.
-    expect(rows[3]).toHaveTextContent("something only the server knows");
-    expect(rows[4]).toHaveTextContent("task:GONE");
-    expect(rows[4]).toHaveTextContent("GONE");
+    expect(approved!.facts).toHaveTextContent("something only the server knows");
+    expect(refused!.facts).toHaveTextContent("task:GONE");
+    expect(refused!.row).toHaveTextContent("GONE");
     await expectAccessible(container);
+  });
+
+  // KIN-268: the log names the card an event is about, so five "Card created" rows tell themselves apart.
+  it("names the card of a board event, without a link once it is deleted", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/audit/kinds", () => json([])),
+      http.get("/api/audit", () => json<AuditPage>({ events: [
+        ev(3, "tracker.issue_created", { subject: "issue:PAY-5", details: { title: "Export CSV" } }),
+        ev(2, "tracker.issue_deleted", { subject: "issue:PAY-4", details: { title: "Old card" } }),
+        ev(1, "tracker.run_started", { subject: "issue:3FVEAKSQ4IQEKLM5I7HMS4ZGPU" }),
+      ], next: null })),
+    );
+    await renderApp("/audit");
+    const [, created, deleted, started] = within(await screen.findByRole("table")).getAllByRole("row");
+    expect(within(created!).getByRole("link", { name: "PAY-5" })).toHaveAttribute("href", "/issues/PAY-5");
+    expect(created).toHaveTextContent("Export CSV");
+    expect(deleted).toHaveTextContent("PAY-4");
+    expect(deleted).toHaveTextContent("Old card");
+    expect(within(deleted!).queryByRole("link")).not.toBeInTheDocument();
+    expect(started).not.toHaveTextContent("3FVEAK");
   });
 
   it.each([["en", "Token already used"], ["ru", "Токен уже использован"]] as const)(
@@ -274,7 +318,7 @@ describe("audit log names and reasons (KIN-204)", () => {
       );
       await renderApp("/audit", lng);
       const table = await screen.findByRole("table");
-      expect(within(table).getAllByRole("row")[1]).toHaveTextContent(text);
+      expect((await openAll(table))[1]!.facts).toHaveTextContent(text);
     });
 
   // A code word in another kind's reason is not that code: a disabled account's failed sign-in is not a terminal.
@@ -287,8 +331,8 @@ describe("audit log names and reasons (KIN-204)", () => {
         actor: { type: "system", id: "anonymous", label: "anonymous" }, details: { reason: "disabled" } })], next: null })),
     );
     await renderApp("/audit");
-    const row = within(await screen.findByRole("table")).getAllByRole("row")[1]!;
-    expect(row).toHaveTextContent("disabled");
-    expect(row).not.toHaveTextContent("terminal");
+    const { facts } = (await openAll(await screen.findByRole("table")))[1]!;
+    expect(facts).toHaveTextContent("disabled");
+    expect(facts).not.toHaveTextContent("terminal");
   });
 });

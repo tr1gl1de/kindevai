@@ -24,3 +24,37 @@
   gap: var(--space);
   margin-top: var(--space);
 }
+
+/* KIN-268: the log itself — the object under the event's name, the recorded facts as a full line under the row. */
+.audit-subject {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  overflow-wrap: anywhere;
+}
+/* A card's key stays whole beside its title. */
+.audit-subject a:not(:only-child) {
+  flex: none;
+}
+.row-details .audit-details div {
+  flex-wrap: nowrap;
+}
+.row-details .audit-details dt {
+  flex: none;
+}
+.row-details .audit-details dd {
+  min-width: 0;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .audit-subject {
+    align-items: center;
+  }
+  .audit-subject a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+}

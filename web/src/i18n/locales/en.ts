@@ -4263,6 +4263,7 @@ export const en = {
     creating: "Creating…",
     cancel: "Cancel",
     created: "{{key}} created in {{column}}.",
+    openCreated: "Open",
     titleRequired: "Enter a title for the card.",
     rateLimited: "Too many new cards in a minute. Wait a moment and try again.",
     readOnly: "You can view this board. Only project members can move and create cards.",

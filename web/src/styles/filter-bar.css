@@ -11,8 +11,12 @@
   margin: 0;
 }
 .filter-bar > .field {
-  flex: 0 1 var(--measure-short);
-  min-width: 7rem;
+  flex: 1 1 7rem; /* five fit on one line beside the context panel */
+  min-width: 0;
+}
+/* The pills are as tall as the fields beside them. */
+.filter-bar .segmented input {
+  min-height: 0;
 }
 /* An error or a hint under one field leaves the others where they are. */
 .filter-bar:has(> .field > p) {
@@ -36,4 +40,9 @@
   width: 20px;
   height: 20px;
   accent-color: var(--control);
+}
+@media (max-width: 767.98px) {
+  .filter-bar > .field {
+    flex: 1 1 10rem; /* the search shares its line with "Filters" */
+  }
 }

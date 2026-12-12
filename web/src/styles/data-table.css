@@ -142,7 +142,6 @@ tr:has(+ .details-row-line) > td {
    state and one line of facts, so a row stays under 96 px. */
 .table-sort {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
   margin-bottom: var(--space-8);
@@ -151,11 +150,13 @@ tr:has(+ .details-row-line) > td {
   font-weight: 600;
 }
 .table-sort select {
+  flex: 0 1 auto;
   width: auto;
-  max-width: 100%;
+  min-width: 0;
   min-height: var(--tap);
 }
 .data-list {
+  --list-line: 28px; /* a badge's height */
   list-style: none;
   margin: 0;
   padding: 0;
@@ -220,22 +221,26 @@ tr:has(+ .details-row-line) > td {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* One line of whole facts, the most telling first: what has no room wraps to a line that is not shown. */
 .data-list-facts {
   position: relative; /* holds the hidden labels inside the clipped line */
   display: flex;
+  flex-wrap: wrap;
   flex: 1 1 0;
   min-width: 0;
+  height: var(--list-line);
   overflow: hidden;
   white-space: nowrap;
 }
 .data-list-fact {
-  flex: 0 1 auto;
-  min-width: 0;
+  height: var(--list-line);
+  line-height: var(--list-line);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.data-list-fact-whole {
-  flex: none;
+.data-list-fact * {
+  white-space: nowrap; /* also a name, which breaks at its slashes elsewhere (ui/CliText) */
 }
 .data-list-fact > div {
   display: inline;
@@ -256,6 +261,9 @@ tr:has(+ .details-row-line) > td {
 .data-list-row > .row-details {
   flex-basis: 100%;
   min-width: 0;
+}
+.data-list-toggle {
+  margin-left: auto;
 }
 .data-list-toggle[aria-expanded="true"] .details-chevron {
   transform: rotate(180deg);

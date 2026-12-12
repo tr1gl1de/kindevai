@@ -184,7 +184,7 @@ function AlertTable({ items }: { items: Alert[] }) {
       ),
     },
     // KIN-182: beside the context panel (1440 px) and on a tablet the state and project columns drop out first.
-    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
+    { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
     {
       key: "seen",
       inList: "facts",

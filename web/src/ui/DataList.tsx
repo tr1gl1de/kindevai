@@ -68,7 +68,7 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
                   <div className="data-list-facts muted">
                     {present(extra) && <div className="data-list-fact">{extra}</div>}
                     {line.map(({ c, value }) => (
-                      <div key={c.key} className={c.className?.includes("cell-nowrap") ? "data-list-fact data-list-fact-whole" : "data-list-fact"}>
+                      <div key={c.key} className="data-list-fact">
                         <span className="visually-hidden">{c.header}: </span>
                         {value}
                       </div>

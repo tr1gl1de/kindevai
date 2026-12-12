@@ -58,7 +58,7 @@ func (runners) Runner(_ context.Context, id string) (app.RunnerRef, error) {
 	if id != "r1" {
 		return app.RunnerRef{}, domain.ErrNotFound
 	}
-	return app.RunnerRef{ID: "r1", Name: "box", Active: true}, nil
+	return app.RunnerRef{ID: "r1", Name: "box", Active: true, EgressCheck: true}, nil
 }
 func (r runners) Runners(ctx context.Context) ([]app.RunnerRef, error) {
 	x, _ := r.Runner(ctx, "r1")
@@ -98,7 +98,16 @@ func server(t *testing.T) (*httptest.Server, *commands) {
 		Projects: projects{}, Commands: cmds, Tx: db.Transactor{DB: d}, Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now},
 		Now: time.Now, NewID: func() string { return strings.ToLower(rand.Text()) }}
 	mux := http.NewServeMux()
-	(&httpapi.Handler{Service: svc}).Register(mux)
+	stepUp := func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sc := scope(r); r.Header.Get("X-Test-Grant") != sc {
+				http.Error(w, "step_up_required "+sc, http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	(&httpapi.Handler{Service: svc, StepUp: stepUp}).Register(mux)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := principals[r.Header.Get("X-Test-User")]; ok {
 			r = r.WithContext(auth.WithPrincipal(r.Context(), p))
@@ -111,6 +120,11 @@ func server(t *testing.T) (*httptest.Server, *commands) {
 
 func call(t *testing.T, srv *httptest.Server, user, method, path string, body any) (int, string) {
 	t.Helper()
+	return callGranted(t, srv, user, "", method, path, body)
+}
+
+func callGranted(t *testing.T, srv *httptest.Server, user, grant, method, path string, body any) (int, string) {
+	t.Helper()
 	var rd *bytes.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -121,6 +135,7 @@ func call(t *testing.T, srv *httptest.Server, user, method, path string, body an
 	req, _ := http.NewRequestWithContext(t.Context(), method, srv.URL+path, rd)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-User", user)
+	req.Header.Set("X-Test-Grant", grant)
 	res, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -208,5 +223,45 @@ func TestAssignmentAndTestNetworkAPI(t *testing.T) {
 		if strings.Contains(s, "pa55word") {
 			t.Fatal("plaintext password in a queued command")
 		}
+	}
+}
+
+// KIN-289: the Owner confirms a runner's address; setting and lifting the skip need a step-up of their own scope.
+func TestRunnerCheckAPI(t *testing.T) {
+	t.Parallel()
+	srv, cmds := server(t)
+	const url = "/api/network/runner-checks/r1"
+	if code, _ := call(t, srv, "member", "GET", "/api/network/runner-checks", nil); code != http.StatusForbidden {
+		t.Fatalf("member list = %d", code)
+	}
+	if code, _ := callGranted(t, srv, "member", "egress_skip:r1", "PUT", url, map[string]any{"mode": "skip"}); code != http.StatusForbidden {
+		t.Fatalf("member skip = %d", code)
+	}
+	code, body := call(t, srv, "owner", "GET", "/api/network/runner-checks", nil)
+	if code != 200 || !strings.Contains(body, `"mode":"undecided"`) || !strings.Contains(body, `"state":"unknown"`) {
+		t.Fatalf("list = %d %s", code, body)
+	}
+	if code, body = call(t, srv, "owner", "PUT", url, map[string]any{"mode": "check", "ipv4": "10.0.0.1"}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "ip_not_public") {
+		t.Fatalf("private address = %d %s", code, body)
+	}
+	if code, body = call(t, srv, "owner", "PUT", url, map[string]any{"mode": "check", "ipv4": "203.0.113.7"}); code != 200 || !strings.Contains(body, `"expectedIpv4":"203.0.113.7"`) {
+		t.Fatalf("confirm = %d %s", code, body)
+	}
+	if code, body = call(t, srv, "owner", "PUT", url, map[string]any{"mode": "skip"}); code != http.StatusForbidden || !strings.Contains(body, "egress_skip:r1") {
+		t.Fatalf("skip without step-up = %d %s", code, body)
+	}
+	if code, body = callGranted(t, srv, "owner", "egress_skip:r1", "PUT", url, map[string]any{"mode": "skip"}); code != 200 || !strings.Contains(body, `"mode":"skip"`) {
+		t.Fatalf("skip = %d %s", code, body)
+	}
+	if code, _ = callGranted(t, srv, "owner", "egress_skip:r1", "PUT", url, map[string]any{"mode": "check"}); code != http.StatusForbidden {
+		t.Fatalf("lifting the skip with a grant to set it = %d", code)
+	}
+	if code, _ = call(t, srv, "owner", "POST", url+"/recheck", nil); code != http.StatusAccepted {
+		t.Fatalf("recheck = %d", code)
+	}
+	cmds.mu.Lock()
+	defer cmds.mu.Unlock()
+	if last := cmds.sent[len(cmds.sent)-1]; !strings.Contains(last, "egress.check") {
+		t.Fatalf("last command = %s", last)
 	}
 }

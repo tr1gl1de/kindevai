@@ -177,3 +177,32 @@ func TestReporterReturnsASendFailure(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// KIN-290: a CLI install's progress and outcome are sent at once, without asking the CLIs again, and with every status.
+func TestReporterSendsTheInstallAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness()
+	changed := make(chan struct{}, 1)
+	var mu sync.Mutex
+	var cur *protocol.CLIInstallState
+	h.r.Changed, h.r.Install = changed, func() *protocol.CLIInstallState { mu.Lock(); defer mu.Unlock(); return cur }
+	c := granted()
+	stop := h.connect(t, c)
+	if st := <-c.got; st.Install != nil {
+		t.Fatalf("on connect %+v", st)
+	}
+	mu.Lock()
+	cur = &protocol.CLIInstallState{RequestID: "q1", CLI: "codex", Phase: protocol.InstallDownloading, Percent: 10}
+	mu.Unlock()
+	changed <- struct{}{}
+	if st := <-c.got; st.Install == nil || st.Install.Percent != 10 || h.src.count() != 1 {
+		t.Fatalf("progress %+v, %d inspections", st.Install, h.src.count())
+	}
+	stop()
+	c = granted()
+	stop = h.connect(t, c)
+	defer stop()
+	if st := <-c.got; st.Install == nil || st.Install.RequestID != "q1" {
+		t.Fatalf("after a reconnect %+v", st.Install)
+	}
+}

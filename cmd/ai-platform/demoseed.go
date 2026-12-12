@@ -29,6 +29,8 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/adapters/tokenfile"
 	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
+	networkdb "github.com/tr1gl1de/kindevai/internal/network/adapters/sqlite"
+	network "github.com/tr1gl1de/kindevai/internal/network/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
@@ -718,6 +720,11 @@ func (s *demoSeeder) runners(audit *auditModule, tel *runnersapp.Telemetry) erro
 		}
 		s.runnerIDs[r.Host] = id
 		if _, err := svc.Approve(s.ctx, s.owner, id, all); err != nil {
+			return err
+		}
+		// KIN-289: the fake machines have no public address to confirm.
+		if err := networkdb.New(s.inst.DB).SetRunnerCheck(s.ctx, network.RunnerCheck{RunnerID: id, Mode: network.CheckSkip,
+			DecidedAt: s.clk.Now()}); err != nil {
 			return err
 		}
 		if err := s.report(tel, id, r); err != nil {

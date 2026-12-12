@@ -1,7 +1,7 @@
-# Kindevai documentation site (KIN-235): user and operator docs, EN + RU, published to GitHub Pages by
+# Kindevai documentation site (KIN-235, KIN-294): user and operator docs, EN + RU, published to GitHub Pages by
 # .github/workflows/docs.yml. Specs stay in the YouTrack Knowledge Base. Build: make docs.
 site_name: Kindevai
-site_description: Self-hosted platform that turns YouTrack tasks into reviewed, merged code changes made by AI CLIs.
+site_description: Self-hosted platform that turns tasks into reviewed code changes made by AI agents on your own machines.
 site_url: https://tr1gl1de.github.io/kindevai/
 repo_url: https://github.com/tr1gl1de/kindevai
 repo_name: tr1gl1de/kindevai
@@ -9,6 +9,11 @@ edit_uri: edit/dev/docs/site/content/
 docs_dir: content
 site_dir: build
 strict: true
+validation: # with strict, a link to a missing page or heading fails the build
+  links:
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
 
 theme:
   name: material
@@ -46,6 +51,11 @@ theme:
 
 extra_css:
   - assets/brand.css
+extra_javascript:
+  - assets/zoom.js
+
+hooks:
+  - hooks.py # ![…](shot:<name>) and ![…](scheme:<name>)
 
 plugins:
   - search
@@ -62,52 +72,68 @@ plugins:
         - locale: ru
           name: Русский
           build: true
-          site_description: Self-hosted платформа, которая превращает задачи YouTrack в проверенные изменения кода от AI CLI.
+          site_description: Self-hosted платформа, которая превращает задачи в проверенные изменения кода. Их пишут ИИ-агенты на ваших машинах.
           nav_translations:
             Get started: Начало
             Home: Главная
-            Quick start: Быстрый старт
-            Installation: Установка
-            Connecting runners: Подключение раннеров
-            Concepts: Как устроено
-            How it works: Как это работает
-            Security model: Модель безопасности
-            Working with tasks: Работа с задачами
-            Kanban board: Канбан-доска
+            Try it in 10 minutes: Попробовать за 10 минут
+            Install on a server: Установка на сервер
+            Set up: Настройка
+            Connect GitHub: Подключить GitHub
+            Add a machine: Добавить машину
+            Sign in to Claude Code and Codex: Вход в Claude Code и Codex
+            First project: Первый проект
+            Board or YouTrack: Доска или YouTrack
+            Proxy, VPN and IP address: Прокси, VPN и IP-адрес
+            Telegram: Telegram
+            Work with tasks: Работа с задачами
+            First task: Первая задача
+            Board: Доска
             A card: Карточка
-            Blockers and agent queue: Блокеры и очередь агентов
-            Integrations: Интеграции
-            GitHub App: GitHub App
+            Blockers and queue: Блокеры и очередь
+            Keep it running: Эксплуатация
+            "Something isn't working": Что-то не работает
+            Updating and backups: Обновление и бэкапы
             GitHub Actions runners: Раннеры GitHub Actions
-            Telegram and Mini App: Telegram и Mini App
-            Task tracker: Трекер задач
-            Operations: Эксплуатация
-            Configuration reference: Справочник настроек
-            Upgrading and backups: Обновление и бэкапы
-            Troubleshooting and FAQ: Проблемы и FAQ
+            Reference: Справочник
+            How it works inside: Как это устроено
+            Security model: Модель безопасности
+            All settings and flags: Все настройки и флаги
+            Installation details: "Установка: подробности"
+            Machine details: "Машины: подробности"
+            GitHub Actions runner details: "Раннеры GitHub Actions: подробности"
+            Update details: "Обновление: подробности"
 
 nav:
   - Get started:
       - Home: index.md
-      - Quick start: quick-start.md
-      - Installation: installation.md
-      - Connecting runners: runners.md
-  - Concepts:
-      - How it works: how-it-works.md
-      - Security model: security.md
-  - Working with tasks:
-      - Kanban board: board.md
+      - Try it in 10 minutes: quick-start.md
+      - Install on a server: installation.md
+  - Set up:
+      - Connect GitHub: github.md
+      - First project: first-project.md
+      - Add a machine: runners.md
+      - Sign in to Claude Code and Codex: cli-login.md
+      - Board or YouTrack: tracker.md
+      - Proxy, VPN and IP address: network.md
+      - Telegram: telegram.md
+  - Work with tasks:
+      - First task: first-task.md
+      - Board: board.md
       - A card: card.md
-      - Blockers and agent queue: blockers.md
-      - Task tracker: tracker.md
-  - Integrations:
-      - GitHub App: github.md
+      - Blockers and queue: blockers.md
+  - Keep it running:
+      - "Something isn't working": troubleshooting.md
+      - Updating and backups: upgrading.md
       - GitHub Actions runners: github-runners.md
-      - Telegram and Mini App: telegram.md
-  - Operations:
-      - Configuration reference: configuration.md
-      - Upgrading and backups: upgrading.md
-      - Troubleshooting and FAQ: troubleshooting.md
+  - Reference:
+      - How it works inside: how-it-works.md
+      - Security model: security.md
+      - All settings and flags: configuration.md
+      - Installation details: installation-reference.md
+      - Machine details: runners-reference.md
+      - GitHub Actions runner details: github-runners-reference.md
+      - Update details: upgrading-reference.md
 
 markdown_extensions:
   - admonition

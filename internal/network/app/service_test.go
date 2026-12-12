@@ -31,6 +31,24 @@ type repo struct {
 	assigned map[domain.Scope]domain.Assignment
 	rev      int64
 	tests    map[string]domain.Test
+	checks   map[string]domain.RunnerCheck
+}
+
+func (r *repo) RunnerChecks(context.Context) ([]domain.RunnerCheck, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.RunnerCheck
+	for _, c := range r.checks {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (r *repo) SetRunnerCheck(_ context.Context, c domain.RunnerCheck) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.checks[c.RunnerID] = c
+	return nil
 }
 
 func (r *repo) Profiles(context.Context) ([]domain.Profile, error) {
@@ -313,13 +331,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{repo: &repo{profiles: map[string]domain.Profile{}, assigned: map[domain.Scope]domain.Assignment{}, tests: map[string]domain.Test{}},
+	e := &env{repo: &repo{profiles: map[string]domain.Profile{}, assigned: map[domain.Scope]domain.Assignment{}, tests: map[string]domain.Test{},
+		checks: map[string]domain.RunnerCheck{}},
 		vault: &vault{m: map[string]string{}}, cmds: &commands{}, audit: &auditLog{}, alert: &alertOutbox{}}
 	var n int
 	var mu sync.Mutex
 	e.svc = &app.Service{Repo: e.repo, Secrets: e.vault, Cipher: box, Commands: e.cmds, Tx: tx{}, Audit: e.audit, Outbox: e.alert,
 		Runners: runners{
-			"r1": {ID: "r1", Name: "box-1", Projects: []string{"p1", "p2"}, Active: true},
+			"r1": {ID: "r1", Name: "box-1", Projects: []string{"p1", "p2"}, Active: true, EgressCheck: true},
 			"r2": {ID: "r2", Name: "box-2", Active: true},
 			"r3": {ID: "r3", Name: "pending", Active: false},
 		},

@@ -39,7 +39,7 @@ func newRunnerGateway(inst *bootstrap.Installation, hub *runnersapp.Hub, tel *ru
 		// KIN-20 heartbeat, capabilities, storage; KIN-209 runner.metrics (which also grants "metrics"); KIN-281
 		// runner.cli.status (grants "cli_status").
 		Messages: mergeMessages(runnersgw.TelemetryMessages(tel, time.Now, logger), runnersgw.MetricsMessages(tel.Metrics, logger),
-			runnersgw.CLIStatusMessages(tel.CLIs, logger)),
+			runnersgw.CLIStatusMessages(tel.CLIs, nil, logger)),
 		Logger: logger,
 	}
 }

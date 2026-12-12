@@ -35,7 +35,7 @@ func TestCLISignIn(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if got := CLISignIn(c.cli, c.layout); !reflect.DeepEqual(got, c.want) {
+			if got := CLISignIn(c.cli, c.layout, false); !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("got  %+v\nwant %+v", got, c.want)
 			}
 		})

@@ -131,3 +131,34 @@ func TestAcceptancePauseAndAskMeHoldTheStart(t *testing.T) {
 		t.Fatalf("approved: %s", s)
 	}
 }
+
+// The public IPv4 check (KIN-289) is not one of the checks autonomy lifts: a plan that started without approval still
+// gets no AI CLI on a runner whose address the Owner has not confirmed, and goes on once they have.
+func TestAcceptanceAutonomyDoesNotLiftTheIPv4Check(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, MergeWithoutCI: true})
+	confirmed := func(v bool) {
+		e.pool.mu.Lock()
+		defer e.pool.mu.Unlock()
+		e.pool.noAI = !v
+	}
+	confirmed(false)
+	task := e.issueTask(t, workflow.RiskL2)
+	for range 2 {
+		if err := e.cp.wf.Schedule(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := e.cp.detail(t, task.ID)
+	if n := len(assignsOf(t, e.cp, e.runnerID)); n != 0 || d.Task.State != workflow.TaskBlocked || d.Task.Reason.Detail != workflow.DetailEgressUndecided {
+		t.Fatalf("%d assignments; %s: %s", n, describe(d), d.Task.Reason.Detail)
+	}
+	confirmed(true)
+	if err := e.cp.wf.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(assignsOf(t, e.cp, e.runnerID)); n != 1 {
+		t.Fatalf("after the confirmation: %d assignments", n)
+	}
+}

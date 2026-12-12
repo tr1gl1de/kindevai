@@ -2,11 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
+	"os"
+	"slices"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/httpprobe"
+	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 )
 
@@ -17,7 +24,8 @@ import (
 func cliAgents(home string, lookPath func(string) (string, error)) *cliagent.Agents {
 	g := &cliagent.Agents{Adapters: map[string]*cliagent.Adapter{}}
 	for _, d := range []cliagent.Dialect{cliagent.Claude{}, cliagent.Codex{}} {
-		g.Adapters[d.Name()] = &cliagent.Adapter{Dialect: d, Config: cliagent.Config{LookPath: lookPath, Home: home}}
+		g.Adapters[d.Name()] = &cliagent.Adapter{Dialect: d, Config: cliagent.Config{LookPath: lookPath, Home: home,
+			ProxyEnv: cliagent.ProxyVars(os.Environ())}}
 	}
 	return g
 }
@@ -69,4 +77,19 @@ func notify(c chan<- struct{}) {
 	case c <- struct{}{}:
 	default: // one is pending already
 	}
+}
+
+// exitCheck wires the egress address check (KIN-289): the CLIs' way out as their adapters work it out, the decision and
+// the addresses of the delivered network configuration.
+func exitCheck(g *cliagent.Agents, config func() (protocol.ConfigUpdate, bool, error), logger *slog.Logger) *egress.ExitCheck {
+	c := &egress.ExitCheck{Config: config, CLIs: slices.Sorted(maps.Keys(g.Adapters)), Measure: (&httpprobe.Prober{}).Measure, Logger: logger}
+	c.Exit = func(cli string) (egress.CLIExit, error) {
+		a := g.Adapters[cli]
+		if a == nil {
+			return egress.CLIExit{}, errors.New("unknown CLI")
+		}
+		p, err := a.Exit()
+		return egress.CLIExit{CLI: cli, Proxy: p, Hosts: cliagent.Providers(cli)}, err
+	}
+	return c
 }

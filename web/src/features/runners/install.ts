@@ -47,5 +47,8 @@ export function addressReach(address: string): "ok" | "loopback" | "insecure" {
   return u.protocol === "https:" ? "ok" : "insecure";
 }
 
+/** What to do when the runner's service does not find an installed CLI (docs site, "Runners"). */
+export const cliPathDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}runners-reference/#cli-path`;
+
 /** How to set the public URL (docs site, "Start the Control Plane"). */
 export const installDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}installation/#start`;

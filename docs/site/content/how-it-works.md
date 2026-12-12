@@ -1,4 +1,8 @@
-# How it works
+# How it works inside
+
+**In plain words:** a planner writes a plan, you approve it when it is risky, an agent changes the code in a separate folder,
+your tests run, a second agent reviews, GitHub runs its checks, and the change is merged into `dev`. The
+[first task](first-task.md) shows this with pictures. This page is for those who want the exact rules.
 
 ## The flow of a task
 

@@ -1,0 +1,48 @@
+name: Docs pictures
+# KIN-294: the guides of the documentation site point at buttons and fields of the app. When a change removes or renames
+# one, this check names the picture and the UI string it looked for: update web/e2e/docs/guide.ts and the guide, run
+# `make docs-screenshots` and commit docs/site/content/assets/screens. A workflow of its own: ci.yml does not wait for it.
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "web/**"
+      - "cmd/ai-platform/demo*.go" # the dataset in the pictures
+      - "docs/site/**"
+      - "Makefile"
+      - ".github/workflows/docs-shots.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "web/**"
+      - "cmd/ai-platform/demo*.go"
+      - "docs/site/**"
+      - "Makefile"
+      - ".github/workflows/docs-shots.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  targets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: make test-docs-shots

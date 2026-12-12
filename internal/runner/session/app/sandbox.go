@@ -57,6 +57,17 @@ type Confiner interface {
 // ErrNetwork marks a launch refused because the strict egress sandbox was not verified.
 var ErrNetwork = errors.New("strict egress sandbox not verified")
 
+// AddressCheck is the egress context's check of the public address an AI CLI outside the sandbox leaves from (KIN-289).
+type AddressCheck interface {
+	// Verify returns why cli may not start for project now (nil: it may).
+	Verify(ctx context.Context, project, cli string) error
+	// Watch checks again while the CLI runs and returns why it must stop; "" once ctx ended. now: check at once.
+	Watch(ctx context.Context, project, cli string, now bool) string
+}
+
+// ErrAddress marks a launch refused by the AddressCheck.
+var ErrAddress = errors.New("AI CLI not started")
+
 // ErrBypassUnconfined: a CLI's permission bypass (`--dangerously-skip-permissions` and the like) was asked for an
 // attempt that does not run in a strict egress sandbox (owner decision, KB KIN-A-11/KIN-A-21).
 var ErrBypassUnconfined = domain.ErrBypassWithoutSandbox

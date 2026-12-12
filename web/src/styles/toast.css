@@ -4,7 +4,7 @@
   position: fixed;
   z-index: var(--z-toast); /* over an open dialog: its result must be seen */
   left: 50%;
-  bottom: calc(var(--space-16) + var(--safe-bottom));
+  bottom: calc(var(--space-16) + var(--safe-bottom) + var(--bottom-bar));
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--space-16));
   width: max-content;

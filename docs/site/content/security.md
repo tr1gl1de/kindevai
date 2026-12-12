@@ -91,7 +91,7 @@ reads it.
     ```
 
     It prints a one-time link valid for 15 minutes, is audited and raises a critical alert. Afterwards, check
-    **Audit log → Review recent security changes**.
+    **Settings → Audit log → Review recent security changes**.
 
 ## Optional features that widen access
 

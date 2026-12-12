@@ -11,7 +11,7 @@ agents start only from it.
 
 ## The address check of a machine { #ipv4 }
 
-Agents on a machine start only while it goes to the internet from an address you confirmed. Open **Runners**, the machine's
+Agents on a machine start only while it goes to the internet from an address you confirmed. Open **Machines → Runners**, the machine's
 name and the card **Public IPv4 for AI**:
 
 | You want to | What to do |
@@ -49,7 +49,7 @@ the agents must have.
 
 ## 2. Create a profile
 
-In the menu open **Network** and click **New profile**.
+In the menu open **Settings → Network** and click **New profile**.
 
 ![The profile form with six numbered places](shot:network-profile)
 

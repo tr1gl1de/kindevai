@@ -1,14 +1,47 @@
-/* KIN-136 "business IDE": the context panel is a section after the page (phones, tablets, Telegram Mini App), a drawer
-   behind the header toggle from 1024 px and a third, independently scrolling column from 1440 px (.shell.ide only:
-   the Mini App keeps the section). The wide sidebar adds the projects → tasks tree. */
+/* KIN-136 "business IDE", KIN-271: the context panel is a third, independently scrolling column from 1440 px and a
+   drawer behind the header toggle elsewhere, over the whole page on phones (context-panel-wide.css has the column). The
+   shell decides which (data-panel) and draws the panel only while it is open. */
+@keyframes panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
 .context-panel {
-  grid-area: panel;
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
   min-width: 0;
   padding: var(--space-16);
-  border-top: 1px solid var(--border);
+  overflow-y: auto;
+  background: var(--surface);
+}
+.shell[data-panel="drawer"] .context-panel {
+  position: fixed;
+  top: calc(var(--header) + var(--safe-top));
+  right: 0;
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  z-index: var(--z-drawer);
+  width: var(--context-panel);
+  max-width: 100%;
+  border-left: 1px solid var(--border-strong);
+  animation: panel-in var(--motion-slow) var(--ease-enter);
+}
+@media (max-width: 1023.98px) {
+  /* The toggle stays in reach while the page under the drawer scrolls. */
+  .shell[data-panel="drawer"] .topbar {
+    position: sticky;
+    top: var(--safe-top);
+    z-index: var(--z-header);
+  }
+}
+@media (max-width: 767.98px) {
+  .shell[data-panel="drawer"] .context-panel {
+    width: 100%;
+    border-left: 0;
+  }
 }
 .context-panel:focus {
   outline: none;

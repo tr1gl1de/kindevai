@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useTabRow } from "./useTabRow";
 
 export interface TabItem {
   id: string;
@@ -36,37 +37,8 @@ export function Tabs({
     refs.current.get(currentId)?.focus();
   }, [currentId]);
 
-  // KIN-179: a row wider than its box scrolls; data-more names the side(s) with hidden tabs, which fade out (styles.css).
   const [list, setList] = useState<HTMLDivElement | null>(null);
-  const [more, setMore] = useState<"start" | "end" | "both">();
-  const measure = useCallback(() => {
-    if (!list) return;
-    const start = list.scrollLeft > 1;
-    const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
-    setMore(start && end ? "both" : start ? "start" : end ? "end" : undefined);
-  }, [list]);
-  useEffect(() => {
-    if (!list) return;
-    // The observer reports the first size by itself, so the fade is measured without a render-time read.
-    list.addEventListener("scroll", measure, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    ro?.observe(list);
-    return () => {
-      list.removeEventListener("scroll", measure);
-      ro?.disconnect();
-    };
-  }, [list, measure]);
-  // The selected tab is in view (clear of the fade), also when the URL selects one that starts off-screen. Only the row
-  // scrolls: scrollIntoView would scroll the page too.
-  useEffect(() => {
-    const tab = currentId === undefined ? undefined : refs.current.get(currentId);
-    if (!list || !tab) return;
-    const box = list.getBoundingClientRect();
-    const at = tab.getBoundingClientRect();
-    const fade = 32; // --scroll-fade
-    if (at.left < box.left) list.scrollBy?.({ left: at.left - box.left - fade });
-    else if (at.right > box.right) list.scrollBy?.({ left: at.right - box.right + fade });
-  }, [list, currentId]);
+  const more = useTabRow(list, (id) => refs.current.get(id), currentId);
 
   const choose = (id: string, focus = false) => {
     focusNext.current = focus ? id : null;

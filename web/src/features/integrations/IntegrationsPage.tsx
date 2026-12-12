@@ -8,11 +8,13 @@ import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { IntakeSettingsSection } from "./IntakeSettingsSection";
-import { useCheckYouTrack, useDisconnectYouTrack, useIntegrations, useSaveYouTrack } from "./api";
+import { useIntakeSettings } from "./intakeApi";
+import { useCheckYouTrack, useDisconnectYouTrack, useGitHubManifest, useIntegrations, useSaveYouTrack } from "./api";
 import { fieldError } from "./fieldError";
 import { GitHubCallbackPage } from "./GitHubCallbackPage";
 import { GitHubSettings } from "./GitHubSettings";
@@ -30,7 +32,8 @@ function Settings() {
   const { t } = useTranslation();
   const integrations = useIntegrations();
   const { hash } = useLocation();
-  const loaded = integrations.isSuccess;
+  const loading = useFirstLoad(integrations, useGitHubManifest(), useIntakeSettings(!!integrations.data?.youtrack), useProjects());
+  const loaded = integrations.isSuccess && !loading;
   useEffect(() => {
     // Back from GitHub (KIN-280): its section is below the fold.
     if (loaded && hash === "#github-title") document.getElementById("github-title")?.scrollIntoView?.();
@@ -38,23 +41,26 @@ function Settings() {
   return (
     <>
       <PageHeading>{t("integrations.title")}</PageHeading>
-      <p className="muted">
-        {t("integrations.intro")} <Link to="/setup">{t("integrations.setupGuide")}</Link>
-      </p>
-      <section aria-labelledby="youtrack-title" className="section">
-        <h2 id="youtrack-title">{t("integrations.youtrack")}</h2>
-        {integrations.isPending && <Loading />}
-        {integrations.isError && <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />}
-        {integrations.isSuccess && (
-          <YouTrackSettings key={integrations.data.youtrack?.updatedAt ?? "none"} connection={integrations.data.youtrack} />
-        )}
-      </section>
-      {integrations.data?.youtrack && <IntakeSettingsSection />}
-      <section aria-labelledby="github-title" className="section">
-        <h2 id="github-title">{t("github.title")}</h2>
-        {integrations.isSuccess && <GitHubSettings key={integrations.data.github?.updatedAt ?? "none"} app={integrations.data.github ?? null} />}
-      </section>
-      <ProjectLinks />
+      <p className="muted">{t("integrations.intro")}</p>
+      {integrations.isPending || loading ? (
+        <Loading />
+      ) : (
+        <>
+          <section aria-labelledby="youtrack-title" className="section">
+            <h2 id="youtrack-title">{t("integrations.youtrack")}</h2>
+            {integrations.isError && <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />}
+            {integrations.isSuccess && (
+              <YouTrackSettings key={integrations.data.youtrack?.updatedAt ?? "none"} connection={integrations.data.youtrack} />
+            )}
+          </section>
+          {integrations.data?.youtrack && <IntakeSettingsSection />}
+          <section aria-labelledby="github-title" className="section">
+            <h2 id="github-title">{t("github.title")}</h2>
+            {integrations.isSuccess && <GitHubSettings key={integrations.data.github?.updatedAt ?? "none"} app={integrations.data.github ?? null} />}
+          </section>
+          <ProjectLinks />
+        </>
+      )}
     </>
   );
 }

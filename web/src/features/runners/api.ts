@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { firstLoad } from "../../ui/useFirstLoad";
 import { runnersKey } from "./queries";
 import type {
   AgentUpdateBulkResult,
@@ -179,12 +180,16 @@ export function useRunnerAction(id: string) {
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
-export function useStorageMachine(id: string, days: 7 | 30) {
-  return useQuery({
-    queryKey: ["storage-machine", id, days] as const,
-    refetchInterval: 5 * 60_000,
-    placeholderData: keepPreviousData, // keep the chart while the other window loads
-    queryFn: ({ signal }) =>
-      api<StorageMachineDetail>("GET", `/api/storage/machines/${encodeURIComponent(id)}?days=${days}`, undefined, signal),
-  });
-}
+export const useStorageMachine = (id: string, days: 7 | 30) => useQuery(storageMachine(id, days));
+
+/** All machines at once, for useFirstLoad: the page shows them together (KIN-271). */
+export const useStorageMachines = (ids: string[], days: 7 | 30) =>
+  useQueries({ queries: ids.map((id) => storageMachine(id, days)), combine: (all) => ({ isLoading: all.some(firstLoad), failureCount: 0 }) });
+
+const storageMachine = (id: string, days: 7 | 30) => ({
+  queryKey: ["storage-machine", id, days] as const,
+  refetchInterval: 5 * 60_000,
+  placeholderData: keepPreviousData, // keep the chart while the other window loads
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<StorageMachineDetail>("GET", `/api/storage/machines/${encodeURIComponent(id)}?days=${days}`, undefined, signal),
+});

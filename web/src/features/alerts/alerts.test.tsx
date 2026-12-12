@@ -124,7 +124,7 @@ describe("alert center", () => {
     expect(within(diskRow).getByText("Critical")).toBeInTheDocument();
     expect(within(diskRow).getByText("Alpha")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: /Alerts.*2 open alerts/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Waiting.*2 open alerts/ })).toBeInTheDocument();
     await expectAccessible(container);
 
     // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.

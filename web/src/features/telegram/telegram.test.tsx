@@ -246,7 +246,7 @@ describe("Telegram settings (owner)", () => {
         return json(settings);
       }),
     );
-    const { container, client } = await renderApp("/");
+    const { container, client } = await renderApp("/settings");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("link", { name: "Telegram" }));
     const form = await screen.findByRole("form", { name: "Telegram" });

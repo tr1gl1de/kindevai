@@ -54,3 +54,22 @@ a.tab {
 .tab-panel {
   padding-top: var(--space-16);
 }
+/* KIN-271: the pages behind one menu item, over the page's own heading. */
+.section-tabs {
+  position: relative; /* holds the counters' hidden text, so it scrolls with its tab and not the page */
+  margin-bottom: var(--space-24);
+}
+.section-tabs .nav-count {
+  margin-inline-start: var(--space-8);
+}
+@media (max-width: 600px) {
+  .section-tabs {
+    gap: 0;
+    margin-bottom: var(--space-16);
+  }
+  .section-tabs .tab {
+    padding-inline: var(--space-8);
+    font-size: var(--size-compact);
+    line-height: var(--leading-compact);
+  }
+}

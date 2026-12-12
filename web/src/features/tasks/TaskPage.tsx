@@ -5,11 +5,13 @@ import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { StateBadge } from "../approvals/badges";
 import { TaskAutonomyControl, TaskAutonomyNotice } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
+import { useDiscussion } from "../planDiscussion/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
@@ -71,6 +73,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const projects = useProjects();
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const approvals = useTaskApprovals(task.id, d.canManage);
+  // On phones the files follow the chat in the page (KIN-271): they come after it, not under it and then away.
+  const chatLoading = useFirstLoad(useDiscussion(task.id, !!d.revision));
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -122,7 +126,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
-      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+      {!chatLoading && <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />}
     </>
   );
 }

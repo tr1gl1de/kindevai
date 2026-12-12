@@ -167,17 +167,17 @@ describe("blockers page", () => {
     expect(within(await item("Charge saved cards")).getByText("3 задачи")).toBeInTheDocument();
   });
 
-  it("is one menu entry for both views", async () => {
+  it("is a tab of Waiting for you, next to the queue", async () => {
     serve([approval]);
     const user = userEvent.setup();
     await renderApp("/blockers");
     await item("Encrypt card fingerprints");
-    const views = screen.getByRole("navigation", { name: "Blockers and queue" });
+    const views = screen.getByRole("navigation", { name: "Waiting for you" });
     expect(within(views).getByRole("link", { name: "Blockers" })).toHaveAttribute("aria-current", "page");
     await user.click(within(views).getByRole("link", { name: "Agent queue" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Agent queue" })).toHaveFocus();
     const menu = screen.getByRole("navigation", { name: "Main" });
-    expect(within(menu).getByRole("link", { name: "Blockers & queue" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("link", { name: "Waiting" })).toHaveAttribute("aria-current", "page");
   });
 });
 

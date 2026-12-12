@@ -11,6 +11,8 @@ export interface Screen {
   setupRequired?: boolean;
   /** Not part of the Telegram Mini App (it signs in with Telegram and has no setup). */
   noMiniApp?: boolean;
+  /** KIN-271: only where the tab bar is (below 1024 px). */
+  tabBar?: boolean;
   /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
   fail?: RegExp;
   /** KIN-280: GET answers by pathname in place of the demo's own, for a state the demo does not have. */
@@ -69,6 +71,17 @@ export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
   { name: "overview", path: () => "/" },
+  // KIN-271: "More" in the tab bar, and the settings hub
+  {
+    name: "menu-more",
+    path: () => "/projects",
+    tabBar: true,
+    open: async (page) => {
+      await page.locator(".tab-bar button").click();
+      await page.locator(".nav-sheet").waitFor();
+    },
+  },
+  { name: "settings", path: () => "/settings" },
   { name: "projects", path: () => "/projects" },
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)

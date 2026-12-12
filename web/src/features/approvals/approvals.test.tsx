@@ -84,7 +84,7 @@ describe("approval center (owner)", () => {
     const { container } = await renderApp("/approvals");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Main" });
+    const nav = screen.getByRole("navigation", { name: "Waiting for you" });
     expect(within(nav).getByRole("link", { name: /^Approvals/ })).toBeInTheDocument(); // the name carries the waiting count
     const rows = await screen.findAllByRole("link", { name: "Add billing tables" });
     expect(rows).toHaveLength(2);

@@ -62,6 +62,7 @@
   --header: 64px;
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
   --context-panel: 360px;
+  --bottom-bar: 0px; /* KIN-271: the height of the tab bar where there is one (tab-bar.css) */
   --scroll-fade: 32px; /* KIN-179: the fade at the bottom of a column that scrolls on its own */
   /* Brandbook type scale: size/line height pairs, always set together. */
   --size-h1: 32px;

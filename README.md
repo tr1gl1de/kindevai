@@ -153,7 +153,7 @@ audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegr
 linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`.
 
-After recovery, open **Review what changed** (Audit log → *Review recent security changes*, `/audit/review`). It lists
+After recovery, open **Review what changed** (Settings → Audit log → *Review recent security changes*, `/audit/review`). It lists
 the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
 (the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and
 whether it still grants access, plus other security changes (password resets, sign-in methods, roles, policies,
@@ -205,7 +205,7 @@ by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/previe
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
-`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Waiting for you → Blockers** (`/blockers`;
 the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
 `blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
 under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
@@ -281,7 +281,7 @@ with `integrity` = `unsolicited`, `target_mismatch` or `agent_version_mismatch`.
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
-aarch64, systemd, apt, github.com reachable): Infrastructure → Servers → **Add server via SSH** walks through the steps
+aarch64, systemd, apt, github.com reachable): Machines → Servers → **Add server via SSH** walks through the steps
 below, which are also available over the API. It needs `--public-url`, because the new runner connects back to it.
 
 1. **Host key.** `POST /api/provisioning/hostkey {host, port}` connects without logging in and returns the server's key
@@ -381,7 +381,7 @@ available CI budget, pick a private repository the GitHub App reaches (the App n
 labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
 server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
 step follows each runner until it runs on the server and is registered on GitHub. A server's thresholds, CI budget,
-schedule and `onBoot` are edited at Servers → server → Policies → **Edit policy, budget and schedule**; a runner's own
+schedule and `onBoot` are edited at Machines → Servers → server → Policies → **Edit policy, budget and schedule**; a runner's own
 limits, priority and schedule on its page. A minimal workflow that runs on the managed runners picks them by their
 labels (the defaults are `self-hosted` and `kindevai`):
 
@@ -740,7 +740,7 @@ ai-runner fingerprint                                    # compare with the runn
   the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
   runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
   and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
-- Storage (Owner): the Overview shows each machine's fullest disk; **Infrastructure → Storage** (`/infrastructure/storage`)
+- Storage (Owner): the Overview shows each machine's fullest disk; **Settings → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
@@ -858,7 +858,7 @@ write, and a concurrent edit makes it re-read and recompute (after three conflic
 
 The platform talks to GitHub only as a **GitHub App** (fine-grained PATs are post-MVP).
 
-**One click:** **Integrations → Connect GitHub** (Owner, with a step-up) opens GitHub's "create a GitHub App" page with
+**One click:** **Settings → Integrations → Connect GitHub** (Owner, with a step-up) opens GitHub's "create a GitHub App" page with
 the manifest filled in, for a personal account or an organisation. GitHub sends the Owner back with a one-time code, which
 the platform exchanges through the outbox; the App ID, private key and webhook secret go straight into the encrypted
 vault. The way back is accepted once, within 30 minutes, only in the session that started it. Without a public HTTPS
@@ -907,7 +907,7 @@ Owner API: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github
 
 ### Network profiles and the network test
 
-**Dashboard → Network** (Owner) manages network profiles: an upstream proxy (`http://`, `https://` or `socks5://`,
+**Settings → Network** (Owner) manages network profiles: an upstream proxy (`http://`, `https://` or `socks5://`,
 entered as a URL — credentials in it are taken out — or as fields over the API), the expected public egress IPv4/IPv6,
 the enforcement mode (`off`, `monitor`, `strict`), DNS policy (runner resolver or remote DNS through the proxy),
 fail-closed and an allowlist of destinations (host, `*.suffix` or CIDR with ports). The proxy password is stored
@@ -1074,7 +1074,7 @@ the database, so a second process on the same data refuses to start — even ove
 host takes the record over at once; from another host it expires 30 seconds after the last heartbeat, and an instance
 that loses its record stops.
 
-1. **Maintenance mode** (Owner, *Maintenance* in the menu): no new steps are handed out, running ones finish, runners
+1. **Maintenance mode** (Owner, *Settings → Maintenance*): no new steps are handed out, running ones finish, runners
    keep reconciling, and changes in the UI/API are paused for everyone (signing in, webhooks and safety actions still work:
    cancelling a task, revoking/disabling a runner, disabling a user, rejecting an approval). A banner shows the reason and how many steps are still running. Wait until none are.
 2. **Export** (works while serving; an online, consistent SQLite snapshot):
@@ -1197,7 +1197,7 @@ must no longer show the "main/master not protected" warning.
 
 ### 4. Connect GitHub (GitHub App)
 
-The short way: Dashboard → **Integrations → Connect GitHub**, confirm on GitHub, **Install App**, then go on with step 10
+The short way: Dashboard → **Settings → Integrations → Connect GitHub**, confirm on GitHub, **Install App**, then go on with step 10
 ([GitHub App](#github-app)). By hand:
 
 1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
@@ -1215,7 +1215,7 @@ The short way: Dashboard → **Integrations → Connect GitHub**, confirm on Git
    private key** at the bottom of **General**.
 7. Copy the **App ID** from the App's **General** page (not the Client ID).
 8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-9. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
+9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
    **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
     `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
@@ -1228,7 +1228,7 @@ The short way: Dashboard → **Integrations → Connect GitHub**, confirm on Git
 1. Create a dedicated YouTrack user for the platform and a permanent token for it. The user needs to read issues
    and Knowledge Base articles, comment, apply commands (state changes), and update articles if you want KB
    write-back.
-2. **Integrations** page: enter the YouTrack base URL and the token, then **Test connection**.
+2. **Settings → Integrations** page: enter the YouTrack base URL and the token, then **Test connection**.
 3. Per project: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
    to their YouTrack logins: only the account of whoever applied the tag can start a task. Optionally map task
    states to YouTrack states (`PUT /api/projects/{id}/integrations/youtrack/states`) and set up the webhook. Polling
@@ -1286,7 +1286,7 @@ sudo sysctl --system
    sha256sum --check --ignore-missing SHA256SUMS
    tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner && sudo install -m 0755 ai-runner /usr/local/bin/
    ```
-2. **Runners → Add runner** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
+2. **Machines → Runners → Add runner** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
@@ -1467,10 +1467,10 @@ service; the polkit rule can stay or be deleted.
 
 1. GitHub App: Administration: Read and write, approved on the installation of a **private** repository
    ([GitHub App](#github-app)).
-2. Infrastructure → Servers → **Add server via SSH**: address, compare and trust the host key, sign in (root, or a
+2. Machines → Servers → **Add server via SSH**: address, compare and trust the host key, sign in (root, or a
    user with sudo; password or key), review the checks and the plan, confirm with a step-up. Then compare the new
    runner's fingerprint on the Runners page and approve it.
-3. Optionally Servers → server → Policies: CI budget, thresholds, schedule.
+3. Optionally Machines → Servers → server → Policies: CI budget, thresholds, schedule.
 4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
    `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
 5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.

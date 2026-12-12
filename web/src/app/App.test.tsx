@@ -137,7 +137,7 @@ describe("app shell", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Tasks" })).toBeInTheDocument();
     expect(within(screen.getByRole("banner")).getByText("owner")).toBeInTheDocument();
     // Nothing is set up yet: the overview says so instead of pretending to be ready.
     expect(await screen.findByRole("region", { name: "No projects yet" })).toBeInTheDocument();

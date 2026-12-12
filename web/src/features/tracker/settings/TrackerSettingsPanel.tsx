@@ -4,9 +4,11 @@ import type { Project, TrackerSettings } from "../../../api/types";
 import { Section } from "../../../ui/Card";
 import { errorMessage } from "../../../ui/errors";
 import { ErrorState } from "../../../ui/feedback";
+import { useFirstLoad } from "../../../ui/useFirstLoad";
 import { Skeleton } from "../../../ui/Skeleton";
 import { useTrackerSettings } from "./api";
 import { BoardSettingsForm } from "./BoardSettingsForm";
+import { useTrackerImport } from "./importApi";
 import { ImportSection } from "./ImportSection";
 import { ProviderSection } from "./ProviderSection";
 import { ReadOnlySettings } from "./ReadOnlySettings";
@@ -16,9 +18,11 @@ import "../settingsStyles";
 export function TrackerSettingsPanel({ project, canManage }: { project: Project; canManage: boolean }) {
   const { t } = useTranslation();
   const settings = useTrackerSettings(project.id);
+  // The import stands over the board's form.
+  const loading = useFirstLoad(settings, useTrackerImport(project.id, canManage && settings.data?.provider === "local"));
   return (
     <Section title={t("trackerSettings.title")} description={t("trackerSettings.intro")}>
-      {settings.data ? (
+      {settings.data && !loading ? (
         <Loaded project={project} settings={settings.data} canManage={canManage} />
       ) : settings.isError ? (
         <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />

@@ -15,6 +15,7 @@ import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { Toolbar } from "../../ui/Toolbar";
 import { StepUpDialog } from "../identity/StepUpDialog";
@@ -47,7 +48,9 @@ export function GHRunnerPage() {
   const { id = "" } = useParams();
   const runner = useGHRunner(id);
   const back = { to: "/github-runners", label: t("ghRunners.back") };
-  if (runner.isPending) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
+  // The reason's text quotes the server's policy: the page waits for it, so the text does not push the rest (KIN-271).
+  const loading = useFirstLoad(runner, useResourcePolicy(runner.data?.nodeId ?? "", !!runner.data?.reason));
+  if (runner.isPending || loading) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
   if (isApiError(runner.error, "not_found")) {
     return <PageError title={t("ghRunners.title")} back={back} message={t("ghRunners.notFound")} />;
   }

@@ -86,7 +86,7 @@ The panel shows what it found on the machine: **Runners** → the machine's name
 
 ## A task stopped with "The AI CLI cannot run: usage limit or sign-in"
 
-1. Open **Runners** and the machine. Under **CLI limits** you see how much of the subscription is used and when it resets.
+1. Open **Machines → Runners** and the machine. Under **CLI limits** you see how much of the subscription is used and when it resets.
 2. Is it a limit? Wait. The task continues by itself after the reset.
 3. Did the sign-in end? Sign in again on the machine. Then open **Agents** in the panel and click the button "… is ready
    again" next to the program.

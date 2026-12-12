@@ -15,13 +15,11 @@ export const CORE_KEYS = [
   "form.",
   "validation.",
   "overview.",
-  "workspace.",
-  // KIN-268: the context panel's short forms (runners/UsageSummary.tsx); the runner page's card loads with the rest
-  "cliUsage.panelLabel",
-  "cliUsage.none",
-  "cliUsage.highest",
-  "cliUsage.stale",
-  "cliUsage.level_",
+  "workspace.treeLabel", // KIN-271: the panel's card loads with the rest, when the panel opens
+  "workspace.projects",
+  "workspace.tasks",
+  "workspace.panel",
+  // KIN-268: what the Overview says about CLI limits (runners/usage.ts); the panel and the runner page load the rest
   "cliUsage.window_",
   "cliUsage.unknown",
   "cliUsage.noReset",

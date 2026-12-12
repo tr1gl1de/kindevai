@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { SpaceConsumer, StorageForecast, StorageMachine, StorageMachineDetail, StorageVolume } from "../../api/types";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { LevelBadge } from "../../ui/Badge";
 import { formatBytes, formatDateTime } from "../../ui/format";
-import { useStorageMachine, useStorageOverview } from "./api";
+import { useStorageMachine, useStorageMachines, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
 import { StorageMeter } from "./StorageMeter";
@@ -24,13 +25,14 @@ export function StoragePage() {
   const q = useStorageOverview(true);
   const [days, setDays] = useState<Days>(7);
   const machines = q.data?.machines ?? [];
+  const loading = useFirstLoad(q, useStorageMachines(machines.map((m) => m.id), days));
   return (
     <>
       <PageHeading>{t("storagePage.title")}</PageHeading>
       <Intro text={t("storagePage.intro")} more={t("storagePage.introMore")} />
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-      ) : q.isPending ? (
+      ) : q.isPending || loading ? (
         <Loading />
       ) : !machines.some((m) => m.volumes.length > 0) ? (
         <>

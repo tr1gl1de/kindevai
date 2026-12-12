@@ -45,6 +45,7 @@ By default you approve L2/L3 plans and their merges. On the project's **Autonomy
 |---|---|
 | **Ask me at every step** | You approve the plan and the merge into `dev`. Low-risk plans (L0/L1) go on by the risk policy. |
 | **Work alone up to dev** | The agent starts and merges into `dev` by itself. |
+| **Work alone and open a pull request into main** | The same, and one pull request from `dev` into `main` (or `master`) is kept open with the list of tasks. **You merge it**: the platform cannot. |
 | **My own combination** | Each step on its own. |
 
 - A merge always needs **green CI** and an **approving independent review**. A repository without any CI needs its own

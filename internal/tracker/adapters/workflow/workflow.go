@@ -113,3 +113,30 @@ func (a Adapter) CancelForIssue(ctx context.Context, issueID string, actor proje
 	}
 	return err
 }
+
+// Cards implements the workflow's TaskCards (KIN-296): a task created on the Tasks page gets its card.
+type Cards struct{ Tracker *trackerapp.Service }
+
+var _ workflowapp.TaskCards = Cards{}
+
+// CardForTask adds the card; "" when the project's tasks come from another tracker.
+func (c Cards) CardForTask(ctx context.Context, p auth.Principal, projectID, title string) (id, key string, err error) {
+	id, key, err = c.Tracker.CardForTask(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner}, projectID, title)
+	return id, key, cardError(err)
+}
+
+// cardError translates the tracker's refusal of a task's card into the workflow's errors.
+func cardError(err error) error {
+	var ve *tracker.ValidationError
+	switch {
+	case errors.Is(err, tracker.ErrTooManyIssues):
+		return fmt.Errorf("%w: %w", workflowapp.ErrBoardFull, err)
+	case errors.Is(err, tracker.ErrNotFound):
+		return fmt.Errorf("%w: %w", workflow.ErrNotFound, err)
+	case errors.Is(err, tracker.ErrForbidden):
+		return fmt.Errorf("%w: %w", workflowapp.ErrForbidden, err)
+	case errors.As(err, &ve):
+		return &workflow.ValidationError{Field: ve.Field, Code: ve.Code}
+	}
+	return err
+}

@@ -8,13 +8,14 @@ import (
 // Agent autonomy (KIN-291, KB KIN-A-20): what the Owner lets the platform do without asking, per project and, where
 // set, per repository. The zero value asks, which is the behaviour of every project without a setting. It never lifts
 // the independent review, a red CI, the approved file scope, the sandbox or the network checks, and there is no
-// setting for merging or pushing to main/master: the platform cannot do that at all.
+// setting for merging or pushing to main/master: the platform cannot do that at all, only open a pull request there.
 
 // Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
 type Autonomy struct {
 	Start          bool // run a plan without the Owner's approval
 	Merge          bool // merge into the integration branch without the Owner's approval
 	MergeWithoutCI bool // merge although the repository has no CI at all
+	ReleasePR      bool // after a merge, keep a pull request into main/master open (KIN-292); a person merges it
 }
 
 // Preset names a combination in plain words.
@@ -24,6 +25,7 @@ type Preset string
 const (
 	PresetAsk    Preset = "ask"
 	PresetDev    Preset = "dev"
+	PresetMain   Preset = "main"
 	PresetCustom Preset = "custom"
 )
 
@@ -33,6 +35,8 @@ func (a Autonomy) Preset() Preset {
 	switch {
 	case a == Autonomy{}:
 		return PresetAsk
+	case a.Start && a.Merge && a.ReleasePR:
+		return PresetMain
 	case a.Start && a.Merge:
 		return PresetDev
 	}
@@ -41,7 +45,7 @@ func (a Autonomy) Preset() Preset {
 
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
-		MergeWithoutCI: a.MergeWithoutCI && b.MergeWithoutCI}
+		MergeWithoutCI: a.MergeWithoutCI && b.MergeWithoutCI, ReleasePR: a.ReleasePR && b.ReleasePR}
 }
 
 // AutonomySetting is a stored setting with who set it and when.
@@ -101,6 +105,7 @@ const (
 	AutoStart          AutoAction = "start"
 	AutoMerge          AutoAction = "merge"
 	AutoMergeWithoutCI AutoAction = "merge_without_ci"
+	AutoReleasePR      AutoAction = "release_pr"
 )
 
 // AutoActionRecord keeps an automatic action with the setting that allowed it.
@@ -112,6 +117,7 @@ type AutoActionRecord struct {
 	Action     AutoAction
 	Repository string // "" for a start
 	Head       string // the merged commit's head; "" for a start
+	URL        string // the pull request of a release_pr
 	EnabledBy  string
 	EnabledAt  time.Time
 	At         time.Time

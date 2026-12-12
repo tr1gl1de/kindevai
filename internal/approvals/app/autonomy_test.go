@@ -299,6 +299,35 @@ func TestWithoutCIFollowsTheRepositoryPauseAndAskMe(t *testing.T) {
 	}
 }
 
+func TestTheReleasePRFollowsTheRepositoryPauseAndAskMe(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	main := domain.Autonomy{Start: true, Merge: true, ReleasePR: true}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: main,
+		Repositories: map[string]domain.Autonomy{"web": dev}}); err != nil {
+		t.Fatal(err)
+	}
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	may := func(repo string) bool {
+		_, ok, err := e.svc.MayOpenReleasePR(t.Context(), "t1", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !may("api") || may("web") {
+		t.Error("only the repository that wants it")
+	}
+	e.store.pauses["p1"] = &domain.Hold{}
+	if may("api") {
+		t.Error("paused")
+	}
+	e.store.pauses["p1"], e.store.asks["t1"] = nil, &domain.Hold{}
+	if may("api") {
+		t.Error("ask me")
+	}
+}
+
 // Only the Owner changes anything; an admin reads, a member does not even read the project's setting.
 func TestAutonomyAccess(t *testing.T) {
 	t.Parallel()

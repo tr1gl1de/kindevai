@@ -8,6 +8,9 @@ navigation (the last board you used) or with **Open board** on the project page.
 1. **Board** in the menu opens the last board you used.
 2. **Add card** under a column creates a card there.
 
+A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent. In a project
+with tasks from YouTrack it has no card.
+
 ## Columns
 
 A new board has six columns: Backlog, To do, In progress, Review, Blocked and Done. The number next to a column's name

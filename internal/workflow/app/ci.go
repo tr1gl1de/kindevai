@@ -126,6 +126,10 @@ type IntegrateGate interface {
 	MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*Allowance, error)
 	// Merged records a merge (AutoMerge, AutoMergeWithoutCI) the autonomy allowed.
 	Merged(ctx context.Context, taskID, action, repository, head string, by Allowance) error
+	// MayOpenReleasePR: the repository's setting wants a pull request into main/master after the task's merge
+	// (KIN-292); nil when it does not. ReleasePROpened records it.
+	MayOpenReleasePR(ctx context.Context, taskID, repository string) (*Allowance, error)
+	ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by Allowance) error
 	// AutoActions names what the platform did for the task without asking.
 	AutoActions(ctx context.Context, taskID string) ([]string, error)
 }
@@ -540,6 +544,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			}
 		}
 		if serr := s.record(ctx, entry); serr != nil {
+			return serr
+		}
+		if serr := s.queueRelease(ctx, t, *a); serr != nil {
 			return serr
 		}
 		if !domain.AllMerged(arts) {

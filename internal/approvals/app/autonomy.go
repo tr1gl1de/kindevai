@@ -28,12 +28,14 @@ const (
 	KindAutonomyStarted         = "autonomy.started"
 	KindAutonomyMerged          = "autonomy.merged"
 	KindAutonomyMergedWithoutCI = "autonomy.merged_without_ci"
+	KindAutonomyReleasePR       = "autonomy.release_pr"
 )
 
 var autoActionKinds = map[domain.AutoAction]string{
 	domain.AutoStart:          KindAutonomyStarted,
 	domain.AutoMerge:          KindAutonomyMerged,
 	domain.AutoMergeWithoutCI: KindAutonomyMergedWithoutCI,
+	domain.AutoReleasePR:      KindAutonomyReleasePR,
 }
 
 // AutonomyStore stores the autonomy settings; every method runs on the caller's transaction (db.Conn).
@@ -265,6 +267,29 @@ func (s *Service) MayMergeWithoutCI(ctx context.Context, taskID, repository stri
 	return st.setting, true, nil
 }
 
+// MayOpenReleasePR reports whether a pull request into main/master follows the task's merge into the repository, and
+// the setting that says so.
+func (s *Service) MayOpenReleasePR(ctx context.Context, taskID, repository string) (domain.AutonomySetting, bool, error) {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return domain.AutonomySetting{}, false, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repository)
+	if err != nil || st.askMe || st.paused || !st.setting.ReleasePR {
+		return domain.AutonomySetting{}, false, err
+	}
+	return st.setting, true, nil
+}
+
+// ReleasePROpened records, in the workflow's transaction, the pull request into main/master with the task's merge.
+func (s *Service) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by domain.AutonomySetting) error {
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return s.actedAt(ctx, ev, domain.AutoReleasePR, repository, head, url, by)
+}
+
 // Merged records, in the workflow's transaction, a merge the project's autonomy allowed (action AutoMerge, or
 // AutoMergeWithoutCI when it lifted the CI check) with the setting the gate used.
 func (s *Service) Merged(ctx context.Context, taskID string, action domain.AutoAction, repository, head string,
@@ -279,8 +304,13 @@ func (s *Service) Merged(ctx context.Context, taskID string, action domain.AutoA
 // acted records an automatic action with the setting that allowed it.
 func (s *Service) acted(ctx context.Context, ev PlanEvent, action domain.AutoAction, repository, head string,
 	by domain.AutonomySetting) error {
+	return s.actedAt(ctx, ev, action, repository, head, "", by)
+}
+
+func (s *Service) actedAt(ctx context.Context, ev PlanEvent, action domain.AutoAction, repository, head, url string,
+	by domain.AutonomySetting) error {
 	if err := s.Autonomy.AddAutoAction(ctx, domain.AutoActionRecord{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID,
-		Revision: ev.Revision, Action: action, Repository: repository, Head: head, EnabledBy: by.By, EnabledAt: by.At,
+		Revision: ev.Revision, Action: action, Repository: repository, Head: head, URL: url, EnabledBy: by.By, EnabledAt: by.At,
 		At: s.now()}); err != nil {
 		return fmt.Errorf("recording an automatic action: %w", err)
 	}
@@ -288,6 +318,9 @@ func (s *Service) acted(ctx context.Context, ev PlanEvent, action domain.AutoAct
 		"enabledAt": by.At.UTC().Format(time.RFC3339)}
 	if repository != "" {
 		d["repository"], d["head"] = repository, head
+	}
+	if url != "" {
+		d["url"] = url
 	}
 	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: autoActionKinds[action],
 		ProjectID: ev.ProjectID, Subject: "task:" + ev.TaskID, Details: d})
@@ -458,7 +491,8 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 
 // more reports a switch that is on in b and off in a.
 func more(a, b domain.Autonomy) bool {
-	return b.Start && !a.Start || b.Merge && !a.Merge || b.MergeWithoutCI && !a.MergeWithoutCI
+	return b.Start && !a.Start || b.Merge && !a.Merge || b.MergeWithoutCI && !a.MergeWithoutCI ||
+		b.ReleasePR && !a.ReleasePR
 }
 
 // SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
@@ -533,6 +567,9 @@ func describe(a *domain.AutonomySetting) string {
 	}
 	if a.MergeWithoutCI {
 		on = append(on, "merge without CI")
+	}
+	if a.ReleasePR {
+		on = append(on, "pull request into main")
 	}
 	if len(on) == 0 {
 		return "ask"

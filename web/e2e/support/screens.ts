@@ -85,7 +85,7 @@ export const screens: Screen[] = [
     answer: {
       path: /^\/api\/projects\/[^/]+\/autonomy$/,
       json: async () => {
-        const dev = { start: true, merge: true, mergeWithoutCi: false, preset: "dev", setBy: "demo", setAt: at };
+        const dev = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "demo", setAt: at };
         const lab = { ...dev, start: false, mergeWithoutCi: true, preset: "custom" };
         return { project: dev, pause: null, exposures: [], canEdit: true,
           repositories: [{ repository: "acme/payments", own: null, inForce: dev }, { repository: "acme/payments-lab", own: lab, inForce: lab }] };

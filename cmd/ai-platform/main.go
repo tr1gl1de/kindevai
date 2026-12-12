@@ -218,6 +218,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
 	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
+	wireCardNotices(trk.Service, msg, alerts)                   // KIN-249 a card's new blocker in Telegram
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
 	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration

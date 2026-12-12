@@ -63,7 +63,16 @@ func (s *Service) AddLink(ctx context.Context, a projects.Actor, key, kind, othe
 		if err := s.Repo.AddLink(ctx, l); err != nil {
 			return err
 		}
-		return s.linkChanged(ctx, a, p, i, o, kind, true)
+		if err := s.linkChanged(ctx, a, p, i, o, kind, true); err != nil {
+			return err
+		}
+		if l.Kind != domain.LinkBlocks {
+			return nil
+		}
+		if l.From == i.ID {
+			return s.notifyDependency(ctx, a, p.settings, o, i)
+		}
+		return s.notifyDependency(ctx, a, p.settings, i, o)
 	})
 }
 

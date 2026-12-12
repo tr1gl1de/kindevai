@@ -114,6 +114,11 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 			Field: "created", New: key}}); err != nil {
 			return err
 		}
+		if col.Category == domain.CategoryBlocked {
+			if err := s.notifyManual(ctx, a, st, i); err != nil {
+				return err
+			}
+		}
 		return s.audit(ctx, a, KindIssueCreated, in.ProjectID, "issue:"+key, map[string]string{"title": i.Title})
 	})
 	if err != nil {
@@ -537,6 +542,11 @@ func (s *Service) MoveIssue(ctx context.Context, a projects.Actor, key string, m
 		if err := s.audit(ctx, a, KindIssueMoved, i.ProjectID, "issue:"+key,
 			map[string]string{"from": from.Name, "to": to.Name}); err != nil {
 			return err
+		}
+		if to.Category == domain.CategoryBlocked && from.Category != domain.CategoryBlocked {
+			if err := s.notifyManual(ctx, a, p.settings, i); err != nil {
+				return err
+			}
 		}
 		if s.Runs != nil && to.ID == p.settings.AutoRunColumnID {
 			return s.Runs.AutoRun(ctx, a, p.settings, i)

@@ -206,7 +206,10 @@ approvals, CI and merges, runners, CLI limits, the network, review findings, fai
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
 `sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
-the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI).
+the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
+`blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
+under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
+Mini App there (KIN-249).
 
 **Start order**: queued agent work (planning, tasks ready to start, next steps waiting for a runner) starts by the
 card's priority, then first in first out; `GET /api/agent-queues` shows the same order. Work without a card and

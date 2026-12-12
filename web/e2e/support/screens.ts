@@ -22,6 +22,8 @@ export const screens: Screen[] = [
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
+  { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   { name: "approvals", path: () => "/approvals" },

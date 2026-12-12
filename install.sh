@@ -331,18 +331,37 @@ download() {
   if [ ! -f "$TMP/x/$BIN" ] || [ -L "$TMP/x/$BIN" ]; then die "$file does not contain $BIN"; fi
 }
 
+# An older gh (Ubuntu's 2.45.0) has no `attestation` command; its help says whether the flag we rely on exists.
+gh_can_attest() { gh attestation verify --help 2>/dev/null | grep -q -e '--signer-workflow'; }
+
 # The checksums come from the same place as the archive, so provenance is the stronger check: when the GitHub CLI can
-# verify it, a failure is fatal.
+# verify it, a failure is fatal. gh's own output is never passed on as it is (it may be a usage text).
 verify_attestation() {
-  if have gh && gh auth status >/dev/null 2>&1; then
-    gh attestation verify "$1" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null ||
-      die "the build provenance could not be verified; refusing to install it"
-    say "Checksum and build provenance verified"
-  elif [ "$REQUIRE_ATTESTATION" = 1 ]; then
-    die "--verify-attestation needs the GitHub CLI, logged in (gh auth login)"
-  else
-    say "Checksum verified (build provenance was not checked: that needs the GitHub CLI, logged in)"
+  missing=''
+  if ! have gh; then
+    missing='needs the GitHub CLI, logged in: https://cli.github.com, then gh auth login'
+  elif ! gh_can_attest; then
+    missing='needs a newer GitHub CLI: the installed gh is too old; update it from https://cli.github.com'
+  elif ! gh auth status >/dev/null 2>&1; then
+    missing='needs the GitHub CLI to be logged in: gh auth login'
   fi
+  if [ -n "$missing" ]; then
+    [ "$REQUIRE_ATTESTATION" = 0 ] || die "--verify-attestation $missing"
+    say "Checksum verified (build provenance was not checked: that $missing)"
+    return
+  fi
+  if gh attestation verify "$1" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null 2>"$TMP/gh-error"; then
+    say "Checksum and build provenance verified"
+    return
+  fi
+  reason=$(awk 'NF { print substr($0, 1, 300); exit }' "$TMP/gh-error" | tr -cd '[:print:]')
+  # Only errors known to come from the network or the API; anything else (a 404 means "no attestation") is a failed check.
+  if grep -qE -e 'error connecting to ' -e '(Get|Post) "https?://' -e 'HTTP (401|403|429|5[0-9][0-9])' \
+    -e 'returned status code (429|5[0-9][0-9])' -e 'initialization may have failed' \
+    -e 'no valid Sigstore verifiers could be initialized' -e 'failed to create TUF client' "$TMP/gh-error"; then
+    die "GitHub could not be asked for the build provenance, so nothing was installed (gh: $reason). Check the network or proxy, \`gh auth status\` and https://www.githubstatus.com, then run this again"
+  fi
+  die "the build provenance could not be verified; refusing to install it (gh: ${reason:-no details})"
 }
 
 install_binary() {
@@ -709,6 +728,27 @@ as_service_user() {
   fi
 }
 
+# Before the download and the token prompt: any HTTP answer will do, ai-runner checks the rest. An enrolled runner
+# ignores --server, so its upgrade does not depend on the Control Plane.
+check_server() {
+  [ -n "$SERVER" ] && [ ! -e "$DATA_DIR/config.json" ] || return 0
+  host=$(printf '%s' "${SERVER#*://}" | tr '[:upper:]' '[:lower:]')
+  host=${host%%/*}
+  loopback=0
+  case $host in
+    localhost | localhost:* | '[::1]' | '[::1]:'*) loopback=1 ;;
+    127.*[!0-9.:]*) ;;
+    127.*) loopback=1 ;;
+  esac
+  # ai-runner connects to the Control Plane directly, never through HTTP(S)_PROXY: so does this check.
+  if cause=$(curl -gsS --noproxy '*' --max-time 30 -o /dev/null "${SERVER%/}/api/health" 2>&1); then return 0; fi
+  cause=$(printf '%s\n' "$cause" | head -n 1)
+  hint='Check the address, and that the Control Plane is running and reachable from this machine'
+  [ "$loopback" = 0 ] ||
+    hint="$host means this very machine: start the Control Plane here or, if it runs elsewhere, pass its public URL (--server https://...)"
+  die "cannot reach the Control Plane at $SERVER ($cause). $hint"
+}
+
 # The token goes from the terminal or the file straight to ai-runner; this script never reads it.
 enroll() {
   if [ -n "$TOKEN_FILE" ] && [ "$MODE" = system ]; then
@@ -1004,6 +1044,7 @@ main() {
   for c in curl tar awk; do have "$c" || die "$c is required"; done
   detect_platform
   set_paths
+  check_server
   plan
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT

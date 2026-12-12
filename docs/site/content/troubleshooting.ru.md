@@ -15,6 +15,10 @@
 | Нет токена настройки | Настройка уже завершена или Control Plane ещё не запустился. Токен действует 1 ч и обновляется автоматически. |
 | Потерян пароль владельца | `ai-platform recover-owner` на хосте — см. [Модель безопасности](security.md#accounts). |
 | Вход в Mini App внутри Telegram Web не работает за прокси | Задайте `--trusted-proxies` (и/или HTTPS `--public-url`), чтобы cookies были `Secure`. |
+| `install.sh`: `unknown command "attestation" for "gh"`, затем `the build provenance could not be verified` | Установщик v0.1.0 и слишком старый GitHub CLI без `gh attestation` (пакет Ubuntu, например 2.45.0). С загрузкой всё в порядке: её SHA-256 уже проверен. Обновите `gh` из [официального репозитория](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) и запустите установщик снова. Более новые установщики проверяют только SHA-256 и сообщают об этом. |
+| `install.sh`: `GitHub could not be asked for the build provenance` | Ошибка сети, прокси или GitHub API, а не проваленная проверка. Проверьте `gh auth status` и [статус GitHub](https://www.githubstatus.com) и запустите снова. |
+| `install.sh`: `the build provenance could not be verified` без строки про `attestation` | Не подтверждено, что архив собран релизным workflow Kindevai. Не устанавливайте его и сообщите нам. |
+| `install.sh`: `cannot reach the Control Plane at …` | По адресу из `--server` никто не отвечает. `127.0.0.1` и `localhost` — это та машина, на которую ставится раннер: если Control Plane работает на другой, укажите его публичный адрес `https://`. |
 | `database schema is newer` | Старый бинарник запущен на новой базе. Используйте новый релиз или восстановите бэкап, сделанный до обновления. |
 
 ## Раннеры

@@ -21,6 +21,7 @@ type fakeCI struct {
 	merges   []MergeRequest
 	check    PullRequestCheck
 	onCheck  func()
+	onMerge  func()
 }
 
 func (f *fakeCI) set(head string, s CIStatus) {
@@ -48,6 +49,9 @@ func (f *fakeCI) MergePullRequest(_ context.Context, r MergeRequest) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.merges = append(f.merges, r)
+	if f.onMerge != nil {
+		f.onMerge()
+	}
 	if f.mergeErr != nil {
 		return "", f.mergeErr
 	}
@@ -76,6 +80,8 @@ type fakeGate struct {
 	autonomy, withoutCI *Allowance
 	paused              bool
 	recorded            []string
+	release             *Allowance // KIN-292; with releaseOnce it is withdrawn after the next answer
+	releaseOnce         bool
 }
 
 func (g *fakeGate) AuthorizeMerge(context.Context, string) (MergeGrant, error) {
@@ -102,6 +108,23 @@ func (g *fakeGate) Merged(_ context.Context, _, action, repository, head string,
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.recorded = append(g.recorded, action+" "+repository+" "+head+" "+by.By)
+	return nil
+}
+
+func (g *fakeGate) MayOpenReleasePR(context.Context, string, string) (*Allowance, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r := g.release
+	if g.releaseOnce {
+		g.release = nil
+	}
+	return r, nil
+}
+
+func (g *fakeGate) ReleasePROpened(_ context.Context, _, repository, head, _ string, by Allowance) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.recorded = append(g.recorded, "release_pr "+repository+" "+head+" "+by.By)
 	return nil
 }
 
@@ -163,6 +186,8 @@ func (e ciEnv) drain(t *testing.T) error {
 				h = e.svc.HandleCICheck
 			case TopicMerge:
 				h = e.svc.HandleMerge
+			case TopicReleasePullRequest:
+				h = e.svc.HandleReleasePullRequest
 			default:
 				continue
 			}

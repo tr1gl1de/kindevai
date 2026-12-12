@@ -669,8 +669,8 @@ ai-runner fingerprint                                    # compare with the runn
   (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
   are not read: CI must report check runs (GitHub Actions does).
 - Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
-  step" (the default), "Work alone up to dev", or single switches (start without plan approval, merge into dev without
-  approval, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
+  step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
+  approval, merge into dev without approval, pull request into main, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
   the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
@@ -678,6 +678,11 @@ ai-runner fingerprint                                    # compare with the runn
   pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Pull request into main (KIN-292): where the Owner turned it on, a merge into the integration branch opens one pull
+  request from it into `main` or `master` (whichever the repository has), or brings the text of the open one up to date:
+  the tasks it carries and the number of commits. A description a person wrote is left alone. Creating this pull request
+  is the only write towards main/master the platform can make: the GitHub transport refuses every merge, push and other
+  change there whatever the settings say. A person reviews and merges it.
 - CI fix rounds in practice (KIN-106): the implementer of a CI fix round is told the failed checks' output title and
   summary (bounded, as untrusted text), not only their names; audit entries, block reasons and the PR card keep the
   names only (a summary may echo log lines). If the runner holding the step's branch is disabled or revoked, the round

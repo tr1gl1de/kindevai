@@ -26,6 +26,7 @@ const (
 type Event struct {
 	Kind        string   `json:"kind"`
 	PullRequest int      `json:"pullRequest,omitempty"`
+	Base        string   `json:"base,omitempty"` // KIN-292
 	Revision    int      `json:"revision,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 	Count       int      `json:"count,omitempty"`
@@ -60,7 +61,7 @@ func Key(taskID string, e app.TaskEvent) string {
 // TaskEvent enqueues the event.
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
 	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
-		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Revision: e.Revision, Reason: e.Reason,
+		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
 			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts}, Participants: e.Participants})
 	if err != nil {
 		return err

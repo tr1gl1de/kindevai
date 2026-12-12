@@ -157,6 +157,20 @@ func (h Hooks) MayMergeWithoutCI(ctx context.Context, taskID, repository string)
 	return &wfapp.Allowance{By: s.By, At: s.At}, nil
 }
 
+// MayOpenReleasePR returns the setting that wants a pull request into main/master after a merge (KIN-292).
+func (h Hooks) MayOpenReleasePR(ctx context.Context, taskID, repository string) (*wfapp.Allowance, error) {
+	s, ok, err := h.Svc.MayOpenReleasePR(ctx, taskID, repository)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// ReleasePROpened records the pull request into main/master.
+func (h Hooks) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by wfapp.Allowance) error {
+	return h.Svc.ReleasePROpened(ctx, taskID, repository, head, url, domain.AutonomySetting{By: by.By, At: by.At})
+}
+
 // Merged records a merge the project's autonomy allowed.
 func (h Hooks) Merged(ctx context.Context, taskID, action, repository, head string, by wfapp.Allowance) error {
 	return h.Svc.Merged(ctx, taskID, domain.AutoAction(action), repository, head,

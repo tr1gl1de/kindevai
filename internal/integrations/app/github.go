@@ -82,6 +82,10 @@ type GitHubAPI interface {
 	// HasWorkflows reports GitHub Actions workflow files on branch (KIN-291).
 	HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error)
 	MergePullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int, sha, base string) (string, error)
+	// Unreleased compares head with the repository's main or master; SaveReleasePullRequest opens the pull request
+	// between them or updates the text of the open one the platform wrote (KIN-292).
+	Unreleased(ctx context.Context, tok domain.Secret, owner, name, head string) (domain.Unreleased, error)
+	SaveReleasePullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error)
 }
 
 // Inbox stores verified webhook deliveries durably, deduplicated by delivery id (messaging.Inbox).
@@ -906,6 +910,52 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 		return "", fmt.Errorf("pull request #%d head %q is no feature branch: %w", in.Number, pr.HeadRef, domain.ErrNotMergeable)
 	}
 	return s.API.MergePullRequest(ctx, tok, r.Owner, r.Name, in.Number, in.HeadSHA, pr.Base)
+}
+
+// releaseRepository is the project's repository with its integration branch and a token (KIN-292).
+func (s *GitHubService) releaseRepository(ctx context.Context, projectID, repository string) (domain.Repository, string, domain.Secret, error) {
+	r, err := s.projectRepository(ctx, projectID, repository)
+	if err != nil {
+		return r, "", domain.Secret{}, err
+	}
+	head := r.IntegrationBranch
+	if head == "" {
+		head = domain.DefaultIntegrationBranch
+	}
+	if err := domain.GuardBranch(head); err != nil {
+		return r, "", domain.Secret{}, fmt.Errorf("integration branch %q: %w", head, err)
+	}
+	tok, err := s.RepositoryToken(ctx, projectID, repository)
+	return r, head, tok, err
+}
+
+// Unreleased is what the project's repository has in its integration branch and not in main/master. The branches are
+// the registry's and GitHub's; no caller names them.
+func (s *GitHubService) Unreleased(ctx context.Context, projectID, repository string) (domain.Unreleased, error) {
+	r, head, tok, err := s.releaseRepository(ctx, projectID, repository)
+	if err != nil {
+		return domain.Unreleased{}, err
+	}
+	return s.API.Unreleased(ctx, tok, r.Owner, r.Name, head)
+}
+
+// ReleaseInput is the release pull request's text; Base is what Unreleased returned.
+type ReleaseInput struct {
+	ProjectID, Repository, Base, Title, Body string
+}
+
+// SaveReleasePullRequest opens or updates the pull request of the integration branch into Base (main or master). It
+// never merges: nothing in the platform can.
+func (s *GitHubService) SaveReleasePullRequest(ctx context.Context, in ReleaseInput) (domain.PullRequestRef, error) {
+	if !domain.IsProtectedBranch(in.Base) {
+		return domain.PullRequestRef{}, fmt.Errorf("release pull request into %q: %w", in.Base, domain.ErrNotMergeable)
+	}
+	r, head, tok, err := s.releaseRepository(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return domain.PullRequestRef{}, err
+	}
+	return s.API.SaveReleasePullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: in.Base, Head: head,
+		Title: in.Title, Body: domain.SignReleaseText(in.Title, in.Body)})
 }
 
 // projectRepository returns the registered repository ("owner/name") of the project (domain.ErrNotFound otherwise).

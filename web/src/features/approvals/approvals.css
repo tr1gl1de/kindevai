@@ -1,7 +1,7 @@
 /* Approval Center (KIN-24): the risk policy rules. */
 .policy-rules {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 /* KIN-122: one path pattern per line — monospace, like the patterns in the read-only view. */

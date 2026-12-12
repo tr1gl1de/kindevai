@@ -5,7 +5,7 @@
 .server-cell-meter {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .server-cell-meter .meter {
   flex: 1 1 auto;
@@ -22,17 +22,17 @@
 /* Usage and allocation side by side on a wide screen, stacked below it. */
 .server-resources {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   align-items: start;
 }
 .server-subhead {
-  margin: 12px 0 4px;
+  margin: var(--space-12) 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
 .server-allocation-source {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
   font-weight: 700;
 }
 /* An allocation is a promise, not a measurement: its fill is hatched and outlined, so it never reads as usage. */
@@ -46,18 +46,18 @@
   background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
 }
 .server-live {
-  margin-top: 12px;
+  margin-top: var(--space-12);
 }
 .server-plain-list {
   margin: 0;
-  padding-inline-start: 20px;
+  padding-inline-start: var(--space-24);
   overflow-wrap: anywhere;
 }
 .server-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
 }
 .server-ok {
   color: var(--success);
@@ -67,18 +67,18 @@
 /* The wizard: numbered steps, then the current step's card. */
 .server-steps {
   list-style: none;
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .server-steps li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
-  padding: 4px 12px 4px 4px;
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface);
@@ -97,7 +97,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
@@ -110,7 +110,7 @@
 }
 .server-step {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   min-width: 0;
 }
 .server-step h2 {
@@ -125,25 +125,25 @@
 }
 .server-form {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .server-choice {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--space-4) var(--space-16);
   margin: 0;
   padding: 0;
   border: 0;
 }
 .server-choice legend {
   padding: 0;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
   font-weight: 700;
 }
 .server-radio {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
   cursor: pointer;
 }
@@ -159,13 +159,13 @@
   line-height: var(--leading-code);
 }
 .server-mismatch p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 .server-plan {
   margin: 0;
-  padding-inline-start: 24px;
+  padding-inline-start: var(--space-24);
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .server-plan-name {
   font-weight: 600;
@@ -174,13 +174,13 @@
   color: var(--muted);
 }
 .server-packages code {
-  margin-inline-end: 4px;
+  margin-inline-end: var(--space-4);
 }
 .server-log {
   margin: 0;
   max-height: 320px;
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-12);
   border-radius: var(--radius);
   background: var(--terminal-bg);
   color: var(--terminal-fg);
@@ -191,8 +191,8 @@
   overflow-wrap: anywhere;
 }
 .server-conditions {
-  margin: 4px 0 0;
-  padding-inline-start: 20px;
+  margin: var(--space-4) 0 0;
+  padding-inline-start: var(--space-24);
 }
 
 /* KIN-220: the policy card's link to the editor keeps a 44 px target. */
@@ -207,7 +207,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: calc(var(--space) / 4);
+  gap: calc(var(--space-16) / 4);
 }
 
 /* KIN-232: the list's actions (bulk agent update, add) side by side, wrapping on phones. */
@@ -215,5 +215,5 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: calc(var(--space) / 2);
+  gap: calc(var(--space-16) / 2);
 }

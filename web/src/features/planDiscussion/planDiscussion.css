@@ -4,21 +4,21 @@
 }
 /* As a page section (level 2) the base .page-section margin applies. */
 .discussion.card {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .discussion-log {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 .discussion-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .discussion-msg {
   min-width: 0;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
@@ -40,14 +40,14 @@
 }
 .discussion-revision h3,
 .discussion-revision h4 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 .discussion-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  margin: 0 0 8px;
+  gap: var(--space-4) var(--space-12);
+  margin: 0 0 var(--space-8);
 }
 .discussion-meta a {
   min-height: var(--tap);
@@ -57,7 +57,7 @@
 .discussion-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 .discussion-status.status-FAILED {
   border-color: var(--danger);
@@ -78,10 +78,10 @@
 .discussion-busy {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .discussion-empty {
-  padding: 16px;
+  padding: var(--space-16);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
 }
@@ -94,7 +94,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .discussion-counter {
   color: var(--muted);
@@ -107,14 +107,14 @@
 .rich-text p,
 .rich-text ul,
 .rich-text ol {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 .rich-text pre {
-  margin: 0 0 8px;
-  padding: 8px;
+  margin: 0 0 var(--space-8);
+  padding: var(--space-8);
   max-width: 100%;
   background: var(--surface);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

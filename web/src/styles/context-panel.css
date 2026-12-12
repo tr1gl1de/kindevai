@@ -1,0 +1,68 @@
+/* KIN-136 "business IDE": the context panel is a section after the page (phones, tablets, Telegram Mini App), a drawer
+   behind the header toggle from 1024 px and a third, independently scrolling column from 1440 px (.shell.ide only:
+   the Mini App keeps the section). The wide sidebar adds the projects → tasks tree. */
+.context-panel {
+  grid-area: panel;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+  padding: var(--space-16);
+  border-top: 1px solid var(--border);
+}
+.context-panel:focus {
+  outline: none;
+}
+.context-slot:empty {
+  display: none;
+}
+.panel-title {
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.runner-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4) var(--space-12);
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.runner-facts dt {
+  color: var(--muted);
+}
+.runner-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.runner-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.runner-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-8) 0;
+}
+.runner-list li + li {
+  border-top: 1px solid var(--border);
+}
+.runner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runner-usage {
+  grid-column: 1 / -1;
+  min-height: 24px;
+}
+.panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}

@@ -1,0 +1,74 @@
+/* KIN-187: the auth/system screen column (sign-in, setup, recovery, Telegram, 404) and its centred hero: the mark (Kibi,
+   or a danger mark on a failure), the title and the brand tagline. */
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: var(--space-16);
+}
+.auth-hero {
+  text-align: center;
+  margin-bottom: var(--space-16);
+}
+.auth-hero .kibi {
+  width: 72px;
+}
+.auth-tagline {
+  margin: var(--space-4) 0 0;
+  color: var(--muted);
+}
+.auth-mark-error {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--danger);
+  border-radius: var(--radius-full);
+  color: var(--danger);
+}
+.auth-mark-icon {
+  width: 32px;
+  height: 32px;
+}
+/* A command to run, as code on its own line with its copy button under it; the code wraps only between words. */
+.cli-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.cli-command code {
+  flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: break-word; /* between the command's words, never inside "setup-token" */
+}
+/* The reason an auth screen failed, under its hero's danger mark. */
+.auth-reason {
+  text-align: center;
+}
+/* The setup wizard's "where is the token" block: each command under its one-line label. */
+.setup-token-help {
+  display: grid;
+  gap: var(--space-8);
+  margin-bottom: var(--space-16);
+}
+.setup-token-help p {
+  margin: 0;
+}
+.auth-actions {
+  justify-content: center;
+}
+/* The 404 page's next steps: centred under the hero. */
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
+}
+.not-found-text {
+  text-align: center;
+}

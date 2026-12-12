@@ -1,0 +1,73 @@
+/* Tooltip (KIN-156, web/src/ui/Tooltip.tsx) */
+.tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  width: max-content;
+  max-width: 16rem;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* Bridges the gap to the trigger, so the pointer can move onto the tooltip without closing it (WCAG 1.4.13). */
+.tooltip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+}
+
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+.menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  min-width: 12rem;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.menu-item {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-12);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--bg);
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}

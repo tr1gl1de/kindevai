@@ -3,8 +3,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px 16px;
-  margin: var(--space) 0;
+  gap: var(--space-12) var(--space-16);
+  margin: var(--space-16) 0;
 }
 .blocker-filters .field {
   margin: 0;
@@ -13,14 +13,14 @@
   margin: 0;
 }
 .blocker-group + .blocker-group {
-  margin-top: calc(var(--space) * 1.5);
+  margin-top: calc(var(--space-16) * 1.5);
 }
 .blocker-group-count {
   font-weight: 400;
 }
 .blocker article {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 .blocker article > * {
@@ -32,7 +32,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 .blocker-key {
   font-family: var(--font-mono);
@@ -42,7 +42,7 @@
 .blocker-kind {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .blocker-icon {
   flex: none;
@@ -57,12 +57,12 @@
 .blocker-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: var(--space-4) var(--space-24);
 }
 .blocker-facts > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
+  gap: 0 var(--space-8);
   min-width: 0;
 }
 .blocker-facts dt,
@@ -76,19 +76,19 @@
 }
 .blocker-chain {
   display: grid;
-  gap: 4px;
-  padding-inline-start: 12px;
+  gap: var(--space-4);
+  padding-inline-start: var(--space-12);
   border-inline-start: 3px solid var(--border-strong);
 }
 .blocker-chain > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
+  gap: 0 var(--space-8);
 }
 .blocker-path {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -102,7 +102,7 @@
   .blocker-filters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--space-12);
   }
   .blocker-filters .blocker-scope {
     grid-column: 1 / -1;
@@ -115,7 +115,7 @@
 @media (min-width: 1024px) {
   .blocker article {
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 24px;
+    column-gap: var(--space-24);
   }
   .blocker article > * {
     grid-column: 1;
@@ -137,6 +137,6 @@
   .blocker-path li {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-8);
   }
 }

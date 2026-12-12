@@ -1,0 +1,97 @@
+/* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
+   quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
+.button {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
+}
+.button:hover:not(:disabled) {
+  border-color: var(--text);
+}
+/* KIN-161: a press sinks the button slightly. */
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.button.primary {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+  font-weight: 700;
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+.button.danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+  font-weight: 600;
+}
+.button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.dialog-actions .button.danger {
+  background: var(--danger);
+  color: var(--danger-text);
+  border-color: var(--danger);
+}
+.button.ghost,
+.button.subtle {
+  background: transparent;
+}
+.button.ghost:hover:not(:disabled),
+.button.subtle:hover:not(:disabled) {
+  background: var(--surface);
+}
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.button-sm {
+  padding: var(--space-4) var(--space-12);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* Small buttons shrink only for a mouse on a wide screen; touch keeps 44 px targets. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .button-sm {
+    min-height: 32px;
+    min-width: 32px;
+  }
+}
+.button-icon {
+  display: inline-flex;
+  flex: none;
+}
+.button-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.icon-button {
+  padding: var(--space-8);
+}
+.button.ghost.icon-button {
+  border-color: transparent;
+}
+.button-spinner {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}

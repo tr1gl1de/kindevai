@@ -1,0 +1,113 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+a {
+  color: var(--link);
+}
+
+/* KIN-186: every checkbox, radio and range in the brand control colour, never the browser's default blue. */
+input,
+progress {
+  accent-color: var(--control);
+}
+
+/* A CLI flag inside a sentence breaks between words, never at its own hyphens (KIN-181, ui/CliText.tsx). */
+code.cli-flag {
+  white-space: nowrap;
+}
+/* A hostname, repository or path breaks after a "/", never at its own hyphens (KIN-186, ui/CliText.tsx Name): each
+   hyphen is glued to the character after it. KIN-195: a name longer than its whole line wraps anywhere, a last resort
+   used only when no allowed break fits, so it never overflows a narrow screen. break-word, not anywhere: a table
+   column or flex item still sizes to the whole name (min-content) instead of shrinking it to a column of letters. */
+.name-text {
+  overflow-wrap: break-word;
+}
+.name-glue {
+  white-space: nowrap;
+}
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+
+h1 {
+  font-size: var(--size-h1);
+  line-height: var(--leading-h1);
+}
+h2 {
+  font-size: var(--size-h2);
+  line-height: var(--leading-h2);
+}
+h3 {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+h1,
+h2,
+h3 {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-16);
+  top: -100px;
+  background: var(--primary);
+  color: var(--primary-text);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  z-index: var(--z-skip-link);
+}
+.skip-link:focus {
+  top: var(--space-16);
+}
+
+/* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
+   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
+   running text are exempt (WCAG 2.5.8). */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .skip-link,
+  .breadcrumbs a,
+  .card-footer a,
+  .card-actions a,
+  .runner-list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  /* A list-item box (it keeps its disclosure marker): padding instead of flex centring. */
+  summary {
+    padding-block: var(--space-12);
+  }
+}

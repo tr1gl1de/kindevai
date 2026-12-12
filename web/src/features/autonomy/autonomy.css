@@ -2,8 +2,8 @@
 .autonomy-presets,
 .autonomy-switches {
   display: grid;
-  gap: 8px;
-  margin: var(--space) 0;
+  gap: var(--space-8);
+  margin: var(--space-16) 0;
   padding: 0;
   border: 0;
   min-width: 0;
@@ -11,9 +11,9 @@
 .autonomy-choice {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-12);
   min-height: var(--tap);
-  padding: 8px 0;
+  padding: var(--space-8) 0;
   cursor: pointer;
 }
 .autonomy-choice input {
@@ -21,13 +21,13 @@
   width: 20px;
   height: 20px;
   min-height: 0;
-  margin: 2px 0 0;
+  margin: var(--hairline) 0 0;
 }
 .autonomy-choice .muted {
   display: block;
 }
 .autonomy-presets .autonomy-choice {
-  padding: 12px var(--space);
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -35,20 +35,20 @@
   display: block;
 }
 .autonomy-result span + span {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .autonomy-per-repository {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .autonomy-per-repository > h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
 }
 .autonomy-per-repository > p {
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
 }
 .autonomy-repositories {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
 }
 .autonomy-repositories label {
@@ -58,11 +58,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin: var(--space) 0;
+  gap: var(--space-8) var(--space-12);
+  margin: var(--space-16) 0;
 }
 .autonomy-done {
   margin: 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
   overflow-wrap: anywhere;
 }

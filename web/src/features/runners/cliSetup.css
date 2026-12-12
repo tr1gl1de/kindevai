@@ -2,8 +2,8 @@
 .cli-setup-status {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
   font-weight: 600;
 }
 .cli-setup-status:empty {
@@ -13,13 +13,13 @@
   outline: none;
 }
 .cli-setup .meter {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-12);
 }
 .cli-setup-list .learn-more {
   margin-block: 0;
 }
 .cli-setup-list .learn-more > .cli-setup-option {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .cli-setup-list {
   display: grid;
@@ -31,8 +31,8 @@
 .cli-setup-list > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding-block: calc(var(--space) * 0.75);
+  gap: var(--space-8);
+  padding-block: calc(var(--space-16) * 0.75);
   border-top: 1px solid var(--border);
 }
 .cli-setup-list > li:last-child {
@@ -46,7 +46,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 .cli-setup-head > :first-child {
   margin: 0;
@@ -54,5 +54,5 @@
 .cli-setup-option {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-8);
 }

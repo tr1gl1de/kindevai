@@ -6,11 +6,12 @@
 // surfaces must stay readable with any Telegram palette (KIN-114, at the end).
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { baseCss } from "./baseCss";
 
 const srcDir = fileURLToPath(new URL("..", import.meta.url));
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
 
-const css = stripComments(readFileSync(`${srcDir}/styles.css`, "utf8"));
+const css = stripComments(baseCss());
 const featureSheets = readdirSync(`${srcDir}/features`, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .flatMap((d) =>

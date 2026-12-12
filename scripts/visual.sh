@@ -32,8 +32,9 @@ if [ "${screens[*]-}" = terminal ]; then
   args+=(--project=terminal --no-deps) # its own project, which otherwise runs the whole matrix first
 elif [ "${#screens[@]}" -gt 0 ]; then
   for s in "${screens[@]}"; do
-    [[ $s =~ ^[a-z0-9-]+$ ]] && grep -q "name: \"$s\"" "$root/web/e2e/support/screens.ts" ||
+    if [[ ! $s =~ ^[a-z0-9-]+$ ]] || ! grep -q "name: \"$s\"" "$root/web/e2e/support/screens.ts"; then
       die "unknown screen '$s' (names: web/e2e/support/screens.ts; run \"terminal\" on its own)"
+    fi
   done
   names=$(IFS='|'; echo "${screens[*]}")
   args+=(-g " ($names) looks right") # the leading space: "overview" is not "state-error-overview"

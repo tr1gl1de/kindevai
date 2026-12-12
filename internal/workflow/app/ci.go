@@ -91,9 +91,10 @@ type CIChecks interface {
 // PullRequestCheck is GitHub's own view of a pull request. Commit statuses of CI services that do not use check
 // runs show up only here.
 type PullRequestCheck struct {
-	Clean        bool // nothing on the pull request is failing, pending or missing
-	NotGreen     bool // a check or commit status on the head is not green
-	BaseHasCheck bool // the tip of the base branch has check runs: the repository does have CI
+	Clean    bool // nothing on the pull request is failing, pending or missing
+	NotGreen bool // a check or commit status on the head is not green
+	Unknown  bool // GitHub has not worked it out yet
+	HasCI    bool // the base branch has check runs or workflow files: the repository does have CI
 }
 
 // Allowance is the autonomy setting that allowed an automatic action: who made it and when (KIN-291).
@@ -471,6 +472,12 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return err
 		}
 	}
+	if grant.Basis != "owner" {
+		// Asking GitHub took time: a pause or a tighter setting made meanwhile still stops this merge.
+		if ok, err := s.stillAllowed(ctx, target, withoutCI != nil); err != nil || !ok {
+			return err
+		}
+	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
 	refused := errors.Is(err, domain.ErrProtectedBranch)
 	if err != nil && !refused && !errors.Is(err, ErrHeadMoved) && !messaging.IsPermanent(err) {
@@ -553,6 +560,26 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 	})
 }
 
+// stillAllowed reads the gate once more right before the merge. A "no" needs no record here: the next CI check comes
+// to the gate again, which records it.
+func (s *Service) stillAllowed(ctx context.Context, a domain.GitArtifact, withoutCI bool) (ok bool, err error) {
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		g, err := s.Integrate.AuthorizeMerge(ctx, a.TaskID)
+		if err != nil || g.Basis == "" {
+			return err
+		}
+		if withoutCI {
+			may, err := s.Integrate.MayMergeWithoutCI(ctx, a.TaskID, a.Repository)
+			if err != nil || may == nil {
+				return err
+			}
+		}
+		ok = true
+		return nil
+	})
+	return ok, err
+}
+
 // mayWaiveCI decides, before the transaction that records a CI result, whether the project's autonomy merges the
 // artifact without CI (KIN-291): the head has had no check run for NoCIMergeAfter, the repository's setting allows it
 // and GitHub confirms that there is nothing to wait for. why says what GitHub objects to.
@@ -583,8 +610,8 @@ func (s *Service) mayWaiveCI(ctx context.Context, t domain.Task, a domain.GitArt
 // withoutCIObjection says why a pull request without check runs is not one of a repository without CI ("": it is).
 func (c PullRequestCheck) withoutCIObjection() string {
 	switch {
-	case c.BaseHasCheck:
-		return "the target branch has CI checks, so this repository does have CI"
+	case c.HasCI:
+		return "the target branch has CI checks or workflows, so this repository does have CI"
 	case c.NotGreen:
 		return "a status on the pull request is not green"
 	case !c.Clean:
@@ -605,8 +632,11 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 		return false, err
 	}
 	why := ""
-	if c.NotGreen {
+	switch {
+	case c.NotGreen:
 		why = "a status on the pull request is not green"
+	case c.Unknown:
+		why = "GitHub is still checking the pull request"
 	}
 	if withoutCI && why == "" {
 		why = c.withoutCIObjection()

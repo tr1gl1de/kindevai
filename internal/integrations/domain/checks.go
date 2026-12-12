@@ -121,6 +121,5 @@ type PullRequestState struct {
 	HeadRef        string
 	HeadSHA        string
 	Base           string
-	BaseSHA        string // the tip of the base branch
 	MergeableState string // clean | has_hooks | unstable | blocked | behind | dirty | draft | unknown ("" while computed)
 }

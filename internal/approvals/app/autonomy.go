@@ -146,7 +146,7 @@ func (s *Service) PlanNeedsOwner(ctx context.Context, ev PlanEvent) (bool, error
 	switch ownerAnswer(all, ev, domain.ScopeExecute) {
 	case domain.StateApproved:
 		return false, nil
-	case domain.StatePending:
+	case domain.StatePending, domain.StateRejected: // a rejected plan never runs because of a later setting
 		return true, nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
@@ -191,7 +191,7 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 		return "", err
 	}
 	switch {
-	case answer == domain.StatePending || st.ownerStarts(ev.Risk):
+	case answer != "" || st.ownerStarts(ev.Risk): // pending, or rejected: ask again
 		return StartNeedsApproval, s.RequestStart(ctx, ev)
 	case st.paused:
 		return StartPaused, nil

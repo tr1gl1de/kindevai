@@ -21,6 +21,7 @@ func TestAutonomyMergesOnGreenCIAndSaysSo(t *testing.T) {
 	events := &fakeNotifier{}
 	e.svc.Notifier = events
 	e.gate.autonomy = &Allowance{By: "max", At: t0}
+	e.ci.check = PullRequestCheck{Clean: true}
 	task, a := e.opened(t)
 	e.ci.set("h1", CIStatus{State: domain.CIPassed})
 	e.ciEvent(t, a, "d1")
@@ -67,9 +68,16 @@ func TestAutonomyNeverMergesWithoutAGreenCheck(t *testing.T) {
 // A commit status is no check run: GitHub's own view holds the merge, and after a while the Owner is asked.
 func TestAutonomyHoldsOnAStatusThatIsNotGreen(t *testing.T) {
 	t.Parallel()
+	for _, check := range []PullRequestCheck{{NotGreen: true}, {Unknown: true}} {
+		holdsAndAsks(t, check)
+	}
+}
+
+func holdsAndAsks(t *testing.T, check PullRequestCheck) {
+	t.Helper()
 	e := newCIEnv()
 	e.gate.autonomy = &Allowance{By: "max"}
-	e.ci.check = PullRequestCheck{NotGreen: true}
+	e.ci.check = check
 	task, _ := e.opened(t)
 	e.ci.set("h1", CIStatus{State: domain.CIPassed})
 	e.reconcile(t)
@@ -115,7 +123,7 @@ func TestMergeWithoutCIByTheRepositorysSetting(t *testing.T) {
 func TestMergeWithoutCIIsRefusedWhereCIExists(t *testing.T) {
 	t.Parallel()
 	for name, check := range map[string]PullRequestCheck{
-		"the base branch has checks": {Clean: true, BaseHasCheck: true},
+		"the base branch has checks": {Clean: true, HasCI: true},
 		"a commit status is red":     {NotGreen: true},
 		"GitHub objects":             {},
 	} {
@@ -180,6 +188,21 @@ func TestAPauseHoldsMergesUntilItEnds(t *testing.T) {
 	e.reconcile(t)
 	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
 		t.Fatalf("after the pause: %s", tk.State)
+	}
+}
+
+// A pause pressed while GitHub is being asked still stops the merge.
+func TestAPauseDuringTheChecksStopsTheMerge(t *testing.T) {
+	t.Parallel()
+	e := newCIEnv()
+	e.gate.autonomy = &Allowance{By: "max"}
+	e.ci.check = PullRequestCheck{Clean: true}
+	e.ci.onCheck = func() { e.gate.change(func(g *fakeGate) { g.paused = true }) }
+	e.opened(t)
+	e.ci.set("h1", CIStatus{State: domain.CIPassed})
+	e.reconcile(t)
+	if m := e.ci.merged(); len(m) != 0 {
+		t.Fatalf("merged %v", m)
 	}
 }
 

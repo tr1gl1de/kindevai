@@ -20,6 +20,7 @@ type fakeCI struct {
 	mergeErr error
 	merges   []MergeRequest
 	check    PullRequestCheck
+	onCheck  func()
 }
 
 func (f *fakeCI) set(head string, s CIStatus) {
@@ -56,6 +57,9 @@ func (f *fakeCI) MergePullRequest(_ context.Context, r MergeRequest) (string, er
 func (f *fakeCI) CheckPullRequest(context.Context, MergeRequest) (PullRequestCheck, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onCheck != nil {
+		f.onCheck()
+	}
 	return f.check, nil
 }
 

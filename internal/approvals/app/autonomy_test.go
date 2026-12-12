@@ -236,6 +236,25 @@ func TestLooseningNeverAnswersTheOwnersQuestion(t *testing.T) {
 	}
 }
 
+// A plan the Owner rejected does not start because of a later setting, when a failed replan brings it back.
+func TestARejectedPlanNeverStartsByALaterSetting(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	ex := find(t, e.pending(t), domain.ScopeExecute)
+	if _, err := e.svc.Decide(t.Context(), owner, ex.ID, DecideInput{Revision: 1, PlanHash: hashOf(1), Comment: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	e.set(t, dev)
+	if needs, err := e.svc.PlanNeedsOwner(t.Context(), e.event(t)); err != nil || !needs {
+		t.Errorf("needs the Owner: %v %v", needs, err)
+	}
+	if d := e.start(t); d != StartNeedsApproval {
+		t.Errorf("start %s", d)
+	}
+	find(t, e.pending(t), domain.ScopeExecute) // asked again, so the task can go on
+}
+
 func TestTheOwnersApprovalWorksDuringAPause(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()

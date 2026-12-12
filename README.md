@@ -1234,7 +1234,8 @@ What happens:
 1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the binary stays; the
    runner's service file is still brought up to date (and the runner restarted and checked only if it changed).
 2. It downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
-   in it also checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run
+   in and knows `gh attestation verify` (Ubuntu's package is too old; update it from https://cli.github.com) it also
+   checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run
    (`version`) before it replaces anything.
 3. On a terminal it asks before upgrading; `--yes` skips the question, and without a terminal none is asked. It then
    keeps the old binary as `<binary>.prev` and swaps in the new one with a rename.

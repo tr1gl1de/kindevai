@@ -48,7 +48,7 @@ mk curl <<'FAKE'
 #!/bin/sh
 out= url=
 while [ $# -gt 0 ]; do case $1 in
-  -o) out=$2; shift 2 ;; -w | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
+  -o) out=$2; shift 2 ;; -w | --max-time | --noproxy | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
 esac; done
 echo "curl $url" >>"$FAKE_LOG"
 case $url in
@@ -59,6 +59,7 @@ case $url in
     f=$FAKE_WWW/${url#*/releases/download/}
     [ -f "$f" ] || exit 22
     cp "$f" "$out" ;;
+  */api/health) [ -z "${FAKE_SERVER_DOWN:-}" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; } ;;
   *) exit 22 ;;
 esac
 FAKE
@@ -105,11 +106,28 @@ shift
 exec env "$@"
 FAKE
 for c in git nft claude codex sleep; do echo '#!/bin/sh' | mk "$c"; done
-gh_fake() { # gh_fake <auth exit> <attestation exit>
+gh_fake() { # gh_fake <auth exit> <ok|old|noflag|tampered|missing|offline|refused|api>: what `gh attestation verify` does
   mk gh <<FAKE
 #!/bin/sh
 echo "gh \$*" >>"\$FAKE_LOG"
-case \$1 in auth) exit $1 ;; attestation) exit $2 ;; esac
+mode=$2
+[ "\$1" != auth ] || exit $1
+[ "\$1" = attestation ] || exit 1
+if [ "\$mode" = old ]; then # gh 2.45.0 of Ubuntu, also for --help
+  printf 'unknown command "attestation" for "gh"\n\nUsage:  gh <command> <subcommand> [flags]\n\nAvailable commands:\n  alias\n' >&2; exit 1
+fi
+case "\$*" in
+  *--help*) echo "  --repo string"; [ "\$mode" = noflag ] || echo "  --signer-workflow string"; exit 0 ;;
+esac
+case \$mode in
+  ok) exit 0 ;;
+  tampered) echo 'Error: verifying with issuer "sigstore.dev"' >&2 ;;
+  missing) printf '\n%s\n' 'Error: HTTP 404: Not Found (https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0?per_page=30)' >&2 ;;
+  offline) printf 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n' >&2 ;;
+  refused) printf '\n%s\n' 'Error: Get "https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused' >&2 ;;
+  api) printf '\n%s\n' 'Error: HTTP 403: API rate limit exceeded (https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0)' >&2 ;;
+esac
+exit 1
 FAKE
 }
 export PATH="$tmp/bin:$PATH"
@@ -126,9 +144,9 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY NO_COLOR
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN NO_COLOR
   umask 077
-  gh_fake 1 1 # not logged in, whatever the machine running the tests has
+  gh_fake 1 ok # not logged in, whatever the machine running the tests has
 }
 ok() { [ "$rc" -eq 0 ] || bad "$1: exit $rc"; }
 fails() { [ "$rc" -ne 0 ] || bad "$1: expected a failure"; }
@@ -175,12 +193,30 @@ fresh; run control-plane --version v6.6.6; fails "bad checksum"; says "bad check
 ! cp_ready || bad "bad checksum: installed anyway"
 : >"$w/SHA256SUMS"
 fresh; run control-plane --version v6.6.6; fails "archive not listed in SHA256SUMS"
-fresh; gh_fake 0 0; run control-plane --no-service; ok attested
+fresh; gh_fake 0 ok; run control-plane --no-service; ok attested; says attested "build provenance verified"
 called attested "gh attestation verify .* --repo tr1gl1de/kindevai"
 called "signed by the release workflow" "--signer-workflow tr1gl1de/kindevai/.github/workflows/release.yml"
-fresh; gh_fake 0 1; run control-plane --no-service; fails "attestation failure"; ! cp_ready || bad "unattested binary installed"
-fresh; gh_fake 1 1; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
-fresh; gh_fake 1 1; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+fresh; gh_fake 0 ok; run control-plane --no-service --verify-attestation; ok "required attestation"
+fresh; gh_fake 1 ok; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
+fresh; gh_fake 1 ok; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+says "required attestation, gh logged out" "gh auth login"
+# KIN-264: a gh without `attestation verify --signer-workflow` cannot check anything: like no gh, not a failed check.
+for m in old noflag; do for auth in 0 1; do
+  fresh; gh_fake $auth $m; run control-plane --no-service; ok "$m gh, auth $auth"; cp_ready || bad "$m gh: not installed"
+  says "$m gh" "provenance was not checked.*too old.*https://cli.github.com"; quiet "$m gh: usage text" "Usage:\|unknown command"
+  fresh; gh_fake $auth $m; run control-plane --no-service --verify-attestation; fails "$m gh, required"; ! cp_ready || bad "$m gh, required: installed"
+  says "$m gh, required" "--verify-attestation.*too old.*https://cli.github.com"; quiet "$m gh, required: usage text" "Usage:\|unknown command"
+done; done
+for flag in '' --verify-attestation; do
+  for m in tampered missing; do
+    fresh; gh_fake 0 $m; run control-plane --no-service $flag; fails "$m $flag"; ! cp_ready || bad "$m $flag: installed"
+    says "$m $flag" "provenance could not be verified; refusing"
+  done
+  for m in offline refused api; do
+    fresh; gh_fake 0 $m; run control-plane --no-service $flag; fails "$m $flag"; ! cp_ready || bad "$m $flag: installed"
+    says "$m $flag" "GitHub could not be asked"; says "$m $flag: what to do" "run this again"; quiet "$m $flag" "could not be verified"
+  done
+done
 
 mkdir -p "$tmp/evil" "$tmp/www/v5.5.5"; ln -s /etc/passwd "$tmp/evil/ai-platform"
 tar -C "$tmp/evil" -czf "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz" ai-platform
@@ -205,6 +241,15 @@ has "upgrade keeps the user's unit" "$(user_unit kindevai-runner)" "# mine"
 run runner --server https://cp.example; ok "already enrolled"; says "already enrolled" "already enrolled"
 fresh; run runner --server https://cp.example; fails "no terminal, no token file"; says "no terminal" token-file
 fresh; run runner --server https://cp.example --token-file "$HOME/none"; fails "unreadable token file"
+# KIN-264: an unreachable Control Plane is reported before the download and before the token is asked for.
+for u in https://cp.example http://127.0.0.1:8080/ http://localhost:8080 'http://[::1]:8080' https://127.evil.example; do
+  fresh; export FAKE_SERVER_DOWN=1; run runner --server "$u"; fails "$u down"
+  says "$u down" "cannot reach the Control Plane at $(printf %s "$u" | sed 's/[][]/\\&/g')"; says "$u down: cause" "Failed to connect"
+  grep -qxF "curl ${u%/}/api/health" "$FAKE_LOG" || bad "$u: health not asked"; notcalled "$u down: no download" releases; notcalled "$u down: no enrollment" enroll
+  case $u in http:*) says "$u loopback" "this very machine.*public URL" ;; *) quiet "$u loopback" "this very machine" ;; esac
+done
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; export FAKE_SERVER_DOWN=1
+run runner --server https://cp.example; ok "an enrolled runner upgrades while the Control Plane is down"
 fresh; : >"$HOME/tok"; export FAKE_ENROLL_FAIL=1; run runner --server https://cp.example --token-file "$HOME/tok"
 fails "enroll failure"; notcalled "enroll failure: no service" enable
 fresh; : >"$HOME/tok"; export FAKE_NO_SYSTEMD=1; run runner --server https://cp.example --token-file "$HOME/tok"

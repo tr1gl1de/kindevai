@@ -50,7 +50,7 @@ func TestRunnerLayoutsMatchTheTemplates(t *testing.T) {
 		t.Error("system unit")
 	}
 	last := func(layout string) string {
-		c := runnersdomain.CLISignIn("claude", layout).Options[0].Commands
+		c := runnersdomain.CLISignIn("claude", layout, false).Options[0].Commands
 		return c[len(c)-1]
 	}
 	if c := last(protocol.LayoutUser); !strings.HasPrefix(c, "~/"+protocol.UserRunnerBin+" ") {

@@ -8,7 +8,7 @@ itself, so you open no ports on it. One machine is enough to start.
 - [ ] You have [a project](first-project.md). A machine is allowed to work only for the projects you choose.
 - [ ] The machine runs Linux, WSL2 or macOS.
 - [ ] `git --version` prints a version there.
-- [ ] Claude Code or Codex is installed there: `claude --version` or `codex --version` prints a version.
+- [ ] Claude Code or Codex is installed there. Not yet? The panel offers to install one after step 3.
 - [ ] The panel's address opens from that machine. `127.0.0.1` works only when the panel runs on the same computer. For any
       other machine [the panel needs `https://`](installation.md).
 
@@ -54,9 +54,25 @@ Open **Other system or options** when one of these is true:
 
 Are the lines different? Do not approve: another machine is trying to connect. Close the dialog and start again.
 
-**You should see** "… is online and ready for work."
+**You should see** "… is online and ready for work", or "One step left" when an agent is still missing there.
 
-## 4. Sign the agent in
+## 4. Install an agent, if there is none
+
+One of the two is enough. The dialog shows a card called **AI CLIs**. It is on the machine's page too. If it says
+**Not installed**:
+
+1. Click **Install Claude Code** or **Install Codex**.
+2. Click **Install** and confirm that it is you.
+
+It takes about a minute. Would you rather install it yourself? Open **Install … yourself** in the same card and run the command
+on the machine.
+
+**You should see** "Sign-in needed" next to its name.
+
+**If not:** the card says what went wrong. No button there? Then this machine takes only the command.
+[More about installing](runners-reference.md#cli-install).
+
+## 5. Sign the agent in
 
 The machine is ready, but Claude Code or Codex still needs its own sign-in there:
 [Sign in to Claude Code and Codex](cli-login.md).

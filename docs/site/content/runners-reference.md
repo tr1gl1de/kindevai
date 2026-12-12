@@ -85,6 +85,51 @@ Running it again is safe.
     ai-runner fingerprint                                    # compare before approving
     ```
 
+## Install Claude Code or Codex { #cli-install }
+
+The runner needs **one** of the two CLIs. By default you install it yourself; nothing is ever installed on its own. The
+runner's page and **Add runner** show for each CLI whether it is installed, whether the service sees it, whether it is
+signed in, and the next step. If one is missing:
+
+- **From the panel** — **Install Claude Code** / **Install Codex**. Owner only, after a confirmation and a step-up, one
+  install per runner at a time, audited. The panel sends only the CLI's name.
+- **On the machine**, the same install by hand:
+
+    ```bash
+    ai-runner cli-install claude   # or codex
+    # system service: sudo -u kindevai-runner /usr/local/bin/ai-runner cli-install claude \
+    #   --cli-home /var/lib/kindevai-runner-home --data-dir /var/lib/kindevai-runner
+    ```
+
+- **Your own way** — any install the service finds on its `PATH` works and always comes first. The runner never
+  changes it.
+
+What an install does: the runner takes the vendor's official package with the native binary from `registry.npmjs.org`
+(`@anthropic-ai/claude-code`, release channel `stable`; `@openai/codex`, `latest`), checks the registry's signature with
+a key built into the runner and the SHA-512 it signs, unpacks it, and tries `--version`. Neither Node.js nor root is needed,
+and no script of the package is run. The download goes through the proxy of the runner's default network profile (its
+allowlist applies to agents, not to this). It is about 200 MB, and 500 MB on disk; 1 GB must be free.
+
+The CLI goes to `<CLI home>/.local/share/kindevai-clis`, which belongs to the runner's user and which the runner looks in
+after its `PATH`. It is not on your shell's `PATH`. A CLI installed this way does not update itself: use **Update** on the
+runner's page or run `cli-install` again; the previous release stays for the tasks that still use it. To remove it, delete
+that folder.
+
+Supported: Linux (glibc 64-bit, musl too) and WSL2, macOS; x64 and arm64. **Not supported:** Windows outside WSL2, 32-bit
+systems, other Unixes. The vendors' own system requirements apply (Claude Code: macOS 13+, Ubuntu 20.04+, Debian 10+).
+
+The button is on by default, because it adds no power: only a listed CLI from its official source can be installed,
+without root, by the Owner, who can already run these CLIs there. To turn it off on a machine, start the runner with
+`--cli-install=off`, or set it for the service so that upgrades keep it (`systemctl --user edit kindevai-runner`, system
+service: `sudo systemctl edit kindevai-runner`), then restart the service:
+
+```ini
+[Service]
+Environment=KINDEV_RUNNER_CLI_INSTALL=off
+```
+
+The panel then shows only the command. The same goes for a runner older than this feature.
+
 ## A CLI the service cannot find { #cli-path }
 
 The runner uses only the CLIs on the `PATH` of its **service**. A service does not read your shell's profile, so a CLI
@@ -168,6 +213,7 @@ Keep runners on the Control Plane's release. **Infrastructure → Servers** mark
 | `--usage-probe` | refresh Claude Code usage limits with a zero-token probe |
 | `--repo-seed owner/name=/abs/path` | fill a large repository's first mirror from a local checkout |
 | `--self-update=system\|user` | allow **Update agent** from the panel (set by `install.sh` with systemd; empty turns it off) |
+| `--cli-install=on\|off` | let the Owner [install Claude Code or Codex](#cli-install) here from the panel (on by default) |
 | `--allow-terminal` | let the Owner open a shell on this host from the Dashboard (off by default; **outside the sandbox**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | GitHub Actions runners, see [GitHub Actions runners](github-runners.md) |
 

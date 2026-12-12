@@ -66,6 +66,7 @@
 | `run` | демон |
 | `test-network` | проверка выхода в сеть и доступности strict egress здесь |
 | `cli-login claude\|codex\|status` | залогинить AI CLI для раннера (`--cli-home`, `--token-file`) |
+| `cli-install claude\|codex` | установить Claude Code или Codex для раннера или обновить установленную так копию (`--cli-home`, `--data-dir`) |
 | `version` | напечатать версию |
 
 Все команды принимают `--data-dir` (по умолчанию `/var/lib/kindevai-runner` от root, иначе
@@ -79,6 +80,7 @@
 | `--git-base-url` | `KINDEV_RUNNER_GIT_BASE_URL` | `https://github.com` | откуда забираются репозитории; токены уходят только на этот хост |
 | `--workspace-min-free-mib` | — | `2048` | сколько свободного места нужно перед подготовкой рабочей копии |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | `HOME` пользователя | отдельный каталог для логинов CLI |
+| `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [установка Claude Code / Codex из панели](runners-reference.md#cli-install): `on` или `off` |
 | `--max-parallel-steps` | — | `0` (без лимита) | максимум одновременно назначенных шагов |
 | `--measure-space` | — | выкл. | измерять потребителей места раз в 6 ч (страница «Хранилище») |
 | `--usage-probe` | — | выкл. | обновлять лимиты Claude Code запросом `claude -p /usage` без расхода токенов |

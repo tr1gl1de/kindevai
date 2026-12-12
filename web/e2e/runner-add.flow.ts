@@ -78,7 +78,12 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   await expect(dialog.getByText(/is approved\. Waiting/)).toBeVisible();
   // It accepts no project's work and sees no AI CLI or login of the machine the test runs on.
   daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
-  await expect(dialog.getByText(/is online and ready for work/)).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText(/is online/)).toBeVisible({ timeout: 60_000 });
+  // KIN-290: the next step is an AI CLI: the runner has none here, and nothing is installed by itself.
+  const clis = dialog.getByRole("region", { name: "AI CLIs" });
+  await expect(clis.getByText("Not installed")).toHaveCount(2, { timeout: 30_000 });
+  await expect(clis.getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
+  await expect(dialog.getByText(/One step left/)).toBeVisible();
 
   const href = await dialog.getByRole("link", { name: "Open runner" }).getAttribute("href");
   const revoked = await page.request.post(`/api${href}/revoke`, { headers: { Origin: new URL(page.url()).origin } });

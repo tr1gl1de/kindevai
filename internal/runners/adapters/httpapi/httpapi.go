@@ -42,6 +42,8 @@ type Handler struct {
 	Install app.InstallInfo
 	// AgentUpdates updates runner agents from the panel (KIN-232); StepUp guards it (nil: refused).
 	AgentUpdates *app.AgentUpdates
+	// CLIInstalls installs AI CLIs on runners from the panel (KIN-290); StepUp guards it (nil: refused).
+	CLIInstalls *app.CLIInstalls
 }
 
 // TokenView is an enrollment token as listed for the Owner (never the token or its hash).
@@ -108,6 +110,8 @@ type RunnerView struct {
 	AgentUpdatePending *AgentUpdatePendingView `json:"agentUpdatePending"`
 	// KIN-281: each AI CLI: installed, version, signed in or not, and how to sign in on this machine.
 	CLIs []CLIStatusView `json:"clis"`
+	// KIN-290: the runner's latest CLI install asked for from the panel in the last day (null: none).
+	CLIInstall *CLIInstallView `json:"cliInstall"`
 }
 
 // MaxParallelStepsRequest is the body of PUT /api/runners/{id}/max-parallel-steps: 1..64, or null to use the
@@ -155,6 +159,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	if h.AgentUpdates != nil {
 		mux.HandleFunc("POST /api/runners/{id}/agent-update", h.agentUpdate)
 		mux.HandleFunc("POST /api/runners/agent-update", h.agentUpdateBulk)
+	}
+	if h.CLIInstalls != nil {
+		mux.HandleFunc("POST /api/runners/{id}/clis/{cli}/install", h.installCLI)
 	}
 	if h.Telemetry != nil {
 		mux.HandleFunc("GET /api/storage/overview", h.storageOverview)
@@ -286,9 +293,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]RunnerView, 0, len(vs))
-	pr, us, pu := h.presence(r.Context()), h.usage(r.Context()), h.pendingUpdates(r.Context())
+	pr, us, pu, in := h.presence(r.Context()), h.usage(r.Context()), h.pendingUpdates(r.Context()), h.cliInstalls(r.Context(), "")
 	for _, v := range vs {
-		out = append(out, h.withCLIs(withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu)))
+		out = append(out, withCLIInstall(h.withCLIs(withPendingUpdate(withUsage(h.withPresence(runnerView(v), pr), us), pu)), in))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

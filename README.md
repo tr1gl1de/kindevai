@@ -1349,7 +1349,7 @@ To roll back an upgrade with it (Docker paths shown; for a binary install use th
    ```bash
    b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # ls the backups directory to pick one
    docker run --rm -v kindevai_data:/data busybox sh -c \
-     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+     "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
    ```
 3. Start **the previous release** (its `KINDEV_IMAGE_TAG` or binary). Starting the new release again instead would
    back the restored database up and migrate it once more.
@@ -1511,6 +1511,10 @@ a Conventional prefix (`feat:`, `fix:`, `docs:`…) or the first verb of its tit
 migrations, `BREAKING CHANGE:` lines, `[major]` titles and `Upgrade note: …` lines from PR descriptions. The release
 dry run shows the notes in its job summary.
 
+For a release people should understand at a glance, write `docs/releases/vX.Y.Z.md` (Russian, then English: what is
+new, what to do when updating, known limitations) and merge it before the release. The workflow puts that text on top
+as written and folds the generated list under it. Without the file the notes are the generated list alone.
+
 **Required repository settings (owner, one-time)** — workflows cannot enforce these themselves:
 1. Ruleset on `main`: only you may push or merge (every push to `main` is a release).
 2. Environment `production` (Settings → Environments): deployment branches **`main` only**. Add yourself as a
@@ -1526,7 +1530,8 @@ Locally: `make lint vuln build`, `make release-snapshot` (needs GoReleaser).
 
 ### How a release happens
 
-You only merge `dev` into `main` (a pull request `dev` → `main`). The **Release** workflow then:
+You only merge `dev` into `main`: a pull request from `dev`, or from a `release/vX.Y.Z` branch cut from a green
+`dev` so that `dev` can move on. The **Release** workflow then:
 
 1. computes the version from the highest `vX.Y.Z` tag on `main` (`scripts/next-version.sh`): the first release is
    `v0.1.0`; afterwards a patch bump, a minor bump if a commit since the last release has `[minor]` in its title,

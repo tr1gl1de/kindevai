@@ -43,7 +43,7 @@
     ```
 
     Значения `DOMAIN` и `KINDEV_PUBLIC_URL` должны быть заданы, как раньше. Если своего адреса у панели нет, уберите
-    `--profile https`.
+    `--profile https`. Запускали панель через `docker run`? Вот [нужные команды](upgrading-reference.md#upgrade).
 
 === "Установщик"
 

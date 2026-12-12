@@ -43,6 +43,7 @@ different places: together they open all your stored tokens.
     ```
 
     `DOMAIN` and `KINDEV_PUBLIC_URL` must be set as before. Without your own address leave `--profile https` out.
+    Did you start the panel with `docker run`? Use [these commands](upgrading-reference.md#upgrade).
 
 === "Installer"
 

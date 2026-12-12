@@ -1374,7 +1374,7 @@ migrations path=…`. Если схема уже актуальна, ничег�
    ```bash
    b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # выберите копию: ls каталога backups
    docker run --rm -v kindevai_data:/data busybox sh -c \
-     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+     "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
    ```
 3. Запустите **предыдущий релиз** (его `KINDEV_IMAGE_TAG` или бинарник). Если вместо этого снова запустить новый
    релиз, он ещё раз сделает копию и применит миграции к восстановленной базе.
@@ -1544,6 +1544,10 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 миграции БД, строки `BREAKING CHANGE:`, заголовки с `[major]` и строки `Upgrade note: …` из описания PR. Пробный релиз
 показывает заметки в сводке задания.
 
+Чтобы релиз был понятен людям с первого взгляда, напишите `docs/releases/vX.Y.Z.md` (сначала по-русски, затем
+по-английски: что нового, что сделать при обновлении, известные ограничения) и влейте его до релиза. Workflow ставит
+этот текст первым как есть, а автоматический список сворачивает под ним. Без файла заметки — только этот список.
+
 **Обязательные настройки репозитория (владелец, один раз)** — workflow сами их обеспечить не могут:
 1. Ruleset на `main`: push и merge только вы (каждый push в `main` — это релиз).
 2. Environment `production` (Settings → Environments): deployment branches — **только `main`**. Добавьте себя
@@ -1559,7 +1563,8 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 
 ### Как появляется релиз
 
-Вы только сливаете `dev` в `main` (pull request `dev` → `main`). Дальше workflow **Release**:
+Вы только сливаете `dev` в `main`: pull request из `dev` или из ветки `release/vX.Y.Z`, созданной от зелёного `dev`,
+чтобы `dev` мог двигаться дальше. Дальше workflow **Release**:
 
 1. вычисляет версию от старшего тега `vX.Y.Z` на `main` (`scripts/next-version.sh`): первый релиз — `v0.1.0`,
    дальше patch; minor, если в заголовке коммита после прошлого релиза есть `[minor]`; major — при `[major]` или

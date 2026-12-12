@@ -52,6 +52,21 @@ flowchart LR
     Чтобы откатиться, верните прежний тег; если новый релиз уже мигрировал базу, сначала восстановите
     [бэкап перед миграциями](#pre-migration-backup).
 
+=== "docker run"
+
+    Контейнер, запущенный через `docker run` (команда из README), заменяется; данные остаются в его томе:
+
+    ```bash
+    docker exec kindevai ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # по желанию
+    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker rm -f kindevai
+    docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:X.Y.Z
+    docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
+    ```
+
+    Экспорт остаётся в томе: скопируйте его командой `docker cp kindevai:/data/pre-upgrade.tar.gz .` и храните в надёжном
+    месте. Повторите параметры, с которыми вы запускали контейнер. Том здесь называется `kindevai-data`, а не `kindevai_data`, как
+    в Compose: подставляйте это имя в команды на этой странице.
+
 === "Установщик"
 
     Тот же `install.sh` обновляет установку на месте. Он сам находит установку (бинарник, файл сервиса и указанный в
@@ -126,7 +141,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 docker compose stop cp                                   # или: systemctl stop kindevai
 b=pre-migration-20261211T170405Z-v0061-to-v0062.db       # выберите файл в каталоге backups
 docker run --rm -v kindevai_data:/data busybox sh -c \
-  "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+  "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
 ```
 
 Затем запустите **прежний релиз** (его `KINDEV_IMAGE_TAG` или бинарник). Если снова запустить новый, он сделает бэкап

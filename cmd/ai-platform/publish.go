@@ -45,6 +45,8 @@ func (p workflowPullRequests) OpenPullRequest(ctx context.Context, r workflowapp
 	case errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrNotInstalled),
 		errors.Is(err, integrations.ErrNotConfigured):
 		return workflowapp.PullRequest{}, messaging.Permanent(err)
+	case errors.Is(err, integrations.ErrInstallationUnknown): // KIN-262: the repository is still being read
+		return workflowapp.PullRequest{}, messaging.NotReady(err)
 	case err != nil:
 		return workflowapp.PullRequest{}, err
 	}

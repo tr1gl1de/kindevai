@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -365,7 +366,7 @@ func TestRepositoryTokenIsProjectScoped(t *testing.T) {
 	e.configure(t)
 	e.addRepo(t, "p1", "acme", "api")
 	ctx := t.Context()
-	if _, err := e.gh.RepositoryToken(ctx, "p1", "acme/api"); !errors.Is(err, domain.ErrNotInstalled) {
+	if _, err := e.gh.RepositoryToken(ctx, "p1", "acme/api"); !errors.Is(err, domain.ErrInstallationUnknown) {
 		t.Fatalf("before the read: %v", err)
 	}
 	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
@@ -387,6 +388,41 @@ func TestRepositoryTokenIsProjectScoped(t *testing.T) {
 	if strings.Contains(string(js), "ghs_") {
 		t.Fatal("token marshals in clear")
 	}
+}
+
+// KIN-262: while the read that finds the installation is pending the App is not "not installed", which callers give
+// up on; it is once the read says so, or when the read never finished within its timeout.
+func TestInstallationIsUnknownOnlyWhileTheReadIsPending(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	token := func(e *ghEnv) error {
+		_, err := e.gh.RepositoryToken(ctx, "p1", "acme/api")
+		return err
+	}
+	t.Run("the read finds no installation", func(t *testing.T) {
+		t.Parallel()
+		e := newGitHubEnv(t)
+		e.configure(t)
+		e.addRepo(t, "p1", "acme", "api")
+		if err := token(e); !errors.Is(err, domain.ErrInstallationUnknown) || errors.Is(err, domain.ErrNotInstalled) {
+			t.Fatalf("pending read: %v", err)
+		}
+		e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed"}}
+		e.deliver(t, app.TopicRepositorySync)
+		if err := token(e); !errors.Is(err, domain.ErrNotInstalled) || errors.Is(err, domain.ErrInstallationUnknown) {
+			t.Fatalf("after the read: %v", err)
+		}
+	})
+	t.Run("the read times out", func(t *testing.T) {
+		t.Parallel()
+		e := newGitHubEnv(t)
+		e.configure(t)
+		e.addRepo(t, "p1", "acme", "api")
+		e.now = e.now.Add(domain.CheckTimeout + time.Second)
+		if err := token(e); !errors.Is(err, domain.ErrNotInstalled) {
+			t.Fatalf("timed out read: %v", err)
+		}
+	})
 }
 
 // KIN-29: the runner's checkout source is the registered repository's integration branch plus a token for it

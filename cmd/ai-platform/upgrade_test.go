@@ -180,6 +180,7 @@ func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 		!strings.HasPrefix(before["workflow_steps"], fmt.Sprintf("%d rows", 2*tasks)) {
 		t.Fatalf("seed: %v", before)
 	}
+	delete(before, "network_state") // KIN-289 raises the configuration revision, so that every runner gets its decision
 
 	start := func() (backup string, all map[string]string) {
 		t.Helper()

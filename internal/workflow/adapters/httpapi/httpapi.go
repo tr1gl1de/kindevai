@@ -584,6 +584,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task's state does not allow this")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
+	case errors.Is(err, app.ErrBoardFull):
+		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, app.ErrPlannerUnavailable):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "planner_unavailable", "the AI planner is not configured")
 	default:

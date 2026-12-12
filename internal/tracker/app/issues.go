@@ -76,11 +76,6 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		if err := p.change(p.access.CanEditIssues()); err != nil {
 			return err
 		}
-		if n, err := s.Repo.CountIssues(ctx, in.ProjectID); err != nil {
-			return err
-		} else if n >= domain.MaxIssuesPerProject {
-			return domain.ErrTooManyIssues
-		}
 		cols, byID, err := s.columnsByID(ctx, in.ProjectID)
 		if err != nil {
 			return err
@@ -92,39 +87,85 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		if err := s.checkRefs(ctx, in.ProjectID, in.Input.Assignee, in.Input.Labels, nil); err != nil {
 			return err
 		}
-		rank, err := s.rankAt(ctx, col.ID, "", "", "")
-		if err != nil {
-			return err
-		}
-		now := s.Now()
-		st := p.settings
-		number := st.TakeNumber()
-		i, err := domain.NewIssue(s.NewID(), in.ProjectID, number, col.ID, rank, in.Input, a.UserID, now)
-		if err != nil {
-			return err
-		}
-		if err := s.Repo.CreateIssue(ctx, &i); err != nil {
-			return err
-		}
-		if err := s.Repo.SaveSettings(ctx, &st); err != nil { // the counter; bumps the board version
-			return err
-		}
-		key = i.Key(st.Key).String()
-		if err := s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: i.ID, At: now, Actor: actorRef(a),
-			Field: "created", New: key}}); err != nil {
-			return err
-		}
-		if col.Category == domain.CategoryBlocked {
-			if err := s.notifyManual(ctx, a, st, i); err != nil {
-				return err
-			}
-		}
-		return s.audit(ctx, a, KindIssueCreated, in.ProjectID, "issue:"+key, map[string]string{"title": i.Title})
+		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input)
+		return err
 	})
 	if err != nil {
 		return IssueDetails{}, err
 	}
 	return s.Issue(ctx, a, key)
+}
+
+// addCard puts a new card at the end of the column with the project's next key, with its history and audit record.
+// Call it in a transaction; the caller checked the actor's right, the column and the input's references.
+func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Settings, col domain.Column,
+	in domain.IssueInput) (domain.Issue, string, error) {
+	none := domain.Issue{}
+	if n, err := s.Repo.CountIssues(ctx, st.ProjectID); err != nil {
+		return none, "", err
+	} else if n >= domain.MaxIssuesPerProject {
+		return none, "", domain.ErrTooManyIssues
+	}
+	rank, err := s.rankAt(ctx, col.ID, "", "", "")
+	if err != nil {
+		return none, "", err
+	}
+	now := s.Now()
+	i, err := domain.NewIssue(s.NewID(), st.ProjectID, st.TakeNumber(), col.ID, rank, in, a.UserID, now)
+	if err != nil {
+		return none, "", err
+	}
+	if err := s.Repo.CreateIssue(ctx, &i); err != nil {
+		return none, "", err
+	}
+	if err := s.Repo.SaveSettings(ctx, &st); err != nil { // the counter; bumps the board version
+		return none, "", err
+	}
+	key := i.Key(st.Key).String()
+	if err := s.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: i.ID, At: now, Actor: actorRef(a),
+		Field: "created", New: key}}); err != nil {
+		return none, "", err
+	}
+	if col.Category == domain.CategoryBlocked {
+		if err := s.notifyManual(ctx, a, st, i); err != nil {
+			return none, "", err
+		}
+	}
+	return i, key, s.audit(ctx, a, KindIssueCreated, st.ProjectID, "issue:"+key, map[string]string{"title": i.Title})
+}
+
+// CardForTask adds the card of a task created outside the board (Tasks -> New task, KIN-296): assigned to the agent,
+// in the column the state map gives a new task. It returns "" for a project whose tasks come from another tracker.
+// Call it in the transaction that creates the task and links the card to it.
+func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, title string) (id, key string, err error) {
+	err = s.inTx(ctx, func(ctx context.Context) error {
+		p, err := s.open(ctx, a, projectID)
+		if err != nil || p.archived() {
+			return err
+		}
+		if err := p.change(p.access.CanEditIssues()); err != nil {
+			return err
+		}
+		cols, byID, err := s.columnsByID(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		cat, _ := domain.CategoryForTaskState("CREATED", p.settings.StateMap)
+		col, ok := domain.FirstColumnOf(cols, cat)
+		if !ok {
+			if col, err = pickColumn(cols, byID, ""); err != nil {
+				return err
+			}
+		}
+		var i domain.Issue
+		i, key, err = s.addCard(ctx, a, p.settings, col, domain.IssueInput{Title: title, Assignee: domain.AssigneeAgent})
+		id = i.ID
+		return err
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return id, key, nil
 }
 
 // pickColumn returns the requested column of the project or its default one for new cards.

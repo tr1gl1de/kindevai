@@ -31,7 +31,7 @@ import { RoleLabel } from "./RoleLabel";
 import "./projects.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
-const AutonomyPanel = lazy(() => import("../approvals/autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
+const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;

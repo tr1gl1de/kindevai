@@ -8,7 +8,7 @@ import { Tabs } from "../../ui/Tabs";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { StateBadge } from "../approvals/badges";
-import { TaskAutonomyControl, TaskAutonomyNotice } from "../approvals/autonomy/TaskAutonomy";
+import { TaskAutonomyControl, TaskAutonomyNotice } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { AttemptLog } from "./AttemptLog";

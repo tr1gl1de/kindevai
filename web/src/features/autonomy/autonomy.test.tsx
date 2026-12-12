@@ -2,10 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { AutonomySetting, AutonomySwitches, Me, Project, ProjectAutonomy } from "../../../api/types";
+import type { AutonomySetting, AutonomySwitches, Me, Project, ProjectAutonomy } from "../../api/types";
 import { HttpResponse } from "msw";
-import { apiError, json, owner, server } from "../../../test/msw";
-import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
 const off: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false };
 const ask: AutonomySetting = { ...off, preset: "ask", setBy: "", setAt: null };

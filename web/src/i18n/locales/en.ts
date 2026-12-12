@@ -650,7 +650,7 @@ export const en = {
     err_already_decided: "This request was already decided. Reload the page.",
     err_not_ready: "The task is not ready for this decision yet.",
   },
-  // KIN-291: what the agents may do without asking (features/approvals/autonomy).
+  // KIN-291: what the agents may do without asking (features/autonomy).
   autonomy: {
     title: "Agent autonomy",
     intro: "How far the agent goes before it asks you.",

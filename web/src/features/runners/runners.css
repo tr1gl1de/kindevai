@@ -27,7 +27,7 @@
   line-height: var(--leading-compact);
 }
 .storage-card .storage-more {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
 }
 .storage-card .volume .storage-meter {
   flex: 0 0 96px;

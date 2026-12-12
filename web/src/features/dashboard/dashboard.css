@@ -25,7 +25,7 @@
 
 /* KPI row: tiles wrap from one column (320 px) to a full row on wide screens. */
 /* KIN-179: the tiles split evenly by the column's width (next to the context panel a wide screen leaves a medium
-   column): two per row on phones, half the tiles (6 → 3 + 3, 7 → 4 + 3) in a medium column, all in one row when wide. */
+   column): two per row on phones, 4 + 3 or 4 + 4 tiles in a medium column (7 for members, 8 for the Owner, KIN-247). */
 .kpi-section {
   container: kpi / inline-size;
 }
@@ -38,7 +38,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 /* KIN-185: every row is full — on phones an odd last tile spans both columns; in a medium column 12 tracks split
-   7 tiles 4 + 3 (the delivery metrics, then what needs attention, stretched) and 6 tiles 3 + 3. */
+   7 tiles 4 + 3 (the delivery metrics, then what needs attention, stretched) and 8 tiles 4 + 4, wide screens too. */
 .kpi-row[data-tiles="7"] > .stat-tile:last-child {
   grid-column: span 2;
 }
@@ -47,22 +47,18 @@
   .kpi-row[data-tiles="7"] {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
-  .kpi-row > .stat-tile,
+  .kpi-row > .stat-tile {
+    grid-column: span 3;
+  }
   .kpi-row[data-tiles="7"] > .stat-tile:nth-child(n + 5) {
     grid-column: span 4;
   }
-  .kpi-row[data-tiles="7"] > .stat-tile:nth-child(-n + 4) {
-    grid-column: span 3;
-  }
 }
 @container kpi (min-width: 1040px) {
-  .kpi-row[data-tiles="6"] {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
   .kpi-row[data-tiles="7"] {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
-  .kpi-row[data-tiles] > .stat-tile:nth-child(n) {
+  .kpi-row[data-tiles="7"] > .stat-tile:nth-child(n) {
     grid-column: auto;
   }
 }

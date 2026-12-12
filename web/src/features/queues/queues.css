@@ -1,0 +1,82 @@
+/* KIN-247: what the agents do now and what starts next (Brand System v1.0 tokens only). */
+.queue-views {
+  margin: var(--space-16) 0;
+}
+.queue-part {
+  margin-top: calc(var(--space-16) * 1.5);
+}
+.queue-part > h2 {
+  margin-bottom: var(--space-4);
+}
+.queue-count {
+  font-weight: 400;
+}
+.queue-groups {
+  display: grid;
+  gap: var(--space-16);
+  margin-top: var(--space-16);
+}
+.queue-sub {
+  margin: var(--space-12) 0 var(--space-4);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.queue-items {
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.queue-item {
+  border-top: 1px solid var(--border);
+}
+.queue-item article {
+  display: flex;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
+}
+.queue-position {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.queue-item-body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.queue-item-body > p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.queue-item-head,
+.queue-item-meta,
+.queue-item-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+}
+.queue-item-title {
+  font-weight: 600;
+}
+.queue-item-key {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+/* Phones and tablets: the task's link is a full touch target (ux.md, 44 px). */
+@media (max-width: 1023.98px) {
+  .queue-item-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

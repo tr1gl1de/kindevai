@@ -218,6 +218,16 @@ const samples = {
     labels: [{ id: "l-ui", name: "ui", color: "#3b82f6" }],
     doneTruncated: true,
   } satisfies Board,
+  board_archive: {
+    projectId: "p1",
+    provider: "youtrack",
+    version: 8,
+    columns: [],
+    issues: [],
+    labels: [],
+    doneTruncated: false,
+    youtrackProject: { key: "SHOP", href: "https://youtrack.example/issues/SHOP" },
+  } satisfies Board,
   issue: {
     ...card,
     projectId: "p1",
@@ -231,6 +241,8 @@ const samples = {
     ],
     canRun: true,
     canManage: true,
+    provider: "local",
+    youtrackProject: { key: "SHOP", href: "https://youtrack.example/issues/SHOP" },
     source: { provider: "youtrack", key: "SHOP-12", href: "https://youtrack.example/issue/SHOP-12" },
   } satisfies IssueDetail,
   comments: [

@@ -1,0 +1,142 @@
+/* KIN-247: who and where blocks which task (Brand System v1.0 tokens only). */
+.blocker-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-12) var(--space-16);
+  margin: var(--space-16) 0;
+}
+.blocker-filters .field {
+  margin: 0;
+}
+.blocker-filters .blocker-scope {
+  margin: 0;
+}
+.blocker-group + .blocker-group {
+  margin-top: calc(var(--space-16) * 1.5);
+}
+.blocker-group-count {
+  font-weight: 400;
+}
+.blocker article {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.blocker article > * {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.blocker-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+}
+.blocker-key {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.blocker-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.blocker-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--warn-border);
+}
+.blocker-icon[data-tone="info"] {
+  color: var(--info);
+}
+/* Who, since when and how much it holds up: one line of label and value pairs that wraps. */
+.blocker-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-24);
+}
+.blocker-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+  min-width: 0;
+}
+.blocker-facts dt,
+.blocker-chain dt {
+  color: var(--muted);
+}
+.blocker-facts dd,
+.blocker-chain dd {
+  margin: 0;
+  min-width: 0;
+}
+.blocker-chain {
+  display: grid;
+  gap: var(--space-4);
+  padding-inline-start: var(--space-12);
+  border-inline-start: 3px solid var(--border-strong);
+}
+.blocker-chain > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+}
+.blocker-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.blocker-path li + li::before {
+  content: "→ " / "";
+  color: var(--muted);
+}
+/* Phones: the selects pair up instead of a column of five. */
+@media (max-width: 767.98px) {
+  .blocker-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12);
+  }
+  .blocker-filters .blocker-scope {
+    grid-column: 1 / -1;
+  }
+  .blocker-filters select {
+    width: 100%;
+  }
+}
+/* Wide: the action sits at the card's right, level with the title. */
+@media (min-width: 1024px) {
+  .blocker article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-24);
+  }
+  .blocker article > * {
+    grid-column: 1;
+  }
+  .blocker article > .blocker-action {
+    grid-area: 1 / 2 / span 3;
+    align-self: center;
+  }
+}
+/* Phones and tablets: standalone links are full touch targets (ux.md, 44 px). */
+@media (max-width: 1023.98px) {
+  .blocker-title a,
+  .blocker-path a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+  .blocker-path li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+}

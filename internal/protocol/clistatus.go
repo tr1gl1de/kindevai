@@ -58,6 +58,9 @@ type CLIState struct {
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"` // first line of `<name> --version`, sanitized; may be empty
 	Login     string `json:"login"`
+	// OutsidePath: not installed as far as tasks go, but the runner saw it in a usual per-user place (~/.local/bin,
+	// nvm, …) that is not on its service's PATH (KIN-285). It is never run from there; the place is not sent.
+	OutsidePath bool `json:"outsidePath,omitempty"`
 }
 
 var cliNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
@@ -94,7 +97,8 @@ func (s CLIStatus) Validate() error {
 		if c.Login != LoginSignedIn && c.Login != LoginSignedOut && c.Login != LoginUnknown {
 			return wErr("cli status: login")
 		}
-		if !shortText(c.Version, MaxCLIVersionLen) || !c.Installed && (c.Version != "" || c.Login != LoginUnknown) {
+		if !shortText(c.Version, MaxCLIVersionLen) || !c.Installed && (c.Version != "" || c.Login != LoginUnknown) ||
+			c.Installed && c.OutsidePath {
 			return wErr("cli status: version or state")
 		}
 	}

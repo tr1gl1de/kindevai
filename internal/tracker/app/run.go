@@ -21,8 +21,6 @@ import (
 var (
 	// ErrRunForbidden: the actor sees the project but may not start the agent (or override blockers) (HTTP 403).
 	ErrRunForbidden = errors.New("only the Owner or a project admin may run the agent")
-	// ErrNotLocalProject: the project's tracker is YouTrack; its cards are not run from here (HTTP 409).
-	ErrNotLocalProject = errors.New("the project does not use the local tracker")
 	// ErrRunActive: the card's workflow task is still active; a card has one task (HTTP 409, retry later).
 	ErrRunActive = errors.New("the card's agent task is still active")
 	// ErrAgentUnavailable: the workflow's planner is not configured in this process (HTTP 503).
@@ -80,7 +78,7 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 		case !a.CanRunIssueAgent():
 			return ErrRunForbidden
 		case st.Provider != domain.ProviderLocal:
-			return ErrNotLocalProject
+			return domain.ErrNotLocalTracker
 		}
 		card, err := r.Repo.IssueByNumber(ctx, st.ProjectID, k.Number)
 		if err != nil {

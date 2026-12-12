@@ -93,8 +93,6 @@ func (h *ImportHandler) reply(w http.ResponseWriter, code int, s app.ImportStatu
 	case err == nil:
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.WriteJSON(w, code, importStatusView(s))
-	case errors.Is(err, domain.ErrNotLocalTracker):
-		httpx.WriteError(w, http.StatusConflict, "not_local_tracker", "the project does not use the built-in board")
 	case errors.Is(err, domain.ErrImportUnlinked):
 		httpx.WriteError(w, http.StatusConflict, "not_linked", "the project is not linked to a connected YouTrack project")
 	case errors.Is(err, app.ErrSourceNotConnected):

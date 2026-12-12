@@ -59,7 +59,7 @@ func (r *Repository) QueueState(ctx context.Context) (app.QueueState, error) {
 			}
 		case t.State == domain.TaskAwaitingApproval ||
 			t.State == domain.TaskBlocked && (t.BlockReason == domain.WaitApproval || t.BlockReason == domain.WaitCI):
-			out.Held = append(out.Held, t)
+			out.Held = append(out.Held, app.QueuedTask{Task: t, Priority: tasks.priority[t.ID]})
 		}
 	}
 	rows, err := c.QueryContext(ctx, `SELECT `+planningCols+` FROM planning_runs WHERE `+activePlanning+`

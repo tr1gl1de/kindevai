@@ -49,12 +49,26 @@ test("a project's tracker: default board, columns, switching the source of tasks
   expect(saved.columns.map((c) => c.name)).toEqual(["To do", "Review", "In progress", "Blocked", "Done", "QA"]);
   expect(saved.columns.at(-1)).toMatchObject({ category: "review", wipLimit: 2 });
 
+  const added = await page.request.post(`/api/projects/${id}/issues`, { data: { title: "Read me later" }, headers: { Origin: new URL(page.url()).origin } });
+  expect(added.status()).toBe(201);
   await page.getByRole("button", { name: "Switch to YouTrack" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Switch to YouTrack?" });
   await expect(dialog).toContainText("No data is transferred");
   await dialog.getByRole("button", { name: "Switch to YouTrack" }).click();
   await expect(page.getByRole("region", { name: "YouTrack", exact: true }).getByText("In use")).toBeVisible();
   expect((await tracker(page, id)).provider).toBe("youtrack");
+
+  // KIN-261: the board and its cards are a read-only archive now, for the server too.
+  await expect(page.getByRole("button", { name: "Save board settings" })).toHaveCount(0);
+  const refused = await page.request.post(`/api/projects/${id}/issues`, { data: { title: "Late" }, headers: { Origin: new URL(page.url()).origin } });
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { error: string }).error).toBe("not_local_tracker");
+  await page.goto(`/projects/${id}/board`);
+  await expect(page.getByRole("region", { name: "This board is read-only" })).toBeVisible();
+  await page.getByRole("link", { name: "Read me later" }).click();
+  await expect(page.getByRole("region", { name: "This card is read-only" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  await page.getByRole("link", { name: "Tracker settings" }).click();
   await page.getByRole("button", { name: "Switch to the built-in board" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Switch to the built-in board" }).click();
   await expect(page.getByRole("region", { name: "Built-in board" }).getByText("In use")).toBeVisible();

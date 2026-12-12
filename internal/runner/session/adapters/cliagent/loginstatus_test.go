@@ -220,3 +220,37 @@ func TestLoginStatusCachesTheVersionAndFingerprintsLogins(t *testing.T) {
 		t.Fatal("an installed CLI did not change the fingerprint")
 	}
 }
+
+// KIN-285: a CLI installed only where the service's PATH does not reach (nvm, ~/.local/bin) is reported as such, found
+// within a poll by its fingerprint, and never run.
+func TestLoginStatusReportsACLIOutsideThePath(t *testing.T) {
+	t.Parallel()
+	f := newStatusFixture(t)
+	f.s.UserBins = UserBinDirs(f.home, f.home, "")[3:] // without the machine-wide directories
+	before := f.s.Fingerprint()
+	const at = ".nvm/versions/node/v22.1.0/bin/claude"
+	f.write(at, "#!/bin/sh\ntouch \"$0.ran\"\n")
+	if s := f.inspect()["claude"]; s.OutsidePath {
+		t.Fatalf("a file that cannot run: %+v", s)
+	}
+	bin := filepath.Join(f.home, at)
+	if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: a fake CLI
+		t.Fatal(err)
+	}
+	if f.s.Fingerprint() == before {
+		t.Fatal("the fingerprint did not change")
+	}
+	got := f.inspect()
+	if s := got["claude"]; s.Installed || !s.OutsidePath || s.Version != "" {
+		t.Fatalf("%+v", s)
+	}
+	if got["codex"].OutsidePath {
+		t.Fatal("codex is nowhere")
+	}
+	if b := f.s.Binaries()["claude"]; b.Path != "" || b.Outside != bin {
+		t.Fatalf("binary %+v", b)
+	}
+	if _, err := os.Stat(bin + ".ran"); err == nil {
+		t.Fatal("a CLI outside the PATH was run")
+	}
+}

@@ -14,9 +14,9 @@ import (
 
 func (h *Handler) registerAttachments(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/issues/{key}/attachments", h.attachments)
-	mux.HandleFunc("POST /api/issues/{key}/attachments", h.uploadAttachment)
+	mux.HandleFunc("POST /api/issues/{key}/attachments", h.write(h.uploadAttachment))
 	mux.HandleFunc("GET /api/issues/{key}/attachments/{id}", h.downloadAttachment)
-	mux.HandleFunc("DELETE /api/issues/{key}/attachments/{id}", h.deleteAttachment)
+	mux.HandleFunc("DELETE /api/issues/{key}/attachments/{id}", h.write(h.deleteAttachment))
 }
 
 var attachmentStatus = map[string]int{

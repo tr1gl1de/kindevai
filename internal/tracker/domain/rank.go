@@ -51,7 +51,12 @@ func RankBetween(prev, next Rank) (Rank, error) {
 	if prev != "" && next != "" && prev >= next {
 		return "", ErrRankOrder
 	}
-	r := Rank(between(string(prev), string(next)))
+	var r Rank
+	if prev != "" && next == "" {
+		r = after(string(prev))
+	} else {
+		r = Rank(between(string(prev), string(next)))
+	}
 	if len(r) > MaxRankLen {
 		return "", ErrRankExhausted
 	}
@@ -94,6 +99,28 @@ func between(a, b string) string {
 		return b[:1]
 	}
 	return string(rankDigits[da]) + between(tail(a, 1), "")
+}
+
+// appendWidth is the number of digits after works on: 36^5 steps after the middle of the range.
+const appendWidth = 6
+
+// after is a rank behind a with the space beyond it nearly intact: the next value of a's first appendWidth digits
+// (halving the space as between does would use it up within a few hundred cards added at the end of a column). When
+// those digits are all z, the next ones count.
+func after(a string) Rank {
+	for width := appendWidth; ; width += appendWidth {
+		d := make([]byte, width)
+		for i := range d {
+			d[i] = rankDigits[digitAt(a, i)]
+		}
+		for i := width - 1; i >= 0; i-- {
+			if d[i] != 'z' {
+				d[i] = rankDigits[digitAt(string(d), i)+1]
+				return Rank(strings.TrimRight(string(d), "0"))
+			}
+			d[i] = '0'
+		}
+	}
 }
 
 // SpreadRanks returns n ranks spaced evenly over the whole range, in order: the ranks of a column rebuilt after

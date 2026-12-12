@@ -67,6 +67,8 @@ const (
 	MaxCommentBytes     = 16 << 10
 	MaxBlockedNoteLen   = 1000 // runes
 	MaxIssuesPerProject = 10_000
+	MaxCommentsPerIssue = 2000
+	MaxLinksPerIssue    = 200 // in either direction
 )
 
 // printable reports UTF-8 text of at most maxLen runes without control characters other than newline and tab.

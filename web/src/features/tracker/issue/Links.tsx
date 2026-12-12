@@ -25,6 +25,7 @@ function linkError(t: TFunction, e: unknown, key: string, other: string): string
     if (e.detail === "link_cycle") return t("issue.linkCycle", { key, other });
     if (e.detail === "link_issue_unknown") return t("issue.linkUnknown", { key: other });
     if (e.detail === "self_link") return t("issue.linkSelf");
+    if (e.detail === "too_many_links") return t("issue.linkLimit");
   }
   return errorMessage(t, e);
 }

@@ -232,7 +232,8 @@ type acceptanceEnv struct {
 	runnerID string
 	other    string // a second approved runner of the project
 	pool     *onePool
-	start    func() // starts the outbox and inbox dispatchers
+	start    func()         // starts the outbox and inbox dispatchers
+	api      *http.ServeMux // the tracker's routes: boards, cards, runs, blockers (KIN-253)
 }
 
 func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
@@ -265,6 +266,21 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
 	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
+	// The built-in tracker, as serve wires it: YouTrack tasks go the same way with it (KIN-253).
+	identity, err := newIdentity(t.Context(), inst, audit, msg.Outbox, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trk := newTracker(inst, identity, audit, logger)
+	integ.Service.Trackers = integrationTrackers{trk.Service}
+	if _, err := wireAttachments(apv.Workflow, inst, workflow.DefaultAttachmentLimits(), channel, logger); err != nil {
+		t.Fatal(err)
+	}
+	wireCardAttachments(trk.Service, apv.Workflow, inst)
+	api := http.NewServeMux()
+	trk.HTTP.Register(api)
+	wireTrackerWorkflow(trk, apv.Workflow, logger).Register(api)
+	wireBlockers(inst.DB, trk, apv, &blockerRunners{}).Register(api)
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
 	runnerID, _ := cp.seed(t, "p1")
 	other := cp.enrollRunner(t, "p1")
@@ -281,7 +297,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 		t.Fatal(err)
 	}
 	start := func() { t.Cleanup(msg.start(ctx)) } // stops before inst.Close (cleanups are last in, first out)
-	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, start: start}
+	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, start: start, api: api}
 }
 
 // enrollRunner enrolls one more runner on a seeded Control Plane and approves it for projects.
@@ -374,6 +390,9 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
 	ctx := t.Context()
+	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN"); err != nil {
+		t.Fatal(err)
+	}
 	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")
 	if err != nil {
 		t.Fatal(err)

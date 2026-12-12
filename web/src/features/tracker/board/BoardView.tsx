@@ -222,11 +222,18 @@ export function BoardView({
   const blockClicks = () => {
     allowClicks.current?.();
     const block = (e: Event) => e.preventDefault();
+    const stop = () => {
+      window.removeEventListener("click", block, true);
+      window.removeEventListener("pointerdown", stop, true);
+    };
     window.addEventListener("click", block, true);
-    allowClicks.current = () => window.removeEventListener("click", block, true);
+    // A new press means the drag is over, also when its end was never reported (the window lost the pointer).
+    window.addEventListener("pointerdown", stop, true);
+    allowClicks.current = stop;
   };
   const dragOver = () => {
-    window.setTimeout(() => allowClicks.current?.(), 50);
+    const stop = allowClicks.current; // this drag's: the next one may start before the timeout
+    window.setTimeout(() => stop?.(), 50);
   };
 
   const onDragStart = ({ active }: DragStartEvent) => {

@@ -263,6 +263,24 @@ describe("first-run checklist on the overview", () => {
     await expectAccessible(container);
   });
 
+  it.each([
+    ["en", "Link your Telegram", "To do", /^Finish setup/, "Step 4. Link your Telegram"],
+    ["ru", "Привяжите свой Telegram", "Предстоит", /^Завершите настройку/, "Шаг 4. Привяжите свой Telegram"],
+  ] as const)("names what is left when the bot is connected but the account is not linked: %s (KIN-298)", async (lng, label, todo, banner, heading) => {
+    signedIn();
+    installation({ projects: [project] });
+    server.use(
+      http.get("/api/telegram/settings", () => json({ configured: true, botUsername: "kin_bot", appShortName: "app", tokenSet: true, updatedAt: null })),
+      http.get("/api/telegram/link", () => json({ configured: true, identity: null, request: null })),
+    );
+    await renderApp("/", lng);
+    const card = await screen.findByRole("region", { name: banner });
+    const link = within(card).getByRole("link", { name: label });
+    expect(link.closest("li")).toHaveTextContent(`${label}${todo}`);
+    await userEvent.setup().click(link);
+    expect(await screen.findByRole("heading", { level: 2, name: heading })).toBeInTheDocument();
+  });
+
   it("is in Russian too", async () => {
     signedIn();
     installation();

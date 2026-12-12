@@ -21,8 +21,8 @@ import (
 
 // LoginStatus tells, for every AI CLI, whether it is installed, its version and whether it is signed in (KIN-281, KB
 // KIN-A-22). It asks the CLI's documented status command and looks only at the exit code: the output, which may name
-// an account, is never read. A CLI version without that command is judged by its login file being there; the content
-// of a login file is never read. What is not clear stays unknown.
+// an account, is never read. A login in the runner's own store, and a CLI version without that command, are judged by
+// the file's metadata; the content of a login file is never read here nor given to the CLI asked. What is not clear stays unknown.
 type LoginStatus struct {
 	// Home is the CLIs' HOME and LookPath finds a CLI (as for the attempts' adapters).
 	Home     string
@@ -54,8 +54,15 @@ func (Claude) StatusArgs(version string) []string {
 	return []string{"auth", "status"}
 }
 
-// LoginFiles are where, relative to HOME, a login of the CLI is kept.
+// LoginFiles are where, relative to HOME, a login of the CLI is kept, the CLI's own file first.
 func (Claude) LoginFiles() []string { return []string{".claude/.credentials.json", ClaudeTokenFile} }
+
+// StoredLogin: the token of `ai-runner cli-login claude`, private to this user (else it is never used) and within its
+// lifetime since it was written. Whether it was revoked shows only when a task uses it.
+func (Claude) StoredLogin(home string, now time.Time) bool {
+	fi, err := os.Lstat(filepath.Join(home, ClaudeTokenFile))
+	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o077 == 0 && now.Before(fi.ModTime().Add(ClaudeTokenLifetime))
+}
 
 // StatusArgs is Codex's sign-in status command, nil when the version printed by the CLI predates it.
 func (Codex) StatusArgs(version string) []string {
@@ -67,6 +74,9 @@ func (Codex) StatusArgs(version string) []string {
 
 // LoginFiles are where, relative to HOME, a login of the CLI is kept.
 func (Codex) LoginFiles() []string { return []string{".codex/auth.json"} }
+
+// StoredLogin: the runner keeps no Codex login of its own (`codex login` writes auth.json).
+func (Codex) StoredLogin(string, time.Time) bool { return false }
 
 // statusDialects are the CLIs reported, in this order.
 func statusDialects() []Dialect { return []Dialect{Claude{}, Codex{}} }
@@ -101,11 +111,9 @@ func (s *LoginStatus) inspect(ctx context.Context, d Dialect) protocol.CLIState 
 		return c
 	}
 	c.Installed = true
-	// The environment and HOME of an attempt, in an empty directory: no project's settings take part.
-	env, err := (&Adapter{Dialect: d, Config: Config{Binary: bin, Home: s.Home}}).env()
-	if err != nil {
-		return c
-	}
+	// The environment and HOME of an attempt but for the stored token, in an empty directory: no project's settings
+	// take part.
+	env := (&Adapter{Dialect: d, Config: Config{Binary: bin, Home: s.Home}}).baseEnv(nil)
 	dir, err := os.MkdirTemp("", "kindev-status-")
 	if err != nil {
 		return c
@@ -114,7 +122,11 @@ func (s *LoginStatus) inspect(ctx context.Context, d Dialect) protocol.CLIState 
 	if c.Version = s.version(ctx, bin, env, dir); c.Version == "" {
 		return c // it does not run
 	}
-	usable := d.LoggedIn(s.Home, nil, time.Now())
+	if d.StoredLogin(s.Home, time.Now()) {
+		c.Login = protocol.LoginSignedIn
+		return c
+	}
+	usable := regular(s.Home, d.LoginFiles()[0])
 	args := d.StatusArgs(c.Version)
 	if args == nil {
 		c.Login = fileLogin(usable, s.GOOS)
@@ -177,7 +189,9 @@ func (s *LoginStatus) version(ctx context.Context, bin string, env []string, dir
 	if err != nil {
 		return ""
 	}
-	v = versionLine(string(out))
+	if v = versionLine(string(out)); v == "" {
+		return "" // asked again next time
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.versions == nil || len(s.versions) > 16 { // an updated CLI leaves its old entry behind

@@ -133,22 +133,35 @@ func TestLoginStatusOfEachCLI(t *testing.T) {
 	}
 }
 
-// The token stored by `ai-runner cli-login claude` counts until it expires.
+// The token stored by `ai-runner cli-login claude` counts until it expires. It is judged by the file's metadata alone:
+// neither this process nor the CLI it asks gets the token.
 func TestLoginStatusWithTheRunnersClaudeToken(t *testing.T) {
 	t.Parallel()
 	f := newStatusFixture(t, "claude")
-	f.write("claude.exit", "0")
-	now := time.Now()
-	if err := SaveClaudeToken(f.home, testToken, now); err != nil {
+	f.write("claude.exit", "1") // what the CLI says without the token
+	if err := SaveClaudeToken(f.home, testToken, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	token := filepath.Join(f.home, ClaudeTokenFile)
+	if err := os.WriteFile(token, []byte("unreadable content"), 0o600); err != nil { // the content plays no part
 		t.Fatal(err)
 	}
 	if s := f.inspect()["claude"]; s.Login != protocol.LoginSignedIn {
 		t.Fatalf("%+v", s)
 	}
-	if err := SaveClaudeToken(f.home, testToken, now.Add(-2*ClaudeTokenLifetime)); err != nil {
+	if strings.Contains(f.calls(), "TOKEN") {
+		t.Fatalf("the CLI got the token: %q", f.calls())
+	}
+	if err := os.Chmod(token, 0o644); err != nil { //nolint:gosec // G302: a token others can read is never used
 		t.Fatal(err)
 	}
-	f.write("claude.exit", "1")
+	if s := f.inspect()["claude"]; s.Login != protocol.LoginSignedOut {
+		t.Fatalf("token others can read: %+v", s)
+	}
+	old := time.Now().Add(-ClaudeTokenLifetime - time.Hour)
+	if err := errors.Join(os.Chmod(token, 0o600), os.Chtimes(token, old, old)); err != nil {
+		t.Fatal(err)
+	}
 	if s := f.inspect()["claude"]; s.Login != protocol.LoginSignedOut {
 		t.Fatalf("expired token: %+v", s)
 	}

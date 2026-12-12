@@ -298,7 +298,7 @@ export interface Runner {
 /** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
 export type CLILogin = "signed_in" | "signed_out" | "unknown";
 
-/** KIN-281: self-reported and informational; refreshed within about 15 s of a sign-in, without a runner restart. */
+/** KIN-281: self-reported and informational; refreshed within about 15 s of a sign-in (macOS keychain: 5 min), without a runner restart. */
 export interface CLIStatus {
   /** claude, codex (a newer runner may report others). */
   name: string;

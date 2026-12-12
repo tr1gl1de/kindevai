@@ -88,7 +88,7 @@ Running it again is safe.
     ```
 
     Codex reads the key only from a pipe; with a ChatGPT account use `ai-runner cli-login codex -- --device-auth`.
-    The runner reports the result within about 15 seconds, no restart needed.
+    The runner reports the result within about 15 seconds (a macOS keychain login: up to 5 minutes), no restart needed.
 
     For a system service, pass its CLI home: the installer prints the exact
     `sudo -u kindevai-runner ai-runner cli-login claude --cli-home …` line.

@@ -24,6 +24,7 @@ func CLIStatusMessages(rec CLIStatusRecorder, logger *slog.Logger) map[string]Me
 			var st protocol.CLIStatus
 			err := decode(env.Payload, &st)
 			if err == nil {
+				st = st.Normalized()
 				err = st.Validate()
 			}
 			if err != nil {

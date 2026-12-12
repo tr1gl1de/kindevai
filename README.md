@@ -927,7 +927,7 @@ ai-runner cli-login status --cli-home <dir>                    # what each CLI i
 
 The runner also tells the panel whether each CLI is installed, its version and whether it is signed in
 (`claude auth status` / `codex login status`, the exit code only; never a token, an account or a path): on connect,
-every 5 minutes and within about 15 seconds of a sign-in. `GET /api/runners` carries it as `clis`, with the commands to
+every 5 minutes and within about 15 seconds of a change to a login file (a macOS keychain login: up to 5 minutes). `GET /api/runners` carries it as `clis`, with the commands to
 sign in on that machine. It is informational: routing and permissions ignore it (KIN-281).
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as

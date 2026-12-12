@@ -3,6 +3,7 @@
 # $HOME/claude.exit set its version and the status command's exit code ("hang": it never ends). The status command prints
 # an account and a key, which must never leave the runner.
 echo "claude $*" >> "$HOME/calls"
+if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "TOKEN" >> "$HOME/calls"; fi
 if [ "$1" = "--version" ]; then
 	echo "$(cat "$HOME/claude.version" 2>/dev/null || echo 2.1.346) (Claude Code)"
 	exit 0

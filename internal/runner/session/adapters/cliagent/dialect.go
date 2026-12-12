@@ -37,6 +37,9 @@ type Dialect interface {
 	// printed has none (KIN-281); LoginFiles are where, relative to HOME, its login is kept.
 	StatusArgs(version string) []string
 	LoginFiles() []string
+	// StoredLogin reports a usable login in the runner's own store in home, judged by file metadata alone (LoggedIn and
+	// LoginEnv read it).
+	StoredLogin(home string, now time.Time) bool
 }
 
 // Parser turns one line of a CLI's JSONL output into events (none for lines that are not events).

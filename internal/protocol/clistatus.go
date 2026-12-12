@@ -1,6 +1,9 @@
 package protocol
 
-import "regexp"
+import (
+	"regexp"
+	"slices"
+)
 
 // AI CLI sign-in status (KIN-281, KB KIN-A-18): for each AI CLI whether it is installed, its version and whether it is
 // signed in. The runner sends runner.cli.status (fire-and-forget) when a link opens, when something changed and at
@@ -58,6 +61,21 @@ type CLIState struct {
 }
 
 var cliNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+
+// Normalized maps the values a newer runner may use to the ones known here: another login state is unknown, another
+// layout custom.
+func (s CLIStatus) Normalized() CLIStatus {
+	if s.Layout != LayoutUser && s.Layout != LayoutSystem {
+		s.Layout = LayoutCustom
+	}
+	s.CLIs = slices.Clone(s.CLIs)
+	for i, c := range s.CLIs {
+		if c.Login != LoginSignedIn && c.Login != LoginSignedOut {
+			s.CLIs[i].Login = LoginUnknown
+		}
+	}
+	return s
+}
 
 // Validate checks the status: known values, unique names, printable bounded versions.
 func (s CLIStatus) Validate() error {

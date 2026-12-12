@@ -12,6 +12,7 @@ import { useNotify } from "../../ui/notify";
 import { AddRunnerDialog } from "./AddRunner";
 import { useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "./api";
 import { UsageIndicator, usageSortValue } from "./CliUsage";
+import { EgressCheckNotice } from "./EgressCheck";
 import { StatusBadge } from "./StatusBadge";
 import "./runners.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -23,7 +24,8 @@ export function RunnersPage() {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
   // KIN-162: with no runner the empty state carries the one primary action instead of the heading.
-  const empty = useRunners().data?.length === 0;
+  const runners = useRunners();
+  const empty = runners.data?.length === 0;
   const add = (
     <Button variant="primary" onClick={() => setAdding(true)}>
       {t("runners.add")}
@@ -36,6 +38,7 @@ export function RunnersPage() {
         {!empty && add}
       </div>
       <Intro text={t("runners.intro")} more={t("runners.introMore")} />
+      <EgressCheckNotice runners={runners.data ?? []} />
       <RunnerList enroll={add} />
       <PendingTokens />
       {adding && <AddRunnerDialog onClose={() => setAdding(false)} />}

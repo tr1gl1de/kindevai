@@ -902,6 +902,40 @@ export interface NetworkProxy {
   url?: string;
 }
 
+/** KIN-289: what a runner's AI CLIs leave from; verdict "" passed, else the code. */
+export interface EgressRoute {
+  clis: string[];
+  ipv4: string;
+  ipv6: string;
+  ipv6Open: boolean;
+  /** The IPv6 range to confirm (its /64), "" without IPv6. */
+  confirmIpv6: string;
+  code: string;
+  verdict: string;
+}
+
+/** KIN-289: GET /api/network/runner-checks. legacy: a runner from before the check, works as if skipped. */
+export interface RunnerCheck {
+  runnerId: string;
+  mode: "undecided" | "check" | "skip" | "legacy";
+  decidedAt: string | null;
+  supported: boolean;
+  strict: boolean;
+  expectedIpv4: string;
+  expectedIpv6: string;
+  state: "passed" | "failed" | "unknown";
+  code: string;
+  routes: EgressRoute[];
+  checkedAt: string | null;
+}
+
+/** PUT /api/network/runner-checks/{id}; without ipv4 the current addresses stay. */
+export interface RunnerCheckRequest {
+  mode: "undecided" | "check" | "skip";
+  ipv4?: string;
+  ipv6?: string;
+}
+
 export interface NetworkProfile {
   id: string;
   name: string;

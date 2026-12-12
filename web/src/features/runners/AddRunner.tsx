@@ -15,6 +15,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useCreateEnrollmentToken, useEnrollmentTokens, useRunner, useRunnerAction } from "./api";
 import { addressReach, ciApplies, defaultInstallOptions, installCommand, installDocsUrl, platforms, serverAddress, type InstallOptions } from "./install";
+import { EgressCheckSection } from "./EgressCheck";
 import { runnersKey } from "./queries";
 import { ProjectsForm } from "./RunnerPage";
 import "./runners.css";
@@ -265,6 +266,7 @@ function EnrolledRunner({ runner: r }: { runner: Runner }) {
         ]}
       />
       {r.status === "pending" && <Approval runner={r} />}
+      {stateOf(r) === "online" && <EgressCheckSection runner={r} headingLevel={3} />}
     </div>
   );
 }

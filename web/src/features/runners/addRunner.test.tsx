@@ -135,7 +135,7 @@ describe("add runner", () => {
     expect(cp.approved).toEqual({ projectIds: ["p1"] });
 
     cp.runner = { ...cp.runner!, availability: "online" };
-    expect(await within(dialog).findByText("build-box is online and ready for work.", undefined, poll)).toBeInTheDocument();
+    expect(await within(dialog).findByText("build-box is online.", undefined, poll)).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open runner" })).toHaveAttribute("href", "/runners/r1");
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

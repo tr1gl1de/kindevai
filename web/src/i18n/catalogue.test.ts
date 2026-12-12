@@ -20,7 +20,7 @@ const ALLOWED_LATIN = new Set([
   "Kindevai", "Kibi", "YouTrack", "Telegram", "Mini", "App", "GitHub", "Actions", "BotFather", "Claude", "Code", "Codex", "Docker",
   "Caddy", "Windows", "WSL2", "macOS", "Linux", "iPhone", "Android", "Markdown", "asciicast",
   // abbreviations and formats
-  "CLI", "CI", "CPU", "PR", "IP", "IPv4", "IPv6", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
+  "CLI", "CI", "CPU", "PR", "IP", "IPv4", "IPv6", "VPN", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
   "CSV", "CIDR", "PIN", "UI", "README", "SHA-256", "Ed25519", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
   // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
   "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",

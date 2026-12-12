@@ -26,6 +26,7 @@ import {
 } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { CliUsageSection } from "./CliUsage";
+import { EgressCheckSection } from "./EgressCheck";
 import { MirrorsSection } from "./Mirrors";
 import { StatusBadge } from "./StatusBadge";
 import { TerminalSection } from "./terminal/TerminalSection";
@@ -117,6 +118,7 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         />
       </Card>
 
+      {(r.status === "approved" || r.status === "disabled") && <EgressCheckSection runner={r} />}
       {(r.status === "approved" || r.status === "disabled") && <RunnerWork runnerId={r.id} />}
       {r.status !== "pending" && <CliUsageSection runner={r} />}
       {r.status !== "pending" && <CapabilitiesSection runner={r} />}

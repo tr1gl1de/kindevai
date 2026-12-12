@@ -1,15 +1,21 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTelegramLaunch } from "./TelegramContext";
-import { onTelegramEvent, setupBackButton, setupMainButton } from "./webapp";
+import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
 
 const DETAIL = /^\/(projects|tasks|runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
+
+const BOARD = /^\/projects\/[^/]+\/board$/;
+const CARD = /^\/issues\/[^/]+$/;
 
 /** The list page above a detail page, or null for top-level pages (which get no Back button). */
 export function parentPath(pathname: string): string | null {
   const revision = REVISION.exec(pathname);
   if (revision) return revision[1]!;
+  // KIN-249: a board is under its project; a card opened by a link leads to the last board.
+  if (BOARD.test(pathname)) return pathname.replace(/\/board$/, "");
+  if (CARD.test(pathname)) return "/board";
   const detail = DETAIL.exec(pathname);
   return detail ? `/${detail[1]}` : null;
 }
@@ -37,6 +43,30 @@ export function useTelegramBackButton() {
       else void navigate(-1);
     });
   }, [tg, parent, first, navigate]);
+}
+
+/** Allows or stops closing the Mini App with a downward swipe over the page (Bot API 7.7; older clients ignore it). */
+function setupVerticalSwipes(allowed: boolean) {
+  postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: allowed });
+}
+
+/**
+ * Keeps Telegram from minimising the Mini App on a downward swipe while the page is open (KIN-249): on the board the
+ * same gesture drags a card. The app still closes from Telegram's header.
+ */
+export function useTelegramNoSwipeClose() {
+  const tg = useTelegramLaunch();
+  useEffect(() => {
+    if (!tg) return;
+    setupVerticalSwipes(false);
+    return () => setupVerticalSwipes(true);
+  }, [tg]);
+}
+
+/** useTelegramBackButton as a component: the shell loads it only inside Telegram. */
+export function TelegramBackButton() {
+  useTelegramBackButton();
+  return null;
 }
 
 export interface MainButtonOptions {

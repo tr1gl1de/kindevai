@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { Me, TelegramLinkStatus, TelegramSettings } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
-import { applyThemeParams, parseLaunch, startPath, startTarget, type TelegramLaunch } from "./webapp";
+import { applyThemeParams, parseLaunch, startTarget, type TelegramLaunch } from "./webapp";
+import { startPath } from "./StartRedirect";
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%2C%22first_name%22%3A%22Ann%22%2C%22language_code%22%3A%22ru%22%7D&auth_date=1800000000&hash=abc";
 const launch = (startParam = ""): TelegramLaunch => ({ initData: INIT, startParam, languageCode: "ru" });
@@ -35,6 +36,19 @@ describe("Telegram launch data", () => {
     // KIN-144: the digest of folded task updates opens the task list.
     expect(startTarget("tasks_all")).toEqual({ kind: "tasks", token: "all" });
     expect(startPath({ kind: "tasks", token: "all" })).toBe("/tasks");
+  });
+
+  it("maps the built-in tracker's deep links to the card, the board and the blockers (KIN-249)", () => {
+    const open = (param: string) => {
+      const target = startTarget(param);
+      return target && startPath(target);
+    };
+    expect(open("issue_PAY-12")).toBe("/issues/PAY-12");
+    expect(open("issue_nope")).toBeNull();
+    expect(open("board_p1")).toBe("/projects/p1/board");
+    expect(open("blockers_all")).toBe("/blockers");
+    expect(open("blockers_p1")).toBe("/blockers?projectId=p1");
+    expect(open("board_p1/../x")).toBeNull();
   });
 
   it("applies only colour theme params as --tg-theme-* variables", () => {

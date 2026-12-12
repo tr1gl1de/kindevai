@@ -13,29 +13,11 @@ import { ArchiveNotice } from "../ArchiveNotice";
 import { useBoard } from "./api";
 import { BoardFilterBar } from "./BoardFilters";
 import { BoardView } from "./BoardView";
+import { lastBoard, rememberBoard } from "./lastBoard";
 import { activeFilterCount, NO_FILTERS, readFilters, writeFilters, type BoardFilters } from "./model";
 import "../styles";
 
 // KIN-245: the kanban board of a project, /projects/:id/board (RFC KB KIN-A-34 §6).
-
-/** The last board opened, for the Board entry of the navigation. */
-export const LAST_BOARD_KEY = "kindevai.lastBoard";
-
-function rememberBoard(projectId: string) {
-  try {
-    localStorage.setItem(LAST_BOARD_KEY, projectId);
-  } catch {
-    // storage may be unavailable (private mode, a Mini App webview): the nav then opens the first project's board
-  }
-}
-
-function lastBoard(): string | null {
-  try {
-    return localStorage.getItem(LAST_BOARD_KEY);
-  } catch {
-    return null;
-  }
-}
 
 /** Members (Owner, project admins, members) move and create cards; everyone who sees the project sees the board. */
 export const canEditBoard = (me: Me, p: Project) => me.role === "owner" || p.myRole === "project_admin" || p.myRole === "member";

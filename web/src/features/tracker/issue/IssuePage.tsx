@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
@@ -13,6 +13,7 @@ import { RelativeTime } from "../../../ui/RelativeTime";
 import { UnsavedChangesGuard } from "../../../ui/unsaved";
 import { CardAttachments } from "../../cardAttachments/CardAttachments";
 import { ArchiveNotice } from "../ArchiveNotice";
+import { rememberBoard } from "../board/lastBoard";
 import { AgentPanel } from "./AgentPanel";
 import { useTrackerSettings } from "../settings/api";
 import { useDeleteIssue, useIssuePage } from "./api";
@@ -58,6 +59,8 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
   const { t } = useTranslation();
   const settings = useTrackerSettings(issue.projectId);
   const archived = isArchived(issue);
+  // /board, where Telegram's Back button leads from a card opened by a link, is then this card's board (KIN-249).
+  useEffect(() => rememberBoard(issue.projectId), [issue.projectId]);
   return (
     <article className="issue-page">
       <Breadcrumb back={{ to: `/projects/${encodeURIComponent(issue.projectId)}/board`, label: t("issue.back"), className: "tap-link" }} />

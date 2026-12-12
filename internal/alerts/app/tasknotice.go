@@ -81,12 +81,49 @@ type TaskEventRequest struct {
 	Key                                 string // the event's idempotency key, e.g. task/<id>/<event>/<seq>
 	TaskID, ProjectID, Title, CreatedBy string
 	Event                               domain.TaskEvent
-	// Participants of the plan discussion who were not on its page (plan_answer only): its only recipients.
+	// Participants are the event's only recipients: the plan discussion's participants who were not on its page
+	// (plan_answer), or the people a card's blocker concerns (card events, where CreatedBy is who caused it).
 	Participants []string
 }
 
 // MaxParticipants bounds the recipients of a plan chat answer.
 const MaxParticipants = 100
+
+// CardBlocked is a card of the built-in tracker that got a new blocker (KIN-249).
+type CardBlocked struct {
+	Key                    string // the event's idempotency key
+	CardID, CardKey, Title string
+	ProjectID              string
+	// BlockedBy and BlockedByID are the open card it waits for; empty when the card sits in a blocked column.
+	BlockedBy, BlockedByID string
+	// People are the users it waits for and the card's assignee; none of them in the project means the Owners.
+	People []string
+	// Actor is the user who caused it: they know already.
+	Actor string
+}
+
+// CardBlockers tells whether a card's blocker still holds it (the tracker context); blockedByID is empty for a card
+// in a blocked column.
+type CardBlockers interface {
+	StillBlocked(ctx context.Context, cardID, blockedByID string) (bool, error)
+}
+
+// NotifyCardBlocked stores a notice of the blocker for each person it concerns. Like a blocked task it follows the
+// task_blocked preference and the project's mute, and joins the grouping and the rate cap of the task notices.
+func (s *Service) NotifyCardBlocked(ctx context.Context, e CardBlocked) error {
+	ev := domain.TaskEvent{Kind: domain.TaskEventCardBlocked, Card: e.CardKey}
+	if !domain.ValidCardKey(e.CardKey) {
+		return &domain.ValidationError{Field: "cardKey", Code: "invalid"}
+	}
+	if e.BlockedBy != "" || e.BlockedByID != "" {
+		if !domain.ValidCardKey(e.BlockedBy) || e.BlockedByID == "" {
+			return &domain.ValidationError{Field: "blockedBy", Code: "invalid"}
+		}
+		ev.Kind, ev.BlockedBy, ev.BlockedByID = domain.TaskEventCardBlockedBy, e.BlockedBy, e.BlockedByID
+	}
+	return s.NotifyTaskEvent(ctx, TaskEventRequest{Key: e.Key, TaskID: e.CardID, ProjectID: e.ProjectID,
+		Title: e.CardKey + " " + e.Title, CreatedBy: e.Actor, Participants: e.People, Event: ev})
+}
 
 // NotifyTaskEvent stores a notice of the event for each of its recipients: the Owners, the project's admins and
 // the task's author while still a member (KIN-62), or the plan discussion's participants who still see the project
@@ -120,11 +157,18 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 			return err
 		}
 		var users []string
-		if e.Event.Kind == domain.TaskEventPlanAnswer {
+		if e.Event.Kind == domain.TaskEventPlanAnswer || e.Event.Kind.Card() {
 			for _, u := range e.Participants {
 				if aud.sees(u) {
 					users = append(users, u)
 				}
+			}
+			if e.Event.Kind.Card() {
+				if len(users) == 0 { // nobody in particular, or only people who left the project
+					users = slices.Clone(aud.owners)
+				}
+				// A card that waits only for who blocked it waits for nobody else: the Owners are not told instead.
+				users = slices.DeleteFunc(users, func(u string) bool { return u == e.CreatedBy })
 			}
 		} else {
 			users = append(append(users, aud.owners...), aud.admins...)
@@ -185,6 +229,7 @@ func (s *Service) taskAudience(ctx context.Context, projectID string) (audience,
 const (
 	startTaskPrefix = "task_"
 	startTaskList   = "tasks_all"
+	startCardPrefix = "issue_" // KIN-249
 	// taskChatFragment opens the task page at its plan chat, like the Mini App link (KIN-145).
 	taskChatFragment = "#chat"
 )
@@ -303,7 +348,8 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 	}
 	var kept []domain.NoticeGroup
 	var dropped []int64
-	// still is the notices the user may still get: the project exists and is visible, the type wanted, not muted.
+	// still is the notices the user may still get: the project exists and is visible, the type wanted, not muted, a
+	// card still blocked.
 	still := func(ns []domain.TaskNotice) ([]domain.TaskNotice, error) {
 		var keep []domain.TaskNotice
 		for _, n := range ns {
@@ -315,6 +361,16 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 			if p.gone || !p.aud.sees(u) || !prefs.Wants(typ) || prefs.Muted(n.ProjectID) {
 				dropped = append(dropped, n.ID)
 				continue
+			}
+			if n.Event.Kind.Card() && s.Cards != nil { // a card dragged back or finished in the meantime waits for nobody
+				held, err := s.Cards.StillBlocked(ctx, n.TaskID, n.Event.BlockedByID)
+				if err != nil {
+					return nil, fmt.Errorf("checking a card's blocker: %w", err)
+				}
+				if !held {
+					dropped = append(dropped, n.ID)
+					continue
+				}
 			}
 			keep = append(keep, n)
 		}
@@ -365,7 +421,12 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		typ, _ := last.Event.Kind.Type()
 		p := SendPayload{ChatID: chat, Text: domain.RenderTaskEvents(prefs.Language, last.Title, proj.name, g.Events()),
 			Button: domain.ButtonLabel(prefs.Language, typ), StartParam: startTaskPrefix + g.TaskID}
-		if web := s.webURL("/tasks/" + g.TaskID + taskChatFragment); web != "" {
+		page := "/tasks/" + g.TaskID + taskChatFragment
+		if last.Event.Kind.Card() {
+			card := last.Event.CardKey()
+			p.Button, p.StartParam, page = domain.CardButtonLabel(prefs.Language, card), startCardPrefix+card, "/issues/"+card
+		}
+		if web := s.webURL(page); web != "" {
 			p.WebURL, p.WebButton = web, domain.WebButtonLabel(prefs.Language)
 		}
 		ordering := ""

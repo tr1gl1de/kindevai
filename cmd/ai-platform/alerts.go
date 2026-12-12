@@ -36,6 +36,8 @@ import (
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	terminalapp "github.com/tr1gl1de/kindevai/internal/runners/terminal/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	trackernotify "github.com/tr1gl1de/kindevai/internal/tracker/adapters/notify"
+	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
@@ -119,6 +121,14 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 // alertsPublicURL gives the Alert Center the first --public-url origin for the "Open in browser" buttons (KIN-144).
 func alertsPublicURL(alerts server.Module, publicURL string) {
 	alerts.(*alertshttp.Handler).Service.PublicURL = taskLinkBase(publicURL)
+}
+
+// wireCardNotices tells people about a card's new blocker in Telegram (KIN-249): the tracker announces it through the
+// outbox, the Alert Center groups it with the task notices and drops it when the blocker is already gone.
+func wireCardNotices(trk *trackerapp.Service, msg *messagingModule, alerts server.Module) {
+	svc := alerts.(*alertshttp.Handler).Service
+	svc.Cards, trk.Notifier = trk, trackernotify.Notifier{Outbox: msg.Outbox}
+	msg.Outbox.Handle(trackernotify.TopicCardBlocked, alertsevents.Handlers{Svc: svc}.CardBlocked)
 }
 
 // alertRetentionPause lets other writers in between alert retention batches.

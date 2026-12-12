@@ -30,6 +30,8 @@ type writeRule struct {
 
 var writeRules = []writeRule{
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/app/installations/\d+/access_tokens$`)},
+	// The App manifest flow (KIN-280): exchanging the Owner's one-time code creates nothing in any repository.
+	{methods: "POST", path: regexp.MustCompile(`^/app-manifests/[A-Za-z0-9_-]+/conversions$`)},
 	{methods: "POST", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls$`), field: "base", require: true},
 	{methods: "PATCH", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls/\d+$`), field: "base"},
 	{methods: "PUT", path: regexp.MustCompile(`(?i)^/repos/[^/]+/[^/]+/pulls/\d+/merge$`), merge: true},

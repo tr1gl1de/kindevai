@@ -509,6 +509,12 @@ func (s *Service) Repositories(ctx context.Context, actor auth.Principal, query 
 	return out, nil
 }
 
+// SyncRepositories queues a sync with GitHub in the caller's transaction: the App's installations were just read
+// (KIN-280), so a repository the Owner gave the App shows up without waiting for the next scheduled sync.
+func (s *Service) SyncRepositories(ctx context.Context) error {
+	return s.enqueueGitHub(ctx, TopicSync, "", map[string]string{"reason": "app_checked"})
+}
+
 // RefreshRepositories queues a sync with GitHub now (Owner only, audited).
 func (s *Service) RefreshRepositories(ctx context.Context, actor auth.Principal) error {
 	if err := ownerOnly(actor); err != nil {

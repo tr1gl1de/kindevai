@@ -258,7 +258,7 @@ describe("notification preferences", () => {
     const section = await screen.findByRole("region", { name: "Notifications" });
     const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
     expect(await within(types).findAllByRole("checkbox")).toHaveLength(8);
-    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task is blocked",
+    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task or card is blocked",
       "The agent returned files"]) {
       expect(within(types).getByRole("checkbox", { name })).toBeInTheDocument();
     }

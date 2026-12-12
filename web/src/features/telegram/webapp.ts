@@ -202,7 +202,7 @@ interface TelegramHost {
 /** The web client (web.telegram.org) hosts the app in an iframe; signalReady and followTheme talk only to it. */
 const WEB_CLIENT_ORIGIN = "https://web.telegram.org";
 
-function postEvent(type: string, data: object) {
+export function postEvent(type: string, data: object) {
   const host = window as unknown as TelegramHost;
   try {
     if (host.TelegramWebviewProxy) host.TelegramWebviewProxy.postEvent(type, JSON.stringify(data));
@@ -337,15 +337,15 @@ export function seedLocale(launch: TelegramLaunch | null, storageKey: string) {
   }
 }
 
-export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact";
+export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact" | "issue" | "board" | "blockers";
 
 /**
  * Splits a start parameter into its kind and token: link/invite flows before sign-in, approval/alert/task/tasks deep
  * links from Telegram notifications (KIN-40, KIN-62, KIN-144) after it; artifact_<task>_<file> (KIN-134) for a file
- * the bot could not send.
+ * the bot could not send; issue_<KEY-n>, board_<project> and blockers_all|<project> (KIN-249) for the built-in tracker.
  */
 export function startTarget(startParam: string): { kind: StartKind; token: string } | null {
-  const m = /^(link|invite|approval|alert|tasks|task|artifact)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
+  const m = /^(link|invite|approval|alert|tasks|task|artifact|issue|board|blockers)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
   return m ? { kind: m[1] as StartKind, token: m[2]! } : null;
 }
 
@@ -354,24 +354,3 @@ export const taskChatHash = "#chat";
 
 /** URL fragment that opens a task page at one returned file's preview (KIN-134). */
 export const fileHash = (artifactId: string) => `#file-${artifactId}`;
-
-/** The page a notification's deep link opens after sign-in; null for the pre-sign-in flows. */
-export function startPath(target: { kind: StartKind; token: string }): string | null {
-  switch (target.kind) {
-    case "approval":
-      return `/approvals/${target.token}`;
-    case "alert":
-      return "/alerts";
-    case "task":
-      return `/tasks/${target.token}${taskChatHash}`; // task page (KIN-25) with its plan chat in view (KIN-145)
-    case "tasks":
-      return "/tasks"; // the digest of folded task updates (KIN-144)
-    case "artifact": {
-      // KIN-134: a file too large for Telegram: its task page opens that file's preview (with its download).
-      const m = /^([A-Za-z0-9-]+)_([A-Za-z0-9-]+)$/.exec(target.token);
-      return m ? `/tasks/${m[1]}${fileHash(m[2]!)}` : null;
-    }
-    default:
-      return null;
-  }
-}

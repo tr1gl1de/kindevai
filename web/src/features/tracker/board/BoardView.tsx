@@ -21,6 +21,7 @@ import type { Board, BoardColumn, IssueCard } from "../../../api/types";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { errorMessage } from "../../../ui/errors";
 import { Menu } from "../../../ui/Menu";
+import { useTelegramNoSwipeClose } from "../../telegram/buttons";
 import { useMediaQuery } from "../../../ui/useMediaQuery";
 import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
@@ -63,6 +64,7 @@ export function BoardView({
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
+  useTelegramNoSwipeClose();
   const instructionsId = useId();
   const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
   const move = useMoveIssue(projectId, boardViewKey(projectId, filters));

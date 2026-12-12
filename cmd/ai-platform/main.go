@@ -218,11 +218,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
 	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
+	wireCardNotices(trk.Service, msg, alerts)                   // KIN-249 a card's new blocker in Telegram
 	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
 	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
 	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
 	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
+	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App
 	// KIN-199: the Owner's post-recovery review of what was created, revoked through each context.
 	modules = append(modules, newSecurityReview(audit, identity, modules, apv.Workflow, stepUp.HTTP.RequireStepUp, logger))
 	modules = append(modules, newInsights(inst, tel, logger, demoClockFor(demo))) // KIN-158 Overview dashboard

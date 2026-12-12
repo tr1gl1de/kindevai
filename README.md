@@ -66,7 +66,8 @@ system-wide. To upgrade, run it again with `--upgrade` (see [Upgrading with one 
 # Control Plane on http://127.0.0.1:8080
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 
-# Runner: asks for the one-time token from Runners -> Add runner (input hidden, never an argument)
+# Runner: open Runners -> Add runner and copy the command (your address is filled in); it asks for the one-time
+# token shown there (input hidden, never an argument)
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 ```
 
@@ -215,9 +216,12 @@ and is shown as removed with the reason.
 
 ### Runners
 
-The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid
-10 minutes, only its SHA-256 is stored) and the command to run there, `ai-runner enroll --server <URL>`, which asks
-for the token on stdin, so it never appears in argv or shell history. The runner generates an Ed25519 key pair and
+The Owner adds a machine on the **Runners** page: **Add runner** opens a dialog with the ready
+`install.sh … runner --server <URL>` command (the first `--public-url` origin, else the browser's address; a release
+build pins its own `--version`) and, apart from it, a one-time enrollment token (256 bits, valid 10 minutes, only its
+SHA-256 is stored). The installer asks for the token on the terminal, so it never appears in argv or shell history.
+The dialog follows the machine (registered → approve → online), replaces an expired token in place and warns when the
+address is loopback or plain HTTP (KIN-266). With the binary already there, `ai-runner enroll --server <URL>` does the same. The runner generates an Ed25519 key pair and
 registers its public key at the public, rate-limited `POST /api/runners/enroll`; it becomes **pending** and cannot
 connect or receive work. The Owner compares the OpenSSH-style fingerprint (`SHA256:…`, the same as `ssh-keygen -lf`)
 with `ai-runner fingerprint` on the machine and approves it for an explicit list of projects; later they can change the

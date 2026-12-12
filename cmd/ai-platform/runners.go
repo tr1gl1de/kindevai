@@ -11,15 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/diskusage"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
+	runnershttp "github.com/tr1gl1de/kindevai/internal/runners/adapters/httpapi"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
+	"github.com/tr1gl1de/kindevai/internal/server"
 )
 
 // newRunnerGateway wires the runner WebSocket endpoint (KIN-19). hub is shared with the runners service, so
@@ -90,4 +93,13 @@ func parseAudiences(s string) ([]string, error) {
 		out = append(out, protocol.Audience(u.Scheme == "https", u.Host))
 	}
 	return out, nil
+}
+
+// wireRunnerInstall gives the runners API what the install command in Add runner needs (KIN-266).
+func wireRunnerInstall(modules []server.Module, publicURL string) {
+	for _, m := range modules {
+		if h, ok := m.(*runnershttp.Handler); ok {
+			h.Install = runnersapp.NewInstallInfo(taskLinkBase(publicURL), version, kindevai.InstallScript)
+		}
+	}
 }

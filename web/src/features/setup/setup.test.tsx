@@ -125,7 +125,7 @@ describe("setup guide", () => {
       http.post("/api/runners/enrollment-tokens", () => {
         // The machine enrolls after the token was handed out; the next poll sees it.
         setTimeout(() => (runners = [runner("build-box", "pending")]), 0);
-        return json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token" }, 201);
+        return json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token", install: { server: "", version: "", ciWorkloads: false } }, 201);
       }),
       http.post("/api/runners/:id/approve", async ({ request }) => {
         approved = await request.json();
@@ -158,7 +158,7 @@ describe("setup guide", () => {
     server.use(
       http.get("/api/runners", () => (++polls > 1 ? apiError(502, "bad_gateway") : json([]))),
       http.post("/api/runners/enrollment-tokens", () =>
-        json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token" }, 201),
+        json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token", install: { server: "", version: "", ciWorkloads: false } }, 201),
       ),
     );
     await renderApp("/setup");

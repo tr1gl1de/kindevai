@@ -56,6 +56,9 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
     if (s.fail?.test(path)) {
       return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
     }
+    if (s.answer && s.answer.path === path && s.answer.method === route.request().method()) {
+      return route.fulfill({ status: s.answer.status, json: s.answer.json });
+    }
     if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     const res = await route.fetch();
     if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });

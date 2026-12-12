@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -12,6 +13,10 @@ export interface Screen {
   noMiniApp?: boolean;
   /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
   fail?: RegExp;
+  /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
+  answer?: { method: string; path: string; status: number; json: unknown };
+  /** What to do after the page settled, e.g. open a dialog. */
+  open?: (page: Page) => Promise<void>;
 }
 
 export const screens: Screen[] = [
@@ -27,6 +32,25 @@ export const screens: Screen[] = [
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },
+  // KIN-266: the Add runner dialog with the install command of a release behind a public HTTPS address.
+  {
+    name: "runner-add",
+    path: () => "/runners",
+    answer: {
+      method: "POST",
+      path: "/api/runners/enrollment-tokens",
+      status: 201,
+      json: {
+        enrollmentToken: { id: "visual", state: "pending", createdAt: "2026-12-01T09:00:00Z", expiresAt: "2026-12-01T09:10:00Z" },
+        token: "example-one-time-token-shown-by-the-visual-suite",
+        install: { server: "https://kindevai.example.com", version: "v1.4.0", ciWorkloads: true },
+      },
+    },
+    open: async (page) => {
+      await page.locator(".page-head .button.primary").click();
+      await page.locator(".add-runner-token").waitFor();
+    },
+  },
   { name: "runner", path: (ids) => `/runners/${ids.runner}` },
   // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
   { name: "servers", path: () => "/servers" },

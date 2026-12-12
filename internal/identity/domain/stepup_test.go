@@ -167,6 +167,17 @@ func TestNewStepUpPrompt(t *testing.T) {
 		t.Fatalf("ru prompt = %+v", ru)
 	}
 	// KIN-168: pruning a runner's unused repository mirrors deletes data.
+	// KIN-291: the agents' autonomy of a project and of a task.
+	for scope, want := range map[domain.StepUpScope][2]string{
+		"autonomy:p1":      {"change what the agents of project p1 may do without your approval", "изменить, что агенты проекта p1 делают без вашего одобрения"},
+		"autonomy_task:t1": {"stop asking you about every step of task t1", "больше не спрашивать вас о каждом шаге задачи t1"},
+	} {
+		for i, lang := range []string{"en", "ru"} {
+			if p := domain.NewStepUpPrompt(lang, scope, "owner", "x"); !strings.Contains(p.Text, want[i]) {
+				t.Errorf("%s prompt (%s) = %q", scope, lang, p.Text)
+			}
+		}
+	}
 	if p := domain.NewStepUpPrompt("en", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "delete unused repository mirrors on runner r1") {
 		t.Fatalf("mirrors_prune prompt = %q", p.Text)
 	}

@@ -2,9 +2,9 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { TaskAutonomy, TaskDetail } from "../../../api/types";
-import { json, owner, server } from "../../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../../test/render";
+import type { TaskAutonomy, TaskDetail } from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 
 const dev = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
 const detail = {

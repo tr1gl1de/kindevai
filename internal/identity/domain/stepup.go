@@ -213,6 +213,14 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "открыть терминал на раннере " + scope.Target()
 	case scope.Action() == "terminal":
 		what = "open a terminal on runner " + scope.Target()
+	case scope.Action() == "autonomy" && ru: // KIN-291
+		what = "изменить, что агенты проекта " + scope.Target() + " делают без вашего одобрения"
+	case scope.Action() == "autonomy":
+		what = "change what the agents of project " + scope.Target() + " may do without your approval"
+	case scope.Action() == "autonomy_task" && ru:
+		what = "больше не спрашивать вас о каждом шаге задачи " + scope.Target()
+	case scope.Action() == "autonomy_task":
+		what = "stop asking you about every step of task " + scope.Target()
 	case scope.Action() == "mirrors_prune" && ru: // KIN-168
 		what = "удалить неиспользуемые зеркала репозиториев на раннере " + scope.Target()
 	case scope.Action() == "mirrors_prune":

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../../api/client";
-import type { AutonomyRequest, ProjectAutonomy, TaskAutonomy, TaskState } from "../../../api/types";
+import { api } from "../../api/client";
+import type { AutonomyRequest, ProjectAutonomy, TaskAutonomy, TaskState } from "../../api/types";
 
 const projectKey = (id: string) => ["autonomy", "project", id] as const;
 const taskKey = (id: string) => ["autonomy", "task", id] as const;

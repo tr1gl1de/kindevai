@@ -1,4 +1,4 @@
-import type { AutonomySwitches } from "../../../api/types";
+import type { AutonomySwitches } from "../../api/types";
 
 /** Keys under `autonomy.` of the sentences that say what a setting amounts to, the main one first. */
 export function resultKeys(s: AutonomySwitches) {

@@ -35,6 +35,8 @@ const (
 type Tracker struct {
 	// CLIs are the runner's CLIs: what a refresh of every CLI covers.
 	CLIs []string
+	// Installed reports whether the runner has the CLI now (KIN-285: it may come and go); nil: every one of CLIs is.
+	Installed func(cli string) bool
 	// Refreshers are the zero-token sources by CLI; a CLI without one re-reports its last passive snapshot.
 	Refreshers map[string]Refresher
 	// MinRefresh is the least time between two refreshes of one CLI (DefaultMinRefresh when zero); RefreshTimeout
@@ -144,7 +146,7 @@ func (t *Tracker) Refresh(ctx context.Context, cli string) {
 	}
 	for _, c := range clis {
 		r := t.Refreshers[c]
-		if r == nil || !t.claim(c, every) {
+		if r == nil || t.Installed != nil && !t.Installed(c) || !t.claim(c, every) {
 			continue
 		}
 		t.refresh(ctx, c, r)

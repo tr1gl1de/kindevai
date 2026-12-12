@@ -130,3 +130,34 @@ func TestCandidatesUseTheOwnersParallelStepLimit(t *testing.T) {
 		t.Fatalf("audit %+v", e)
 	}
 }
+
+// KIN-285: a runner that reports its capabilities again on the same connection (an AI CLI was installed or removed) is
+// chosen by them at once: no reconnect, no restart.
+func TestCandidatesFollowANewCapabilityReport(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	ctx := t.Context()
+	r := f.approved(t, keyA)
+	report := func(tools ...domain.Tool) []string {
+		t.Helper()
+		f.clock.add(40 * time.Second) // the runner's least time between two reports
+		c, err := domain.NewCapabilities("linux", "amd64", false, false, tools, f.clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.tel.Heartbeat(ctx, r.ID, "s1"), f.tel.Capabilities(ctx, r.ID, "s1", c)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.tel.Candidates(ctx, "p1", func(string) bool { return true })
+		if err != nil || len(got) != 1 {
+			t.Fatalf("candidates %+v, %v", got, err)
+		}
+		return got[0].Tools
+	}
+	git, claude := domain.Tool{Name: "git"}, domain.Tool{Name: "claude", Version: "2.1.0"}
+	for _, tools := range [][]domain.Tool{{git}, {git, claude}, {git}} {
+		if got := report(tools...); slices.Contains(got, "claude") != (len(tools) == 2) {
+			t.Fatalf("reported %+v, candidate has %v", tools, got)
+		}
+	}
+}

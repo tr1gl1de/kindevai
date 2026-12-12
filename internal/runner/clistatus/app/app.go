@@ -53,7 +53,7 @@ func (r *Reporter) Serve(ctx context.Context, c connapp.Conn) error {
 	if !ok || !protocol.Granted(a.Authorized().Capabilities, protocol.GrantCLIStatus) {
 		return nil
 	}
-	ch, stop := r.ticker()
+	ch, stop := startTicker(r.tick, r.Poll)
 	defer stop()
 	for first := true; ; first = false {
 		st, checked := r.status(ctx)
@@ -111,13 +111,13 @@ func (r *Reporter) every() time.Duration {
 	return protocol.CLIStatusIntervalSeconds * time.Second
 }
 
-func (r *Reporter) ticker() (<-chan time.Time, func()) {
-	d := r.Poll
+// startTicker is a ticker every d (default DefaultPoll), or the test's.
+func startTicker(test func(time.Duration) (<-chan time.Time, func()), d time.Duration) (<-chan time.Time, func()) {
 	if d <= 0 {
 		d = DefaultPoll
 	}
-	if r.tick != nil {
-		return r.tick(d)
+	if test != nil {
+		return test(d)
 	}
 	t := time.NewTicker(d)
 	return t.C, t.Stop

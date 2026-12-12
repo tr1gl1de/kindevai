@@ -18,7 +18,8 @@ import (
 	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
-// Agents is the session executor's AI CLIs (app.Agents, KIN-79): the configured adapters by agent name. The CLI
+// Agents is the session executor's AI CLIs (app.Agents, KIN-79): the configured adapters by agent name (installed
+// or not: each finds its binary when an attempt starts, KIN-285; a running attempt is never touched). The CLI
 // runs as `ai-runner agent-exec` (ExecMain) started by the attempt launcher, so it is adopted after a restart like
 // any attempt process; Follow reads the output files it writes.
 type Agents struct {
@@ -44,6 +45,10 @@ const (
 func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (app.AgentCommand, error) {
 	a := g.Adapters[req.Agent]
 	if a == nil {
+		return app.AgentCommand{}, fmt.Errorf("%w: %s", app.ErrNoAgent, req.Agent)
+	}
+	a, ok := a.Installed()
+	if !ok {
 		return app.AgentCommand{}, fmt.Errorf("%w: %s", app.ErrNoAgent, req.Agent)
 	}
 	if req.Workdir == "" {
@@ -82,7 +87,8 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	return cmd, nil
 }
 
-// Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output.
+// Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output, also
+// while a CLI is not installed (an attempt started before may still run).
 func (g *Agents) Secrets() []string {
 	var out []string
 	for _, a := range g.Adapters {

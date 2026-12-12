@@ -83,7 +83,7 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 		}
 		for id := range executions {
 			key := hashKey("merge/", "without-ci", t.ID, strconv.FormatInt(now.UnixNano(), 10), id)
-			if err := s.enqueue(ctx, TopicMerge, key, mergePayload{id}); err != nil {
+			if err := s.enqueueMerge(ctx, key, id); err != nil {
 				return nil, err
 			}
 		}

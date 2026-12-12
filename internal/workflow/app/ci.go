@@ -154,11 +154,23 @@ func hashKey(prefix string, parts ...string) string {
 }
 
 func (s *Service) enqueue(ctx context.Context, topic, key string, payload any) error {
+	return s.enqueueOrdered(ctx, topic, key, "", payload)
+}
+
+// enqueueMerge queues the merge gate of an execution. Several triggers may see the same green CI (the webhook and
+// the reconciliation), so the gates of one execution run one after the other: the next one finds the merge recorded
+// and asks GitHub for nothing (KIN-301).
+func (s *Service) enqueueMerge(ctx context.Context, key, executionID string) error {
+	return s.enqueueOrdered(ctx, TopicMerge, key, "merge/"+executionID, mergePayload{executionID})
+}
+
+func (s *Service) enqueueOrdered(ctx context.Context, topic, key, ordering string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: topic, Key: key, Payload: b}); err != nil {
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: topic, Key: key, Payload: b,
+		OrderingKey: ordering}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil
@@ -298,7 +310,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 					return err
 				}
 			}
-			return s.enqueue(ctx, TopicMerge, hashKey("merge/", d.Key), mergePayload{cur.ExecutionID})
+			return s.enqueueMerge(ctx, hashKey("merge/", d.Key), cur.ExecutionID)
 		case domain.CIPending:
 			if waive && t.State == domain.TaskVerifying && !cur.CIWaivedOnHead() {
 				if err := cur.WaiveCIByPolicy(now); err != nil {
@@ -310,7 +322,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 			}
 			if t.State == domain.TaskVerifying && cur.CIWaivedOnHead() {
 				// The Owner (KIN-113) or the project's autonomy merges this head without CI: the merge gate, not another block.
-				return s.enqueue(ctx, TopicMerge, hashKey("merge/", d.Key), mergePayload{cur.ExecutionID})
+				return s.enqueueMerge(ctx, hashKey("merge/", d.Key), cur.ExecutionID)
 			}
 			if t.State != domain.TaskVerifying || cur.NoChecksFor(now) < domain.NoCIBlockAfter {
 				return nil
@@ -477,8 +489,8 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		}
 	}
 	if grant.Basis != "owner" {
-		// Asking GitHub took time: a pause or a tighter setting made meanwhile still stops this merge.
-		if ok, err := s.stillAllowed(ctx, target, withoutCI != nil); err != nil || !ok {
+		// Asking GitHub took time: a pause, a tighter setting or a red CI that came meanwhile still stops this merge.
+		if ok, err := s.stillAllowed(ctx, p.ExecutionID, target, withoutCI != nil); err != nil || !ok {
 			return err
 		}
 	}
@@ -550,8 +562,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return serr
 		}
 		if !domain.AllMerged(arts) {
-			return s.enqueue(ctx, TopicMerge, hashKey("merge/", "after", e.ID, a.Repository, a.Branch, a.HeadSHA),
-				mergePayload{e.ID})
+			return s.enqueueMerge(ctx, hashKey("merge/", "after", e.ID, a.Repository, a.Branch, a.HeadSHA), e.ID)
 		}
 		if t.State != domain.TaskVerifying || !currentRun(e, t) {
 			return nil
@@ -567,10 +578,18 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 	})
 }
 
-// stillAllowed reads the gate once more right before the merge. A "no" needs no record here: the next CI check comes
-// to the gate again, which records it.
-func (s *Service) stillAllowed(ctx context.Context, a domain.GitArtifact, withoutCI bool) (ok bool, err error) {
+// stillAllowed reads the task, its change set and the gate once more right before the merge. A "no" needs no record
+// here: whatever changed them recorded it, or the next CI check comes to the gate again, which does.
+func (s *Service) stillAllowed(ctx context.Context, executionID string, a domain.GitArtifact, withoutCI bool) (ok bool, err error) {
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		e, t, arts, err := s.mergeScope(ctx, executionID)
+		if err != nil || t.State != domain.TaskVerifying || !currentRun(e, t) {
+			return err
+		}
+		if next, _ := domain.NextMerge(arts); next == nil || next.Repository != a.Repository || next.Branch != a.Branch ||
+			next.HeadSHA != a.HeadSHA {
+			return nil
+		}
 		g, err := s.Integrate.AuthorizeMerge(ctx, a.TaskID)
 		if err != nil || g.Basis == "" {
 			return err
@@ -584,6 +603,9 @@ func (s *Service) stillAllowed(ctx context.Context, a domain.GitArtifact, withou
 		ok = true
 		return nil
 	})
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil // the task was deleted meanwhile
+	}
 	return ok, err
 }
 

@@ -51,6 +51,7 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		State          string `json:"state"`
 		Merged         bool   `json:"merged"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
+		MergeableState string `json:"mergeable_state"`
 		Head           ghRef  `json:"head"`
 		Base           ghRef  `json:"base"`
 	}
@@ -59,7 +60,8 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		return domain.PullRequestState{}, err
 	}
 	return domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
-		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref}, nil
+		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref,
+		BaseSHA: p.Base.SHA, MergeableState: p.MergeableState}, nil
 }
 
 type ghRef struct {

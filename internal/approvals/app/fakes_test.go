@@ -286,3 +286,78 @@ func (f *fakeOutbox) Enqueue(_ context.Context, m messaging.Message) error {
 	f.msgs = append(f.msgs, m)
 	return nil
 }
+
+type memAutonomy struct {
+	mu       sync.Mutex
+	projects map[string]domain.ProjectAutonomy
+	pauses   map[string]*domain.Hold
+	asks     map[string]*domain.Hold
+	actions  []domain.AutoActionRecord
+}
+
+func newMemAutonomy() *memAutonomy {
+	return &memAutonomy{projects: map[string]domain.ProjectAutonomy{}, pauses: map[string]*domain.Hold{},
+		asks: map[string]*domain.Hold{}}
+}
+
+func (m *memAutonomy) Autonomy(_ context.Context, id string) (domain.ProjectAutonomy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.projects[id], nil
+}
+
+func (m *memAutonomy) SaveAutonomy(_ context.Context, id string, a domain.ProjectAutonomy) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.projects[id] = a
+	return nil
+}
+
+func (m *memAutonomy) Pause(_ context.Context, id string) (*domain.Hold, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.pauses[id], nil
+}
+
+func (m *memAutonomy) SetPause(_ context.Context, id string, h *domain.Hold) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pauses[id] = h
+	return nil
+}
+
+func (m *memAutonomy) AskMe(_ context.Context, id string) (*domain.Hold, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asks[id], nil
+}
+
+func (m *memAutonomy) SetAskMe(_ context.Context, id string, h *domain.Hold) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.asks[id] = h
+	return nil
+}
+
+func (m *memAutonomy) AddAutoAction(_ context.Context, r domain.AutoActionRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.actions = append(m.actions, r)
+	return nil
+}
+
+func (m *memAutonomy) AutoActions(_ context.Context, taskID string) ([]domain.AutoActionRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.actions), nil
+}
+
+type fakeFacts struct {
+	repos    []RepositoryFact
+	external bool
+}
+
+func (f *fakeFacts) Repositories(context.Context, string) ([]RepositoryFact, error) {
+	return f.repos, nil
+}
+func (f *fakeFacts) ExternalTracker(context.Context, string) (bool, error) { return f.external, nil }

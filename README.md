@@ -668,6 +668,16 @@ ai-runner fingerprint                                    # compare with the runn
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
   (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
   are not read: CI must report check runs (GitHub Actions does).
+- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
+  step" (the default), "Work alone up to dev", or single switches (start without plan approval, merge into dev without
+  approval, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
+  that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
+  The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
+  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
+  "no CI" needs its own switch, 10 minutes without a check run, no check runs on the base branch and a pull request
+  GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
+  task. The task page and the Telegram message list what ran without approval. API:
+  `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - CI fix rounds in practice (KIN-106): the implementer of a CI fix round is told the failed checks' output title and
   summary (bounded, as untrusted text), not only their names; audit entries, block reasons and the PR card keep the
   names only (a summary may echo log lines). If the runner holding the step's branch is disabled or revoked, the round

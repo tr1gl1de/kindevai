@@ -236,10 +236,10 @@ func (t *Task) Resume(now time.Time) error {
 	return nil
 }
 
-// AcceptPlan makes revision the current plan and routes the task by the effective risk: L0/L1 to READY, L2/L3 to
-// AWAITING_APPROVAL. A newer revision (e.g. from the plan chat) replaces the current one while the task has not
+// AcceptPlan makes revision the current plan and routes the task: to AWAITING_APPROVAL when the Owner has to approve
+// it (the approvals context decides from the effective risk and the project's autonomy), else to READY. A newer revision (e.g. from the plan chat) replaces the current one while the task has not
 // started running; any approval of an older revision no longer applies.
-func (t *Task) AcceptPlan(revision int, risk Risk, now time.Time) error {
+func (t *Task) AcceptPlan(revision int, risk Risk, needsOwner bool, now time.Time) error {
 	if !risk.Valid() {
 		return invalid("risk", "risk_level")
 	}
@@ -250,7 +250,7 @@ func (t *Task) AcceptPlan(revision int, risk Risk, now time.Time) error {
 		return ErrStaleRevision
 	}
 	to := TaskReady
-	if risk.RequiresApproval() {
+	if needsOwner {
 		to = TaskAwaitingApproval
 	}
 	if to != t.State {

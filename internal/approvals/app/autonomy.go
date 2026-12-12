@@ -1,0 +1,650 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+)
+
+// Agent autonomy (KIN-291, KB KIN-A-20). Each automatic action is decided when it happens (AuthorizeStart,
+// AuthorizeMerge, MayMergeWithoutCI), from the setting stored then: a tighter setting, a pause or a task's "ask me"
+// applies to tasks already running. A question the Owner was asked stays the Owner's: a pending or rejected approval
+// is never answered by a setting made later. Only this file's setters change the setting, for the platform Owner;
+// nothing a task, a repository or a CLI says reaches them.
+
+// Audit event kinds of agent autonomy.
+const (
+	KindAutonomyUpdated         = "autonomy.updated"
+	KindAutonomyPaused          = "autonomy.paused"
+	KindAutonomyResumed         = "autonomy.resumed"
+	KindAutonomyAskOn           = "autonomy.task_ask_on"
+	KindAutonomyAskOff          = "autonomy.task_ask_off"
+	KindAutonomyStarted         = "autonomy.started"
+	KindAutonomyMerged          = "autonomy.merged"
+	KindAutonomyMergedWithoutCI = "autonomy.merged_without_ci"
+)
+
+var autoActionKinds = map[domain.AutoAction]string{
+	domain.AutoStart:          KindAutonomyStarted,
+	domain.AutoMerge:          KindAutonomyMerged,
+	domain.AutoMergeWithoutCI: KindAutonomyMergedWithoutCI,
+}
+
+// AutonomyStore stores the autonomy settings; every method runs on the caller's transaction (db.Conn).
+type AutonomyStore interface {
+	Autonomy(ctx context.Context, projectID string) (domain.ProjectAutonomy, error) // the zero value when never set
+	SaveAutonomy(ctx context.Context, projectID string, a domain.ProjectAutonomy) error
+	Pause(ctx context.Context, projectID string) (*domain.Hold, error) // nil: not paused
+	SetPause(ctx context.Context, projectID string, h *domain.Hold) error
+	AskMe(ctx context.Context, taskID string) (*domain.Hold, error) // nil: the project's setting applies
+	SetAskMe(ctx context.Context, taskID string, h *domain.Hold) error
+	// AddAutoAction keeps an action once per task revision, repository and head.
+	AddAutoAction(ctx context.Context, r domain.AutoActionRecord) error
+	AutoActions(ctx context.Context, taskID string) ([]domain.AutoActionRecord, error) // oldest first
+}
+
+// RepositoryFact is a registered repository. Public is nil until GitHub was asked.
+type RepositoryFact struct {
+	Name   string
+	Public *bool
+}
+
+// ProjectFacts is what other contexts know about a project.
+type ProjectFacts interface {
+	Repositories(ctx context.Context, projectID string) ([]RepositoryFact, error)
+	// ExternalTracker reports a project whose tasks come from a tracker the platform does not control access to.
+	ExternalTracker(ctx context.Context, projectID string) (bool, error)
+}
+
+// rules is what applies to one task at this moment.
+type rules struct {
+	setting domain.AutonomySetting // of the plan's repositories
+	paused  bool
+	askMe   bool
+}
+
+// ownerStarts and ownerMerges report a step the Owner has to approve. A pause is not a question: it holds.
+func (r rules) ownerStarts(risk domain.Risk) bool {
+	return r.askMe || risk.RequiresApproval() && !r.setting.Start
+}
+
+func (r rules) ownerMerges(risk domain.Risk) bool {
+	return r.askMe || !risk.IntegrateDevAutoApproved() && !r.setting.Merge
+}
+
+func (s *Service) rulesFor(ctx context.Context, projectID, taskID string, plan domain.PlanSnapshot) (rules, error) {
+	repos := make([]string, 0, len(plan.Steps))
+	for _, st := range plan.Steps {
+		repos = append(repos, st.Repository)
+	}
+	return s.rulesForRepositories(ctx, projectID, taskID, repos...)
+}
+
+func (s *Service) rulesForRepositories(ctx context.Context, projectID, taskID string, repos ...string) (rules, error) {
+	if s.Autonomy == nil {
+		return rules{}, nil
+	}
+	a, err := s.Autonomy.Autonomy(ctx, projectID)
+	if err != nil {
+		return rules{}, fmt.Errorf("loading agent autonomy: %w", err)
+	}
+	pause, err := s.Autonomy.Pause(ctx, projectID)
+	if err != nil {
+		return rules{}, fmt.Errorf("loading autonomy pause: %w", err)
+	}
+	ask, err := s.Autonomy.AskMe(ctx, taskID)
+	if err != nil {
+		return rules{}, fmt.Errorf("loading the task's autonomy: %w", err)
+	}
+	return rules{setting: a.For(repos...), paused: pause != nil, askMe: ask != nil}, nil
+}
+
+// currentPlan is the task's current plan revision as an event.
+func (s *Service) currentPlan(ctx context.Context, taskID string) (PlanEvent, error) {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return PlanEvent{}, err
+	}
+	rev, err := s.Workflow.Revision(ctx, taskID, t.PlanRevision)
+	if err != nil {
+		return PlanEvent{}, err
+	}
+	return PlanEvent{TaskID: t.ID, ProjectID: t.ProjectID, TaskTitle: t.Title, Revision: rev.Number, PlanHash: rev.Hash,
+		Risk: rev.Risk, Plan: rev.Plan}, nil
+}
+
+// ownerAnswer is the Owner's decision on the plan revision and scope, or StatePending while it is asked; "" when the
+// Owner was not asked. A rejection outweighs an approval.
+func ownerAnswer(all []domain.Approval, ev PlanEvent, scope domain.Scope) domain.State {
+	var out domain.State
+	for _, a := range all {
+		if a.Scope != scope || a.Reason != domain.ReasonPlan || a.Revision != ev.Revision || a.PlanHash != ev.PlanHash {
+			continue
+		}
+		switch {
+		case a.State == domain.StatePending:
+			return domain.StatePending
+		case a.ByOwner() && out != domain.StateRejected:
+			out = a.State
+		}
+	}
+	return out
+}
+
+// PlanNeedsOwner reports whether the plan revision waits for the Owner before it may run.
+func (s *Service) PlanNeedsOwner(ctx context.Context, ev PlanEvent) (bool, error) {
+	all, err := s.Repo.ForTask(ctx, ev.TaskID)
+	if err != nil {
+		return false, fmt.Errorf("loading approvals: %w", err)
+	}
+	switch ownerAnswer(all, ev, domain.ScopeExecute) {
+	case domain.StateApproved:
+		return false, nil
+	case domain.StatePending:
+		return true, nil
+	}
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	return st.ownerStarts(ev.Risk), err
+}
+
+// RequestStart asks the Owner to approve the plan revision unless they are asked already.
+func (s *Service) RequestStart(ctx context.Context, ev PlanEvent) error {
+	all, err := s.Repo.ForTask(ctx, ev.TaskID)
+	if err != nil {
+		return fmt.Errorf("loading approvals: %w", err)
+	}
+	if ownerAnswer(all, ev, domain.ScopeExecute) == domain.StatePending {
+		return nil
+	}
+	return s.requestPlan(ctx, ev, domain.ScopeExecute, s.now(), true)
+}
+
+// StartDecision is the answer to "may this plan run now".
+type StartDecision string
+
+// Start decisions.
+const (
+	StartAllowed       StartDecision = "allowed"
+	StartNeedsApproval StartDecision = "needs_approval" // the Owner has been asked
+	StartPaused        StartDecision = "paused"
+)
+
+// AuthorizeStart decides, in the workflow's transaction, whether the plan revision may run now, and records a start
+// the Owner did not approve.
+func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecision, error) {
+	all, err := s.Repo.ForTask(ctx, ev.TaskID)
+	if err != nil {
+		return "", fmt.Errorf("loading approvals: %w", err)
+	}
+	answer := ownerAnswer(all, ev, domain.ScopeExecute)
+	if answer == domain.StateApproved {
+		return StartAllowed, nil
+	}
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case answer == domain.StatePending || st.ownerStarts(ev.Risk):
+		return StartNeedsApproval, s.RequestStart(ctx, ev)
+	case st.paused:
+		return StartPaused, nil
+	case !ev.Risk.RequiresApproval():
+		return StartAllowed, nil // the risk policy starts L0/L1
+	}
+	return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.setting)
+}
+
+// MergeBasis says who allowed a merge.
+type MergeBasis string
+
+// Merge bases.
+const (
+	MergeByOwner      MergeBasis = "owner"
+	MergeByRiskPolicy MergeBasis = "risk_policy"
+	MergeByAutonomy   MergeBasis = "autonomy"
+)
+
+// MergeGrant is the merge gate's answer; Basis is "" when the merge must not happen now.
+type MergeGrant struct {
+	Basis   MergeBasis
+	Paused  bool                   // held by the project's pause rather than a missing approval
+	Setting domain.AutonomySetting // MergeByAutonomy: the setting that allowed it
+}
+
+// AuthorizeMerge decides, in the workflow's transaction, whether the task's current plan revision may be merged into
+// the integration branch now: approved by the Owner, granted by the risk policy (L0/L1) or by the project's
+// autonomy. A merge that needs the Owner is requested from them.
+func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant, error) {
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil {
+		return MergeGrant{}, err
+	}
+	all, err := s.Repo.ForTask(ctx, taskID)
+	if err != nil {
+		return MergeGrant{}, fmt.Errorf("loading approvals: %w", err)
+	}
+	switch ownerAnswer(all, ev, domain.ScopeIntegrateDev) {
+	case domain.StateApproved:
+		return MergeGrant{Basis: MergeByOwner}, nil
+	case domain.StatePending, domain.StateRejected:
+		return MergeGrant{}, nil
+	}
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	if err != nil {
+		return MergeGrant{}, err
+	}
+	switch {
+	case st.ownerMerges(ev.Risk):
+		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
+	case st.paused:
+		return MergeGrant{Paused: true}, nil
+	case ev.Risk.IntegrateDevAutoApproved():
+		return MergeGrant{Basis: MergeByRiskPolicy}, nil
+	}
+	return MergeGrant{Basis: MergeByAutonomy, Setting: st.setting}, nil
+}
+
+// MayMergeWithoutCI reports whether the task's work may be merged into the repository although it has no CI, and the
+// setting that says so.
+func (s *Service) MayMergeWithoutCI(ctx context.Context, taskID, repository string) (domain.AutonomySetting, bool, error) {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return domain.AutonomySetting{}, false, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repository)
+	if err != nil || st.askMe || st.paused || !st.setting.MergeWithoutCI {
+		return domain.AutonomySetting{}, false, err
+	}
+	return st.setting, true, nil
+}
+
+// Merged records, in the workflow's transaction, a merge the project's autonomy allowed (action AutoMerge, or
+// AutoMergeWithoutCI when it lifted the CI check) with the setting the gate used.
+func (s *Service) Merged(ctx context.Context, taskID string, action domain.AutoAction, repository, head string,
+	by domain.AutonomySetting) error {
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return s.acted(ctx, ev, action, repository, head, by)
+}
+
+// acted records an automatic action with the setting that allowed it.
+func (s *Service) acted(ctx context.Context, ev PlanEvent, action domain.AutoAction, repository, head string,
+	by domain.AutonomySetting) error {
+	if err := s.Autonomy.AddAutoAction(ctx, domain.AutoActionRecord{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID,
+		Revision: ev.Revision, Action: action, Repository: repository, Head: head, EnabledBy: by.By, EnabledAt: by.At,
+		At: s.now()}); err != nil {
+		return fmt.Errorf("recording an automatic action: %w", err)
+	}
+	d := map[string]string{"planRevision": fmt.Sprint(ev.Revision), "risk": string(ev.Risk), "enabledBy": by.By,
+		"enabledAt": by.At.UTC().Format(time.RFC3339)}
+	if repository != "" {
+		d["repository"], d["head"] = repository, head
+	}
+	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: autoActionKinds[action],
+		ProjectID: ev.ProjectID, Subject: "task:" + ev.TaskID, Details: d})
+}
+
+// AutoActions names what the platform did for the task without asking, each once, in order. Trusted.
+func (s *Service) AutoActions(ctx context.Context, taskID string) ([]domain.AutoAction, error) {
+	if s.Autonomy == nil {
+		return nil, nil
+	}
+	rs, err := s.Autonomy.AutoActions(ctx, taskID)
+	var out []domain.AutoAction
+	for _, r := range rs {
+		if !slices.Contains(out, r.Action) {
+			out = append(out, r.Action)
+		}
+	}
+	return out, err
+}
+
+// ExposureError: the setting lets unattended work reach a project outsiders can write to, and the caller did not
+// confirm having read the warnings.
+type ExposureError struct{ Missing []domain.Exposure }
+
+func (e *ExposureError) Error() string { return fmt.Sprintf("unconfirmed warnings: %v", e.Missing) }
+
+// RepositoryAutonomy is a repository's own setting (nil: the project's applies) and the one in force.
+type RepositoryAutonomy struct {
+	Repository string
+	Own        *domain.AutonomySetting
+	InForce    domain.AutonomySetting
+}
+
+// ExposureView is a warning with the repositories it is about.
+type ExposureView struct {
+	Code         domain.Exposure
+	Repositories []string
+}
+
+// AutonomyView is a project's autonomy for the settings page.
+type AutonomyView struct {
+	Project      domain.AutonomySetting
+	Repositories []RepositoryAutonomy
+	Pause        *domain.Hold
+	Exposures    []ExposureView
+	CanEdit      bool
+}
+
+// ProjectAutonomy returns the project's setting to the Owner and the project's admins.
+func (s *Service) ProjectAutonomy(ctx context.Context, p auth.Principal, projectID string) (AutonomyView, error) {
+	pr, err := s.project(ctx, p, projectID)
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	if !p.Owner && pr.Role != RoleProjectAdmin {
+		return AutonomyView{}, domain.ErrForbidden
+	}
+	a, err := s.Autonomy.Autonomy(ctx, projectID)
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	v := AutonomyView{Project: a.Project, CanEdit: p.Owner}
+	if v.Pause, err = s.Autonomy.Pause(ctx, projectID); err != nil {
+		return AutonomyView{}, err
+	}
+	repos, err := s.Facts.Repositories(ctx, projectID)
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	public := ExposureView{Code: domain.ExposurePublicRepository}
+	unknown := ExposureView{Code: domain.ExposureUnknownVisibility}
+	for _, r := range repos {
+		ra := RepositoryAutonomy{Repository: r.Name, InForce: a.For(r.Name)}
+		if own, ok := a.Repositories[domain.RepositoryKey(r.Name)]; ok {
+			ra.Own = &own
+		}
+		v.Repositories = append(v.Repositories, ra)
+		switch {
+		case r.Public == nil:
+			unknown.Repositories = append(unknown.Repositories, r.Name)
+		case *r.Public:
+			public.Repositories = append(public.Repositories, r.Name)
+		}
+	}
+	for _, e := range []ExposureView{public, unknown} {
+		if len(e.Repositories) > 0 {
+			v.Exposures = append(v.Exposures, e)
+		}
+	}
+	external, err := s.Facts.ExternalTracker(ctx, projectID)
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	if external {
+		v.Exposures = append(v.Exposures, ExposureView{Code: domain.ExposureExternalTracker})
+	}
+	return v, nil
+}
+
+// AutonomyInput replaces a project's autonomy: a repository without an entry follows the project.
+type AutonomyInput struct {
+	Project      domain.Autonomy
+	Repositories map[string]domain.Autonomy
+	Acknowledged []domain.Exposure // the warnings the Owner was shown
+}
+
+// CheckAutonomy refuses an input SetAutonomy would refuse, without changing anything: the API checks before it
+// spends the Owner's step-up confirmation.
+func (s *Service) CheckAutonomy(ctx context.Context, p auth.Principal, projectID string, in AutonomyInput) error {
+	_, _, err := s.nextAutonomy(ctx, p, projectID, in)
+	return err
+}
+
+// nextAutonomy is the project's autonomy now and as the input makes it; a setting that does not change keeps its
+// author and date.
+func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID string, in AutonomyInput) (old, next domain.ProjectAutonomy, err error) {
+	if !p.Owner {
+		return old, next, domain.ErrForbidden
+	}
+	v, err := s.ProjectAutonomy(ctx, p, projectID)
+	if err != nil {
+		return old, next, err
+	}
+	old = domain.ProjectAutonomy{Project: v.Project, Repositories: map[string]domain.AutonomySetting{}}
+	now := s.now()
+	set := func(was domain.AutonomySetting, known bool, to domain.Autonomy) domain.AutonomySetting {
+		if known && was.Autonomy == to {
+			return was
+		}
+		return domain.AutonomySetting{Autonomy: to, ByID: p.UserID, By: p.Login, At: now}
+	}
+	next = domain.ProjectAutonomy{Project: set(v.Project, true, in.Project), Repositories: map[string]domain.AutonomySetting{}}
+	given := map[string]domain.Autonomy{}
+	for name, a := range in.Repositories {
+		given[domain.RepositoryKey(name)] = a
+	}
+	for _, r := range v.Repositories {
+		key := domain.RepositoryKey(r.Repository)
+		var was domain.AutonomySetting
+		if r.Own != nil {
+			was, old.Repositories[key] = *r.Own, *r.Own
+		}
+		if a, ok := given[key]; ok {
+			next.Repositories[key] = set(was, r.Own != nil, a)
+			delete(given, key)
+		}
+	}
+	if len(given) > 0 {
+		return old, next, &domain.ValidationError{Field: "repositories", Code: "repository_unknown"}
+	}
+	loosens := more(old.Project.Autonomy, next.Project.Autonomy)
+	for _, r := range v.Repositories {
+		loosens = loosens || more(r.InForce.Autonomy, next.For(r.Repository).Autonomy)
+	}
+	if loosens {
+		var missing []domain.Exposure
+		for _, e := range v.Exposures {
+			if !slices.Contains(in.Acknowledged, e.Code) {
+				missing = append(missing, e.Code)
+			}
+		}
+		if len(missing) > 0 {
+			return old, next, &ExposureError{Missing: missing}
+		}
+	}
+	return old, next, nil
+}
+
+// more reports a switch that is on in b and off in a.
+func more(a, b domain.Autonomy) bool {
+	return b.Start && !a.Start || b.Merge && !a.Merge || b.MergeWithoutCI && !a.MergeWithoutCI
+}
+
+// SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
+// action from now on, also of running tasks; approvals already requested stay with the Owner.
+func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID string, in AutonomyInput) (AutonomyView, error) {
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		old, next, err := s.nextAutonomy(ctx, p, projectID, in)
+		if err != nil {
+			return err
+		}
+		d := map[string]string{}
+		if old.Project.Autonomy != next.Project.Autonomy {
+			d["project"] = describe(&old.Project) + " → " + describe(&next.Project)
+		}
+		for _, key := range unionKeys(old.Repositories, next.Repositories) {
+			o, hadOwn := old.Repositories[key]
+			n, hasOwn := next.Repositories[key]
+			if hadOwn == hasOwn && o.Autonomy == n.Autonomy {
+				continue
+			}
+			d["repository "+key] = describeOwn(o, hadOwn) + " → " + describeOwn(n, hasOwn)
+		}
+		if len(d) == 0 {
+			return nil
+		}
+		if len(in.Acknowledged) > 0 {
+			var codes []string
+			for _, e := range in.Acknowledged {
+				codes = append(codes, string(e))
+			}
+			d["warningsShown"] = strings.Join(codes, ", ")
+		}
+		if err := s.Autonomy.SaveAutonomy(ctx, projectID, next); err != nil {
+			return fmt.Errorf("saving agent autonomy: %w", err)
+		}
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
+	})
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	return s.ProjectAutonomy(ctx, p, projectID)
+}
+
+func unionKeys(a, b map[string]domain.AutonomySetting) []string {
+	var out []string
+	for k := range a {
+		out = append(out, k)
+	}
+	for k := range b {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func describeOwn(a domain.AutonomySetting, own bool) string {
+	if !own {
+		return "as the project"
+	}
+	return describe(&a)
+}
+
+// describe lists the switches that are on, for the audit log.
+func describe(a *domain.AutonomySetting) string {
+	var on []string
+	if a.Start {
+		on = append(on, "start")
+	}
+	if a.Merge {
+		on = append(on, "merge into dev")
+	}
+	if a.MergeWithoutCI {
+		on = append(on, "merge without CI")
+	}
+	if len(on) == 0 {
+		return "ask"
+	}
+	return strings.Join(on, " + ")
+}
+
+// SetPause pauses or resumes the project's automatic starts and merges (Owner only). Pausing needs no step-up, so
+// it works at once; the API asks for one to resume.
+func (s *Service) SetPause(ctx context.Context, p auth.Principal, projectID string, paused bool) (AutonomyView, error) {
+	if !p.Owner {
+		return AutonomyView{}, domain.ErrForbidden
+	}
+	if _, err := s.project(ctx, p, projectID); err != nil {
+		return AutonomyView{}, err
+	}
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		cur, err := s.Autonomy.Pause(ctx, projectID)
+		if err != nil || (cur != nil) == paused {
+			return err
+		}
+		kind, hold := KindAutonomyResumed, (*domain.Hold)(nil)
+		if paused {
+			kind, hold = KindAutonomyPaused, &domain.Hold{ByID: p.UserID, By: p.Login, At: s.now()}
+		}
+		if err := s.Autonomy.SetPause(ctx, projectID, hold); err != nil {
+			return fmt.Errorf("saving autonomy pause: %w", err)
+		}
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: projectID,
+			Subject: "project:" + projectID})
+	})
+	if err != nil {
+		return AutonomyView{}, err
+	}
+	return s.ProjectAutonomy(ctx, p, projectID)
+}
+
+// TaskAutonomyView is what the task page shows: what ran without asking and what applies to the rest.
+type TaskAutonomyView struct {
+	InForce domain.AutonomySetting // of the current plan's repositories; asks before there is a plan
+	AskMe   *domain.Hold
+	Pause   *domain.Hold
+	Actions []domain.AutoActionRecord
+	CanEdit bool
+}
+
+// TaskAutonomy returns the autonomy of a task p may see.
+func (s *Service) TaskAutonomy(ctx context.Context, p auth.Principal, taskID string) (TaskAutonomyView, error) {
+	t, err := s.visibleTask(ctx, p, taskID)
+	if err != nil {
+		return TaskAutonomyView{}, err
+	}
+	v := TaskAutonomyView{CanEdit: p.Owner}
+	if t.PlanRevision > 0 {
+		ev, err := s.currentPlan(ctx, taskID)
+		if err != nil {
+			return v, err
+		}
+		st, err := s.rulesFor(ctx, t.ProjectID, taskID, ev.Plan)
+		if err != nil {
+			return v, err
+		}
+		v.InForce = st.setting
+	}
+	if v.AskMe, err = s.Autonomy.AskMe(ctx, taskID); err != nil {
+		return v, err
+	}
+	if v.Pause, err = s.Autonomy.Pause(ctx, t.ProjectID); err != nil {
+		return v, err
+	}
+	v.Actions, err = s.Autonomy.AutoActions(ctx, taskID)
+	return v, err
+}
+
+func (s *Service) visibleTask(ctx context.Context, p auth.Principal, taskID string) (TaskRef, error) {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return TaskRef{}, err
+	}
+	if _, err := s.project(ctx, p, t.ProjectID); err != nil {
+		return TaskRef{}, err
+	}
+	return t, nil
+}
+
+// SetAskMe makes one task ask the Owner before it starts and merges, whatever the project allows, or lets it follow
+// the project again (Owner only; the API asks for a step-up for the latter).
+func (s *Service) SetAskMe(ctx context.Context, p auth.Principal, taskID string, on bool) (TaskAutonomyView, error) {
+	t, err := s.visibleTask(ctx, p, taskID)
+	if err != nil {
+		return TaskAutonomyView{}, err
+	}
+	if !p.Owner {
+		return TaskAutonomyView{}, domain.ErrForbidden
+	}
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		cur, err := s.Autonomy.AskMe(ctx, taskID)
+		if err != nil || (cur != nil) == on {
+			return err
+		}
+		kind, hold := KindAutonomyAskOff, (*domain.Hold)(nil)
+		if on {
+			kind, hold = KindAutonomyAskOn, &domain.Hold{ByID: p.UserID, By: p.Login, At: s.now()}
+		}
+		if err := s.Autonomy.SetAskMe(ctx, taskID, hold); err != nil {
+			return fmt.Errorf("saving the task's autonomy: %w", err)
+		}
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: t.ProjectID,
+			Subject: "task:" + taskID})
+	})
+	if err != nil {
+		return TaskAutonomyView{}, err
+	}
+	return s.TaskAutonomy(ctx, p, taskID)
+}

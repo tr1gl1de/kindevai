@@ -17,6 +17,7 @@ import (
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
 	workflownotify "github.com/tr1gl1de/kindevai/internal/workflow/adapters/notify"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
@@ -29,7 +30,8 @@ import (
 type approvalsModule struct {
 	Workflow  *workflowapp.Service
 	Approvals *approvalsapp.Service
-	HTTP      server.Module
+	Gate      workflowapp.IntegrateGate // the merge gate (KIN-37)
+	HTTP      *approvalshttp.Handler
 	Tasks     server.Module // minimal task API (KIN-23)
 }
 
@@ -40,6 +42,8 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 	apv := &approvalsapp.Service{
 		Repo:     approvalsdb.New(inst.DB),
 		Projects: approvalProjects{projectsSvc},
+		Autonomy: approvalsdb.New(inst.DB), // KIN-291
+		Facts:    autonomyFacts{repos: integ.Service, tracker: trackerdb.New(inst.DB)},
 		Tx:       tx,
 		Audit:    audit.Service,
 		Outbox:   msg.Outbox,
@@ -55,6 +59,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Access:       taskAccess{projectsSvc},
 		Policy:       hooks,
 		Events:       hooks,
+		Starts:       hooks,                                       // KIN-291 the project's agent autonomy is read again when a task starts
 		Outbox:       msg.Outbox,                                  // KIN-60 BLOCKED alerts
 		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // task lifecycle → Telegram (KIN-62, KIN-144)
 		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
@@ -64,7 +69,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		NewID:        rand.Text,
 	}
 	apv.Workflow = approvalswf.Port{Svc: wf}
-	return &approvalsModule{Workflow: wf, Approvals: apv,
+	return &approvalsModule{Workflow: wf, Approvals: apv, Gate: hooks,
 		HTTP: &approvalshttp.Handler{Service: apv, Logger: logger}, Tasks: &workflowhttp.Handler{Service: wf, Logger: logger}}
 }
 

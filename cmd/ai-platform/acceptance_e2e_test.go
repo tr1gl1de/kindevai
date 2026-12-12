@@ -264,7 +264,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
 	// The built-in tracker, as serve wires it: YouTrack tasks go the same way with it (KIN-253).
 	identity, err := newIdentity(t.Context(), inst, audit, msg.Outbox, logger)

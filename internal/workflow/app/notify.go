@@ -36,6 +36,7 @@ type TaskEvent struct {
 	Reason       string   // blocked: the reason category (runner, network, cli_limit, ci, approval, agent)
 	Count        int      // artifacts
 	Names        []string // artifacts: file names
+	Auto         []string // merged: what the platform did without asking (KIN-291: start, merge, merge_without_ci)
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
 }

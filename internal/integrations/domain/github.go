@@ -213,6 +213,7 @@ type BranchProtection struct {
 type RepoState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Public         *bool // nil: GitHub did not say
 	Branches       []BranchProtection
 }
 
@@ -241,6 +242,7 @@ type SyncResult struct {
 type GitHubState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Public         *bool // whether anyone can read it and open issues (KIN-291); nil: not read yet
 	Protection     ProtectionStatus
 	Unprotected    []string
 	Sync           Check
@@ -259,6 +261,7 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 	case res.OK:
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
+		r.GitHub.Public = res.State.Public
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()
 	case res.Code == "not_installed":
 		r.GitHub.InstallationID, r.GitHub.Protection, r.GitHub.Unprotected = 0, ProtectionUnknown, nil

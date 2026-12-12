@@ -1157,6 +1157,7 @@ export const en = {
     step_repository: "Repository",
     step_runner: "Runner",
     step_telegram: "Telegram bot",
+    step_telegram_link: "Link your Telegram",
     status_done: "Done",
     status_skipped: "Skipped",
     status_current: "Now",

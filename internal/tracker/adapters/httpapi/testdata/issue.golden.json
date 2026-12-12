@@ -49,5 +49,10 @@
     }
   ],
   "canRun": true,
-  "canManage": true
+  "canManage": true,
+  "source": {
+    "provider": "youtrack",
+    "key": "SHOP-12",
+    "href": "https://youtrack.example/issue/SHOP-12"
+  }
 }

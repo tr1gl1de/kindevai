@@ -324,6 +324,22 @@ describe("the board settings (KIN-248)", () => {
     expect(screen.getByText(/The key is fixed/)).toBeInTheDocument();
   });
 
+  it("drops an edited key when the first card fixes it meanwhile", async () => {
+    await open();
+    const user = userEvent.setup();
+    await columnsForm();
+    await fill(user, screen.getByLabelText("Project key"), "X");
+    server.use(http.put("/api/projects/p1/tracker", () => {
+      current = { ...current, keyLocked: true };
+      return apiError(409, "key_locked");
+    }));
+    await user.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent(/The key is fixed/);
+    await waitFor(() => expect(screen.getByLabelText("Project key")).toBeDisabled());
+    expect(screen.getByLabelText("Project key")).toHaveValue("WEB");
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
   it("keeps the edits on a conflict and loads the current settings on request", async () => {
     await open();
     const user = userEvent.setup();

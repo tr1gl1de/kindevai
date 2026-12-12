@@ -44,7 +44,10 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
   const [formError, setFormError] = useState<string>();
   const [failed, setFailed] = useState(0); // counts refused submits: focus goes to the first error
 
-  const dirty = JSON.stringify(toRequest(base, draft, categoryName)) !== JSON.stringify(toRequest(base, toDraft(base), categoryName));
+  // The first card fixes the key without changing the settings token: an edited key is dropped then, not sent.
+  const locked = settings.keyLocked;
+  const request = () => toRequest(base, locked ? { ...draft, key: settings.key } : draft, categoryName);
+  const dirty = JSON.stringify(request()) !== JSON.stringify(toRequest(base, toDraft(base), categoryName));
   const changedElsewhere = settings.version !== base.version;
   if (changedElsewhere && !dirty) {
     setBase(settings);
@@ -74,7 +77,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
 
   function check(): boolean {
     const e: Errors = { column: {} };
-    if (!base.keyLocked && !validKey(draft.key)) e.key = t("trackerSettings.keyFormat");
+    if (!locked && !validKey(draft.key)) e.key = t("trackerSettings.keyFormat");
     for (const c of draft.columns) {
       const ce: ColumnErrors = {};
       if (!validName(columnName(c, categoryName))) ce.name = t("trackerSettings.nameError");
@@ -93,7 +96,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
     setErrors(NO_ERRORS);
     if (!check()) return;
     try {
-      const next = await save.mutateAsync(toRequest(base, draft, categoryName));
+      const next = await save.mutateAsync(request());
       load(next);
       store(next);
       notify(t("trackerSettings.saved"));
@@ -114,7 +117,6 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
 
   const named = draft.columns.map((c) => ({ category: c.category, name: columnName(c, categoryName) }));
   const saved = draft.columns.filter((c) => c.id);
-  const locked = settings.keyLocked;
 
   return (
     <form ref={form} noValidate onSubmit={(e) => void onSubmit(e)} aria-labelledby={titleId} className="card form-card tracker-form">

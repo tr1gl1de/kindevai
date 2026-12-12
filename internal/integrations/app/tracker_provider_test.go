@@ -89,6 +89,26 @@ func TestQueuedRunIsRejectedAfterTheSwitchToLocal(t *testing.T) {
 	}
 }
 
+// Review of KIN-248: an issue polled just before the switch is past the cursor, so it is recorded, not dropped.
+func TestPolledIssueIsRecordedWhenTheSwitchOvertakesIt(t *testing.T) {
+	t.Parallel()
+	e := newIntakeEnv(t)
+	tr := &trackers{local: map[string]bool{}}
+	e.svc.Trackers = tr
+	e.src.put(issue("KIN-1", 100, "jdoe"))
+	if err := e.intake.PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tr.local["p1"] = true
+	e.drain(t)
+	if r := e.record(t, "p1", "KIN-1"); r.Outcome != domain.OutcomeRejected || r.Reason != domain.ReasonLocalTracker {
+		t.Fatalf("record %+v", r)
+	}
+	if len(e.tasks.titles) != 0 {
+		t.Fatalf("tasks %+v", e.tasks.titles)
+	}
+}
+
 // RFC §3.3: linking a YouTrack project makes YouTrack the project's tracker, unless agent tasks are active; then
 // nothing is linked.
 func TestLinkingYouTrackSwitchesTheTracker(t *testing.T) {

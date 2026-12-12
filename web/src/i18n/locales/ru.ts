@@ -2253,7 +2253,7 @@ export const ru: Messages = {
     reason_other_project: "Задача не из проекта YouTrack, привязанного к этому проекту.",
     reason_invalid_issue: "YouTrack вернул данные, из которых нельзя сделать задачу.",
     reason_unavailable: "YouTrack недоступен или отклонил запрос.",
-    reason_local_tracker: "Проект перешёл на встроенную доску раньше, чем задача была прочитана.",
+    reason_local_tracker: "Проект перешёл на встроенную доску раньше, чем задача была взята в работу. Вернувшись на YouTrack, запустите её по ID.",
     reason_other: "Не взята.",
     localTracker: "Этот проект работает со встроенной доской: задачи с тегом не запускают работу, и в YouTrack ничего не записывается.",
     trackerSettings: "Перейти на YouTrack в настройках трекера",

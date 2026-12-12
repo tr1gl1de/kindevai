@@ -2255,7 +2255,7 @@ export const en = {
     reason_other_project: "The issue is not in the YouTrack project linked to this project.",
     reason_invalid_issue: "YouTrack returned data that cannot become a task.",
     reason_unavailable: "YouTrack could not be reached or refused the request.",
-    reason_local_tracker: "The project switched to the built-in board before the issue was read.",
+    reason_local_tracker: "The project switched to the built-in board before the issue became a task. After switching back, run it by ID.",
     reason_other: "Not taken.",
     localTracker: "This project uses the built-in board: tagged issues do not start tasks, and nothing is written to YouTrack.",
     trackerSettings: "Switch to YouTrack in the tracker settings",

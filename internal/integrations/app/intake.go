@@ -469,14 +469,6 @@ func (in *Intake) HandleIssue(ctx context.Context, e messaging.InboundEvent) err
 	if manual && b.ProjectID != p.ProjectID {
 		return in.rejectManual(ctx, p, domain.ReasonOtherProject)
 	}
-	if ok, err := in.Integrations.usesYouTrack(ctx, b.ProjectID); err != nil {
-		return err
-	} else if !ok { // switched to the built-in board meanwhile
-		if manual {
-			return in.rejectManual(ctx, p, domain.ReasonLocalTracker)
-		}
-		return nil
-	}
 	if !b.Wants(s, manual) {
 		return nil
 	}
@@ -510,6 +502,14 @@ func (in *Intake) HandleIssue(ctx context.Context, e messaging.InboundEvent) err
 	}
 	if s.Resolved && !manual {
 		return nil // a closed issue does not start new work
+	}
+	if ok, err := in.Integrations.usesYouTrack(ctx, b.ProjectID); err != nil {
+		return err
+	} else if !ok {
+		// Read before the switch to the built-in board, handled after it: the cursor is already past the issue, so the
+		// rejection is recorded for the members, who can run it by ID once the project is back on YouTrack.
+		rec.Initiator = p.RequestedBy
+		return in.reject(ctx, rec, domain.ReasonLocalTracker)
 	}
 	// The initiator is the member who ran the issue by ID, or the YouTrack user who applied the trigger tag: anybody
 	// who may edit an issue may tag it, so the reporter grants nothing (KIN-50).

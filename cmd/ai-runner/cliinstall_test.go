@@ -18,7 +18,9 @@ import (
 	cliinstall "github.com/tr1gl1de/kindevai/internal/runner/cliinstall/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/cliinstall/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
+	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
 // vendors is a fake npm registry with a release of both CLIs for this machine.
@@ -196,5 +198,23 @@ func TestMusl(t *testing.T) {
 		if got := musl(root); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+// The Control Plane words its commands from constants of its own: they name this runner's directories and flags.
+func TestPanelCommandsFitThisRunner(t *testing.T) {
+	t.Parallel()
+	for layout, dir := range map[string]string{protocol.LayoutUser: "~/" + domain.DirName, protocol.LayoutSystem: domain.Dir(protocol.SystemCLIHome)} {
+		if c := runnersdomain.CLISignIn("claude", layout, true).Options[0].Commands[0]; !strings.HasSuffix(c, dir+"/bin/claude setup-token") {
+			t.Errorf("%s: %s", layout, c)
+		}
+		m := runnersdomain.CLIInstallCommand("codex", layout, true)
+		if !m.Exact || !strings.Contains(m.Command, protocol.UserRunnerBin[len(".local"):]+" cli-install codex") {
+			t.Errorf("%s: %s", layout, m.Command)
+		}
+	}
+	m := runnersdomain.CLIInstallCommand("codex", protocol.LayoutSystem, true).Command
+	if !strings.Contains(m, " --cli-home "+protocol.SystemCLIHome) || !strings.HasSuffix(m, " --data-dir "+datadir.Default(0, "", "")) {
+		t.Errorf("system: %s", m)
 	}
 }

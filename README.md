@@ -962,6 +962,15 @@ follows. Running attempts are not touched. An attempt whose CLI has just gone is
 retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
 (`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
 
+The runner's page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
+(KIN-290; Owner, step-up, audited, one at a time). Nothing is installed by itself. The Control Plane sends only the CLI's id
+(`cli.install`); the runner takes the vendor's official npm package, checks the registry's ECDSA signature with a pinned key
+and the signed SHA-512, runs no package script, needs neither Node.js nor root, and installs into
+`<dir>/.local/share/kindevai-clis`, which it searches after its `PATH` and only while nobody else can write there. The download
+uses the proxy of the default network profile. An installation you made is never changed. The same by hand:
+`ai-runner cli-install claude|codex`. On by default; `ai-runner run --cli-install=off` (or
+`KINDEV_RUNNER_CLI_INSTALL=off`) turns the panel's button off. Linux, WSL2 and macOS on x64 and arm64.
+
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
 output. Inside the sandbox an agent can read the login it runs with but never write the host's: login files remain

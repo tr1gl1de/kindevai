@@ -2093,7 +2093,7 @@ export const en = {
     installed: "{{name}} {{version}} is installed.",
     failed: "{{name}} was not installed; nothing was changed.",
     fail_already_installed: "It is installed on this machine already, and the runner does not change your installation.",
-    fail_unsupported_platform: "There is no official package for this system. Linux (WSL2 too) and macOS on 64-bit Intel, AMD and ARM processors are supported.",
+    fail_unsupported_platform: "There is no official package for this system. Linux (WSL2 too) and macOS with a 64-bit processor are supported.",
     fail_no_space: "There is not enough disk space. Free at least 1 GB and try again.",
     fail_network_profile: "The runner's network profile cannot be applied. Check it on the Network page.",
     fail_proxy: "The proxy of the network profile did not let the download through. Check its address and password.",

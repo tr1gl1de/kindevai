@@ -151,8 +151,8 @@ func runningExecutionRows(ctx context.Context, c db.Executor) ([]domain.Executio
 }
 
 // each runs q and calls fn for every row.
-func each(ctx context.Context, c db.Executor, q string, fn func(rows *sql.Rows) error) error {
-	rows, err := c.QueryContext(ctx, q)
+func each(ctx context.Context, c db.Executor, q string, fn func(rows *sql.Rows) error, args ...any) error {
+	rows, err := c.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
 	}

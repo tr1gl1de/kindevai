@@ -562,7 +562,7 @@ func (r *Repository) RecentFailures(ctx context.Context, since time.Time) (map[s
 
 // taskWhere is the WHERE clause (on tasks aliased t) and arguments for f; ok is false when f selects nothing.
 func taskWhere(f app.TaskFilter) (string, []any, bool) {
-	if len(f.ProjectIDs) == 0 && len(f.TaskIDs) == 0 {
+	if len(f.ProjectIDs) == 0 && len(f.TaskIDs) == 0 && len(f.LocalIssueIDs) == 0 {
 		return "", nil, false
 	}
 	var conds []string
@@ -578,6 +578,7 @@ func taskWhere(f app.TaskFilter) (string, []any, bool) {
 	}
 	in("t.project_id", f.ProjectIDs)
 	in("t.id", f.TaskIDs)
+	in("t.local_issue_id", f.LocalIssueIDs)
 	states := make([]string, 0, len(f.States))
 	for _, st := range f.States {
 		states = append(states, string(st))

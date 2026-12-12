@@ -332,7 +332,8 @@ func (r *memRepo) RecentFailures(_ context.Context, since time.Time) (map[string
 }
 
 func (f TaskFilter) matches(t domain.Task) bool {
-	return (len(f.ProjectIDs) > 0 || len(f.TaskIDs) > 0) &&
+	return (len(f.ProjectIDs) > 0 || len(f.TaskIDs) > 0 || len(f.LocalIssueIDs) > 0) &&
+		(len(f.LocalIssueIDs) == 0 || slices.Contains(f.LocalIssueIDs, t.LocalIssueID)) &&
 		(len(f.ProjectIDs) == 0 || slices.Contains(f.ProjectIDs, t.ProjectID)) &&
 		(len(f.States) == 0 || slices.Contains(f.States, t.State)) &&
 		(len(f.TaskIDs) == 0 || slices.Contains(f.TaskIDs, t.ID))

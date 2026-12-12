@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { Me, Project } from "../../../api/types";
 import { Breadcrumb, EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
 import { errorMessage } from "../../../ui/errors";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Skeleton } from "../../../ui/Skeleton";
+import { useUrlParams } from "../../../ui/useUrlParams";
 import { NotFoundPage } from "../../projects/NotFoundPage";
 import { useMembers, useProject, useProjects } from "../../projects/api";
 import { ArchiveNotice } from "../ArchiveNotice";
@@ -42,17 +43,13 @@ export function BoardPage({ me }: { me: Me }) {
 
 function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
   const filters = readFilters(params);
   const members = useMembers(project.id, true);
   const editable = canEditBoard(me, project);
   const setFilters = useCallback(
-    (f: BoardFilters) => setParams((p) => writeFilters(f, p), { replace: true }),
-    [setParams],
-  );
-  const setQuery = useCallback(
-    (q: string) => setParams((p) => writeFilters({ ...readFilters(p), q }, p), { replace: true }),
-    [setParams],
+    (patch: Partial<BoardFilters>) => changeParams((p) => writeFilters({ ...readFilters(p), ...patch }, p)),
+    [changeParams],
   );
   const [holding, setHolding] = useState(false);
   const board = useBoard(project.id, filters, holding);
@@ -68,7 +65,7 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
       ) : (
         <p className="muted board-intro">{editable ? t("board.intro") : t("board.readOnly")}</p>
       )}
-      <BoardFilterBar filters={filters} onChange={setFilters} onSearch={setQuery} members={members.data ?? []} labels={board.data?.labels ?? []} />
+      <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={board.data?.labels ?? []} />
       <BoardData project={project} board={board} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );

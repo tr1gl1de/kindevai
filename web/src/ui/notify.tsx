@@ -61,7 +61,9 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     update();
     document.addEventListener("focusin", update);
     document.addEventListener("scroll", update, { passive: true, capture: true });
+    window.addEventListener("resize", update); // a phone's keyboard opening
     return () => {
+      window.removeEventListener("resize", update);
       document.removeEventListener("focusin", update);
       document.removeEventListener("scroll", update, { capture: true });
     };

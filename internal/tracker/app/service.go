@@ -23,6 +23,7 @@ type Service struct {
 	People   People
 	Workflow Workflow
 	Runs     AutoRunner // optional (KIN-242)
+	Blockers *Blockers  // optional (KIN-244): what holds the cards, on the board
 	Tx       TxRunner
 	Audit    AuditLog
 	Now      func() time.Time

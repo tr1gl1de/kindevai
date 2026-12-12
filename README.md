@@ -185,6 +185,12 @@ is not done does not start unless the Owner forces it (`{"force": true}`, audite
 auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
 done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
 
+**Blockers** (`GET /api/blockers`) answer who and where blocks which task, for local and YouTrack projects: pending
+approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
+chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
+when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers.
+
 ### Runners
 
 The Owner adds a machine on the **Runners** page: **Add runner** shows a one-time enrollment token (256 bits, valid

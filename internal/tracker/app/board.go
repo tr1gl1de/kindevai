@@ -32,15 +32,22 @@ type Board struct {
 	Labels        []domain.Label
 	Names         map[string]string
 	DoneTruncated bool
+	Blockers      map[string][]Blocker // card id -> what holds it (KIN-244)
+	BlockersStamp string               // changes with the workflow's blockers (BoardVersion)
 }
 
-// BoardVersion returns the board's current version for a conditional GET without loading the cards.
-func (s *Service) BoardVersion(ctx context.Context, a projects.Actor, projectID string) (int64, error) {
+// BoardVersion returns the board's current version and blockers stamp (together its ETag) for a conditional GET,
+// without loading the cards.
+func (s *Service) BoardVersion(ctx context.Context, a projects.Actor, projectID string) (int64, string, error) {
 	p, err := s.open(ctx, a, projectID)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return p.settings.BoardVersion, nil
+	if s.Blockers == nil {
+		return p.settings.BoardVersion, "", nil
+	}
+	work, err := s.Blockers.Work.WorkBlockers(ctx, []string{projectID})
+	return p.settings.BoardVersion, stamp(work), err
 }
 
 // Board is GET /api/projects/{id}/board. It runs a fixed number of queries whatever the number of cards.
@@ -107,6 +114,11 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 	}
 	if b.Tasks, err = s.tasks(ctx, ids); err != nil {
 		return Board{}, err
+	}
+	if s.Blockers != nil {
+		if b.Blockers, b.BlockersStamp, err = s.Blockers.onCards(ctx, projectID); err != nil {
+			return Board{}, err
+		}
 	}
 	b.Names, err = s.People.Names(ctx, uniq(users))
 	return b, err

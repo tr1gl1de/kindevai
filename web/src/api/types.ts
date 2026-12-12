@@ -2129,6 +2129,8 @@ export interface IssueCard {
   blockedNote?: string;
   blockedBy?: string[];
   task?: IssueTask;
+  /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
+  blockers?: CardBlocker[];
   updatedAt: string;
   version: number;
 }
@@ -2274,6 +2276,137 @@ export interface AddLinkRequest {
 
 export interface CommentRequest {
   body: string;
+}
+
+// --- Blockers (KIN-244, GET /api/blockers; RFC KB KIN-A-34 §4) ---
+
+export type BlockerKind =
+  | "approval_plan"
+  | "approval_scope"
+  | "approval_merge"
+  | "ci_failing"
+  | "ci_no_checks"
+  | "merge_failed"
+  | "pr_failed"
+  | "runner_offline"
+  | "runner_disabled"
+  | "pinned_runner_offline"
+  | "pinned_runner_disabled"
+  | "runner_lost"
+  | "no_runner"
+  | "runners_at_limit"
+  | "cli_limit"
+  | "agent_unavailable"
+  | "network"
+  | "planning_queued"
+  | "plan_needed"
+  | "review_findings"
+  | "failed"
+  | "dependency"
+  | "manual";
+
+/** What to do about a blocker (translated by the UI); wait = nothing, it ends by itself. */
+export type BlockerAction =
+  | "wait"
+  | "approve_plan"
+  | "approve_scope"
+  | "approve_merge"
+  | "resume_ci"
+  | "add_ci"
+  | "retry_merge"
+  | "fix_pull_request"
+  | "start_runner"
+  | "enable_runner"
+  | "add_runner"
+  | "restore_cli"
+  | "enable_agent"
+  | "check_network"
+  | "plan_task"
+  | "review_findings"
+  | "retry_task"
+  | "finish_issue"
+  | "unblock_issue";
+
+/** owner = the platform Owner; role = id "project_admin" (or the Owner); user = id, label their login; agent = the AI
+ * agent works on the blocking card; issue = id the key of an unassigned blocking card; system = nobody has to act. */
+export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system";
+
+export interface BlockerWho {
+  kind: BlockerWhoKind;
+  id?: string;
+  label?: string;
+}
+
+/** A board card's blocker; blockedBy = the blocking card's key (dependency). */
+export interface CardBlocker {
+  kind: BlockerKind;
+  since: string;
+  who: BlockerWho;
+  action: BlockerAction;
+  blockedBy?: string;
+}
+
+export interface BlockerIssue {
+  key: string;
+  title: string;
+  href: string;
+}
+
+/** The card at the far end of a chain of dependencies; kind = its own blocker (absent: just unfinished). */
+export interface BlockerRoot extends BlockerIssue {
+  who: BlockerWho;
+  kind?: BlockerKind;
+}
+
+/** One answer to "who and where blocks this task"; title, issue and task are the blocked one's. */
+export interface Blocker {
+  /** Stable while the same thing holds the task. */
+  id: string;
+  kind: BlockerKind;
+  projectId: string;
+  projectName: string;
+  title: string;
+  issue?: IssueRef;
+  taskId?: string;
+  taskState?: TaskState;
+  stepKey?: string;
+  stepTitle?: string;
+  /** A local card's priority. */
+  priority?: IssuePriority;
+  since: string;
+  who: BlockerWho;
+  action: BlockerAction;
+  where: { href: string };
+  /** English text of the platform or GitHub, or the card's own note. */
+  detail?: string;
+  agent?: string;
+  runnerId?: string;
+  retryAt?: string;
+  /** dependency: the blocking card, the keys from it up to the root (at most 20, the root last) and the root. */
+  blockedBy?: BlockerIssue;
+  chain?: string[];
+  chainLength?: number;
+  root?: BlockerRoot;
+  /** Tasks it holds up: the blocked one and the open cards waiting behind it. */
+  impact: number;
+  /** It waits for the caller. */
+  actionable: boolean;
+  /** Actionable, or the blocked card is assigned to the caller. */
+  mine: boolean;
+}
+
+/** GET /api/blockers?projectId=&issue=&taskId=&mine=1&kind=a,b&who=&sort=age|impact — at most 500. The summary counts
+ * the project / issue / task in scope, before the mine, kind and who filters. */
+export interface BlockerList {
+  generatedAt: string;
+  blockers: Blocker[];
+  summary: {
+    total: number;
+    mine: number;
+    byKind: Partial<Record<BlockerKind, number>>;
+    byWho: Partial<Record<BlockerWhoKind, number>>;
+  };
+  truncated: boolean;
 }
 
 // --- Agent queues (KIN-243, GET /api/agent-queues; RFC KB KIN-A-34 §5) ---

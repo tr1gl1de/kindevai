@@ -40,6 +40,13 @@ const (
 	BlockerFailed               BlockerKind = "failed"                 // the task failed
 )
 
+// AllBlockerKinds lists every kind.
+var AllBlockerKinds = []BlockerKind{BlockerApprovalPlan, BlockerApprovalScope, BlockerApprovalMerge, BlockerCIFailing,
+	BlockerCINoChecks, BlockerMergeFailed, BlockerPRFailed, BlockerRunnerOffline, BlockerRunnerDisabled,
+	BlockerPinnedRunnerOffline, BlockerPinnedRunnerDisabled, BlockerRunnerLost, BlockerNoRunner, BlockerRunnersAtLimit,
+	BlockerCLILimit, BlockerAgentUnavailable, BlockerNetwork, BlockerPlanningQueued, BlockerPlanNeeded,
+	BlockerReviewFindings, BlockerFailed}
+
 // TaskBlocker is one thing that holds a task.
 type TaskBlocker struct {
 	ID         string // stable while the same thing holds the task

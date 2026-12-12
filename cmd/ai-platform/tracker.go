@@ -24,8 +24,10 @@ import (
 // trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
 // workflow wiring (wireTrackerWorkflow, KIN-242).
 type trackerModule struct {
-	Service *trackerapp.Service
-	HTTP    server.Module
+	Service  *trackerapp.Service
+	API      *trackerhttp.Handler
+	HTTP     server.Module
+	Projects trackerProjects
 }
 
 func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditModule, logger *slog.Logger) *trackerModule {
@@ -34,8 +36,9 @@ func newTracker(inst *bootstrap.Installation, id *identityModule, audit *auditMo
 	tp := trackerProjects{svc: projectsSvc, youtrack: integrationsdb.New(inst.DB), users: userDirectory{id.Users}}
 	svc := &trackerapp.Service{Repo: trackerdb.New(inst.DB), Access: tp, Projects: tp, People: tp,
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, NewID: rand.Text}
-	return &trackerModule{Service: svc, HTTP: &trackerhttp.Handler{Service: svc, Logger: logger,
-		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}}
+	api := &trackerhttp.Handler{Service: svc, Logger: logger,
+		CreateLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Minute, MaxKeys: 10_000}, time.Now)}
+	return &trackerModule{Service: svc, API: api, HTTP: api, Projects: tp}
 }
 
 // trackerProjects gives the tracker the projects and identity contexts' app APIs, translating their errors.

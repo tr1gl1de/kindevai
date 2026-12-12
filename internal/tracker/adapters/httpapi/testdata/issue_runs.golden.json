@@ -1,0 +1,16 @@
+[
+  {
+    "taskId": "t-9",
+    "state": "BLOCKED",
+    "blockReason": "runner",
+    "current": true,
+    "startedAt": "2026-12-11T10:00:00Z",
+    "startedBy": "u1",
+    "startedByName": "Max"
+  },
+  {
+    "taskId": "t-3",
+    "state": "COMPLETED",
+    "current": false
+  }
+]

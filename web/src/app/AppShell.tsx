@@ -39,7 +39,9 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   // The panel's slot: the page is not inside the panel, so the shell hands the slot to it (ContextPanelContent).
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
-  const onBoard = useMatch("/projects/:id/board") !== null; // KIN-245: the board is its own nav item
+  // KIN-245: the board is its own nav item; its cards' pages (KIN-246) belong to it.
+  const boardMatch = useMatch("/projects/:id/board");
+  const onBoard = useMatch("/issues/:key") !== null || boardMatch !== null;
   const onQueues = useMatch("/queues") !== null; // KIN-247: the second view of the Blockers entry
   const task = useTask(taskId ?? "", taskId !== null && mode === "column");
   const openAlerts = open > 0 && <NavCount count={open} text={t("nav.alertsOpen", { count: open })} />;

@@ -176,7 +176,7 @@ func (s *AgentSync) Context(ctx context.Context, projectID, key string) (string,
 	}
 	var human []domain.Comment
 	for _, c := range comments {
-		if c.AuthorKind == domain.AuthorUser && c.DeletedAt == nil {
+		if (c.AuthorKind == domain.AuthorUser || c.Imported()) && c.DeletedAt == nil {
 			human = append(human, c)
 		}
 	}

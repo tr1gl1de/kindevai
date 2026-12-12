@@ -127,3 +127,29 @@
     white-space: nowrap;
   }
 }
+
+/* KIN-252: the import of open YouTrack issues. */
+.tracker-import {
+  margin: var(--space) 0;
+}
+.tracker-import .card-body {
+  display: grid;
+  gap: var(--space);
+}
+.tracker-import .card-body > * {
+  margin: 0;
+  min-width: 0;
+}
+.tracker-import h4 {
+  margin: 0 0 8px;
+}
+.tracker-import summary {
+  min-height: var(--tap);
+  align-content: center;
+  cursor: pointer;
+}
+.tracker-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

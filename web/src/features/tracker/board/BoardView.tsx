@@ -25,7 +25,6 @@ import { useMediaQuery } from "../../../ui/useMediaQuery";
 import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
-import { IssuePreview } from "./IssuePreview";
 import { QuickCreate } from "./QuickCreate";
 import { columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 
@@ -74,7 +73,6 @@ export function BoardView({
   // arrives (the mutation applies it a moment later), so it neither jumps back nor loses the focus.
   const [placed, setPlaced] = useState<{ cardId: string; spot: Spot; on: Board } | null>(null);
   const [confirm, setConfirm] = useState<MoveVars | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
   const [shownColumn, setShownColumn] = useState<string | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
 
@@ -214,7 +212,23 @@ export function BoardView({
 
   const columnOf = (id: string) => (columnIds.includes(id) ? id : view.issues.find((c) => c.id === id)?.columnId);
 
+  // A drag that ends over the card's title ends in a click on its link. @dnd-kit only keeps that click from React's
+  // handlers, so the browser itself would follow the link and reload the app: while a card is dragged, and a moment
+  // after, no click does anything.
+  const allowClicks = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => allowClicks.current?.(), []);
+  const blockClicks = () => {
+    allowClicks.current?.();
+    const block = (e: Event) => e.preventDefault();
+    window.addEventListener("click", block, true);
+    allowClicks.current = () => window.removeEventListener("click", block, true);
+  };
+  const dragOver = () => {
+    window.setTimeout(() => allowClicks.current?.(), 50);
+  };
+
   const onDragStart = ({ active }: DragStartEvent) => {
+    blockClicks();
     const origin = spotOf(board, String(active.id));
     if (origin) setDrag({ cardId: String(active.id), spot: origin });
   };
@@ -235,6 +249,7 @@ export function BoardView({
   };
 
   const onDragEnd = ({ over }: DragEndEvent) => {
+    dragOver();
     const d = drag;
     setDrag(null);
     if (!d || !over) return; // released outside the columns: the card stays where it was
@@ -298,7 +313,10 @@ export function BoardView({
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
-        onDragCancel={() => setDrag(null)}
+        onDragCancel={() => {
+          dragOver();
+          setDrag(null);
+        }}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t("board.instructions") } }}
       >
         <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined}>
@@ -319,7 +337,6 @@ export function BoardView({
                 onHandleKey={onHandleKey}
                 onHandleClick={onHandleClick}
                 onMenuMove={menuMove}
-                onOpen={(c) => setPreview(c.key)}
               />
             ),
           )}
@@ -346,7 +363,6 @@ export function BoardView({
           }}
         />
       )}
-      {preview && <IssuePreview issueKey={preview} onClose={() => setPreview(null)} />}
     </>
   );
 }
@@ -365,7 +381,6 @@ function BoardColumnView({
   onHandleKey,
   onHandleClick,
   onMenuMove,
-  onOpen,
 }: {
   column: BoardColumn;
   cards: IssueCard[];
@@ -380,7 +395,6 @@ function BoardColumnView({
   onHandleKey: (c: IssueCard) => (e: KeyboardEvent<HTMLButtonElement>) => void;
   onHandleClick: (c: IssueCard) => (e: MouseEvent<HTMLButtonElement>) => void;
   onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
-  onOpen: (c: IssueCard) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -422,7 +436,6 @@ function BoardColumnView({
               onHandleKey={onHandleKey(c)}
               onHandleClick={onHandleClick(c)}
               onMenuMove={onMenuMove}
-              onOpen={() => onOpen(c)}
             />
           ))}
         </ol>
@@ -444,7 +457,6 @@ function SortableCard({
   onHandleKey,
   onHandleClick,
   onMenuMove,
-  onOpen,
 }: {
   card: IssueCard;
   board: Board;
@@ -455,7 +467,6 @@ function SortableCard({
   onHandleKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
   onHandleClick: (e: MouseEvent<HTMLButtonElement>) => void;
   onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
-  onOpen: () => void;
 }) {
   const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable });
   const style = { transform: CSS.Translate.toString(transform), transition };
@@ -472,7 +483,7 @@ function SortableCard({
       <BoardCardBody
         card={card}
         board={board}
-        onOpen={onOpen}
+        link
         actions={
           editable && (
             <CardActions card={card} board={board} picked={picked} instructionsId={instructionsId} onHandleKey={onHandleKey} onHandleClick={onHandleClick} onMenuMove={onMenuMove} />

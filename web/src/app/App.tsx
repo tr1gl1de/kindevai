@@ -41,6 +41,7 @@ const BoardPage = page(() => import("../features/tracker/board/BoardPage"), "Boa
 const BoardRedirectPage = page(() => import("../features/tracker/board/BoardPage"), "BoardRedirectPage");
 const BlockersPage = page(() => import("../features/blockers/BlockersPage"), "BlockersPage"); // KIN-247
 const QueuesPage = page(() => import("../features/queues/QueuesPage"), "QueuesPage");
+const IssuePage = page(() => import("../features/tracker/issue/IssuePage"), "IssuePage"); // KIN-246
 const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
 const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
 const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
@@ -135,6 +136,7 @@ function Gate() {
             <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
             <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
             <Route path="/board" element={<BoardRedirectPage />} />
+            <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
             <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />

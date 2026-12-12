@@ -99,6 +99,8 @@ type Telemetry struct {
 	Usage *Usage
 	// Metrics holds the runners' node metrics (KIN-209); the gateway feeds it, the runners API serves it.
 	Metrics *NodeMetrics
+	// CLIs holds the runners' AI CLI sign-in status (KIN-281); fed and served like Metrics.
+	CLIs *CLIStatuses
 	// AgentUpdates audits the self-update outcomes runners report with their capabilities (KIN-232); nil: not
 	// audited.
 	AgentUpdates *AgentUpdates

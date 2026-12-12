@@ -288,6 +288,7 @@ type demoTask struct {
 	End                         string // see the demoEnd* constants
 	ReviewRounds                int    // reviews that request changes before the approval
 	TestFailures                int    // implementer attempts whose tests fail
+	Card                        bool   // the agent's task of the board's card of the same title (KIN-247)
 	Chat                        bool   // a plan discussion with an attachment
 	CIPending                   bool   // demoEndVerifying: CI has not reported yet
 	Runner                      string // the host that does the work; "" = one of the online ones
@@ -467,12 +468,12 @@ var demoTasks = []demoTask{
 		Summary: "Retry captures that fail with a network error with exponential backoff, at most five times.",
 		Steps: []demoStep{{Key: "retry", Title: "Retry captures with backoff", Repo: "acme-payments/payments-api",
 			Scope: []string{"internal/captures"}, Files: []string{"internal/captures/retry.go", "internal/captures/retry_test.go"}}},
-		End: demoEndWorking, Runner: "build-01"},
+		Card: true, End: demoEndWorking, Runner: "build-01"},
 	{Project: demoBoardProject, Title: "Add 3-D Secure 2 challenge flow", Ago: 55 * time.Minute, Risk: "L1",
 		Summary: "Handle the challenge redirect and resume the payment afterwards.",
 		Steps: []demoStep{{Key: "challenge", Title: "3-D Secure challenge redirect", Repo: "acme-payments/payments-api",
 			Scope: []string{"internal/threeds"}}},
-		End: demoEndReady},
+		Card: true, End: demoEndReady},
 	{Project: "atlas-mobile", Issue: "ATLAS-108", Title: "Haptic feedback on successful booking", Ago: 3 * time.Hour, Risk: "L1",
 		Text:    "A short haptic tap when a booking is confirmed.",
 		Summary: "Trigger a success haptic on the booking confirmation.",
@@ -590,12 +591,16 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	if err := s.limitRunners(); err != nil {
 		return err
 	}
-	s.clk.Set(now.Add(-4 * day)) // the board comes before the stories: two of them are its cards' tasks (KIN-247)
-	if err := s.board(audit, users); err != nil {
+	s.clk.Set(now)
+	cardStory, err := s.board(audit, users) // before the stories: two of them are its cards' tasks (KIN-247)
+	if err != nil {
 		return fmt.Errorf("board: %w", err)
 	}
 	if err := s.stories(now); err != nil {
 		return err
+	}
+	if err := cardStory(); err != nil {
+		return fmt.Errorf("card story: %w", err)
 	}
 	if err := s.finish(now, tel); err != nil {
 		return err
@@ -873,7 +878,7 @@ func (s *demoSeeder) story(t demoTask) error {
 // plan runs the planner: the issue's context through the outbox, then a planner attempt answering with the plan. A
 // card's task started its planner when it was created.
 func (s *demoSeeder) plan(taskID string, t demoTask) error {
-	if _, card := s.cards[t.Title]; !card {
+	if !t.Card {
 		if _, err := s.wf.StartPlanning(s.ctx, s.owner, taskID); err != nil {
 			return err
 		}

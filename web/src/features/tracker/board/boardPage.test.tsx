@@ -313,18 +313,10 @@ describe("board page", () => {
     }
   });
 
-  it("opens a card in a read-only drawer with its description", async () => {
+  it("opens a card's page from its title (KIN-246)", async () => {
     setup();
-    server.use(http.get("/api/issues/DEMO-4", () => json({ ...boardFixture().issues[3]!, projectId: "p1", description: "Retry failed payments.",
-      createdAt: "2026-12-01T09:00:00Z", links: [], canRun: true, canManage: true })));
-    const user = userEvent.setup();
     await renderApp("/projects/p1/board");
-    await user.click(await screen.findByRole("button", { name: "Payment retries" }));
-    const drawer = await screen.findByRole("dialog", { name: "Payment retries" });
-    expect(within(drawer).getByText("Retry failed payments.")).toBeInTheDocument();
-    expect(within(drawer).getByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t9");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByRole("link", { name: "Payment retries" })).toHaveAttribute("href", "/issues/DEMO-4");
   });
 
   it("opens the last board from the navigation", async () => {

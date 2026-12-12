@@ -9,9 +9,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,10 +42,11 @@ import (
 
 // controlPlane serves the real runners API of the Control Plane over httptest and issues enrollment tokens.
 type controlPlane struct {
-	url string
-	svc *runnersapp.Service
-	hub *runnersapp.Hub
-	tel *runnersapp.Telemetry
+	url  string
+	svc  *runnersapp.Service
+	hub  *runnersapp.Hub
+	tel  *runnersapp.Telemetry
+	clis *runnersapp.CLIStatuses // KIN-281
 }
 
 func newControlPlane(t *testing.T) *controlPlane {
@@ -66,11 +69,14 @@ func newControlPlane(t *testing.T) *controlPlane {
 		Limiter: ratelimit.New(ratelimit.Config{Burst: 100, Every: time.Minute, MaxKeys: 10}, time.Now)}).Register(mux)
 	tel := &runnersapp.Telemetry{Repo: runnersdb.New(d), Runners: runnersdb.New(d), Tx: db.Transactor{DB: d},
 		Outbox: messaging.NewOutbox(d, messaging.Config{}), Now: time.Now}
+	clis := &runnersapp.CLIStatuses{Now: time.Now}
+	messages := runnersgw.TelemetryMessages(tel, time.Now, nil)
+	maps.Copy(messages, runnersgw.CLIStatusMessages(clis, nil))
 	(&runnersgw.Handler{Gateway: &runnersapp.Gateway{Runners: runnersdb.New(d), Hub: hub, Rand: rand.Reader, Now: time.Now,
-		NewID: rand.Text}, Messages: runnersgw.TelemetryMessages(tel, time.Now, nil)}).Register(mux)
+		NewID: rand.Text}, Messages: messages}).Register(mux)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(func() { hub.Shutdown(); ts.Close() })
-	return &controlPlane{url: ts.URL, svc: svc, hub: hub, tel: tel}
+	return &controlPlane{url: ts.URL, svc: svc, hub: hub, tel: tel, clis: clis}
 }
 
 type projectsStub struct{}
@@ -386,7 +392,20 @@ func TestRunConnectsAfterApprovalAndStopsWhenRevoked(t *testing.T) {
 	}
 	id := runners[0].Runner.ID
 	done := make(chan result, 1)
-	go func() { done <- cli(t.Context(), dataDir, "", nil, "run") }()
+	// Fake AI CLIs (KIN-281): the host's own are never run.
+	home := t.TempDir()
+	look := func(name string) (string, error) {
+		if name != "claude" {
+			return "", exec.ErrNotFound
+		}
+		return filepath.Abs("../../internal/runner/session/adapters/cliagent/testdata/status/claude")
+	}
+	go func() {
+		var out, errOut syncBuffer
+		err := run(t.Context(), []string{"run", "--cli-home", home}, &env{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut,
+			defaultDataDir: dataDir, hostname: func() (string, error) { return "test-box", nil }, lookPath: look})
+		done <- result{err: err, stdout: out.String(), stderr: errOut.String()}
+	}()
 
 	// Bounded by the test binary's deadline (go test -timeout), not a fixed one: a loaded machine is slow, not
 	// broken. The margin leaves time to report which wait failed, with the daemon's log, before the binary panics.
@@ -427,6 +446,13 @@ func TestRunConnectsAfterApprovalAndStopsWhenRevoked(t *testing.T) {
 			})
 		})
 	})
+	// KIN-281: it also reports the AI CLIs' sign-in status.
+	waitUntil("the CLIs' sign-in status", func() bool { _, ok := cp.clis.Latest(id); return ok })
+	if r, _ := cp.clis.Latest(id); !slices.Equal(r.Status.CLIs, []protocol.CLIState{
+		{Name: "claude", Installed: true, Version: "2.1.346 (Claude Code)", Login: protocol.LoginSignedOut},
+		{Name: "codex", Login: protocol.LoginUnknown}}) || r.Status.Layout != protocol.LayoutCustom {
+		t.Fatalf("CLI status %+v", r.Status)
+	}
 	if _, err := cp.svc.Revoke(t.Context(), owner, id); err != nil {
 		t.Fatal(err)
 	}

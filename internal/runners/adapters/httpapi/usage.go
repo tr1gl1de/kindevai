@@ -123,9 +123,9 @@ func withUsage(v RunnerView, u map[string][]app.UsageView) RunnerView {
 	return v
 }
 
-// decorate adds liveness, capabilities and CLI usage to one runner view.
+// decorate adds liveness, capabilities, CLI usage and CLI sign-in status to one runner view.
 func (h *Handler) decorate(ctx context.Context, v RunnerView) RunnerView {
-	return withPendingUpdate(withUsage(h.withPresence(v, h.presence(ctx)), h.usage(ctx)), h.pendingUpdates(ctx))
+	return h.withCLIs(withPendingUpdate(withUsage(h.withPresence(v, h.presence(ctx)), h.usage(ctx)), h.pendingUpdates(ctx)))
 }
 
 func (h *Handler) runnerUsage(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake codex for the sign-in status tests (KIN-281). Each call's arguments go to $HOME/calls; $HOME/codex.version and
+# $HOME/codex.exit set its version and the status command's exit code ("hang": it never ends). The status command prints
+# an account and a key, which must never leave the runner.
+echo "codex $*" >> "$HOME/calls"
+if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "TOKEN" >> "$HOME/calls"; fi
+if [ "$1" = "--version" ]; then
+	echo "codex-cli $(cat "$HOME/codex.version" 2>/dev/null || echo 0.98.0)"
+	exit 0
+fi
+echo "someone@example.com sk-secret"
+echo "someone@example.com sk-secret" >&2
+code=$(cat "$HOME/codex.exit" 2>/dev/null || echo 1)
+if [ "$code" = hang ]; then exec sleep 300; fi
+exit "$code"

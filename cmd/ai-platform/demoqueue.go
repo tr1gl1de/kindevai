@@ -142,7 +142,11 @@ func (s *demoSeeder) limitRunners() error {
 // createStoryTask creates the story's task: from its card on the board ("Run with agent", which starts the planner)
 // or by hand.
 func (s *demoSeeder) createStoryTask(t demoTask) (string, error) {
-	if card, ok := s.cards[t.Title]; ok {
+	if t.Card {
+		card, ok := s.cards[t.Title]
+		if !ok {
+			return "", fmt.Errorf("no card %q on the board", t.Title)
+		}
 		return s.wf.StartForLocalIssue(s.ctx, workflowapp.LocalIssueRun{ProjectID: s.projects[t.Project], IssueID: card.ID,
 			IssueKey: card.Key, Title: t.Title, Principal: s.owner})
 	}

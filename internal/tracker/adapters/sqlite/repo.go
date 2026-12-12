@@ -764,3 +764,30 @@ func (r *Repository) Events(ctx context.Context, issueID string, limit int) ([]d
 	}
 	return out, rows.Err()
 }
+
+// IssueRuns lists the workflow tasks the agent ran for a card, newest start first: the run events, and the tasks of
+// agent comments for runs older than those events (KIN-246). Actor is the one of the first start (SQLite takes a
+// bare column from the min() row).
+func (r *Repository) IssueRuns(ctx context.Context, issueID string, limit int) ([]domain.IssueRun, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT task, min(at), actor FROM (
+		SELECT new AS task, at, actor FROM tracker_issue_events WHERE issue_id = ? AND field = ? AND new != ''
+		UNION ALL
+		SELECT task_id, created_at, '' FROM tracker_comments
+			WHERE issue_id = ? AND author_kind = 'agent' AND coalesce(task_id, '') != '')
+		GROUP BY task ORDER BY min(at) DESC, task LIMIT ?`, issueID, domain.EventRun, issueID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing card runs: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.IssueRun
+	for rows.Next() {
+		var run domain.IssueRun
+		var at string
+		if err := rows.Scan(&run.TaskID, &at, &run.Actor); err != nil {
+			return nil, err
+		}
+		run.At = parseTS(at)
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}

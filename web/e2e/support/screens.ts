@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -12,7 +13,34 @@ export interface Screen {
   noMiniApp?: boolean;
   /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
   fail?: RegExp;
+  /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
+  write?: { method: string; path: string; status: number; json: unknown };
+  /** What to do after the page settled, e.g. open a dialog. */
+  open?: (page: Page) => Promise<void>;
+  /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
+  answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>) => Promise<unknown> };
 }
+
+/** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
+const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
+  json: async (get) => {
+    const { columns } = (await get(`/api/projects/${await project(get)}/tracker`)) as { columns: { id: string; category: string }[] };
+    const column = (c: string) => columns.find((x) => x.category === c)?.id ?? "";
+    return {
+      available: true,
+      sourceProject: "PAY",
+      import: {
+        id: "demo-import", state: "ready", sourceProject: "PAY", canContinue: false, truncated: false, createdAt: "2026-12-01T08:55:00Z",
+        counts: { found: 48, pending: 42, imported: 0, existing: 4, deleted: 0, skipped: 2, attachments: 17, comments: 0, commentsSkipped: 0,
+          labelsSkipped: 0, textsCut: 0, links: 0, linksSkipped: 0 },
+        states: [{ name: "Backlog", count: 25, columnId: column("backlog") }, { name: "In Progress", count: 6, columnId: column("in_progress") },
+          { name: "Open", count: 8, columnId: column("todo") }, { name: "To Verify", count: 3, columnId: column("review") }],
+        skipped: [{ key: "PAY-31", reason: "restricted" }, { key: "PAY-44", reason: "restricted" }],
+      },
+    };
+  },
+});
 
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
@@ -22,8 +50,16 @@ export const screens: Screen[] = [
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
+  { name: "issue", path: () => "/issues/PAY-5" },
+  { name: "issue-blocked", path: () => "/issues/PAY-4" },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  {
+    name: "project-tracker-import",
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    answer: importPreview(async (get) => ((await get("/api/projects")) as { id: string; name: string }[]).find((p) => p.name === "Acme Payments")!.id),
+  },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
@@ -33,6 +69,25 @@ export const screens: Screen[] = [
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
   { name: "runners", path: () => "/runners" },
+  // KIN-266: the Add runner dialog with the install command of a release behind a public HTTPS address.
+  {
+    name: "runner-add",
+    path: () => "/runners",
+    write: {
+      method: "POST",
+      path: "/api/runners/enrollment-tokens",
+      status: 201,
+      json: {
+        enrollmentToken: { id: "visual", state: "pending", createdAt: "2026-12-01T09:00:00Z", expiresAt: "2026-12-01T09:10:00Z" },
+        token: "example-one-time-token-shown-by-the-visual-suite",
+        install: { server: "https://kindevai.example.com", version: "v1.4.0", ciWorkloads: true },
+      },
+    },
+    open: async (page) => {
+      await page.locator(".page-head .button.primary").click();
+      await page.locator(".add-runner-token").waitFor();
+    },
+  },
   { name: "runner", path: (ids) => `/runners/${ids.runner}` },
   // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
   { name: "servers", path: () => "/servers" },

@@ -113,11 +113,15 @@ func TestBlockerState(t *testing.T) {
 	if len(got.Steps) != 3 {
 		t.Fatalf("steps %+v", got.Steps)
 	}
-	if s := got.Steps[0]; s.TaskID != waiting.ID || s.Step.Key != "backend" || len(s.Step.Attempts) != 1 ||
+	steps := map[string]app.BlockedStep{} // by task: the executions start at the same time, so their order is the ids'
+	for _, x := range got.Steps {
+		steps[x.TaskID] = x
+	}
+	if s := steps[waiting.ID]; s.Step.Key != "backend" || len(s.Step.Attempts) != 1 ||
 		s.Step.Attempts[0].Number != 2 || !s.Step.Attempts[0].FinishedAt.Equal(later) || !s.Started.Equal(t0) {
 		t.Errorf("waiting step %+v", s)
 	}
-	if s := got.Steps[1]; s.TaskID != failed.ID || s.Step.Key != "lint" {
+	if s := steps[failed.ID]; s.Step.Key != "lint" {
 		t.Errorf("failed step %+v", s)
 	}
 	if len(got.Planning) != 1 || got.Planning[0].ID != "run1" {

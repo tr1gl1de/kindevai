@@ -32,6 +32,7 @@ const (
 // Step bounds.
 const (
 	importPage       = 100              // issues per preview step
+	importOverlap    = 10               // issues a preview page repeats, so one closed meanwhile hides no other
 	importBatch      = 10               // issues per import step
 	importLinkBatch  = 100              // issues per link step
 	importStepBudget = 10 * time.Second // an import step starts no further issue after this
@@ -111,15 +112,19 @@ type ImportStore interface {
 	ProjectImport(ctx context.Context, projectID string) (domain.Import, error) // domain.ErrNotFound
 	ReplaceImport(ctx context.Context, i domain.Import) error
 	SaveImport(ctx context.Context, i domain.Import) error
-	AddImportItems(ctx context.Context, items []domain.ImportItem) error
+	// AddImportItems skips issues already listed and counts the new ones.
+	AddImportItems(ctx context.Context, items []domain.ImportItem) (added int, err error)
 	SaveImportItem(ctx context.Context, it domain.ImportItem) error
 	PendingImportItems(ctx context.Context, importID string, limit int) ([]domain.ImportItem, error)
-	UnlinkedImportItems(ctx context.Context, importID string, limit int) ([]domain.ImportItem, error)
+	LastImportPosition(ctx context.Context, importID string) (int, error)
 	SkippedImportItems(ctx context.Context, importID string, limit int) ([]domain.ImportItem, error)
 	ImportCounts(ctx context.Context, importID string) (ImportCounts, error)
 	// IssueSources finds the already imported issues among the external ids, by external id.
 	IssueSources(ctx context.Context, projectID, instance string, externalIDs []string) (map[string]domain.IssueSource, error)
 	AddIssueSource(ctx context.Context, s domain.IssueSource) error // domain.ErrConflict
+	// UnlinkedSources lists cards whose links were not added yet, also those of a cancelled import.
+	UnlinkedSources(ctx context.Context, projectID, instance string, limit int) ([]domain.IssueSource, error)
+	SourceLinked(ctx context.Context, s domain.IssueSource) error
 }
 
 // ImportOutbox queues the next step in the caller's transaction (messaging.Outbox).
@@ -127,11 +132,17 @@ type ImportOutbox interface {
 	Enqueue(ctx context.Context, m messaging.Message) error
 }
 
+// ImportRights tells whether an account still manages a project's tracker (Owner, project admin).
+type ImportRights interface {
+	CanManageTracker(ctx context.Context, projectID, userID string) (bool, error)
+}
+
 // Imports implements the import use cases on top of the board's Service.
 type Imports struct {
 	Board  *Service
 	Store  ImportStore
 	Source ImportSource
+	Rights ImportRights
 	Outbox ImportOutbox
 }
 
@@ -262,11 +273,7 @@ func (m *Imports) source(ctx context.Context, st domain.Settings) (domain.Import
 	if st.Provider != domain.ProviderLocal {
 		return domain.ImportProject{}, domain.ErrNotLocalTracker
 	}
-	src, err := m.Source.LinkedProject(ctx, st.ProjectID)
-	if errors.Is(err, ErrSourceNotConnected) {
-		return domain.ImportProject{}, domain.ErrImportUnlinked
-	}
-	return src, err
+	return m.Source.LinkedProject(ctx, st.ProjectID)
 }
 
 // Start imports the previewed issues (importID: the preview the person saw), or continues a failed import.
@@ -412,7 +419,14 @@ func (m *Imports) HandleStep(ctx context.Context, d messaging.Delivery) error {
 		if err != nil {
 			return err
 		}
+		if ok, err := m.Rights.CanManageTracker(ctx, cur.ProjectID, cur.RequestedBy); err != nil {
+			return err
+		} else if !ok {
+			return m.fail(ctx, cur, domain.ImportErrForbidden)
+		}
 		switch src, err := m.source(ctx, st); {
+		case errors.Is(err, ErrSourceNotConnected):
+			return m.fail(ctx, cur, domain.ImportErrNotConnected)
 		case errors.Is(err, domain.ErrNotLocalTracker):
 			return m.fail(ctx, cur, domain.ImportErrProvider)
 		case errors.Is(err, domain.ErrImportUnlinked), err == nil && src != cur.Source:
@@ -511,13 +525,31 @@ func (m *Imports) HandleDead(ctx context.Context, d messaging.Delivery, cause er
 	case errors.Is(cause, ErrSourceNotConnected):
 		code = domain.ImportErrNotConnected
 	}
+	if i.State == domain.ImportImporting && code == domain.ImportErrUnavailable {
+		// An outage, or an issue YouTrack cannot return: the others go first when the import continues.
+		items, err := m.Store.PendingImportItems(ctx, i.ID, 1)
+		if err != nil {
+			return err
+		}
+		last, err := m.Store.LastImportPosition(ctx, i.ID)
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			it.ReadFailed(last)
+			if err := m.Store.SaveImportItem(ctx, it); err != nil {
+				return err
+			}
+		}
+	}
 	if err := m.fail(ctx, &i, code); err != nil {
 		return err
 	}
 	return m.Store.SaveImport(ctx, i)
 }
 
-// previewStep reads one page of the open issues.
+// previewStep reads one page of the open issues. Pages overlap, and only one without anything new ends the list: a
+// page may be short because the server caps it, and issues closed meanwhile shift the following ones.
 func (m *Imports) previewStep(ctx context.Context, p importStep, i domain.Import) error {
 	page, err := m.Source.OpenIssues(ctx, i.Source, i.Scanned, importPage)
 	if err != nil {
@@ -551,12 +583,15 @@ func (m *Imports) previewStep(ctx context.Context, p importStep, i domain.Import
 			}
 			items = append(items, it)
 		}
-		if err := m.Store.AddImportItems(ctx, items); err != nil {
+		added, err := m.Store.AddImportItems(ctx, items)
+		if err != nil {
 			return err
 		}
-		i.Scanned += len(items)
+		if i.Scanned += len(page); len(page) > importOverlap {
+			i.Scanned -= importOverlap
+		}
 		next := domain.ImportPreviewing
-		if len(page) < importPage || i.Truncated {
+		if added == 0 || i.Truncated {
 			next = domain.ImportReady
 		}
 		i.Next(next, m.Board.Now())
@@ -603,6 +638,10 @@ func (m *Imports) importItem(ctx context.Context, p importStep, src domain.Impor
 	skip := ""
 	switch {
 	case errors.Is(err, ErrSourceIssueGone):
+		// One issue, or access to the whole project? The latter must stop the import, not skip everything.
+		if _, err := m.Source.OpenIssues(ctx, src, 0, 1); err != nil {
+			return err
+		}
 		skip = domain.SkipGone
 	case errors.Is(err, ErrSourceIssueUnusable):
 		skip = domain.SkipInvalid
@@ -682,15 +721,21 @@ func (m *Imports) createCard(ctx context.Context, i *domain.Import, it domain.Im
 	if err := b.Repo.SaveSettings(ctx, &st); err != nil { // the counter; bumps the board version
 		return err
 	}
-	if err := m.Store.AddIssueSource(ctx, domain.IssueSource{ProjectID: i.ProjectID, Instance: i.Source.Instance,
-		ExternalID: s.ID, ExternalKey: s.Key, IssueID: card.ID, ImportedAt: now}); err != nil {
+	t := &i.Totals
+	src := domain.IssueSource{ProjectID: i.ProjectID, Instance: i.Source.Instance, ExternalID: s.ID, ExternalKey: s.Key,
+		IssueID: card.ID, ImportedAt: now}
+	for _, l := range s.Links[:min(len(s.Links), domain.MaxImportLinks)] {
+		src.Links = append(src.Links, domain.ImportLink{Kind: l.Kind(), To: l.To})
+	}
+	t.LinksSkipped += len(s.Links) - len(src.Links)
+	src.Linked = len(src.Links) == 0
+	if err := m.Store.AddIssueSource(ctx, src); err != nil {
 		return err
 	}
 	if err := b.Repo.AppendEvents(ctx, []domain.IssueEvent{{IssueID: card.ID, At: now, Actor: "user:" + i.RequestedBy,
 		Field: "created", New: card.Key(st.Key).String()}}); err != nil {
 		return err
 	}
-	t := &i.Totals
 	t.LabelsSkipped += skipped
 	t.CommentsSkipped += s.CommentsOmitted
 	if cut {
@@ -717,15 +762,7 @@ func (m *Imports) createCard(ctx context.Context, i *domain.Import, it domain.Im
 		}
 		t.Comments++
 	}
-	it.Status, it.StateName, it.Attachments, it.Links = domain.ItemImported, state, s.Attachments, nil
-	for n, l := range s.Links {
-		if n == domain.MaxImportLinks {
-			t.LinksSkipped += len(s.Links) - n
-			break
-		}
-		it.Links = append(it.Links, domain.ImportLink{Kind: l.Kind(), To: l.To})
-	}
-	it.Linked = len(it.Links) == 0
+	it.Status, it.StateName, it.Attachments = domain.ItemImported, state, s.Attachments
 	return m.Store.SaveImportItem(ctx, it)
 }
 
@@ -759,7 +796,7 @@ func (m *Imports) labels(ctx context.Context, projectID string, tags []string) (
 			h := fnv.New32a()
 			_, _ = h.Write([]byte(strings.ToLower(name)))
 			l := domain.Label{ID: m.Board.NewID(), ProjectID: projectID, Name: name,
-				Color: labelColors[h.Sum32()%uint32(len(labelColors))]}
+				Color: labelColors[int(h.Sum32()%1024)%len(labelColors)]}
 			if err := m.Board.Repo.SaveLabel(ctx, l); err != nil {
 				return nil, 0, fmt.Errorf("label %q: %w", name, err)
 			}
@@ -772,11 +809,11 @@ func (m *Imports) labels(ctx context.Context, projectID string, tags []string) (
 }
 
 // linkStep adds the links of the next imported issues to cards on the board; it reads nothing from YouTrack. Only
-// links of cards this import created are added, so a link removed on the board does not come back.
+// links of newly created cards are added, so a link removed on the board does not come back.
 func (m *Imports) linkStep(ctx context.Context, p importStep) error {
 	return m.update(ctx, p, func(ctx context.Context, i *domain.Import) error {
 		now := m.Board.Now()
-		items, err := m.Store.UnlinkedImportItems(ctx, i.ID, importLinkBatch)
+		items, err := m.Store.UnlinkedSources(ctx, i.ProjectID, i.Source.Instance, importLinkBatch)
 		if err != nil {
 			return err
 		}
@@ -797,11 +834,10 @@ func (m *Imports) linkStep(ctx context.Context, p importStep) error {
 	})
 }
 
-func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.ImportItem) error {
+func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.IssueSource) error {
 	repo := m.Board.Repo
 	var ids []string
 	for _, it := range items {
-		ids = append(ids, it.ExternalID)
 		for _, l := range it.Links {
 			ids = append(ids, l.To)
 		}
@@ -815,10 +851,10 @@ func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.Imp
 		return err
 	}
 	for _, it := range items {
-		from := sources[it.ExternalID].IssueID
+		from := it.IssueID
 		for _, l := range it.Links {
 			to := sources[l.To].IssueID
-			if from == "" || to == "" || from == to {
+			if to == "" || from == to {
 				i.Totals.LinksSkipped++
 				continue
 			}
@@ -830,8 +866,7 @@ func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.Imp
 				i.Totals.Links++
 			}
 		}
-		it.Linked = true
-		if err := m.Store.SaveImportItem(ctx, it); err != nil {
+		if err := m.Store.SourceLinked(ctx, it); err != nil {
 			return err
 		}
 	}

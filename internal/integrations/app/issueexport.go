@@ -101,10 +101,10 @@ func (e IssueExport) Issue(ctx context.Context, p LinkedProject, id string, maxC
 	i, err := e.Source.ExportIssue(ctx, s.BaseURL, s.Token, id, maxComments)
 	var se *StatusError
 	switch {
-	case errors.As(err, &se) && se.Status == 401:
-		return domain.ExportedIssue{}, fmt.Errorf("%w: %w", ErrExportRefused, err)
-	case errors.As(err, &se) && se.Permanent(): // e.g. 403: this issue only, the rest may be readable
+	case errors.As(err, &se) && (se.Status == 403 || se.Status == 410): // this issue only, the rest may be readable
 		return domain.ExportedIssue{}, domain.ErrIssueNotFound
+	case errors.As(err, &se) && se.Permanent():
+		return domain.ExportedIssue{}, fmt.Errorf("%w: %w", ErrExportRefused, err)
 	case err != nil:
 		return domain.ExportedIssue{}, err
 	case i.ID != id || i.Project != p.ShortName:

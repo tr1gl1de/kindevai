@@ -20,7 +20,7 @@ var (
 	ErrImportRunning = errors.New("an import is running")
 	// ErrImportNotRunning: there is nothing to cancel.
 	ErrImportNotRunning = errors.New("no import is running")
-	// ErrImportUnlinked: the project is not linked to a YouTrack project, or YouTrack is not connected.
+	// ErrImportUnlinked: the project is not linked to a YouTrack project.
 	ErrImportUnlinked = errors.New("project is not linked to a YouTrack project")
 	// ErrNotLocalTracker: the project's tracker is not the built-in board.
 	ErrNotLocalTracker = errors.New("project does not use the local tracker")
@@ -61,6 +61,7 @@ const (
 	ImportErrChanged      = "source_changed" // the project was linked to another YouTrack project, or unlinked
 	ImportErrProvider     = "not_local_tracker"
 	ImportErrBoardFull    = "board_full"
+	ImportErrForbidden    = "forbidden" // the person who started it no longer manages the project
 	ImportErrInternal     = "internal"
 )
 
@@ -80,7 +81,7 @@ type Import struct {
 	State        ImportState
 	Resume       ImportState // the phase a failed import continues with; "" = only a new preview
 	Step         int
-	Scanned      int  // issues the preview has read
+	Scanned      int  // where the next preview page starts
 	Truncated    bool // more open issues than MaxImportIssues
 	StateColumns map[string]string
 	Totals       ImportTotals
@@ -186,8 +187,21 @@ const (
 	SkipRestricted = "restricted" // visible to some people only; the board is open to all project members
 	SkipResolved   = "resolved"   // closed since the preview
 	SkipGone       = "gone"       // deleted, moved to another project or not readable
-	SkipInvalid    = "invalid"
+	SkipInvalid    = "invalid"    // too large, or YouTrack keeps failing to return it
 )
+
+// maxItemFailures is how many retry budgets an issue may use up before it is left out.
+const maxItemFailures = 2
+
+// ReadFailed records that reading the issue used up a message's retries: it moves behind last (the import's other
+// issues go first), and is left out the second time, so one unreadable issue does not stop the import for good.
+func (i *ImportItem) ReadFailed(last int) {
+	i.Failures++
+	i.Position = last + 1
+	if i.Failures >= maxItemFailures {
+		i.Status, i.Reason = ItemSkipped, SkipInvalid
+	}
+}
 
 // ImportItem is one issue of an import, in source order.
 type ImportItem struct {
@@ -199,8 +213,7 @@ type ImportItem struct {
 	Attachments int
 	Status      ImportItemStatus
 	Reason      string
-	Links       []ImportLink
-	Linked      bool // its links were handled
+	Failures    int // how often reading it used up a message's retries
 }
 
 // ImportLink is a link of an imported issue, seen from it.
@@ -217,6 +230,8 @@ type IssueSource struct {
 	ExternalKey string
 	IssueID     string // "" = the card was deleted
 	ImportedAt  time.Time
+	Links       []ImportLink // until they are added to the card
+	Linked      bool
 }
 
 // URL is the issue's page in YouTrack.

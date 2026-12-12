@@ -24,15 +24,16 @@ const (
 		"tags(name),comments(id),customFields($type,name,value(name,minutes))," +
 		"links(direction,linkType(name,sourceToTarget,targetToSource),issues(id))"
 	exportCommentFields = "text,created,deleted,author(login,fullName),visibility($type)"
-	// limitedVisibility is the $type of a visibility narrowed to groups or users.
-	limitedVisibility = "LimitedVisibility"
+	// unlimitedVisibility is the $type of a visibility that is not narrowed to groups or users.
+	unlimitedVisibility = "UnlimitedVisibility"
 )
 
 type visibilityJSON struct {
 	Type string `json:"$type"`
 }
 
-func (v *visibilityJSON) limited() bool { return v != nil && v.Type == limitedVisibility }
+// limited: anything but "everybody" counts as narrowed, so an unknown kind is not published on the board.
+func (v *visibilityJSON) limited() bool { return v != nil && v.Type != unlimitedVisibility }
 
 type customFieldJSON struct {
 	Type  string          `json:"$type"`

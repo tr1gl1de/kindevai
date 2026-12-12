@@ -97,6 +97,8 @@ func (h *ImportHandler) reply(w http.ResponseWriter, code int, s app.ImportStatu
 		httpx.WriteError(w, http.StatusConflict, "not_local_tracker", "the project does not use the built-in board")
 	case errors.Is(err, domain.ErrImportUnlinked):
 		httpx.WriteError(w, http.StatusConflict, "not_linked", "the project is not linked to a connected YouTrack project")
+	case errors.Is(err, app.ErrSourceNotConnected):
+		httpx.WriteError(w, http.StatusConflict, "source_not_connected", "YouTrack is not connected")
 	case errors.Is(err, domain.ErrImportRunning):
 		httpx.WriteError(w, http.StatusConflict, "import_running", "an import is already running")
 	case errors.Is(err, domain.ErrImportNotReady):

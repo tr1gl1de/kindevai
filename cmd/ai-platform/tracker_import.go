@@ -24,6 +24,7 @@ import (
 // the outbox handler that reads YouTrack step by step. Call it before msg.start.
 func wireTrackerImport(trk *trackerModule, inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule) server.Module {
 	imports := &trackerapp.Imports{Board: trk.Service, Store: trackerdb.New(inst.DB), Outbox: msg.Outbox,
+		Rights: trk.Service.People.(trackerProjects),
 		Source: trackerImportSource{integrationsapp.IssueExport{Integrations: integ.Service, Source: &youtrack.Client{}}}}
 	msg.Outbox.Handle(trackerapp.TopicImport, imports.HandleStep)
 	msg.Outbox.OnDead(trackerapp.TopicImport, imports.HandleDead)
@@ -102,8 +103,11 @@ func maskCredentials(s string) string {
 func importedIssue(i integrations.ExportedIssue) trackerapp.SourceIssue {
 	out := trackerapp.SourceIssue{ID: i.ID, Key: i.Key, State: i.State, Title: maskCredentials(i.Summary),
 		Description: maskCredentials(i.Description), Priority: i.Priority, EstimateMinutes: i.EstimateMinutes,
-		Tags: i.Tags, Attachments: i.Attachments, Restricted: i.Restricted, Resolved: i.Resolved,
+		Attachments: i.Attachments, Restricted: i.Restricted, Resolved: i.Resolved,
 		CommentsOmitted: i.CommentsOmitted}
+	for _, t := range i.Tags {
+		out.Tags = append(out.Tags, maskCredentials(t))
+	}
 	for _, l := range i.Links {
 		out.Links = append(out.Links, trackerapp.SourceIssueLink{To: l.To, SourceLink: tracker.SourceLink{Outward: l.Outward,
 			Type: l.Type, SourceToTarget: l.SourceToTarget, TargetToSource: l.TargetToSource}})

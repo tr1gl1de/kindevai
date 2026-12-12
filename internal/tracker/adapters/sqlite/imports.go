@@ -87,27 +87,30 @@ func (r *Repository) SaveImport(ctx context.Context, i domain.Import) error {
 }
 
 // AddImportItems adds the issues a preview page found; one already listed (the pages moved) is left as it is.
-func (r *Repository) AddImportItems(ctx context.Context, items []domain.ImportItem) error {
+// added counts the new ones.
+func (r *Repository) AddImportItems(ctx context.Context, items []domain.ImportItem) (added int, err error) {
 	for _, it := range items {
-		if _, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_import_items(import_id, position, external_id, external_key,
+		res, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_import_items(import_id, position, external_id, external_key,
 			state_name, attachments, status, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 			it.ImportID, it.Position, it.ExternalID, it.ExternalKey, it.StateName, it.Attachments, string(it.Status),
-			it.Reason); err != nil {
-			return fmt.Errorf("saving import items: %w", err)
+			it.Reason)
+		if err != nil {
+			return 0, fmt.Errorf("saving import items: %w", err)
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		added += int(n)
 	}
-	return nil
+	return added, nil
 }
 
 // SaveImportItem updates what became of an issue.
 func (r *Repository) SaveImportItem(ctx context.Context, it domain.ImportItem) error {
-	links, err := json.Marshal(append([]domain.ImportLink{}, it.Links...))
-	if err != nil {
-		return err
-	}
-	if _, err := r.conn(ctx).ExecContext(ctx, `UPDATE tracker_import_items SET state_name = ?, attachments = ?, status = ?,
-		reason = ?, links = ?, linked = ? WHERE import_id = ? AND external_id = ?`, it.StateName, it.Attachments,
-		string(it.Status), it.Reason, string(links), it.Linked, it.ImportID, it.ExternalID); err != nil {
+	if _, err := r.conn(ctx).ExecContext(ctx, `UPDATE tracker_import_items SET position = ?, state_name = ?, attachments = ?,
+		status = ?, reason = ?, failures = ? WHERE import_id = ? AND external_id = ?`, it.Position, it.StateName, it.Attachments,
+		string(it.Status), it.Reason, it.Failures, it.ImportID, it.ExternalID); err != nil {
 		return fmt.Errorf("saving import item: %w", err)
 	}
 	return nil
@@ -115,7 +118,7 @@ func (r *Repository) SaveImportItem(ctx context.Context, it domain.ImportItem) e
 
 func (r *Repository) importItems(ctx context.Context, where string, args ...any) ([]domain.ImportItem, error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT import_id, position, external_id, external_key, state_name, attachments,
-		status, reason, links, linked FROM tracker_import_items WHERE `+where, args...)
+		status, reason, failures FROM tracker_import_items WHERE `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing import items: %w", err)
 	}
@@ -123,15 +126,12 @@ func (r *Repository) importItems(ctx context.Context, where string, args ...any)
 	var out []domain.ImportItem
 	for rows.Next() {
 		var it domain.ImportItem
-		var status, links string
+		var status string
 		if err := rows.Scan(&it.ImportID, &it.Position, &it.ExternalID, &it.ExternalKey, &it.StateName, &it.Attachments,
-			&status, &it.Reason, &links, &it.Linked); err != nil {
+			&status, &it.Reason, &it.Failures); err != nil {
 			return nil, fmt.Errorf("listing import items: %w", err)
 		}
 		it.Status = domain.ImportItemStatus(status)
-		if err := json.Unmarshal([]byte(links), &it.Links); err != nil {
-			return nil, fmt.Errorf("listing import items: %w", err)
-		}
 		out = append(out, it)
 	}
 	return out, rows.Err()
@@ -142,9 +142,43 @@ func (r *Repository) PendingImportItems(ctx context.Context, importID string, li
 	return r.importItems(ctx, "import_id = ? AND status = 'pending' ORDER BY position LIMIT ?", importID, limit)
 }
 
-// UnlinkedImportItems lists the next imported issues whose links were not added yet.
-func (r *Repository) UnlinkedImportItems(ctx context.Context, importID string, limit int) ([]domain.ImportItem, error) {
-	return r.importItems(ctx, "import_id = ? AND status = 'imported' AND linked = 0 ORDER BY position LIMIT ?", importID, limit)
+// LastImportPosition is the highest position of an import's issues.
+func (r *Repository) LastImportPosition(ctx context.Context, importID string) (int, error) {
+	var n int
+	err := r.conn(ctx).QueryRowContext(ctx, "SELECT COALESCE(max(position), 0) FROM tracker_import_items WHERE import_id = ?", importID).Scan(&n)
+	return n, err
+}
+
+// UnlinkedSources lists imported cards whose links were not added yet, also those of a cancelled import.
+func (r *Repository) UnlinkedSources(ctx context.Context, projectID, instance string, limit int) ([]domain.IssueSource, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT external_id, external_key, issue_id, links FROM tracker_issue_sources
+		WHERE project_id = ? AND instance = ? AND linked = 0 AND issue_id IS NOT NULL ORDER BY rowid LIMIT ?`, projectID, instance, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing unlinked cards: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.IssueSource
+	for rows.Next() {
+		s := domain.IssueSource{ProjectID: projectID, Instance: instance}
+		var links string
+		if err := rows.Scan(&s.ExternalID, &s.ExternalKey, &s.IssueID, &links); err != nil {
+			return nil, fmt.Errorf("listing unlinked cards: %w", err)
+		}
+		if err := json.Unmarshal([]byte(links), &s.Links); err != nil {
+			return nil, fmt.Errorf("listing unlinked cards: %w", err)
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// SourceLinked records that the links of an imported card were added; they are not kept.
+func (r *Repository) SourceLinked(ctx context.Context, s domain.IssueSource) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, `UPDATE tracker_issue_sources SET linked = 1, links = '[]'
+		WHERE project_id = ? AND instance = ? AND external_id = ?`, s.ProjectID, s.Instance, s.ExternalID); err != nil {
+		return fmt.Errorf("saving issue source: %w", err)
+	}
+	return nil
 }
 
 // SkippedImportItems lists the issues that are not imported, in source order.
@@ -205,9 +239,13 @@ func (r *Repository) IssueSources(ctx context.Context, projectID, instance strin
 
 // AddIssueSource records where a card came from; a source issue already imported is domain.ErrConflict.
 func (r *Repository) AddIssueSource(ctx context.Context, s domain.IssueSource) error {
-	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_issue_sources(project_id, instance, external_id, external_key,
-		issue_id, imported_at) VALUES (?, ?, ?, ?, ?, ?)`, s.ProjectID, s.Instance, s.ExternalID, s.ExternalKey, s.IssueID,
-		ts(s.ImportedAt))
+	links, err := json.Marshal(append([]domain.ImportLink{}, s.Links...))
+	if err != nil {
+		return err
+	}
+	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_issue_sources(project_id, instance, external_id, external_key,
+		issue_id, imported_at, links, linked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, s.ProjectID, s.Instance, s.ExternalID,
+		s.ExternalKey, s.IssueID, ts(s.ImportedAt), string(links), s.Linked)
 	if db.IsUniqueViolation(err) {
 		return domain.ErrConflict
 	}

@@ -9,7 +9,7 @@ import (
 
 func TestImportedTextIsMadeValid(t *testing.T) {
 	t.Parallel()
-	if got := ImportTitle("  Fix\n the\tlogin \x00‮ page ", "KIN-1"); got != "Fix the login page" {
+	if got := ImportTitle("  Fix\n the\tlogin \x00\u202e page ", "KIN-1"); got != "Fix the login page" {
 		t.Errorf("title = %q", got)
 	}
 	if got := ImportTitle(" \n ", "KIN-1"); got != "KIN-1" {

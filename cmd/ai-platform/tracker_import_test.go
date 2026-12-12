@@ -29,6 +29,9 @@ type fakeTracker struct {
 	status   int                         // answer every request with this status when set
 	failFrom int                         // with status: only from this issue read on (1-based)
 	reads    int                         // issue reads
+	broken   string                      // answer 500 for this issue (internal id)
+	hidden   bool                        // the token lost the project: no issue is readable, the query is refused
+	pageCap  int                         // at most so many issues per page when set
 	writes   []string
 	queries  []string
 }
@@ -76,6 +79,17 @@ func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id, comments := strings.CutSuffix(rest, "/comments")
 	if one && !comments {
 		f.reads++
+	}
+	if f.hidden {
+		w.WriteHeader(map[bool]int{true: http.StatusNotFound, false: http.StatusBadRequest}[one])
+		return
+	}
+	if one && id == f.broken {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if f.pageCap > 0 && !one {
+		top = min(top, f.pageCap)
 	}
 	if f.status != 0 && (f.failFrom == 0 || f.reads >= f.failFrom) {
 		w.WriteHeader(f.status)
@@ -457,7 +471,7 @@ func TestImportContinuesAfterARestart(t *testing.T) {
 	}
 	e := newImportEnv(t, issues...)
 	p := e.preview()
-	if p.Counts.Pending != 105 || len(e.yt.queries) != 2 {
+	if p.Counts.Pending != 105 || len(e.yt.queries) != 3 {
 		t.Fatalf("preview = %+v in %d pages", p.Counts, len(e.yt.queries))
 	}
 	e.yt.set(func() { e.yt.issues[104]["resolved"] = 1732450000123 })
@@ -612,5 +626,111 @@ func TestImportedCommentsReachTheAgentContext(t *testing.T) {
 	text, err := sync.Context(t.Context(), "p1", "DEMO-1")
 	if err != nil || !strings.Contains(text, "Use the new API") || !strings.Contains(text, "jdoe") {
 		t.Fatalf("context = %q, %v", text, err)
+	}
+}
+
+// KIN-252 (review): links wait with the card, so those of a cancelled import are added by the next one.
+func TestLinksOfACancelledImportAreAddedByTheNext(t *testing.T) {
+	t.Parallel()
+	var issues []map[string]any
+	for n := 1; n <= 12; n++ {
+		issues = append(issues, ytIssue(n, "Open", nil))
+	}
+	issues[0]["links"] = []any{ytLink("OUTWARD", "Depend", "is required for", "depends on", 2, 12)}
+	e := newImportEnv(t, issues...)
+	e.start(e.preview().ID, nil)
+	e.poll(1)
+	e.do("admin", "POST", importPath+"/cancel", "", 200, nil)
+	e.drain()
+	if c := e.card("DEMO-1"); len(c.Links) != 0 {
+		t.Fatalf("links after the cancel = %+v", c.Links)
+	}
+	if v := e.run(); v.Counts.Imported != 2 || v.Counts.Links != 2 {
+		t.Fatalf("next import = %+v", v.Counts)
+	}
+	if c := e.card("DEMO-1"); len(c.Links) != 2 || c.Links[0].Kind != "blocks" {
+		t.Fatalf("links = %+v", c.Links)
+	}
+}
+
+// KIN-252 (review): an issue YouTrack keeps failing to return does not stop the import for good.
+func TestImportLeavesOutAnUnreadableIssue(t *testing.T) {
+	t.Parallel()
+	e := newImportEnv(t, ytIssue(1, "Open", nil), ytIssue(2, "Open", nil), ytIssue(3, "Open", nil))
+	p := e.preview()
+	e.yt.set(func() { e.yt.broken = "2-1" })
+	exhaust := func() trackerhttp.ImportView {
+		t.Helper()
+		for range 40 {
+			if v := e.status().Import; v.State == "failed" || v.State == "completed" {
+				return *v
+			}
+			if _, err := e.inst.DB.ExecContext(t.Context(), "UPDATE outbox_events SET next_attempt_at = 0 WHERE status = 'pending'"); err != nil {
+				t.Fatal(err)
+			}
+			e.msg.Outbox.Health().Success("youtrack") // the circuit's cooldown is over
+			e.poll(1)
+		}
+		t.Fatal("the import neither fails nor completes")
+		return trackerhttp.ImportView{}
+	}
+	e.start(p.ID, nil)
+	if v := exhaust(); v.State != "failed" || v.Error != "source_unavailable" || v.Counts.Pending != 3 {
+		t.Fatalf("first time = %+v", v)
+	}
+	e.start(p.ID, nil)
+	if v := exhaust(); v.State != "failed" || v.Counts.Imported != 2 || v.Counts.Skipped != 1 {
+		t.Fatalf("second time = %+v", v)
+	}
+	e.start(p.ID, nil)
+	if v := exhaust(); v.State != "completed" || len(v.Skipped) != 1 || v.Skipped[0].Key != "SHOP-1" {
+		t.Fatalf("third time = %+v", v)
+	}
+}
+
+// KIN-252 (review): a server that caps its pages does not shorten the list; an unknown visibility is restricted.
+func TestImportPreviewReadsEveryPage(t *testing.T) {
+	t.Parallel()
+	var issues []map[string]any
+	for n := 1; n <= 60; n++ {
+		issues = append(issues, ytIssue(n, "Open", nil))
+	}
+	issues[59]["visibility"] = map[string]any{"$type": "SomethingNew"}
+	e := newImportEnv(t, issues...)
+	e.yt.set(func() { e.yt.pageCap = 25 })
+	if p := e.preview(); p.Counts.Pending != 59 || p.Counts.Skipped != 1 || p.Skipped[0].Reason != "restricted" {
+		t.Fatalf("preview = %+v", p.Counts)
+	}
+}
+
+// KIN-252 (review): an import stops, with the right reason, when its project can no longer be read, YouTrack is
+// disconnected or the person who started it lost the role; nothing is skipped for it.
+func TestImportStopsWhenAccessIsLost(t *testing.T) {
+	t.Parallel()
+	exec := func(q string) func(*importEnv) {
+		return func(e *importEnv) {
+			if _, err := e.inst.DB.ExecContext(e.t.Context(), q); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+	}
+	for code, lose := range map[string]func(*importEnv){
+		"source_refused":       func(e *importEnv) { e.yt.set(func() { e.yt.hidden = true }) },
+		"forbidden":            exec("UPDATE project_memberships SET role = 'member' WHERE user_id = 'u2'"),
+		"source_not_connected": exec("DELETE FROM integration_secrets"),
+		"source_changed":       exec("UPDATE project_youtrack SET short_name = 'OTHER'"),
+	} {
+		t.Run(code, func(t *testing.T) {
+			t.Parallel()
+			e := newImportEnv(t, ytIssue(1, "Open", nil))
+			e.start(e.preview().ID, nil)
+			lose(e)
+			e.drain()
+			var v trackerhttp.ImportStatusView
+			e.do("owner", "GET", importPath, "", 200, &v)
+			if v.Import.State != "failed" || v.Import.Error != code || v.Import.Counts.Pending != 1 || v.Import.Counts.Skipped != 0 {
+				t.Fatalf("import = %+v", v.Import)
+			}
+		})
 	}
 }

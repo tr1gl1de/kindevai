@@ -11,9 +11,12 @@ CREATE TABLE tracker_issue_sources (
   external_key TEXT NOT NULL,
   issue_id     TEXT REFERENCES tracker_issues(id) ON DELETE SET NULL,
   imported_at  TEXT NOT NULL,
+  links        TEXT NOT NULL DEFAULT '[]', -- JSON: [{kind, to}], the issue's links until they are added to the card
+  linked       INTEGER NOT NULL DEFAULT 0 CHECK (linked IN (0, 1)),
   PRIMARY KEY (project_id, instance, external_id)
 ) STRICT;
 CREATE UNIQUE INDEX tracker_issue_sources_issue ON tracker_issue_sources(issue_id) WHERE issue_id IS NOT NULL;
+CREATE INDEX tracker_issue_sources_unlinked ON tracker_issue_sources(project_id, instance) WHERE linked = 0;
 
 -- The project's latest import: its preview, progress and result. step numbers its outbox messages.
 CREATE TABLE tracker_imports (
@@ -26,7 +29,7 @@ CREATE TABLE tracker_imports (
                    'cancelled')),
   resume_state   TEXT NOT NULL DEFAULT '' CHECK (resume_state IN ('', 'importing', 'linking')),
   step           INTEGER NOT NULL DEFAULT 1 CHECK (step >= 1),
-  scanned        INTEGER NOT NULL DEFAULT 0,
+  scanned        INTEGER NOT NULL DEFAULT 0, -- where the next preview page starts
   truncated      INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
   state_columns  TEXT NOT NULL DEFAULT '{}', -- JSON: YouTrack state name -> column id
   totals         TEXT NOT NULL DEFAULT '{}', -- JSON: what was imported besides cards and what was left out
@@ -46,8 +49,7 @@ CREATE TABLE tracker_import_items (
   attachments  INTEGER NOT NULL DEFAULT 0,
   status       TEXT NOT NULL CHECK (status IN ('pending', 'imported', 'existing', 'deleted', 'skipped')),
   reason       TEXT NOT NULL DEFAULT '',
-  links        TEXT NOT NULL DEFAULT '[]', -- JSON: [{kind, to}] until they are added to the cards
-  linked       INTEGER NOT NULL DEFAULT 0 CHECK (linked IN (0, 1)),
+  failures     INTEGER NOT NULL DEFAULT 0, -- how often its reading used up a message's retries
   PRIMARY KEY (import_id, external_id)
 ) STRICT;
-CREATE INDEX tracker_import_items_work ON tracker_import_items(import_id, status, linked, position);
+CREATE INDEX tracker_import_items_work ON tracker_import_items(import_id, status, position);

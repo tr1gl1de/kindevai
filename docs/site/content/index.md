@@ -13,92 +13,45 @@ hide:
 <p class="kv-tagline">Collective intelligence. Individual care.</p>
 </div>
 
-**Kindevai** is a self-hosted platform that turns YouTrack tasks into code changes. AI CLIs (Claude Code, Codex) do
-the work on **your own runners**, under **your approval rules**, and every change lands as a reviewed pull request
-into `dev` — never into `main`.
+You describe a change, and an AI agent (Claude Code or Codex) writes the code on your own machine.
+A second agent reviews it, your tests run, and the result arrives as a pull request in the `dev` branch.
+You approve the risky steps, and nothing ever goes to `main` without you.
 
-[Quick start :material-rocket-launch:](quick-start.md){ .md-button .md-button--primary }
-[How it works :material-cog-outline:](how-it-works.md){ .md-button }
+[Start here: 10 minutes :material-rocket-launch:](quick-start.md){ .md-button .md-button--primary }
+[Something isn't working :material-lifebuoy:](troubleshooting.md){ .md-button }
 
-## In 30 seconds
+![The Overview page: what waits for you, running work and the state of your machines](shot:overview)
 
-1. **Tag an issue** in YouTrack (`kindevai`) — or start a task from the Dashboard.
-2. **An AI planner** reads the issue and the linked Knowledge Base articles and proposes a plan with a risk level.
-3. **You approve** risky plans (L2/L3); low-risk ones (L0/L1) go straight on, by policy.
-4. **An implementer** writes the code on a runner, in an isolated git worktree; the repository's tests run;
-   **an independent reviewer** (preferably another CLI) checks the diff.
-5. **A pull request into `dev`** is opened; red CI goes back to the agent; green CI is merged by policy or after your
-   approval. Progress comes back to YouTrack and to Telegram.
+## What you need
 
-## Architecture
+- **A computer for the panel.** Your own Linux or WSL2 computer is enough for a trial. A small server works for a team.
+- **A machine where the agents work.** It can be the same computer.
+- **Claude Code or Codex** with your own subscription or API key.
+- **A GitHub repository** with a `dev` branch and automatic checks (CI).
 
-```mermaid
-flowchart LR
-  subgraph you["You"]
-    B["Browser / Telegram Mini App"]
-  end
-  subgraph cp["Control Plane — one Go process, 1 vCPU / 1 GB"]
-    API["HTTP API + web UI"]
-    DB[("SQLite (WAL)")]
-    OB["Durable inbox / outbox"]
-  end
-  subgraph runners["Runners — your machines"]
-    R1["ai-runner + AI CLIs<br/>git worktrees, sandbox"]
-    R2["ai-runner --ci-workloads<br/>GitHub Actions runners"]
-  end
-  YT["YouTrack"]
-  GH["GitHub (App)"]
-  TG["Telegram"]
-  B -- HTTPS --> API
-  API --- DB
-  API --- OB
-  OB <--> YT
-  OB <--> GH
-  OB --> TG
-  R1 -- "outbound WSS" --> API
-  R2 -- "outbound WSS" --> API
-  R1 -- "git push (short-lived token)" --> GH
-```
+## What do you want to do?
 
-<div class="grid cards" markdown>
-
--   :material-server:{ .lg } **Control Plane**
-
-    One Go binary with the React UI embedded and SQLite in WAL mode. No PostgreSQL, Redis or queues.
-    Runs on a 1 vCPU / 1 GB VPS.
-
--   :material-robot-outline:{ .lg } **Runners**
-
-    A Go daemon on Linux, WSL2 or macOS. Dials **out** to the Control Plane over WSS — no inbound ports — and runs
-    the AI CLIs in git worktrees, in a strict egress sandbox on Linux.
-
--   :material-shield-check-outline:{ .lg } **Guard rails**
-
-    Approval policy, scope checks, independent review, CI gate, and a hard-coded ban on writes to `main`/`master`.
-
--   :material-cellphone:{ .lg } **Anywhere**
-
-    The same web UI works as a Telegram Mini App; alerts and approvals reach you in Telegram. English and Russian.
-
-</div>
-
-## Where to go next
-
-| I want to… | Read |
+| I want to… | Open |
 |---|---|
-| Try it on my machine in 5 minutes | [Quick start](quick-start.md) |
-| Put it on a server with HTTPS | [Installation](installation.md) |
-| Add a machine that does the work | [Connecting runners](runners.md) |
-| Understand the flow and the safety model | [How it works](how-it-works.md), [Security model](security.md) |
-| Connect GitHub, YouTrack, Telegram | [GitHub App](github.md), [Installation → YouTrack](installation.md#connect-youtrack), [Telegram](telegram.md) |
-| Track tasks on a board | [Kanban board](board.md) |
-| See what is stuck and what runs next | [Blockers and agent queue](blockers.md) |
-| Host GitHub Actions runners on my servers | [GitHub Actions runners](github-runners.md) |
-| Look up a flag or variable | [Configuration reference](configuration.md) |
-| Upgrade, back up, restore | [Upgrading and backups](upgrading.md) |
-| Fix a problem | [Troubleshooting and FAQ](troubleshooting.md) |
+| See it work on my computer | [Try it in 10 minutes](quick-start.md) |
+| Run it on a server for my team | [Install on a server](installation.md) |
+| Give the agent its first job | [First task](first-task.md) |
+| Connect GitHub | [Connect GitHub](github.md) |
+| Add one more machine | [Add a machine](runners.md) |
+| Work through a proxy or VPN | [Proxy, VPN and IP address](network.md) |
+| Keep using YouTrack | [Board or YouTrack](tracker.md) |
+| Approve from my phone | [Telegram](telegram.md) |
+| Understand why a task stands still | [Blockers and queue](blockers.md) |
+| Fix a problem | [Something isn't working](troubleshooting.md) |
+| Look up a flag or a limit | [All settings and flags](configuration.md) |
 
-!!! note "Status"
-    Kindevai is under active development. The source and the full README are on
-    [GitHub](https://github.com/tr1gl1de/kindevai); this site is the operator guide. It is built from the
-    `dev` branch, so the newest features may reach a release a little later.
+??? info "Five words you will meet"
+    - **Panel**: the website you open in the browser. Its program is called the **Control Plane** in logs and commands.
+    - **Runner**: a machine where the agents work.
+    - **CLI**: the agent program itself, Claude Code or Codex.
+    - **Pull request**: a proposed change on GitHub that can still be refused.
+    - **CI**: the automatic checks GitHub runs on a pull request.
+
+!!! note "This site is ahead of the latest release"
+    It describes the `dev` branch. If you do not see a button from a picture, your version is older: look for the manual
+    way on the same page, or [update](upgrading.md).

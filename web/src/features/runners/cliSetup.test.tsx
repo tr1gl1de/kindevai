@@ -132,7 +132,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     await renderApp("/runners/r1");
     const c = await card();
     expect(within(c).getByText("Not visible to the runner")).toBeInTheDocument();
-    expect(within(c).getByRole("link", { name: "How to add it" })).toHaveAttribute("href", "https://tr1gl1de.github.io/kindevai/runners/#cli-path");
+    expect(within(c).getByRole("link", { name: "How to add it" })).toHaveAttribute("href", "https://tr1gl1de.github.io/kindevai/runners-reference/#cli-path");
     expect(within(c).getByRole("button", { name: "Install a separate copy" })).toBeEnabled();
   });
 

@@ -200,7 +200,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
           ))}
         </div>
       </fieldset>
-      <FormFooter dirty={dirty} saving={save.isPending} label={t("trackerSettings.save")} sticky>
+      <FormFooter dirty={dirty} saving={save.isPending} label={t("trackerSettings.save")} sticky={dirty}>
         {dirty && !conflict && (
           <Button variant="ghost" onClick={() => load(settings)} disabled={save.isPending}>
             {t("trackerSettings.discard")}

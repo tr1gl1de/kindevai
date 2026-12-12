@@ -185,6 +185,12 @@ is not done does not start unless the Owner forces it (`{"force": true}`, audite
 auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
 done) and posts the plan and the outcome as agent comments; YouTrack projects keep their YouTrack write-back.
 
+A project takes its tasks from one source, chosen on its **Tracker** tab (`/projects/{id}/tracker`, KIN-248): the
+built-in board (the default) or YouTrack. The switch needs a project without active agent tasks (`409 active_tasks`)
+and moves no data. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
+linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
+and the state map.
+
 Cards carry files (KIN-250): members upload, anyone who sees the project downloads, the uploader or a project admin
 deletes (`GET/POST /api/issues/{key}/attachments`, `GET/DELETE /api/issues/{key}/attachments/{id}`). The plan chat's
 rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB per card, one shared quota

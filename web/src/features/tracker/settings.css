@@ -61,10 +61,15 @@
 }
 .tracker-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.75rem;
   gap: 12px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+.tracker-column > :first-child,
+.tracker-column-side {
+  grid-column: 1 / -1;
 }
 .tracker-column-side {
   display: flex;
@@ -98,10 +103,14 @@
 /* With room for one line per column, the list reads as a table: the first row's labels are its header. */
 @container (min-width: 44rem) {
   .tracker-column {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 15.5rem;
+    grid-template-columns: minmax(0, 1fr) 11rem 7.75rem 14.5rem;
     align-items: start;
     padding: 0;
     border: 0;
+  }
+  .tracker-column > :first-child,
+  .tracker-column-side {
+    grid-column: auto;
   }
   .tracker-column-side {
     min-height: var(--tap);

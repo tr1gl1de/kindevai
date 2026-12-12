@@ -37,9 +37,19 @@ type SignIn struct {
 	Options []SignInOption
 }
 
-// CLISignIn returns the sign-in commands of cli on a runner installed as layout, nil for an unknown CLI.
-func CLISignIn(cli, layout string) *SignIn {
+// CLISignIn returns the sign-in commands of cli on a runner installed as layout, nil for an unknown CLI. managed: the
+// runner installed the CLI itself (KIN-290), in a directory that is on no shell's PATH.
+func CLISignIn(cli, layout string, managed bool) *SignIn {
 	bin, home, exact := "ai-runner", "", false
+	claude := "claude"
+	if managed {
+		switch layout {
+		case LayoutUser:
+			claude = "~/.local/share/kindevai-clis/bin/claude"
+		case LayoutSystem:
+			claude = "sudo -H -u kindevai-runner /var/lib/kindevai-runner-home/.local/share/kindevai-clis/bin/claude"
+		}
+	}
 	switch layout { // install.sh's two layouts
 	case LayoutUser:
 		bin, exact = "~/.local/bin/ai-runner", true
@@ -49,7 +59,7 @@ func CLISignIn(cli, layout string) *SignIn {
 	login := bin + " cli-login " + cli + home
 	switch cli {
 	case CLIClaude:
-		return &SignIn{Exact: exact, Options: []SignInOption{{SignInToken, []string{"claude setup-token", login}}}}
+		return &SignIn{Exact: exact, Options: []SignInOption{{SignInToken, []string{claude + " setup-token", login}}}}
 	case CLICodex: // codex reads the key only from a pipe, never from a terminal
 		return &SignIn{Exact: exact, Options: []SignInOption{
 			{SignInAPIKey, []string{"printenv OPENAI_API_KEY | " + login + " -- --with-api-key"}},

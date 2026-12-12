@@ -71,7 +71,7 @@ func newControlPlane(t *testing.T) *controlPlane {
 		Outbox: messaging.NewOutbox(d, messaging.Config{}), Now: time.Now}
 	clis := &runnersapp.CLIStatuses{Now: time.Now}
 	messages := runnersgw.TelemetryMessages(tel, time.Now, nil)
-	maps.Copy(messages, runnersgw.CLIStatusMessages(clis, nil))
+	maps.Copy(messages, runnersgw.CLIStatusMessages(clis, nil, nil))
 	(&runnersgw.Handler{Gateway: &runnersapp.Gateway{Runners: runnersdb.New(d), Hub: hub, Rand: rand.Reader, Now: time.Now,
 		NewID: rand.Text}, Messages: messages}).Register(mux)
 	ts := httptest.NewServer(mux)

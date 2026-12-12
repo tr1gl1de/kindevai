@@ -8,6 +8,12 @@ Select a card's title on the [board](board.md) to open its page. The address end
 **Edit title and description** opens the form. The description is Markdown; **Preview** shows how it will look. Raw HTML
 and images are not shown, only text.
 
+![The card form: 1 title, 2 description, 3 Save](shot:card-edit)
+
+1. **Title**: what should change, in one sentence.
+2. **Description**: the details and the expected result.
+3. **Save**.
+
 Write what should change and how you will know it is done: the agent plans from this text, the latest 20 comments by
 people, the files and the links.
 
@@ -31,7 +37,9 @@ is enough.
 Two cards cannot wait for each other, directly or through other cards. Such a link is refused, because neither card
 could ever start.
 
-## Run the agent
+## Run the agent { #run-the-agent }
+
+![The Agent panel with the Run with agent button](shot:card-run)
 
 **Run with agent** starts a task for the card. The page shows the task's state as it changes and links to the task
 itself, with its plan, steps and pull requests.

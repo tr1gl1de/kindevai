@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { Project, TaskList, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -11,6 +11,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
+import { useUrlParams } from "../../ui/useUrlParams";
 import { isApiError } from "../../api/client";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
@@ -25,7 +26,7 @@ export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITI
 /** Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). */
 export function TasksPage() {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
   const projectId = params.get("projectId") ?? "";
   const rawState = params.get("state") ?? "";
   const state = (taskStates as string[]).includes(rawState) ? (rawState as TaskState) : "";
@@ -35,12 +36,7 @@ export function TasksPage() {
   const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
   const manageable = (projects.data ?? []).filter((p) => p.myRole === "owner" || p.myRole === "project_admin");
 
-  const setFilter = (key: "projectId" | "state", value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
+  const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
   const filtered = projectId !== "" || state !== "";
   const canCreate = manageable.length > 0;
   // KIN-182: New task is the header's primary action; the form opens at the top of the page, not under the list.

@@ -486,7 +486,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 				return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("runner candidates: %w", err)
 			}
 			for _, c := range cands {
-				if c.ID == run.SessionRunner && c.Eligible([]string{run.SessionAgent}) {
+				if c.ID == run.SessionRunner && c.EligibleForCLI(run.SessionAgent, nil) {
 					return c, r.Chain[i], domain.Reason{}, true, nil
 				}
 			}

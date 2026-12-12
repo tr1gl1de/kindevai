@@ -99,7 +99,7 @@ export function SetupGuidePage() {
                   <span className="setup-step-number" aria-hidden="true">
                     {i + 1}
                   </span>
-                  <span className="setup-step-name">{t(`setupGuide.step_${s.id}`)}</span>
+                  <span className="setup-step-name">{t(`setupGuide.step_${s.name}`)}</span>
                   <Badge tone={statusTone[st]}>{t(`setupGuide.status_${st}`)}</Badge>
                 </button>
               </li>
@@ -125,7 +125,7 @@ function StepPanel({ steps, index, onGo, focus }: { steps: Step[]; index: number
   return (
     <section className="card setup-panel" aria-labelledby="setup-step-title">
       <h2 id="setup-step-title" ref={heading} tabIndex={-1}>
-        {t("setupGuide.stepTitle", { n: index + 1, name: t(`setupGuide.step_${step.id}`) })}
+        {t("setupGuide.stepTitle", { n: index + 1, name: t(`setupGuide.step_${step.name}`) })}
       </h2>
       <p className="muted">{t(`setupGuide.why_${step.id}`)}</p>
       {step.done && <p className="setup-done">{t(`setupGuide.done_${step.id}`)}</p>}

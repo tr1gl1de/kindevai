@@ -207,3 +207,51 @@ func TestRenderEscapesHTML(t *testing.T) {
 		t.Errorf("want the escaped title:\n%s", got)
 	}
 }
+
+// KIN-295: hand-written highlights come first and verbatim; everything generated folds into one collapsed block.
+func TestRenderPutsHighlightsFirstAndCollapsesTheRest(t *testing.T) {
+	t.Parallel()
+	in := fixture(t)
+	plain := Render(in)
+	in.Highlights = "\n# Что нового\n\n- <b>Доска</b>\n\n"
+	got := Render(in)
+	if !strings.HasPrefix(got, "# Что нового\n\n- <b>Доска</b>\n\n<details><summary>Все изменения по задачам / All changes by issue</summary>\n\n") {
+		t.Fatalf("highlights are not on top of the collapsed block:\n%s", got)
+	}
+	head, rest, _ := strings.Cut(got, "<details>")
+	if strings.Contains(head, "## Новое / New features") || !strings.Contains(rest, "## Новое / New features") {
+		t.Errorf("generated sections must be inside the collapsed block:\n%s", got)
+	}
+	const link = "**Full changelog:** https://github.com/acme/app/compare/v0.1.0...v0.2.0\n"
+	if !strings.HasSuffix(got, "</details>\n\n"+link) {
+		t.Errorf("the compare link must stay visible at the end:\n%s", got)
+	}
+	for _, line := range strings.Split(plain, "\n") {
+		if !strings.Contains(got, line) {
+			t.Errorf("generated line lost: %q", line)
+		}
+	}
+}
+
+// KIN-295: blank highlights change nothing.
+func TestRenderIgnoresBlankHighlights(t *testing.T) {
+	t.Parallel()
+	in := fixture(t)
+	want := Render(in)
+	in.Highlights = " \n\n"
+	if got := Render(in); got != want {
+		t.Errorf("blank highlights changed the notes:\n%s", got)
+	}
+}
+
+// KIN-295: a release branch's pull request into main is the release itself, like dev -> main.
+func TestRenderLeavesOutReleaseBranchPR(t *testing.T) {
+	t.Parallel()
+	got := Render(Input{PRs: []PR{
+		{Number: 9, Title: "[minor] Release v0.2.0: board", HeadRefName: "release/v0.2.0"},
+		{Number: 8, Title: "KIN-8: add a board", HeadRefName: "feature/KIN-8-board"},
+	}})
+	if strings.Contains(got, "#9") || !strings.Contains(got, "#8") {
+		t.Errorf("notes: %s", got)
+	}
+}

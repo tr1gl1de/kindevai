@@ -76,7 +76,7 @@ type Profile struct {
 	Enforcement  Enforcement
 	DNS          DNSPolicy
 	FailClosed   bool   // no direct fallback when the proxy or the checks fail (always true for strict)
-	ExpectedIPv4 string // public egress IPv4 the diagnostic endpoint must report ("" = not checked)
+	ExpectedIPv4 string // public egress IPv4 addresses and CIDR ranges, comma-separated ("" = not checked)
 	ExpectedIPv6 string
 	Allow        []Rule // empty: no destination restriction beyond the proxy
 	// DiagnosticURL is the https endpoint returning the observed egress IP ("" = DefaultDiagnosticURL).
@@ -145,10 +145,10 @@ func NewProfile(id string, in ProfileInput) (Profile, error) {
 		p.FailClosed, p.DNS = true, DNSProxy
 	}
 	var err error
-	if p.ExpectedIPv4, err = publicIP("expectedIpv4", in.ExpectedIPv4, true); err != nil {
+	if p.ExpectedIPv4, err = ExpectedIPs("expectedIpv4", in.ExpectedIPv4, true); err != nil {
 		return Profile{}, err
 	}
-	if p.ExpectedIPv6, err = publicIP("expectedIpv6", in.ExpectedIPv6, false); err != nil {
+	if p.ExpectedIPv6, err = ExpectedIPs("expectedIpv6", in.ExpectedIPv6, false); err != nil {
 		return Profile{}, err
 	}
 	if p.DiagnosticURL, err = diagnosticURL(in.DiagnosticURL); err != nil {
@@ -167,25 +167,66 @@ func NewProfile(id string, in ProfileInput) (Profile, error) {
 	return p, nil
 }
 
-func publicIP(field, s string, v4 bool) (string, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "", nil
+// MaxExpectedIPs bounds the entries of an expected address list.
+const MaxExpectedIPs = 8
+
+// The widest range an expected address may name: a provider's pool for a dynamic address, never a whole network (an
+// IPv6 host moves within its /64 all the time).
+const (
+	minExpectedBits4 = 24
+	minExpectedBits6 = 48
+)
+
+// ExpectedIPs validates and normalizes expected egress addresses: up to MaxExpectedIPs public addresses or CIDR
+// ranges of one family, separated by commas or spaces (KIN-289, for dynamic addresses).
+func ExpectedIPs(field, s string, v4 bool) (string, error) {
+	var out []string
+	for _, e := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		n, err := expectedIP(field, e, v4)
+		if err != nil {
+			return "", err
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
 	}
-	a, err := netip.ParseAddr(s)
-	if err != nil || a.Zone() != "" {
+	if len(out) > MaxExpectedIPs {
+		return "", invalid(field, "ip_too_many")
+	}
+	return strings.Join(out, ","), nil
+}
+
+func expectedIP(field, s string, v4 bool) (string, error) {
+	if !strings.Contains(s, "/") {
+		a, err := netip.ParseAddr(s)
+		if err != nil || a.Zone() != "" {
+			return "", invalid(field, "ip_format")
+		}
+		a = a.Unmap()
+		return a.String(), publicAddr(field, a, v4)
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil || p.Addr().Is4In6() {
 		return "", invalid(field, "ip_format")
 	}
-	if a.Is4In6() {
-		a = a.Unmap()
+	p = p.Masked()
+	if err := publicAddr(field, p.Addr(), v4); err != nil {
+		return "", err
 	}
+	if v4 && p.Bits() < minExpectedBits4 || !v4 && p.Bits() < minExpectedBits6 {
+		return "", invalid(field, "ip_range_too_wide")
+	}
+	return p.String(), nil
+}
+
+func publicAddr(field string, a netip.Addr, v4 bool) error {
 	if a.Is4() != v4 {
-		return "", invalid(field, "ip_family")
+		return invalid(field, "ip_family")
 	}
 	if !a.IsGlobalUnicast() || a.IsPrivate() {
-		return "", invalid(field, "ip_not_public")
+		return invalid(field, "ip_not_public")
 	}
-	return a.String(), nil
+	return nil
 }
 
 func diagnosticURL(s string) (string, error) {
@@ -350,6 +391,11 @@ type Effective struct {
 	Restricted bool
 	// Sources are the levels that contributed a profile, widest first.
 	Sources []Level
+	// RequireIPv4 and RequireIPv6 are the address lists an AI CLI must leave from outside strict egress (KIN-289), all
+	// of which must match: the runner's (else the system's), then what the project and the CLI role add. A project can
+	// therefore not replace the address confirmed for a runner. Empty when strict: its expected IPs are the proxy's.
+	RequireIPv4 []string
+	RequireIPv6 []string
 }
 
 // Resolve merges layers from the widest to the most specific. A narrower level may replace the proxy, the
@@ -360,6 +406,15 @@ type Effective struct {
 // therefore cannot be lifted below.
 func Resolve(layers []Layer) Effective {
 	e := Effective{Profile: Profile{Enforcement: EnforcementOff, DNS: DNSSystem}}
+	require := func(have []string, level Level, ips string) []string {
+		switch {
+		case ips == "":
+			return have
+		case level == LevelSystem || level == LevelRunner:
+			return []string{ips} // the machine's own address replaces the installation's
+		}
+		return append(have, ips)
+	}
 	for _, l := range layers {
 		p := l.Profile
 		if p == nil {
@@ -382,6 +437,8 @@ func Resolve(layers []Layer) Effective {
 			e.DNS = p.DNS
 		}
 		e.FailClosed = e.FailClosed || p.FailClosed
+		e.RequireIPv4 = require(e.RequireIPv4, l.Level, p.ExpectedIPv4)
+		e.RequireIPv6 = require(e.RequireIPv6, l.Level, p.ExpectedIPv6)
 		if p.ExpectedIPv4 != "" && !locked {
 			e.ExpectedIPv4 = p.ExpectedIPv4
 		}
@@ -402,6 +459,9 @@ func Resolve(layers []Layer) Effective {
 	}
 	if e.DiagnosticURL == "" {
 		e.DiagnosticURL = DefaultDiagnosticURL
+	}
+	if e.Enforcement == EnforcementStrict {
+		e.RequireIPv4, e.RequireIPv6 = nil, nil
 	}
 	return e
 }

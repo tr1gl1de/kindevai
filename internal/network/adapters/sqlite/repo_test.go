@@ -84,12 +84,16 @@ func TestAssignmentsAndRevision(t *testing.T) {
 	if as, _ := r.Assignments(ctx); len(as) != 1 || as[0].Scope.Level != domain.LevelSystem {
 		t.Fatalf("after delete %+v", as)
 	}
-	for want := int64(1); want <= 2; want++ {
+	start, err := r.Revision(ctx) // the migrations may have raised it
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want := start + 1; want <= start+2; want++ {
 		if rev, err := r.NextRevision(ctx); err != nil || rev != want {
 			t.Fatalf("NextRevision = %d, %v", rev, err)
 		}
 	}
-	if rev, _ := r.Revision(ctx); rev != 2 {
+	if rev, _ := r.Revision(ctx); rev != start+2 {
 		t.Fatalf("Revision = %d", rev)
 	}
 }
@@ -116,5 +120,19 @@ func TestTestsRoundTrip(t *testing.T) {
 	mine, _ := r.Tests(ctx, "r1", 10)
 	if len(all) != 2 || all[0].ID != "t2" || len(mine) != 1 {
 		t.Fatalf("all %d mine %d", len(all), len(mine))
+	}
+}
+
+func TestRunnerChecksRoundTrip(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	for _, m := range []domain.CheckMode{domain.CheckSkip, domain.CheckOn} {
+		want := domain.RunnerCheck{RunnerID: "r1", Mode: m, DecidedBy: "u1", DecidedAt: t0}
+		if err := r.SetRunnerCheck(t.Context(), want); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.RunnerChecks(t.Context()); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Fatalf("checks = %+v (%v)", got, err)
+		}
 	}
 }

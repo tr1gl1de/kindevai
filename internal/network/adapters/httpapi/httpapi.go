@@ -19,8 +19,10 @@ import (
 // Handler serves the network API.
 type Handler struct {
 	Service *app.Service
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// StepUp guards setting and lifting a runner's "skip the IPv4 check" (KIN-289); nil: both are refused.
+	StepUp StepUpFunc
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 // ProxyJSON is a proxy without its password; URL is the normalized form.
@@ -139,6 +141,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/network/assignments", h.listAssignments)
 	mux.HandleFunc("PUT /api/network/assignments", h.assign)
 	mux.HandleFunc("GET /api/network/effective", h.effective)
+	mux.HandleFunc("GET /api/network/runner-checks", h.runnerChecks)
+	mux.HandleFunc("PUT /api/network/runner-checks/{id}", h.setRunnerCheck)
+	mux.HandleFunc("POST /api/network/runner-checks/{id}/recheck", h.requestCheck)
 	mux.HandleFunc("GET /api/network/tests", h.listTests)
 	mux.HandleFunc("POST /api/network/tests", h.requestTest)
 	mux.HandleFunc("GET /api/network/tests/{id}", h.getTest)
@@ -185,6 +190,14 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "profile, runner, project or test not found")
 	case errors.Is(err, domain.ErrInUse):
 		httpx.WriteError(w, http.StatusConflict, "in_use", "the profile is assigned; remove its assignments first")
+	case errors.Is(err, domain.ErrStepUpRequired):
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+	case errors.Is(err, domain.ErrProfileShared):
+		httpx.WriteError(w, http.StatusConflict, "profile_shared",
+			"the runner's network profile is used elsewhere too; change its expected IPv4 there or give the runner its own profile")
+	case errors.Is(err, domain.ErrAddressLocked):
+		httpx.WriteError(w, http.StatusConflict, "address_locked",
+			"a strict system profile sets the expected address; change it there")
 	case errors.Is(err, domain.ErrNameTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "name_taken", Message: "a profile with this name exists", Field: "name"})
 	case errors.As(err, &ve):

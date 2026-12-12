@@ -1,7 +1,12 @@
-# Kanban board
+# Board
 
 Every project has a board: its tasks as cards in columns, without an external tracker. Open it from **Board** in the
 navigation (the last board you used) or with **Open board** on the project page.
+
+![The board with its columns: 1 the menu item, 2 the Add card button](shot:board)
+
+1. **Board** in the menu opens the last board you used.
+2. **Add card** under a column creates a card there.
 
 ## Columns
 

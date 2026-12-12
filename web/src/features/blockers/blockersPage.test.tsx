@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -55,6 +55,22 @@ function serve(blockers: Blocker[], me: Me = owner, more: Partial<BlockerList> =
 const item = (title: string) => screen.findByRole("article", { name: title });
 
 describe("blockers page", () => {
+  it("keeps both filters changed one right after the other (KIN-300)", async () => {
+    const asked = serve([chained]);
+    await renderApp("/blockers?mine=1");
+    const all = await screen.findByRole("radio", { name: /^All/ });
+    const kind = await screen.findByLabelText("What holds it");
+    await item("Charge saved cards");
+    act(() => {
+      fireEvent.click(all);
+      fireEvent.change(kind, { target: { value: "dependency" } }); // before the page is drawn with the first change
+    });
+    await waitFor(() => expect(asked).toContain("?kind=dependency"));
+    expect(asked).not.toContain("?kind=dependency&mine=1");
+    expect(all).toBeChecked();
+    expect(kind).toHaveValue("dependency");
+  });
+
   it("says what holds each task, who acts, what to do and where; mine first", async () => {
     serve([limit, chained, note, approval]);
     const { container } = await renderApp("/blockers");

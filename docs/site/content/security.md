@@ -32,7 +32,7 @@ flowchart LR
 
 | Layer | What it does |
 |---|---|
-| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. L2/L3 plans and their merges wait for the Owner. Approvals are bound to a plan revision and its hash. |
+| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. L2/L3 plans and their merges wait for the Owner, unless the Owner turned on [agent autonomy](how-it-works.md#autonomy) for the project (step-up, audited, read again at every start and merge; nothing in a task or repository can change it). Approvals are bound to a plan revision and its hash. |
 | **Scope check** | A step that changes files outside its approved scope (or above the approved risk) is stopped until the Owner approves the extra files. |
 | **Independent review and real tests** | The runner runs the repository's test command itself; a separate reviewer (another CLI when possible, read-only) must approve. |
 | **CI and merge gate** | Only green CI merges, as a merge commit pinned to the expected head SHA. A repository without CI is never merged automatically. |

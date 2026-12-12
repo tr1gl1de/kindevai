@@ -1,4 +1,8 @@
-# How it works
+# How it works inside
+
+**In plain words:** a planner writes a plan, you approve it when it is risky, an agent changes the code in a separate folder,
+your tests run, a second agent reviews, GitHub runs its checks, and the change is merged into `dev`. The
+[first task](first-task.md) shows this with pictures. This page is for those who want the exact rules.
 
 ## The flow of a task
 
@@ -32,6 +36,29 @@ flowchart TD
 | **Review** | A reviewer CLI (preferably not the author's) reads the bounded diff and answers `approve` or `changes_requested`. At most 2 fix rounds. | Task page → verdict |
 | **PR + CI** | A pull request into the integration branch (`dev`). Red CI reopens the step with the failed checks' summaries; at most 3 CI fix rounds, then **BLOCKED** (`ci`). A repository without CI is never merged automatically. | PR card, Alert Center |
 | **Merge** | A merge commit pinned to the expected head SHA. A moved head, conflict or protected base blocks the task instead. `main`/`master` are never a target. | Task page, YouTrack, Telegram |
+
+## How much the agent does alone { #autonomy }
+
+By default you approve L2/L3 plans and their merges. On the project's **Autonomy** tab the Owner can change that:
+
+| Choice | What happens |
+|---|---|
+| **Ask me at every step** | You approve the plan and the merge into `dev`. Low-risk plans (L0/L1) go on by the risk policy. |
+| **Work alone up to dev** | The agent starts and merges into `dev` by itself. |
+| **Work alone and open a pull request into main** | The same, and one pull request from `dev` into `main` (or `master`) is kept open with the list of tasks. **You merge it**: the platform cannot. |
+| **My own combination** | Each step on its own. |
+
+- A merge always needs **green CI** and an **approving independent review**. A repository without any CI needs its own
+  switch; failing CI is never merged. When the fix rounds run out, the task stops and asks.
+- A repository can differ from the project; for a task that touches several, the strictest one decides.
+- **Pause now** stops automatic starts and merges at once. **Ask me about this task** (task page → Details) does it for
+  one task.
+- Changes apply to running tasks too. Something you were already asked keeps waiting for your answer.
+- The task page lists what ran without your approval, and who allowed it and when.
+
+!!! warning "Public repositories and shared trackers"
+    If other people can write issues, their text reaches the agent, and nobody looks at the work before `dev`. The
+    panel warns you before you turn this on.
 
 ## Task states
 

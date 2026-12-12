@@ -50,6 +50,10 @@ const (
 type CLIStatus struct {
 	Layout string     `json:"layout"`
 	CLIs   []CLIState `json:"clis"`
+	// Installer: this runner has `ai-runner cli-install` (KIN-290), so that command can be shown for this machine.
+	Installer bool `json:"installer,omitempty"`
+	// Install is the running or last install asked for from the panel (KIN-290); absent: none.
+	Install *CLIInstallState `json:"install,omitempty"`
 }
 
 // CLIState is one AI CLI on the runner's machine.
@@ -61,6 +65,8 @@ type CLIState struct {
 	// OutsidePath: not installed as far as tasks go, but the runner saw it in a usual per-user place (~/.local/bin,
 	// nvm, …) that is not on its service's PATH (KIN-285). It is never run from there; the place is not sent.
 	OutsidePath bool `json:"outsidePath,omitempty"`
+	// Managed: the runner installed this CLI itself, in its own directory, and may update it (KIN-290).
+	Managed bool `json:"managed,omitempty"`
 }
 
 var cliNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
@@ -76,6 +82,10 @@ func (s CLIStatus) Normalized() CLIStatus {
 		if c.Login != LoginSignedIn && c.Login != LoginSignedOut {
 			s.CLIs[i].Login = LoginUnknown
 		}
+	}
+	if s.Install != nil {
+		in := s.Install.normalized()
+		s.Install = &in
 	}
 	return s
 }
@@ -98,9 +108,12 @@ func (s CLIStatus) Validate() error {
 			return wErr("cli status: login")
 		}
 		if !shortText(c.Version, MaxCLIVersionLen) || !c.Installed && (c.Version != "" || c.Login != LoginUnknown) ||
-			c.Installed && c.OutsidePath {
+			c.Installed && c.OutsidePath || c.Managed && !c.Installed {
 			return wErr("cli status: version or state")
 		}
+	}
+	if s.Install != nil {
+		return s.Install.Validate()
 	}
 	return nil
 }

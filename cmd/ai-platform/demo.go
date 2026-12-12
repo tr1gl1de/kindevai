@@ -19,6 +19,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -379,6 +380,11 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
 }
 
+// CheckPullRequest: the demo's pull requests have nothing failing beyond their check runs.
+func (g *demoGitHub) CheckPullRequest(_ context.Context, _ workflowapp.MergeRequest) (workflowapp.PullRequestCheck, error) {
+	return workflowapp.PullRequestCheck{Clean: true, HasCI: true}, nil
+}
+
 // demoFirstPR is where a repository's numbers start; a marker from before KIN-184 has no seeded numbers, so its live
 // runs start at demoLegacyFirstPR, above any number that seed opened.
 const (
@@ -420,6 +426,9 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 						err = merr
 					}
 				}
+				if tel.CLIs != nil { // KIN-290: the runner page shows the CLIs signed in, not "unknown"
+					tel.CLIs.Record(id, demoCLIStatus(hosts[i]))
+				}
 				if err != nil && ctx.Err() == nil {
 					logger.Warn("demo runner usage", "runner", id, "err", err)
 				}
@@ -432,6 +441,21 @@ func keepDemoRunnersOnline(ctx context.Context, tel *runnersapp.Telemetry, ids [
 		}
 	})
 	return func() { cancel(); wg.Wait() }
+}
+
+// demoCLIStatus is what an online demo runner says about its AI CLIs: the installed ones are signed in.
+func demoCLIStatus(r demoRunner) protocol.CLIStatus {
+	st := protocol.CLIStatus{Layout: protocol.LayoutUser, Installer: true}
+	for _, name := range protocol.InstallableCLIs() {
+		c := protocol.CLIState{Name: name, Login: protocol.LoginUnknown}
+		for _, t := range r.Tools {
+			if t.Name == name {
+				c.Installed, c.Version, c.Login = true, t.Version, protocol.LoginSignedIn
+			}
+		}
+		st.CLIs = append(st.CLIs, c)
+	}
+	return st
 }
 
 // demoDescription is the line logged when a demo directory is served.

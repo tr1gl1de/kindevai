@@ -22,6 +22,8 @@ const (
 	EventAwaitingApproval TaskEventKind = "awaiting_approval" // a plan revision waits for review (AWAITING_APPROVAL)
 	EventPlanAnswer       TaskEventKind = "plan_answer"       // the AI answered in the plan chat (KIN-43)
 	EventBlocked          TaskEventKind = "blocked"           // the task entered BLOCKED
+	EventReleasePR        TaskEventKind = "release_pr"        // the pull request into main/master carries the merge (KIN-292)
+	EventReleasePRFailed  TaskEventKind = "release_pr_failed" // … could not be opened
 	EventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
 )
 
@@ -32,10 +34,12 @@ type TaskEvent struct {
 	// notification key is task/<id>/<kind>/<seq>, so a repeated use case announces nothing twice.
 	Seq          string
 	PullRequest  int
+	Base         string // release_pr: main or master
 	Revision     int
 	Reason       string   // blocked: the reason category (runner, network, cli_limit, ci, approval, agent)
 	Count        int      // artifacts
 	Names        []string // artifacts: file names
+	Auto         []string // merged: what the platform did without asking (KIN-291: start, merge, merge_without_ci)
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
 }

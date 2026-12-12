@@ -306,6 +306,20 @@ export interface Runner {
   agentUpdatePending?: AgentUpdatePending | null;
   /** KIN-281: each AI CLI on the machine and how to sign it in. */
   clis?: CLIStatus[];
+  /** KIN-290: the latest CLI install asked for from the panel in the last day (null: none). */
+  cliInstall?: CLIInstall | null;
+}
+
+/** KIN-290: an AI CLI install on a runner. percent: of the download; code: why it failed. */
+export interface CLIInstall {
+  requestId: string;
+  cli: string;
+  phase: "queued" | "preparing" | "downloading" | "unpacking" | "checking" | "installed" | "failed";
+  percent: number;
+  version: string;
+  code: string;
+  requestedAt: string;
+  finishedAt: string | null;
 }
 
 /** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
@@ -322,6 +336,14 @@ export interface CLIStatus {
   reportedAt: string | null;
   /** Set unless the CLI is signed in or not installed. */
   signIn: CLISignIn | null;
+  /** KIN-285: on the machine, but outside the PATH of the runner's service, so tasks cannot use it. */
+  outsidePath?: boolean;
+  /** KIN-290: the runner installed it itself, so the panel may update it. */
+  managed?: boolean;
+  /** KIN-290: installing (or updating a managed one) from the panel works on this runner. */
+  installable?: boolean;
+  /** KIN-290: the command to install it by hand while it is missing; exact as in signIn. */
+  install?: { exact: boolean; command: string } | null;
 }
 
 /** KIN-281: how to sign in, the recommended option first. */
@@ -885,6 +907,49 @@ export interface RiskPolicy {
   rules: RiskRule[];
 }
 
+// Agent autonomy (KIN-291).
+export interface AutonomySwitches {
+  start: boolean;
+  merge: boolean;
+  mergeWithoutCi: boolean;
+  /** KIN-292: after a merge, keep a pull request into main/master open. */
+  releasePr: boolean;
+}
+export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
+export interface AutonomySetting extends AutonomySwitches {
+  preset: AutonomyPreset;
+  setBy: string;
+  /** null: never set, the default applies */
+  setAt: string | null;
+}
+export interface AutonomyHold {
+  by: string;
+  at: string;
+}
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
+export interface ProjectAutonomy {
+  project: AutonomySetting;
+  repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
+  pause: AutonomyHold | null;
+  exposures: { code: AutonomyExposure; repositories: string[] }[];
+  canEdit: boolean;
+}
+export interface AutonomyRequest {
+  project: AutonomySwitches;
+  repositories: Record<string, AutonomySwitches>;
+  acknowledged: AutonomyExposure[];
+}
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
+/** GET/PUT /api/tasks/{id}/autonomy. */
+export interface TaskAutonomy {
+  inForce: AutonomySetting;
+  askMe: AutonomyHold | null;
+  pause: AutonomyHold | null;
+  actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
+  canEdit: boolean;
+}
+
 // Network profiles (KIN-30). Proxy passwords are write-only: requests may carry one, responses only passwordSet.
 export type Enforcement = "off" | "monitor" | "strict";
 export type DnsPolicy = "system" | "proxy";
@@ -902,6 +967,40 @@ export interface NetworkProxy {
   port: number;
   username: string;
   url?: string;
+}
+
+/** KIN-289: what a runner's AI CLIs leave from; verdict "" passed, else the code. */
+export interface EgressRoute {
+  clis: string[];
+  ipv4: string;
+  ipv6: string;
+  ipv6Open: boolean;
+  /** The IPv6 range to confirm (its /64), "" without IPv6. */
+  confirmIpv6: string;
+  code: string;
+  verdict: string;
+}
+
+/** KIN-289: GET /api/network/runner-checks. legacy: a runner from before the check, works as if skipped. */
+export interface RunnerCheck {
+  runnerId: string;
+  mode: "undecided" | "check" | "skip" | "legacy";
+  decidedAt: string | null;
+  supported: boolean;
+  strict: boolean;
+  expectedIpv4: string;
+  expectedIpv6: string;
+  state: "passed" | "failed" | "unknown";
+  code: string;
+  routes: EgressRoute[];
+  checkedAt: string | null;
+}
+
+/** PUT /api/network/runner-checks/{id}; without ipv4 the current addresses stay. */
+export interface RunnerCheckRequest {
+  mode: "undecided" | "check" | "skip";
+  ipv4?: string;
+  ipv6?: string;
 }
 
 export interface NetworkProfile {

@@ -155,3 +155,35 @@ func TestPickRouteRanksRunnersNearTheirCLIUsageLimitLower(t *testing.T) {
 		t.Fatalf("failing vs near: %q %v", c.ID, ok)
 	}
 }
+
+// KIN-289: a runner whose public address nobody confirmed takes no CLI step but still the others; one whose address
+// check fails ranks last and is never skipped.
+func TestPickRouteAndTheEgressAddressCheck(t *testing.T) {
+	t.Parallel()
+	r := func(id string, noAI, failing bool) RunnerCandidate {
+		return RunnerCandidate{ID: id, Tools: []string{"git", "claude"}, DiskHeavyAllowed: true, NoAI: noAI, EgressFailing: failing}
+	}
+	chain := []AgentChoice{{Agent: "claude"}}
+	for _, c := range []struct {
+		name  string
+		cands []RunnerCandidate
+		held  map[string]int
+		want  string
+	}{
+		{"undecided is left out", []RunnerCandidate{r("a", true, false), r("b", false, false)}, map[string]int{"b": 5}, "b"},
+		{"failing ranks last", []RunnerCandidate{r("a", false, true), r("b", false, false)}, map[string]int{"b": 5}, "b"},
+		{"failing alone is still tried", []RunnerCandidate{r("a", false, true)}, nil, "a"},
+	} {
+		got, _, _, ok := PickRoute(c.cands, []string{"git"}, c.held, chain, nil, nil)
+		if !ok || got.ID != c.want {
+			t.Errorf("%s: %q %v", c.name, got.ID, ok)
+		}
+	}
+	_, _, why, ok := PickRoute([]RunnerCandidate{r("a", true, false)}, nil, nil, chain, nil, nil)
+	if ok || why.Code != WaitRunner || why.Detail != DetailEgressUndecided {
+		t.Fatalf("undecided only: %v %+v", ok, why)
+	}
+	if got, ok := PickRunner([]RunnerCandidate{r("a", true, false)}, []string{"git"}, nil); !ok || got.ID != "a" {
+		t.Fatal("a step without a CLI must still run there")
+	}
+}

@@ -4,7 +4,10 @@
 // It is deterministic and offline: scripts/release-notes.sh collects the input (merged PRs as `gh pr view --json`
 // prints them, the migration files added, the commit messages) and this command only classifies and formats.
 //
-//	release-notes -prs prs.json [-migrations added.txt] [-commits log.txt] [-repo URL] [-compare vA...vB]
+//	release-notes -prs prs.json [-migrations added.txt] [-commits log.txt] [-highlights v.md] [-repo URL] [-compare vA...vB]
+//
+// -highlights is the hand-written text for people (docs/releases/vX.Y.Z.md, KIN-295): it goes on top as it is, and the
+// generated sections fold into one collapsed block under it.
 //
 // A PR's section comes from, in order: a label (feature, fix, improvement, security, maintenance; bug, enhancement
 // and dependencies are aliases), a bot author or dependabot branch (maintenance), a Conventional Commits prefix
@@ -80,6 +83,7 @@ type Input struct {
 	Commits    string   // full messages of the commits in the release (for BREAKING CHANGE footers)
 	RepoURL    string   // e.g. https://github.com/owner/repo; empty = plain "#n" references
 	Compare    string   // e.g. v0.1.0...v0.2.0; empty = no "Full changelog" link
+	Highlights string   // hand-written Markdown shown first, verbatim; blank = none
 }
 
 var (
@@ -256,7 +260,7 @@ func group(prs []PR) []*entry {
 	byKey := map[string]*entry{}
 	var out []*entry
 	for _, pr := range prs {
-		if pr.HeadRefName == "dev" { // the release PR dev -> main itself
+		if pr.HeadRefName == "dev" || strings.HasPrefix(pr.HeadRefName, "release/") { // the release PR into main itself
 			continue
 		}
 		e := &entry{key: "#" + strconv.Itoa(pr.Number)}
@@ -389,6 +393,10 @@ func Render(in Input) string {
 	if len(blocks) == 0 {
 		blocks = append(blocks, "Без заметных изменений / No notable changes.\n")
 	}
+	if h := strings.TrimSpace(in.Highlights); h != "" {
+		blocks = []string{h + "\n", "<details><summary>Все изменения по задачам / All changes by issue</summary>\n\n" +
+			strings.Join(blocks, "\n") + "\n</details>\n"}
+	}
 	if in.Compare != "" && in.RepoURL != "" {
 		blocks = append(blocks, fmt.Sprintf("**Full changelog:** %s/compare/%s\n", strings.TrimSuffix(in.RepoURL, "/"), in.Compare))
 	}
@@ -401,6 +409,7 @@ func run(args []string, w io.Writer) error {
 	prsFile := fs.String("prs", "", "JSON array of merged PRs (gh pr view --json ...)")
 	migFile := fs.String("migrations", "", "file listing the migration files added, one per line")
 	commitsFile := fs.String("commits", "", "file with the full commit messages of the release")
+	highlightsFile := fs.String("highlights", "", "Markdown file shown first, above the collapsed generated notes")
 	in := Input{}
 	fs.StringVar(&in.RepoURL, "repo", "", "repository URL for PR links")
 	fs.StringVar(&in.Compare, "compare", "", "compare range for the full changelog link, e.g. v0.1.0...v0.2.0")
@@ -430,6 +439,13 @@ func run(args []string, w io.Writer) error {
 			return fmt.Errorf("reading commits: %w", err)
 		}
 		in.Commits = string(b)
+	}
+	if *highlightsFile != "" {
+		b, err := os.ReadFile(*highlightsFile)
+		if err != nil {
+			return fmt.Errorf("reading highlights: %w", err)
+		}
+		in.Highlights = string(b)
 	}
 	_, err = io.WriteString(w, Render(in))
 	return err

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,10 +44,11 @@ var principals = map[string]auth.Principal{
 }
 
 type env struct {
-	h   http.Handler
-	db  *sql.DB
-	now atomic.Pointer[time.Time]
-	tel *app.Telemetry
+	installs *app.CLIInstalls
+	h        http.Handler
+	db       *sql.DB
+	now      atomic.Pointer[time.Time]
+	tel      *app.Telemetry
 	// KIN-142: the CLI usage service and the cli.usage_refresh commands it queued.
 	usage *app.Usage
 	cmds  *cmdLog
@@ -108,6 +110,10 @@ func newEnv(t *testing.T, burst int) *env {
 	e.metrics = h.Metrics
 	h.CLIs = &app.CLIStatuses{Now: clock} // KIN-281
 	e.clis = h.CLIs
+	h.CLIInstalls = &app.CLIInstalls{Runners: sqlite.New(d), Caps: sqlite.New(d), Commands: e.cmds, Statuses: h.CLIs, Log: sqlite.New(d),
+		Online: func(id string) bool { _, ok := e.online.Load(id); return ok }, Tx: db.Transactor{DB: d}, Audit: h.Service.Audit, Now: clock,
+		NewID: func() string { return "i" + string(rune('a'+n.Add(1))) }, Logger: slog.New(slog.DiscardHandler)} // KIN-290
+	e.installs = h.CLIInstalls
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if e.stepUps.Add(-1) < 0 {

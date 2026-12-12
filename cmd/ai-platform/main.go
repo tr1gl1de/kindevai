@@ -224,6 +224,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
 	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
+	apv.HTTP.StepUp = stepUp.HTTP.RequireStepUp                                                     // KIN-291 loosening the agents' autonomy
 	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App
 	// KIN-199: the Owner's post-recovery review of what was created, revoked through each context.
 	modules = append(modules, newSecurityReview(audit, identity, modules, apv.Workflow, stepUp.HTTP.RequireStepUp, logger))
@@ -233,15 +234,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachRunnerChannel(gateway, channel)
 	// KIN-59: stored runner output in the Storage Overview, "output storage full" alerts.
 	reportOutputStorage(inst, msg, tel, channel, retention)
-	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)               // KIN-23 scheduler, leases, reconciliation
-	wireAttemptLog(apv.Workflow, inst)                                            // KIN-25 attempt events in the task UI
-	wireRunnerRelease(modules, apv.Workflow)                                      // KIN-63 disable/revoke end the runner's attempts
-	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, logger)            // KIN-30 network profiles
-	netSvc.Outbox = msg.Outbox                                                    // KIN-60 egress check alerts
-	attachCheckoutSource(channel, integ.GitHub)                                   // KIN-29 worktree base + repository token
-	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                        // KIN-51 changed files vs the approved scope
-	wirePlanner(apv.Workflow, inst, msg, integ)                                   // KIN-34 planner runs and their context package
-	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger) // KIN-123/124 plan chat attachments
+	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)                               // KIN-23 scheduler, leases, reconciliation
+	wireAttemptLog(apv.Workflow, inst)                                                            // KIN-25 attempt events in the task UI
+	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
+	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
+	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
+	attachCheckoutSource(channel, integ.GitHub)                                                   // KIN-29 worktree base + repository token
+	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
+	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                 // KIN-123/124 plan chat attachments
 	if err != nil {
 		return err
 	}
@@ -254,11 +255,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 
 	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)         // KIN-37 CI fix loop, policy-gated merge into dev
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)              // KIN-37 CI fix loop, policy-gated merge into dev
 	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
 	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
-	wireStrictEgress(apv.Workflow, netSvc.StrictFor) // KIN-31 strict steps only on verified runners
+	wireStrictEgress(apv.Workflow, netSvc) // KIN-31 strict steps only on verified runners, KIN-289 egress address check
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
 	demoGH := wireDemoMode(demo, apv.Workflow)
 	wireDemoWriteBack(demo, apv.Workflow) // KIN-195: the write-back goes to the demo's YouTrack, a no-op
@@ -282,6 +283,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	wireMirrors(inst, audit, hub, channel, gateway, stepUp.HTTP.RequireStepUp, modules, logger) // KIN-168 mirror sizes and prune
+	wireCLIInstalls(inst, audit, hub, channel, tel, gateway, modules, logger)                   // KIN-290 install Claude Code / Codex from the panel (after wireMirrors: its step-up)
 	wireAgentUpdates(inst, audit, channel, tel, stepUp.HTTP.RequireStepUp, modules, logger)     // KIN-232 update agents from the panel
 	if err := wireRunnerInstall(modules, *publicURL, version); err != nil {                     // KIN-266 the install command of Add runner
 		return err

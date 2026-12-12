@@ -21,6 +21,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	cliinstall "github.com/tr1gl1de/kindevai/internal/runner/cliinstall/app"
 	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/configfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
@@ -29,6 +30,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/spool"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
+	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/configstore"
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/nsbox"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/adapters/procfs"
@@ -63,6 +65,8 @@ type env struct {
 	hostname       func() (string, error)
 	// lookPath finds a CLI (exec.LookPath when nil).
 	lookPath func(string) (string, error)
+	// cliSource is where cli-install gets its packages (tests; the npm registry when nil).
+	cliSource func() (cliinstall.Source, error)
 }
 
 func main() {
@@ -128,6 +132,10 @@ commands:
                ai-runner cli-login claude   store the long-lived token from ` + "`claude setup-token`" + ` (prompt or stdin)
                ai-runner cli-login codex [-- <codex login flags>]   run ` + "`codex login`" + ` with HOME=<cli home>
                ai-runner cli-login status   show what each CLI is logged in with
+  cli-install  install Claude Code or Codex for this runner, or update the copy installed this way:
+               ai-runner cli-install claude|codex   the vendor's official npm package (signature and SHA-512
+               checked, no Node.js, no root) into <cli home>/.local/share/kindevai-clis; a CLI you installed
+               yourself is never changed
   version      print the version
   self-update  (run by kindevai-runner-update.service) apply the update the daemon was asked for from the
                Dashboard (ai-runner run --self-update): GitHub release only, SHA-256 verified, rolled back if the
@@ -136,7 +144,7 @@ commands:
 common flags:
   --data-dir   runner data directory (default /var/lib/kindevai-runner as root,
                ~/.local/share/kindevai-runner otherwise)
-  --cli-home   (run, cli-login) the AI CLIs' HOME, where their logins live (default $KINDEV_RUNNER_CLI_HOME,
+  --cli-home   (run, cli-login, cli-install) the AI CLIs' HOME, where their logins live (default $KINDEV_RUNNER_CLI_HOME,
                else the runner user's HOME); outside the data directory
 `
 
@@ -178,6 +186,8 @@ func run(ctx context.Context, args []string, e *env) error {
 		return testNetwork(ctx, args[1:], e)
 	case "cli-login":
 		return cliLogin(ctx, args[1:], e)
+	case "cli-install":
+		return cliInstall(ctx, args[1:], e)
 	case "version":
 		fmt.Fprintf(e.stdout, "ai-runner %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -368,7 +378,16 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	updateStateDir := fs.String("update-state-dir", os.Getenv(updateStateDirEnv),
 		"(with --self-update) the update unit's state directory, where it leaves the result (default "+
 			systemUpdateState+" or ~/.local/state/kindevai-runner-update)")
+	// KIN-290: on by default: nothing is installed unless the Owner asks for it, and then only a listed, verified CLI.
+	cliInstallMode := fs.String("cli-install", envOr(cliInstallEnv, "on"),
+		"on or off: let the Owner install Claude Code or Codex on this machine from the Dashboard (the vendor's official "+
+			"npm package, signature-checked, without root, into <cli home>/.local/share/kindevai-clis); a CLI you installed "+
+			"yourself is never changed (default $"+cliInstallEnv+", else on)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	installCLIs, err := cliInstallEnabled(*cliInstallMode)
+	if err != nil {
 		return err
 	}
 	if err := checkSelfUpdateMode(*selfUpdateMode, runtime.GOOS); err != nil { // before anything else starts
@@ -442,22 +461,27 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	if look == nil {
 		look = exec.LookPath
 	}
+	ownCLIs, onPATH := cliDir(home), look
+	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
 	clis := cliStatus(exe, home, look)
+	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
 	watcher.Look()
-	go watcher.Run(ctx)                                // KIN-285: CLIs installed, updated or removed from now on
-	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
+	go watcher.Run(ctx)                                                                   // KIN-285: CLIs installed, updated or removed from now on
+	exits := exitCheck(agents, configstore.File{Path: networkConfigPath(d)}.Load, logger) // KIN-289: the public address the CLIs leave from
+	claudeMayRun := func(ctx context.Context) error { return exits.Verify(ctx, "", sessiondomain.AgentClaude) }
+	usage := usageTracker(agents, *usageProbe, claudeMayRun, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict, *ciFlag)         // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	wireAgents(x, d, agents, strict, exits, *ciFlag)  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
 		return fmt.Errorf("recovering running attempts: %w", err)
 	}
 	agent := networkAgent(d, logger) // KIN-30 network profiles and Test Network
-	agent.Context = ctx
+	agent.Context, agent.Recheck = ctx, exits.Recheck
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
 	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
@@ -472,15 +496,30 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		}
 		defer ci.closeDocker()
 	}
+	var installs *cliinstall.Agent // KIN-290 "Install Claude Code" / "Install Codex" in the panel
+	cliReports := &clistatus.Reporter{Source: clis}
+	if installCLIs && os.Geteuid() == 0 {
+		logger.Warn("installing AI CLIs from the Dashboard is off: this runner runs as root")
+		installCLIs = false
+	}
+	if installCLIs {
+		netConfig := networkConfigPath(d)
+		installs = cliInstallAgent(cliInstaller(ownCLIs, onPATH, func() (cliinstall.Source, error) { return cliSource(netConfig) }, logger),
+			d.Path(), logger)
+		installCtx, stopInstall := context.WithCancel(ctx)
+		defer func() { stopInstall(); installs.Wait() }()
+		ch.Commands = withCLIInstall(installCtx, installs, ch.Commands)
+		cliReports.Install, cliReports.Changed = installs.State, installs.Changed()
+	}
 	ch.Commands = withSelfUpdate(updates, withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))))
 	pr := probe.New(d.Path())
 	pr.LookPath = look // what is advertised is what an attempt will find
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
-	pr.SeededRepos = ws.SeededRepos                                                       // KIN-167: names only
-	pr.Terminal = terminal.Enabled                                                        // KIN-138: advertised read-only; the Control Plane cannot change it
-	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil) // KIN-231
-	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                  // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
+	pr.SeededRepos = ws.SeededRepos                                                                        // KIN-167: names only
+	pr.Terminal = terminal.Enabled                                                                         // KIN-138: advertised read-only; the Control Plane cannot change it
+	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil, installs != nil) // KIN-231
+	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                                   // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
 	recheck := []<-chan struct{}{clisChanged}
 	if *measureSpace { // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
@@ -488,8 +527,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
-	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
-		&hostmetrics.Reporter{Source: metrics}, &clistatus.Reporter{Source: clis}}
+	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, exits, mirrorsLink{pruner}, terminal,
+		&hostmetrics.Reporter{Source: metrics}, cliReports}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
 		recheck = append(recheck, updates.Changed()) // KIN-257: an outcome that needs no restart is reported at once
@@ -524,11 +563,14 @@ func daemon(ctx context.Context, args []string, e *env) error {
 // closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
 // (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
-// attempt that is not confined is refused (KIN-213).
-func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes, requireStrict bool) {
+// attempt that is not confined is refused (KIN-213). Outside the sandbox exits checks the public address before a CLI
+// starts and while it runs (KIN-289).
+func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes,
+	exits *egress.ExitCheck, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
-	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict}
+	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict, exits: exits}
+	x.Address = exits
 }
 
 // wireAttachments lets the executor download a chat turn's attachments from the Control Plane it is enrolled with

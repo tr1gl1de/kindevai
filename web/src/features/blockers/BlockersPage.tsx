@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
 import type { BlockerKind, BlockerList, BlockerWhoKind, Project } from "../../api/types";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
@@ -8,6 +7,7 @@ import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { Skeleton } from "../../ui/Skeleton";
+import { useUrlParams } from "../../ui/useUrlParams";
 import { useProjects } from "../projects/api";
 import { useBlockers } from "./api";
 import { BlockerItem } from "./BlockerItem";
@@ -15,15 +15,18 @@ import { BLOCKER_KINDS, BLOCKER_WHO, grouped, isFiltered, NO_FILTERS, readFilter
 import { WorkViews } from "./WorkViews";
 import "./blockers.css";
 
+/** Changes the given filters and leaves the others as they are in the URL then (KIN-300). */
+type ChangeFilters = (patch: Partial<BlockerFilters>) => void;
+
 /**
  * Who and where blocks which task (KIN-247, KB KIN-A-33 F4): one entry per blocker with what holds the task, who acts,
  * what to do and a link to the place, the caller's own first. The filters and the order live in the URL.
  */
 export function BlockersPage() {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
   const filters = readFilters(params);
-  const set = (f: BlockerFilters) => setParams(writeFilters(f), { replace: true });
+  const set: ChangeFilters = (patch) => changeParams((p) => writeFilters({ ...readFilters(p), ...patch }, p));
   const list = useBlockers(filters);
   const projects = useProjects();
 
@@ -54,7 +57,7 @@ export function BlockersPage() {
   );
 }
 
-function Groups({ list, filters, onChange }: { list: BlockerList; filters: BlockerFilters; onChange: (f: BlockerFilters) => void }) {
+function Groups({ list, filters, onChange }: { list: BlockerList; filters: BlockerFilters; onChange: ChangeFilters }) {
   const { t } = useTranslation();
   if (list.blockers.length === 0) {
     // Only "For me" is on: an empty list is good news, not a filter that missed.
@@ -63,7 +66,7 @@ function Groups({ list, filters, onChange }: { list: BlockerList; filters: Block
         <EmptyState
           mood="success"
           title={t("blockers.emptyMineTitle")}
-          action={<Button onClick={() => onChange({ ...filters, mine: false })}>{t("blockers.showAll")}</Button>}
+          action={<Button onClick={() => onChange({ mine: false })}>{t("blockers.showAll")}</Button>}
         >
           <p>{t("blockers.emptyMineText")}</p>
         </EmptyState>
@@ -114,7 +117,7 @@ function NoMatch({ onClear }: { onClear: () => void }) {
 /** The counts are of the chosen project, before the other filters (the API's summary). */
 function BlockerFilterBar({ filters, onChange, summary, projects }: {
   filters: BlockerFilters;
-  onChange: (f: BlockerFilters) => void;
+  onChange: ChangeFilters;
   summary?: BlockerList["summary"];
   projects: Project[];
 }) {
@@ -129,13 +132,13 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
         <legend>{t("blockers.scope")}</legend>
         {[false, true].map((mine) => (
           <label key={String(mine)}>
-            <input type="radio" name="blocker-scope" checked={filters.mine === mine} onChange={() => onChange({ ...filters, mine })} />
+            <input type="radio" name="blocker-scope" checked={filters.mine === mine} onChange={() => onChange({ mine })} />
             {t(mine ? "blockers.scopeMine" : "blockers.scopeAll", { count: (mine ? summary?.mine : summary?.total) ?? 0 })}
           </label>
         ))}
       </fieldset>
       <SelectField label={t("blockers.filterProject")} measure="short" value={filters.projectId}
-        onChange={(e) => onChange({ ...filters, projectId: e.target.value })}>
+        onChange={(e) => onChange({ projectId: e.target.value })}>
         <option value="">{t("blockers.allProjects")}</option>
         {projects.map((p) => (
           <option key={p.id} value={p.id}>
@@ -144,7 +147,7 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
         ))}
       </SelectField>
       <SelectField label={t("blockers.filterKind")} measure="short" value={filters.kind}
-        onChange={(e) => onChange({ ...filters, kind: e.target.value as BlockerKind | "" })}>
+        onChange={(e) => onChange({ kind: e.target.value as BlockerKind | "" })}>
         <option value="">{t("blockers.allKinds")}</option>
         {kinds.map((k) => (
           <option key={k} value={k}>
@@ -153,7 +156,7 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
         ))}
       </SelectField>
       <SelectField label={t("blockers.filterWho")} measure="short" value={filters.who}
-        onChange={(e) => onChange({ ...filters, who: e.target.value as BlockerWhoKind | "" })}>
+        onChange={(e) => onChange({ who: e.target.value as BlockerWhoKind | "" })}>
         <option value="">{t("blockers.anyWho")}</option>
         {who.map((w) => (
           <option key={w} value={w}>
@@ -162,7 +165,7 @@ function BlockerFilterBar({ filters, onChange, summary, projects }: {
         ))}
       </SelectField>
       <SelectField label={t("blockers.sort")} measure="short" value={filters.sort}
-        onChange={(e) => onChange({ ...filters, sort: e.target.value === "impact" ? "impact" : "age" })}>
+        onChange={(e) => onChange({ sort: e.target.value === "impact" ? "impact" : "age" })}>
         <option value="age">{t("blockers.sort_age")}</option>
         <option value="impact">{t("blockers.sort_impact")}</option>
       </SelectField>

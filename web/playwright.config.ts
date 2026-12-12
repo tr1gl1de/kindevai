@@ -5,9 +5,10 @@ import { DEMO_NOW } from "./e2e/support/demo";
 import { matrix, type Variant } from "./e2e/support/matrix";
 
 // KIN-155: visual regression + accessibility suite over the demo dataset (KIN-154). `make test-visual` builds the
-// binary; Playwright starts it with a fresh demo seed on this worktree's port and stops it afterwards.
-// Baselines: e2e/__screenshots__/<project>/<screen>.png, one set for Linux + the Chromium pinned by the exact
-// @playwright/test version (no platform suffix). How to refresh them in a PR: .claude/rules/testing.md.
+// binary and runs this in the pinned Playwright container (scripts/visual.sh, KIN-293), locally and in CI alike;
+// Playwright starts the binary with a fresh demo seed and stops it afterwards.
+// Baselines: e2e/__screenshots__/<project>/<screen>.png, one set for that container (no platform suffix). How to
+// refresh them: .claude/rules/testing.md.
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(web, "..");
@@ -35,7 +36,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: ci,
   retries: 0,
-  workers: ci ? 3 : 2,
+  workers: Number(process.env.VISUAL_WORKERS || (ci ? 3 : 2)),
   timeout: 60_000,
   reporter: ci ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]] : [["list"]],
   globalSetup: "./e2e/support/global-setup.ts",

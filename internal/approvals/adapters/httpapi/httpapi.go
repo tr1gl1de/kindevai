@@ -20,6 +20,7 @@ import (
 // Handler serves the approvals API.
 type Handler struct {
 	Service *app.Service
+	StepUp  StepUpFunc // KIN-291: confirms whatever loosens the agents' autonomy; nil refuses it
 	Logger  *slog.Logger
 }
 
@@ -161,6 +162,11 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/risk-policy", h.policy)
 	mux.HandleFunc("PUT /api/projects/{id}/risk-policy", h.setPolicy)
 	mux.HandleFunc("GET /api/tasks/{id}/revisions/{n}", h.revision)
+	mux.HandleFunc("GET /api/projects/{id}/autonomy", h.autonomy)
+	mux.HandleFunc("PUT /api/projects/{id}/autonomy", h.setAutonomy)
+	mux.HandleFunc("PUT /api/projects/{id}/autonomy/pause", h.setPause)
+	mux.HandleFunc("GET /api/tasks/{id}/autonomy", h.taskAutonomy)
+	mux.HandleFunc("PUT /api/tasks/{id}/autonomy", h.setAskMe)
 }
 
 func (h *Handler) logger() *slog.Logger {

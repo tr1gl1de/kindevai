@@ -32,12 +32,12 @@ git log --format=%B "$range" >"$work/commits"
 : >"$work/migrations"
 [ -z "$base" ] || git diff --name-only --diff-filter=A "$base" HEAD -- internal/platform/db/migrations >"$work/migrations"
 
-# The merged PRs in the range, from the merge commits: "<sha> <number> <branch>"; the release PR dev -> main is
-# left out. Their details come from one `gh pr list` call; a PR gh does not return (or no gh at all) is described
+# The merged PRs in the range, from the merge commits: "<sha> <number> <branch>"; the release PR into main
+# (from dev or release/*) is left out. Their details come from one `gh pr list` call; a PR gh does not return (or no gh at all) is described
 # by its merge commit instead (title = first body line, head branch from the subject).
 git log --merges --format='%H %s' "$range" |
   sed -n 's/^\([0-9a-f]*\) Merge pull request #\([0-9]*\) from [^/]*\/\(.*\)$/\1 \2 \3/p' |
-  awk '$3 != "dev"' >"$work/merges"
+  awk '$3 != "dev" && $3 !~ /^release\//' >"$work/merges"
 since=''
 if [ -n "$base" ]; then
   # GitHub compares merged:>= in UTC; a day earlier is safe, the merge commits decide which PRs are kept.
@@ -59,5 +59,12 @@ jq -s --slurpfile gh "$work/gh.json" \
 
 compare=''
 [ -n "$base" ] && [ -n "$version" ] && compare="$base...$version"
+
+# Hand-written highlights for this version (README "Release notes", KIN-295), read from the released commit.
+set --
+if [ -n "$version" ] && git cat-file -e "HEAD:docs/releases/$version.md" 2>/dev/null; then
+  git show "HEAD:docs/releases/$version.md" >"$work/highlights.md"
+  set -- -highlights "$work/highlights.md"
+fi
 (cd "$here/.." && go run ./cmd/release-notes -prs "$work/prs.json" -migrations "$work/migrations" \
-  -commits "$work/commits" -repo "$repo" -compare "$compare")
+  -commits "$work/commits" "$@" -repo "$repo" -compare "$compare")

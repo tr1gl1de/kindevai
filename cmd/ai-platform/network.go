@@ -32,7 +32,7 @@ import (
 // newNetwork wires the network context (KIN-30): profiles with proxy passwords in the integrations vault,
 // configuration delivered over the runner command channel, Test Network results from runner sessions.
 func newNetwork(inst *bootstrap.Installation, audit *auditModule, integ *integrationsModule, ch *runnersapp.Channel,
-	logger *slog.Logger) (*networkapp.Service, server.Module) {
+	stepUp networkhttp.StepUpFunc, logger *slog.Logger) (*networkapp.Service, server.Module) {
 	svc := &networkapp.Service{
 		Repo:     networkdb.New(inst.DB),
 		Secrets:  networkSecrets{integ.Service.Vault},
@@ -57,7 +57,7 @@ func newNetwork(inst *bootstrap.Installation, audit *auditModule, integ *integra
 	ch.Prepare = func(ctx context.Context, runnerID string, q runners.QueuedCommand) (json.RawMessage, error) {
 		return svc.PrepareCommand(ctx, runnerID, q.ID, q.Kind, q.Body)
 	}
-	return svc, &networkhttp.Handler{Service: svc, Logger: logger}
+	return svc, &networkhttp.Handler{Service: svc, StepUp: stepUp, Logger: logger}
 }
 
 // attachNetwork accepts Test Network results on runner sessions and re-delivers the configuration when a session
@@ -73,6 +73,21 @@ func attachNetwork(h *runnersgw.Handler, svc *networkapp.Service, logger *slog.L
 		}
 		if err := svc.RecordResult(ctx, s.RunnerID, r); err != nil {
 			logger.Error("recording network test result", "runner", s.RunnerID, "err", err)
+		}
+		return nil
+	}
+	h.Messages[protocol.TypeEgressStatus] = func(ctx context.Context, s runnersapp.Session, env protocol.Envelope) error { // KIN-289
+		var st protocol.EgressStatus
+		err := json.Unmarshal(env.Payload, &st)
+		if err == nil {
+			err = st.Validate()
+		}
+		if err != nil { // optional telemetry: dropped without its content, the connection stays
+			logger.Warn("dropping runner egress status", "runner", s.RunnerID)
+			return nil
+		}
+		if err := svc.RecordEgress(ctx, s.RunnerID, st); err != nil {
+			logger.Error("recording runner egress status", "runner", s.RunnerID, "err", err)
 		}
 		return nil
 	}
@@ -126,6 +141,17 @@ func runnerRef(r runners.Runner) networkapp.RunnerRef {
 		Active: r.Status == runners.StatusApproved || r.Status == runners.StatusDisabled}
 }
 
+// ref is runnerRef with what the runner's agent implements.
+func (n networkRunners) ref(ctx context.Context, r runners.Runner) (networkapp.RunnerRef, error) {
+	out := runnerRef(r)
+	cmds, err := n.repo.AdvertisedCommands(ctx, r.ID)
+	if err != nil {
+		return out, err
+	}
+	out.EgressCheck = protocol.SupportsCommand(cmds, protocol.CommandEgressCheck)
+	return out, nil
+}
+
 func (n networkRunners) Runner(ctx context.Context, id string) (networkapp.RunnerRef, error) {
 	r, err := n.repo.Runner(ctx, id)
 	if errors.Is(err, runners.ErrNotFound) {
@@ -134,7 +160,7 @@ func (n networkRunners) Runner(ctx context.Context, id string) (networkapp.Runne
 	if err != nil {
 		return networkapp.RunnerRef{}, err
 	}
-	return runnerRef(r), nil
+	return n.ref(ctx, r)
 }
 
 func (n networkRunners) Runners(ctx context.Context) ([]networkapp.RunnerRef, error) {
@@ -144,7 +170,11 @@ func (n networkRunners) Runners(ctx context.Context) ([]networkapp.RunnerRef, er
 	}
 	out := make([]networkapp.RunnerRef, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, runnerRef(r))
+		x, err := n.ref(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, x)
 	}
 	return out, nil
 }

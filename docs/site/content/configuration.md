@@ -66,6 +66,7 @@ the authoritative list of your version.
 | `run` | the daemon |
 | `test-network` | egress check and whether strict egress is available here |
 | `cli-login claude\|codex\|status` | log the AI CLIs in for the runner (`--cli-home`, `--token-file`) |
+| `cli-install claude\|codex` | install Claude Code or Codex for the runner, or update the copy installed this way (`--cli-home`, `--data-dir`) |
 | `version` | print the version |
 
 All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, otherwise
@@ -79,6 +80,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 | `--git-base-url` | `KINDEV_RUNNER_GIT_BASE_URL` | `https://github.com` | where repositories are fetched from; tokens go only to this host |
 | `--workspace-min-free-mib` | — | `2048` | free space needed before a workspace is prepared |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | the user's `HOME` | dedicated home for CLI logins |
+| `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [install of Claude Code / Codex from the panel](runners-reference.md#cli-install): `on` or `off` |
 | `--max-parallel-steps` | — | `0` (no limit) | most workflow steps assigned at once |
 | `--measure-space` | — | off | measure space consumers every 6 h (Storage page) |
 | `--usage-probe` | — | off | refresh Claude Code limits with a zero-token `claude -p /usage` |
@@ -93,7 +95,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 
 ## Installer (`install.sh`)
 
-See [Installation → Installer options](installation.md#start). `… | sh -s -- --help` prints them for the current
+See [Installation → Installer options](installation-reference.md#variants). `… | sh -s -- --help` prints them for the current
 version.
 
 ## Settings in the Dashboard

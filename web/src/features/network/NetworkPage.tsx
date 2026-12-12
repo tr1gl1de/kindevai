@@ -11,6 +11,7 @@ import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/api";
+import { EgressCheckNotice } from "../runners/EgressCheck";
 import {
   useAssignNetworkProfile,
   useDeleteNetworkProfile,
@@ -43,6 +44,8 @@ const knownCodes = new Set([
   "ip_format",
   "ip_family",
   "ip_not_public",
+  "ip_range_too_wide",
+  "ip_too_many",
   "diagnostic_url",
   "allow_rule",
   "allow_host",
@@ -92,11 +95,13 @@ function formatAllow(rules: NetworkRule[]): string {
 export function NetworkPage() {
   const { t } = useTranslation();
   const profiles = useNetworkProfiles();
+  const runners = useRunners();
   const [editing, setEditing] = useState<NetworkProfile | "new" | null>(null);
   return (
     <>
       <PageHeading>{t("network.title")}</PageHeading>
       <Intro text={t("network.intro")} more={t("network.introMore")} />
+      <EgressCheckNotice runners={runners.data ?? []} />
       <section aria-labelledby="profiles-title" className="section">
         <h2 id="profiles-title">{t("network.profiles")}</h2>
         {profiles.isPending && <Loading />}

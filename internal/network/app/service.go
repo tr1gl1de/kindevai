@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -52,6 +53,9 @@ type Repo interface {
 	SaveTest(ctx context.Context, t domain.Test) error
 	// Tests lists the newest tests (of runnerID, or all when ""), newest first.
 	Tests(ctx context.Context, runnerID string, limit int) ([]domain.Test, error)
+	// RunnerChecks lists the stored egress address decisions (KIN-289); SetRunnerCheck replaces one.
+	RunnerChecks(ctx context.Context) ([]domain.RunnerCheck, error)
+	SetRunnerCheck(ctx context.Context, c domain.RunnerCheck) error
 }
 
 // Secrets is the credentials vault (KIN-26) as this context needs it.
@@ -75,6 +79,8 @@ type RunnerRef struct {
 	Projects []string
 	// Active: approved or disabled — it has (or will have again) a session and keeps its configuration.
 	Active bool
+	// EgressCheck: its agent implements the egress address check (KIN-289).
+	EgressCheck bool
 }
 
 // Runners is the runners context's API.
@@ -131,6 +137,9 @@ type Service struct {
 	Now         func() time.Time
 	NewID       func() string
 	Logger      *slog.Logger
+	// Egress keeps what the runners measured (KIN-289); nil: created on first use.
+	Egress     *EgressStatuses
+	egressOnce sync.Once
 }
 
 func (s *Service) logger() *slog.Logger {
@@ -436,6 +445,7 @@ func (s *Service) Assign(ctx context.Context, a auth.Principal, level, target, p
 type state struct {
 	profiles  map[string]domain.Profile
 	assigned  map[domain.Scope]string
+	checks    map[string]domain.RunnerCheck
 	passwords map[string]*string // read once per use case: profile id → password (nil: none)
 }
 
@@ -448,7 +458,15 @@ func (s *Service) load(ctx context.Context) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
-	st := state{profiles: map[string]domain.Profile{}, assigned: map[domain.Scope]string{}, passwords: map[string]*string{}}
+	cs, err := s.Repo.RunnerChecks(ctx)
+	if err != nil {
+		return state{}, err
+	}
+	st := state{profiles: map[string]domain.Profile{}, assigned: map[domain.Scope]string{}, passwords: map[string]*string{},
+		checks: map[string]domain.RunnerCheck{}}
+	for _, c := range cs {
+		st.checks[c.RunnerID] = c
+	}
 	for _, p := range ps {
 		st.profiles[p.ID] = p
 	}
@@ -456,6 +474,14 @@ func (s *Service) load(ctx context.Context) (state, error) {
 		st.assigned[x.Scope] = x.ProfileID
 	}
 	return st, nil
+}
+
+// check is the runner's egress address decision (KIN-289); none stored: undecided.
+func (st state) check(runnerID string) domain.RunnerCheck {
+	if c, ok := st.checks[runnerID]; ok {
+		return c
+	}
+	return domain.RunnerCheck{RunnerID: runnerID, Mode: domain.CheckUndecided}
 }
 
 func (st state) at(level domain.Level, target string) *domain.Profile {
@@ -540,7 +566,7 @@ func commandAAD(runnerID, commandID string) string {
 func (s *Service) wire(ctx context.Context, st state, e domain.Effective, runnerID, commandID string) (protocol.NetworkProfile, error) {
 	np := protocol.NetworkProfile{ID: e.ID, Name: e.Name, Enforcement: string(e.Enforcement), DNS: string(e.DNS),
 		FailClosed: e.FailClosed, ExpectedIPv4: e.ExpectedIPv4, ExpectedIPv6: e.ExpectedIPv6, Restricted: e.Restricted,
-		DiagnosticURL: e.DiagnosticURL}
+		DiagnosticURL: e.DiagnosticURL, RequireIPv4: e.RequireIPv4, RequireIPv6: e.RequireIPv6}
 	for _, r := range e.Allow {
 		np.Allow = append(np.Allow, protocol.NetworkRule(r))
 	}
@@ -576,7 +602,8 @@ func (s *Service) config(ctx context.Context, st state, r RunnerRef, commandID s
 	if err != nil {
 		return protocol.ConfigUpdate{}, err
 	}
-	cu := protocol.ConfigUpdate{Revision: rev, Network: protocol.NetworkConfig{Default: def, Endpoints: s.endpoints(ctx)}}
+	cu := protocol.ConfigUpdate{Revision: rev, Network: protocol.NetworkConfig{Default: def, Endpoints: s.endpoints(ctx),
+		IPCheck: ipCheck(st.check(r.ID).Mode)}}
 	var projects, roles []string
 	for _, p := range r.Projects {
 		if st.at(domain.LevelProject, p) != nil {
@@ -657,7 +684,10 @@ func (s *Service) pushAll(ctx context.Context) error {
 }
 
 func (s *Service) push(ctx context.Context, st state, r RunnerRef, rev int64) error {
-	id := configCommandID(rev)
+	return s.pushAs(ctx, st, r, rev, configCommandID(rev))
+}
+
+func (s *Service) pushAs(ctx context.Context, st state, r RunnerRef, rev int64, id string) error {
 	cu, err := s.config(ctx, st, r, id, rev)
 	if err != nil {
 		return err

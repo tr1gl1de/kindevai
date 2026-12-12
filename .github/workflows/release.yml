@@ -9,7 +9,8 @@ name: Release
 #
 # Release notes (KIN-236): scripts/release-notes.sh groups the pull requests merged since the previous tag into
 # bilingual sections (features, fixes, improvements, security, upgrade notes, collapsed maintenance) and goreleaser
-# publishes them with --release-notes. The dry run shows them in the job summary.
+# publishes them with --release-notes. The dry run shows them in the job summary. docs/releases/vX.Y.Z.md, if the
+# released commit has it, goes on top as written and the generated sections fold under it (KIN-295).
 #
 # What this workflow cannot enforce, because a workflow file can be edited by whoever can push it — the owner MUST
 # configure (see README "Required repository settings"):
@@ -41,6 +42,7 @@ on:
       - scripts/next-version.sh
       - scripts/release-notes.sh
       - cmd/release-notes/**
+      - docs/releases/**
 
 permissions:
   contents: read

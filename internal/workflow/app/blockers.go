@@ -77,7 +77,7 @@ type BlockedStep struct {
 // BlockerState is the records the blockers derive from.
 type BlockerState struct {
 	// Tasks are the projects' ANALYZING, AWAITING_APPROVAL, RUNNING, VERIFYING and BLOCKED tasks, and the FAILED ones
-	// that have a card or failed at or after failedSince; oldest first.
+	// whose card is not done or that, without a card, failed at or after failedSince; oldest first.
 	Tasks []domain.Task
 	Steps []BlockedStep
 	// Planning are the active planner runs (kind plan).
@@ -160,6 +160,9 @@ func (b *TaskBlockers) Blockers(ctx context.Context, projectIDs []string) ([]Tas
 	}
 	var out []TaskBlocker
 	for _, t := range st.Tasks {
+		if t.State == domain.TaskBlocked && t.BlockedAt.IsZero() {
+			t.BlockedAt = t.UpdatedAt
+		}
 		seen := map[string]bool{}
 		for _, x := range s.task(t) {
 			x.Task, x.Planned = t, t.PlanRevision > 0

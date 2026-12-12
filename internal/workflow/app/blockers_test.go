@@ -166,6 +166,11 @@ func TestTaskBlockersByKind(t *testing.T) {
 			want: &TaskBlocker{Kind: BlockerFailed, Since: blocked}},
 		"blocked without a waiting step": {task: exec(domain.WaitAgent, DetailNoAgent),
 			want: &TaskBlocker{Kind: BlockerAgentUnavailable, Since: blocked}},
+		"blocked without a recorded time": {task: func() domain.Task {
+			x := exec(domain.WaitAgent, DetailNoAgent)
+			x.BlockedAt, x.UpdatedAt = time.Time{}, requested
+			return x
+		}(), want: &TaskBlocker{Kind: BlockerAgentUnavailable, Since: requested}},
 		"running": {task: task(domain.TaskRunning)},
 	} {
 		t.Run(name, func(t *testing.T) {

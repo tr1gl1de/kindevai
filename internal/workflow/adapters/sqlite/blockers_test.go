@@ -76,6 +76,17 @@ func TestBlockerState(t *testing.T) {
 	old, _ := started("failed long ago")
 	fail(old.ID, t0.Add(-60*24*time.Hour))
 
+	// Failures of cards: one still open (however old), one whose card someone closed.
+	exec(`INSERT INTO tracker_columns(id, project_id, name, position, category, created_at)
+		VALUES ('todo', 'p1', 'To do', 0, 'todo', 'x'), ('done', 'p1', 'Done', 1, 'done', 'x')`)
+	for i, col := range []string{"todo", "done"} {
+		exec(`INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, created_at, updated_at)
+			VALUES (?, 'p1', ?, ?, 'a', 'Card', 'x', 'x')`, col+"-card", i+1, col)
+		x, _ := started("failed in " + col)
+		fail(x.ID, t0.Add(-60*24*time.Hour))
+		exec("UPDATE tasks SET local_issue_id = ? WHERE id = ?", col+"-card", x.ID)
+	}
+
 	planned, err := svc.CreateTask(ctx, "p1", "planned", "", "u1")
 	if err != nil {
 		t.Fatal(err)
@@ -96,10 +107,10 @@ func TestBlockerState(t *testing.T) {
 	for _, x := range got.Tasks {
 		titles[x.Title] = true
 	}
-	if len(titles) != 4 || titles["failed long ago"] || !titles["planned"] {
+	if len(titles) != 5 || titles["failed long ago"] || titles["failed in done"] || !titles["failed in todo"] || !titles["planned"] {
 		t.Errorf("tasks %v", titles)
 	}
-	if len(got.Steps) != 2 {
+	if len(got.Steps) != 3 {
 		t.Fatalf("steps %+v", got.Steps)
 	}
 	if s := got.Steps[0]; s.TaskID != waiting.ID || s.Step.Key != "backend" || len(s.Step.Attempts) != 1 ||

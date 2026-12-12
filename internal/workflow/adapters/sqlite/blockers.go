@@ -28,8 +28,10 @@ func (r *Repository) BlockerState(ctx context.Context, projectIDs []string, fail
 	for i, id := range projectIDs {
 		ids[i] = id
 	}
-	// A failure without a card ages out (domain.FailedBlockerAge).
-	failed := "t.state = 'FAILED' AND (t.local_issue_id IS NOT NULL OR t.updated_at >= ?)"
+	// A failure without a card ages out (domain.FailedBlockerAge); a card's lasts until the card is done.
+	failed := `t.state = 'FAILED' AND (t.local_issue_id IS NULL AND t.updated_at >= ? OR t.local_issue_id IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM tracker_issues i JOIN tracker_columns tc ON tc.id = i.column_id
+			WHERE i.id = t.local_issue_id AND tc.category = 'done'))`
 	withSince := append(ids[:len(ids):len(ids)], ts(failedSince))
 
 	err := each(ctx, c, `SELECT `+taskSelect+` FROM tasks t WHERE `+inProjects+`

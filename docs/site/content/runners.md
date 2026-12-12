@@ -8,7 +8,7 @@ itself, so you open no ports on it. One machine is enough to start.
 - [ ] You have [a project](first-project.md). A machine is allowed to work only for the projects you choose.
 - [ ] The machine runs Linux, WSL2 or macOS.
 - [ ] `git --version` prints a version there.
-- [ ] Claude Code or Codex is installed there. Not yet? The panel offers to install one after step 3.
+- [ ] Claude Code or Codex is installed there. Not yet? The panel offers to install one after step 4.
 - [ ] The panel's address opens from that machine. `127.0.0.1` works only when the panel runs on the same computer. For any
       other machine [the panel needs `https://`](installation.md).
 
@@ -54,9 +54,21 @@ Open **Other system or options** when one of these is true:
 
 Are the lines different? Do not approve: another machine is trying to connect. Close the dialog and start again.
 
-**You should see** "… is online and ready for work", or "One step left" when an agent is still missing there.
+**You should see** "… is online. Confirm its public IPv4 below so that it can start work."
 
-## 4. Install an agent, if there is none
+## 4. Confirm its IP address
+
+The machine gets no work for agents until you say which address they may use. The dialog shows a card called **Public IPv4
+for AI**.
+
+1. Do you use a VPN or a proxy there? Turn it on first.
+2. Click **Confirm** next to the address. From now on agents start only from it.
+
+No matter which address? Tick **Skip the IPv4 check on this runner** and confirm that it is you.
+
+**You should see** "Confirmed" or "Check skipped". [More about the check](network.md#ipv4).
+
+## 5. Install an agent, if there is none
 
 One of the two is enough. The dialog shows a card called **AI CLIs**. It is on the machine's page too. If it says
 **Not installed**:
@@ -72,7 +84,7 @@ on the machine.
 **If not:** the card says what went wrong. No button there? Then this machine takes only the command.
 [More about installing](runners-reference.md#cli-install).
 
-## 5. Sign the agent in
+## 6. Sign the agent in
 
 The machine is ready, but Claude Code or Codex still needs its own sign-in there:
 [Sign in to Claude Code and Codex](cli-login.md).

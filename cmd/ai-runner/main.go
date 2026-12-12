@@ -30,6 +30,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/spool"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
+	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/configstore"
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/nsbox"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/adapters/procfs"
@@ -467,18 +468,20 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
 	watcher.Look()
-	go watcher.Run(ctx)                                // KIN-285: CLIs installed, updated or removed from now on
-	usage := usageTracker(agents, *usageProbe, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
+	go watcher.Run(ctx)                                                                   // KIN-285: CLIs installed, updated or removed from now on
+	exits := exitCheck(agents, configstore.File{Path: networkConfigPath(d)}.Load, logger) // KIN-289: the public address the CLIs leave from
+	claudeMayRun := func(ctx context.Context) error { return exits.Verify(ctx, "", sessiondomain.AgentClaude) }
+	usage := usageTracker(agents, *usageProbe, claudeMayRun, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict, *ciFlag)         // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	wireAgents(x, d, agents, strict, exits, *ciFlag)  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
 		return fmt.Errorf("recovering running attempts: %w", err)
 	}
 	agent := networkAgent(d, logger) // KIN-30 network profiles and Test Network
-	agent.Context = ctx
+	agent.Context, agent.Recheck = ctx, exits.Recheck
 	// KIN-77, KIN-86: proxy passwords and the CLIs' stored tokens are masked in attempt output.
 	x.KnownSecrets = func() []string { return append(agent.Secrets(), agents.Secrets()...) }
 	pruner := mirrorPruner(ctx, ws, d.Path(), logger) // KIN-168 the Owner's "prune unused mirrors"
@@ -524,7 +527,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
-	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, mirrorsLink{pruner}, terminal,
+	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, exits, mirrorsLink{pruner}, terminal,
 		&hostmetrics.Reporter{Source: metrics}, cliReports}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
@@ -560,11 +563,14 @@ func daemon(ctx context.Context, args []string, e *env) error {
 // closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
 // (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
-// attempt that is not confined is refused (KIN-213).
-func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes, requireStrict bool) {
+// attempt that is not confined is refused (KIN-213). Outside the sandbox exits checks the public address before a CLI
+// starts and while it runs (KIN-289).
+func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents, strict *egress.Sandboxes,
+	exits *egress.ExitCheck, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
-	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict}
+	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict, exits: exits}
+	x.Address = exits
 }
 
 // wireAttachments lets the executor download a chat turn's attachments from the Control Plane it is enrolled with

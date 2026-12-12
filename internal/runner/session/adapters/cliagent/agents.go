@@ -95,6 +95,9 @@ func (g *Agents) Secrets() []string {
 		if _, s, err := a.Dialect.LoginEnv(a.Config.Home); err == nil {
 			out = append(out, s...)
 		}
+		if p, err := a.HostProxy(); err == nil {
+			out = append(out, p.secrets()...)
+		}
 	}
 	return out
 }

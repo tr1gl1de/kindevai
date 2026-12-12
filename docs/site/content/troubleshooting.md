@@ -100,9 +100,11 @@ Open **Runners** and the machine's name, then check from top to bottom:
 
 1. Is it **Approved** and **Online**?
 2. Is your project ticked under **Projects this runner may work on**?
-3. Does **Capabilities** show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
-4. Is a limit used up under **CLI limits**? The work starts again after the reset.
-5. Is the program switched on under **Agents**?
+3. Does the card **Public IPv4 for AI** say **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
+   off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
+4. Does **Capabilities** show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
+5. Is a limit used up under **CLI limits**? The work starts again after the reset.
+6. Is the program switched on under **Agents**?
 
 ## The program is not found { #cli-missing }
 
@@ -224,6 +226,7 @@ Exact wording for administrators and for searching on this page.
 | A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
 | "the AI CLI is not installed on this runner, or not on the PATH of its service" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
 | Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |
+| Step `WAITING` (`network`), reason `egress_…` | The machine's public address is not the confirmed one. Turn the VPN or proxy on, or [confirm the new address](network.md#ipv4). The step continues by itself. |
 | Step `WAITING` (`network`) | The strict sandbox preflight failed (proxy, egress IP, allowlist). Run **Test the network** / `ai-runner test-network`. |
 | Strict egress unavailable | Needs Linux 5.12+, `nft` and unprivileged user namespaces; on Ubuntu 24.04 set `kernel.apparmor_restrict_unprivileged_userns=0`. |
 | The CLI has no login in the sandbox | Use `ai-runner cli-login` with a long-lived token (`claude setup-token`); interactive logins refreshed inside the sandbox are lost. |

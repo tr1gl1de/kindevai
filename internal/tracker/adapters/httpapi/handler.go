@@ -22,32 +22,45 @@ type Handler struct {
 	Service *app.Service
 	// CreateLimiter bounds card creation per user (RFC §11: 60 per minute); nil = no limit.
 	CreateLimiter *ratelimit.Limiter
+	// WriteLimiter bounds all writes per user (KIN-253); nil = no limit.
+	WriteLimiter *ratelimit.Limiter
 	Logger        *slog.Logger
 }
 
 // Register mounts the routes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/board", h.board)
-	mux.HandleFunc("POST /api/projects/{id}/issues", h.createIssue)
+	mux.HandleFunc("POST /api/projects/{id}/issues", h.write(h.createIssue))
 	mux.HandleFunc("GET /api/projects/{id}/tracker", h.settings)
-	mux.HandleFunc("PUT /api/projects/{id}/tracker", h.updateSettings)
+	mux.HandleFunc("PUT /api/projects/{id}/tracker", h.write(h.updateSettings))
 	mux.HandleFunc("GET /api/projects/{id}/labels", h.labels)
-	mux.HandleFunc("POST /api/projects/{id}/labels", h.saveLabel)
-	mux.HandleFunc("PATCH /api/projects/{id}/labels/{labelId}", h.saveLabel)
-	mux.HandleFunc("DELETE /api/projects/{id}/labels/{labelId}", h.deleteLabel)
+	mux.HandleFunc("POST /api/projects/{id}/labels", h.write(h.saveLabel))
+	mux.HandleFunc("PATCH /api/projects/{id}/labels/{labelId}", h.write(h.saveLabel))
+	mux.HandleFunc("DELETE /api/projects/{id}/labels/{labelId}", h.write(h.deleteLabel))
 	mux.HandleFunc("GET /api/issues/{key}", h.issue)
-	mux.HandleFunc("PATCH /api/issues/{key}", h.patchIssue)
-	mux.HandleFunc("DELETE /api/issues/{key}", h.deleteIssue)
-	mux.HandleFunc("POST /api/issues/{key}/move", h.moveIssue)
+	mux.HandleFunc("PATCH /api/issues/{key}", h.write(h.patchIssue))
+	mux.HandleFunc("DELETE /api/issues/{key}", h.write(h.deleteIssue))
+	mux.HandleFunc("POST /api/issues/{key}/move", h.write(h.moveIssue))
 	mux.HandleFunc("GET /api/issues/{key}/history", h.history)
 	mux.HandleFunc("GET /api/issues/{key}/runs", h.runs)
-	mux.HandleFunc("POST /api/issues/{key}/links", h.addLink)
-	mux.HandleFunc("DELETE /api/issues/{key}/links", h.removeLink)
+	mux.HandleFunc("POST /api/issues/{key}/links", h.write(h.addLink))
+	mux.HandleFunc("DELETE /api/issues/{key}/links", h.write(h.removeLink))
 	mux.HandleFunc("GET /api/issues/{key}/comments", h.comments)
-	mux.HandleFunc("POST /api/issues/{key}/comments", h.addComment)
-	mux.HandleFunc("PATCH /api/issues/{key}/comments/{commentId}", h.editComment)
-	mux.HandleFunc("DELETE /api/issues/{key}/comments/{commentId}", h.deleteComment)
+	mux.HandleFunc("POST /api/issues/{key}/comments", h.write(h.addComment))
+	mux.HandleFunc("PATCH /api/issues/{key}/comments/{commentId}", h.write(h.editComment))
+	mux.HandleFunc("DELETE /api/issues/{key}/comments/{commentId}", h.write(h.deleteComment))
 	h.registerAttachments(mux)
+}
+
+// write puts a user's writes under WriteLimiter.
+func (h *Handler) write(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := auth.FromContext(r.Context()); ok && h.WriteLimiter != nil && !h.WriteLimiter.Allow(a.UserID) {
+			httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many changes; try again later")
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (h *Handler) logger() *slog.Logger {

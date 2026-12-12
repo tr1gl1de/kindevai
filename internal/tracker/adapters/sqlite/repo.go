@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -705,9 +706,23 @@ func (r *Repository) comments(ctx context.Context, q string, args ...any) ([]dom
 	return out, rows.Err()
 }
 
-// Comments lists all of a card's comments oldest first.
-func (r *Repository) Comments(ctx context.Context, issueID string) ([]domain.Comment, error) {
-	return r.comments(ctx, "SELECT "+commentCols+" FROM tracker_comments WHERE issue_id = ? ORDER BY created_at, rowid", issueID)
+// RecentHumanComments lists the newest limit live comments people wrote, here or in YouTrack (domain.Comment.Imported),
+// oldest first. A card's other comments are not read.
+func (r *Repository) RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error) {
+	out, err := r.comments(ctx, "SELECT "+commentCols+` FROM tracker_comments WHERE issue_id = ? AND deleted_at IS NULL
+		AND (author_kind = ? OR author_kind = ? AND author_id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+		issueID, string(domain.AuthorUser), string(domain.AuthorSystem), domain.ImportAuthorID, limit)
+	slices.Reverse(out)
+	return out, err
+}
+
+// CountComments counts a card's comments, deleted ones too.
+func (r *Repository) CountComments(ctx context.Context, issueID string) (int, error) {
+	var n int
+	if err := r.conn(ctx).QueryRowContext(ctx, "SELECT count(*) FROM tracker_comments WHERE issue_id = ?", issueID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting comments: %w", err)
+	}
+	return n, nil
 }
 
 // CommentsPage lists a page of a card's comments oldest first.

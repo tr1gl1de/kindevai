@@ -25,6 +25,7 @@ const (
 	KindColumnChanged    = "tracker.column_changed"
 	KindCommentDeleted   = "tracker.comment_deleted" // KIN-241
 	KindLabelDeleted     = "tracker.label_deleted"   // KIN-241
+	KindBlockerRemoved   = "tracker.blocker_removed" // a blocked-by link was taken off a card (KIN-253)
 	// KIN-252: the import of YouTrack issues (one record per phase, not per card).
 	KindImportStarted   = "tracker.import_started"
 	KindImportFinished  = "tracker.import_finished"
@@ -77,7 +78,9 @@ type Repository interface {
 	// OpenBlockers lists, per card, the cards that block it and are not in a done column.
 	OpenBlockers(ctx context.Context, issueIDs []string) (map[string][]string, error)
 
-	Comments(ctx context.Context, issueID string) ([]domain.Comment, error)
+	// RecentHumanComments lists the newest limit live comments people wrote (imported ones too), oldest first.
+	RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error)
+	CountComments(ctx context.Context, issueID string) (int, error)
 	SaveComment(ctx context.Context, c domain.Comment) error
 
 	AppendEvents(ctx context.Context, events []domain.IssueEvent) error

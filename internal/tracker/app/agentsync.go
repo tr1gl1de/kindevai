@@ -35,7 +35,7 @@ type AgentStore interface {
 	Respread(ctx context.Context, columnID string) error
 	Links(ctx context.Context, issueID string) ([]domain.Link, error)
 	OpenBlockers(ctx context.Context, issueIDs []string) (map[string][]string, error)
-	Comments(ctx context.Context, issueID string) ([]domain.Comment, error)
+	RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error)
 	SaveComment(ctx context.Context, c domain.Comment) error
 	AppendEvents(ctx context.Context, events []domain.IssueEvent) error
 }
@@ -166,18 +166,9 @@ func (s *AgentSync) Context(ctx context.Context, projectID, key string) (string,
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(card.Description))
-	comments, err := s.Repo.Comments(ctx, card.ID)
+	human, err := s.Repo.RecentHumanComments(ctx, card.ID, maxContextComments)
 	if err != nil {
 		return "", err
-	}
-	var human []domain.Comment
-	for _, c := range comments {
-		if (c.AuthorKind == domain.AuthorUser || c.Imported()) && c.DeletedAt == nil {
-			human = append(human, c)
-		}
-	}
-	if len(human) > maxContextComments {
-		human = human[len(human)-maxContextComments:]
 	}
 	if len(human) > 0 {
 		b.WriteString("\n\nComments:\n")

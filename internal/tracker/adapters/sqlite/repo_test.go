@@ -281,6 +281,41 @@ func TestRespreadKeepsOrder(t *testing.T) {
 	}
 }
 
+// KIN-253: the agent's context reads only the newest comments of people, however many the card has.
+func TestRecentHumanComments(t *testing.T) {
+	t.Parallel()
+	r, cols := setup(t)
+	ctx := t.Context()
+	addIssues(t, ctx, r, cols[domain.CategoryTodo], 1, 1, nil)
+	at := now
+	for n, c := range []domain.Comment{
+		{AuthorKind: domain.AuthorUser, AuthorID: "u1"},
+		{AuthorKind: domain.AuthorSystem, AuthorID: domain.ImportAuthorID},
+		{AuthorKind: domain.AuthorUser, AuthorID: "u1", DeletedAt: &at},
+		{AuthorKind: domain.AuthorUser, AuthorID: "u1"},
+		{AuthorKind: domain.AuthorAgent},
+		{AuthorKind: domain.AuthorSystem},
+	} {
+		c.ID, c.IssueID, c.Body, c.CreatedAt = fmt.Sprint("m", n), "i1", fmt.Sprint("c", n), now.Add(time.Duration(n)*time.Second)
+		if err := r.SaveComment(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for limit, want := range map[int]string{10: "[c0 c1 c3]", 2: "[c1 c3]"} {
+		got, err := r.RecentHumanComments(ctx, "i1", limit)
+		var bodies []string
+		for _, c := range got {
+			bodies = append(bodies, c.Body)
+		}
+		if err != nil || fmt.Sprint(bodies) != want {
+			t.Errorf("newest %d = %v %v, want %s", limit, bodies, err, want)
+		}
+	}
+	if n, err := r.CountComments(ctx, "i1"); err != nil || n != 6 {
+		t.Errorf("count = %d %v", n, err)
+	}
+}
+
 func TestCommentsAndEvents(t *testing.T) {
 	t.Parallel()
 	r, cols := setup(t)

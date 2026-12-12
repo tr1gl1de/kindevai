@@ -57,6 +57,7 @@ func TestCIAndMergeResultsAreTranslated(t *testing.T) {
 		{integrations.ErrHeadMoved, false, false, true},
 		{integrations.ErrNotMergeable, true, false, false},
 		{integrations.ErrNotInstalled, true, false, false},
+		{integrations.ErrInstallationUnknown, false, false, false}, // KIN-262
 		{errors.New("unreachable: timeout"), false, false, false},
 	} {
 		_, err := workflowCI{gh: &fakeCIGitHub{err: c.err}}.MergePullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})

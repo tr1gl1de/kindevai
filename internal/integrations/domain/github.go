@@ -21,8 +21,11 @@ var (
 	// ErrProtectedBranch: main/master are Owner-only; automation never pushes to, opens PRs against or merges into
 	// them (KIN-A-20). Every GitHub write path checks GuardBranch.
 	ErrProtectedBranch = errors.New("main/master are Owner-only: automation never writes to them")
-	// ErrNotInstalled: the GitHub App is not installed on the repository (or it was not read from GitHub yet).
+	// ErrNotInstalled: the GitHub App is not installed on the repository, as of the last read from GitHub.
 	ErrNotInstalled = errors.New("github app not installed on the repository")
+	// ErrInstallationUnknown: the read from GitHub that finds the App's installation is still pending (KIN-262).
+	// Unlike ErrNotInstalled it passes by itself, so deliveries are retried.
+	ErrInstallationUnknown = errors.New("the repository is still being read from github")
 	// ErrBadSignature: a webhook delivery is not signed with the configured webhook secret.
 	ErrBadSignature = errors.New("webhook signature invalid")
 )

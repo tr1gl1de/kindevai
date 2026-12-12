@@ -1,39 +1,85 @@
-# Telegram and Mini App
+# Telegram
 
-Telegram is optional but makes Kindevai pleasant on the go: alerts, approvals and agent files reach you in a chat,
-and the full web UI opens inside Telegram as a **Mini App**.
+Connect a bot, and Kindevai writes to you when a plan waits, a task is done or something breaks. You can also open the whole
+panel inside Telegram and approve from your phone. It is optional and takes about 10 minutes.
 
-!!! info "HTTPS is required"
-    Telegram accepts only HTTPS. Start the Control Plane with `--public-url https://…` (the Compose HTTPS profile
-    does this through `KINDEV_PUBLIC_URL`).
+## Before you start
 
-## Set up the bot
+- [ ] The panel has an address with `https://`. Telegram opens nothing else. On `127.0.0.1` this page does not work:
+      [install on a server](installation.md) first.
 
-1. In [@BotFather](https://t.me/BotFather): `/newbot`, note the token.
-2. `/newapp` → the Mini App with the site address `https://ai.example.com/` (BotFather asks for a 640×360 photo; use
-   `docs/brand/telegram/miniapp-photo-640x360.png`).
-3. Dashboard → **Settings → Telegram** (`/settings/telegram`, Owner): the bot username, the Mini App short name and
-   the bot token. The token is stored encrypted.
-4. Each user links their own Telegram account: **User menu → Security** (a one-time link plus a 6-digit code).
-   Which notices arrive is chosen in **User menu → Notifications**.
+## 1. Create the bot
 
-```mermaid
-sequenceDiagram
-  actor U as User
-  participant W as Dashboard
-  participant B as Bot
-  U->>W: User menu → Security → Link Telegram
-  W-->>U: one-time link + 6-digit code
-  U->>B: open the link, send the code
-  B->>W: account linked
-  W-->>U: alerts, approvals and files now reach you in Telegram
-```
+In Telegram open a chat with [@BotFather](https://t.me/BotFather), the official bot that makes bots.
 
-## Sign in with Telegram on the website
+![Sketch of the chat with BotFather: the newbot command, the two names and the token](scheme:botfather)
 
-Run `/setdomain` in BotFather → your bot → the domain of the first `--public-url` origin (e.g. `ai.example.com`).
-The sign-in page then offers Telegram — only when a bot token is set and `--public-url` is HTTPS, and only for
-accounts that already have Telegram linked.
+1. Send `/newbot`.
+2. Send a name people will see, for example `Acme Kindevai`.
+3. Send a username that ends with `bot`, for example `acme_kindevai_bot`.
+4. BotFather answers with a **token** like `123456789:AA…`. Copy it. Whoever has it controls the bot.
+
+## 2. Create the Mini App
+
+The Mini App is the panel inside Telegram. In the same chat:
+
+1. Send `/newapp` and choose your bot.
+2. Send a title and a short description.
+3. Send a photo, 640×360. You can take
+   [ours](https://github.com/tr1gl1de/kindevai/blob/dev/docs/brand/telegram/miniapp-photo-640x360.png). Skip the GIF with
+   `/empty`.
+4. Send the panel's address: `https://ai.example.com/`.
+5. Send a short name, for example `panel`. Remember it.
+
+## 3. Enter them in the panel
+
+In the menu, under Administration, open **Telegram**.
+
+![The Telegram settings: 1 bot username, 2 short name, 3 token, 4 Save](shot:telegram-settings)
+
+| | Field | What to enter | Example | Where to get it |
+|---|---|---|---|---|
+| 1 | **Bot username** | The bot's username without `@` | `acme_kindevai_bot` | Step 1, third message |
+| 2 | **Mini App short name** | The short name | `panel` | Step 2, last message |
+| 3 | **Bot token** | The token | `123456789:AA…` | BotFather's answer in step 1. Lost it? Send `/mybots` → your bot → **API Token** |
+| 4 | **Save Telegram settings** | Click it | | |
+
+**You should see** "Telegram settings saved."
+
+## 4. Link your own account
+
+Everyone who wants messages does this once.
+
+1. In the top right corner open the menu with your name → **Security**.
+2. In the part **Telegram** click **Link Telegram**.
+
+![The Telegram part of the Security page with the Link Telegram button](shot:telegram-link)
+
+Then open the link on your phone and confirm. Telegram shows a code of 6 digits. Type it into **Code from Telegram** on the
+website and click **Link this account**.
+
+**You should see** "Telegram is linked."
+
+## 5. Choose the messages
+
+Open the menu with your name → **Notifications**, clear what you do not need and click **Save notifications**.
+
+![The list of messages to receive in Telegram](shot:notifications)
+
+## If something goes wrong
+
+| If you see | What to do |
+|---|---|
+| "Enter the bot username from BotFather…" | It must end with `bot`. Write it without `@` and spaces |
+| "Telegram opens Mini Apps only over HTTPS…" | The panel does not know its address. Set [`KINDEV_PUBLIC_URL`](installation.md#start) and restart it |
+| "The last link expired. Create a new one." | Click **Link Telegram** again |
+| "This Telegram account is already linked to another user…" | Unlink it in the other account first |
+| No messages arrive | Open the bot's chat and press **Start**. Check step 5 and that the project is not muted |
+
+## Sign in to the website with Telegram
+
+To offer a Telegram button on the sign-in page, send `/setdomain` to BotFather, choose your bot and enter the domain of the
+panel, for example `ai.example.com`. The button works for accounts that are already linked (step 4).
 
 ## What arrives in Telegram
 
@@ -66,20 +112,20 @@ If that names nobody, the Owners are told. You are never told about your own cha
 that waits only for the person who blocked it sends nothing), other moves send nothing, and a
 blocker lifted within a minute is not announced. The button opens the card where something has to be done.
 
-Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your
-account may see:
+??? info "For administrators: links into the app and the bot's look"
 
-| `startapp` | Opens |
-|---|---|
-| `issue_<KEY-n>` | a card, for example `issue_PAY-12` |
-| `board_<project id>` | the project's board |
-| `blockers_all`, `blockers_<project id>` | everything that waits, or one project's blockers |
+    Links you can share in Telegram (`https://t.me/<bot>/<app>?startapp=…`) open after sign-in and show only what your
+    account may see:
 
-## Brand the bot (optional)
+    | `startapp` | Opens |
+    |---|---|
+    | `issue_<KEY-n>` | a card, for example `issue_PAY-12` |
+    | `board_<project id>` | the project's board |
+    | `blockers_all`, `blockers_<project id>` | everything that waits, or one project's blockers |
 
-BotFather keeps these settings; the files are in `docs/brand/telegram/`:
+    BotFather keeps these settings; the files are in `docs/brand/telegram/`:
 
-- `/setuserpic` → send `bot-avatar-640.png` as a photo.
-- `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
-- Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
-  `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.
+    - `/setuserpic` → send `bot-avatar-640.png` as a photo.
+    - `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
+    - Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
+      `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.

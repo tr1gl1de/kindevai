@@ -30,6 +30,10 @@ type Reporter struct {
 	Poll   time.Duration // default DefaultPoll
 	Every  time.Duration // default protocol.CLIStatusIntervalSeconds
 	Now    func() time.Time
+	// Install is the running or last CLI install, sent with every status, and Changed signals that it is to be sent
+	// now (KIN-290). Nil: installing is turned off.
+	Install func() *protocol.CLIInstallState
+	Changed <-chan struct{}
 
 	tick func(d time.Duration) (c <-chan time.Time, stop func()) // tests drive it by hand
 
@@ -55,12 +59,15 @@ func (r *Reporter) Serve(ctx context.Context, c connapp.Conn) error {
 	}
 	ch, stop := startTicker(r.tick, r.Poll)
 	defer stop()
-	for first := true; ; first = false {
+	for send := true; ; {
 		st, checked := r.status(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
-		if first || checked {
+		if send || checked {
+			if r.Install != nil {
+				st.Install = r.Install()
+			}
 			if err := c.Send(ctx, protocol.TypeCLIStatus, st); err != nil {
 				if ctx.Err() != nil {
 					return nil
@@ -72,6 +79,9 @@ func (r *Reporter) Serve(ctx context.Context, c connapp.Conn) error {
 		case <-ctx.Done():
 			return nil
 		case <-ch:
+			send = false
+		case <-r.Changed:
+			send = true
 		}
 	}
 }

@@ -1,4 +1,33 @@
-# Blockers and agent queue
+# Blockers and queue
+
+**Why does a task stand still, and what can I do?** This page answers both.
+
+## Unblock a task in three clicks
+
+![The Blockers page: 1 the menu item, 2 the filter For me, 3 the button that leads to the place to act](shot:blockers)
+
+1. Open **Blockers & queue**.
+2. Choose **For me**. Only what waits for you stays.
+3. Read the bold line and click the button next to it, for example **Review and decide**.
+
+Nothing under **For me**? Then somebody else has to act, or the task continues by itself.
+
+### The most frequent reasons
+
+| The page says | What to do |
+|---|---|
+| "The plan waits for approval" | [Read and approve it](first-task.md#approve) |
+| "The merge waits for approval" | Look at the pull request, then approve |
+| "All runners of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
+| "No runner can do this work" | No machine is approved for the project, or it lacks the program. Check **Runners** |
+| "The AI CLI cannot run: usage limit or sign-in" | Wait for the reset or [sign in again](cli-login.md) |
+| "CI checks fail on the pull request" | Open the pull request on GitHub and look at the red check. Fix it, then click **Resume** on the task |
+| "The repository has no CI checks" | Add checks, or the Owner clicks **Merge without CI** on the task |
+| "GitHub refused the merge" | Fix what GitHub says, then **Retry merge** |
+| "The runner cannot reach the network" | [Test the network](network.md#test) |
+| "Waits for another card" | Finish that card, or remove the link |
+
+## What else is on the page
 
 **Blockers & queue** in the navigation answers two questions: what is stuck and who can help, and what the agents do now
 and next. The page has two views: **Blockers** and **Agent queue**. Both update every 5 seconds while the tab is visible.
@@ -32,6 +61,8 @@ up. The filters are part of the page address, so you can bookmark them or send t
 The **Blockers** tile on the Overview shows the total and how many wait for you.
 
 ## Agent queue
+
+![The agent queue: what runs now and what starts next](shot:queues)
 
 - **Running now**: the task, its phase (planning, coding, review, publishing), the AI CLI, the runner and how long it has
   been working.

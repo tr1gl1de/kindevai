@@ -4,6 +4,7 @@ import { runnersKey } from "./queries";
 import type {
   AgentUpdateBulkResult,
   AgentUpdateRequested,
+  CLIInstall,
   CreateEnrollmentTokenResult,
   EnrollmentToken,
   MirrorPrune,
@@ -115,6 +116,15 @@ export function useUpdateAgents() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (runnerIds: string[]) => api<AgentUpdateBulkResult>("POST", "/api/runners/agent-update", { runnerIds }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.runners }),
+  });
+}
+
+/** KIN-290: asks the runner to install a listed CLI, or to update its own copy; 403 step_up_required asks for step-up. */
+export function useInstallCli(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cli: string) => api<CLIInstall>("POST", `${path(id)}/clis/${encodeURIComponent(cli)}/install`),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.runners }),
   });
 }

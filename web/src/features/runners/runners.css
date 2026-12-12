@@ -441,6 +441,7 @@ table.compact td {
 }
 .add-runner > .cli-command,
 .add-runner > .details,
+.add-runner > .cli-setup,
 .add-runner > form {
   width: 100%;
 }

@@ -48,7 +48,7 @@ Code, ZCode) на внешних runners по правилам согласов�
 | `internal/` | Go-пакеты Control Plane (`internal/runner/...` — раннер, `internal/protocol` — общие wire-сообщения) |
 | `web/` | Dashboard на React + TypeScript (Vite); `web/embed.go` встраивает сборку |
 | `docs/brand/` | Фирменные материалы: логотип Kindevai, знак и wordmark (SVG; светлый, тёмный, монохромный); аватар Telegram-бота, фото Mini App и тексты бота в `telegram/` |
-| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его |
+| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его, `make docs-screenshots` заново делает все картинки из демо (после изменений интерфейса), `make test-docs-shots` проверяет, что кнопки и поля на них ещё существуют |
 | `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замеры нагрузки `measure-cp.sh` и `measure-tracker.sh`) |
 | `.claude/` | Правила, агенты и skills Claude Code для разработки репозитория |
 
@@ -1014,6 +1014,15 @@ CLI, установленный, обновлённый или удалённы�
 минуты без расхода бюджета попыток, затем уходит на другой CLI или runner либо ждёт его. CLI, найденный только вне `PATH`
 службы (`~/.local/bin`, nvm, префикс npm), никогда не запускается: runner пишет в лог, где он лежит, а API отдаёт `outsidePath`.
 
+Страница раннера показывает это по каждому CLI со следующим шагом, а если CLI нет — кнопки **Установить Claude Code** и
+**Установить Codex** (KIN-290; владелец, step-up, аудит, по одной установке). Само ничего не устанавливается. Control Plane
+передаёт только идентификатор CLI (`cli.install`); runner берёт официальный npm-пакет разработчика, проверяет ECDSA-подпись
+реестра встроенным ключом и подписанную SHA-512, не запускает скрипты пакета, обходится без Node.js и root и ставит CLI в
+`<dir>/.local/share/kindevai-clis`: этот каталог просматривается после `PATH` и только пока никто другой не может в него
+писать. Загрузка идёт через прокси сетевого профиля по умолчанию. Установку, сделанную вами, runner не меняет. То же вручную:
+`ai-runner cli-install claude|codex`. По умолчанию включено; `ai-runner run --cli-install=off` (или
+`KINDEV_RUNNER_CLI_INSTALL=off`) выключает кнопку в панели. Linux, WSL2 и macOS на x64 и arm64.
+
 Токен Claude остаётся на хосте (`<dir>/.kindev/claude-oauth-token`, 0600) и передаётся Claude Code через
 `CLAUDE_CODE_OAUTH_TOKEN`; обновлять его не нужно, поэтому в песочнице ничего не теряется, а в выводе попыток он
 маскируется. Агент в песочнице может прочитать логин, с которым работает, но не может записать логин хоста: файлы
@@ -1407,7 +1416,7 @@ migrations path=…`. Если схема уже актуальна, ничег�
    ```bash
    b=pre-migration-20261211T170405Z-v0061-to-v0062.db   # выберите копию: ls каталога backups
    docker run --rm -v kindevai_data:/data busybox sh -c \
-     "cp /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
+     "cp -p /data/backups/$b /data/db/platform.db && rm -f /data/db/platform.db-wal /data/db/platform.db-shm"
    ```
 3. Запустите **предыдущий релиз** (его `KINDEV_IMAGE_TAG` или бинарник). Если вместо этого снова запустить новый
    релиз, он ещё раз сделает копию и применит миграции к восстановленной базе.
@@ -1516,8 +1525,9 @@ make dev              # запустить Control Plane на порту это�
 make demo             # вымышленный демо-набор на порту этого worktree (см. «Демо-режим»)
 npm --prefix web run dev   # Vite dev server, проксирует /api в Control Plane
 make test             # Go-тесты (-race -shuffle=on) + unit-тесты web + тесты хуков/скриптов
-make test-visual      # скриншоты ключевых экранов (темы, ширины, EN/RU, Mini App) + axe на демо-данных
-make test-visual-pull # забрать эталоны скриншотов, перезаписанные CI для этой ветки (.claude/rules/testing.md)
+make test-visual      # скриншоты ключевых экранов (темы, ширины, EN/RU, Mini App) + axe; тот же контейнер, что в CI, нужен Docker
+make test-visual-quick SCREENS="overview board"   # только эти экраны
+make test-visual-pull # забрать эталоны скриншотов, перезаписанные последним прогоном Visual на dev (.claude/rules/testing.md)
 make test-demo-flow   # Playwright: путь демо для инвестора (вход → задача → «Спланировать с ИИ» → слияние → согласование)
 make demo-capture     # презентационный набор: скриншоты в рамке и запись сценария в docs/demo/
 make lint             # go vet + проверка типов TypeScript
@@ -1562,6 +1572,8 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 | Событие | Что выполняется |
 |---|---|
 | PR или push в `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), тесты с покрытием, `make vuln` (govulncheck, npm audit), `make build`, проверка конфига GoReleaser, actionlint, сборка Docker-образа и смоук-тест |
+| Pull request `dev` → `main` | Ничего не повторяется: push в `dev` уже выполнил эти проверки на том же коммите, и pull request их показывает. Сам релиз перед тегом снова прогоняет lint, `make vuln` и тесты |
+| Push в `dev`, затронувший интерфейс, демо-данные или код на Go; метка `visual` на PR; ручной запуск **Visual** | **Visual**: сравнение скриншотов с эталонами, проверки доступности, путь демо для инвестора. Слияние не блокирует; красный прогон на `dev` значит, что экраны изменились (`make test-visual-pull` забирает перезаписанные эталоны) |
 | Зелёный push в `dev` | **Dev-сборка**: бинарники Control Plane и раннера linux/darwin × amd64/arm64 + `SHA256SUMS` как артефакт прогона CI `ai-platform-dev-<sha>` (хранится 14 дней); образ `ghcr.io/tr1gl1de/kindevai-dev:latest` (отдельный dev-пакет) |
 | Push в `main` (владелец сливает `dev` в `main`) | **Prod-релиз**, автоматически: вычисляет следующую версию, прогоняет проверки, проходит environment `production`, создаёт тег `vX.Y.Z`, публикует GitHub Release (архивы linux/darwin × amd64/arm64 со встроенным веб-интерфейсом, `SHA256SUMS`, changelog, provenance) и образ `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
 | Ручной запуск **Release** (Actions → Release → Run workflow) или PR, меняющий файлы релиза | **Пробный релиз**: та же snapshot-сборка GoReleaser и мультиархитектурный образ, проверка архивов по `SHA256SUMS`, архивы — артефакт прогона `release-dry-run-<sha>`. Ничего не публикует. На `main` с отмеченным **release** (и, по желанию, выбранным bump) публикует релиз |
@@ -1576,6 +1588,10 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 префиксу Conventional Commits (`feat:`, `fix:`, `docs:`…) или первому глаголу заголовка. В «Обновление» попадают новые
 миграции БД, строки `BREAKING CHANGE:`, заголовки с `[major]` и строки `Upgrade note: …` из описания PR. Пробный релиз
 показывает заметки в сводке задания.
+
+Чтобы релиз был понятен людям с первого взгляда, напишите `docs/releases/vX.Y.Z.md` (сначала по-русски, затем
+по-английски: что нового, что сделать при обновлении, известные ограничения) и влейте его до релиза. Workflow ставит
+этот текст первым как есть, а автоматический список сворачивает под ним. Без файла заметки — только этот список.
 
 **Обязательные настройки репозитория (владелец, один раз)** — workflow сами их обеспечить не могут:
 1. Ruleset на `main`: push и merge только вы (каждый push в `main` — это релиз).
@@ -1592,7 +1608,8 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 
 ### Как появляется релиз
 
-Вы только сливаете `dev` в `main` (pull request `dev` → `main`). Дальше workflow **Release**:
+Вы только сливаете `dev` в `main`: pull request из `dev` или из ветки `release/vX.Y.Z`, созданной от зелёного `dev`,
+чтобы `dev` мог двигаться дальше. Дальше workflow **Release**:
 
 1. вычисляет версию от старшего тега `vX.Y.Z` на `main` (`scripts/next-version.sh`): первый релиз — `v0.1.0`,
    дальше patch; minor, если в заголовке коммита после прошлого релиза есть `[minor]`; major — при `[major]` или

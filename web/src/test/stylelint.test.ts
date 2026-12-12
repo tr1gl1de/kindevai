@@ -32,6 +32,43 @@ describe("stylesheet lint", () => {
     expect(result.errored).toBe(false);
   });
 
+  // KIN-269: spacing, radii, motion and layers come from the tokens of styles/tokens.css.
+  it.each([
+    "margin: 10px",
+    "margin: -6px 0",
+    "padding: var(--space-8) 1rem",
+    "padding-inline-start: 1.25em",
+    "gap: 4px",
+    "border-radius: 4px",
+    "border-radius: 50%",
+    "z-index: 20",
+    "transition: color 120ms var(--ease-move)",
+    "transition: color var(--motion-fast) ease-out",
+    "transition: color var(--motion-fast) cubic-bezier(0, 0, 1, 1)",
+    "animation: spin 0.8s linear infinite",
+    "animation-duration: 2s",
+  ])("refuses a value past the tokens: %s", async (declaration) => {
+    const result = await lintCode(`.a {\n  ${declaration};\n}\n`);
+
+    expect(result.warnings.map((w) => w.rule)).toEqual(["declaration-property-value-disallowed-list"]);
+  });
+
+  it.each([
+    "margin: 0 auto",
+    "margin: calc(-1 * var(--space-8)) 0",
+    "padding: var(--space-4) var(--space-12)",
+    "padding: calc(var(--space-16) + var(--safe-bottom))",
+    "gap: var(--hairline)",
+    "border-radius: var(--radius) var(--radius) 0 0",
+    "z-index: var(--z-dialog)",
+    "transition: color var(--motion-fast) var(--ease-move)",
+    "transition: none",
+    "animation: spin var(--motion-spin) linear infinite",
+    "animation: pulse calc(var(--motion-slow) * 5) var(--ease-move) infinite alternate",
+  ])("accepts %s", async (declaration) => {
+    expect((await lintCode(`.a {\n  ${declaration};\n}\n`)).warnings).toEqual([]);
+  });
+
   it("passes for every stylesheet under src", async () => {
     const { errored, results } = await stylelint.lint({ files: `${webRoot}src/**/*.css`, configFile });
 

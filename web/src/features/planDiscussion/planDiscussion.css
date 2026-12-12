@@ -57,7 +57,7 @@
 .discussion-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 .discussion-status.status-FAILED {
   border-color: var(--danger);

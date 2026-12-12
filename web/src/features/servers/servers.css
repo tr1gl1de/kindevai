@@ -50,7 +50,7 @@
 }
 .server-plain-list {
   margin: 0;
-  padding-inline-start: 20px;
+  padding-inline-start: var(--space-24);
   overflow-wrap: anywhere;
 }
 .server-badges {
@@ -192,7 +192,7 @@
 }
 .server-conditions {
   margin: var(--space-4) 0 0;
-  padding-inline-start: 20px;
+  padding-inline-start: var(--space-24);
 }
 
 /* KIN-220: the policy card's link to the editor keeps a 44 px target. */

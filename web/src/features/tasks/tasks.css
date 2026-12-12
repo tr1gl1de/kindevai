@@ -93,7 +93,7 @@
   text-decoration: underline;
 }
 .log:focus-visible {
-  border-radius: 4px; /* the base focus ring's radius */
+  border-radius: var(--radius-sm); /* the base focus ring's radius */
 }
 .log {
   max-height: 24rem;
@@ -192,7 +192,7 @@ td.ws-path {
   overflow-wrap: anywhere;
 }
 .review-loop .file-list {
-  padding-left: 20px;
+  padding-left: var(--space-24);
   overflow-wrap: anywhere;
 }
 .review-loop .list-title {
@@ -301,7 +301,7 @@ td.ws-path {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-height: 32px;
   padding: var(--space-4) var(--space-12);
   border: 1px solid var(--border);

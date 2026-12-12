@@ -6,7 +6,7 @@
 }
 .audit-details div {
   display: flex;
-  gap: 6px;
+  gap: var(--space-8);
   flex-wrap: wrap;
 }
 .audit-details dt {

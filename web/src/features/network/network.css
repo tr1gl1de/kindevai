@@ -1,6 +1,6 @@
 /* Network profiles (KIN-30): the checks of a test result. */
 .checks {
   margin: var(--space-8) 0 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
   overflow-wrap: anywhere;
 }

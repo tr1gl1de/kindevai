@@ -46,7 +46,7 @@
   align-items: center;
   gap: var(--space-8);
   min-height: var(--tap);
-  padding: 0 14px;
+  padding: 0 var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
   cursor: pointer;

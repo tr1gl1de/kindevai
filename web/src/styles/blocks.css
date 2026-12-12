@@ -48,7 +48,7 @@
 }
 /* Runners (KIN-17) */
 .steps {
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
 }
 .steps li {
   margin: var(--space-8) 0;
@@ -147,7 +147,7 @@ textarea {
 }
 .paths {
   margin: 0;
-  padding-left: 1.2em;
+  padding-left: var(--space-16);
   overflow-wrap: anywhere;
 }
 .level-badge.level-warning,
@@ -188,8 +188,8 @@ textarea {
   flex: none;
   justify-content: center;
   min-width: 1.5em;
-  margin-inline-start: 6px;
-  padding: 0 var(--space-8) 0 6px;
+  margin-inline-start: var(--space-8);
+  padding: 0 var(--space-8);
   border-radius: var(--radius-full);
   background: var(--warn-bg);
   color: var(--warn-text);

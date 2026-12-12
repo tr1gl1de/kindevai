@@ -131,7 +131,7 @@
 }
 .stat-footer a {
   display: inline-block;
-  padding: 3px 0; /* a 24 px target (WCAG 2.2 target size) */
+  padding: var(--space-4) 0; /* a 24 px target (WCAG 2.2 target size) */
 }
 
 /* Skeletons: the tile's shape while loading; still when the user prefers reduced motion (global rule). */
@@ -212,7 +212,7 @@
 }
 .state-track {
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   background: var(--border);
   overflow: hidden;
 }
@@ -220,7 +220,7 @@
   display: block;
   height: 100%;
   min-width: 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   background: var(--accent);
 }
 
@@ -291,7 +291,7 @@
 .activity-kind {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   grid-column: 1; /* narrow: the time shares the kind's line, so the title has the full width */
   grid-row: 1;
   color: var(--muted);

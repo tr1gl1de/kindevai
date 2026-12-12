@@ -9,7 +9,7 @@
   max-width: calc(100% - 2 * var(--space-16));
   width: max-content;
   pointer-events: none;
-  padding: 10px var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-radius: var(--radius);
   background: var(--text);
   color: var(--bg);

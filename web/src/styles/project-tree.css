@@ -13,7 +13,7 @@
   text-transform: uppercase;
 }
 .tree-note {
-  padding: var(--space-4) var(--space-12) var(--space-4) 36px;
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-32);
 }
 /* KIN-187: skeleton rows in the tree's place while its projects load, as tall as real rows. */
 .tree-skeleton-row {
@@ -23,7 +23,7 @@
   padding: 0 var(--space-12);
 }
 .tree-skeleton-task {
-  padding-inline-start: 36px;
+  padding-inline-start: var(--space-32);
 }
 .tree-skeleton-row .skeleton-block {
   height: var(--leading-compact);

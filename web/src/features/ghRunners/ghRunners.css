@@ -53,7 +53,7 @@
 }
 .gh-bulk-failed ul {
   margin: var(--space-4) 0 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
 }
 /* The reason and its resume line need room to read; a runner name (kdv-<server>-<id>) may wrap anywhere. */
 .gh-table th.gh-col-reason,
@@ -95,7 +95,7 @@
 }
 .gh-confirm-list {
   margin: 0 0 var(--space-16);
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
 }
 
 /* Runner page */
@@ -193,7 +193,7 @@
 .gh-tile-counts li {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-8);
   padding: var(--hairline) var(--space-12);
   border: 1px solid var(--border);
   border-left-width: 4px;
@@ -224,7 +224,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-4) var(--space-12);
-  margin: 6px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -494,7 +494,7 @@
 .gh-margins ul,
 .gh-notes {
   margin: 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-24);
 }
 .gh-risk {
   margin-top: var(--space-4);

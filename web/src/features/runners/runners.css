@@ -202,7 +202,7 @@ table.compact td {
 .history-plot {
   position: relative;
   height: 160px;
-  margin-right: 40px; /* room for the level labels */
+  margin-right: var(--space-48); /* room for the level labels */
   border-left: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border-strong);
   touch-action: pan-y;
@@ -261,7 +261,7 @@ table.compact td {
   display: flex;
   justify-content: space-between;
   gap: var(--space-8);
-  margin-right: 40px;
+  margin-right: var(--space-48);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
@@ -335,7 +335,7 @@ table.compact td {
 .extra-keys {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--tap), 1fr));
-  gap: 6px;
+  gap: var(--space-8);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .extra-key {

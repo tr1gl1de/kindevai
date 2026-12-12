@@ -120,7 +120,7 @@ describe("phones and the Telegram Mini App", () => {
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
-    expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
+    expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
     expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
     expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
     // KIN-155: found by the rendered touch-target check of the visual suite.

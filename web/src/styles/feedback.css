@@ -43,6 +43,7 @@
 .skeleton-heading {
   width: min(60%, 20rem);
   height: var(--leading-h1);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the browser's own margin of the h1 it stands for */
   margin: 0.67em 0;
 }
 .skeleton-figure {

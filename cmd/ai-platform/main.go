@@ -265,7 +265,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
-	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)) // KIN-243 agent queues
+	modules = append(modules, newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger))                        // KIN-243 agent queues
+	modules = append(modules, wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})) // KIN-244 blockers
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode

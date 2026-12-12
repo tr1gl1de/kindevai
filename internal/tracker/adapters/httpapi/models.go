@@ -54,8 +54,19 @@ type IssueCardView struct {
 	BlockedNote     string         `json:"blockedNote,omitempty"`
 	BlockedBy       []string       `json:"blockedBy,omitempty"` // keys of open (not done) cards blocking this one
 	Task            *IssueTaskView `json:"task,omitempty"`
-	UpdatedAt       time.Time      `json:"updatedAt"`
-	Version         int64          `json:"version"`
+	// Blockers is what holds the card now, on the board only (KIN-244; GET /api/blockers has the details).
+	Blockers  []CardBlockerView `json:"blockers,omitempty"`
+	UpdatedAt time.Time         `json:"updatedAt"`
+	Version   int64             `json:"version"`
+}
+
+// CardBlockerView is one thing that holds a card, as the board shows it.
+type CardBlockerView struct {
+	Kind      string         `json:"kind"`
+	Since     time.Time      `json:"since"`
+	Who       BlockerWhoView `json:"who"`
+	Action    string         `json:"action"`
+	BlockedBy string         `json:"blockedBy,omitempty"` // dependency: the blocking card's key
 }
 
 // BoardView is GET /api/projects/{id}/board; Version is the board's ETag (304 while unchanged).

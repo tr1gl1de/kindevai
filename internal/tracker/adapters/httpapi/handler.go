@@ -107,10 +107,12 @@ func intParam(r *http.Request, name string, def int) int {
 
 // ---- board
 
-// etag is the board's validator: its version and the filter, so each filtered view has its own.
-func etag(version int64, r *http.Request) string {
+// etag is the board's validator: its version, the stamp of the workflow's blockers (KIN-244) and the filter, so each
+// filtered view has its own.
+func etag(version int64, blockers string, r *http.Request) string {
 	q := r.URL.Query()
 	h := fnv.New32a()
+	_, _ = h.Write([]byte("blockers=" + blockers + "&"))
 	for _, k := range []string{"assignee", "label", "priority", "blocked", "q"} {
 		_, _ = h.Write([]byte(k + "=" + q.Get(k) + "&"))
 	}
@@ -136,12 +138,12 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if inm := r.Header.Get("If-None-Match"); inm != "" {
-		v, err := h.Service.BoardVersion(r.Context(), a, id)
+		v, stamp, err := h.Service.BoardVersion(r.Context(), a, id)
 		if err != nil {
 			h.fail(w, err)
 			return
 		}
-		if tag := etag(v, r); matches(inm, tag) {
+		if tag := etag(v, stamp, r); matches(inm, tag) {
 			w.Header().Set("ETag", tag)
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -162,9 +164,11 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 		if ts, ok := b.Tasks[i.ID]; ok {
 			t = &ts
 		}
-		out.Issues = append(out.Issues, cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names))
+		v := cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names)
+		v.Blockers = cardBlockers(b.Blockers[i.ID])
+		out.Issues = append(out.Issues, v)
 	}
-	w.Header().Set("ETag", etag(b.Settings.BoardVersion, r))
+	w.Header().Set("ETag", etag(b.Settings.BoardVersion, b.BlockersStamp, r))
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -111,19 +112,22 @@ type LocalIssueTask struct {
 	UpdatedAt   time.Time
 }
 
-// LocalIssueTasks returns the workflow task of each of the cards that has one, keyed by card id.
+// localIssueBatch bounds the cards of one LocalIssueTasks query.
+const localIssueBatch = 500
+
+// LocalIssueTasks returns the workflow task of each of the cards that has one, keyed by card id (a board asks for
+// every card it shows: one query per localIssueBatch cards).
 func (s *Service) LocalIssueTasks(ctx context.Context, issueIDs []string) (map[string]LocalIssueTask, error) {
 	out := make(map[string]LocalIssueTask, len(issueIDs))
-	for _, id := range issueIDs {
-		t, err := s.Repo.TaskByLocalIssue(ctx, id)
-		if errors.Is(err, domain.ErrNotFound) {
-			continue
-		}
+	for part := range slices.Chunk(issueIDs, localIssueBatch) {
+		tasks, err := s.Repo.ListTasks(ctx, TaskFilter{LocalIssueIDs: part}, len(part))
 		if err != nil {
 			return nil, err
 		}
-		out[id] = LocalIssueTask{TaskID: t.ID, State: t.State, BlockReason: t.BlockReason, BlockedAt: t.BlockedAt,
-			UpdatedAt: t.UpdatedAt}
+		for _, t := range tasks {
+			out[t.LocalIssueID] = LocalIssueTask{TaskID: t.ID, State: t.State, BlockReason: t.BlockReason,
+				BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
+		}
 	}
 	return out, nil
 }

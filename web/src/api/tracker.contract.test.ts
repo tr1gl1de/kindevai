@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type {
   AddLinkRequest,
+  BlockerList,
   Board,
   BoardColumn,
   CardAttachments,
@@ -61,6 +62,118 @@ const card = {
 } satisfies IssueCard;
 
 const samples = {
+  blockers: {
+    generatedAt: "2026-12-11T09:00:00Z",
+    blockers: [
+      {
+        id: "dependency/i-2/i-1",
+        kind: "dependency",
+        projectId: "p1",
+        projectName: "Demo",
+        title: "Add login page",
+        issue: {
+          provider: "local",
+          key: "DEMO-2",
+          href: "/issues/DEMO-2",
+        },
+        priority: "high",
+        since: "2026-12-11T09:00:00Z",
+        who: {
+          kind: "user",
+          id: "u1",
+          label: "max",
+        },
+        action: "finish_issue",
+        where: {
+          href: "/issues/DEMO-1",
+        },
+        blockedBy: {
+          key: "DEMO-1",
+          title: "Design",
+          href: "/issues/DEMO-1",
+        },
+        chain: ["DEMO-1", "DEMO-3"],
+        chainLength: 2,
+        root: {
+          key: "DEMO-3",
+          title: "Docs",
+          href: "/issues/DEMO-3",
+          who: {
+            kind: "owner",
+          },
+          kind: "approval_plan",
+        },
+        impact: 2,
+        actionable: true,
+        mine: true,
+      },
+      {
+        id: "cli_limit/t-9",
+        kind: "cli_limit",
+        projectId: "p2",
+        projectName: "Legacy",
+        title: "Billing",
+        issue: {
+          provider: "youtrack",
+          key: "LEG-7",
+        },
+        taskId: "t-9",
+        taskState: "BLOCKED",
+        stepKey: "api",
+        stepTitle: "API",
+        since: "2026-12-11T09:00:00Z",
+        who: {
+          kind: "system",
+        },
+        action: "wait",
+        where: {
+          href: "/agents",
+        },
+        detail: "usage limit",
+        agent: "codex",
+        runnerId: "r1",
+        retryAt: "2026-12-11T10:00:00Z",
+        impact: 1,
+        actionable: false,
+        mine: false,
+      },
+      {
+        id: "approval_plan/t-8/a-1",
+        kind: "approval_plan",
+        projectId: "p2",
+        projectName: "Legacy",
+        title: "Manual task",
+        taskId: "t-8",
+        taskState: "AWAITING_APPROVAL",
+        since: "2026-12-11T09:00:00Z",
+        who: {
+          kind: "owner",
+        },
+        action: "approve_plan",
+        where: {
+          href: "/approvals/a-1",
+        },
+        impact: 1,
+        actionable: false,
+        mine: false,
+      },
+    ],
+    summary: {
+      total: 3,
+      mine: 1,
+      byKind: {
+        approval_plan: 1,
+        cli_limit: 1,
+        dependency: 1,
+      },
+      byWho: {
+        owner: 1,
+        system: 1,
+        user: 1,
+      },
+    },
+    truncated: true,
+  } satisfies BlockerList,
   issue_ref: { provider: "local", key: "DEMO-2", href: "/issues/DEMO-2" } satisfies IssueRef,
   board: {
     projectId: "p1",
@@ -80,7 +193,24 @@ const samples = {
         updatedAt: at,
         version: 4,
       },
-      card,
+      {
+        ...card,
+        blockers: [
+          {
+            kind: "runner_offline",
+            since: at,
+            who: { kind: "owner" },
+            action: "start_runner",
+          },
+          {
+            kind: "dependency",
+            since: at,
+            who: { kind: "user", id: "u1", label: "max" },
+            action: "finish_issue",
+            blockedBy: "DEMO-1",
+          },
+        ],
+      },
     ],
     labels: [{ id: "l-ui", name: "ui", color: "#3b82f6" }],
     doneTruncated: true,

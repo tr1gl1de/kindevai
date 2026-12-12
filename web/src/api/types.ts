@@ -1584,6 +1584,18 @@ export interface DiscussionAttachment {
   /** Set once the file was removed (KIN-229): only its name and size are left; the download answers 410. */
   purgedAt?: string;
   purgeReason?: AttachmentPurgeReason;
+  /** A file from before the retention rules: an upgrade keeps it until then (KIN-297). */
+  keepUntil?: string;
+}
+
+/** GET /api/attachments/kept (KIN-297): files from before the retention rules in the projects the user manages. */
+export interface KeptAttachments {
+  files: number;
+  bytes: number;
+  /** When the rules start to apply to them; null without files. */
+  until: string | null;
+  /** At most 20 of their tasks, the latest first. */
+  tasks: { id: string; title: string; files: number }[];
 }
 
 /** Why an attachment's file was removed (KIN-229). */

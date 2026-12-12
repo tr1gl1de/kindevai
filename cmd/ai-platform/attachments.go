@@ -164,6 +164,21 @@ func attachAttachmentTokens(ch *runnersapp.Channel, signer *runnerfiles.Signer) 
 	}
 }
 
+// logKeptAttachments says at start that files from before the retention rules will go, and when (KIN-297); the panel
+// shows it on the Overview.
+func logKeptAttachments(ctx context.Context, wf *workflowapp.Service, logger *slog.Logger) {
+	k, err := wf.KeptAttachments(ctx)
+	if err != nil {
+		logger.Error("reading kept attachments", "err", err)
+		return
+	}
+	if k.Files > 0 {
+		logger.Warn("plan chat files from before the retention rules are kept until the date below; then the rules apply "+
+			"(files of finished tasks are removed): save the ones you need", "files", k.Files, "bytes", k.Bytes,
+			"until", k.Until.Format(time.RFC3339))
+	}
+}
+
 // startAttachmentSweep runs the attachment sweeps (the plan chat's, then the cards', KIN-250) every `every` until
 // stop.
 func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog.Logger, sweeps ...func(context.Context) (int, error)) (stop func()) {

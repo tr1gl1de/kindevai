@@ -56,6 +56,7 @@ export const handlers = [
   http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
   http.get("/api/runners/:id/mirrors", () => json({ measuredAt: null, mirrors: [], prune: null })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
+  http.get("/api/attachments/kept", () => json({ files: 0, bytes: 0, until: null, tasks: [] })), // KIN-297
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
   http.get("/api/integrations", () => json({ youtrack: null, github: null })),
   http.get("/api/integrations/github/manifest", () => json({ available: true, webhook: true, flow: null })), // KIN-280

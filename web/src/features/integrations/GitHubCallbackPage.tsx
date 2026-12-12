@@ -43,7 +43,7 @@ export function GitHubCallbackPage() {
           <FormAlert message={failure} />
           <p>{t("githubConnect.return_leftover")}</p>
           <p>
-            <Link to="/integrations">{t("githubConnect.return_back")}</Link>
+            <Link className="tap-link" to="/integrations">{t("githubConnect.return_back")}</Link>
           </p>
         </>
       ) : (

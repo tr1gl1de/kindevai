@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck, GitHubApp } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
@@ -125,6 +126,45 @@ export function GitHubAppStatus({ app }: { app: GitHubApp }) {
   );
 }
 
+/** Tests and disconnects the connected App. */
+function AppActions({ app }: { app: GitHubApp }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const check = useCheckGitHub();
+  const disconnect = useDisconnectGitHub();
+  const [confirm, setConfirm] = useState(false);
+  const failed = check.error ?? disconnect.error;
+
+  function doDisconnect() {
+    disconnect.mutate(undefined, { onSuccess: () => notify(t("github.disconnected")), onSettled: () => setConfirm(false) });
+  }
+
+  return (
+    <>
+      <FormAlert message={failed ? errorMessage(t, failed) : undefined} />
+      <div className="form-actions github-actions">
+        <Button onClick={() => check.mutate()} disabled={check.isPending || app.check.status === "pending"}>
+          {t("github.check")}
+        </Button>
+        <Button variant="ghost" onClick={() => setConfirm(true)}>
+          {t("integrations.disconnect")}
+        </Button>
+      </div>
+      {confirm && (
+        <ConfirmDialog
+          title={t("github.disconnectTitle")}
+          text={t("github.disconnectText")}
+          confirmLabel={t("integrations.disconnect")}
+          cancelLabel={t("users.cancel")}
+          busy={disconnect.isPending}
+          onConfirm={doDisconnect}
+          onCancel={() => setConfirm(false)}
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * Owner-only: the installation's GitHub App. One click creates it on GitHub (KIN-280); by hand (always possible) takes
  * the App ID, private key and webhook secret (write-only credentials).
@@ -137,7 +177,10 @@ export function GitHubSettings({ app }: { app: GitHubApp | null }) {
   return (
     <>
       {app ? (
-        <GitHubAppStatus app={app} />
+        <>
+          <GitHubAppStatus app={app} />
+          <AppActions app={app} />
+        </>
       ) : (
         <p>
           <strong>{t("github.notConfigured")}</strong>
@@ -146,7 +189,7 @@ export function GitHubSettings({ app }: { app: GitHubApp | null }) {
       {m && <FlowNotice flow={m.flow} />}
       {m?.reason && <p className="muted">{t(`githubConnect.unavailable_${m.reason}`)}</p>}
       {oneClick && !app && <CreateApp manifest={m} app={null} />}
-      <ManualApp app={app} open={!!app || manifest.isError || (!!m && !m.available)} />
+      <ManualApp app={app} open={!app && (manifest.isError || (!!m && !m.available))} />
       {oneClick && app && (
         <details className="github-way">
           <summary>{t("githubConnect.replaceSummary")}</summary>
@@ -169,7 +212,7 @@ function ManualApp({ app, open }: { app: GitHubApp | null; open: boolean }) {
   if (open) return body;
   return (
     <details className="github-way">
-      <summary>{t("githubConnect.manualSummary")}</summary>
+      <summary>{app ? t("githubConnect.credentialsSummary") : t("githubConnect.manualSummary")}</summary>
       {body}
     </details>
   );
@@ -179,14 +222,11 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSaveGitHub();
-  const check = useCheckGitHub();
-  const disconnect = useDisconnectGitHub();
   const { errors, show, clear, register, count } = useFieldErrors(ghFields);
   const [appId, setAppId] = useState(app ? String(app.appId) : "");
   const [privateKey, setPrivateKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [formError, setFormError] = useState<string>();
-  const [confirm, setConfirm] = useState(false);
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault();
@@ -210,27 +250,6 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
       const f = isApiError(err) ? err.field : undefined;
       if (isApiError(err, "validation") && (f === "appId" || f === "privateKey" || f === "webhookSecret")) show({ [f]: fieldError(t, err.detail) });
       else setFormError(errorMessage(t, err));
-    }
-  }
-
-  async function runCheck() {
-    setFormError(undefined);
-    try {
-      await check.mutateAsync();
-    } catch (err) {
-      setFormError(errorMessage(t, err));
-    }
-  }
-
-  async function doDisconnect() {
-    setFormError(undefined);
-    try {
-      await disconnect.mutateAsync();
-      notify(t("github.disconnected"));
-    } catch (err) {
-      setFormError(errorMessage(t, err));
-    } finally {
-      setConfirm(false);
     }
   }
 
@@ -300,29 +319,8 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
           <button type="submit" className="button primary" disabled={save.isPending}>
             {save.isPending ? t("form.submitting") : t("github.save")}
           </button>
-          {app && (
-            <>
-              <button type="button" className="button" onClick={() => void runCheck()} disabled={check.isPending || app.check.status === "pending"}>
-                {t("github.check")}
-              </button>
-              <button type="button" className="button subtle" onClick={() => setConfirm(true)}>
-                {t("integrations.disconnect")}
-              </button>
-            </>
-          )}
         </div>
       </form>
-      {confirm && (
-        <ConfirmDialog
-          title={t("github.disconnectTitle")}
-          text={t("github.disconnectText")}
-          confirmLabel={t("integrations.disconnect")}
-          cancelLabel={t("users.cancel")}
-          busy={disconnect.isPending}
-          onConfirm={() => void doDisconnect()}
-          onCancel={() => setConfirm(false)}
-        />
-      )}
     </>
   );
 }

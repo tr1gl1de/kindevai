@@ -240,7 +240,7 @@ function ProjectLinks() {
         <ul className="link-list">
           {projects.data.map((p) => (
             <li key={p.id}>
-              <Link to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
+              <Link className="tap-link" to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
             </li>
           ))}
         </ul>

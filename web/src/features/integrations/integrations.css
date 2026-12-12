@@ -47,6 +47,12 @@ textarea.code-value {
 .github-notice p {
   margin: 0 0 var(--space);
 }
+.github-connect .check input {
+  flex: none;
+}
+.github-actions {
+  margin-block: var(--space);
+}
 .github-accounts,
 .github-repos {
   display: grid;
@@ -54,6 +60,13 @@ textarea.code-value {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* Accounts stand alone on a line: 44 px touch targets (KIN-163). */
+.github-accounts a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 .github-accounts p {
   margin: 4px 0 0;

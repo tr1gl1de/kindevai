@@ -2351,6 +2351,7 @@ export const ru: Messages = {
     stepUpCreate: "Создать приложение GitHub и подключить его к Kindevai",
     stepUpReplace: "Создать новое приложение GitHub и заменить подключённое",
     manualSummary: "Подключить вручную",
+    credentialsSummary: "Изменить ключ или секрет вебхука вручную",
     unavailable_enterprise: "Подключение в один клик работает только с github.com. Для «GitHub Enterprise Server» подключите приложение вручную.",
     unavailable_demo: "Демо не подключается к GitHub.",
     unfinished: "Вы начали создавать приложение на GitHub и ещё не вернулись. Если вы отменили создание, начните заново.",

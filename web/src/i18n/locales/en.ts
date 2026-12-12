@@ -2353,6 +2353,7 @@ export const en = {
     stepUpCreate: "Create a GitHub App and connect it to Kindevai",
     stepUpReplace: "Create a new GitHub App and replace the connected one",
     manualSummary: "Connect by hand",
+    credentialsSummary: "Change the key or webhook secret by hand",
     unavailable_enterprise: "One-click connection works with github.com only. For GitHub Enterprise Server connect the App by hand.",
     unavailable_demo: "The demo does not connect to GitHub.",
     unfinished: "You started creating the App on GitHub and have not come back yet. If you cancelled there, start again.",

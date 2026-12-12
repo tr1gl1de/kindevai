@@ -6,6 +6,7 @@ import type { TelegramLaunch } from "../telegram/webapp";
 import type { Approval, AttemptWorkspace, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { boardKey } from "../tracker/board/api";
 import { stages } from "./TaskPage";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
@@ -138,6 +139,26 @@ describe("task list", () => {
     expect(body).toEqual({ projectId: "p1", title: "Try it" });
     // KIN-184: the new task opens (its next step, Plan with AI, is there).
     expect(await screen.findByRole("heading", { level: 1, name: "Try it" })).toBeInTheDocument();
+  });
+
+  it("says that the project's board is full and keeps the form (KIN-296)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [], total: { ms: 0, status: "none" } })),
+      http.post("/api/tasks", () => apiError(409, "too_many_issues")),
+    );
+    await renderApp("/tasks");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await fill(user, screen.getByLabelText("Title"), "Try it");
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The project's board is full.");
+    expect(screen.getByLabelText("Title")).toHaveValue("Try it");
+  });
+
+  it("invalidates the board by the key the board uses (KIN-296)", () => {
+    expect(boardKey("p1")).toEqual(["board", "p1"]); // spelled out in useCreateTask to keep the board out of the first load
   });
 
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.

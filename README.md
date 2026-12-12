@@ -560,7 +560,9 @@ ai-runner fingerprint                                    # compare with the runn
   (default `1h`, `0` = with the next sweep). A FAILED task can be retried, so its files stay for
   `--attachments-failed-grace` / `KINDEV_ATTACHMENTS_FAILED_GRACE` (default `168h` = 7 days, `0` = the terminal
   grace; KIN-256); a retry cancels the pending removal and failing again starts the grace over. Sent files of a task still open go
-  after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). The Owner or a
+  after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). Files from before these
+  rules (v0.1.0) stay 30 days from the first start after the upgrade, whatever the periods, then the rules apply: the
+  Overview lists their tasks (`GET /api/attachments/kept`) and the log names the date (KIN-297). The Owner or a
   project admin can delete a sent file at any time (e.g. a secret sent by mistake). A removed file keeps its name,
   size and SHA-256: the chat shows it as removed with the reason, its download answers 410, and every removal is
   audited (once per task for the sweep). On the runner the copies live in the attempt's state directory and are

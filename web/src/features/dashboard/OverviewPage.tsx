@@ -1,18 +1,19 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { OverviewPeriod } from "../../api/types";
+import type { KeptAttachments, OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useMediaQuery } from "../../ui/useMediaQuery";
+import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
 import { StorageOverviewCard } from "../runners/StorageOverviewCard";
 import { GHRunnersTile } from "../ghRunners/GHRunnersTile";
 import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
 import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
-import { useOverview } from "./api";
+import { useKeptFiles, useOverview } from "./api";
 import { CliLimitsCard } from "./CliLimitsCard";
 import { IntegrationsCard } from "./IntegrationsCard";
 import { KpiRow, KpiSkeleton } from "./KpiRow";
@@ -32,7 +33,7 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
  * (compact storage, integrations). The CLI usage limits tile (KIN-172) joins once a runner reports its usage.
  */
 export function OverviewPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const me = useMe(false).data; // the signed-in user App already loaded; never refetched here
   const owner = me?.role === "owner";
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
@@ -44,9 +45,22 @@ export function OverviewPage() {
   const [setupSettled, setSetupSettled] = useState(!owner);
   const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
   const onSetup = useCallback(() => setSetupSettled(true), []);
+  const kept = useKeptFiles(me !== undefined);
+  const keptFiles = (kept.data?.files ?? 0) > 0;
+  // KIN-297: only for the weeks after an upgrade from a version without retention, so the notice and its strings are not
+  // in the first load; null: they did not arrive, and the page goes on without them.
+  const [KeptNotice, setKeptNotice] = useState<ComponentType<{ kept: KeptAttachments }> | null>();
+  useEffect(() => {
+    if (!keptFiles) return;
+    Promise.all([import("./KeptFilesNotice"), loadFullCatalogue(i18n)]).then(
+      ([m]) => setKeptNotice(() => m.KeptFilesNotice),
+      () => setKeptNotice(null),
+    );
+  }, [keptFiles, i18n]);
+  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || KeptNotice !== undefined));
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [revealed, setRevealed] = useState(false);
-  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled))) setRevealed(true);
+  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled && keptSettled))) setRevealed(true);
   const ready = revealed;
   // KIN-185: on a phone the metrics come first; the success card and the setup checklist follow the KPI row. The
   // content is revealed in one step (above), so the order never changes in front of the user.
@@ -56,6 +70,7 @@ export function OverviewPage() {
     <>
       {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
       {owner && <SetupBanner onSettled={onSetup} />}
+      {kept.data && KeptNotice && <KeptNotice kept={kept.data} />}
     </>
   );
   return (

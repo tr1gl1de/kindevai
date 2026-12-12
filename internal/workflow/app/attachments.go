@@ -39,9 +39,12 @@ type AttachmentRepository interface {
 	AttachmentBytes(ctx context.Context) (int64, error)
 	AttachmentIDs(ctx context.Context, ids []string) (map[string]bool, error)
 	// Retention (KIN-229): tasks in one of states unchanged since before with sent files still stored; sent files
-	// stored since before; marking files removed (only those not yet: it reports how many it marked).
-	FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before time.Time, limit int) ([]string, error)
-	ExpiredAttachments(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error)
+	// stored since before; marking files removed (only those not yet: it reports how many it marked). Files held at now
+	// (Attachment.KeepUntil, KIN-297) are left out of the first two.
+	FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before, now time.Time, limit int) ([]string, error)
+	ExpiredAttachments(ctx context.Context, before, now time.Time, limit int) ([]domain.Attachment, error)
+	// KeptAttachments sums the files held at now in the projects (nil: all), with at most limit of their tasks.
+	KeptAttachments(ctx context.Context, projectIDs []string, now time.Time, limit int) (KeptAttachments, error)
 	PurgeAttachments(ctx context.Context, ids []string, reason domain.PurgeReason, at time.Time) (int, error)
 }
 
@@ -479,7 +482,7 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 // purgeRetained removes the files retention no longer keeps (KIN-229): every sent file of a task that has been
 // COMPLETED or CANCELLED for TerminalGrace or FAILED for the failed grace (KIN-256: it may be retried; a retry leaves
 // FAILED, which cancels the purge, and failing again starts the grace over), then (with MaxAge) sent files older
-// than MaxAge. Each task's purge is one
+// than MaxAge. A file held from before these rules (KeepUntil, KIN-297) waits for its date. Each task's purge is one
 // audited transaction; the files are removed after it (one left behind goes with the orphan sweep).
 func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []error, error) {
 	lim := s.attachmentLimits()
@@ -511,7 +514,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 		finishedBefore := now.Add(-g.grace)
 		for {
 			progress = 0
-			tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, g.states, finishedBefore, sweepBatch)
+			tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, g.states, finishedBefore, now, sweepBatch)
 			if err != nil {
 				return removed, failed, err
 			}
@@ -533,7 +536,7 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 	before := now.Add(-lim.MaxAge)
 	for {
 		progress = 0
-		old, err := s.Attachments.ExpiredAttachments(ctx, before, sweepBatch)
+		old, err := s.Attachments.ExpiredAttachments(ctx, before, now, sweepBatch)
 		if err != nil {
 			return removed, failed, err
 		}
@@ -577,7 +580,7 @@ func (s *Service) purgeTask(ctx context.Context, taskID string, reason domain.Pu
 		var size int64
 		for _, list := range byMessage {
 			for _, a := range list {
-				if !a.Purged() && pick(a) {
+				if !a.Purged() && !a.KeepUntil.After(now) && pick(a) {
 					out, ids, names, size = append(out, a), append(ids, a.ID), append(names, a.Name), size+a.Size
 				}
 			}
@@ -597,4 +600,47 @@ func (s *Service) purgeTask(ctx context.Context, taskID string, reason domain.Pu
 		return nil, err
 	}
 	return out, nil
+}
+
+// KeptAttachments are the files from before the retention rules that an upgrade keeps for a while (KIN-297).
+type KeptAttachments struct {
+	Files int
+	Bytes int64
+	Until time.Time // when the first of them falls under the rules; zero without files
+	Tasks []KeptTask
+}
+
+// KeptTask is a task with such files.
+type KeptTask struct {
+	ID, Title string
+	Files     int
+}
+
+// maxKeptTasks bounds the tasks the notice names.
+const maxKeptTasks = 20
+
+// KeptAttachmentsAs sums the held files of the projects p manages, so they can be saved before the rules remove them.
+func (s *Service) KeptAttachmentsAs(ctx context.Context, p auth.Principal) (KeptAttachments, error) {
+	if s.Attachments == nil {
+		return KeptAttachments{}, nil
+	}
+	v, err := s.visible(ctx, p)
+	if err != nil {
+		return KeptAttachments{}, err
+	}
+	projects := []string{}
+	for id, role := range v {
+		if p.Owner || role == RoleOwner || role == RoleProjectAdmin {
+			projects = append(projects, id)
+		}
+	}
+	return s.Attachments.KeptAttachments(ctx, projects, s.now(), maxKeptTasks)
+}
+
+// KeptAttachments sums the held files of the installation (the log line at start).
+func (s *Service) KeptAttachments(ctx context.Context) (KeptAttachments, error) {
+	if s.Attachments == nil {
+		return KeptAttachments{}, nil
+	}
+	return s.Attachments.KeptAttachments(ctx, nil, s.now(), 1)
 }

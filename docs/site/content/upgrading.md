@@ -57,6 +57,9 @@ different places: together they open all your stored tokens.
 
 **If not:** [The panel does not start after an update](troubleshooting.md#after-update).
 
+Coming from v0.1.0? Files attached to old tasks stay [30 more days](upgrading-reference.md#old-files); the **Overview**
+lists them.
+
 ## 3. Update the machines { #update-agent }
 
 Old machines keep working, but new functions are missing. The list **Servers** marks them **Agent outdated**.

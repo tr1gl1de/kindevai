@@ -1,68 +1,169 @@
-# Troubleshooting and FAQ
+# Something isn't working
 
-!!! tip "Where to look first"
-    - **Alert Center** and the task page — every `BLOCKED` or `WAITING` state names its reason.
-    - **Integrations** — each adapter's state (`ok`, `degraded`, `circuit_open`) and dead outbox messages.
-    - Control Plane logs: `journalctl -u kindevai` (installer, system) or `docker compose logs cp`.
-    - Runner logs: `journalctl -u kindevai-runner` (or `journalctl --user -u kindevai-runner`).
+Find what you see. Every part starts with the quickest check.
 
-## Installation and sign-in
+**Not sure where to start?** Open **Alerts** in the panel: Kindevai writes down there what it has noticed itself. For a task
+that stands still, open [Blockers & queue](blockers.md).
 
-| Symptom | Cause and fix |
+![The Alerts page: each line is one problem, with when it was last seen](shot:alerts)
+
+| What you see | Go to |
 |---|---|
-| The Control Plane refuses to start: key missing or different | The database exists but `master.key` is missing or another one. Restore the right key; a new one is never generated. |
-| A second Control Plane refuses to start on the same data | One instance per data directory (lock file and an instance record in the database). Stop the other one; a record from another host expires 30 s after its last heartbeat. |
-| No setup token | Setup is completed, or the Control Plane has not started yet. The token is valid for 1 h and renewed automatically. |
-| Lost the Owner password | `ai-platform recover-owner` on the host — see [Security model](security.md#accounts). |
-| Mini App login inside Telegram Web fails behind a proxy | Set `--trusted-proxies` (and/or an HTTPS `--public-url`) so cookies are `Secure`. |
-| `install.sh`: `unknown command "attestation" for "gh"`, then `the build provenance could not be verified` | The v0.1.0 installer with a GitHub CLI that is too old for `gh attestation` (Ubuntu's package, e.g. 2.45.0). The download is fine: its SHA-256 was already checked. Update `gh` from the [official repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) and run the installer again. Newer installers check the SHA-256 only and say so. |
-| `install.sh`: `GitHub could not be asked for the build provenance` | A network, proxy or GitHub API error, not a failed check. Check `gh auth status` and [GitHub's status](https://www.githubstatus.com), then run it again. |
-| `install.sh`: `the build provenance could not be verified` without the line about `attestation` | The archive is not confirmed as built by Kindevai's release workflow. Do not install it; report it. |
-| `install.sh`: `cannot reach the Control Plane at …` | Nothing answers at the `--server` address. `127.0.0.1` and `localhost` mean the machine the runner is being installed on: when the Control Plane runs elsewhere, pass its public `https://` URL. |
-| `database schema is newer` | You started an older binary on a newer database. Use the newer release, or restore a backup taken before the upgrade. |
+| The panel does not start or does not open | [The panel does not start](#panel), [The address does not open](#https) |
+| "Wrong login or password." and no way in | [You cannot sign in](#sign-in) |
+| "Waiting for the runner…" and nothing happens | [The machine does not appear](#machine) |
+| The machine is online but does nothing | [The machine gets no work](#no-work) |
+| "Not found" next to claude or codex | [The program is not found](#cli-missing) |
+| GitHub answers with an error | [GitHub does not connect](#github) |
+| A task stopped | [A task stands still](#task) |
+| A check waits forever on GitHub | [GitHub Actions runners do not start](#github-actions-runners) |
+| A code such as `409 oversubscribed` | [All messages and codes](#codes) |
 
-## Runners
+## The panel does not start { #panel }
 
-| Symptom | Cause and fix |
+Ask it for its last lines:
+
+=== "Linux or WSL2"
+
+    ```bash
+    journalctl --user -u kindevai -n 30      # installed with sudo: sudo journalctl -u kindevai -n 30
+    ```
+
+=== "Docker"
+
+    ```bash
+    docker compose logs --tail 30 cp
+    ```
+
+| If you see | What to do |
 |---|---|
-| Remote runner refused | The Control Plane is plain HTTP or the proxy is not trusted. Use HTTPS and set `--trusted-proxies`. |
-| Runner connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
-| Runner stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
-| Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Runners and Agents. |
-| A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners.md#cli-path). |
-| "the AI CLI is not installed on this runner, or not on the PATH of its service" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
-| Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |
-| Step `WAITING` (`network`) | The strict sandbox preflight failed (proxy, egress IP, allowlist). Run **Test the network** / `ai-runner test-network`. |
-| Strict egress unavailable | Needs Linux 5.12+, `nft` and unprivileged user namespaces; on Ubuntu 24.04 set `kernel.apparmor_restrict_unprivileged_userns=0`. |
-| The CLI has no login in the sandbox | Use `ai-runner cli-login` with a long-lived token (`claude setup-token`); interactive logins refreshed inside the sandbox are lost. |
-| The user service stops when you log out | `sudo loginctl enable-linger "$(id -un)"`. |
+| `address already in use` | Another program uses port 8080. Stop it, or install again with `--listen 127.0.0.1:8090` |
+| A message about a missing or different key | The file `master.key` is gone or is another one. Put the saved copy back into the folder `secrets` |
+| Another copy is already running on the same data | Two panels were started. Stop one. After a crash wait 30 seconds |
+| `error: cannot reach https://github.com/…` from the installer | No internet, or a proxy is needed. Set `https_proxy` and run the command again |
+| `error: cannot write to …` from the installer | Add `--bin-dir` with a folder of yours, for example `--bin-dir ~/.local/bin` |
+| `ai-platform` or `ai-runner`: `command not found` | Use the full path, `~/.local/bin/ai-platform` or `~/.local/bin/ai-runner`, or sign in to the computer again |
+| `System has not been booted with systemd` in WSL2 | Add the two lines `[boot]` and `systemd=true` to `/etc/wsl.conf`, then run `wsl --shutdown` in PowerShell |
 
-## GitHub and CI
+## The address does not open { #https }
 
-| Symptom | Cause and fix |
+1. Open `https://` and not `http://`.
+2. Does the name point to your server? `ping ai.example.com` must show the server's IP address. A new DNS record can take an
+   hour.
+3. Are ports 80 and 443 open in the server's firewall **and** at the hosting provider?
+4. Does the certificate fail? Look at `docker compose --profile https logs --tail 30 caddy`.
+5. Are the three values set? `echo $DOMAIN $KINDEV_PUBLIC_URL $KINDEV_IMAGE_TAG` must print all of them.
+
+## You cannot sign in { #sign-in }
+
+| If you see | What to do |
 |---|---|
-| "main/master not protected" | Add the [ruleset](installation.md#protect-main) and press **Refresh**. |
-| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes (a repository without CI is never merged). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
-| "No CI checks" | CI must report **check runs** (GitHub Actions does); legacy commit statuses are not read. |
-| Merge refused | The head moved, a conflict, or the base is protected — the task blocks with the reason instead of forcing. |
-| Webhooks return 401 | The webhook secret on GitHub and on Integrations differ. |
+| "The setup token is invalid or expired…" | Reload the page, then print a new one: [step 2](quick-start.md#owner) |
+| "Setup is already completed. Sign in instead." | The account exists. Sign in with it |
+| "Wrong login or password." | The login is the one from the first form, not your e-mail |
+| "Too many sign-in attempts…" | Wait for the time in the message |
+| "Passkeys are not available at this address." | Passkeys need a name, not an IP address: open `http://localhost:8080` or your domain |
+| You forgot the password | Run the command below on the panel's computer. It prints a link that works for 15 minutes |
 
-## GitHub Actions runners { #github-actions-runners }
+```bash
+ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http://127.0.0.1:8080
+# Docker: docker compose exec cp ai-platform recover-owner --public-url https://ai.example.com
+```
 
-| Symptom | Cause and fix |
+## The machine does not appear { #machine }
+
+1. Look at the terminal where you ran the command. The last line says what is wrong.
+
+    | The terminal says | What to do |
+    |---|---|
+    | `cannot reach the Control Plane at …` | The machine cannot open the panel's address. `127.0.0.1` works only on the panel's own computer |
+    | `enrollment failed` | The token is older than 10 minutes or was already used. Click **Create a new token** |
+    | `no terminal to ask for the token` | Run the command in a normal terminal window, not in a script |
+
+2. Is the service running? On the machine:
+
+    ```bash
+    systemctl --user status kindevai-runner      # installed with sudo: systemctl status kindevai-runner
+    ```
+
+    On a Mac: `launchctl list | grep kindevai`. A number in the first column means it runs.
+
+    `active (running)` is good. Otherwise read `journalctl --user -u kindevai-runner -n 30`.
+
+3. Was it **Online** yesterday and is **Unreachable** now? The computer sleeps, is off, or you logged out. For the last case
+   run `sudo loginctl enable-linger "$(id -un)"` once.
+4. **Revoked** in the list? Its key never works again. [Add the machine anew](runners.md).
+
+## The machine gets no work { #no-work }
+
+Open **Runners** and the machine's name, then check from top to bottom:
+
+1. Is it **Approved** and **Online**?
+2. Is your project ticked under **Projects this runner may work on**?
+3. Does **Capabilities** show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
+4. Is a limit used up under **CLI limits**? The work starts again after the reset.
+5. Is the program switched on under **Agents**?
+
+## The program is not found { #cli-missing }
+
+`claude --version` works in your terminal, but the panel shows **Not found**. The reason: the runner is a service, and it
+looks in fewer folders than your terminal.
+
+1. Find the folder: `which claude`. It prints, for example, `/home/maria/.local/bin/claude`.
+2. [Add this folder to the service](runners-reference.md#cli-path). For a system service install the program for the whole
+   computer instead: `sudo npm install -g @openai/codex`.
+3. Wait a minute. The panel notices it by itself.
+
+## GitHub does not connect { #github }
+
+| If you see | What to do |
 |---|---|
-| `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the Docker mode is unavailable: `docker_unavailable`, `cgroup_unsupported` (no polkit rule), `strict_sandbox_required`. The agent re-checks every minute. |
-| SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed without the flag; [add it](upgrading.md#ci-workloads) and run the wizard again. |
-| `host_key_mismatch` | The server's SSH key changed. Verify it; after a reinstall forget the stored key and confirm the new one. |
-| `permission_missing` / no repositories in the wizard | Add *Administration: Read and write* to the App, approve it on the installation, install the App on the repository. |
-| `409 oversubscribed` | The limits exceed the server's CI budget; lower them or confirm. |
-| `host-socket` "Not available on this server" | The runner was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
-| "dind sidecar image not allowed" | Only `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
-| `409 public_repository_dind` | `dind` for a public repository needs the Owner's confirmation and a step-up. Prefer `isolated`. |
-| Runner `suspended` | The governor protects the server (the runner page names the threshold), or it is outside its schedule / just booted (120 s settle). |
-| A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels. A drained or stopped runner has no labels. |
-| Action failed with `expired` | It reached the server 15+ minutes after it was sent (server offline); repeat it. |
-| `docker compose: command not found` in a job | The official image has no compose plugin; install it in a step. |
+| "GitHub rejected the App credentials…" | The App ID and the key belong to different Apps, or the key was deleted. Copy the **App ID** again and [create a new key](github.md#key) |
+| "This is not a GitHub App private key…" | Paste the whole `.pem` file with its first and last line. A client secret does not fit |
+| "Enter the numeric App ID…" | You copied the **Client ID**. The App ID is only digits |
+| "The App is not installed on this repository…" | [Install it](github.md#connect) on this repository, then click **Refresh** |
+| "The GitHub App lacks a permission…" | Add it and [approve the change](github.md#administration) |
+| "Not protected on GitHub: main…" | [Protect the main branch](installation.md#protect-main) |
+| "GitHub could not be reached. Check the network." | The panel's computer has no way to `api.github.com` |
+| "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |
+
+## A task stands still { #task }
+
+Open **Blockers & queue** and read the bold line. [The most frequent reasons](blockers.md) are explained there.
+
+| What happens | Why, and what to do |
+|---|---|
+| A new task stays at "Created" | Nobody has started it. Click **Plan with AI** on its page |
+| A YouTrack issue does not become a task | The person who put the tag is not linked: [step 4](tracker.md#connect-youtrack). The project's page names the reason |
+| It waits under **Approvals** | Only the Owner can approve |
+| The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |
+| "The repository has no CI checks" | Without checks nothing is merged. Add a workflow with checks on pull requests |
+| "All suitable runners are busy" | It starts by itself when one becomes free. [Add a machine](runners.md) if this happens often |
+
+## GitHub Actions runners do not start { #github-actions-runners }
+
+| What happens | What to do |
+|---|---|
+| Your server is missing in the wizard, or Docker is "not available" | It was added without the option for runners. [Switch it on](upgrading-reference.md#ci-workloads) |
+| The list of repositories is empty | The App needs **Administration** and must be installed on the repository: [how](github.md#administration) |
+| "Image could not be pulled" | The server cannot reach the registry `ghcr.io`. Check its internet access |
+| "Suspended", "Low memory" | The server protects itself. It continues by itself; give the runners less memory if this repeats |
+| A check waits forever on GitHub | The words in `runs-on` must all be in the runner's **Labels**. Stopped runners do not count |
+| `docker compose: command not found` in a check | Install it in a step of the workflow |
+
+## The panel does not start after an update { #after-update }
+
+1. The installer goes back to the old version by itself and says so: `… was rolled back to …, which is running`. Nothing is
+   lost.
+2. With Docker set the old version again: `export KINDEV_IMAGE_TAG=<old version>` and
+   `docker compose --profile https up -d`.
+3. The log says `database schema is newer`? The new version has already changed the database. Put back the copy it made
+   before: [Roll back](upgrading-reference.md#roll-back).
+
+## Nothing here helps
+
+Open an [issue on GitHub](https://github.com/tr1gl1de/kindevai/issues). Write the version, what you did, what you saw and the
+last 30 lines of the log. **Remove tokens, passwords and addresses first**: everybody can read issues.
 
 ## FAQ
 
@@ -92,3 +193,65 @@
 
 ??? question "How much does the Control Plane need?"
     1 vCPU / 1 GB RAM is plenty: measured peak about 50 MiB RAM with 8 busy runners.
+
+## All messages and codes { #codes }
+
+Exact wording for administrators and for searching on this page.
+
+### Installation and sign-in
+
+| Symptom | Cause and fix |
+|---|---|
+| The Control Plane refuses to start: key missing or different | The database exists but `master.key` is missing or another one. Restore the right key; a new one is never generated. |
+| A second Control Plane refuses to start on the same data | One instance per data directory (lock file and an instance record in the database). Stop the other one; a record from another host expires 30 s after its last heartbeat. |
+| No setup token | Setup is completed, or the Control Plane has not started yet. The token is valid for 1 h and renewed automatically. |
+| Lost the Owner password | `ai-platform recover-owner` on the host — see [Security model](security.md#accounts). |
+| Mini App login inside Telegram Web fails behind a proxy | Set `--trusted-proxies` (and/or an HTTPS `--public-url`) so cookies are `Secure`. |
+| `install.sh`: `unknown command "attestation" for "gh"`, then `the build provenance could not be verified` | The v0.1.0 installer with a GitHub CLI that is too old for `gh attestation` (Ubuntu's package, e.g. 2.45.0). The download is fine: its SHA-256 was already checked. Update `gh` from the [official repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) and run the installer again. Newer installers check the SHA-256 only and say so. |
+| `install.sh`: `GitHub could not be asked for the build provenance` | A network, proxy or GitHub API error, not a failed check. Check `gh auth status` and [GitHub's status](https://www.githubstatus.com), then run it again. |
+| `install.sh`: `the build provenance could not be verified` without the line about `attestation` | The archive is not confirmed as built by Kindevai's release workflow. Do not install it; report it. |
+| `install.sh`: `cannot reach the Control Plane at …` | Nothing answers at the `--server` address. `127.0.0.1` and `localhost` mean the machine the runner is being installed on: when the Control Plane runs elsewhere, pass its public `https://` URL. |
+| `database schema is newer` | You started an older binary on a newer database. Use the newer release, or restore a backup taken before the upgrade. |
+
+### Runners
+
+| Symptom | Cause and fix |
+|---|---|
+| Remote runner refused | The Control Plane is plain HTTP or the proxy is not trusted. Use HTTPS and set `--trusted-proxies`. |
+| Runner connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
+| Runner stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
+| Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Runners and Agents. |
+| A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
+| "the AI CLI is not installed on this runner, or not on the PATH of its service" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
+| Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |
+| Step `WAITING` (`network`) | The strict sandbox preflight failed (proxy, egress IP, allowlist). Run **Test the network** / `ai-runner test-network`. |
+| Strict egress unavailable | Needs Linux 5.12+, `nft` and unprivileged user namespaces; on Ubuntu 24.04 set `kernel.apparmor_restrict_unprivileged_userns=0`. |
+| The CLI has no login in the sandbox | Use `ai-runner cli-login` with a long-lived token (`claude setup-token`); interactive logins refreshed inside the sandbox are lost. |
+| The user service stops when you log out | `sudo loginctl enable-linger "$(id -un)"`. |
+
+### GitHub and CI
+
+| Symptom | Cause and fix |
+|---|---|
+| "main/master not protected" | Add the [ruleset](installation.md#protect-main) and press **Refresh**. |
+| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes (a repository without CI is never merged). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
+| "No CI checks" | CI must report **check runs** (GitHub Actions does); legacy commit statuses are not read. |
+| Merge refused | The head moved, a conflict, or the base is protected — the task blocks with the reason instead of forcing. |
+| Webhooks return 401 | The webhook secret on GitHub and on Integrations differ. |
+
+### GitHub Actions runners 
+
+| Symptom | Cause and fix |
+|---|---|
+| `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the Docker mode is unavailable: `docker_unavailable`, `cgroup_unsupported` (no polkit rule), `strict_sandbox_required`. The agent re-checks every minute. |
+| SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed without the flag; [add it](upgrading-reference.md#ci-workloads) and run the wizard again. |
+| `host_key_mismatch` | The server's SSH key changed. Verify it; after a reinstall forget the stored key and confirm the new one. |
+| `permission_missing` / no repositories in the wizard | Add *Administration: Read and write* to the App, approve it on the installation, install the App on the repository. |
+| `409 oversubscribed` | The limits exceed the server's CI budget; lower them or confirm. |
+| `host-socket` "Not available on this server" | The runner was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
+| "dind sidecar image not allowed" | Only `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
+| `409 public_repository_dind` | `dind` for a public repository needs the Owner's confirmation and a step-up. Prefer `isolated`. |
+| Runner `suspended` | The governor protects the server (the runner page names the threshold), or it is outside its schedule / just booted (120 s settle). |
+| A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels. A drained or stopped runner has no labels. |
+| Action failed with `expired` | It reached the server 15+ minutes after it was sent (server offline); repeat it. |
+| `docker compose: command not found` in a job | The official image has no compose plugin; install it in a step. |

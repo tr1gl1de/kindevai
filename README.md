@@ -48,7 +48,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `internal/` | Go packages of the Control Plane (`internal/runner/...`: the runner, `internal/protocol`: shared wire messages) |
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
-| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
+| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it, `make docs-screenshots` makes all its pictures from the demo again (after a UI change), `make test-docs-shots` checks that the buttons and fields they point at still exist |
 | `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` and `measure-tracker.sh` load measurements) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 
@@ -1453,8 +1453,9 @@ make dev              # run the Control Plane on this worktree's port
 make demo             # fake demo dataset on this worktree's port (see "Demo mode")
 npm --prefix web run dev   # Vite dev server, proxies /api to the Control Plane
 make test             # Go tests (-race -shuffle=on) + web unit tests + hook/script tests
-make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe over the demo data
-make test-visual-pull # copy the screenshot baselines CI re-recorded for this branch (.claude/rules/testing.md)
+make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe; same container as CI, needs Docker
+make test-visual-quick SCREENS="overview board"   # only these screens
+make test-visual-pull # copy the screenshot baselines the last Visual run on dev re-recorded (.claude/rules/testing.md)
 make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Plan with AI → merged → approve)
 make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
@@ -1496,6 +1497,8 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 | Trigger | What runs |
 |---|---|
 | PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
+| Pull request `dev` → `main` | Nothing twice: the push to `dev` has already run these checks on the same commit, and the pull request shows them. The release itself runs lint, `make vuln` and the tests again before the tag |
+| Push to `dev` that touches the UI, the demo data or Go code; label `visual` on a PR; manual run of **Visual** | **Visual**: screenshots against the baselines, accessibility checks, the investor demo path. Not a merge condition; red on `dev` means the screens changed (`make test-visual-pull` takes the re-recorded baselines) |
 | Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
 | Push to `main` (the owner merges `dev` into `main`) | **Production release**, automatic: computes the next version, runs the checks, passes the `production` environment, creates the tag `vX.Y.Z`, publishes the GitHub Release (archives for linux/darwin × amd64/arm64 with the web UI embedded, `SHA256SUMS`, changelog, provenance) and image `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
 | Manual run of **Release** (Actions → Release → Run workflow), or a PR that changes the release files | **Release dry run**: the same GoReleaser snapshot and multi-arch image build, assets checked against `SHA256SUMS`, archives as the run's artifact `release-dry-run-<sha>`. Publishes nothing. On `main`, ticking **release** (optionally with a bump) publishes a release instead |

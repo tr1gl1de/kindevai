@@ -40,7 +40,7 @@ paths:
 
 ## Visual regression suite (KIN-155) — `make test-visual`
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo
-  --reset --data-dir data/visual`, KIN-154) on this worktree's port and opens every screen of `web/e2e/support/screens.ts`
+  --reset`, KIN-154) inside the pinned container and opens every screen of `web/e2e/support/screens.ts`
   in every variant of `web/e2e/support/matrix.ts` (desktop 1440 / tablet 834 / mobile 390 × light/dark EN, RU desktop +
   mobile × light/dark, Telegram Mini App 390×720 with Telegram light/dark theme params). Each page: full-page screenshot
   vs the baseline, no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2 A/AA clean.
@@ -48,21 +48,26 @@ paths:
   animations off, fonts awaited, live API values pinned to the seed's "now" (runner heartbeats, running
   durations, CLI limit resets, the Control Plane's host disk; `pinLiveValues` in `e2e/support/demo.ts`), `/api/setup/status` (rate-limited) answered by the suite. If a screen still
   flickers, fix the cause (or pin the value in `e2e/support/demo.ts`), never raise the diff tolerance (`maxDiffPixels: 50`).
-- Baselines: `web/e2e/__screenshots__/<variant>/<screen>.png`, one set for Linux + the Chromium pinned by the exact
-  `@playwright/test` version (bumping it = re-record all). `make visual-browser` installs that browser once per machine
-  (never run a bare `npx playwright install`: without `PLAYWRIGHT_SKIP_BROWSER_GC=1` it deletes other versions' browsers).
-- Runs in CI as the separate workflow `Visual` (`.github/workflows/visual.yml`) on PRs touching `web/**`, Go code
-  (`cmd/**`, `internal/**`, `go.*`) or the Makefile, and on pushes to dev; `make test` does not run it.
-- **A PR that changes the UI on purpose refreshes the baselines:**
-  1. Push. The `Visual` job fails on the changed screens, uploads `visual-report` (HTML report: expected / actual /
-     diff per screen) and re-records just those screens on CI's Linux into the artifact `visual-baselines`.
-  2. Look at the diffs (`gh run download <run> -n visual-report`, open `index.html`): only the screens you meant to
-     change may differ; console/axe/scroll failures are bugs to fix, not baselines.
-  3. `make test-visual-pull` (= `scripts/visual-baselines.sh [run-id]`) copies the CI baselines into
-     `web/e2e/__screenshots__`; commit them in the same PR (`KIN-<n>: update visual baselines`), push, the job goes green.
-  - Locally `make test-visual-update` re-records changed screens on your machine (same Chromium; font hinting may
-    differ slightly from CI, so prefer the CI artifact for what you commit). Narrow any run with
-    `PW_ARGS="--project=desktop-light-en -g overview"`.
-  - Two UI PRs in flight: after merging `origin/dev`, keep neither side's PNGs by hand — push and pull the
-    re-recorded set from CI again. New screen: add it to `screens.ts`; the first run records it (missing baselines are
-    written and fail the run once).
+- Baselines: `web/e2e/__screenshots__/<variant>/<screen>.png`, one set, drawn by the container
+  `mcr.microsoft.com/playwright:v<version>-noble` pinned in `scripts/visual.sh`. CI and a laptop run the same script, so
+  the result is the same (amd64; on an Apple Silicon host the arm64 image may hint fonts differently). Needs Docker.
+  Bumping `@playwright/test` = update `IMAGE` there (a script test compares the versions) and re-record everything.
+- **Not part of the PR checks (KIN-293)**: `Visual` (`.github/workflows/visual.yml`) runs after a merge into dev (a
+  newer commit cancels the older run), by hand (`gh workflow run visual.yml --ref <branch>`) and once when a PR gets the
+  label `visual`. Never wait for it before merging; `make test` does not run it.
+- **A task that changes the UI checks its screens locally**:
+  `make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]` (names from
+  `web/e2e/support/screens.ts` and `matrix.ts`; `SCREENS=terminal` on its own), or everything with `make test-visual`.
+  Diffs: `web/test-results/**/*-diff.png`. Only the screens you meant to change may differ; console/axe/scroll failures
+  are bugs to fix. Safe in parallel worktrees: no network, own port and in-memory data per container, 2 workers and
+  4 CPUs each (`VISUAL_WORKERS`, `VISUAL_CPUS`).
+- **Baselines are refreshed after the merge, never in the feature PR** (parallel PRs would invalidate each other's
+  PNGs). Whoever merged the UI change owns it:
+  1. The `Visual` run on dev goes red, uploads `visual-report` (expected / actual / diff) and the re-recorded set
+     `visual-baselines`. Look at the diffs: `gh run download <run> -n visual-report`, open `index.html`.
+  2. From a fresh branch off dev: `make test-visual-pull` (newest finished dev run; `RUN=<id>` for another one). It
+     refuses a set older than the branch's baselines.
+  3. Commit the PNGs as one small PR (`KIN-<n>: update visual baselines`); its merge turns dev green. One refresh covers
+     every merge up to that run.
+  - New screen: add it to `screens.ts`; the dev run records it the same way (a missing baseline fails the run once).
+  - `make test-visual-update` re-records locally with the same container, e.g. after a Playwright bump.

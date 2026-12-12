@@ -9,6 +9,7 @@ import (
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // KIN-195: in demo mode the YouTrack write-back of a task linked to an issue is delivered to the demo's YouTrack, a
@@ -39,10 +40,10 @@ func TestDemoWriteBackSucceedsWithoutACall(t *testing.T) {
 			wf := &workflowapp.Service{}
 			wireWriteBack(wf, inst, msg, integ, "")
 			wireDemoWriteBack(tc.demo, wf)
-			if err := wf.IssueSync.Comment(ctx, "task/T1/v4/final", "T1", "p1", "KIN-7", "Done"); err != nil {
+			if err := wf.IssueSync.Comment(ctx, "task/T1/v4/final", "T1", "p1", workflow.YouTrackRef("KIN-7"), "Done"); err != nil {
 				t.Fatal(err)
 			}
-			if err := wf.IssueSync.Article(ctx, "task/T1/v4/kb", "T1", "p1", "KIN-7", "KIN-A-3", "Login", "Text"); err != nil {
+			if err := wf.IssueSync.Article(ctx, "task/T1/v4/kb", "T1", "p1", workflow.YouTrackRef("KIN-7"), "KIN-A-3", "Login", "Text"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := msg.Outbox.Poll(ctx); err != nil {

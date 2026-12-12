@@ -62,12 +62,17 @@ type scanner interface{ Scan(dest ...any) error }
 const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, blocked_from, reason, plan_revision,
 	created_by, created_at, updated_at, local_issue_id, blocked_at, version`
 
+// taskSelect reads a task with its local card's key (KIN-242): the key "<KEY>-<n>" is derived from the tracker's
+// card number and project key, both immutable once the card exists, so it is read, never stored with the task.
+const taskSelect = taskCols + `, (SELECT s.key || '-' || i.number FROM tracker_issues i
+	JOIN tracker_settings s ON s.project_id = i.project_id WHERE i.id = t.local_issue_id)`
+
 func scanTask(row scanner) (domain.Task, error) {
 	var t domain.Task
-	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt sql.NullString
+	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt, localKey sql.NullString
 	var created, updated string
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Title, &issue, &t.State, &blockReason, &blockedFrom, &t.Reason.Detail,
-		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version)
+		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &localKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, domain.ErrNotFound
 	}
@@ -75,6 +80,7 @@ func scanTask(row scanner) (domain.Task, error) {
 		return t, fmt.Errorf("reading task: %w", err)
 	}
 	t.YouTrackIssue, t.CreatedBy, t.LocalIssueID = issue.String, createdBy.String, localIssue.String
+	t.LocalIssueKey = localKey.String
 	t.BlockReason, t.BlockedFrom = domain.WaitReason(blockReason.String), domain.TaskState(blockedFrom.String)
 	t.Reason.Code = t.BlockReason
 	if t.CreatedAt, err = parseTS(created); err == nil {
@@ -119,15 +125,33 @@ func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	return nil
 }
 
+// TaskByLocalIssue loads a local card's task (KIN-242).
+func (r *Repository) TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error) {
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE local_issue_id = ?",
+		issueID))
+}
+
+// UnlinkLocalIssue lets a finished task go of its card (a new task of the card takes it).
+func (r *Repository) UnlinkLocalIssue(ctx context.Context, taskID string) error {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, "UPDATE tasks SET local_issue_id = NULL WHERE id = ?", taskID)
+	if err := oneRow(res, err, "unlinking the card"); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return domain.ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
 // Task loads a task.
 func (r *Repository) Task(ctx context.Context, id string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskCols+" FROM tasks WHERE id = ?", id))
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE id = ?", id))
 }
 
 // TaskByIssue loads the project's task for a YouTrack issue.
 func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskCols+
-		" FROM tasks WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+
+		" FROM tasks t WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
 }
 
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.
@@ -568,7 +592,7 @@ func (r *Repository) ListTasks(ctx context.Context, f app.TaskFilter, limit int)
 	if !ok {
 		return nil, nil
 	}
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT "+taskCols+" FROM tasks t WHERE "+where+
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE "+where+
 		" ORDER BY created_at DESC, id DESC LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("listing tasks: %w", err)

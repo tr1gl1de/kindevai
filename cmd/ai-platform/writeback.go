@@ -13,6 +13,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // wireWriteBack turns on the YouTrack write-back (KIN-38): task changes of YouTrack issues become outbox writes
@@ -43,17 +44,19 @@ func taskLinkBase(publicURL string) string {
 // workflowIssueSync gives the workflow the integrations context's write-back.
 type workflowIssueSync struct{ s *integrationsapp.IssueSync }
 
-func (w workflowIssueSync) Comment(ctx context.Context, key, taskID, projectID, issueID, text string) error {
-	return w.s.Comment(ctx, key, taskID, projectID, issueID, text)
+func (w workflowIssueSync) Comment(ctx context.Context, key, taskID, projectID string, issue workflow.IssueRef,
+	text string) error {
+	return w.s.Comment(ctx, key, taskID, projectID, issue.Key, text)
 }
 
-func (w workflowIssueSync) State(ctx context.Context, key, taskID, projectID, issueID, taskState string) error {
-	return w.s.State(ctx, key, taskID, projectID, issueID, taskState)
+func (w workflowIssueSync) State(ctx context.Context, key, taskID, projectID string, issue workflow.IssueRef,
+	taskState string) error {
+	return w.s.State(ctx, key, taskID, projectID, issue.Key, taskState)
 }
 
-func (w workflowIssueSync) Article(ctx context.Context, key, taskID, projectID, issueID, articleID, section,
-	content string) error {
-	return w.s.Article(ctx, key, taskID, projectID, issueID, articleID, section, content)
+func (w workflowIssueSync) Article(ctx context.Context, key, taskID, projectID string, issue workflow.IssueRef,
+	articleID, section, content string) error {
+	return w.s.Article(ctx, key, taskID, projectID, issue.Key, articleID, section, content)
 }
 
 func (w workflowIssueSync) Publication(ctx context.Context, taskID string) (workflowapp.Publication, error) {

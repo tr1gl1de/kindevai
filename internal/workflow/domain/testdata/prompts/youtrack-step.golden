@@ -1,0 +1,13 @@
+# Task: Fix the login form
+YouTrack issue: KIN-7
+
+## Approved plan
+Fix the validation
+
+## Your step: Validate the e-mail
+Step key: s1
+Repository: app (the working directory is its checkout)
+Change only these paths (the approved scope; changes elsewhere stop the step):
+- web/login/**
+
+Work in the repository, keep the change minimal and leave it committed or staged in the worktree.

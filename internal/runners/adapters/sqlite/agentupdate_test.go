@@ -51,3 +51,39 @@ func TestAgentUpdateLog(t *testing.T) {
 		t.Fatal("an old request was kept")
 	}
 }
+
+// KIN-257: the latest request of each runner that has no outcome and was requested since the cut-off.
+func TestPendingAgentUpdates(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r := sqlite.New(d)
+	runnerWith(t, r, "r1", true)
+	runnerWith(t, r, "r2", true)
+	ctx := t.Context()
+	for _, u := range []domain.AgentUpdateRequest{
+		{RequestID: "a", RunnerID: "r1", From: "1.4.0", To: "1.5.0", RequestedAt: t0},
+		{RequestID: "b", RunnerID: "r1", From: "1.4.0", To: "1.5.0", RequestedAt: t0.Add(time.Minute)},
+		{RequestID: "c", RunnerID: "r2", From: "1.4.0", To: "1.5.0", RequestedAt: t0.Add(-time.Hour)},
+	} {
+		if err := r.RecordAgentUpdate(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := t0.Add(-time.Minute)
+	all, err := r.PendingAgentUpdates(ctx, since)
+	if err != nil || len(all) != 1 || all["r1"].RequestID != "b" || all["r1"].To != "1.5.0" {
+		t.Fatalf("PendingAgentUpdates = %+v, %v", all, err)
+	}
+	if p, err := r.PendingAgentUpdate(ctx, "r1", since); err != nil || p == nil || p.RequestID != "b" {
+		t.Fatalf("PendingAgentUpdate = %+v, %v", p, err)
+	}
+	if p, _ := r.PendingAgentUpdate(ctx, "r2", since); p != nil {
+		t.Fatalf("outside the window: %+v", p)
+	}
+	if err := r.FinishAgentUpdate(ctx, "r1", "b", "failed", t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := r.PendingAgentUpdate(ctx, "r1", since); p == nil || p.RequestID != "a" {
+		t.Fatalf("after b finished: %+v", p)
+	}
+}

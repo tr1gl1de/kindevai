@@ -172,6 +172,7 @@ type Task struct {
 	BlockedFrom   TaskState  // the state Resume returns to; set only while BLOCKED
 	BlockedAt     time.Time  // when the task became BLOCKED; zero otherwise (blockers read model, KIN-240)
 	LocalIssueID  string     // the local tracker card the task runs for; "" otherwise (KIN-240)
+	LocalIssueKey string     // that card's key "<KEY>-<n>", read with the task (not stored with it; KIN-242)
 	PlanRevision  int        // current plan revision; 0 before the first plan
 	CreatedBy     string
 	CreatedAt     time.Time

@@ -53,11 +53,31 @@ func (r IssueRef) Validate() error {
 	return invalid("issue", "issue_format")
 }
 
-// Issue is the task's issue reference. A local card's key is resolved by the tracker (the task stores only
-// LocalIssueID); until the provider routing lands (KIN-242) only YouTrack references come from the task itself.
+// Label names the issue in prompts: "YouTrack issue" or the neutral "Tracker issue" of a local card.
+func (r IssueRef) Label() string {
+	if r.Provider == IssueProviderYouTrack {
+		return "YouTrack issue"
+	}
+	return "Tracker issue"
+}
+
+// FenceSource is the <untrusted source=…> of the issue's text in a prompt (KIN-242): YouTrack keeps its own, a
+// local card's text is fenced as the neutral tracker-issue.
+func (r IssueRef) FenceSource() string {
+	if r.Provider == IssueProviderYouTrack {
+		return "youtrack-issue"
+	}
+	return "tracker-issue"
+}
+
+// Issue is the task's issue reference (KIN-242): its YouTrack issue, or its local card (LocalIssueKey, read with the
+// task from the tracker), or none.
 func (t Task) Issue() IssueRef {
-	if t.YouTrackIssue != "" {
+	switch {
+	case t.YouTrackIssue != "":
 		return YouTrackRef(t.YouTrackIssue)
+	case t.LocalIssueKey != "":
+		return LocalRef(t.LocalIssueKey)
 	}
 	return IssueRef{}
 }

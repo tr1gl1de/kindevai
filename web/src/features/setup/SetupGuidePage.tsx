@@ -381,7 +381,7 @@ function DismissGuide() {
       >
         {t("setupGuide.dismiss")}
       </button>
-      <p className="muted">{t("setupGuide.dismissHint")}</p>
+      <p className="muted">{t("setupGuide.hintDismiss")}</p>
     </div>
   );
 }

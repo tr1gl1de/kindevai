@@ -7,7 +7,7 @@
 export const CORE_KEYS = [
   "app.",
   "nav.",
-  "ui.",
+  "ui.time", // KIN-268: tables and "Learn more" are on the pages that load with the rest
   "userMenu.",
   "language.",
   "login.",
@@ -16,7 +16,17 @@ export const CORE_KEYS = [
   "validation.",
   "overview.",
   "workspace.",
-  "cliUsage.",
+  // KIN-268: the context panel's short forms (runners/UsageSummary.tsx); the runner page's card loads with the rest
+  "cliUsage.panelLabel",
+  "cliUsage.none",
+  "cliUsage.highest",
+  "cliUsage.stale",
+  "cliUsage.level_",
+  "cliUsage.window_",
+  "cliUsage.unknown",
+  "cliUsage.noReset",
+  "cliUsage.resetDue",
+  "cliUsage.resetsIn",
   // KIN-268: the Overview's tile and meters; forecasts and volumes' details load with the Storage page
   "storage.title",
   "storage.empty",

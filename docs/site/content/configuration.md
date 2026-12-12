@@ -93,7 +93,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 
 ## Installer (`install.sh`)
 
-See [Installation → Installer options](installation.md#start). `… | sh -s -- --help` prints them for the current
+See [Installation → Installer options](installation-reference.md#variants). `… | sh -s -- --help` prints them for the current
 version.
 
 ## Settings in the Dashboard

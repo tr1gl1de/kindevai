@@ -1,137 +1,135 @@
-# Quick start
+# Try it in 10 minutes
 
-From zero to a first AI task in about 15 minutes: the Control Plane in ~5, a runner in ~5, the first task in ~5.
-Everything here runs on **one machine** over plain HTTP on `127.0.0.1` — perfect for a trial. For a server with
-HTTPS and remote runners, follow [Installation](installation.md).
+Everything runs on **one computer** with Linux or WSL2 (Linux inside Windows). Nobody else can open the panel.
+After 10 minutes the panel runs and the machine is connected. GitHub and the first task take about 10 more.
 
-```mermaid
-flowchart LR
-  A["1. Control Plane"] --> B["2. Owner account"] --> C["3. Runner"] --> D["4. GitHub App + repo"] --> E["5. First task"]
+For a server and a team, read [Install on a server](installation.md) instead.
+
+!!! tip "Only want to look around?"
+    The demo has invented projects and needs no accounts. It needs Git, Go and Node.js. Run
+    `git clone https://github.com/tr1gl1de/kindevai.git && cd kindevai && make demo`, open the address it prints and
+    sign in as `demo` with the password `kindevai-demo`.
+
+## Before you start
+
+Run these commands in a terminal. Each one must print a version:
+
+```bash
+git --version
+claude --version   # or: codex --version
 ```
 
-!!! tip "Just want to look around?"
-    From a clone of the repository, `make demo` serves a realistic fake dataset with no credentials and no outbound
-    calls. Sign in with `demo` / `kindevai-demo`.
+No version of Claude Code or Codex? Install one first: [Claude Code](https://code.claude.com/docs/en/setup) or
+[Codex](https://developers.openai.com/codex/cli).
 
-## 1. Start the Control Plane
+## 1. Start the panel
 
-=== "Installer (Linux, WSL2)"
+=== "Linux or WSL2"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
     ```
-
-    The installer downloads the latest release, checks its SHA-256 (and its build provenance when `gh` is logged
-    in) and starts a systemd service on `http://127.0.0.1:8080`. No root needed; as root it installs system-wide.
-    It prints the exact command for the next step.
 
 === "Docker"
 
     ```bash
     git clone https://github.com/tr1gl1de/kindevai.git && cd kindevai
     export KINDEV_IMAGE_TAG=latest
-    docker compose pull && docker compose up -d      # http://127.0.0.1:8080
+    docker compose pull && docker compose up -d
     ```
 
-    Compose publishes the port on loopback only and lets a runner on this host connect over plain `ws://`.
+**You should see** `The Control Plane is running on http://127.0.0.1:8080` (the installer) or `Started` (Docker).
 
-## 2. Create the Owner
+**If not:** [The panel does not start](troubleshooting.md#panel).
 
-A new installation starts in setup mode and needs a one-time **setup token**. It is never shown in logs or over
-HTTP — read it on the host:
+## 2. Create your account { #owner }
 
-=== "Installer"
+1. Print the one-time setup token:
+
+    === "Linux or WSL2"
+
+        ```bash
+        ai-platform setup-token --data-dir ~/.local/share/kindevai
+        ```
+
+        `command not found`? Use the full path: `~/.local/bin/ai-platform`.
+
+    === "Docker"
+
+        ```bash
+        docker compose exec cp ai-platform setup-token
+        ```
+
+2. Open `http://127.0.0.1:8080` in the browser.
+3. Fill in the form. The numbers are the same in the picture and in the table.
+
+![The first-run form with six numbered places: setup token, login, password, repeat, platform name and the button](shot:setup-owner)
+
+| | Field | What to enter | Example | Where to get it |
+|---|---|---|---|---|
+| 1 | **Setup token** | The token from the terminal | a long line of letters | Step 1. It works for one hour |
+| 2 | **Owner login** | Your name for signing in | `maria` | Make it up: 3–64 characters, a–z, digits, `.`, `-`, `_` |
+| 3 | **Password** | At least 12 characters | four random words | Your password manager |
+| 4 | **Repeat password** | The same password | | |
+| 5 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
+| 6 | **Create Owner and finish setup** | Click it | | |
+
+**You should see** the setup guide with four steps. It remembers where you stopped. Later you find it under
+**Integrations → Open the setup guide**.
+
+![The four steps of the setup guide: project, repository, runner, Telegram bot](shot:setup-guide)
+
+**If not:** "The setup token is invalid or expired" means an hour has passed or a character is missing. Print the token
+again.
+
+!!! warning "Save the encryption key now"
+    The panel encrypts your tokens with one key file. Lose it, and they cannot be read. Copy it to a safe place:
+    `~/.local/share/kindevai/secrets/master.key`. With Docker:
+    `docker compose cp cp:/data/secrets/master.key ./kindevai-master.key`.
+
+## 3. Create a project
+
+In the setup guide, step 1, type a name and click **Create project**. A project holds repositories, people and tasks.
+
+**You should see** "Done" under the first step. Skip the repository for now with **Skip for now**.
+
+## 4. Connect this computer
+
+1. In step 3 of the guide click **Create enrollment token**. You see a command and a one-time token.
+2. Copy the command and run it in the terminal.
+3. The installer asks for the token. Paste it and press ++enter++. Nothing appears while you paste: that is on purpose.
+4. The panel shows your computer and a **fingerprint** that starts with `SHA256:`. Run the fingerprint command the
+   installer printed. Both lines must be the same.
+5. Tick your project and click **Approve runner**.
+
+**You should see** your computer marked **Online** under **Runners**.
+
+**If not:** [The machine does not appear](troubleshooting.md#machine). Pictures of every step: [Add a machine](runners.md).
+
+## 5. Sign the agent in
+
+The agent program needs its own sign-in on this computer:
+
+=== "Claude Code"
 
     ```bash
-    ai-platform setup-token --data-dir ~/.local/share/kindevai
-    # installed as root: sudo -u kindevai /usr/local/bin/ai-platform setup-token --data-dir /var/lib/kindevai
+    claude setup-token            # opens the browser and prints a token
+    ai-runner cli-login claude    # paste the token here
     ```
 
-=== "Docker"
+=== "Codex"
 
     ```bash
-    docker compose exec cp ai-platform setup-token
+    ai-runner cli-login codex -- --device-auth   # shows a link and a code
     ```
 
-Open `http://127.0.0.1:8080`, paste the token (valid for an hour, renewed automatically) and create the Owner
-(password of 12+ characters). The **setup guide** (`/setup`) then walks you through the next steps.
+**Check it:** `ai-runner cli-login status` shows a token with its end date or `logged in`, not `not logged in`. More: [Sign in to Claude Code and Codex](cli-login.md).
 
-!!! warning "Back up the encryption key"
-    The first start generates `data/secrets/master.key`. Without it nothing stored can be decrypted, and the Control
-    Plane refuses to start on a database whose key is missing. See [Upgrading and backups](upgrading.md).
+## Next: GitHub and the first task
 
-## 3. Add a runner
+1. [Connect GitHub](github.md): one click, then choose the repositories.
+2. [Add the repository to your project](first-project.md#repository).
+3. [Give the agent its first task](first-task.md).
 
-On the same machine (it needs `git`, and `claude` and/or `codex` on the `PATH`):
-
-1. Dashboard → **Runners → Add runner**: copy the command — the panel's address is already in it — and run it in a
-   terminal. It looks like this:
-
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server http://127.0.0.1:8080
-    ```
-
-2. When the installer asks, paste the **one-time token** shown under the command (valid 10 minutes; the prompt hides
-   it, and it is never an argument).
-3. The dialog shows the machine as soon as it registers. Compare the fingerprint and approve it for your project there:
-
-    ```bash
-    ai-runner fingerprint      # must match the fingerprint in the dialog
-    ```
-
-4. Log the AI CLIs in for the runner:
-
-    ```bash
-    claude setup-token               # on any machine with a browser: a one-year token
-    ai-runner cli-login claude       # paste it (hidden prompt)
-    printenv OPENAI_API_KEY | ai-runner cli-login codex -- --with-api-key
-    ai-runner cli-login status
-    ```
-
-!!! note "Installed as root?"
-    The runner then runs as its own user with data in `/var/lib/kindevai-runner`: prefix the commands with
-    `sudo -u kindevai-runner` and add `--data-dir /var/lib/kindevai-runner` (the installer prints the exact lines,
-    including `--cli-home` for `cli-login`).
-
-More options (system service, WSL2, macOS, SSH provisioning): [Connecting runners](runners.md).
-
-## 4. Connect a repository
-
-1. Create a **GitHub App** with the minimal permissions and install it on one repository —
-   see [GitHub App](github.md). Enter the App ID, private key and webhook secret on **Integrations**.
-2. Create a **project**, register the repository as `owner/name` with integration branch `dev` (it must exist) and a
-   test command such as `make test`.
-3. Protect `main`/`master` with a ruleset that only you can bypass —
-   [why this is required](installation.md#protect-main).
-
-!!! info "Webhooks on a local trial"
-    GitHub cannot reach `127.0.0.1`, so CI results arrive through the reconciliation that runs every minute instead
-    of webhooks. For production, use the HTTPS setup.
-
-## 5. Run the first task
-
-Open **Tasks → New task**, describe a small change, then **Plan with AI**. Watch the plan appear, approve it if it is
-L2/L3, and follow the steps: implement → tests → review → pull request into `dev` → CI → merge.
-
-Want tasks to come from YouTrack instead? Connect it on **Integrations** and tag an issue with `kindevai` — see
-[Installation → Connect YouTrack](installation.md#connect-youtrack).
-
-## Keep it up to date { #upgrade }
-
-Upgrade the Control Plane first, then the runners to the same release. The Control Plane backs its database up to
-`<data-dir>/backups` before it migrates, and the installer rolls a failed upgrade back by itself:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
-# Docker: export KINDEV_IMAGE_TAG=X.Y.Z && docker compose pull && docker compose up -d
-```
-
-Runners marked **Agent outdated** on **Servers** can also be updated there with **Update agent**. Details:
-[Upgrading and backups](upgrading.md#upgrade).
-
-## Next steps
-
-- [Installation](installation.md) — production setup with HTTPS.
-- [How it works](how-it-works.md) — the full flow and the approval model.
-- [Telegram and Mini App](telegram.md) — alerts and approvals on your phone.
+!!! info "On your own computer GitHub cannot call the panel"
+    That is fine. The panel asks GitHub itself once a minute, so results come a little later.

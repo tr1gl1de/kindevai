@@ -105,6 +105,16 @@ demo-capture: build visual-browser ## presentation kit: docs/demo/ screenshots +
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ffmpeg
 	cd web && npx playwright test --config playwright.capture.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(CAPTURE_DIR); exit $$rc
 
+# KIN-294: the pictures of the documentation site, from a fresh pinned demo seed in data/docs-shots. What each picture
+# shows and which controls it numbers: web/e2e/docs/guide.ts.
+DOCS_SHOTS_DIR := data/docs-shots
+
+docs-screenshots: build visual-browser ## docs site pictures (EN/RU, light/dark) into docs/site/content/assets/screens; PW_ARGS="-g runner-add"
+	cd web && DOCS_SHOTS=write npx playwright test --config playwright.docs.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DOCS_SHOTS_DIR); exit $$rc
+
+test-docs-shots: build visual-browser ## every button and field the docs point at still exists (EN + RU, writes nothing)
+	cd web && npx playwright test --config playwright.docs.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DOCS_SHOTS_DIR); exit $$rc
+
 test-visual-pull: ## copy the baselines CI recorded for this branch's last push into web/e2e/__screenshots__
 	scripts/visual-baselines.sh
 

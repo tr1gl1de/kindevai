@@ -1,155 +1,95 @@
-# Installation
+# Install on a server
 
-A production setup: the Control Plane on a small server behind HTTPS, runners on other machines.
+This guide puts the panel on a small server with its own address and a certificate. Your team and your machines can then
+reach it. It takes about 20 minutes.
 
-## Requirements
+Only want to try it on your own computer? Read [Try it in 10 minutes](quick-start.md).
 
-| Component | Needs |
-|---|---|
-| **Control Plane host** | Linux VPS, **1 vCPU / 1 GB RAM** is enough. Docker with Compose v2 (or the installer), a DNS name pointing to it, ports 80/443 open for the ACME certificate. Do not run runners or AI CLIs here. |
-| **Runner host** | Linux x86_64/aarch64, WSL2 with systemd, or macOS arm64/x86_64. `git`, the AI CLIs (`claude`, `codex`) on the `PATH`, at least 2 GiB free per workspace. Strict egress sandbox: Linux/WSL2, kernel 5.12+, `nft`, unprivileged user namespaces. |
-| **GitHub** | A GitHub App you create (minimal permissions), a `dev` branch, CI reporting check runs on pull requests. |
-| **YouTrack** *(optional)* | A dedicated user with a permanent token. |
-| **Telegram** *(optional)* | A bot from @BotFather; HTTPS is required. |
+## Before you start
 
-!!! success "Measured footprint"
-    Under `--cpus=1 --memory=1g`, with 8 runners running 1000 mock tasks in 33 s, the Control Plane used at most
-    50 MiB of RAM and 67% of the vCPU (about 11 MiB at idle). Real AI tasks take minutes each, so the load is far lower.
+- [ ] **A server** with Linux. 1 processor and 1 GB of memory are enough: the agents do not work here.
+- [ ] **Docker with Compose** on it. Check: `docker compose version` prints a version.
+- [ ] **A domain name** that points to the server, for example `ai.example.com`. You set it at your domain provider: an
+      `A` record with the server's IP address.
+- [ ] **Open ports 80 and 443** in the server's firewall. The certificate needs both.
 
-## Choose a delivery profile
+Caddy or nginx already runs on the server? Then take [another variant](installation-reference.md#variants).
 
-| Profile | Command | Use |
-|---|---|---|
-| **Compose + HTTPS (Caddy)** | `DOMAIN=ai.example.com docker compose --profile https up -d` | **A server.** Recommended. |
-| Installer behind your proxy | `install.sh control-plane --with-caddy …` / `--listen … --public-url …` | A server that already runs Caddy or nginx. |
-| Compose, plain HTTP | `docker compose up -d` | This machine only: `http://127.0.0.1:8080`. |
-| Standalone, plain HTTP | `ai-platform serve` | This machine only, without Docker. |
+## 1. Start the panel { #start }
 
-!!! danger "Remote access needs HTTPS"
-    Public access, the Telegram Mini App and **remote runners** need HTTPS. Plain HTTP (and `ws://` for runners) is
-    only for a browser and a runner on the same host. Never publish the plain-HTTP port — Compose binds it to
-    `127.0.0.1`.
-
-## Start the Control Plane { #start }
-
-=== "Docker Compose + HTTPS"
+1. Find the newest version on the [releases page](https://github.com/tr1gl1de/kindevai/releases), for example `0.1.0`.
+2. Sign in to the server and set three values. Put in your own version and address:
 
     ```bash
-    git clone --branch vX.Y.Z https://github.com/tr1gl1de/kindevai.git && cd kindevai   # a release: compose.yml matches it
-    export KINDEV_IMAGE_TAG=X.Y.Z                       # the same release
-    export DOMAIN=ai.example.com KINDEV_PUBLIC_URL=https://ai.example.com
-    docker compose --profile https pull && docker compose --profile https up -d
-    docker compose exec cp ai-platform setup-token     # one-time setup token, valid 1 h
+    export KINDEV_IMAGE_TAG=0.1.0
+    export DOMAIN=ai.example.com
+    export KINDEV_PUBLIC_URL=https://ai.example.com
     ```
 
-    Caddy obtains the certificate automatically. Keep `DOMAIN`, `KINDEV_PUBLIC_URL` and `KINDEV_IMAGE_TAG` in your
-    shell profile or a systemd unit: every later `docker compose` command needs the same values. No `.env` is
-    needed. The image is distroless, runs as a non-root user with a read-only root filesystem and has a built-in
-    health check (`ai-platform health`).
-
-=== "Installer + Caddy on the host"
+3. Download and start it:
 
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --with-caddy kindevai.example.com
+    git clone --branch v$KINDEV_IMAGE_TAG https://github.com/tr1gl1de/kindevai.git && cd kindevai
+    docker compose --profile https pull
+    docker compose --profile https up -d
     ```
 
-    Binds the Control Plane to loopback, sets `--public-url https://kindevai.example.com` and trusts the local Caddy.
-    It adds `conf.d/kindevai.caddy` when your Caddyfile imports `conf.d/*`, otherwise it prints the site block. It
-    never changes an existing file and never reloads Caddy (`sudo systemctl reload caddy` is yours).
+4. Open `https://ai.example.com` in the browser.
 
-=== "Installer + nginx / Traefik / HAProxy"
+| Value | What to enter | Example | Where to get it |
+|---|---|---|---|
+| `KINDEV_IMAGE_TAG` | Version without `v` | `0.1.0` | [Releases page](https://github.com/tr1gl1de/kindevai/releases) |
+| `DOMAIN` | Your address without `https://` | `ai.example.com` | Your domain provider |
+| `KINDEV_PUBLIC_URL` | The same address with `https://` | `https://ai.example.com` | Machines and links use exactly this address |
 
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane \
-      --listen 127.0.0.1:8080 --public-url https://kindevai.example.com --trusted-proxies 127.0.0.1/32,::1/128
-    ```
+**You should see** the form "Set up Kindevai". The first time, the certificate can take a minute.
 
-    A ready nginx site is in `deploy/nginx/kindevai.conf` (Caddy: `deploy/caddy/kindevai.caddy`).
+**If not:** [The address does not open](troubleshooting.md#https).
 
-Open `https://ai.example.com`, enter the setup token and create the Owner (password: 12+ characters).
-`KINDEV_PUBLIC_URL` pins the origin runners may dial, and it is the link used in YouTrack comments and Telegram.
+!!! tip "Keep the three values"
+    Every later `docker compose` command needs them. Add the three `export` lines to the end of `~/.profile`.
 
-??? info "Installer options"
-    | Option | Meaning |
-    |---|---|
-    | `--version vX.Y.Z` | install this release (default: the latest) |
-    | `--bin-dir DIR` | default `/usr/local/bin` as root, `~/.local/bin` otherwise |
-    | `--data-dir DIR` | default `/var/lib/<name>` as root, `~/.local/share/<name>` otherwise |
-    | `--no-service` | install the binary only |
-    | `--verify-attestation` | fail unless `gh attestation verify` confirms the build provenance |
-    | `--listen ADDR:PORT` | control-plane: default `127.0.0.1:8080` |
-    | `--public-url URL` | control-plane: the `https://` origin users and runners open |
-    | `--trusted-proxies CIDRS` | control-plane: proxies whose `X-Forwarded-*` headers are believed |
-    | `--with-caddy DOMAIN` | control-plane: behind a Caddy on this host |
-    | `--upgrade` | upgrade an existing installation in place; fails if there is none |
-    | `--dry-run` | download and verify, print the plan; change nothing |
-    | `--yes`, `-y` | do not ask before upgrading |
+## 2. Create the Owner account
 
-    As root the service runs as its own system user (`kindevai`); otherwise as a systemd user service. Run the
-    same command again (or with `--upgrade`) to upgrade: health check and automatic rollback, the Control Plane's
-    service file is kept as it is — see [Upgrading](upgrading.md#upgrade). `… | sh -s -- --help` lists everything.
+1. On the server, print the one-time token: `docker compose exec cp ai-platform setup-token`.
+2. Fill in the form. Every field is explained in [Try it in 10 minutes, step 2](quick-start.md#owner).
 
-### Behind a reverse proxy { #reverse-proxy }
+**You should see** the setup guide.
 
-Any proxy must pass the WebSocket upgrade of `/runner/connect` with a read timeout well over 30 s, keep `Host`,
-allow 64 MiB request bodies and set `X-Forwarded-For` / `X-Forwarded-Proto`.
+## 3. Save the encryption key
 
-!!! warning "Forwarded headers are ignored by default"
-    Only peers in `--trusted-proxies` (`KINDEV_TRUSTED_PROXIES`) may set the client address (rate limits, audit) and
-    `https` (runner connections, cookies); without it **remote runners are refused**. List only the proxy. A proxy on
-    the host in front of a Docker container appears as the bridge gateway (check with
-    `docker network inspect bridge`, usually `172.17.0.1/32`).
+The panel encrypts your tokens with one key file. Without the key a backup is useless. On the server:
 
-## Protect `main`/`master` on GitHub { #protect-main }
+```bash
+docker compose cp cp:/data/secrets/master.key ./kindevai-master.key && chmod 600 ./kindevai-master.key
+```
 
-!!! danger "Required in every deployment"
-    For each repository the platform works in, a **ruleset** (or classic branch protection) must block direct pushes
-    to `main`/`master` and merges into them. Only you may bypass it. **Never add the GitHub App to the bypass list.**
+Copy the file to a safe place, for example a password manager. Do not keep it next to the backups.
 
-The platform refuses every write to `main`/`master` in code, but a runner gets a short-lived token with
-*Contents: write* that GitHub scopes to the repository, not to a branch — only GitHub can stop a leaked token.
+## 4. Protect the main branch on GitHub { #protect-main }
 
-**Settings → Rules → Rulesets → New branch ruleset**:
+Do this for **every repository** the agents will work in. Kindevai never writes to `main` or `master`. This rule makes
+GitHub refuse it too, even if an access token leaks.
 
-1. Target branches `main` and `master`; enforcement **Active**.
-2. Rules: **Restrict updates**, **Restrict deletions**, **Block force pushes**, **Require a pull request before merging**.
-3. Bypass list: only you (or the repository admin role).
+![GitHub: repository settings, Rules, Rulesets, New branch ruleset, with the values to set](scheme:github-ruleset)
 
-After **Refresh** on the Integrations page the repository must no longer show "main/master not protected".
+In the repository on GitHub open **Settings → Rules → Rulesets → New ruleset → New branch ruleset**:
 
-## Connect GitHub
+1. **Enforcement status**: choose **Active**.
+2. **Bypass list**: add only yourself (or **Repository admin**). Never add the Kindevai App.
+3. **Target branches**: add `main` and `master`.
+4. Tick **Restrict updates**, **Restrict deletions**, **Require a pull request before merging** and **Block force pushes**.
+5. Click **Create**.
 
-Create the App and connect repositories: [GitHub App](github.md).
+**You should see** the rule marked Active. Later the repository in Kindevai shows "main/master protected on GitHub."
 
-## Connect YouTrack { #connect-youtrack }
+## 5. What comes next
 
-1. Create a dedicated YouTrack user and a permanent token. It needs to read issues and Knowledge Base articles,
-   comment, apply commands (state changes), and update articles if you want KB write-back.
-2. **Integrations**: enter the YouTrack base URL (e.g. `https://youtrack.example.com`) and the token, then
-   **Test connection**.
-3. Per project: link the YouTrack project by short name and pick the trigger tag (`kindevai` by default). Map
-   platform users to their YouTrack logins — only the account of **whoever applied the tag** can start a task.
-4. Optional: map task states to YouTrack states on the project page (**YouTrack states**), and set up the webhook.
-   Polling (every 60 s by default) works without it.
+1. [Connect GitHub](github.md).
+2. [Create the first project](first-project.md).
+3. [Add a machine](runners.md) where the agents will work. Use another computer, not this small server.
+4. [Make a backup](upgrading.md#backup) and repeat it regularly.
 
-## Add runners
-
-Open **Runners → Add runner** and copy the ready command. All ways to connect a machine and the CLI logins:
-[Connecting runners](runners.md).
-
-## Optional: network profiles
-
-**Network** page (Owner): an upstream proxy, the expected egress IP and an allowlist, assigned to the installation,
-a runner, a project or a CLI. A `strict` profile runs the CLI in the sandbox, which can reach only the allowlist
-through the proxy — it needs `api.anthropic.com` for Claude Code, plus your GitHub and YouTrack hosts. Lower levels
-can only tighten, never relax. **Test the network** checks a profile from a runner.
-
-## Checklist
-
-- [ ] Compose HTTPS profile with a real `DOMAIN`, `KINDEV_PUBLIC_URL` set, plain-HTTP port not public.
-- [ ] Encryption key exported and stored apart from the backups ([how](upgrading.md#backup)).
-- [ ] **Rulesets on `main`/`master` in every repository**, bypass only you, the App not listed.
-- [ ] GitHub App with the minimal permissions, installed on the platform's repositories only; `dev` exists; CI runs on pull requests.
-- [ ] YouTrack integration user with a permanent token, projects linked, users mapped.
-- [ ] Runners verified by fingerprint, approved for explicit projects, CLIs logged in, `ai-runner test-network` passes.
-- [ ] Regular `ai-platform export`; pre-migration backups left on (`--pre-migration-backups`, default 3).
+??? info "Exact requirements and other ways to install"
+    Requirements, installer options, nginx, Traefik, HAProxy and a checklist for production are in
+    [Installation details](installation-reference.md).

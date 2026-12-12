@@ -48,7 +48,7 @@ Code, ZCode) на внешних runners по правилам согласов�
 | `internal/` | Go-пакеты Control Plane (`internal/runner/...` — раннер, `internal/protocol` — общие wire-сообщения) |
 | `web/` | Dashboard на React + TypeScript (Vite); `web/embed.go` встраивает сборку |
 | `docs/brand/` | Фирменные материалы: логотип Kindevai, знак и wordmark (SVG; светлый, тёмный, монохромный); аватар Telegram-бота, фото Mini App и тексты бота в `telegram/` |
-| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его |
+| `docs/site/` | Сайт документации (MkDocs Material, EN + RU), публикуется в GitHub Pages workflow `.github/workflows/docs.yml`; `make docs` собирает его, `make docs-screenshots` заново делает все картинки из демо (после изменений интерфейса), `make test-docs-shots` проверяет, что кнопки и поля на них ещё существуют |
 | `scripts/` | Вспомогательные скрипты (worktree задач, учёт времени, замеры нагрузки `measure-cp.sh` и `measure-tracker.sh`) |
 | `.claude/` | Правила, агенты и skills Claude Code для разработки репозитория |
 

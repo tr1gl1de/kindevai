@@ -162,7 +162,7 @@ func TestPlanAcceptedRequestsApprovalsByRisk(t *testing.T) {
 			!strings.Contains(string(e.outbox.msgs[0].Payload), ex.ID) {
 			t.Fatalf("outbox = %+v", e.outbox.msgs)
 		}
-		if ok, _ := e.svc.IntegrateDevApproved(t.Context(), "t1"); ok {
+		if g, _ := e.svc.AuthorizeMerge(t.Context(), "t1"); g.Basis != "" {
 			t.Fatal("L2 integrate_dev must wait for the Owner")
 		}
 	})
@@ -178,7 +178,7 @@ func TestPlanAcceptedRequestsApprovalsByRisk(t *testing.T) {
 		if g.State != domain.StateApproved || g.Approver != domain.PolicyApprover {
 			t.Fatalf("policy grant = %+v", g)
 		}
-		if ok, _ := e.svc.IntegrateDevApproved(t.Context(), "t1"); !ok {
+		if g, _ := e.svc.AuthorizeMerge(t.Context(), "t1"); g.Basis == "" {
 			t.Fatal("L1 integrates into dev by policy")
 		}
 		if len(e.outbox.msgs) != 0 {
@@ -234,7 +234,7 @@ func TestOnlyTheOwnerDecides(t *testing.T) {
 		t.Fatalf("audit = %v", e.audit.kinds())
 	}
 	// execute ≠ integrate_dev
-	if ok, _ := e.svc.IntegrateDevApproved(t.Context(), "t1"); ok {
+	if g, _ := e.svc.AuthorizeMerge(t.Context(), "t1"); g.Basis != "" {
 		t.Fatal("approving execute must not approve integrate_dev")
 	}
 }
@@ -306,7 +306,7 @@ func TestIntegrateDevIsDecidedAfterVerification(t *testing.T) {
 	if _, err := e.svc.Decide(t.Context(), owner, in.ID, dec); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := e.svc.IntegrateDevApproved(t.Context(), "t1"); !ok {
+	if g, _ := e.svc.AuthorizeMerge(t.Context(), "t1"); g.Basis == "" {
 		t.Fatal("integrate_dev approved")
 	}
 }

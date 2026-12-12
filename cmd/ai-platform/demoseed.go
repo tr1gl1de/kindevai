@@ -562,7 +562,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	s.apv.Now, s.apv.NewID = clk.Now, ids.Next
 	wirePlanner(s.wf, inst, s.msg, integ)
 	wirePublishing(s.wf, inst, s.msg, integ.GitHub)
-	wireCI(s.wf, s.apv, s.msg, integ.GitHub)
+	wireCI(s.wf, apv.Gate, s.msg, integ.GitHub)
 	s.wf.Now, s.wf.NewID = clk.Now, ids.Next
 	s.wf.Runners, s.wf.Agents, s.wf.Dispatcher = s.pool, demoRouter{}, s.disp
 	s.wf.PullRequests, s.wf.CI = s.gh, s.gh

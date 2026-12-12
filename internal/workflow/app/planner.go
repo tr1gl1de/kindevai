@@ -467,9 +467,18 @@ func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, n
 		if err != nil {
 			return err
 		}
+		needsOwner, err := s.planNeedsOwner(ctx, t, rev)
+		if err != nil {
+			return err
+		}
 		to := domain.TaskReady
-		if rev.Risk().RequiresApproval() {
+		if needsOwner {
 			to = domain.TaskAwaitingApproval
+			if s.Starts != nil {
+				if err := s.Starts.RequestStart(ctx, t, rev); err != nil {
+					return err
+				}
+			}
 		}
 		if err := t.Transition(to, domain.Reason{}, now); err != nil {
 			return err

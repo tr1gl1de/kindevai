@@ -263,7 +263,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
 	runnerID, _ := cp.seed(t, "p1")

@@ -1,0 +1,63 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { describe, expect, it } from "vitest";
+import type { TaskAutonomy, TaskDetail } from "../../../api/types";
+import { json, owner, server } from "../../../test/msw";
+import { expectAccessible, expectStatus, renderApp } from "../../../test/render";
+
+const dev = { start: true, merge: true, mergeWithoutCi: false, preset: "dev", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
+const detail = {
+  task: { id: "t1", projectId: "p1", title: "Add login", state: "VERIFYING", planRevision: 1, createdAt: "2026-12-12T10:00:00Z",
+    updatedAt: "2026-12-12T10:00:00Z" },
+  time: { agentMs: 0, agentStatus: "none", startedAt: null, finishedAt: null }, canManage: true,
+} as unknown as TaskDetail;
+
+function setup(a: Partial<TaskAutonomy>) {
+  let view: TaskAutonomy = { inForce: dev, askMe: null, pause: null, actions: [], canEdit: true, ...a };
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/tasks/t1", () => json(detail)),
+    http.get("/api/tasks/t1/autonomy", () => json(view)),
+    http.put("/api/tasks/t1/autonomy", async ({ request }) => {
+      const { askMe } = (await request.json()) as { askMe: boolean };
+      if (!askMe) {
+        return HttpResponse.json({ error: "step_up_required", message: "x", scope: "autonomy_task:t1", methods: ["password"] }, { status: 403 });
+      }
+      view = { ...view, askMe: { by: "owner", at: "2026-12-12T11:00:00Z" } };
+      return json(view);
+    }),
+  );
+}
+
+describe("agent autonomy on the task page", () => {
+  it("lists what ran without approval and who allowed it, and says that a pause holds the task", async () => {
+    setup({
+      pause: { by: "max", at: "2026-12-12T11:00:00Z" },
+      actions: [
+        { action: "start", planRevision: 2, at: "2026-12-12T10:30:00Z", enabledBy: "max", enabledAt: "2026-12-12T10:00:00Z" },
+        { action: "merge", planRevision: 2, repository: "acme/web", at: "2026-12-12T10:40:00Z", enabledBy: "max", enabledAt: "2026-12-12T10:00:00Z" },
+      ],
+    });
+    const { container } = await renderApp("/tasks/t1");
+    const done = await screen.findByRole("region", { name: "Done without your approval" });
+    const [start, merge] = within(done).getAllByRole("listitem");
+    expect(start).toHaveTextContent(/Started plan revision 2.*allowed by the project's setting of max/);
+    expect(merge).toHaveTextContent(/Merged into dev: acme\/web/);
+    expect(screen.getByText(/Automatic work in this project is paused/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("asks about one task at once, and only after a confirmation lets it follow the project again", async () => {
+    setup({});
+    const user = userEvent.setup();
+    await renderApp("/tasks/t1?tab=details");
+    const box = await screen.findByRole("checkbox", { name: "Ask me about this task" });
+    expect(screen.queryByRole("region", { name: "Done without your approval" })).not.toBeInTheDocument();
+    await user.click(box);
+    await expectStatus("This task asks the Owner at every step.");
+    expect(await screen.findByRole("checkbox", { name: "Ask me about this task" })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: "Ask me about this task" }));
+    expect(await screen.findByRole("alertdialog", { name: /confirm/i })).toBeInTheDocument();
+  });
+});

@@ -812,6 +812,43 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 	return res, nil
 }
 
+// PullRequestCheck is GitHub's own view of a pull request before a merge nobody approved (KIN-291): Clean means
+// nothing on it is failing, pending or missing; NotGreen that a check or a commit status is not green (commit
+// statuses are not check runs, so CIStatus does not see them); BaseHasChecks that the base branch's tip has check
+// runs, i.e. the repository does have CI.
+type PullRequestCheck struct {
+	Clean, NotGreen, BaseHasChecks bool
+}
+
+// CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
+func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (PullRequestCheck, error) {
+	r, err := s.projectRepository(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	tok, err := s.RepositoryToken(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	pr, err := s.API.PullRequest(ctx, tok, r.Owner, r.Name, in.Number)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	if pr.HeadSHA != in.HeadSHA {
+		return PullRequestCheck{}, fmt.Errorf("pull request #%d: %w", in.Number, domain.ErrHeadMoved)
+	}
+	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
+		NotGreen: pr.MergeableState == "unstable"}
+	if pr.BaseSHA != "" {
+		_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, pr.BaseSHA)
+		if err != nil {
+			return PullRequestCheck{}, err
+		}
+		out.BaseHasChecks = total > 0
+	}
+	return out, nil
+}
+
 // MergeInput asks to merge pull request Number of the project's Repository while its head is HeadSHA (KIN-37).
 type MergeInput struct {
 	ProjectID  string

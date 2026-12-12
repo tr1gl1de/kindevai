@@ -71,6 +71,15 @@ export const handlers = [
   http.get("/api/agent-queues", () =>
     json({ generatedAt: "2026-12-12T09:00:00Z", paused: false, runners: [], agents: [], running: [], queue: [], truncated: false }),
   ),
+  // KIN-291: no project lets its agents work alone and nothing ran without asking unless a test says otherwise.
+  http.get("/api/projects/:id/autonomy", () =>
+    json({ project: { start: false, merge: false, mergeWithoutCi: false, preset: "ask", setBy: "", setAt: null }, repositories: [],
+      pause: null, exposures: [], canEdit: true }),
+  ),
+  http.get("/api/tasks/:id/autonomy", () =>
+    json({ inForce: { start: false, merge: false, mergeWithoutCi: false, preset: "ask", setBy: "", setAt: null }, askMe: null,
+      pause: null, actions: [], canEdit: true }),
+  ),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>
     json({ language: "en", disabled: [], types: ["approval_requested", "alert_raised", "task_finished"], telegramLinked: false }),

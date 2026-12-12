@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"database/sql"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -240,5 +241,57 @@ func TestTaskTitlesOfApprovals(t *testing.T) {
 	}
 	if len(got) != 1 || got["a1"] != "Login" {
 		t.Fatalf("TaskTitles = %v", got)
+	}
+}
+
+func TestAutonomyRoundTrip(t *testing.T) {
+	t.Parallel()
+	repo, ctx := sqlite.New(testDB(t)), t.Context()
+	if a, err := repo.Autonomy(ctx, "p1"); err != nil || !a.Project.At.IsZero() || len(a.Repositories) != 0 {
+		t.Fatalf("a project without a setting: %+v %v", a, err)
+	}
+	set := domain.AutonomySetting{Autonomy: domain.Autonomy{Start: true, Merge: true}, ByID: "u1", By: "owner", At: t0}
+	own := domain.AutonomySetting{Autonomy: domain.Autonomy{MergeWithoutCI: true}, ByID: "u1", By: "owner", At: t0}
+	want := domain.ProjectAutonomy{Project: set, Repositories: map[string]domain.AutonomySetting{"acme/app": own}}
+	for range 2 { // saving replaces
+		if err := repo.SaveAutonomy(ctx, "p1", domain.ProjectAutonomy{Project: set,
+			Repositories: map[string]domain.AutonomySetting{"Acme/App": own}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := repo.Autonomy(ctx, "p1"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, _ := repo.Autonomy(ctx, "p2"); got.Project.Start || len(got.Repositories) != 0 {
+		t.Fatalf("another project: %+v", got)
+	}
+	h := &domain.Hold{ByID: "u1", By: "owner", At: t0}
+	for name, f := range map[string]struct {
+		set func(*domain.Hold) error
+		get func() (*domain.Hold, error)
+	}{
+		"pause":  {func(h *domain.Hold) error { return repo.SetPause(ctx, "p1", h) }, func() (*domain.Hold, error) { return repo.Pause(ctx, "p1") }},
+		"ask me": {func(h *domain.Hold) error { return repo.SetAskMe(ctx, "t1", h) }, func() (*domain.Hold, error) { return repo.AskMe(ctx, "t1") }},
+	} {
+		for _, want := range []*domain.Hold{nil, h, nil} {
+			if err := f.set(want); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := f.get(); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %+v %v", name, got, err)
+			}
+		}
+	}
+	rec := domain.AutoActionRecord{ID: "x1", ProjectID: "p1", TaskID: "t1", Revision: 1, Action: domain.AutoMerge,
+		Repository: "acme/app", Head: "h1", EnabledBy: "owner", EnabledAt: t0, At: t0}
+	again := rec
+	again.ID = "x2"
+	for _, r := range []domain.AutoActionRecord{rec, again} { // a redelivered merge is recorded once
+		if err := repo.AddAutoAction(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := repo.AutoActions(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []domain.AutoActionRecord{rec}) {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

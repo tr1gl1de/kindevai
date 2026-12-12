@@ -22,6 +22,10 @@ func (f *fakeCIGitHub) CIStatus(context.Context, string, string, string) (integr
 	return integrationsapp.CIResult{State: f.state, Detail: f.detail, Output: f.output}, f.err
 }
 
+func (f *fakeCIGitHub) CheckPullRequest(context.Context, integrationsapp.MergeInput) (integrationsapp.PullRequestCheck, error) {
+	return integrationsapp.PullRequestCheck{}, f.err
+}
+
 func (f *fakeCIGitHub) MergePullRequest(context.Context, integrationsapp.MergeInput) (string, error) {
 	f.merges++
 	return "m1", f.err

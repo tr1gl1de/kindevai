@@ -72,6 +72,7 @@ type TaskEvent struct {
 	Reason      string        `json:"reason,omitempty"`      // blocked: the reason category (runner, network, …)
 	Count       int           `json:"count,omitempty"`       // artifacts
 	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
+	Auto        []string      `json:"auto,omitempty"`        // merged: what happened without asking (KIN-291)
 	Artifacts   []string      `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
 	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
 	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
@@ -191,7 +192,7 @@ func eventLine(l Language, e TaskEvent) string {
 		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
 			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
-		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.")
+		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
 	case TaskEventAwaitingApproval:
 		return pick(fmt.Sprintf("Plan revision %d waits for review and approval.", e.Revision),
 			fmt.Sprintf("Ревизия плана %d ждёт проверки и одобрения.", e.Revision))
@@ -223,6 +224,28 @@ func eventLine(l Language, e TaskEvent) string {
 	default:
 		return pick("Task updated.", "Задача обновлена.")
 	}
+}
+
+var autoActions = map[Language]map[string]string{
+	LangEN: {"start": "the plan started", "merge": "the merge into dev", "merge_without_ci": "the merge without CI"},
+	LangRU: {"start": "запуск плана", "merge": "мерж в dev", "merge_without_ci": "мерж без CI"},
+}
+
+// autoLine says what nobody was asked about, known codes only.
+func autoLine(l Language, auto []string) string {
+	var done []string
+	for _, a := range auto {
+		if s, ok := autoActions[l][a]; ok {
+			done = append(done, s)
+		}
+	}
+	switch {
+	case len(done) == 0:
+		return ""
+	case l == LangRU:
+		return " Без вашего одобрения: " + strings.Join(done, ", ") + "."
+	}
+	return " Without your approval: " + strings.Join(done, ", ") + "."
 }
 
 // RenderTaskEvents is one message about a task's events (given oldest first, listed latest first).

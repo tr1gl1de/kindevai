@@ -1,0 +1,68 @@
+/* Agent autonomy (KIN-291): big, labelled choices in one column, comfortable to tap on a phone. */
+.autonomy-presets,
+.autonomy-switches {
+  display: grid;
+  gap: 8px;
+  margin: var(--space) 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.autonomy-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: var(--tap);
+  padding: 8px 0;
+  cursor: pointer;
+}
+.autonomy-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 2px 0 0;
+}
+.autonomy-choice .muted {
+  display: block;
+}
+.autonomy-presets .autonomy-choice {
+  padding: 12px var(--space);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.autonomy-result span {
+  display: block;
+}
+.autonomy-result span + span {
+  margin-top: 8px;
+}
+.autonomy-per-repository {
+  margin-top: var(--space);
+}
+.autonomy-per-repository > h3 {
+  margin: 0 0 4px;
+}
+.autonomy-per-repository > p {
+  margin: 0 0 var(--space);
+}
+.autonomy-repositories {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+.autonomy-repositories label {
+  overflow-wrap: anywhere;
+}
+.autonomy-pause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: var(--space) 0;
+}
+.autonomy-done {
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}

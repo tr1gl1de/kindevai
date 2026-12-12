@@ -441,9 +441,26 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// The cards of a column (bind: the column) are found through the board index, which starts with the project.
+const (
+	inColumnSQL    = "FROM tracker_issues WHERE project_id = (SELECT project_id FROM tracker_columns WHERE id = ?1) AND column_id = ?1"
+	columnRanksSQL = "SELECT rank " + inColumnSQL + " ORDER BY rank"
+	lastRankSQL    = "SELECT rank " + inColumnSQL + " AND id != ?2 ORDER BY rank DESC LIMIT 1"
+)
+
+// LastRank is the rank of a column's last card other than exceptID ("" = no such card).
+func (r *Repository) LastRank(ctx context.Context, columnID, exceptID string) (domain.Rank, error) {
+	var s string
+	err := r.conn(ctx).QueryRowContext(ctx, lastRankSQL, columnID, exceptID).Scan(&s)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("reading the last rank: %w", err)
+	}
+	return domain.Rank(s), nil
+}
+
 // ColumnRanks lists a column's ranks in order.
 func (r *Repository) ColumnRanks(ctx context.Context, columnID string) ([]domain.Rank, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT rank FROM tracker_issues WHERE column_id = ? ORDER BY rank", columnID)
+	rows, err := r.conn(ctx).QueryContext(ctx, columnRanksSQL, columnID)
 	if err != nil {
 		return nil, fmt.Errorf("listing ranks: %w", err)
 	}
@@ -476,7 +493,7 @@ func (r *Repository) Respread(ctx context.Context, columnID string) error {
 
 // columnIDs lists a column's cards in rank order.
 func (r *Repository) columnIDs(ctx context.Context, columnID string) ([]string, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT id FROM tracker_issues WHERE column_id = ? ORDER BY rank, id", columnID)
+	rows, err := r.conn(ctx).QueryContext(ctx, "SELECT id "+inColumnSQL+" ORDER BY rank, id", columnID)
 	if err != nil {
 		return nil, err
 	}

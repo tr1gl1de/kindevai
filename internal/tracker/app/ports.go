@@ -63,6 +63,8 @@ type Repository interface {
 	Board(ctx context.Context, f BoardFilter) ([]domain.Issue, error)
 	// ColumnRanks lists the ranks of a column in order (to place a card between neighbours).
 	ColumnRanks(ctx context.Context, columnID string) ([]domain.Rank, error)
+	// LastRank is the rank of the column's last card other than exceptID ("" = none).
+	LastRank(ctx context.Context, columnID, exceptID string) (domain.Rank, error)
 	// Respread rewrites the ranks of a column in its current order (after domain.ErrRankExhausted).
 	Respread(ctx context.Context, columnID string) error
 

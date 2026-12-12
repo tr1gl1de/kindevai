@@ -131,6 +131,14 @@ func (m *memAgentStore) ColumnRanks(_ context.Context, columnID string) ([]domai
 	return out, nil
 }
 
+func (m *memAgentStore) LastRank(ctx context.Context, columnID, _ string) (domain.Rank, error) {
+	ranks, err := m.ColumnRanks(ctx, columnID)
+	if len(ranks) == 0 {
+		return "", err
+	}
+	return ranks[len(ranks)-1], err
+}
+
 func (m *memAgentStore) Respread(context.Context, string) error { return nil }
 
 func (m *memAgentStore) Links(_ context.Context, issueID string) ([]domain.Link, error) {

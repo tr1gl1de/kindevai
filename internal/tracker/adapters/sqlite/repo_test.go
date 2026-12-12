@@ -2,8 +2,10 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +19,11 @@ var now = time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 // setup creates project p1 with the default board and returns the repository and the columns by category.
 func setup(t *testing.T) (*Repository, map[domain.Category]string) {
 	t.Helper()
-	d := dbtest.Open(t)
+	return setupOn(t, dbtest.Open(t))
+}
+
+func setupOn(t *testing.T, d *sql.DB) (*Repository, map[domain.Category]string) {
+	t.Helper()
 	ctx := t.Context()
 	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'demo', 'Demo', 'x')"); err != nil {
 		t.Fatal(err)
@@ -190,20 +196,67 @@ func TestBoardDoneLimitFiltersAndBlockers(t *testing.T) {
 	}
 }
 
-// RFC §11: the board of 2 000 cards is read with a fixed number of queries; this guards against an N+1 creeping
-// in (it would take seconds here) without timing the machine.
+// RFC §10: the board is read with a fixed number of queries, however many cards it has (one query per batch of cards
+// at most): a query per card would multiply them.
 func TestBoardOfTwoThousandCards(t *testing.T) {
+	t.Parallel()
+	d, queries := dbtest.OpenCounted(t)
+	r, cols := setupOn(t, d)
+	ctx := t.Context()
+	addIssues(t, ctx, r, cols[domain.CategoryTodo], 2000, 1, nil)
+	n := queries.Count(func() {
+		got, err := r.Board(ctx, app.BoardFilter{ProjectID: "p1"})
+		if err != nil || len(got) != 2000 {
+			t.Fatalf("board = %d, %v", len(got), err)
+		}
+	})
+	if n > 10 {
+		t.Fatalf("board of 2000 cards took %d statements", n)
+	}
+}
+
+// A card is placed in its column through the board index, and the last card's rank is read alone: neither reads the
+// cards of other columns or projects (an import of 10 000 cards would read 50 million).
+func TestRanksAreReadThroughTheBoardIndex(t *testing.T) {
 	t.Parallel()
 	r, cols := setup(t)
 	ctx := t.Context()
-	addIssues(t, ctx, r, cols[domain.CategoryTodo], 2000, 1, nil)
-	start := time.Now()
-	got, err := r.Board(ctx, app.BoardFilter{ProjectID: "p1"})
-	if err != nil || len(got) != 2000 {
-		t.Fatalf("board = %d, %v", len(got), err)
+	addIssues(t, ctx, r, cols[domain.CategoryTodo], 3, 1, nil)
+	for name, q := range map[string]string{"ranks": columnRanksSQL, "last": lastRankSQL} {
+		args := []any{cols[domain.CategoryTodo], ""}[:strings.Count(q, "?2")+1]
+		rows, err := r.conn(ctx).QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := ""
+		for rows.Next() {
+			var a, b, c int
+			var detail string
+			if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan += detail + "\n"
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plan, "tracker_issues_board (project_id=? AND column_id=?)") || strings.Contains(plan, "SCAN") ||
+			strings.Contains(plan, "TEMP B-TREE") {
+			t.Errorf("%s: %s", name, plan)
+		}
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("board of 2000 cards took %v", d)
+	ranks, err := r.ColumnRanks(ctx, cols[domain.CategoryTodo])
+	if err != nil || len(ranks) != 3 {
+		t.Fatal(ranks, err)
+	}
+	if last, err := r.LastRank(ctx, cols[domain.CategoryTodo], ""); err != nil || last != ranks[2] {
+		t.Fatalf("last = %q %v, want %q", last, err, ranks[2])
+	}
+	if last, err := r.LastRank(ctx, cols[domain.CategoryTodo], "i3"); err != nil || last != ranks[1] {
+		t.Fatalf("last without i3 = %q %v, want %q", last, err, ranks[1])
+	}
+	if last, err := r.LastRank(ctx, cols[domain.CategoryDone], ""); err != nil || last != "" {
+		t.Fatalf("last of an empty column = %q %v", last, err)
 	}
 }
 

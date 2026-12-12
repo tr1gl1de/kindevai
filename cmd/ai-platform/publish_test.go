@@ -47,5 +47,8 @@ func TestPullRequestErrorsAreTranslated(t *testing.T) {
 		if messaging.IsPermanent(err) != c.permanent || errors.Is(err, workflow.ErrProtectedBranch) != c.protected {
 			t.Errorf("%v → %v", c.err, err)
 		}
+		if messaging.IsNotReady(err) != errors.Is(c.err, integrations.ErrInstallationUnknown) {
+			t.Errorf("%v → not ready %v", c.err, messaging.IsNotReady(err))
+		}
 	}
 }

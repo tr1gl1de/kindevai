@@ -65,6 +65,9 @@ func TestCIAndMergeResultsAreTranslated(t *testing.T) {
 			errors.Is(err, workflowapp.ErrHeadMoved) != c.moved {
 			t.Errorf("%v → %v", c.err, err)
 		}
+		if messaging.IsNotReady(err) != errors.Is(c.err, integrations.ErrInstallationUnknown) {
+			t.Errorf("%v → not ready %v", c.err, messaging.IsNotReady(err))
+		}
 	}
 	gh := &fakeCIGitHub{}
 	if _, err := (workflowCI{gh: gh}).MergePullRequest(t.Context(), workflowapp.MergeRequest{Base: "main"}); !errors.Is(err, workflow.ErrProtectedBranch) || gh.merges != 0 {

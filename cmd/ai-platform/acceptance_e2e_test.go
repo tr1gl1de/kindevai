@@ -573,8 +573,8 @@ func TestAcceptancePublishBeforeTheRepositoryIsReadOpensThePullRequest(t *testin
 	// The delivery that overtakes the read: the dispatchers are not running, so the read cannot have finished.
 	err := e.cp.wf.HandleOpenPullRequest(t.Context(), messaging.Delivery{Topic: workflowapp.TopicOpenPullRequest,
 		Payload: payload, Attempt: 1})
-	if err == nil || messaging.IsPermanent(err) {
-		t.Fatalf("delivery before the read: %v, want a retryable error", err)
+	if !messaging.IsNotReady(err) || messaging.IsPermanent(err) {
+		t.Fatalf("delivery before the read: %v, want a retry that is no GitHub outage", err)
 	}
 	arts, err := e.cp.wf.TaskChangeSet(t.Context(), task.ID)
 	if err != nil || len(arts) != 1 || arts[0].State == workflow.ArtifactFailed {

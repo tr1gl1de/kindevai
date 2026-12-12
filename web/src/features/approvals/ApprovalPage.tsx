@@ -6,6 +6,7 @@ import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -52,13 +53,7 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/approvals">{t("approvals.back")}</Link>
-      </p>
-      <div className="page-head">
-        <PageHeading>{a.taskTitle}</PageHeading>
-        <StateBadge state={a.state} />
-      </div>
+      <PageHeader back={{ to: "/approvals", label: t("approvals.back") }} title={a.taskTitle} status={<StateBadge state={a.state} />} />
 
       <Card title={t("approvals.details")} className="page-section">
         <dl className="details">

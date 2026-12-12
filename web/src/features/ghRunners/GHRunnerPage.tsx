@@ -9,7 +9,8 @@ import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -64,16 +65,18 @@ function RunnerView({ r }: { r: GHRunner }) {
   const server = names.get(r.nodeId);
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/github-runners">{t("ghRunners.back")}</Link>
-      </p>
-      <div className="page-head page-head-badges">
-        <PageHeading>{r.name}</PageHeading>
-        <StateBadge state={r.actual} />
-        <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-          {t(`ghRunners.registration_${r.registration}`)}
-        </Badge>
-      </div>
+      <PageHeader
+        back={{ to: "/github-runners", label: t("ghRunners.back") }}
+        title={r.name}
+        status={
+          <>
+            <StateBadge state={r.actual} />
+            <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
+              {t(`ghRunners.registration_${r.registration}`)}
+            </Badge>
+          </>
+        }
+      />
       <p className="muted gh-summary">
         <Name>{r.repository}</Name> · <Name>{server ?? t("ghRunners.unknownServer")}</Name> ·{" "}
         {t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}

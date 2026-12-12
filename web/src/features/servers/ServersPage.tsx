@@ -6,7 +6,8 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
-import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
@@ -36,15 +37,11 @@ export function ServersPage() {
   );
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("servers.title")}</PageHeading>
-        {!empty && (
-          <div className="page-head-actions">
-            {runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
-            {overSsh("primary")}
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title={t("servers.title")}
+        secondary={!empty && runners.data && <UpdateOutdatedAgents runners={listedServers(runners.data)} />}
+        action={!empty && overSsh("primary")}
+      />
       <Intro text={t("servers.intro")} more={t("servers.introMore")} />
       <PendingJobs />
       <Section title={t("servers.listTitle")}>

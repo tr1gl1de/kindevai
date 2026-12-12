@@ -11,7 +11,8 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -129,18 +130,16 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/projects" className="tap-link">
-          {t("projects.back")}
-        </Link>
-      </p>
-      <div className="page-head">
-        <PageHeading>{p.name}</PageHeading>
-        <RoleLabel role={p.myRole} />
-        <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
-          {t("board.open")}
-        </Link>
-      </div>
+      <PageHeader
+        back={{ to: "/projects", label: t("projects.back"), className: "tap-link" }}
+        title={p.name}
+        status={<RoleLabel role={p.myRole} />}
+        secondary={
+          <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+            {t("board.open")}
+          </Link>
+        }
+      />
       <p className="muted project-slug">{p.slug}</p>
       <ProjectStats project={p} owner={owner} />
       <MuteProjectSwitch projectId={p.id} projectName={p.name} />

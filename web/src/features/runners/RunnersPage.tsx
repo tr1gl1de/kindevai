@@ -5,7 +5,8 @@ import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -33,10 +34,7 @@ export function RunnersPage() {
   );
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("runners.title")}</PageHeading>
-        {!empty && add}
-      </div>
+      <PageHeader title={t("runners.title")} action={!empty && add} />
       <Intro text={t("runners.intro")} more={t("runners.introMore")} />
       <EgressCheckNotice runners={runners.data ?? []} />
       <RunnerList enroll={add} />

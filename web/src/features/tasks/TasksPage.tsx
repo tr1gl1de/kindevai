@@ -6,7 +6,8 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
@@ -58,14 +59,16 @@ export function TasksPage() {
 
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("tasks.title")}</PageHeading>
-        {canCreate && !creating && !empty && (
-          <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
-            {t("tasks.new")}
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={t("tasks.title")}
+        action={
+          canCreate && !creating && !empty && (
+            <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
+              {t("tasks.new")}
+            </Button>
+          )
+        }
+      />
       <p className="muted">{t("tasks.intro")}</p>
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
       <div className="task-filters">

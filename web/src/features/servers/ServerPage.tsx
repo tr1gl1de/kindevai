@@ -9,6 +9,7 @@ import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -59,14 +60,16 @@ function ServerView({ runner: r }: { runner: Runner }) {
   const metrics = useNodeMetrics(r.id);
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/servers">{t("servers.back")}</Link>
-      </p>
-      <div className="page-head page-head-badges">
-        <PageHeading>{r.hostname}</PageHeading>
-        <ConnectionBadge runner={r} />
-        {metrics.data?.stale && metrics.data.receivedAt && <Badge tone="warning">{t("servers.staleBadge")}</Badge>}
-      </div>
+      <PageHeader
+        back={{ to: "/servers", label: t("servers.back") }}
+        title={r.hostname}
+        status={
+          <>
+            <ConnectionBadge runner={r} />
+            {metrics.data?.stale && metrics.data.receivedAt && <Badge tone="warning">{t("servers.staleBadge")}</Badge>}
+          </>
+        }
+      />
       <p className="muted server-links">
         {t("servers.runnerCardHint")} <Link to={`/runners/${encodeURIComponent(r.id)}`}>{t("servers.runnerCard")}</Link>
       </p>

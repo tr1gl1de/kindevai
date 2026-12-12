@@ -11,6 +11,7 @@ import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { TextField } from "../../ui/Field";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -78,14 +79,16 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/runners">{t("runners.back")}</Link>
-      </p>
-      <div className="page-head page-head-badges">
-        <PageHeading>{r.hostname}</PageHeading>
-        <StatusBadge status={r.status} />
-        {r.status !== "pending" && r.status !== "revoked" && <AvailabilityBadge availability={r.availability} />}
-      </div>
+      <PageHeader
+        back={{ to: "/runners", label: t("runners.back") }}
+        title={r.hostname}
+        status={
+          <>
+            <StatusBadge status={r.status} />
+            {r.status !== "pending" && r.status !== "revoked" && <AvailabilityBadge availability={r.availability} />}
+          </>
+        }
+      />
       {r.status === "approved" && r.availability === "unreachable" && <p className="warning">{t("runners.unreachableNotice")}</p>}
       {r.status === "revoked" && <p className="warning">{t("runners.revokedNotice")}</p>}
       {r.status === "disabled" && <p className="warning">{t("runners.disabledNotice")}</p>}

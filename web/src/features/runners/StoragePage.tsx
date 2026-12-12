@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { SpaceConsumer, StorageForecast, StorageMachine, StorageMachineDetail, StorageVolume } from "../../api/types";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { Segmented } from "../../ui/Segmented";
 import { errorMessage } from "../../ui/errors";
 import { LevelBadge } from "../../ui/Badge";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -45,15 +46,12 @@ export function StoragePage() {
         </>
       ) : (
         <>
-          <fieldset className="segmented">
-            <legend>{t("storagePage.window")}</legend>
-            {([7, 30] as const).map((d) => (
-              <label key={d}>
-                <input type="radio" name="storage-days" value={d} checked={days === d} onChange={() => setDays(d)} />
-                {t("storagePage.days", { count: d })}
-              </label>
-            ))}
-          </fieldset>
+          <Segmented
+            label={t("storagePage.window")}
+            value={days}
+            onChange={setDays}
+            options={([7, 30] as const).map((d) => ({ value: d, label: t("storagePage.days", { count: d }) }))}
+          />
           {machines.map((m) => (
             <MachineSection key={m.id} m={m} days={days} />
           ))}

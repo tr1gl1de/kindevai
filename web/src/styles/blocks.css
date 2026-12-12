@@ -119,19 +119,6 @@ legend {
 textarea {
   resize: vertical;
 }
-.filter-group {
-  border: none;
-  padding: 0;
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin: var(--space-16) 0;
-}
-.filter-group .button[aria-pressed="true"] {
-  font-weight: 700;
-  border-width: 2px;
-}
 .risk-L2,
 .risk-L3,
 .approval-pending {

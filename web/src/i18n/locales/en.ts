@@ -6,6 +6,11 @@ export const en = {
     sortDefault: "Default order",
     sortAscending: "{{column}}, ascending",
     sortDescending: "{{column}}, descending",
+    details: "Details",
+    filters: "Filters",
+    filtersSet: "Filters: {{count}}",
+    clearFilters: "Clear filters",
+    showResults: "Show results",
     learnMore: "Learn more",
     // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
     timeAgo: "{{duration}} ago",
@@ -449,6 +454,7 @@ export const en = {
     err_link_not_confirmed: "Confirm the link in Telegram first.",
   },
   alerts: {
+    filters: "Filter alerts",
     title: "Alerts",
     intro: "Problems Kindevai found, such as unreachable runners or disks filling up.",
     introMore: "Nothing is changed automatically. Acknowledge an alert when you are on it; resolve or dismiss it when it is done.",
@@ -564,6 +570,7 @@ export const en = {
     saved: "Notification settings saved.",
   },
   approvals: {
+    filters: "Filter approvals",
     title: "Approvals",
     detailTitle: "Approval", // KIN-187: the heading of its page while the data is missing
     intro: "Plans rated L2/L3 and steps that went beyond their approved scope wait here for the Owner.",
@@ -744,6 +751,7 @@ export const en = {
     readOnly: "Only the Owner can change the policy.",
   },
   tasks: {
+    filters: "Filter tasks",
     title: "Tasks",
     detailTitle: "Task", // KIN-187: the heading of its page while the data is missing
     projectLink: "Tasks of this project",
@@ -2762,7 +2770,6 @@ export const en = {
     empty: "No GitHub runners yet",
     emptyHint: "Deployed runners appear here with their state, limits and the reason for any pause.",
     noMatch: "No runner matches these filters.",
-    clearFilters: "Clear filters",
     filters: "Filter runners",
     filterServer: "Server",
     filterRepo: "Repository",
@@ -3834,8 +3841,6 @@ export const en = {
     from: "From",
     to: "To",
     toBeforeFrom: "The end date must not be before the start date.",
-    apply: "Apply filters",
-    reset: "Clear filters",
     time: "Time",
     kindCode: "Event code",
     details: "Details",
@@ -4268,6 +4273,7 @@ export const en = {
     creating: "Creating…",
     cancel: "Cancel",
     created: "{{key}} created in {{column}}.",
+    openCreated: "Open",
     titleRequired: "Enter a title for the card.",
     rateLimited: "Too many new cards in a minute. Wait a moment and try again.",
     readOnly: "You can view this board. Only project members can move and create cards.",

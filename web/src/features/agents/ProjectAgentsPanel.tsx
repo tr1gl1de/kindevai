@@ -40,14 +40,16 @@ export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
   type Row = NonNullable<typeof settings.data>["agents"][number];
   const columns: Column<Row>[] = [
     { key: "cli", header: t("agents.cliColumn"), render: (a) => <strong>{t(`agents.cli_${a.agent}`)}</strong> },
-    { key: "global", header: t("agents.globalColumn"), render: (a) => t(a.global ? "agents.enabled" : "agents.disabledGlobally") },
+    { key: "global", inList: "facts", header: t("agents.globalColumn"), render: (a) => t(a.global ? "agents.enabled" : "agents.disabledGlobally") },
     {
       key: "project",
+      inList: "status",
       header: t("agents.projectColumn"),
       render: (a) => <span className="badge">{t(a.effective ? "agents.inUse" : "agents.notInUse")}</span>,
     },
     {
       key: "actions",
+      inList: "actions",
       header: t("agents.actionsColumn"),
       render: (a) => {
         const cli = t(`agents.cli_${a.agent}`);

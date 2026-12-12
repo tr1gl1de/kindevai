@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
-import { Toolbar } from "../../ui/Toolbar";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
+import { FilterBar } from "../../ui/FilterBar";
+import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -33,13 +34,17 @@ export function AlertsPage() {
     <>
       <PageHeading>{t("alerts.title")}</PageHeading>
       <Intro text={t("alerts.intro")} more={t("alerts.introMore")} />
-      <Toolbar label={t("alerts.filterLabel")} className="filter-group">
-        {filters.map((f) => (
-          <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
-            {t(`alerts.filter_${f}`)}
-          </Button>
-        ))}
-      </Toolbar>
+      <FilterBar
+        label={t("alerts.filters")}
+        lead={
+          <Segmented
+            label={t("alerts.filterLabel")}
+            value={filter}
+            onChange={setFilter}
+            options={filters.map((f) => ({ value: f, label: t(`alerts.filter_${f}`) }))}
+          />
+        }
+      />
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
@@ -160,12 +165,14 @@ function AlertTable({ items }: { items: Alert[] }) {
   const columns: Column<Alert>[] = [
     {
       key: "severity",
+      inList: "status",
       header: t("alerts.colSeverity"),
       render: (a) => <LevelBadge level={a.severity}>{t(`alerts.severity_${a.severity}`)}</LevelBadge>,
       sortValue: (a) => severityRank[a.severity],
     },
     {
       key: "alert",
+      inList: "title",
       header: t("alerts.colAlert"),
       render: (a) => (
         <>
@@ -180,18 +187,21 @@ function AlertTable({ items }: { items: Alert[] }) {
     { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
     {
       key: "seen",
+      inList: "facts",
       header: t("alerts.colSeen"),
       render: (a) => <RelativeTime iso={a.lastSeenAt} />,
       sortValue: (a) => a.lastSeenAt,
     },
     {
       key: "state",
+      inList: "facts",
       header: t("alerts.colState"),
       render: (a) => <span className="badge">{t(`alerts.state_${a.state}`)}</span>,
       hideBelow: 900,
     },
     {
       key: "actions",
+      inList: "actions",
       header: t("alerts.colActions"),
       // KIN-186: one visible action, the next step of the alert's lifecycle; the others in its "…" menu.
       render: (a) => {
@@ -239,7 +249,7 @@ function AlertTable({ items }: { items: Alert[] }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
-        cardsBelow={LIST_CARDS_BELOW}
+        listBelow={DENSE_LIST_BELOW}
       />
       {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
     </>

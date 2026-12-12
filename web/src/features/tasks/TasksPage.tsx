@@ -4,9 +4,11 @@ import { Link, useNavigate } from "react-router";
 import type { Project, TaskList, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { FilterBar } from "../../ui/FilterBar";
+import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
@@ -58,17 +60,23 @@ export function TasksPage() {
 
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("tasks.title")}</PageHeading>
-        {canCreate && !creating && !empty && (
-          <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
-            {t("tasks.new")}
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={t("tasks.title")}
+        action={
+          canCreate && !creating && !empty && (
+            <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
+              {t("tasks.new")}
+            </Button>
+          )
+        }
+      />
       <p className="muted">{t("tasks.intro")}</p>
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
-      <div className="task-filters">
+      <FilterBar
+        label={t("tasks.filters")}
+        active={[projectId, state].filter(Boolean).length}
+        onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
+      >
         <SelectField label={t("tasks.filterProject")} value={projectId} onChange={(e) => setFilter("projectId", e.target.value)}>
           <option value="">{t("tasks.allProjects")}</option>
           {(projects.data ?? []).map((p) => (
@@ -85,7 +93,7 @@ export function TasksPage() {
             </option>
           ))}
         </SelectField>
-      </div>
+      </FilterBar>
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
@@ -146,6 +154,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "project",
+      inList: "facts",
       className: "cell-clip",
       header: t("tasks.colProject"),
       render: (task) => names.get(task.projectId) ?? task.projectId,
@@ -153,6 +162,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "state",
+      inList: "status",
       header: t("tasks.colState"),
       render: (task) => (
         <>
@@ -174,6 +184,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     { key: "calendar", header: t("tasks.colCalendar"), render: (task) => <CalendarValue time={task.time} />, hideBelow: 1100, className: "cell-nowrap" },
     {
       key: "created",
+      inList: "facts",
       hideBelow: 880,
       className: "cell-nowrap",
       header: t("tasks.colCreated"),
@@ -189,7 +200,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
         rows={items}
         rowKey={(task) => task.id}
         rowHref={(task) => `/tasks/${encodeURIComponent(task.id)}`}
-        cardsBelow={LIST_CARDS_BELOW}
+        listBelow={DENSE_LIST_BELOW}
       />
     </div>
   );

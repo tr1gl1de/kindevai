@@ -8,6 +8,7 @@ import { useTask } from "../features/tasks/api";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { BrandLogo } from "../ui/BrandLogo";
 import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
+import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
@@ -66,10 +67,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
             aria-controls="context-panel"
             onClick={panel.toggle}
           >
-            <svg className="menu-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M15 4v16" />
-            </svg>
+            <Icon name="panel" className="menu-icon" />
             <span className="panel-toggle-label">{t("workspace.panelToggle")}</span>
           </button>
           <UserMenu me={me} themeChoice={!telegram} />

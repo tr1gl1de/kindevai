@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { Approval } from "../../api/types";
-import { Button } from "../../ui/Button";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
-import { Toolbar } from "../../ui/Toolbar";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
+import { FilterBar } from "../../ui/FilterBar";
+import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useApprovals, type ApprovalFilter } from "./api";
@@ -24,13 +24,17 @@ export function ApprovalsPage() {
     <>
       <PageHeading>{t("approvals.title")}</PageHeading>
       <Intro text={t("approvals.intro")} more={t("approvals.introMore")} />
-      <Toolbar label={t("approvals.filterLabel")} className="filter-group">
-        {filters.map((f) => (
-          <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
-            {t(`approvals.filter_${f}`)}
-          </Button>
-        ))}
-      </Toolbar>
+      <FilterBar
+        label={t("approvals.filters")}
+        lead={
+          <Segmented
+            label={t("approvals.filterLabel")}
+            value={filter}
+            onChange={setFilter}
+            options={filters.map((f) => ({ value: f, label: t(`approvals.filter_${f}`) }))}
+          />
+        }
+      />
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
@@ -64,6 +68,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
     },
     {
       key: "request",
+      inList: "facts",
       header: t("approvals.colRequest"),
       render: (a) => (
         <>
@@ -72,16 +77,17 @@ function ApprovalTable({ items }: { items: Approval[] }) {
         </>
       ),
     },
-    { key: "risk", header: t("approvals.colRisk"), render: (a) => <RiskBadge risk={a.risk} />, sortValue: (a) => a.risk },
+    { key: "risk", inList: "status", header: t("approvals.colRisk"), render: (a) => <RiskBadge risk={a.risk} />, sortValue: (a) => a.risk },
     { key: "revision", header: t("approvals.colRevision"), render: (a) => a.planRevision, hideBelow: 1000 },
     {
       key: "requested",
+      inList: "facts",
       header: t("approvals.colRequested"),
       render: (a) => <RelativeTime iso={a.requestedAt} />,
       sortValue: (a) => a.requestedAt,
       className: "cell-nowrap",
     },
-    { key: "state", header: t("approvals.colState"), render: (a) => <StateBadge state={a.state} /> },
+    { key: "state", inList: "status", header: t("approvals.colState"), render: (a) => <StateBadge state={a.state} /> },
   ];
   return (
     <DataTable
@@ -90,7 +96,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
       rows={items}
       rowKey={(a) => a.id}
       rowHref={(a) => `/approvals/${encodeURIComponent(a.id)}`}
-      cardsBelow={LIST_CARDS_BELOW}
+      listBelow={DENSE_LIST_BELOW}
     />
   );
 }

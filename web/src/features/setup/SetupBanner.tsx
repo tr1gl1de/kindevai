@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
 import { FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { Meter } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
@@ -74,7 +74,7 @@ function Progress({ onSettled }: { onSettled?: () => void }) {
             setError(undefined);
             dismiss.mutate(undefined, {
               onSuccess: () => notify(t("setupGuide.dismissed")),
-              onError: (err) => setError(errorMessage(t, err)),
+              onError: (err) => setError(coreErrorMessage(t, err)),
             });
           }}
         >

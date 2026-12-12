@@ -9,6 +9,7 @@ import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { agentLabel } from "../../ui/labels";
+import { Segmented } from "../../ui/Segmented";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { useProjects } from "../projects/api";
@@ -64,15 +65,7 @@ function Queues({ q }: { q: AgentQueues }) {
   const choose = (v: QueueView) => setParams(v === "order" ? {} : { view: v }, { replace: true });
   return (
     <>
-      <fieldset className="segmented queue-views">
-        <legend>{t("queues.viewLabel")}</legend>
-        {VIEWS.map((v) => (
-          <label key={v}>
-            <input type="radio" name="queue-view" checked={view === v} onChange={() => choose(v)} />
-            {t(`queues.view_${v}`)}
-          </label>
-        ))}
-      </fieldset>
+      <Segmented label={t("queues.viewLabel")} value={view} onChange={choose} options={VIEWS.map((v) => ({ value: v, label: t(`queues.view_${v}`) }))} />
       {q.paused && <p className="warning">{t("queues.paused")}</p>}
       {!idle && <p className="muted small">{t("queues.etaNote")}</p>}
       {view === "order" && (idle ? <Idle /> : <StartOrder q={q} waiting={waiting} names={names} />)}

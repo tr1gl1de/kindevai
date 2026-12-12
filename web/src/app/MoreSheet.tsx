@@ -14,7 +14,7 @@ export function MoreSheet({ owner, shown, current, onClose }: {
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog title={t("nav.more")} onClose={onClose}>
+    <Dialog title={t("nav.more")} size="sm" onClose={onClose} footer={<Button onClick={onClose}>{t("nav.close")}</Button>}>
       <div className="nav-sheet">
         {navSections(owner).map(({ label, pages }) => (
           <NavGroup key={label} label={t(label)}>
@@ -26,7 +26,6 @@ export function MoreSheet({ owner, shown, current, onClose }: {
           </NavGroup>
         ))}
       </div>
-      <Button onClick={onClose}>{t("nav.close")}</Button>
     </Dialog>
   );
 }

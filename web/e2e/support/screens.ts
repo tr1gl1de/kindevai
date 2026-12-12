@@ -188,7 +188,7 @@ export const screens: Screen[] = [
       },
     },
     open: async (page) => {
-      await page.locator(".details-toggle").nth(1).click();
+      await page.locator(".details-toggle, .data-list-toggle").nth(1).click();
       await page.mouse.move(0, 0);
     },
   },

@@ -4,7 +4,7 @@ import type { ConnectionCheck } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { useDemo } from "../demo/api"; // already in the shell (DemoBadge)
 import { useIntegrations } from "../integrations/queries";
 import { useSetupGuide } from "../setup/api"; // already on the Overview (SetupBanner)
@@ -53,7 +53,7 @@ export function IntegrationsCard() {
       }
     >
       {failed ? (
-        <ErrorState message={errorMessage(t, failed.error)} onRetry={() => [integ, tg].forEach((q) => q.isError && void q.refetch())} />
+        <ErrorState message={coreErrorMessage(t, failed.error)} onRetry={() => [integ, tg].forEach((q) => q.isError && void q.refetch())} />
       ) : rows.length === 0 ? (
         <Skeleton lines={2} />
       ) : (

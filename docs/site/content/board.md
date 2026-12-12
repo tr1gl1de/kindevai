@@ -58,10 +58,10 @@ If the agent is working on the card, moving it to Backlog, To do or Done cancels
 ## Adding and finding cards
 
 **Add card** at the foot of a column creates a card there: type a title and press ++enter++. The form stays open for the
-next card.
+next card; **Open** in the message leads to the one just created.
 
 Filter by text or key, assignee, label, priority, or **Blocked only**. The filters are part of the page address, so you
-can bookmark a filtered board or send the link to a teammate.
+can bookmark a filtered board or send the link to a teammate. On a phone, **Filters** opens everything but the search.
 
 The board updates itself every 5 seconds while its tab is visible.
 

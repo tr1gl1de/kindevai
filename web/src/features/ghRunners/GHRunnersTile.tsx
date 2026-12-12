@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Card } from "../../ui/Card";
 import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { formatBytes } from "../../ui/format";
 import { Skeleton } from "../../ui/Skeleton";
 import { useGHRunners } from "./api";
@@ -41,7 +41,7 @@ export function GHRunnersTile() {
   return (
     <Card title={t("ghRunners.tile")} className="gh-tile" actions={actions}>
       {q.isError ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+        <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
         <Skeleton lines={2} />
       ) : !s ? (

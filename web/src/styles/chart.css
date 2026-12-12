@@ -1,0 +1,101 @@
+/* Charts (KIN-270, web/src/ui/chart): columns and lines share the plot, axis line, tooltip and data table. Every colour
+   has 3:1 or more against the surface in both themes (dataviz validator). */
+.chart {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.chart-plot {
+  position: relative;
+  flex: 1 1 140px;
+  min-height: 140px;
+  touch-action: pan-y;
+}
+.chart-plot > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.chart-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.chart-tooltip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--hairline) var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chart-baseline {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.chart-column {
+  fill: var(--accent);
+}
+.chart-column.active {
+  fill: var(--text); /* the hovered one; its value is in the tooltip and the table */
+}
+.chart[data-kind="line"] .chart-plot {
+  flex: none;
+  height: 160px;
+  border-left: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+.chart[data-kind="line"] :is(.chart-plot, .chart-axis) {
+  margin-right: var(--space-48); /* room for the guides' labels */
+}
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart-guide {
+  stroke: var(--warn-border);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.chart-guide[data-tone="danger"] {
+  stroke: var(--danger);
+}
+.chart-guide-label {
+  position: absolute;
+  left: 100%;
+  transform: translateY(-50%);
+  padding-left: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+}
+.chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart-crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.chart-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: calc(-1 * var(--space-4)) 0 0 calc(-1 * var(--space-4));
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}

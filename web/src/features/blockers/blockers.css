@@ -1,17 +1,4 @@
 /* KIN-247: who and where blocks which task (Brand System v1.0 tokens only). */
-.blocker-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-12) var(--space-16);
-  margin: var(--space-16) 0;
-}
-.blocker-filters .field {
-  margin: 0;
-}
-.blocker-filters .blocker-scope {
-  margin: 0;
-}
 .blocker-group + .blocker-group {
   margin-top: calc(var(--space-16) * 1.5);
 }
@@ -96,20 +83,6 @@
 .blocker-path li + li::before {
   content: "→ " / "";
   color: var(--muted);
-}
-/* Phones: the selects pair up instead of a column of five. */
-@media (max-width: 767.98px) {
-  .blocker-filters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-12);
-  }
-  .blocker-filters .blocker-scope {
-    grid-column: 1 / -1;
-  }
-  .blocker-filters select {
-    width: 100%;
-  }
 }
 /* Wide: the action sits at the card's right, level with the title. */
 @media (min-width: 1024px) {

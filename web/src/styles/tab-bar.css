@@ -76,29 +76,3 @@
     display: none;
   }
 }
-
-/* "More": the rest of the menu as a sheet on the bottom edge, in a dialog (ui/Dialog.tsx). */
-@keyframes sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
-}
-.dialog-backdrop:has(.nav-sheet) {
-  place-items: end center;
-  padding: 0;
-}
-.dialog:has(.nav-sheet) {
-  max-width: var(--width-form);
-  padding: var(--space-16) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  animation: sheet-in var(--motion-base) var(--ease-enter);
-}
-.nav-sheet {
-  margin-bottom: var(--space-16);
-}
-.dialog:has(.nav-sheet) > .button {
-  width: 100%;
-}

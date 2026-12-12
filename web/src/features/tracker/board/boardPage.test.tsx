@@ -328,6 +328,9 @@ describe("board page", () => {
     await user.keyboard("{Enter}");
     await waitFor(() => expect(creates).toEqual([{ title: "New one", columnId: "todo" }]));
     await expectStatus("DEMO-5 created in To do.");
+    // KIN-270: the message leads to the new card; the form stays open for the next one until then.
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(screen.queryByLabelText("Card title")).not.toBeInTheDocument());
   });
 
   it("shows one column at a time on a phone, with a column switcher", async () => {

@@ -256,13 +256,15 @@ function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: bo
     },
     {
       key: "created",
+      inList: "facts",
       header: t("review.created"),
       sortValue: (it) => it.createdAt,
       render: (it) => <time dateTime={it.createdAt}>{formatDateTime(it.createdAt, lang)}</time>,
     },
-    { key: "creator", header: t("review.creator"), render: (it) => actorLabel(t, it.creator) },
+    { key: "creator", inList: "facts", header: t("review.creator"), render: (it) => actorLabel(t, it.creator) },
     {
       key: "state",
+      inList: "status",
       header: t("review.state"),
       render: (it) => <Badge tone={STATE_TONE[it.state]}>{t(`review.state_${it.state}`)}</Badge>,
     },
@@ -282,9 +284,9 @@ function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: bo
 
 function changeCols(t: T, lang: string): Column<AuditEvent>[] {
   return [
-    { key: "time", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
-    { key: "actor", header: t("audit.actor"), render: (e) => actorLabel(t, e.actor) },
-    { key: "kind", header: t("audit.kind"), render: (e) => kindLabel(t, e.kind) },
+    { key: "time", inList: "facts", header: t("audit.time"), render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    { key: "actor", inList: "facts", header: t("audit.actor"), render: (e) => actorLabel(t, e.actor) },
+    { key: "kind", inList: "title", header: t("audit.kind"), render: (e) => kindLabel(t, e.kind) },
     { key: "details", header: t("audit.details"), render: (e) => <EventDetails event={e} /> },
   ];
 }

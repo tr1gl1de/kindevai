@@ -4,7 +4,8 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me } from "../../api/types";
 import { TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -28,14 +29,16 @@ export function ProjectsPage({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("projects.title")}</PageHeading>
-        {isOwner && !creating && !empty && (
-          <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
-            {t("projects.new")}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title={t("projects.title")}
+        action={
+          isOwner && !creating && !empty && (
+            <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
+              {t("projects.new")}
+            </button>
+          )
+        }
+      />
       {creating && <NewProjectForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
       {projects.isPending && <Skeleton variant="table" columns={3} />}
       {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}

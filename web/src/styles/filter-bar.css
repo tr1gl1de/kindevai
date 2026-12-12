@@ -1,0 +1,55 @@
+/* Filters of a list (KIN-270, web/src/ui/FilterBar.tsx): one line of fields, their labels above them; on a phone the
+   line holds the main filter and the "Filters" button, and the fields stack in its sheet. */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-12);
+  margin: var(--space-16) 0;
+}
+.filter-bar .segmented {
+  margin: 0;
+}
+.filter-bar > .field {
+  flex: 1 1 7rem; /* five fit on one line beside the context panel */
+  min-width: 0;
+}
+.filter-bar > .field > :is(input, select) {
+  min-width: 0;
+}
+/* A date and its calendar button do not shrink; the other fields give way. */
+.filter-bar > .field:has(> [type="date"]) {
+  flex: 1 0 10.25rem;
+}
+/* The pills are as tall as the fields beside them. */
+.filter-bar .segmented input {
+  min-height: 0;
+}
+/* An error or a hint under one field leaves the others where they are. */
+.filter-bar:has(> .field > p) {
+  align-items: flex-start;
+}
+.filter-sheet {
+  display: grid;
+  gap: var(--space-16);
+}
+.filter-sheet .field {
+  max-width: none;
+}
+.filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.filter-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--control);
+}
+@media (max-width: 767.98px) {
+  .filter-bar > .field {
+    flex: 1 1 10rem; /* the search shares its line with "Filters" */
+  }
+}

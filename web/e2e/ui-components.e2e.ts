@@ -1,0 +1,106 @@
+import { expect } from "@playwright/test";
+import { axeViolations, unknownViolations } from "./support/axe";
+import type { Variant } from "./support/matrix";
+import { ids, prepare, settle, test } from "./support/page";
+import { screens, type Screen } from "./support/screens";
+import { smallTouchTargets } from "./support/touch";
+
+// KIN-270: what jsdom cannot show about the shared components: the browser's own focus trap and inert page behind a
+// dialog, list rows' heights, and the narrowest phone. Once per theme and language, on the desktop or on the phone.
+test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+const screen = (name: string): Screen => screens.find((s) => s.name === name)!;
+const only = (name: string, where: string[]) => test.skip(!where.includes(name), "checked in other variants");
+
+test("a dialog keeps the focus inside, the page behind it inert, and gives the focus back", async ({ page, errors }, info) => {
+  only(info.project.name, ["desktop-light-en"]);
+  const s = screen("runner-add");
+  await prepare(page, info.project.metadata as Variant, s);
+  await page.goto(s.path(ids()));
+  await settle(page);
+  const opener = page.getByRole("button", { name: "Add runner" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Add runner" });
+  await expect(dialog.getByRole("heading", { name: "Add runner" })).toBeFocused();
+  await expect(dialog.locator(".add-runner-token")).toBeVisible();
+  expect(await dialog.evaluate((d) => d.matches(":modal"))).toBe(true);
+  // Tab goes round the dialog; between rounds the browser's own controls (then nothing on the page) have it.
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press(key);
+      expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("dialog"))).toBe(true);
+    }
+  }
+  // A click on the page behind does nothing, and neither closes the dialog.
+  const link = (await page.getByRole("link", { name: "Projects", includeHidden: true }).first().boundingBox())!;
+  await page.mouse.click(link.x + 5, link.y + 5);
+  await expect(dialog).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/runners");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("filters open in a sheet at the bottom edge and apply at once", async ({ page, errors }, info) => {
+  only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
+  const variant = info.project.metadata as Variant;
+  await prepare(page, variant, screen("tasks"));
+  await page.goto("/tasks");
+  await settle(page);
+  const ru = variant.lang === "ru";
+  await page.getByRole("button", { name: ru ? "Фильтры" : "Filters" }).click();
+  const sheet = page.getByRole("dialog");
+  const box = (await sheet.boundingBox())!;
+  expect(Math.round(box.width)).toBe(variant.viewport.width);
+  expect(Math.round(box.y + box.height)).toBe(variant.viewport.height);
+  expect(unknownViolations(await axeViolations(page), "tasks", variant)).toEqual([]);
+  expect(await smallTouchTargets(page)).toEqual([]);
+  await sheet.getByLabel(ru ? "Состояние" : "State").selectOption("COMPLETED");
+  await expect(page).toHaveURL(/state=COMPLETED/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: ru ? "Фильтры: 1" : "Filters: 1" })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("a task is a list row of at most 96 px on a phone", async ({ page }, info) => {
+  only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
+  await prepare(page, info.project.metadata as Variant, screen("tasks"));
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/tasks");
+    await settle(page);
+    const heights = await page.locator(".data-list-row").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(10);
+    expect(heights.reduce((a, b) => a + b, 0) / heights.length, `average row height at ${width} px`).toBeLessThanOrEqual(96);
+  }
+});
+
+test("the lists and their filters fit a 320 px phone", async ({ page }, info) => {
+  only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
+  await prepare(page, info.project.metadata as Variant, screen("tasks"));
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of ["/tasks", "/approvals", "/alerts", "/blockers", "/runners", "/servers", "/github-runners", "/users", "/audit"]) {
+    await page.goto(path);
+    await settle(page);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect.soft(wide, `horizontal scroll on ${path} (px)`).toBeLessThanOrEqual(0);
+    expect.soft(await smallTouchTargets(page), `touch targets on ${path}`).toEqual([]);
+  }
+});
+
+test("filters keep to one line beside the context panel", async ({ page }, info) => {
+  only(info.project.name, ["desktop-light-en"]);
+  await prepare(page, info.project.metadata as Variant, screen("tasks"));
+  for (const path of ["/tasks", "/blockers", "/github-runners", "/audit"]) {
+    await page.goto(path);
+    await settle(page);
+    // KIN-271: the panel is closed on these pages until the user opens it; the choice then stays.
+    const panel = page.getByRole("button", { name: "Context panel" });
+    if ((await panel.getAttribute("aria-expanded")) === "false") await panel.click();
+    await settle(page);
+    const bottoms = await page.locator(".filter-bar > *").evaluateAll((xs) => xs.map((x) => Math.round(x.getBoundingClientRect().bottom)));
+    expect.soft(Math.max(...bottoms) - Math.min(...bottoms), `lines of filters on ${path}`).toBeLessThanOrEqual(8);
+    const spill = await page.locator(".filter-bar .field").evaluateAll((xs) => xs.map((x) => Math.round(x.scrollWidth - x.clientWidth)));
+    expect.soft(Math.max(...spill), `fields wider than their place on ${path} (px)`).toBeLessThanOrEqual(0);
+  }
+});

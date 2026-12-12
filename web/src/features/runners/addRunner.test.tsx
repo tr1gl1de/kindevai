@@ -165,14 +165,10 @@ describe("add runner", () => {
     expect(await screen.findByText("secret-token-1")).toBeInTheDocument();
   });
 
-  it("opens from the Servers empty state, keeps the keyboard inside and closes with Escape", async () => {
+  it("opens from the Servers empty state, starts on its title and closes with Escape", async () => {
     controlPlane(release);
     const { dialog, user } = await open("/servers");
     expect(within(dialog).getByRole("heading", { level: 2, name: "Add runner" })).toHaveFocus();
-    for (let i = 0; i < 20; i++) {
-      await user.tab();
-      expect(dialog).toContainElement(document.activeElement as HTMLElement);
-    }
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add runner" })).toHaveFocus();

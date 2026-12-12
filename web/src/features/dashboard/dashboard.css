@@ -223,45 +223,13 @@
 /* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. KIN-185: the plot
    grows to the height of the card beside it, so no blank area is left under the chart. */
 .agent-hours,
-.agent-hours .card-body,
-.hours-chart {
+.agent-hours .card-body {
   display: flex;
   flex-direction: column;
 }
 .agent-hours .card-body,
-.hours-chart {
+.agent-hours .chart {
   flex: 1 1 auto;
-}
-.hours-chart {
-  margin: 0;
-}
-.hours-plot {
-  position: relative;
-  flex: 1 1 140px;
-  min-height: 140px;
-}
-.hours-plot svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.hours-plot .baseline {
-  stroke: var(--border-strong);
-  stroke-width: 1;
-}
-.hours-plot .column {
-  fill: var(--accent); /* 3:1 or more against the surface in both themes (dataviz validator) */
-}
-.hours-plot .column.active {
-  fill: var(--text); /* the hovered day; its value is in the tooltip and the table */
-}
-.hours-axis {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-8);
-  margin-top: var(--space-4);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
 }
 
 /* Recent activity: kind, subject with links, time; wraps on phones. KIN-185: one row per event in a wide card. */
@@ -432,7 +400,7 @@
   .stat-tile {
     padding: var(--space-8) var(--space-12);
   }
-  .hours-plot {
+  .agent-hours .chart-plot {
     min-height: 112px;
     flex-basis: 112px;
   }

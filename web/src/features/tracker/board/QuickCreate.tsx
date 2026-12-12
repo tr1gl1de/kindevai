@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { BoardColumn } from "../../../api/types";
 import { Button } from "../../../ui/Button";
@@ -17,6 +18,7 @@ const MAX_TITLE = 200;
 export function QuickCreate({ projectId, column }: { projectId: string; column: BoardColumn }) {
   const { t } = useTranslation();
   const notify = useNotify();
+  const navigate = useNavigate();
   const create = useCreateIssue(projectId);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -47,7 +49,9 @@ export function QuickCreate({ projectId, column }: { projectId: string; column: 
       {
         onSuccess: (card) => {
           setTitle("");
-          notify(t("board.created", { key: card.key, column: name }));
+          notify(t("board.created", { key: card.key, column: name }), {
+            action: { label: t("board.openCreated"), run: () => void navigate(`/issues/${encodeURIComponent(card.key)}`) },
+          });
           input.current?.focus();
         },
         onError: (err) => {

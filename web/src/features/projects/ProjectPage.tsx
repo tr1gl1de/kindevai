@@ -11,7 +11,8 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { Tabs } from "../../ui/Tabs";
-import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -39,7 +40,7 @@ type Tab = (typeof TABS)[number];
 const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 const RECENT = 5;
 /** KIN-182: three short columns fit a card beside the context panel; only phones get cards. */
-const RECENT_CARDS_BELOW = 480;
+const RECENT_LIST_BELOW = 480;
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
@@ -129,18 +130,16 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/projects" className="tap-link">
-          {t("projects.back")}
-        </Link>
-      </p>
-      <div className="page-head">
-        <PageHeading>{p.name}</PageHeading>
-        <RoleLabel role={p.myRole} />
-        <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
-          {t("board.open")}
-        </Link>
-      </div>
+      <PageHeader
+        back={{ to: "/projects", label: t("projects.back"), className: "tap-link" }}
+        title={p.name}
+        status={<RoleLabel role={p.myRole} />}
+        secondary={
+          <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+            {t("board.open")}
+          </Link>
+        }
+      />
       <p className="muted project-slug">{p.slug}</p>
       <ProjectStats project={p} owner={owner} />
       <MuteProjectSwitch projectId={p.id} projectName={p.name} />
@@ -199,8 +198,8 @@ function Overview({ project }: { project: Project }) {
       render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
       className: "cell-main",
     },
-    { key: "state", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
-    { key: "updated", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
+    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
+    { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
   return (
@@ -230,7 +229,7 @@ function Overview({ project }: { project: Project }) {
           rows={recent}
           rowKey={(x) => x.id}
           rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
-          cardsBelow={RECENT_CARDS_BELOW}
+          listBelow={RECENT_LIST_BELOW}
           error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
           empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={4} />}
         />
@@ -270,7 +269,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
 
   const columns: Column<Member>[] = [
     { key: "login", header: t("members.login"), render: (m) => m.login, sortValue: (m) => m.login },
-    { key: "role", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
+    { key: "role", inList: "facts", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
     ...(canManage
       ? [
           {

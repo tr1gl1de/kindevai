@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "../ui/Icon";
 import type { NavPage } from "./navigation";
 
 /** One icon per menu item (KIN-157), the user menu's two and the tab bar's "More". */
@@ -56,10 +57,9 @@ const PATHS: Record<IconName, ReactNode> = {
 /** A decorative icon in the text colour: the text next to it names what it opens. */
 export function Glyph({ children }: { children: ReactNode }) {
   return (
-    <svg className="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <Icon className="nav-icon" strokeWidth={1.75}>
       {children}
-    </svg>
+    </Icon>
   );
 }
 

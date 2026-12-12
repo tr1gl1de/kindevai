@@ -136,7 +136,7 @@ export function Repositories({
 
   const columns: Column<ProjectRepository>[] = [
     { key: "repo", header: t("integrations.repository"), render: (r) => r.fullName, sortValue: (r) => r.fullName },
-    { key: "branch", header: t("integrations.integrationBranch"), render: (r) => r.integrationBranch },
+    { key: "branch", inList: "facts", header: t("integrations.integrationBranch"), render: (r) => r.integrationBranch },
     {
       key: "test",
       header: t("integrations.testCommand"),
@@ -144,6 +144,7 @@ export function Repositories({
     },
     {
       key: "protected",
+      inList: "below", // an unprotected branch is a warning: never behind a toggle
       header: t("integrations.protectedBranches"),
       className: "repo-cell",
       render: (r) => (

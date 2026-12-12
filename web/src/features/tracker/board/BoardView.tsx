@@ -14,7 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard } from "../../../api/types";
@@ -52,12 +52,15 @@ export function BoardView({
   filters,
   editable,
   filtered,
+  onHold,
 }: {
   projectId: string;
   board: Board;
   filters: BoardFilters;
   editable: boolean;
   filtered: boolean;
+  /** Tells the page a card is held (dragged or picked up), so the board does not reload under it. */
+  onHold: (holding: boolean) => void;
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -67,6 +70,9 @@ export function BoardView({
   const [announcement, setAnnouncement] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
   const [drag, setDrag] = useState<{ cardId: string; spot: Spot } | null>(null);
+  // A card just dropped, with the board it was dropped on: it stays in its new place until the optimistic board
+  // arrives (the mutation applies it a moment later), so it neither jumps back nor loses the focus.
+  const [placed, setPlaced] = useState<{ cardId: string; spot: Spot; on: Board } | null>(null);
   const [confirm, setConfirm] = useState<MoveVars | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [shownColumn, setShownColumn] = useState<string | null>(null);
@@ -84,8 +90,15 @@ export function BoardView({
   const view = useMemo(() => {
     if (picked) return moveTo(board, picked.cardId, picked.spot.columnId, picked.spot.index);
     if (drag) return moveTo(board, drag.cardId, drag.spot.columnId, drag.spot.index);
+    if (placed && placed.on === board) return moveTo(board, placed.cardId, placed.spot.columnId, placed.spot.index);
     return board;
-  }, [board, picked, drag]);
+  }, [board, picked, drag, placed]);
+
+  const holding = picked !== null || drag !== null;
+  useEffect(() => {
+    onHold(holding);
+    return () => onHold(false);
+  }, [holding, onHold]);
 
   const say = (text: string) => {
     // Empty first, so a repeated text is announced again.
@@ -102,7 +115,9 @@ export function BoardView({
   const commit = (cardId: string, columnId: string, index: number) => {
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
-    if (card && req) void send({ key: card.key, cardId, index, req });
+    if (!card || !req) return;
+    setPlaced({ cardId, spot: { columnId, index }, on: board });
+    void send({ key: card.key, cardId, index, req });
   };
 
   // mutateAsync: every move reports its own result (mutate's callbacks run only for the latest call).
@@ -120,16 +135,26 @@ export function BoardView({
 
   // ---- keyboard moves (on the card's move button)
 
-  // A moved card's element may be re-created in another column: keep focus on its move button.
+  // A moved card's element is re-created in another column (also when a move is cancelled or refused): the focus,
+  // dropped to the page then, goes back to its move button. Not after a pointer press: the user went elsewhere.
+  const keyboardCard = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!picked) return;
-    const handle = boardRef.current?.querySelector<HTMLElement>(`[data-move-handle="${globalThis.CSS.escape(picked.cardId)}"]`);
-    if (handle && document.activeElement !== handle) handle.focus();
-  }, [picked]);
+    const id = keyboardCard.current;
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    [...(boardRef.current?.querySelectorAll<HTMLElement>("[data-move-handle]") ?? [])].find((h) => h.dataset.moveHandle === id)?.focus();
+  }); // after every render: any of them may have re-created the card
+  useEffect(() => {
+    const forget = () => {
+      keyboardCard.current = null;
+    };
+    document.addEventListener("pointerdown", forget);
+    return () => document.removeEventListener("pointerdown", forget);
+  }, []);
 
   const pickUp = (card: IssueCard) => {
     const origin = spotOf(board, card.id);
     if (!origin || !editable) return;
+    keyboardCard.current = card.id;
     setPicked({ cardId: card.id, spot: origin });
     setShownColumn(origin.columnId);
     say(t("board.pickedUp", { key: card.key, ...position(origin, card.id) }));
@@ -212,10 +237,10 @@ export function BoardView({
   const onDragEnd = ({ over }: DragEndEvent) => {
     const d = drag;
     setDrag(null);
-    if (!d) return;
+    if (!d || !over) return; // released outside the columns: the card stays where it was
     const origin = spotOf(board, d.cardId);
     let index = d.spot.index;
-    if (over && columnOf(String(over.id)) === d.spot.columnId && !columnIds.includes(String(over.id))) {
+    if (columnOf(String(over.id)) === d.spot.columnId && !columnIds.includes(String(over.id))) {
       // The final place inside the column is where the card sits in the shown list.
       const i = columnCards(view, d.spot.columnId).findIndex((c) => c.id === String(over.id));
       if (i >= 0) index = i;
@@ -494,6 +519,7 @@ function CardActions({
         aria-describedby={instructionsId}
         aria-pressed={picked}
         onKeyDown={onHandleKey}
+        onKeyUp={(e) => e.key === " " && e.preventDefault()} // Firefox clicks a button on Space's keyup
         onClick={onHandleClick}
       >
         <Grip />

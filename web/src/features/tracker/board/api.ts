@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../../api/client";
 import type { Board, CreateIssueRequest, IssueDetail, MoveIssueRequest } from "../../../api/types";
-import { boardPath, moveTo, type BoardFilters } from "./model";
+import { boardPath, moveTo, spotOf, type BoardFilters } from "./model";
 
 // KIN-245: the board's data — a conditional GET polled while the page is visible, quick create and moves with an
 // optimistic update.
@@ -55,11 +55,11 @@ const moveKey = (projectId: string) => ["board-move", projectId] as const;
 
 /**
  * The project's board under the filters; polls while the tab is visible, except while a move is in flight (a poll
- * must not overwrite the optimistic board).
+ * must not overwrite the optimistic board) or a card is held (the cards must not shift under it).
  */
-export function useBoard(projectId: string, filters: BoardFilters) {
+export function useBoard(projectId: string, filters: BoardFilters, holding: boolean) {
   const path = boardPath(projectId, filters);
-  const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0;
+  const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0 || holding;
   return useQuery({
     queryKey: boardViewKey(projectId, filters),
     queryFn: ({ signal }) => fetchBoard(path, signal),
@@ -95,10 +95,12 @@ export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
       await qc.cancelQueries({ queryKey });
       const before = qc.getQueryData<Board>(queryKey);
       if (before) qc.setQueryData<Board>(queryKey, moveTo(before, v.cardId, v.req.columnId, v.index));
-      return { before };
+      return { from: before && spotOf(before, v.cardId) };
     },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.before) qc.setQueryData(queryKey, ctx.before);
+    // Only this card goes back: moves queued after it stay as shown, and cards keep the versions they have now.
+    onError: (_e, v, ctx) => {
+      const from = ctx?.from;
+      if (from) qc.setQueryData<Board>(queryKey, (b) => b && moveTo(b, v.cardId, from.columnId, from.index));
     },
     onSuccess: (d) => {
       qc.setQueryData<Board>(queryKey, (b) =>

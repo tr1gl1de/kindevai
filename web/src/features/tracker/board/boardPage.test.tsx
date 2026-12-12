@@ -199,6 +199,52 @@ describe("board page", () => {
     await waitFor(() => expect(keysOf("Backlog")).toEqual(["DEMO-1"]));
   });
 
+  it("keeps the focus on the card after a drop in another column, a cancelled move and a refused one", async () => {
+    setup();
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    const handle = () => screen.getByRole("button", { name: "Move DEMO-1" });
+    (await screen.findByRole("button", { name: "Move DEMO-1" })).focus();
+    await user.keyboard(" {ArrowRight}{Escape}");
+    expect(handle()).toHaveFocus();
+    await user.keyboard(" {ArrowRight} ");
+    expect(keysOf("In progress")).toEqual(["DEMO-1", "DEMO-4"]); // no jump back before the server answers
+    expect(handle()).toHaveFocus();
+    await expectStatus("DEMO-1 moved to In progress.");
+    expect(handle()).toHaveFocus();
+    server.use(http.post("/api/issues/:key/move", () => apiError(409, "conflict")));
+    await user.keyboard(" {ArrowLeft} ");
+    await expectStatus(/DEMO-1 was changed by someone else/);
+    await waitFor(() => expect(keysOf("In progress")).toEqual(["DEMO-1", "DEMO-4"]));
+    expect(handle()).toHaveFocus();
+  });
+
+  it("puts back only the refused card when another move is waiting", async () => {
+    setup();
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let releaseSecond = () => {};
+    const second = new Promise<void>((r) => (releaseSecond = r));
+    server.use(
+      http.post("/api/issues/:key/move", async ({ params }) => {
+        await (params.key === "DEMO-1" ? held : second);
+        return apiError(409, "conflict");
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    for (const key of ["DEMO-1", "DEMO-2"]) {
+      await user.click(await screen.findByRole("button", { name: `Actions for ${key}` }));
+      await user.click(screen.getByRole("menuitem", { name: "Move to Backlog" }));
+    }
+    await waitFor(() => expect(keysOf("Backlog")).toEqual(["DEMO-1", "DEMO-2"]));
+    release();
+    await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-3"]));
+    expect(keysOf("Backlog")).toEqual(["DEMO-2"]);
+    releaseSecond();
+    await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]));
+  });
+
   it("picks a card up when assistive technology activates the move button as a click", async () => {
     setup();
     await renderApp("/projects/p1/board");

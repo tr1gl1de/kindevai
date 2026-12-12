@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../../../api/client";
@@ -71,7 +71,8 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
     (q: string) => setParams((p) => writeFilters({ ...readFilters(p), q }, p), { replace: true }),
     [setParams],
   );
-  const board = useBoard(project.id, filters);
+  const [holding, setHolding] = useState(false);
+  const board = useBoard(project.id, filters, holding);
 
   return (
     <div className="board-page">
@@ -81,7 +82,7 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
       </div>
       <p className="muted board-intro">{editable ? t("board.intro") : t("board.readOnly")}</p>
       <BoardFilterBar filters={filters} onChange={setFilters} onSearch={setQuery} members={members.data ?? []} labels={board.data?.labels ?? []} />
-      <BoardData project={project} board={board} filters={filters} editable={editable} onClear={() => setFilters(NO_FILTERS)} />
+      <BoardData project={project} board={board} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );
 }
@@ -91,12 +92,14 @@ function BoardData({
   board,
   filters,
   editable,
+  onHold,
   onClear,
 }: {
   project: Project;
   board: ReturnType<typeof useBoard>;
   filters: BoardFilters;
   editable: boolean;
+  onHold: (holding: boolean) => void;
   onClear: () => void;
 }) {
   const { t } = useTranslation();
@@ -126,7 +129,7 @@ function BoardData({
           <p>{t("board.noMatchText")}</p>
         </EmptyState>
       ) : (
-        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable} filtered={filtered} />
+        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable} filtered={filtered} onHold={onHold} />
       )}
     </>
   );

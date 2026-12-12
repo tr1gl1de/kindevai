@@ -91,7 +91,12 @@ function SetupGuide() {
           {t("github.permNot")}
         </li>
         <li>{t("github.guideEvents")}</li>
+        <li>{t("github.guideFinish")}</li>
+        <li>{t("github.guideKey")}</li>
+        <li>{t("github.guideAppId")}</li>
         <li>{t("github.guideInstall")}</li>
+        <li>{t("github.guideConnect")}</li>
+        <li>{t("github.guideRepo")}</li>
         <li>{t("github.guideRuleset")}</li>
       </ol>
     </details>
@@ -200,7 +205,16 @@ export function GitHubSettings({ app }: { app: GitHubApp | null }) {
           ref={register("privateKey")}
           label={t("github.privateKey")}
           className="code-value"
-          hint={setHint(app?.privateKey, t("github.privateKeyHint"))}
+          hint={
+            <>
+              {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
+              {t("github.privateKeyHint")}{" "}
+              <a href="https://github.com/settings/apps" target="_blank" rel="noopener noreferrer">
+                {t("github.privateKeyLink")}
+              </a>
+              . {t("github.privateKeyOrg")}
+            </>
+          }
           keepHint
           error={errors.privateKey}
           autoComplete="off"

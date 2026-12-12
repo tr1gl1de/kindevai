@@ -40,3 +40,9 @@
 .project-tabs {
   margin-top: var(--space);
 }
+/* KIN-245: "Open board" right after the role, at the far end of the heading row. */
+@media (min-width: 768px) {
+  .project-board-link {
+    margin-inline-start: auto;
+  }
+}

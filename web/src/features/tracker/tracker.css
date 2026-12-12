@@ -1,0 +1,429 @@
+/* KIN-245: the kanban board (Brand System v1.0 tokens only; KB KIN-A-25). */
+
+.board-page {
+  min-width: 0;
+}
+.board-intro,
+.board-note {
+  max-width: var(--measure-long);
+  margin-top: 0;
+}
+
+/* ---- filters */
+.board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin: 0 0 var(--space);
+}
+.board-filters .field {
+  margin: 0;
+}
+.board-filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.board-filter-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--control);
+}
+
+/* ---- columns: a row that scrolls on its own; the page never scrolls sideways */
+.board-grid {
+  position: relative; /* contains the visually-hidden labels, which would otherwise widen the page */
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(272px, 1fr);
+  gap: 12px;
+  align-items: start;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 12px;
+  scroll-snap-type: x proximity;
+}
+.board-grid[data-one-column] {
+  grid-auto-flow: row;
+  grid-auto-columns: auto;
+  overflow-x: visible;
+}
+.board-loading {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  scroll-snap-align: start;
+  transition: border-color var(--motion-fast);
+}
+.board-column[data-over] {
+  border-color: var(--accent);
+}
+/* Over the WIP limit: a strong outline plus the written warning (never colour alone). */
+.board-column[data-wip="over"] {
+  border: 2px solid var(--warn-border);
+}
+.board-column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.board-column-head h2 {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  font-weight: 700;
+}
+.board-column-count {
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--text);
+}
+.board-column-count[data-wip="over"] {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
+}
+.board-wip-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.board-column-empty,
+.board-column-note {
+  margin: 0;
+  padding: 8px 4px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 8px; /* an empty column still takes a drop */
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- cards */
+.board-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 10px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+  touch-action: manipulation;
+  cursor: grab;
+}
+/* Priority as a stripe on the left edge; the card also says it in words. */
+.board-card[data-priority="critical"] {
+  box-shadow: inset 4px 0 0 var(--danger), 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.board-card[data-priority="high"] {
+  box-shadow: inset 4px 0 0 var(--primary), 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.board-card[data-picked] {
+  outline: 3px dashed var(--focus);
+  outline-offset: 2px;
+}
+.board-card[data-dragging] {
+  opacity: 0.4;
+}
+.board-card-overlay {
+  cursor: grabbing;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--text) 22%, transparent);
+}
+.board-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+/* A long key or priority name goes to a second line as a whole; neither breaks inside. */
+.board-card-ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+}
+.board-card-key {
+  margin: 0;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+}
+.board-priority {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+}
+.board-priority[data-priority="critical"] {
+  color: var(--danger);
+}
+.board-priority[data-priority="low"] {
+  color: var(--muted);
+}
+.board-card-actions {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  margin-block: -6px;
+}
+.board-move-handle {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: grab;
+}
+.board-move-handle:hover,
+.board-move-handle[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface);
+}
+.board-card-title {
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* The title is the card's open button: a 44 px tall hit area around one line of text, without the space. */
+.board-card-open {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  margin-block: -12px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.board-card-open:hover {
+  text-decoration: underline;
+}
+.board-card-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  border-inline-start: 3px solid var(--warn-border);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  overflow-wrap: anywhere;
+}
+.board-card-blocked svg {
+  flex: none;
+  margin-top: 2px;
+}
+.board-card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-card-labels li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  overflow-wrap: anywhere;
+}
+.board-label-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.board-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.board-card-task {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.board-card-estimate {
+  color: var(--muted);
+}
+.board-assignee {
+  margin-inline-start: auto;
+}
+.board-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.board-avatar[data-agent] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+/* ---- quick create */
+.board-add {
+  justify-content: flex-start;
+  width: 100%;
+}
+.board-create {
+  display: grid;
+  gap: 6px;
+}
+.board-create label {
+  font-weight: 600;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.board-create input {
+  width: 100%;
+}
+.board-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- phones and the Mini App: one column, chosen with the switcher */
+.board-switcher {
+  position: relative; /* as .board-grid */
+  min-inline-size: 0; /* a fieldset is as wide as its content by default */
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  padding: 2px;
+}
+.board-switcher label:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.board-switcher-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ---- the read-only card drawer (the card page is KIN-246) */
+.board-drawer-backdrop {
+  place-items: stretch end;
+  padding: 0;
+}
+.board-drawer {
+  max-width: min(480px, 100%);
+  height: 100%;
+  overflow-y: auto;
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) 20px;
+}
+.board-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.board-drawer h3 {
+  margin-bottom: 4px;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.board-drawer-text {
+  margin-top: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-column {
+    transition: none;
+  }
+}
+/* the drawer is a <dialog open> placed by its backdrop: no UA margins, borders or positioning */
+dialog.board-drawer {
+  position: static;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  color: var(--text);
+  background: var(--bg);
+}

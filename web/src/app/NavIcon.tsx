@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** The pages of the main navigation (KIN-157); each has one icon. */
 export type NavPage =
-  | "overview" | "projects" | "tasks" | "approvals" | "alerts"
+  | "overview" | "projects" | "board" | "tasks" | "approvals" | "alerts"
   | "servers" | "runners" | "ghRunners" | "agents" | "network" | "storage"
   | "users" | "integrations" | "telegram" | "maintenance" | "audit" | "account" | "security";
 
@@ -16,6 +16,13 @@ const PATHS: Record<NavPage, ReactNode> = {
     </>
   ),
   projects: <path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />,
+  // KIN-245: three kanban columns with cards
+  board: (
+    <>
+      <rect x="3.5" y="4" width="17" height="16" rx="2" />
+      <path d="M9.5 4v16M14.5 4v16M5.8 7.5h1.5M11.2 7.5h1.6M11.2 10.5h1.6M16.7 7.5h1.5" />
+    </>
+  ),
   tasks: <path d="m4 6.5 1.5 1.5L8 5.5M4 12.5 5.5 14 8 11.5M4 18.5 5.5 20 8 17.5M11 7h9M11 13h9M11 19h9" />,
   approvals: (
     <>

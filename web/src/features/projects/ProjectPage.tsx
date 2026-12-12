@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me, Member, Project, ProjectRole, TaskListItem } from "../../api/types";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
@@ -128,6 +128,9 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
       <div className="page-head">
         <PageHeading>{p.name}</PageHeading>
         <RoleLabel role={p.myRole} />
+        <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+          {t("board.open")}
+        </Link>
       </div>
       <p className="muted project-slug">{p.slug}</p>
       <ProjectStats project={p} owner={owner} />

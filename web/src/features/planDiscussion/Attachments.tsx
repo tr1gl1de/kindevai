@@ -156,7 +156,7 @@ function itemError(t: TFunction, i: DraftItem, lng: string): string | undefined 
 }
 
 /** A limit in bytes: whole MiB as "20 MiB" (the server's limits are binary), anything else as formatBytes. */
-function limitBytes(t: TFunction, b: number, lng: string): string {
+export function limitBytes(t: TFunction, b: number, lng: string): string {
   return b > 0 && b % (1 << 20) === 0 ? t("planDiscussion.attachments.mib", { n: b / (1 << 20) }) : formatBytes(b, lng);
 }
 

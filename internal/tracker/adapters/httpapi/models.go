@@ -213,3 +213,41 @@ type LabelRequest struct {
 	Name  string `json:"name"`
 	Color string `json:"color"` // #rrggbb, lower case
 }
+
+// CardAttachmentView is one file of a card (KIN-250): the plan chat's attachment shape plus its uploader. A purged
+// one (purgedAt, purgeReason task_finished | card_done | expired | deleted) keeps its metadata; its download is 410.
+type CardAttachmentView struct {
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Size         int64      `json:"size"`
+	ContentType  string     `json:"contentType"`
+	Kind         string     `json:"kind"` // image | video | text | document | archive
+	CreatedAt    time.Time  `json:"createdAt"`
+	UploadedBy   string     `json:"uploadedBy"`
+	UploaderName string     `json:"uploaderName,omitempty"`
+	PurgedAt     *time.Time `json:"purgedAt,omitempty"`
+	PurgeReason  string     `json:"purgeReason,omitempty"`
+	CanDelete    bool       `json:"canDelete"`
+}
+
+// CardAttachmentLimitsView bounds a card's files.
+type CardAttachmentLimitsView struct {
+	MaxFileBytes int64 `json:"maxFileBytes"`
+	MaxCardBytes int64 `json:"maxCardBytes"`
+	MaxCardFiles int   `json:"maxCardFiles"`
+}
+
+// CardAttachmentsView is GET /api/issues/{key}/attachments.
+type CardAttachmentsView struct {
+	Attachments []CardAttachmentView     `json:"attachments"`
+	Limits      CardAttachmentLimitsView `json:"limits"`
+	CanUpload   bool                     `json:"canUpload"`
+}
+
+// AttachmentErrorBody refuses a file: error is the code (file_too_large | card_too_large | too_many_files |
+// unsupported_type | empty_file | quota_exceeded | upload_busy), limit the limit reached.
+type AttachmentErrorBody struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Limit   int64  `json:"limit,omitempty"`
+}

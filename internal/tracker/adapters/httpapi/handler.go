@@ -46,6 +46,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/comments", h.addComment)
 	mux.HandleFunc("PATCH /api/issues/{key}/comments/{commentId}", h.editComment)
 	mux.HandleFunc("DELETE /api/issues/{key}/comments/{commentId}", h.deleteComment)
+	h.registerAttachments(mux)
 }
 
 func (h *Handler) logger() *slog.Logger {

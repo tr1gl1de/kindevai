@@ -164,18 +164,21 @@ func attachAttachmentTokens(ch *runnersapp.Channel, signer *runnerfiles.Signer) 
 	}
 }
 
-// startAttachmentSweep runs the attachment sweep every `every` until stop.
-func startAttachmentSweep(ctx context.Context, wf *workflowapp.Service, every time.Duration, logger *slog.Logger) (stop func()) {
+// startAttachmentSweep runs the attachment sweeps (the plan chat's, then the cards', KIN-250) every `every` until
+// stop.
+func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog.Logger, sweeps ...func(context.Context) (int, error)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
-			if n, err := wf.SweepAttachments(ctx); err != nil && ctx.Err() == nil {
-				logger.Error("attachment sweep", "err", err)
-			} else if n > 0 {
-				logger.Info("attachment sweep", "removed", n)
+			for _, sweep := range sweeps {
+				if n, err := sweep(ctx); err != nil && ctx.Err() == nil {
+					logger.Error("attachment sweep", "err", err)
+				} else if n > 0 {
+					logger.Info("attachment sweep", "removed", n)
+				}
 			}
 			select {
 			case <-ctx.Done():

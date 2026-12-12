@@ -77,7 +77,7 @@ func (s *shareEnv) fetch(method, path string) (*http.Response, string) {
 	s.t.Helper()
 	req, _ := http.NewRequestWithContext(s.t.Context(), method, s.url+path, nil)
 	req.Header.Set("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestShareLinkOneTimeRace(t *testing.T) {
 	for range n {
 		wg.Go(func() {
 			req, _ := http.NewRequestWithContext(t.Context(), "POST", s.url+s.path(out.URL), nil)
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := s.client.Do(req)
 			if err != nil {
 				codes <- 0
 				return

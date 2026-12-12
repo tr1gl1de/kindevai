@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps test-visual test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -48,11 +48,12 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh), all against fakes
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh), all against fakes
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
 	scripts/release-notes.test.sh
 	scripts/install.test.sh
+	scripts/visual.test.sh
 
 test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
 	go test -count=1 -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
@@ -73,22 +74,31 @@ else
 endif
 endif
 
-# KIN-155: visual regression + axe suite (Playwright) over a fresh demo seed in data/visual on this worktree's port.
-# Baselines: web/e2e/__screenshots__ (Linux + the Chromium pinned by @playwright/test). PW_ARGS passes Playwright
-# options, e.g. PW_ARGS="--project=desktop-light-en -g overview" or PW_ARGS=--last-failed.
-VISUAL_DIR := data/visual
 PW_ARGS ?=
 
 # PLAYWRIGHT_SKIP_BROWSER_GC: the browser cache is shared by every worktree and other Playwright installs; the
 # default install would delete the browser builds of other Playwright versions.
-visual-browser: web-deps ## install the pinned Chromium headless shell for the visual suite (once per machine)
+visual-browser: web-deps ## install the pinned Chromium headless shell for the demo flow and capture (once per machine)
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium $(if $(CI),--with-deps)
 
-test-visual: build visual-browser ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, against make demo data
-	cd web && npx playwright test $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(VISUAL_DIR); exit $$rc
+# KIN-155/KIN-293: visual regression + axe suite (Playwright) over a fresh demo seed, in the same pinned container here
+# and in CI (scripts/visual.sh; needs Docker). Baselines: web/e2e/__screenshots__. SCREENS/VARIANTS narrow any of these
+# targets; PW_ARGS passes other Playwright options, e.g. PW_ARGS=--last-failed.
+export SCREENS VARIANTS
 
-test-visual-update: build visual-browser ## re-record the baselines that changed (commit web/e2e/__screenshots__)
-	cd web && npx playwright test --update-snapshots=changed $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(VISUAL_DIR); exit $$rc
+visual-build: web-deps ## web assets + the static Linux binary the visual container runs
+	npm --prefix web run build
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=$(VERSION)" -o bin/visual/ai-platform ./cmd/ai-platform
+
+test-visual: visual-build ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, same result as CI
+	scripts/visual.sh check $(PW_ARGS)
+
+test-visual-quick: ## only some screens: make test-visual-quick SCREENS="overview board" [VARIANTS=desktop-light-en]
+	@[ -n "$(SCREENS)" ] || { echo 'usage: make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]'; exit 2; }
+	@$(MAKE) --no-print-directory test-visual
+
+test-visual-update: visual-build ## re-record the baselines that changed (web/e2e/__screenshots__)
+	scripts/visual.sh update $(PW_ARGS)
 
 # KIN-183/KIN-184: the investor demo path end to end (sign in → overview → create task → Plan with AI → merged →
 # artifact download → approve), on its own fresh wall-clock demo seed in data/demo-flow at http://localhost:<port>.
@@ -105,8 +115,8 @@ demo-capture: build visual-browser ## presentation kit: docs/demo/ screenshots +
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ffmpeg
 	cd web && npx playwright test --config playwright.capture.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(CAPTURE_DIR); exit $$rc
 
-test-visual-pull: ## copy the baselines CI recorded for this branch's last push into web/e2e/__screenshots__
-	scripts/visual-baselines.sh
+test-visual-pull: ## copy the baselines the newest Visual run on dev re-recorded (or RUN=<run id>)
+	scripts/visual-baselines.sh $(RUN)
 
 GOLANGCI_LINT ?= golangci-lint
 GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
@@ -115,7 +125,7 @@ SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
 lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual-baselines.sh && \
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh && \
 	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 

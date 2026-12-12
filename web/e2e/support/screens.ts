@@ -20,6 +20,8 @@ export const screens: Screen[] = [
   { name: "overview", path: () => "/" },
   { name: "projects", path: () => "/projects" },
   { name: "project", path: (ids) => `/projects/${ids.project}` },
+  // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
+  { name: "board", path: (ids) => `/projects/${ids.project}/board` },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   { name: "approvals", path: () => "/approvals" },

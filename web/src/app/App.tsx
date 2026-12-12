@@ -37,6 +37,8 @@ const ApprovalPage = page(() => import("../features/approvals/ApprovalPage"), "A
 const ApprovalsPage = page(() => import("../features/approvals/ApprovalsPage"), "ApprovalsPage");
 const TaskPage = page(() => import("../features/tasks/TaskPage"), "TaskPage");
 const RevisionPage = page(() => import("../features/tasks/RevisionPage"), "RevisionPage");
+const BoardPage = page(() => import("../features/tracker/board/BoardPage"), "BoardPage"); // KIN-245
+const BoardRedirectPage = page(() => import("../features/tracker/board/BoardPage"), "BoardRedirectPage");
 const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
 const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
 const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
@@ -129,6 +131,8 @@ function Gate() {
             <Route path="/projects" element={<ProjectsPage me={me.data} />} />
             <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
             <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
+            <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
+            <Route path="/board" element={<BoardRedirectPage />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
             <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />

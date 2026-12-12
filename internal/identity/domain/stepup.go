@@ -241,6 +241,10 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "установить Docker и раннер Kindevai на сервер по SSH (задание " + scope.Target() + ")"
 	case scope.Action() == "provision":
 		what = "install Docker and the Kindevai runner on a server over SSH (job " + scope.Target() + ")"
+	case scope.Action() == "github_app" && ru: // KIN-280
+		what = "создать приложение GitHub и подключить его к Kindevai (подключённое раньше будет заменено)"
+	case scope.Action() == "github_app":
+		what = "create a GitHub App and connect it to Kindevai (an App connected before is replaced)"
 	case ru:
 		what = "действие " + string(scope)
 	default:

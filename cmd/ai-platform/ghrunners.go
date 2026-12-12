@@ -54,6 +54,7 @@ func wireGHRunners(inst *bootstrap.Installation, msg *messagingModule, audit *au
 	} else {
 		svc.GitHub = noGitHub{}
 	}
+	integ.GitHub.InstallationsRead = svc.SyncRepositories // KIN-280: a tested App refreshes the repository list
 	msg.Outbox.Handle(ghrunnersapp.TopicToken, svc.HandleToken)
 	msg.Outbox.Handle(ghrunnersapp.TopicLabels, svc.HandleLabels)
 	msg.Outbox.Handle(ghrunnersapp.TopicSync, svc.HandleSync)

@@ -3,7 +3,31 @@
 The platform talks to GitHub **only as a GitHub App** you create. It opens pull requests into `dev`, follows CI
 and merges — and is technically unable to write to `main`/`master`.
 
-## 1. Create the App
+## Connect in one click { #one-click }
+
+Dashboard → **Integrations** (or the setup guide) → **Connect GitHub**:
+
+1. Say who owns the repositories: your personal account or an organisation. Decide whether the App gets
+    *Administration* (only for [GitHub Actions runners](github-runners.md)); without it everything else works.
+2. Confirm it is you (passkey, password or Telegram). GitHub opens with the name, addresses, permissions and events
+    filled in. Is the name taken? Change it there. Click **Create GitHub App**.
+3. You come back to the dashboard. The App ID, private key and webhook secret arrive by themselves and go to the encrypted
+    vault; they are never shown.
+4. Click **Install App**, choose the repositories on GitHub and return: the dashboard checks again and lists them.
+5. On the project's page choose a repository from the list, as in step 5 of [Install it and connect](#connect).
+
+| Situation | What happens |
+|---|---|
+| No public HTTPS address (localhost, a home network) | GitHub refuses a webhook it cannot reach, so the App is created **without one**. CI is checked once a minute; alerts about CI outside the platform's own tasks do not arrive. |
+| Cancelled on GitHub, or longer than 30 minutes | Nothing changes. Start again. |
+| "GitHub did not accept the one-time code" | The App may exist on GitHub without being connected. Delete it there and start again, or connect it by hand. |
+| "Permissions not approved" | Open the installation on GitHub and accept the new permissions. |
+| An App is connected already | **Replace with a new App** asks first. The old App works until the new one is confirmed and stays on GitHub; install the new one on the same repositories. |
+| GitHub Enterprise Server, Telegram Mini App | One click does not work there: use the manual way below, or a browser. |
+
+The manual way always works and gives the same result.
+
+## 1. Create the App by hand
 
 1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
     GitHub App**. Fill in **GitHub App name** (any free name) and **Homepage URL** (your dashboard's address).
@@ -27,7 +51,7 @@ and merges — and is technically unable to write to `main`/`master`.
     Agents must not change `.github/workflows`. *Administration* is used only by the Control Plane, in a separate
     token limited to one repository; agents never receive it.
 
-## 2. Install it and connect
+## 2. Install it and connect { #connect }
 
 1. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
     **Edit**; for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** —

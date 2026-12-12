@@ -836,8 +836,16 @@ write, and a concurrent edit makes it re-read and recompute (after three conflic
 
 #### GitHub App
 
-The platform talks to GitHub only as a **GitHub App** (fine-grained PATs are post-MVP). On the **Integrations** page
-the Owner enters the App ID, the App's private key (`.pem`) and the webhook secret (16+ characters); both credentials
+The platform talks to GitHub only as a **GitHub App** (fine-grained PATs are post-MVP).
+
+**One click:** **Integrations → Connect GitHub** (Owner, with a step-up) opens GitHub's "create a GitHub App" page with
+the manifest filled in, for a personal account or an organisation. GitHub sends the Owner back with a one-time code, which
+the platform exchanges through the outbox; the App ID, private key and webhook secret go straight into the encrypted
+vault. The way back is accepted once, within 30 minutes, only in the session that started it. Without a public HTTPS
+address (`--public-url`) the App is created without a webhook, because GitHub refuses one it cannot reach: CI is then
+checked once a minute. A connected App is replaced only after a confirmation. GitHub Enterprise Server uses the manual way.
+
+**By hand:** on the **Integrations** page the Owner enters the App ID, the App's private key (`.pem`) and the webhook secret (16+ characters); both credentials
 go into the encrypted vault and are write-only. Minimal App permissions — grant only these:
 
 | Repository permission | Access |
@@ -874,6 +882,7 @@ Subscribe the App to the events Push, Pull request, Check suite and Check run, s
   Enterprise Server: `https://<host>/api/v3`).
 
 Owner API: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github/check`,
+`GET|POST|DELETE /api/integrations/github/manifest`, `POST /api/integrations/github/manifest/return`,
 `POST /api/projects/{id}/repositories/{repoId}/sync`.
 
 ### Network profiles and the network test
@@ -1125,6 +1134,9 @@ push to you, do not allow bypassing) does the same job. After **Refresh** on the
 must no longer show the "main/master not protected" warning.
 
 ### 4. Connect GitHub (GitHub App)
+
+The short way: Dashboard → **Integrations → Connect GitHub**, confirm on GitHub, **Install App**, then go on with step 10
+([GitHub App](#github-app)). By hand:
 
 1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
    GitHub App**. Fill in **GitHub App name** (any free name) and **Homepage URL** (your dashboard's address).

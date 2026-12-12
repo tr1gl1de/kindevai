@@ -10,7 +10,7 @@ import { errorMessage } from "../../ui/errors";
 import { Kibi } from "../../ui/Kibi";
 import { useNotify } from "../../ui/notify";
 import { useIntegrations, useProjectIntegrations } from "../integrations/api";
-import { GitHubSettings } from "../integrations/GitHubSettings";
+import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings";
 import { AddRepository, Repositories } from "../integrations/ProjectIntegrationsPanel";
 import { useProjects } from "../projects/api";
 import { NewProjectForm } from "../projects/ProjectsPage";
@@ -201,9 +201,12 @@ function RepositoryStep({ onGo }: { onGo: (i: number) => void }) {
     <>
       <h3>{t("setupGuide.githubApp")}</h3>
       {github ? (
-        <p>
-          {t("github.connected", { id: github.appId })} <Link to="/integrations">{t("setupGuide.manageIntegrations")}</Link>
-        </p>
+        <>
+          <GitHubAppStatus app={github} />
+          <p>
+            <Link to="/integrations">{t("setupGuide.manageIntegrations")}</Link>
+          </p>
+        </>
       ) : (
         <GitHubSettings app={null} />
       )}

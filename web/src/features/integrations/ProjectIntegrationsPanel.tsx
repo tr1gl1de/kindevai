@@ -7,14 +7,14 @@ import { Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { FormFooter } from "../../ui/FormFooter";
-import { TextField } from "../../ui/Field";
+import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useAddRepository, useBindYouTrackProject, useProjectIntegrations, useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
+import { useAddRepository, useBindYouTrackProject, useProjectIntegrations, useReachableRepositories, useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
 import { githubFailure } from "./GitHubSettings";
-import { fieldError } from "./IntegrationsPage";
+import { fieldError } from "./fieldError";
 import "./integrations.css";
 
 /**
@@ -341,6 +341,7 @@ export function AddRepository({ project }: { project: Project }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const add = useAddRepository(project.id);
+  const reachable = useReachableRepositories(); // KIN-280: choose instead of typing
   const { errors, show, clear, register, count } = useFieldErrors(repoFields);
   const [values, setValues] = useState({ owner: "", name: "", integrationBranch: "dev" });
   const [formError, setFormError] = useState<string>();
@@ -367,6 +368,15 @@ export function AddRepository({ project }: { project: Project }) {
     }
   }
 
+  const full = `${values.owner}/${values.name}`;
+  const picked = reachable.data?.some((r) => r.fullName === full) ? full : "";
+  function pick(fullName: string) {
+    const [owner = "", name = ""] = fullName.split("/");
+    setValues((v) => ({ ...v, owner, name }));
+    clear("owner");
+    clear("name");
+  }
+
   const field = (k: (typeof repoFields)[number]) => ({
     ref: register(k),
     error: errors[k],
@@ -383,6 +393,18 @@ export function AddRepository({ project }: { project: Project }) {
   return (
     <form noValidate onSubmit={onSubmit} aria-label={t("integrations.addRepository")} className="card form-card inline-form">
       <FormAlert message={count ? t("form.summary", { count }) : formError} />
+      {!!reachable.data?.length && (
+        <SelectField label={t("githubConnect.choose")} hint={t("githubConnect.chooseHint")} value={picked} onChange={(e) => pick(e.target.value)}>
+          <option value="">{t("githubConnect.chooseNone")}</option>
+          {reachable.data
+            .filter((r) => !r.archived)
+            .map((r) => (
+              <option key={r.id} value={r.fullName}>
+                {r.fullName}
+              </option>
+            ))}
+        </SelectField>
+      )}
       <TextField label={t("integrations.owner")} hint={t("integrations.ownerHint")} {...field("owner")} />
       <TextField label={t("integrations.repository")} {...field("name")} />
       <TextField label={t("integrations.integrationBranch")} hint={t("integrations.integrationBranchHint")} {...field("integrationBranch")} />

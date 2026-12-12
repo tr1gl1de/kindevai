@@ -1,31 +1,40 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { TFunction } from "i18next";
+import { Link, useLocation } from "react-router";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck, YouTrackConnection } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { IntakeSettingsSection } from "./IntakeSettingsSection";
 import { useCheckYouTrack, useDisconnectYouTrack, useIntegrations, useSaveYouTrack } from "./api";
+import { fieldError } from "./fieldError";
+import { GitHubCallbackPage } from "./GitHubCallbackPage";
 import { GitHubSettings } from "./GitHubSettings";
 
-/** Message for a field-level validation code from the integrations API. */
-export function fieldError(t: TFunction, code: string | undefined): string {
-  if (code === "required") return t("form.required");
-  return validationMessage(t, code) ?? t("errors.unknown");
+/**
+ * Both pages of /integrations: the settings, and where GitHub sends the Owner back to (KIN-280). One entry keeps the
+ * first visit's JavaScript within its budget: a lazy page of its own would add its chunk to the route table.
+ */
+export function IntegrationsPage() {
+  return useLocation().pathname.endsWith("/github/callback") ? <GitHubCallbackPage /> : <Settings />;
 }
 
 /** Owner-only: the installation's YouTrack connection and where projects are linked. */
-export function IntegrationsPage() {
+function Settings() {
   const { t } = useTranslation();
   const integrations = useIntegrations();
+  const { hash } = useLocation();
+  const loaded = integrations.isSuccess;
+  useEffect(() => {
+    // Back from GitHub (KIN-280): its section is below the fold.
+    if (loaded && hash === "#github-title") document.getElementById("github-title")?.scrollIntoView?.();
+  }, [hash, loaded]);
   return (
     <>
       <PageHeading>{t("integrations.title")}</PageHeading>
@@ -240,7 +249,7 @@ function ProjectLinks() {
         <ul className="link-list">
           {projects.data.map((p) => (
             <li key={p.id}>
-              <Link to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
+              <Link className="tap-link" to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
             </li>
           ))}
         </ul>

@@ -60,13 +60,14 @@ func (s *syncBuf) String() string {
 }
 
 type env struct {
-	h      http.Handler
-	db     *sql.DB
-	outbox *messaging.Outbox
-	svc    *app.Service
-	gh     *app.GitHubService
-	inbox  *messaging.Inbox
-	logs   *syncBuf
+	h       http.Handler
+	handler *Handler
+	db      *sql.DB
+	outbox  *messaging.Outbox
+	svc     *app.Service
+	gh      *app.GitHubService
+	inbox   *messaging.Inbox
+	logs    *syncBuf
 }
 
 // newEnv serves the integrations API; X-Test-User stands in for the identity middleware.
@@ -106,7 +107,7 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{h: wrapped, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
+	return &env{h: wrapped, handler: h, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
 }
 
 func (e *env) do(t *testing.T, user, method, path string, body any) *httptest.ResponseRecorder {

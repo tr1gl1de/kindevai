@@ -160,7 +160,7 @@ function Gate() {
             {me.data.role === "owner" && <Route path="/github-runners/new" element={<GHDeployPage />} />}
             {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
             {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
-            {me.data.role === "owner" && <Route path="/integrations" element={<IntegrationsPage />} />}
+            {me.data.role === "owner" && <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />}
             {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
             {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
             {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}

@@ -296,7 +296,9 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "kindevai-control-plane")
-	req.Header.Set("Authorization", "Bearer "+bearer)
+	if bearer != "" { // a manifest conversion has no credential but its code
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -492,6 +494,37 @@ func (c *Client) CheckApp(ctx context.Context, creds app.AppCredentials) domain.
 		return result(err)
 	}
 	return domain.CheckResult{OK: true, Detail: a.Slug}
+}
+
+// ConvertManifest exchanges the one-time code of the App manifest flow for the new App and its credentials. The code is
+// the only credential of the call; it and the answer never reach errors or logs. A code GitHub does not know (expired
+// or used) is domain.ErrGitHubNotFound. The call is never repeated here: a code works once.
+func (c *Client) ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error) {
+	var out struct {
+		ID            int64   `json:"id"`
+		Slug          string  `json:"slug"`
+		PEM           string  `json:"pem"`
+		WebhookSecret *string `json:"webhook_secret"`
+	}
+	if _, err := c.call(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code.Reveal())+"/conversions", "", nil, &out,
+		http.StatusCreated); err != nil {
+		return domain.AppConversion{}, err
+	}
+	bad := &failure{"bad_response", "no usable app credentials"}
+	key, err := domain.NewPrivateKey(out.PEM)
+	if err != nil || out.ID <= 0 {
+		return domain.AppConversion{}, bad
+	}
+	conv := domain.AppConversion{AppID: out.ID, PrivateKey: key}
+	if domain.ValidAppSlug(out.Slug) {
+		conv.Slug = out.Slug
+	}
+	if out.WebhookSecret != nil && *out.WebhookSecret != "" {
+		if conv.WebhookSecret, err = domain.NewWebhookSecret(*out.WebhookSecret); err != nil {
+			return domain.AppConversion{}, bad
+		}
+	}
+	return conv, nil
 }
 
 func repoPath(owner, name string) string {

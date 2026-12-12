@@ -661,6 +661,48 @@ export interface GitHubApp {
   check: ConnectionCheck;
   lastDeliveryAt: string | null;
   lastEvent?: string;
+  /** github.com/apps/<slug>, known once the App was created in one click or tested. */
+  slug?: string;
+  /** Where the App is installed, as of the last successful test; null or absent: not read yet (KIN-280). */
+  installations?: GitHubInstallation[] | null;
+}
+
+/** An account the GitHub App is installed on. */
+export interface GitHubInstallation {
+  account: string;
+  url?: string;
+  suspended: boolean;
+  /** Permissions the account has not granted (a new one waits for approval). */
+  missing: ("contents" | "pull_requests" | "checks" | "metadata")[];
+  /** Administration granted: GitHub Actions runners work. */
+  runners: boolean;
+}
+
+/** GET /api/integrations/github/manifest: creating the App in one click (KIN-280). */
+export interface GitHubManifest {
+  available: boolean;
+  /** Why only the manual way is left. */
+  reason?: "enterprise" | "demo";
+  /** The panel has a public address, so GitHub can send webhooks. */
+  webhook: boolean;
+  flow: {
+    id: string;
+    status: "open" | "exchanging" | "done" | "failed";
+    code?: string;
+    organization?: string;
+    administration: boolean;
+    webhook: boolean;
+    replacesAppId?: number;
+    expiresAt: string;
+  } | null;
+}
+
+/** POST /api/integrations/github/manifest; replaceAppId names the connected App the Owner agreed to replace. */
+export interface GitHubManifestRequest {
+  organization: string;
+  administration: boolean;
+  webhook: boolean;
+  replaceAppId: number;
 }
 
 /** PUT /api/integrations/github: empty privateKey / webhookSecret keep the stored ones. */

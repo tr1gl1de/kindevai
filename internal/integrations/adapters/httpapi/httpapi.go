@@ -25,6 +25,9 @@ type Handler struct {
 	Service *app.Service
 	GitHub  *app.GitHubService // nil: the GitHub routes answer 404
 	Logger  *slog.Logger
+	// StepUp guards creating the GitHub App from a manifest (nil: refused); SessionHash names the caller's session.
+	StepUp      StepUpFunc
+	SessionHash func(*http.Request) []byte
 
 	slotsOnce sync.Once
 	slots     chan struct{} // bounds webhook bodies held in memory at once
@@ -72,6 +75,18 @@ type GitHub struct {
 	Check          Check      `json:"check"`
 	LastDeliveryAt *time.Time `json:"lastDeliveryAt"`
 	LastEvent      string     `json:"lastEvent,omitempty"`
+	Slug           string     `json:"slug,omitempty"` // github.com/apps/<slug>
+	// Installations as of the last successful test; null: not read yet (KIN-280).
+	Installations []Installation `json:"installations"`
+}
+
+// Installation is an account the App is installed on.
+type Installation struct {
+	Account   string   `json:"account"`
+	URL       string   `json:"url,omitempty"`
+	Suspended bool     `json:"suspended"`
+	Missing   []string `json:"missing"` // permissions not granted: contents | pull_requests | checks | metadata
+	Runners   bool     `json:"runners"` // Administration granted
 }
 
 // GitHubRequest is PUT /api/integrations/github; an empty privateKey or webhookSecret keeps the stored one.
@@ -157,6 +172,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
 	mux.HandleFunc("POST /api/webhooks/github", h.webhook)
+	h.registerManifest(mux)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -247,7 +263,15 @@ func githubView(v app.GitHubView) GitHub {
 		}
 		return out
 	}
-	return GitHub{AppID: v.App.AppID, PrivateKey: meta(v.PrivateKey), WebhookSecret: meta(v.WebhookSecret),
+	var installations []Installation
+	if v.App.Installations != nil {
+		installations = make([]Installation, 0, len(v.App.Installations))
+		for _, i := range v.App.Installations {
+			installations = append(installations, Installation{Account: i.Account, URL: i.URL, Suspended: i.Suspended,
+				Missing: append([]string{}, i.Missing...), Runners: i.Runners})
+		}
+	}
+	return GitHub{Slug: v.App.Slug, Installations: installations, AppID: v.App.AppID, PrivateKey: meta(v.PrivateKey), WebhookSecret: meta(v.WebhookSecret),
 		UpdatedAt: v.App.UpdatedAt, Check: checkView(v.App.Check), LastDeliveryAt: v.App.LastDeliveryAt, LastEvent: v.App.LastEvent}
 }
 

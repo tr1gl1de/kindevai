@@ -14,6 +14,7 @@ import type {
   IssueDetail,
   IssueEvent,
   IssueRef,
+  IssueRun,
   LabelRequest,
   MoveIssueRequest,
   PatchIssueRequest,
@@ -113,7 +114,13 @@ const samples = {
     { id: "m2", authorKind: "agent", taskId: "t-9", body: "Plan is ready.", createdAt: at, deleted: false },
     { id: "m3", authorKind: "system", body: "", createdAt: at, deleted: true },
   ] satisfies IssueComment[],
-  history: [{ at, actor: "user:u1", field: "column", old: "To do", new: "In progress" }] satisfies IssueEvent[],
+  history: [{ at, actor: "user:u1", field: "column", old: "c-todo", new: "c-doing", actorName: "Max", oldText: "To do",
+    newText: "In progress" }] satisfies IssueEvent[],
+  issue_runs: [
+    { taskId: "t-9", state: "BLOCKED", blockReason: "runner", current: true, startedAt: "2026-12-11T10:00:00Z", startedBy: "u1",
+      startedByName: "Max" },
+    { taskId: "t-3", state: "COMPLETED", current: false },
+  ] satisfies IssueRun[],
   settings: {
     projectId: "p1",
     provider: "local",

@@ -117,6 +117,23 @@ type IssueEventView struct {
 	Field string    `json:"field"`
 	Old   string    `json:"old"`
 	New   string    `json:"new"`
+	// The names behind the ids (KIN-246): the actor's login; for assignee, labels and column events the old and new
+	// values as people know them.
+	ActorName string `json:"actorName,omitempty"`
+	OldText   string `json:"oldText,omitempty"`
+	NewText   string `json:"newText,omitempty"`
+}
+
+// IssueRunView is one entry of GET /api/issues/{key}/runs (KIN-246): a workflow task the agent ran for the card, with
+// its state now. Current is the card's own task; a later run of a finished card leaves the others behind.
+type IssueRunView struct {
+	TaskID        string     `json:"taskId"`
+	State         string     `json:"state"`
+	BlockReason   string     `json:"blockReason,omitempty"`
+	Current       bool       `json:"current"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"` // absent: the start was not recorded
+	StartedBy     string     `json:"startedBy,omitempty"`
+	StartedByName string     `json:"startedByName,omitempty"`
 }
 
 // TrackerSettingsView is GET|PUT /api/projects/{id}/tracker.

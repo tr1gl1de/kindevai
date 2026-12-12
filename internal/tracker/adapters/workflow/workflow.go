@@ -20,6 +20,7 @@ type Service interface {
 	StartForLocalIssue(ctx context.Context, r workflowapp.LocalIssueRun) (string, error)
 	LocalIssueTasks(ctx context.Context, issueIDs []string) (map[string]workflowapp.LocalIssueTask, error)
 	ActiveTasks(ctx context.Context, projectID string) ([]string, error)
+	Task(ctx context.Context, id string) (workflow.Task, error)
 }
 
 // Adapter implements trackerapp.Workflow.
@@ -29,7 +30,10 @@ type Adapter struct {
 	Cancel func(ctx context.Context, p auth.Principal, taskID, reason string) error
 }
 
-var _ trackerapp.Workflow = Adapter{}
+var (
+	_ trackerapp.Workflow   = Adapter{}
+	_ trackerapp.TaskLookup = Adapter{}
+)
 
 func principal(a projects.Actor) auth.Principal {
 	return auth.Principal{UserID: a.UserID, Login: a.Login, Owner: a.Owner}
@@ -62,6 +66,23 @@ func (a Adapter) Tasks(ctx context.Context, issueIDs []string) (map[string]track
 	out := make(map[string]trackerapp.TaskSummary, len(tasks))
 	for id, t := range tasks {
 		out[id] = trackerapp.TaskSummary{TaskID: t.TaskID, State: string(t.State), BlockReason: string(t.BlockReason),
+			BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
+	}
+	return out, nil
+}
+
+// TasksByID reads tasks by their own id (a card's previous runs, KIN-246); a task that is gone is left out.
+func (a Adapter) TasksByID(ctx context.Context, taskIDs []string) (map[string]trackerapp.TaskSummary, error) {
+	out := make(map[string]trackerapp.TaskSummary, len(taskIDs))
+	for _, id := range taskIDs {
+		t, err := a.WF.Task(ctx, id)
+		if errors.Is(err, workflow.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = trackerapp.TaskSummary{TaskID: t.ID, State: string(t.State), BlockReason: string(t.BlockReason),
 			BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
 	}
 	return out, nil

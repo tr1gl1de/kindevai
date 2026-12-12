@@ -12,7 +12,7 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 }
 
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
-const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
+export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
 
 /** "anna.k" -> "AK", "owner" -> "OW". */
 function initials(name: string): string {

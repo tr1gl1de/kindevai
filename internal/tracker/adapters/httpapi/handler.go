@@ -40,6 +40,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/issues/{key}", h.deleteIssue)
 	mux.HandleFunc("POST /api/issues/{key}/move", h.moveIssue)
 	mux.HandleFunc("GET /api/issues/{key}/history", h.history)
+	mux.HandleFunc("GET /api/issues/{key}/runs", h.runs)
 	mux.HandleFunc("POST /api/issues/{key}/links", h.addLink)
 	mux.HandleFunc("DELETE /api/issues/{key}/links", h.removeLink)
 	mux.HandleFunc("GET /api/issues/{key}/comments", h.comments)
@@ -316,7 +317,31 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]IssueEventView, 0, len(evs))
 	for _, e := range evs {
-		out = append(out, IssueEventView{At: e.At, Actor: e.Actor, Field: e.Field, Old: e.Old, New: e.New})
+		out = append(out, IssueEventView{At: e.At, Actor: e.Actor, Field: e.Field, Old: e.Old, New: e.New,
+			ActorName: e.ActorName, OldText: e.OldText, NewText: e.NewText})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// runs is GET /api/issues/{key}/runs: the agent's tasks of the card, newest first (KIN-246).
+func (h *Handler) runs(w http.ResponseWriter, r *http.Request) {
+	a, ok := actor(w, r)
+	if !ok {
+		return
+	}
+	runs, err := h.Service.IssueRuns(r.Context(), a, r.PathValue("key"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := make([]IssueRunView, 0, len(runs))
+	for _, run := range runs {
+		v := IssueRunView{TaskID: run.Task.TaskID, State: run.Task.State, BlockReason: run.Task.BlockReason,
+			Current: run.Current, StartedBy: run.StartedBy, StartedByName: run.StartedByName}
+		if !run.StartedAt.IsZero() {
+			v.StartedAt = &run.StartedAt
+		}
+		out = append(out, v)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

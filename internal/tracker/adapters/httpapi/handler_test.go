@@ -94,7 +94,18 @@ func (fakeProjects) CanAssign(_ context.Context, projectID, userID string) (bool
 // fakeWorkflow reports the workflow tasks of cards.
 type fakeWorkflow struct {
 	tasks     map[string]app.TaskSummary
+	byID      map[string]app.TaskSummary // task id -> task (KIN-246)
 	cancelled []string
+}
+
+func (w *fakeWorkflow) TasksByID(_ context.Context, ids []string) (map[string]app.TaskSummary, error) {
+	out := map[string]app.TaskSummary{}
+	for _, id := range ids {
+		if t, ok := w.byID[id]; ok {
+			out[id] = t
+		}
+	}
+	return out, nil
 }
 
 func (w *fakeWorkflow) StartForIssue(context.Context, app.RunRequest) (string, error) { return "", nil }

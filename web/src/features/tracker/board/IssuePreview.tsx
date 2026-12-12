@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Button } from "../../../ui/Button";
+import { Button, buttonClass } from "../../../ui/Button";
 import { DescriptionList } from "../../../ui/DescriptionList";
 import { ErrorState } from "../../../ui/feedback";
 import { errorMessage } from "../../../ui/errors";
@@ -88,6 +88,11 @@ export function IssuePreview({ issueKey, onClose }: { issueKey: string; onClose:
             />
             <h3>{t("board.description")}</h3>
             {d.description ? <p className="board-drawer-text">{d.description}</p> : <p className="muted">{t("board.noDescription")}</p>}
+            <p>
+              <Link className={buttonClass("primary")} to={`/issues/${encodeURIComponent(d.key)}`}>
+                {t("issue.open")}
+              </Link>
+            </p>
             {d.task && (
               <p>
                 <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("board.openTask")}</Link>

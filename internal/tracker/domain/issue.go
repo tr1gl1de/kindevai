@@ -117,6 +117,21 @@ func (i Issue) Validate() error {
 // Key is the card's human key in a project with key k.
 func (i Issue) Key(k Key) IssueKey { return IssueKey{Key: k, Number: i.Number} }
 
+// EventRun is the history field of "the agent started on the card" (KIN-246): New is the workflow task's id, Old how
+// it started ("", RunForced or RunAuto).
+const (
+	EventRun  = "run"
+	RunForced = "forced"          // the Owner started it despite open blocking cards
+	RunAuto   = "auto_run_column" // the card entered the auto-run column
+)
+
+// IssueRun is a workflow task the agent ran (or runs) for a card; its first start.
+type IssueRun struct {
+	TaskID string
+	At     time.Time
+	Actor  string // "user:<id>"; "" when the start was not recorded
+}
+
 // IssueEvent is one entry of a card's history feed (tracker_issue_events): a changed field.
 type IssueEvent struct {
 	IssueID string

@@ -390,7 +390,8 @@ jobs:
 остановка, массовые удаление/принудительная остановка, развёртывание в режиме `host-socket`, подтверждённые развёртывание или запуск `dind` для публичного репозитория и подтверждение задания
 подготовки сервера требуют свежего step-up. GitHub App нужно право репозитория **Administration: Read and write** в
 дополнение к правам из раздела [GitHub App](#github-app); если App уже создан, владелец каждой установки должен
-**одобрить новое право** (GitHub → Settings → Applications → Installed GitHub Apps → App → просмотреть и принять
+**одобрить новое право** (GitHub → Settings → Applications → Installed GitHub Apps или
+Settings → GitHub Apps организации → App → просмотреть и принять
 запрос), иначе GitHub отказывает в регистрации раннера (`permission_missing`). Платформа использует его в отдельном
 токене, ограниченном `{administration: write, metadata: read}` и одним репозиторием, только для токенов регистрации и
 удаления, меток раннера и удаления регистрации; ИИ-агенты его никогда не получают. На сервере сервис раннера с CI
@@ -1119,8 +1120,14 @@ push только для вас, без обхода). После **Refresh** н
    - только права из раздела [GitHub App](#github-app) (Contents и Pull requests на чтение и запись, Checks и
      Metadata на чтение; Administration на чтение и запись — только для раннеров GitHub Actions; **без** Workflows);
    - события Push, Pull request, Check suite и Check run.
-2. Создайте private key (`.pem`) и установите App **только на репозитории**, с которыми работает платформа.
-3. Страница **Integrations**: введите App ID, private key и webhook secret.
+2. Создайте private key: в настройках App ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
+   у организации — её **Settings → Developer settings → GitHub Apps**) откройте **Credentials → Key pairs** (не
+   **Client secrets** — эта вкладка открывается первой) и нажмите **New key**. В старом меню (и в старых версиях
+   GitHub Enterprise Server) это кнопка **Generate a private key** внизу страницы **General**. GitHub скачает файл
+   `.pem`; client secret вместо него не подойдёт.
+   Затем установите App (**Install App** в меню приложения) **только на репозитории**, с которыми работает платформа.
+3. Страница **Integrations**: введите App ID (число на странице **General** приложения, не Client ID),
+   private key и webhook secret.
 4. В каждом проекте зарегистрируйте репозитории как `owner/name`. Integration branch — `dev`, она должна
    существовать и никогда не бывает `main`/`master`. Укажите тестовую команду (например, `make test`). В репозитории
    нужен CI, который публикует **check runs** на pull requests (GitHub Actions публикует; устаревшие commit statuses
@@ -1335,7 +1342,8 @@ migrations path=…`. Если схема уже актуальна, ничег�
 2. **Обновите Control Plane** (новый `KINDEV_IMAGE_TAG`, `pull`, `up -d`), затем **раннеры** до того же релиза:
    запустите `install.sh runner --upgrade` на каждой машине (он обновит бинарник, сохранит регистрацию и объединит unit-файл).
    Старые раннеры работают с новым Control Plane, только без метрик и CI-нагрузок.
-3. **GitHub App** (только для раннеров GitHub): добавьте право репозитория **Administration: Read and write** и
+3. **GitHub App** (только для раннеров GitHub): добавьте право репозитория **Administration: Read and write**
+   (**Permissions & events**) и
    одобрите его в каждой установке. До этого текущая интеграция работает как прежде; отказывается только регистрация
    раннеров.
 4. **Включение CI-нагрузок на сервере**: серверы, добавленные через **Добавить сервер по SSH**, получают его

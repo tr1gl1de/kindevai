@@ -29,10 +29,14 @@ and merges — and is technically unable to write to `main`/`master`.
 
 ## 2. Install it and connect
 
-1. Generate a **private key** (`.pem`).
-2. Install the App **only on the repositories** the platform works in.
-3. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret. Both secrets go to the
-   encrypted vault and are write-only.
+1. Generate a **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
+   for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** — not
+   **Client secrets**, the tab that opens first — and click **New key**. In the older menu (and older GitHub Enterprise
+   Server) the button is **Generate a private key** at the bottom of **General**. GitHub downloads a `.pem` file; a
+   client secret does not work instead of it.
+2. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
+3. Dashboard → **Integrations**: enter the App ID (the number on the App's **General** page, not the Client ID), the
+   private key and the webhook secret. Both secrets go to the encrypted vault and are write-only.
 4. Per project: register each repository as `owner/name`:
     - integration branch `dev` (it must exist; `main`/`master` can never be an integration branch);
     - the **test command**, e.g. `make test` — the runner runs it after every implementation;
@@ -47,8 +51,9 @@ and merges — and is technically unable to write to `main`/`master`.
 ## Adding *Administration* later { #administration }
 
 When you start using [GitHub Actions runners](github-runners.md) on an existing App, add **Administration: Read and
-write**, then on **each installation** approve the new permission: GitHub → Settings → Applications → Installed
-GitHub Apps → the App → review and accept the request. Until then runner registration fails with
+write** (the App's settings → **Permissions & events**), then approve the new permission on **each installation**:
+**Settings → Applications → Installed GitHub Apps** (in an organisation: its **Settings → GitHub Apps**) → the App →
+review and accept the request. Until then runner registration fails with
 `permission_missing`; everything else keeps working.
 
 ## How tokens are used

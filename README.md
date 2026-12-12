@@ -386,7 +386,8 @@ labels the runner was deployed with; `runs-on: self-hosted` alone matches the de
 bulk remove/force-stop, a deploy in `host-socket` mode, a confirmed `dind` deploy or start for a public repository and confirming a provisioning job ask for a fresh step-up. The
 GitHub App needs the Repository permission **Administration: Read and write** on top of the ones in
 [GitHub App](#github-app); after adding it to an existing App, the owner of each installation must **approve the new
-permission** (GitHub → Settings → Applications → Installed GitHub Apps → the App → review and accept the request), otherwise GitHub refuses runner
+permission** (GitHub → Settings → Applications → Installed GitHub Apps, or the organisation's
+Settings → GitHub Apps → the App → review and accept the request), otherwise GitHub refuses runner
 registration (`permission_missing`). The platform uses it in a separate token limited to `{administration: write,
 metadata: read}` and to one repository, only for registration and remove tokens, runner labels and deleting a runner
 registration; AI agents never get it. On the server, a CI-enabled runner service is in the `docker` group, which is
@@ -1099,8 +1100,14 @@ must no longer show the "main/master not protected" warning.
    - only the permissions listed in [GitHub App](#github-app) (Contents and Pull requests read and write, Checks and
      Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows);
    - events Push, Pull request, Check suite and Check run.
-2. Generate a private key (`.pem`), then install the App **only on the repositories** the platform works in.
-3. **Integrations** page: enter the App ID, the private key and the webhook secret.
+2. Generate a **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
+   for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** — not
+   **Client secrets**, the tab that opens first — and click **New key**. In the older menu (and older GitHub Enterprise
+   Server) the button is **Generate a private key** at the bottom of **General**. GitHub downloads a `.pem` file; a
+   client secret does not work instead of it.
+   Then install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
+3. **Integrations** page: enter the App ID (the number on the App's **General** page, not the Client ID), the
+   private key and the webhook secret.
 4. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
    `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
    on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
@@ -1314,8 +1321,8 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
 2. **Upgrade the Control Plane** (new `KINDEV_IMAGE_TAG`, `pull`, `up -d`), then **the runners** to the same release:
    run `install.sh runner --upgrade` on each machine (it upgrades the binary, keeps the enrollment and merges the service file).
    Older runners keep working with a newer Control Plane; they just get no metrics or CI workloads.
-3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write** and
-   approve it on each installation. Until then the existing integration works as before; only runner registration is
+3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write**
+   (**Permissions & events**) and approve it on each installation. Until then the existing integration works as before; only runner registration is
    refused.
 4. **Enable CI workloads on a server**: new servers added with **Add server via SSH** get it automatically. On an
    existing runner, run as root `install.sh runner --ci-workloads` — it writes the polkit rule

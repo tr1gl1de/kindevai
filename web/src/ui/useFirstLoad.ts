@@ -6,7 +6,7 @@ interface Query {
 }
 
 /** Whether a query's first answer is still on its way. One that failed no longer holds the page: its block says so. */
-export const firstLoad = (q: Query) => q.isLoading && q.failureCount === 0;
+const firstLoad = (q: Query) => q.isLoading && q.failureCount === 0;
 
 /**
  * True until every query has its first answer, then false for good (KIN-271): blocks of unknown height that stand one

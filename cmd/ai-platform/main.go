@@ -224,6 +224,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
 	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
+	apv.HTTP.StepUp = stepUp.HTTP.RequireStepUp                                                     // KIN-291 loosening the agents' autonomy
 	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App
 	// KIN-199: the Owner's post-recovery review of what was created, revoked through each context.
 	modules = append(modules, newSecurityReview(audit, identity, modules, apv.Workflow, stepUp.HTTP.RequireStepUp, logger))
@@ -254,7 +255,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 
 	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)         // KIN-37 CI fix loop, policy-gated merge into dev
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)              // KIN-37 CI fix loop, policy-gated merge into dev
 	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
 	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)

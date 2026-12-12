@@ -31,7 +31,8 @@ export function actorLabel(t: TFunction, actor: AuditActor, names: AuditNames = 
 }
 
 /** Reason codes of a merge gate's explicit reasonCode detail (workflow app, KIN-204). */
-const REASON_CODES = new Set(["integrate_dev_not_approved", "head_not_published", "no_ci"]);
+const REASON_CODES = new Set(["integrate_dev_not_approved", "head_not_published", "no_ci", "autonomy_paused",
+  "status_not_green"]);
 
 /** Kinds whose bare reason is itself a code, with the codes they emit; other kinds keep their reason text. */
 const KIND_REASONS: Record<string, Set<string>> = {

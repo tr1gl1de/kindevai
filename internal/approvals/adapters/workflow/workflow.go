@@ -112,10 +112,65 @@ func (h Hooks) EffectiveRisk(ctx context.Context, projectID string, plan wf.Plan
 	return wf.Risk(r), err
 }
 
+func planEvent(t wf.Task, rev wf.PlanRevision) app.PlanEvent {
+	return app.PlanEvent{TaskID: t.ID, ProjectID: t.ProjectID, TaskTitle: t.Title, Revision: rev.Number(),
+		PlanHash: rev.Hash(), Risk: domain.Risk(rev.Risk()), Plan: Snapshot(rev.Plan())}
+}
+
 // PlanAccepted requests the approvals of the new revision and supersedes older ones.
 func (h Hooks) PlanAccepted(ctx context.Context, t wf.Task, rev wf.PlanRevision) error {
-	return h.Svc.PlanAccepted(ctx, app.PlanEvent{TaskID: t.ID, ProjectID: t.ProjectID, TaskTitle: t.Title,
-		Revision: rev.Number(), PlanHash: rev.Hash(), Risk: domain.Risk(rev.Risk()), Plan: Snapshot(rev.Plan())})
+	return h.Svc.PlanAccepted(ctx, planEvent(t, rev))
+}
+
+// PlanNeedsOwner, RequestStart and AuthorizeStart implement the workflow's StartGate (KIN-291).
+func (h Hooks) PlanNeedsOwner(ctx context.Context, t wf.Task, rev wf.PlanRevision) (bool, error) {
+	return h.Svc.PlanNeedsOwner(ctx, planEvent(t, rev))
+}
+
+// RequestStart asks the Owner to approve the plan revision.
+func (h Hooks) RequestStart(ctx context.Context, t wf.Task, rev wf.PlanRevision) error {
+	return h.Svc.RequestStart(ctx, planEvent(t, rev))
+}
+
+// AuthorizeStart decides whether the plan revision may run now.
+func (h Hooks) AuthorizeStart(ctx context.Context, t wf.Task, rev wf.PlanRevision) (wfapp.StartDecision, error) {
+	d, err := h.Svc.AuthorizeStart(ctx, planEvent(t, rev))
+	return wfapp.StartDecision(d), err
+}
+
+// AuthorizeMerge, MayMergeWithoutCI, Merged and AutoActions implement the workflow's IntegrateGate.
+func (h Hooks) AuthorizeMerge(ctx context.Context, taskID string) (wfapp.MergeGrant, error) {
+	g, err := h.Svc.AuthorizeMerge(ctx, taskID)
+	out := wfapp.MergeGrant{Basis: string(g.Basis), Paused: g.Paused}
+	if g.Basis == app.MergeByAutonomy {
+		out.Autonomy = &wfapp.Allowance{By: g.Setting.By, At: g.Setting.At}
+	}
+	return out, err
+}
+
+// MayMergeWithoutCI returns the setting that allows merging into a repository without CI.
+func (h Hooks) MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*wfapp.Allowance, error) {
+	s, ok, err := h.Svc.MayMergeWithoutCI(ctx, taskID, repository)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// Merged records a merge the project's autonomy allowed.
+func (h Hooks) Merged(ctx context.Context, taskID, action, repository, head string, by wfapp.Allowance) error {
+	return h.Svc.Merged(ctx, taskID, domain.AutoAction(action), repository, head,
+		domain.AutonomySetting{By: by.By, At: by.At})
+}
+
+// AutoActions names what the platform did for the task without asking.
+func (h Hooks) AutoActions(ctx context.Context, taskID string) ([]string, error) {
+	as, err := h.Svc.AutoActions(ctx, taskID)
+	out := make([]string, 0, len(as))
+	for _, a := range as {
+		out = append(out, string(a))
+	}
+	return out, err
 }
 
 // TaskVerifying notifies the Owner of a pending integrate_dev approval of the task's revision (KIN-106).
@@ -129,7 +184,9 @@ func (h Hooks) TaskClosed(ctx context.Context, t wf.Task) error {
 }
 
 var (
-	_ app.Workflow     = Port{}
-	_ wfapp.RiskPolicy = Hooks{}
-	_ wfapp.Events     = Hooks{}
+	_ app.Workflow        = Port{}
+	_ wfapp.RiskPolicy    = Hooks{}
+	_ wfapp.Events        = Hooks{}
+	_ wfapp.StartGate     = Hooks{}
+	_ wfapp.IntegrateGate = Hooks{}
 )

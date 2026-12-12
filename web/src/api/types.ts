@@ -907,6 +907,47 @@ export interface RiskPolicy {
   rules: RiskRule[];
 }
 
+// Agent autonomy (KIN-291).
+export interface AutonomySwitches {
+  start: boolean;
+  merge: boolean;
+  mergeWithoutCi: boolean;
+}
+export type AutonomyPreset = "ask" | "dev" | "custom";
+export interface AutonomySetting extends AutonomySwitches {
+  preset: AutonomyPreset;
+  setBy: string;
+  /** null: never set, the default applies */
+  setAt: string | null;
+}
+export interface AutonomyHold {
+  by: string;
+  at: string;
+}
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
+export interface ProjectAutonomy {
+  project: AutonomySetting;
+  repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
+  pause: AutonomyHold | null;
+  exposures: { code: AutonomyExposure; repositories: string[] }[];
+  canEdit: boolean;
+}
+export interface AutonomyRequest {
+  project: AutonomySwitches;
+  repositories: Record<string, AutonomySwitches>;
+  acknowledged: AutonomyExposure[];
+}
+export type AutoAction = "start" | "merge" | "merge_without_ci";
+/** GET/PUT /api/tasks/{id}/autonomy. */
+export interface TaskAutonomy {
+  inForce: AutonomySetting;
+  askMe: AutonomyHold | null;
+  pause: AutonomyHold | null;
+  actions: { action: AutoAction; planRevision: number; repository?: string; at: string; enabledBy: string; enabledAt: string }[];
+  canEdit: boolean;
+}
+
 // Network profiles (KIN-30). Proxy passwords are write-only: requests may carry one, responses only passwordSet.
 export type Enforcement = "off" | "monitor" | "strict";
 export type DnsPolicy = "system" | "proxy";

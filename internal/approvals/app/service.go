@@ -159,6 +159,10 @@ type Service struct {
 	Tx       TxRunner
 	Audit    AuditLog
 	Outbox   Outbox
+	// Autonomy stores what the platform may do without asking (KIN-291); nil: nothing beyond the risk policy. Facts
+	// tells the settings page about the project's repositories and tracker.
+	Autonomy AutonomyStore
+	Facts    ProjectFacts
 	Now      func() time.Time
 	NewID    func() string
 }
@@ -278,22 +282,26 @@ func (s *Service) supersede(ctx context.Context, taskID string, now time.Time, k
 
 // PlanAccepted runs in the workflow's transaction when a plan revision becomes current: pending approvals of older
 // revisions are superseded; an L2/L3 revision gets a pending execute approval (the Owner is notified) and a
-// separate pending integrate_dev request; an L0/L1 revision gets integrate_dev granted by the policy.
+// separate pending integrate_dev request, each only as far as the project's autonomy does not answer it (KIN-291);
+// an L0/L1 revision gets integrate_dev granted by the policy. A task the Owner wants to be asked about gets both
+// requests whatever its risk.
 func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 	now := s.now()
 	if err := s.supersede(ctx, ev.TaskID, now, func(a domain.Approval) bool { return a.Revision < ev.Revision }); err != nil {
 		return err
 	}
-	pol, _, err := s.policy(ctx, ev.ProjectID)
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
 	if err != nil {
 		return err
 	}
-	assessment := pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets())
-	base := domain.Request{ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle, Revision: ev.Revision,
-		PlanHash: ev.PlanHash, Reason: domain.ReasonPlan, Risk: ev.Risk, ProposedRisk: ev.Plan.Risk,
-		Findings: assessment.Findings}
-	if !ev.Risk.RequiresApproval() {
-		base.ID, base.Scope = s.NewID(), domain.ScopeIntegrateDev
+	if !st.ownerStarts(ev.Risk) && !st.ownerMerges(ev.Risk) {
+		if ev.Risk.RequiresApproval() {
+			return nil // decided when it starts and merges, by the autonomy in force then
+		}
+		base, err := s.planRequest(ctx, ev, domain.ScopeIntegrateDev)
+		if err != nil {
+			return err
+		}
 		a, err := domain.GrantByPolicy(base, now)
 		if err != nil {
 			return err
@@ -303,58 +311,67 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 		}
 		return s.record(ctx, auditapp.System(), KindGrantedByPolicy, a, nil)
 	}
-	exec := base
-	exec.ID, exec.Scope = s.NewID(), domain.ScopeExecute
-	if err := s.request(ctx, exec, now, true); err != nil {
-		return err
+	if st.ownerStarts(ev.Risk) {
+		if err := s.requestPlan(ctx, ev, domain.ScopeExecute, now, true); err != nil {
+			return err
+		}
 	}
-	integ := base
-	integ.ID, integ.Scope = s.NewID(), domain.ScopeIntegrateDev
-	return s.request(ctx, integ, now, false) // actionable only after verification (TaskVerifying notifies then)
+	if st.ownerMerges(ev.Risk) {
+		// actionable only after verification (TaskVerifying notifies then)
+		return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, now, false)
+	}
+	return nil
 }
 
-// TaskVerifying runs in the workflow's transaction when a task enters VERIFYING on plan revision rev (KIN-106):
-// a pending integrate_dev approval of that revision is now actionable, so the Owner is notified (once per approval:
-// the notification's outbox key is the approval's).
+// planRequest is a request of scope for the plan revision, with the policy's findings.
+func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Scope) (domain.Request, error) {
+	pol, _, err := s.policy(ctx, ev.ProjectID)
+	if err != nil {
+		return domain.Request{}, err
+	}
+	return domain.Request{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle,
+		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: ev.Risk,
+		ProposedRisk: ev.Plan.Risk, Findings: pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings}, nil
+}
+
+func (s *Service) requestPlan(ctx context.Context, ev PlanEvent, scope domain.Scope, now time.Time, notify bool) error {
+	r, err := s.planRequest(ctx, ev, scope)
+	if err != nil {
+		return err
+	}
+	return s.request(ctx, r, now, notify)
+}
+
+// TaskVerifying runs in the workflow's transaction when a task enters VERIFYING on plan revision rev (KIN-106): its integrate_dev approval is now actionable, so the Owner is notified (once per approval: the
+// notification's outbox key is the approval's). A merge the Owner has to approve since the plan was accepted (the
+// autonomy was tightened, KIN-291) is requested here.
 func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) error {
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil || ev.Revision != rev {
+		return err
+	}
 	all, err := s.Repo.ForTask(ctx, taskID)
 	if err != nil {
 		return fmt.Errorf("loading approvals: %w", err)
 	}
 	for _, a := range all {
-		if a.Scope == domain.ScopeIntegrateDev && a.State == domain.StatePending && a.Revision == rev {
-			if err := s.notify(ctx, a); err != nil {
-				return err
-			}
+		if a.Scope == domain.ScopeIntegrateDev && a.State == domain.StatePending && a.Revision == ev.Revision {
+			return s.notify(ctx, a)
 		}
 	}
-	return nil
+	if ownerAnswer(all, ev, domain.ScopeIntegrateDev) != "" {
+		return nil
+	}
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	if err != nil || !st.ownerMerges(ev.Risk) {
+		return err
+	}
+	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 }
 
 // TaskClosed runs in the workflow's transaction when a task is cancelled or failed: its pending approvals are moot.
 func (s *Service) TaskClosed(ctx context.Context, taskID string) error {
 	return s.supersede(ctx, taskID, s.now(), func(domain.Approval) bool { return true })
-}
-
-// IntegrateDevApproved reports whether the task's current plan revision may be merged into dev: granted by the
-// policy (L0/L1) or approved by the Owner (L2/L3). For the merge gate (KIN-37).
-func (s *Service) IntegrateDevApproved(ctx context.Context, taskID string) (bool, error) {
-	t, err := s.Workflow.Task(ctx, taskID)
-	if err != nil {
-		return false, err
-	}
-	rev, err := s.Workflow.Revision(ctx, taskID, t.PlanRevision)
-	if err != nil {
-		return false, err
-	}
-	all, err := s.Repo.ForTask(ctx, taskID)
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(all, func(a domain.Approval) bool {
-		return a.Scope == domain.ScopeIntegrateDev && a.State == domain.StateApproved && a.Revision == rev.Number &&
-			a.PlanHash == rev.Hash
-	}), nil
 }
 
 // StepChanges is a runner's report of the files a step changed (from the authenticated runner channel).

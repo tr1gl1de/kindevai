@@ -632,11 +632,16 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	}
 	var repo struct {
 		DefaultBranch string `json:"default_branch"`
+		Private       *bool  `json:"private"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name), tok.Reveal(), nil, &repo, http.StatusOK); err != nil {
 		return domain.SyncResult{CheckResult: result(err)}
 	}
 	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch}
+	if repo.Private != nil {
+		public := !*repo.Private
+		state.Public = &public
+	}
 	for _, b := range (domain.Repository{}).ProtectedBranches() {
 		bp, err := c.branchProtection(ctx, tok, owner, name, b)
 		if err != nil {

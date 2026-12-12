@@ -92,12 +92,13 @@ describe("stylesheets", () => {
 
   it("puts a feature class in every selector of a feature stylesheet", () => {
     const sheets = all.filter((f) => /^features\/[^/]+\/[^/]+\.css$/.test(f));
+    const code = sources.map((f) => [f, readFileSync(join(src, f), "utf8")] as const); // read once: there are hundreds of selectors
     for (const sheet of sheets) {
       const feature = sheet.split("/")[1]!;
-      const others = sources.filter((f) => !f.startsWith(`features/${feature}/`));
+      const others = code.filter(([f]) => !f.startsWith(`features/${feature}/`));
       const outside = (cls: string) => {
         const used = new RegExp(`className=[^>]*(?<![\\w-])${cls}(?![\\w-])`);
-        return others.some((f) => used.test(readFileSync(join(src, f), "utf8")));
+        return others.some(([, text]) => text.includes(cls) && used.test(text));
       };
       for (const { selector, classes } of selectorClasses(readFileSync(join(src, sheet), "utf8"))) {
         expect(classes.some((c) => !outside(c)), `${selector} in ${sheet} styles only classes used outside ${feature}; move it to src/styles/`).toBe(true);

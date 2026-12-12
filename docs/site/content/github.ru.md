@@ -5,13 +5,13 @@
 
 ## 1. Создайте App
 
-**GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
-
-| Настройка | Значение |
-|---|---|
-| Webhook URL | `https://ai.example.com/api/webhooks/github` |
-| Webhook secret | случайный, от 16 символов |
-| События | **Push**, **Pull request**, **Check suite**, **Check run** |
+1. В аккаунте или организации, которой принадлежат репозитории: **Settings → Developer settings → GitHub Apps → New
+    GitHub App**. Заполните **GitHub App name** (любое свободное имя) и **Homepage URL** (адрес вашей панели).
+2. Вебхук: **Active**, URL `https://ai.example.com/api/webhooks/github` и случайный секрет вебхука от 16 символов.
+    Сохраните секрет: он понадобится в шаге 4 следующего раздела.
+3. Права на репозиторий: только из таблицы ниже.
+4. Подпишите App на события **Push**, **Pull request**, **Check suite** и **Check run**.
+5. Оставьте **Only on this account** и нажмите **Create GitHub App**.
 
 **Права на репозиторий — выдайте только эти:**
 
@@ -29,20 +29,21 @@
 
 ## 2. Установите и подключите
 
-1. Сгенерируйте **приватный ключ**: в настройках App ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
-   у организации — её **Settings → Developer settings → GitHub Apps**) откройте **Credentials → Key pairs** (не
-   **Client secrets** — эта вкладка открывается первой) и нажмите **New key**. В старом меню (и в старых версиях
-   GitHub Enterprise Server) это кнопка **Generate a private key** внизу страницы **General**. GitHub скачает файл
-   `.pem`; client secret вместо него не подойдёт.
-2. Установите App (**Install App** в меню приложения) **только на те репозитории**, в которых работает платформа.
-3. Панель → **Интеграции**: введите App ID (число на странице **General** приложения, не Client ID),
-   приватный ключ и секрет вебхука. Оба секрета попадают в зашифрованное
-   хранилище и доступны только на запись.
-4. Для каждого проекта зарегистрируйте репозиторий как `owner/name`:
+1. Создайте **закрытый ключ** (private key): в настройках App
+    ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**; у организации — её **Settings → Developer
+    settings → GitHub Apps**) откройте **Credentials → Key pairs** (не **Client secrets** — эта вкладка открывается первой)
+    и нажмите **New key**. GitHub скачает файл `.pem`; client secret вместо него не подойдёт. В старом меню (и в старых
+    версиях GitHub Enterprise Server) это кнопка **Generate a private key** внизу страницы **General**.
+2. Скопируйте **App ID** со страницы **General** приложения (не Client ID).
+3. Установите App (**Install App** в меню приложения) **только на репозитории**, с которыми работает платформа.
+4. Панель → **Интеграции**: введите App ID, закрытый ключ и секрет вебхука, нажмите **Сохранить GitHub App**, затем
+    **Проверить App**: должен появиться ответ «Вход выполнен как …». Оба секрета попадают в зашифрованное хранилище и
+    доступны только на запись.
+5. Для каждого проекта зарегистрируйте репозиторий как `owner/name`:
     - ветка интеграции `dev` (должна существовать; `main`/`master` веткой интеграции быть не могут);
     - **команда тестов**, например `make test` — раннер запускает её после каждой реализации;
     - CI, который сообщает **check runs** на пул-реквестах (GitHub Actions — да; устаревшие commit statuses не читаются).
-5. Нажмите **Обновить**: платформа в фоне проверит, установлен ли App, ветку по умолчанию и защищены ли
+6. Нажмите **Обновить**: платформа в фоне проверит, установлен ли App, ветку по умолчанию и защищены ли
    `main`/`master`.
 
 !!! warning "Защитите `main`/`master`"

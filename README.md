@@ -1101,23 +1101,28 @@ must no longer show the "main/master not protected" warning.
 
 ### 4. Connect GitHub (GitHub App)
 
-1. **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**:
-   - webhook URL `https://ai.example.com/api/webhooks/github`, with a random webhook secret of 16+ characters;
-   - only the permissions listed in [GitHub App](#github-app) (Contents and Pull requests read and write, Checks and
-     Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows);
-   - events Push, Pull request, Check suite and Check run.
-2. Generate a **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
-   for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** — not
-   **Client secrets**, the tab that opens first — and click **New key**. In the older menu (and older GitHub Enterprise
-   Server) the button is **Generate a private key** at the bottom of **General**. GitHub downloads a `.pem` file; a
-   client secret does not work instead of it.
-   Then install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-3. **Integrations** page: enter the App ID (the number on the App's **General** page, not the Client ID), the
-   private key and the webhook secret.
-4. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
-   `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
-   on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
-   task is BLOCKED (reason `ci`) after 30 minutes.
+1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
+   GitHub App**. Fill in **GitHub App name** (any free name) and **Homepage URL** (your dashboard's address).
+2. Webhook: **Active**, URL `https://ai.example.com/api/webhooks/github` and a random webhook secret of 16+ characters.
+   Keep the secret: you enter it again in step 9.
+3. Repository permissions: only those listed in [GitHub App](#github-app) (Contents and Pull requests read and write,
+   Checks and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
+4. Subscribe to the events **Push**, **Pull request**, **Check suite** and **Check run**.
+5. Leave **Only on this account** selected and click **Create GitHub App**.
+6. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
+   **Edit**; for an organisation: its **Settings → Developer settings → GitHub Apps**) open **Credentials → Key pairs** —
+   not **Client secrets**, the tab that opens first — and click **New key**. GitHub downloads a `.pem` file; a client
+   secret does not work instead of it. In the older menu (and older GitHub Enterprise Server) the button is **Generate a
+   private key** at the bottom of **General**.
+7. Copy the **App ID** from the App's **General** page (not the Client ID).
+8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
+9. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
+   **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
+10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
+    `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
+    on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
+    task is BLOCKED (reason `ci`) after 30 minutes.
+    Click **Refresh**: the App must show as installed.
 
 ### 5. Connect YouTrack
 

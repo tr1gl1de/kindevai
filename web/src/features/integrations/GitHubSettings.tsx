@@ -91,8 +91,12 @@ function SetupGuide() {
           {t("github.permNot")}
         </li>
         <li>{t("github.guideEvents")}</li>
+        <li>{t("github.guideFinish")}</li>
         <li>{t("github.guideKey")}</li>
+        <li>{t("github.guideAppId")}</li>
         <li>{t("github.guideInstall")}</li>
+        <li>{t("github.guideConnect")}</li>
+        <li>{t("github.guideRepo")}</li>
         <li>{t("github.guideRuleset")}</li>
       </ol>
     </details>

@@ -1121,23 +1121,29 @@ push только для вас, без обхода). После **Refresh** н
 
 ### 4. Подключите GitHub (GitHub App)
 
-1. **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**:
-   - webhook URL `https://ai.example.com/api/webhooks/github`, случайный webhook secret от 16 символов;
-   - только права из раздела [GitHub App](#github-app) (Contents и Pull requests на чтение и запись, Checks и
-     Metadata на чтение; Administration на чтение и запись — только для раннеров GitHub Actions; **без** Workflows);
-   - события Push, Pull request, Check suite и Check run.
-2. Создайте private key: в настройках App ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**;
-   у организации — её **Settings → Developer settings → GitHub Apps**) откройте **Credentials → Key pairs** (не
-   **Client secrets** — эта вкладка открывается первой) и нажмите **New key**. В старом меню (и в старых версиях
-   GitHub Enterprise Server) это кнопка **Generate a private key** внизу страницы **General**. GitHub скачает файл
-   `.pem`; client secret вместо него не подойдёт.
-   Затем установите App (**Install App** в меню приложения) **только на репозитории**, с которыми работает платформа.
-3. Страница **Integrations**: введите App ID (число на странице **General** приложения, не Client ID),
-   private key и webhook secret.
-4. В каждом проекте зарегистрируйте репозитории как `owner/name`. Integration branch — `dev`, она должна
-   существовать и никогда не бывает `main`/`master`. Укажите тестовую команду (например, `make test`). В репозитории
-   нужен CI, который публикует **check runs** на pull requests (GitHub Actions публикует; устаревшие commit statuses
-   не читаются). Без CI ничего не мержится: через 30 минут задача становится BLOCKED (причина `ci`).
+1. В аккаунте или организации, которой принадлежат репозитории: **Settings → Developer settings → GitHub Apps → New
+   GitHub App**. Заполните **GitHub App name** (любое свободное имя) и **Homepage URL** (адрес вашей панели).
+2. Вебхук: **Active**, URL `https://ai.example.com/api/webhooks/github` и случайный секрет вебхука от 16 символов.
+   Сохраните секрет: он понадобится в шаге 9.
+3. Права на репозиторий: только из раздела [GitHub App](#github-app) (Contents и Pull requests на чтение и запись,
+   Checks и Metadata на чтение; Administration на чтение и запись — только для раннеров GitHub Actions; **без** Workflows).
+4. Подпишите App на события **Push**, **Pull request**, **Check suite** и **Check run**.
+5. Оставьте **Only on this account** и нажмите **Create GitHub App**.
+6. Создайте **закрытый ключ** (private key): в настройках App
+   ([github.com/settings/apps](https://github.com/settings/apps) → **Edit**; у организации — её **Settings → Developer
+   settings → GitHub Apps**) откройте **Credentials → Key pairs** (не **Client secrets** — эта вкладка открывается первой)
+   и нажмите **New key**. GitHub скачает файл `.pem`; client secret вместо него не подойдёт. В старом меню (и в старых
+   версиях GitHub Enterprise Server) это кнопка **Generate a private key** внизу страницы **General**.
+7. Скопируйте **App ID** со страницы **General** приложения (не Client ID).
+8. Установите App (**Install App** в меню приложения) **только на репозитории**, с которыми работает платформа.
+9. Панель → **Интеграции**: введите App ID, закрытый ключ и секрет вебхука, нажмите **Сохранить GitHub App**, затем
+   **Проверить App**: должен появиться ответ «Вход выполнен как …». Оба секрета попадают в зашифрованное хранилище и
+   доступны только на запись.
+10. В каждом проекте зарегистрируйте репозитории как `owner/name`. Integration branch — `dev`, она должна
+    существовать и никогда не бывает `main`/`master`. Укажите тестовую команду (например, `make test`). В репозитории
+    нужен CI, который публикует **check runs** на pull requests (GitHub Actions публикует; устаревшие commit statuses
+    не читаются). Без CI ничего не мержится: через 30 минут задача становится BLOCKED (причина `ci`).
+    Нажмите **Обновить**: App должен отображаться как установленный.
 
 ### 5. Подключите YouTrack
 

@@ -158,7 +158,7 @@ export const shots: Shot[] = [
   },
 
   // A machine
-  { key: "runners-list", screen: { path: () => "/runners" }, height: 620, marks: [menu("nav.runners"), button("runners.add")] },
+  { key: "runners-list", screen: { path: () => "/runners" }, height: 620, marks: [menu("nav.machines"), button("runners.add")] },
   {
     key: "runner-add",
     screen: addRunner,
@@ -294,7 +294,7 @@ export const shots: Shot[] = [
     marks: [field("issue.titleLabel"), at("issue.descriptionLabel", (s, t) => s.getByRole("textbox", { name: t("issue.descriptionLabel"), exact: true })), button("issue.save")],
   },
   { key: "card-run", screen: { path: () => "/issues/PAY-2" }, crop: region("issue.agentPanel"), marks: [button("issue.run")] },
-  { key: "approvals", screen: { path: () => "/approvals" }, height: 640, marks: [menu("nav.approvals"), at("approvals.scope_execute", (s, t) => s.getByRole("row").filter({ hasText: t("approvals.scope_execute") }).first())] },
+  { key: "approvals", screen: { path: () => "/approvals" }, height: 640, marks: [menu("nav.inbox"), at("approvals.scope_execute", (s, t) => s.getByRole("row").filter({ hasText: t("approvals.scope_execute") }).first())] },
   {
     key: "approval",
     screen: { path: () => "/approvals" },
@@ -322,7 +322,7 @@ export const shots: Shot[] = [
     key: "blockers",
     screen: { path: () => "/blockers" },
     height: 820,
-    marks: [menu("nav.blockers"), choice("blockers.scopeMine"), at("blockers.decide", (s, t) => s.getByRole("link", { name: start(t("blockers.decide")) }).first())],
+    marks: [menu("nav.inbox"), choice("blockers.scopeMine"), at("blockers.decide", (s, t) => s.getByRole("link", { name: start(t("blockers.decide")) }).first())],
   },
   { key: "queues", screen: { path: () => "/queues" }, crop: main, height: 900 },
 

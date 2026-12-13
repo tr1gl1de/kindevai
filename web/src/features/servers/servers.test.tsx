@@ -261,7 +261,7 @@ describe("server page", () => {
     serveNode();
     await renderApp("/servers/r1", "ru");
     expect(await screen.findByRole("region", { name: "Фактическое потребление" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Выделено CI-нагрузкам" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Выделено CI-нагрузкам" })).toBeInTheDocument();
   });
 });
 

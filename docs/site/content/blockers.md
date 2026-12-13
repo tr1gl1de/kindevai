@@ -6,7 +6,7 @@
 
 ![The Blockers page: 1 the menu item, 2 the filter For me, 3 the button that leads to the place to act](shot:blockers)
 
-1. Open **Blockers & queue**.
+1. Open **Waiting for you → Blockers**.
 2. Choose **For me**. Only what waits for you stays.
 3. Read the bold line and click the button next to it, for example **Review and decide**.
 
@@ -29,8 +29,8 @@ Nothing under **For me**? Then somebody else has to act, or the task continues b
 
 ## What else is on the page
 
-**Blockers & queue** in the navigation answers two questions: what is stuck and who can help, and what the agents do now
-and next. The page has two views: **Blockers** and **Agent queue**. Both update every 5 seconds while the tab is visible.
+**Waiting for you** in the menu has four tabs: **Approvals**, **Blockers**, **Agent queue** and **Alerts**. **Blockers**
+says what is stuck and who can help, **Agent queue** what the agents do now and next. Both update every 5 seconds while the tab is visible.
 
 ## Blockers
 

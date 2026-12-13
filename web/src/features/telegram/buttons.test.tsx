@@ -58,7 +58,12 @@ describe("Telegram Back button", () => {
     expect(parentPath("/issues/PAY-4")).toBe("/board");
     expect(parentPath("/tasks")).toBeNull();
     expect(parentPath("/")).toBeNull();
-    expect(parentPath("/settings/telegram")).toBeNull();
+    // KIN-271: the sections of the settings hub, whatever their address.
+    for (const p of ["/settings/telegram", "/users", "/audit", "/infrastructure/storage"]) expect(parentPath(p)).toBe("/settings");
+    expect(parentPath("/audit/review")).toBe("/audit");
+    expect(parentPath("/settings")).toBeNull();
+    expect(parentPath("/servers/S1")).toBe("/servers");
+    expect(parentPath("/github-runners/R1")).toBe("/github-runners");
   });
 
   it("is shown on a detail page and goes back in history when pressed", () => {
@@ -171,6 +176,19 @@ describe("Telegram Main button", () => {
     expect(sent("web_app_setup_main_button").at(-1)).toMatchObject({ is_active: false, is_progress_visible: false });
     receive("main_button_pressed");
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  // KIN-271: the app's tab bar sits at the same edge (styles/tab-bar.css hides it by this attribute).
+  it("marks the document while it is shown", () => {
+    const root = document.documentElement;
+    const { update, unmount } = action({ text: "Approve", onClick: () => {} });
+    expect(root).toHaveAttribute("data-tg-main-button");
+    update({ text: "Approve", onClick: () => {}, hidden: true });
+    expect(root).not.toHaveAttribute("data-tg-main-button");
+    update({ text: "Approve", onClick: () => {} });
+    expect(root).toHaveAttribute("data-tg-main-button");
+    unmount();
+    expect(root).not.toHaveAttribute("data-tg-main-button");
   });
 
   it("is hidden when the action goes away", () => {

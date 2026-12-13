@@ -2,7 +2,7 @@
 
 Find what you see. Every part starts with the quickest check.
 
-**Not sure where to start?** Open **Alerts** in the panel: Kindevai writes down there what it has noticed itself. For a task
+**Not sure where to start?** Open **Waiting for you → Alerts** in the panel: Kindevai writes down there what it has noticed itself. For a task
 that stands still, open [Blockers & queue](blockers.md).
 
 ![The Alerts page: each line is one problem, with when it was last seen](shot:alerts)
@@ -96,7 +96,7 @@ ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http:/
 
 ## The machine gets no work { #no-work }
 
-Open **Runners** and the machine's name, then check from top to bottom:
+Open **Machines → Runners** and the machine's name, then check from top to bottom:
 
 1. Is it **Approved** and **Online**?
 2. Is your project ticked under **Projects this runner may work on**?
@@ -131,13 +131,13 @@ looks in fewer folders than your terminal.
 
 ## A task stands still { #task }
 
-Open **Blockers & queue** and read the bold line. [The most frequent reasons](blockers.md) are explained there.
+Open **Waiting for you → Blockers** and read the bold line. [The most frequent reasons](blockers.md) are explained there.
 
 | What happens | Why, and what to do |
 |---|---|
 | A new task stays at "Created" | Nobody has started it. Click **Plan with AI** on its page |
 | A YouTrack issue does not become a task | The person who put the tag is not linked: [step 4](tracker.md#connect-youtrack). The project's page names the reason |
-| It waits under **Approvals** | Only the Owner can approve |
+| It waits under **Waiting for you → Approvals** | Only the Owner can approve |
 | The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |
 | "The repository has no CI checks" | Without checks nothing is merged. Add a workflow with checks on pull requests |
 | "All suitable runners are busy" | It starts by itself when one becomes free. [Add a machine](runners.md) if this happens often |

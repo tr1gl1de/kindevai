@@ -1,0 +1,78 @@
+/* The main navigation below 1024 px, so on phones and in the Mini App (KIN-271): five tabs at the bottom edge. --bottom-bar
+   is the height it takes from the page: its end padding, the toast, the drawer and scrolling to a focused control. */
+:root:has(.tab-bar) {
+  --bottom-bar: 60px;
+
+  scroll-padding-bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+}
+/* Telegram's own Main button sits at the same edge (features/telegram/webapp.ts): one bar at a time. */
+:root[data-tg-main-button]:has(.tab-bar) {
+  --bottom-bar: 0px;
+}
+:root[data-tg-main-button] .tab-bar {
+  display: none;
+}
+.shell {
+  padding-bottom: var(--bottom-bar);
+}
+.tab-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: var(--z-header);
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.tab-bar > ul {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  max-width: var(--width-form);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.tab-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: calc(var(--bottom-bar) - 1px);
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tab-link:focus-visible {
+  outline-offset: -2px;
+}
+.tab-link[aria-current] {
+  font-weight: 700;
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.tab-text {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-link .nav-count {
+  position: absolute;
+  top: var(--space-4);
+  left: calc(50% + var(--space-4));
+}
+/* The on-screen keyboard: where it shrinks the page (Android, Telegram), the bar would sit on the field being typed in. */
+@media (pointer: coarse) {
+  .shell:has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) .tab-bar {
+    display: none;
+  }
+}

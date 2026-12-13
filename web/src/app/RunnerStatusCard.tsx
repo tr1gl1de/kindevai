@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, type Ref } from "react";
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
@@ -19,28 +19,10 @@ const UsageIndicator = lazy(() => import("../features/runners/UsageSummary").the
 const RUNNER_REFRESH_MS = 30_000;
 
 /**
- * The context panel (KIN-136): what the page puts there (ContextPanelContent) and, always, the runner status of the
- * current task — or an overview of the runners when no task is open. The shell decides where it shows.
+ * The context panel's own card (KIN-136): the runner of the current task, or an overview of the runners when no task is
+ * open. It loads when the panel first opens (KIN-271).
  */
-export function ContextPanel({ taskId, isOwner, children, ref, slotRef }: {
-  taskId: string | null;
-  isOwner: boolean;
-  children?: ReactNode;
-  ref?: Ref<HTMLElement>;
-  /** Receives the slot element; the shell provides it to the page (ContextPanelSlotContext) so pages can portal in. */
-  slotRef?: Ref<HTMLDivElement>;
-}) {
-    const { t } = useTranslation();
-    return (
-      <aside ref={ref} id="context-panel" className="context-panel" aria-label={t("workspace.panel")} tabIndex={-1}>
-        {children}
-        <div ref={slotRef} className="context-slot" />
-        <RunnerStatusCard taskId={taskId} isOwner={isOwner} />
-      </aside>
-    );
-}
-
-function RunnerStatusCard({ taskId, isOwner }: { taskId: string | null; isOwner: boolean }) {
+export function RunnerStatusCard({ taskId, isOwner }: { taskId: string | null; isOwner: boolean }) {
   const { t } = useTranslation();
   return (
     <section className="card runner-status" aria-labelledby="runner-status-title">

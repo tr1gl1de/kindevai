@@ -11,8 +11,8 @@ export default defineConfig({
     // KIN-174: the first visit loads only the core strings (src/i18n/core.ts); pages but sign-in and Overview wait for
     // the rest of the catalogue (app/App.tsx).
     catalogueSplit({ core: CORE_KEYS, ungated: ["src/features/dashboard/OverviewPage.tsx"],
-      // OverviewPage loads one notice as a page as well (KIN-297).
-      gatedBy: ["src/app/App.tsx", "src/features/dashboard/OverviewPage.tsx"] }),
+      // OverviewPage loads one notice as a page as well (KIN-297), the shell the context panel's card (KIN-271).
+      gatedBy: ["src/app/App.tsx", "src/app/AppShell.tsx", "src/features/dashboard/OverviewPage.tsx"] }),
     // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
     // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
     // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.

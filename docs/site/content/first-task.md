@@ -52,11 +52,11 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 ## 4. Approve { #approve }
 
-A plan that waits shows up under **Approvals**, and in [Telegram](telegram.md) if it is connected.
+A plan that waits shows up under **Waiting for you → Approvals**, and in [Telegram](telegram.md) if it is connected.
 
 ![The Approvals page: 1 the menu item with the number of waiting requests, 2 a plan that waits](shot:approvals)
 
-1. Open **Approvals**.
+1. Open **Waiting for you → Approvals**.
 2. Click the task in the row **Run the plan**. Read what the agent wants to change and in which files.
 
 ![Your decision: 1 approve, 2 reject](shot:approval)
@@ -92,7 +92,7 @@ decide when to release it.
 
 ## If the task stops
 
-It says why. Open **Blockers & queue**: each entry names the reason, who has to act and the button that leads there. See
+It says why. Open **Waiting for you → Blockers**: each entry names the reason, who has to act and the button that leads there. See
 [Blockers and queue](blockers.md).
 
 | You want to | What to do |

@@ -9,7 +9,7 @@ sequenceDiagram
   actor O as Owner
   participant CP as Control Plane
   participant R as Runner host
-  O->>CP: Runners → Add runner
+  O->>CP: Machines → Runners → Add runner
   CP-->>O: install command + one-time token (10 min)
   O->>R: install.sh runner --server https://…
   R->>R: generate Ed25519 key
@@ -23,7 +23,7 @@ sequenceDiagram
 
 ## What the install command does { #install-command }
 
-Open **Runners → Add runner**, copy the command, run it on the machine and paste the one-time token when the installer
+Open **Machines → Runners → Add runner**, copy the command, run it on the machine and paste the one-time token when the installer
 asks. The dialog then shows the machine, its fingerprint and the approval, and says when it is online.
 
 The command is filled in for you: the address is the first `--public-url` (without it, the address your browser uses) and
@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 
 ## Prepare a server over SSH { #ssh }
 
-Infrastructure → Servers → **Add server via SSH** prepares an **Ubuntu or Debian** server (x86_64/aarch64,
+Machines → Servers → **Add server via SSH** prepares an **Ubuntu or Debian** server (x86_64/aarch64,
 systemd, apt) without you logging in. Needs `--public-url`.
 
 1. **Host key** — the wizard shows the server's `SHA256:` fingerprint; compare it with
@@ -185,7 +185,7 @@ see [Upgrading → enable CI workloads](upgrading-reference.md#ci-workloads). Ev
 
 ## Updating runners { #update }
 
-Keep runners on the Control Plane's release. **Infrastructure → Servers** marks an older agent with
+Keep runners on the Control Plane's release. **Machines → Servers** marks an older agent with
 **Agent outdated**; an action it does not implement is refused with `agent_update_required`.
 
 === "From the panel"

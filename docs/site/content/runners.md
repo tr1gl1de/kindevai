@@ -14,7 +14,7 @@ itself, so you open no ports on it. One machine is enough to start.
 
 ## 1. Open the dialog
 
-1. In the menu open **Runners**.
+1. In the menu open **Machines → Runners**.
 2. Click **Add runner**.
 
 ![The Runners page: 1 the menu item, 2 the Add runner button](shot:runners-list)
@@ -94,7 +94,7 @@ The machine is ready, but Claude Code or Codex still needs its own sign-in there
 
 ## Change or remove a machine
 
-Open **Runners** and click the machine's name.
+Open **Machines → Runners** and click the machine's name.
 
 | You want to | What to do |
 |---|---|

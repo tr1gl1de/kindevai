@@ -7,6 +7,7 @@ import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
+import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
@@ -19,9 +20,15 @@ const SetupWizard = page(() => import("../features/identity/SetupWizard"), "Setu
 const ForcedPasswordChange = page(() => import("../features/identity/ForcedPasswordChange"), "ForcedPasswordChange");
 /**
  * The chunk error boundary resets on a new page; the tabs of one project page (KIN-160, `/projects/:id/<tab>`) are one
- * page, so switching tabs keeps it mounted (unsaved-changes guard, focus on the section heading).
+ * page, so switching tabs keeps it mounted (unsaved-changes guard, focus on the section heading). So are the pages of a
+ * layout (KIN-271): its navigation stays on screen, and SectionPages resets the page inside it.
  */
-const boundaryKey = (path: string) => path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
+const boundaryKey = (path: string) => {
+  const item = navPageOf(path);
+  if (item === "settings" && path !== navPath.settings) return "settings";
+  if (/^\/(approvals|blockers|queues|alerts|servers|runners)$/.test(path)) return item;
+  return path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
+};
 
 // The start page: its strings are in the core catalogue (src/i18n/core.ts), so it does not wait for the rest.
 const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
@@ -58,6 +65,10 @@ const StoragePage = page(() => import("../features/runners/StoragePage"), "Stora
 const IntegrationsPage = page(() => import("../features/integrations/IntegrationsPage"), "IntegrationsPage");
 const MaintenancePage = page(() => import("../features/maintenance/MaintenancePage"), "MaintenancePage");
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
+const InboxTabs = page(() => import("./SectionTabs"), "InboxTabs"); // KIN-271
+const MachineTabs = page(() => import("./SectionTabs"), "MachineTabs");
+const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
+const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
@@ -140,33 +151,45 @@ function Gate() {
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
             <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
-            <Route path="/blockers" element={<BlockersPage />} />
-            <Route path="/queues" element={<QueuesPage />} />
-            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route element={<InboxTabs />}>
+              <Route path="/approvals" element={<ApprovalsPage />} />
+              <Route path="/blockers" element={<BlockersPage />} />
+              <Route path="/queues" element={<QueuesPage />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+            </Route>
             <Route path="/approvals/:id" element={<ApprovalPage />} />
-            <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/account/security" element={<SecurityPage />} />
             <Route path="/account/notifications" element={<AccountPage />} />
             <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
-            {me.data.role === "owner" && <Route path="/setup" element={<SetupGuidePage />} />}
-            {me.data.role === "owner" && <Route path="/users" element={<UsersPage />} />}
-            {me.data.role === "owner" && <Route path="/servers" element={<ServersPage />} />}
-            {me.data.role === "owner" && <Route path="/servers/add" element={<AddServerPage />} />}
-            {me.data.role === "owner" && <Route path="/servers/:id" element={<ServerPage />} />}
-            {me.data.role === "owner" && <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />}
-            {me.data.role === "owner" && <Route path="/runners" element={<RunnersPage />} />}
-            {me.data.role === "owner" && <Route path="/runners/:id" element={<RunnerPage />} />}
-            {me.data.role === "owner" && <Route path="/github-runners" element={<GHRunnersPage />} />}
-            {me.data.role === "owner" && <Route path="/github-runners/new" element={<GHDeployPage />} />}
-            {me.data.role === "owner" && <Route path="/github-runners/:id" element={<GHRunnerPage />} />}
-            {me.data.role === "owner" && <Route path="/infrastructure/storage" element={<StoragePage />} />}
-            {me.data.role === "owner" && <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />}
-            {me.data.role === "owner" && <Route path="/network" element={<NetworkPage />} />}
-            {me.data.role === "owner" && <Route path="/agents" element={<AgentsPage />} />}
-            {me.data.role === "owner" && <Route path="/audit" element={<AuditPage />} />}
-            {me.data.role === "owner" && <Route path="/audit/review" element={<ReviewPage />} />}
-            {me.data.role === "owner" && <Route path="/settings/telegram" element={<TelegramSettingsPage />} />}
-            {me.data.role === "owner" && <Route path="/settings/maintenance" element={<MaintenancePage />} />}
+            {me.data.role === "owner" && (
+              <>
+                <Route element={<MachineTabs />}>
+                  <Route path="/servers" element={<ServersPage />} />
+                  <Route path="/runners" element={<RunnersPage />} />
+                </Route>
+                <Route path="/servers/add" element={<AddServerPage />} />
+                <Route path="/servers/:id" element={<ServerPage />} />
+                <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />
+                <Route path="/runners/:id" element={<RunnerPage />} />
+                <Route path="/github-runners" element={<GHRunnersPage />} />
+                <Route path="/github-runners/new" element={<GHDeployPage />} />
+                <Route path="/github-runners/:id" element={<GHRunnerPage />} />
+                <Route path="/agents" element={<AgentsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                {/* The sections keep the addresses they had before the hub: bookmarks, the docs and GitHub's return. */}
+                <Route element={<SettingsLayout />}>
+                  <Route path="/setup" element={<SetupGuidePage />} />
+                  <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />
+                  <Route path="/settings/telegram" element={<TelegramSettingsPage />} />
+                  <Route path="/users" element={<UsersPage />} />
+                  <Route path="/network" element={<NetworkPage />} />
+                  <Route path="/infrastructure/storage" element={<StoragePage />} />
+                  <Route path="/settings/maintenance" element={<MaintenancePage />} />
+                  <Route path="/audit" element={<AuditPage />} />
+                  <Route path="/audit/review" element={<ReviewPage />} />
+                </Route>
+              </>
+            )}
             <Route path="*" element={<PageNotFound />} />
           </Routes>
         </Suspense>

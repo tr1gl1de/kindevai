@@ -62,9 +62,9 @@ lists them.
 
 ## 3. Update the machines { #update-agent }
 
-Old machines keep working, but new functions are missing. The list **Servers** marks them **Agent outdated**.
+Old machines keep working, but new functions are missing. The list **Machines → Servers** marks them **Agent outdated**.
 
-In the menu open **Servers** and click the machine.
+In the menu open **Machines → Servers** and click the machine.
 
 ![The Agent card: 1 the Update agent button](shot:server-update)
 

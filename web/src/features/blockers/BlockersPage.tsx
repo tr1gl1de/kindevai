@@ -4,7 +4,7 @@ import type { BlockerKind, BlockerList, BlockerWhoKind, Project } from "../../ap
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
-import { EmptyState, ErrorState } from "../../ui/feedback";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
@@ -14,7 +14,6 @@ import { useProjects } from "../projects/api";
 import { useBlockers } from "./api";
 import { BlockerItem } from "./BlockerItem";
 import { BLOCKER_KINDS, BLOCKER_WHO, grouped, isFiltered, NO_FILTERS, readFilters, writeFilters, type BlockerFilters } from "./model";
-import { WorkViews } from "./WorkViews";
 import "./blockers.css";
 
 /** Changes the given filters and leaves the others as they are in the URL then (KIN-300). */
@@ -34,7 +33,8 @@ export function BlockersPage() {
 
   return (
     <div className="blockers-page">
-      <WorkViews title={t("blockers.title")} intro={t("blockers.intro")} />
+      <PageHeading>{t("blockers.title")}</PageHeading>
+      <p className="muted">{t("blockers.intro")}</p>
       <BlockerFilterBar filters={filters} onChange={set} summary={list.data?.summary} projects={projects.data ?? []} />
       {list.isPending ? (
         <Skeleton variant="card" lines={4} />

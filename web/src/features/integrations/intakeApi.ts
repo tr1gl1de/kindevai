@@ -79,8 +79,9 @@ const keys = {
 /** How often the project view refreshes while a run by ID is queued. */
 export const QUEUED_POLL_MS = 2000;
 
-export function useIntakeSettings() {
+export function useIntakeSettings(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.settings,
     queryFn: ({ signal }) => api<IntakeSettings>("GET", "/api/integrations/youtrack/intake", undefined, signal),
   });

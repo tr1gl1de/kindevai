@@ -361,7 +361,7 @@ describe("board page", () => {
     await user.click(await screen.findByRole("link", { name: "Board" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Demo board" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Projects" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Tasks" })).not.toHaveAttribute("aria-current");
   });
 });
 

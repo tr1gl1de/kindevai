@@ -16,7 +16,7 @@ A **project** holds what belongs together: repositories, people, tasks and a boa
 
 **You should see** the project's page. It already has a board with six columns.
 
-Is [a machine](runners.md) connected already? Then open **Runners** → its name, tick the new project and click
+Is [a machine](runners.md) connected already? Then open **Machines → Runners** → its name, tick the new project and click
 **Save projects**. Otherwise no machine may work for it.
 
 ## 2. Add a repository { #repository }
@@ -33,7 +33,7 @@ First [connect GitHub](github.md). Then, on the project's page, open the tab **R
 
 **You should see** the repository in the table.
 
-**Is it not in the list?** The App is not installed on it. On **Integrations** use **Change repositories on GitHub**.
+**Is it not in the list?** The App is not installed on it. On **Settings → Integrations** use **Change repositories on GitHub**.
 
 ## 3. Say how to run the tests
 
@@ -63,7 +63,7 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 
 ## 4. Invite people (optional)
 
-1. In the menu open **Users** and find **Invitations**.
+1. In the menu open **Settings → Users** and find **Invitations**.
 2. Choose the project and the role, then click **Create invitation link**.
 3. Send the link over a safe channel. It works once and is shown only now.
 

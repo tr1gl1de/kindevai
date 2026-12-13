@@ -3,13 +3,15 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
+import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import { measureOverview } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
-// AA clean. The checks are soft, so one run reports all of them and still records the screenshot.
+// AA clean, no layout shift over 0.1 while the page loads (KIN-271). The checks are soft, so one run reports all of them
+// and still records the screenshot.
 
 for (const s of screens) {
   test.describe(s.name, () => {
@@ -18,9 +20,13 @@ for (const s of screens) {
     test(`${s.name} looks right and passes the page checks`, async ({ page, errors }, info) => {
       const variant = info.project.metadata as Variant;
       test.skip(variant.miniApp && !!s.noMiniApp, "not a Mini App screen");
+      test.skip(!!s.tabBar && variant.viewport.width >= 1024, "has no tab bar");
       await prepare(page, variant, s);
+      await recordLayoutShift(page);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
       await settle(page);
+      const shift = await layoutShift(page);
+      expect.soft(shift.total, `layout shift while loading: ${shift.worst.join("; ")}`).toBeLessThanOrEqual(0.1);
       if (s.open) {
         await s.open(page);
         await settle(page);
@@ -33,6 +39,12 @@ for (const s of screens) {
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
 
       if (s.name === "overview") {
+        // KIN-271: the whole menu and the project tree fit a 1440×900 screen; the sidebar has nothing to scroll.
+        const hidden = await page.evaluate(() => {
+          const nav = document.querySelector(".sidebar");
+          return nav ? nav.scrollHeight - nav.clientHeight : 0;
+        });
+        expect.soft(hidden, "menu below the fold (px)").toBeLessThanOrEqual(0);
         // KIN-185: one-line deltas, full KPI rows of equal height, and a short page (~2000 px wide, ~3500 px on phones).
         const o = await measureOverview(page);
         expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
@@ -40,6 +52,11 @@ for (const s of screens) {
         expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 2000 : 3500);
       }
 
+      // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");
+        document.querySelector<HTMLElement>(".tab-bar")?.style.setProperty("position", "absolute");
+      });
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
@@ -59,20 +76,12 @@ for (const s of clsScreens) {
     test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
     test(`${s.name} keeps its layout while it loads`, async ({ page }, info) => {
       test.skip(info.project.name !== "desktop-light-en", "measured once, on the desktop");
-      await page.addInitScript(() => {
-        const w = window as unknown as { kindevaiCls: number };
-        w.kindevaiCls = 0;
-        new PerformanceObserver((list) => {
-          for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) {
-            if (!e.hadRecentInput) w.kindevaiCls += e.value;
-          }
-        }).observe({ type: "layout-shift", buffered: true });
-      });
+      await recordLayoutShift(page);
       await prepare(page, info.project.metadata as Variant, s, 700);
       await page.goto(s.path(ids()));
       await settle(page);
-      const cls = await page.evaluate(() => (window as unknown as { kindevaiCls: number }).kindevaiCls);
-      expect(cls, "cumulative layout shift").toBeLessThan(0.05);
+      const shift = await layoutShift(page);
+      expect(shift.total, `cumulative layout shift: ${shift.worst.join("; ")}`).toBeLessThan(0.05);
     });
   });
 }

@@ -158,7 +158,7 @@ Owner and the project admins, and the file in the chat says **Kept until …**. 
 
 ### Update agents from the panel { #update-agent }
 
-Once the Control Plane is upgraded, **Infrastructure → Servers** marks every runner whose agent is older than the
+Once the Control Plane is upgraded, **Machines → Servers** marks every runner whose agent is older than the
 Control Plane with **Agent outdated**.
 
 - **Update agent** on a server's page updates that runner; **Update outdated agents (n)** on the list updates all
@@ -219,7 +219,7 @@ sequenceDiagram
   Note over New: runners reconnect by themselves
 ```
 
-1. **Maintenance mode** (Owner, *Maintenance* in the menu): no new steps start; running ones finish. Wait until none are.
+1. **Maintenance mode** (Owner, *Settings → Maintenance*): no new steps start; running ones finish. Wait until none are.
 2. **Export** as above.
 3. **Stop** the old Control Plane — two instances must never run on the same data (a lock and an instance record in
    the database enforce it).

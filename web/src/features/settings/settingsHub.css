@@ -1,0 +1,113 @@
+/* Settings (KIN-271): the sections beside the page where the page keeps 800 px, else a link back to their list. */
+.settings-nav {
+  margin-bottom: var(--space-8);
+}
+.settings-nav ul {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--tap);
+}
+.settings-page {
+  min-width: 0;
+}
+.settings-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-16);
+  margin: var(--space-16) 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* The card is one target: the link covers it. */
+.settings-list > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  margin: 0;
+}
+.settings-list a {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.settings-list a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.settings-list > li:hover {
+  border-color: var(--border-strong);
+}
+.settings-list p {
+  grid-column: 2;
+  margin: 0;
+}
+@media (min-width: 1280px) {
+  .settings-hub {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: var(--space-32);
+  }
+  .settings-nav {
+    position: sticky;
+    top: calc(var(--header) + var(--space-24));
+    align-self: start;
+    margin: 0;
+  }
+  .settings-nav ul {
+    display: block;
+  }
+  .settings-nav a {
+    display: flex;
+    min-height: 36px;
+    padding: 0 var(--space-12);
+    border-radius: var(--radius);
+    color: var(--text);
+    text-decoration: none;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+  .settings-nav a:hover {
+    background: var(--surface);
+  }
+  .settings-nav .settings-home {
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .settings-nav a[aria-current="page"] {
+    background: var(--surface);
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+/* With the context panel open next to it the page needs the column. */
+@media (min-width: 1440px) and (max-width: 1679.98px) {
+  .shell[data-panel="column"] .settings-hub {
+    display: block;
+  }
+  .shell[data-panel="column"] .settings-nav {
+    position: static;
+    margin-bottom: var(--space-8);
+  }
+  .shell[data-panel="column"] .settings-nav ul {
+    display: none;
+  }
+  .shell[data-panel="column"] .settings-nav .settings-home {
+    display: inline-flex;
+  }
+}
+@media (pointer: coarse) {
+  .settings-nav a {
+    min-height: var(--tap);
+  }
+}

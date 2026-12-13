@@ -18,7 +18,7 @@ Choose one way:
 
 ## One click { #one-click }
 
-In the panel open **Integrations** and find **GitHub**.
+In the panel open **Settings → Integrations** and find **GitHub**.
 
 ![The connection form: 1 who owns the repositories, 2 the permission for runners, 3 the Connect GitHub button](shot:github-connect)
 
@@ -102,7 +102,7 @@ In the older menu there is no **Credentials**: scroll down on **General** and cl
 
 ### 4. Enter them in the panel
 
-In the panel open **Integrations**, find **GitHub** and open **Connect by hand**.
+In the panel open **Settings → Integrations**, find **GitHub** and open **Connect by hand**.
 
 ![The form in the panel: 1 App ID, 2 private key, 3 webhook secret, 4 the Save button](shot:github-manual)
 

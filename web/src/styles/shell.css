@@ -1,10 +1,10 @@
 /* Layout (KIN-120, Brand System components.md): the header spans the top; from 1024 px the navigation is a sticky
-   248 px sidebar under it, below 1024 px a drawer that the Menu button opens between the header and the page. */
+   248 px sidebar under it, below 1024 px a tab bar at the bottom (KIN-271, tab-bar.css). */
 .shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr auto;
-  grid-template-areas: "header" "sidebar" "main" "panel";
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "header" "main";
   min-height: 100vh;
 }
 .topbar {
@@ -29,11 +29,6 @@
   height: 36px;
   width: auto;
 }
-.menu-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-}
 .menu-icon {
   display: block;
   flex: none;
@@ -44,11 +39,9 @@
   grid-area: sidebar;
   flex-direction: column;
   gap: var(--hairline);
-  padding: var(--space-8);
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
-.sidebar a {
+:is(.sidebar, .nav-sheet) a {
   display: flex;
   align-items: center;
   gap: var(--space-12);
@@ -62,8 +55,14 @@
 .sidebar a:hover {
   background: var(--bg);
 }
-.sidebar a[aria-current="page"] {
+.nav-sheet a:hover {
+  background: var(--surface);
+}
+:is(.sidebar, .nav-sheet) a[aria-current="page"] {
   background: var(--bg);
   font-weight: 700;
   box-shadow: inset 3px 0 0 var(--accent);
+}
+.nav-sheet a[aria-current="page"] {
+  background: var(--surface);
 }

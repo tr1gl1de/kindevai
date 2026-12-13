@@ -33,7 +33,7 @@ The Mini App is the panel inside Telegram. In the same chat:
 
 ## 3. Enter them in the panel
 
-In the menu, under Administration, open **Telegram**.
+In the menu open **Settings → Telegram**.
 
 ![The Telegram settings: 1 bot username, 2 short name, 3 token, 4 Save](shot:telegram-settings)
 

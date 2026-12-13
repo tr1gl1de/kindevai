@@ -7,11 +7,11 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
-import { EmptyState, ErrorState } from "../../ui/feedback";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { agentLabel } from "../../ui/labels";
 import { Segmented } from "../../ui/Segmented";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
-import { WorkViews } from "../blockers/WorkViews";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "./api";
 import { readView, splitQueue, unplaced, VIEWS, type QueueView } from "./model";
@@ -26,10 +26,12 @@ import "./queues.css";
 export function QueuesPage() {
   const { t } = useTranslation();
   const q = useAgentQueues();
+  const loading = useFirstLoad(q, useProjects()); // the projects' names are in every row
   return (
     <div className="queues-page">
-      <WorkViews title={t("queues.title")} intro={t("queues.intro")} />
-      {q.isPending ? (
+      <PageHeading>{t("queues.title")}</PageHeading>
+      <p className="muted">{t("queues.intro")}</p>
+      {q.isPending || loading ? (
         <Skeleton variant="card" lines={4} />
       ) : !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />

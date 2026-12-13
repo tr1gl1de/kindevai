@@ -128,9 +128,9 @@ flowchart LR
 |---|---|
 | **Overview** | Tasks completed, PRs merged, agent hours, median time to merge; runners, approvals, alerts. |
 | **Tasks** | Every task, its plan revisions, steps, attempts, output, files and agent time. |
-| **Approvals** | Plans and merges waiting for the Owner. |
-| **Runners**, **Infrastructure** | Machines, servers, storage, GitHub Actions runners. |
-| **Integrations**, **Network**, **Agents** | Connections, egress profiles, CLI routing. |
-| **Audit log** | Append-only record of security-relevant actions. |
+| **Waiting for you** | Plans and merges waiting for the Owner, what blocks tasks, the agents' queue, alerts. |
+| **Machines**, **GitHub runners** | Servers and the runners on them; GitHub Actions runners. |
+| **Agents** | CLI routing, roles, limits. |
+| **Settings** | Setup guide, integrations, Telegram, users, network, storage, maintenance, audit log. |
 
 Next: [Security model](security.md).

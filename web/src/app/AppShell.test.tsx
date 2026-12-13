@@ -1,6 +1,5 @@
-// KIN-120: the navigation is a sidebar on desktop and a drawer behind a Menu button below 1024 px (CSS decides which
-// one shows; the button's state and the drawer's behaviour are tested here, the widths in test/layout.test.ts).
-import { screen, waitFor, within } from "@testing-library/react";
+// The shell: project tree, context panel and user menu. The menu itself is in navigation.test.tsx (KIN-271).
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,70 +8,6 @@ import { stubViewport } from "../test/viewport";
 import { apiError, json, owner, server } from "../test/msw";
 import { expectAccessible, renderApp } from "../test/render";
 import { initials } from "./UserMenu";
-
-describe("navigation drawer", () => {
-  it("opens from the Menu button, closes on Escape and returns focus to the button", async () => {
-    server.use(http.get("/api/auth/me", () => json(owner)));
-    const { container } = await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    const user = userEvent.setup();
-    const menu = within(screen.getByRole("banner")).getByRole("button", { name: "Menu" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-    expect(menu).toHaveAttribute("aria-controls", nav.id);
-
-    await user.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-    await expectAccessible(container);
-    await user.keyboard("{Escape}");
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-    expect(menu).toHaveFocus();
-  });
-
-  it("leaves Escape to a dialog open over the page", async () => {
-    server.use(http.get("/api/auth/me", () => json(owner)));
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    const user = userEvent.setup();
-    const menu = screen.getByRole("button", { name: "Menu" });
-    await user.click(menu);
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    document.body.append(dialog);
-    try {
-      await user.keyboard("{Escape}");
-      expect(menu).toHaveAttribute("aria-expanded", "true");
-    } finally {
-      dialog.remove();
-    }
-  });
-
-  it("closes after choosing a page", async () => {
-    server.use(http.get("/api/auth/me", () => json(owner)));
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    const user = userEvent.setup();
-    const menu = screen.getByRole("button", { name: "Menu" });
-    await user.click(menu);
-    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Projects" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
-    await waitFor(() => expect(menu).toHaveAttribute("aria-expanded", "false"));
-  });
-
-  it("names the button in Russian and counts open alerts on it while closed", async () => {
-    server.use(
-      http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/alerts", () =>
-        json([{ id: "a1", kind: "runner_offline", severity: "warning", subject: "r1", details: {}, state: "OPEN",
-          occurrences: 1, firstSeenAt: "2026-11-26T10:00:00Z", lastSeenAt: "2026-11-26T10:00:00Z", ackedAt: null,
-          closedAt: null, canManage: true }]),
-      ),
-    );
-    await renderApp("/", "ru");
-    await screen.findByRole("heading", { level: 1, name: "Обзор" });
-    expect(await screen.findByRole("button", { name: "Меню 1 открытый алерт" })).toBeInTheDocument();
-  });
-});
 
 // KIN-136: the "business IDE" layout. jsdom has no layout, so stubViewport answers the shell's media queries; the CSS
 // side (columns, drawer, tokens) is checked in test/layout.test.ts and in a real browser.
@@ -147,7 +82,7 @@ describe("business IDE layout", () => {
     expect(within(tree).getByRole("treeitem", { name: "Beta" })).toHaveAttribute("aria-expanded", "false");
 
     const panel = screen.getByRole("complementary", { name: "Context" });
-    const card = within(panel).getByRole("region", { name: "Runner status" });
+    const card = await within(panel).findByRole("region", { name: "Runner status" });
     expect(await within(card).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
     expect(within(card).getByText("Online")).toBeInTheDocument();
     expect(within(card).getByText(/Attempt 2/)).toBeInTheDocument();
@@ -171,28 +106,47 @@ describe("business IDE layout", () => {
       expect(within(card).queryByText("publish")).not.toBeInTheDocument();
     });
 
-  it("collapses the context panel and remembers it for the user", async () => {
+  // KIN-271: the panel opens by itself only where the page fills it; elsewhere the page has the width.
+  it("keeps the context panel closed on other pages until the user opens it, and remembers that", async () => {
     restore = stubViewport(1920);
     ideServer();
     const first = await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const user = userEvent.setup();
     const toggle = within(screen.getByRole("banner")).getByRole("button", { name: "Context panel" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "context-panel");
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     // A page that provides nothing for the panel still shows the runner overview.
-    const overview = within(screen.getByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const overview = await within(screen.getByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
     // KIN-179: a runner without CLI limit data says so instead of a bare dash.
     expect((await within(overview).findByText("No limit data")).closest(".visually-hidden")).toBeNull();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
     first.unmount();
 
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    expect(screen.getByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
+    const second = await renderApp("/projects");
+    await screen.findByRole("heading", { level: 1, name: "Projects" });
+    expect(screen.getByRole("complementary", { name: "Context" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Context panel" }));
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    second.unmount();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
+  });
+
+  it("remembers a panel closed on a task apart from the other pages", async () => {
+    restore = stubViewport(1440);
+    ideServer();
+    const first = await renderApp("/tasks/t1");
+    const toggle = await screen.findByRole("button", { name: "Context panel" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.setup().click(toggle);
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    first.unmount();
+    // The key and value the panel had before KIN-271: a panel closed then stays closed on tasks.
+    expect(localStorage.getItem("kindevai.context-panel.u1")).toBe("collapsed");
+    await renderApp("/tasks/t1");
+    expect(await screen.findByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("between 1024 and 1439 px opens the panel as a drawer that Escape closes", async () => {
@@ -223,18 +177,40 @@ describe("business IDE layout", () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
   });
 
+  it("does not reopen the drawer after the window was wide enough for the column", async () => {
+    const viewport = stubViewport(1280);
+    restore = viewport;
+    ideServer();
+    await renderApp("/");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Context panel" }));
+    expect(screen.getByRole("complementary", { name: "Context" })).toBeInTheDocument();
+    act(() => viewport.resize(1440));
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    act(() => viewport.resize(1280));
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+  });
+
   it.each([
     ["a phone", 390, null],
     ["the Telegram Mini App", 1440, { initData: "query_id=x&hash=abc", startParam: "", languageCode: "en" }],
-  ])("on %s keeps the menu drawer and shows the panel as a section after the page", async (_, width, telegram) => {
+  ])("on %s keeps a task's files in the page and the runner behind the button", async (_, width, telegram) => {
     restore = stubViewport(width);
     ideServer();
-    await renderApp("/", "en", telegram);
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    server.use(http.get("/api/tasks/t1/artifacts", () => json({ groups: [], canDelete: false })));
+    await renderApp("/tasks/t1", "en", telegram);
+    await screen.findByRole("heading", { level: 1, name: /Add login/ });
     expect(screen.queryByRole("tree")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Context panel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
+    const files = within(screen.getByRole("main")).getByRole("region", { name: "Files" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Context panel" }));
     const panel = screen.getByRole("complementary", { name: "Context" });
-    expect(within(panel).getByRole("region", { name: "Runner status" })).toBeInTheDocument();
+    expect(panel).toHaveFocus();
+    expect(await within(panel).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
+    expect(files).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
   });
 
   it("says when the task's runner could not be loaded instead of claiming it never ran", async () => {
@@ -242,7 +218,7 @@ describe("business IDE layout", () => {
     ideServer();
     server.use(http.get("/api/tasks/t1", () => json({ error: "boom", message: "boom" }, 500)));
     await renderApp("/tasks/t1");
-    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
     expect(await within(card).findByText("Could not load the task.")).toBeInTheDocument();
   });
 
@@ -345,11 +321,11 @@ describe("business IDE layout", () => {
   it("keeps the focus order header → navigation and tree → page → context panel", async () => {
     restore = stubViewport(1440);
     ideServer();
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: /Add login/ });
     await screen.findByRole("tree");
     const order = [
-      screen.getByRole("banner"),
+      screen.getAllByRole("banner")[0]!, // the task has a header of its own
       screen.getByRole("navigation", { name: "Main" }),
       screen.getByRole("tree"),
       screen.getByRole("main"),
@@ -370,7 +346,7 @@ describe("business IDE layout", () => {
     const tree = await screen.findByRole("tree", { name: "Проекты и задачи" });
     expect(tree).toBeInTheDocument();
     const panel = screen.getByRole("complementary", { name: "Контекст" });
-    const card = within(panel).getByRole("region", { name: "Статус раннера" });
+    const card = await within(panel).findByRole("region", { name: "Статус раннера" });
     expect(await within(card).findByText("r1")).toBeInTheDocument();
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
@@ -388,96 +364,13 @@ describe("business IDE layout", () => {
       heldUntil: null, windows: [{ kind, usedPercent: pct, resetsAt: at(90), windowMinutes: 300, state: "ok" as const }] });
     server.use(http.get("/api/runners", () => json([{ ...runner, usage: [snap("codex", "primary", 12), snap("claude", "five_hour", 81)] }])));
     const { container } = await renderApp("/tasks/t1");
-    const card = within(await screen.findByRole("complementary", { name: "Context" })).getByRole("region", { name: "Runner status" });
+    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
     const bars = await within(card).findAllByRole("progressbar");
     expect(bars.map((b) => b.getAttribute("aria-valuetext"))).toEqual(["81%", "12%"]);
     expect(within(card).getByRole("progressbar", { name: "5-hour" })).toBeInTheDocument();
     expect(within(card).getByText("Near limit")).toBeInTheDocument();
     expect(within(card).getAllByText(/^resets in 1 hr 30 min/)).toHaveLength(2);
     await expectAccessible(container);
-  });
-});
-
-// KIN-157: grouped navigation with icons, counters as badges and a user menu instead of loose header controls.
-describe("grouped navigation", () => {
-  const groupLinks = (name: string, nav = "Main") =>
-    within(within(screen.getByRole("navigation", { name: nav })).getByRole("list", { name }))
-      .getAllByRole("link")
-      .map((a) => a.textContent);
-
-  it("groups the Owner's pages under Work, Infrastructure and Administration, one icon per page", async () => {
-    server.use(http.get("/api/auth/me", () => json(owner)));
-    const { container } = await renderApp("/runners");
-    await screen.findByRole("heading", { level: 1, name: "Runners" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    const labels = within(nav).getAllByRole("list").map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent);
-    expect(labels).toEqual(["Work", "Infrastructure", "Administration"]);
-    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Blockers & queue", "Approvals", "Alerts"]);
-    expect(groupLinks("Infrastructure")).toEqual(["Servers", "Runners", "GitHub runners", "Agents", "Network", "Storage"]);
-    expect(groupLinks("Administration")).toEqual(["Users", "Integrations", "Telegram", "Maintenance", "Audit log"]);
-    for (const link of within(nav).getAllByRole("link")) {
-      const icons = link.querySelectorAll("svg.nav-icon");
-      expect(icons).toHaveLength(1);
-      expect(icons[0]).toHaveAttribute("aria-hidden", "true");
-      expect(icons[0]).toHaveAttribute("stroke", "currentColor");
-    }
-    expect(within(nav).getByRole("link", { name: "Runners" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
-    // The account page moved into the user menu.
-    expect(within(nav).queryByRole("link", { name: "Account" })).not.toBeInTheDocument();
-    await expectAccessible(container);
-  });
-
-  it("shows a member only the Work group", async () => {
-    server.use(http.get("/api/auth/me", () => json<Me>({ id: "u2", login: "alice", role: "user", mustChangePassword: false })));
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("list")).toHaveLength(1);
-    expect(groupLinks("Work")).toEqual(["Overview", "Projects", "Board", "Tasks", "Blockers & queue", "Approvals", "Alerts"]);
-    expect(within(nav).queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
-  });
-
-  it("counts open alerts and approvals waiting for a decision as badges", async () => {
-    server.use(
-      http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/alerts", () =>
-        json([{ id: "a1", kind: "runner_offline", severity: "warning", subject: "r1", details: {}, state: "OPEN",
-          occurrences: 1, firstSeenAt: "2026-11-26T10:00:00Z", lastSeenAt: "2026-11-26T10:00:00Z", ackedAt: null,
-          closedAt: null, canManage: true }]),
-      ),
-      http.get("/api/approvals", ({ request }) =>
-        json(new URL(request.url).searchParams.get("state") === "pending" ? [{ id: "ap1" }, { id: "ap2" }] : []),
-      ),
-    );
-    await renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Overview" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    const approvals = await within(nav).findByRole("link", { name: "Approvals 2 waiting for a decision" });
-    expect(approvals.querySelector(".badge")).toHaveTextContent(/^2/);
-    const alerts = await within(nav).findByRole("link", { name: "Alerts 1 open alert" });
-    expect(alerts.querySelector(".badge")).toHaveTextContent(/^1/);
-  });
-
-  it("names the groups, counters and user menu in Russian", async () => {
-    server.use(
-      http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals", () => json([{ id: "ap1" }, { id: "ap2" }, { id: "ap3" }])),
-    );
-    await renderApp("/", "ru");
-    await screen.findByRole("heading", { level: 1, name: "Обзор" });
-    expect(groupLinks("Работа", "Основное меню")).toEqual(["Обзор", "Проекты", "Доска", "Задачи", "Блокеры и очередь", "Согласования", "Алерты"]);
-    expect(groupLinks("Инфраструктура", "Основное меню")).toHaveLength(6);
-    expect(groupLinks("Администрирование", "Основное меню")).toHaveLength(5);
-    expect(await screen.findByRole("link", { name: "Согласования 3 ждут решения" })).toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Меню пользователя: owner" }));
-    const panel = screen.getByRole("region", { name: "Меню пользователя: owner" });
-    expect(within(panel).getByText("Владелец")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Безопасность" })).toBeInTheDocument();
-    expect(within(panel).getByRole("combobox", { name: "Язык" })).toBeInTheDocument();
-    expect(within(panel).getByRole("combobox", { name: "Тема" })).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Выйти" })).toBeInTheDocument();
   });
 });
 
@@ -528,21 +421,23 @@ describe("user menu", () => {
     expect(button).toHaveFocus();
   });
 
-  it("closes before the navigation drawer on Escape, and when focus tabs out of it", async () => {
+  it("closes before the context drawer on Escape, and when focus tabs out of it", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const user = userEvent.setup();
-    const menu = screen.getByRole("button", { name: "Menu" });
     const button = screen.getByRole("button", { name: "User menu: owner" });
-    await user.click(menu);
-    await user.click(button);
+    const drawer = screen.getByRole("button", { name: "Context panel" });
+    await user.click(drawer);
+    button.focus(); // a click would press outside the drawer and close it
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
     await user.keyboard("{Escape}");
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(button).toHaveFocus();
-    expect(menu).toHaveAttribute("aria-expanded", "true");
+    expect(drawer).toHaveAttribute("aria-expanded", "true");
     await user.keyboard("{Escape}");
-    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(drawer).toHaveAttribute("aria-expanded", "false");
 
     await user.click(button);
     screen.getByRole("button", { name: "Sign out" }).focus();

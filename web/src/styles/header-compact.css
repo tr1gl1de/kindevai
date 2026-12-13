@@ -24,9 +24,9 @@
   .demo-badge {
     white-space: nowrap;
   }
-  /* The avatar names the user on phones; the menu button keeps its icon (its name stays "Menu"). */
+  /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Context panel"). */
   .user-menu-login,
-  .menu-label {
+  .panel-toggle-label {
     position: absolute;
     width: 1px;
     height: 1px;

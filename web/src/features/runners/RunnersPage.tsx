@@ -27,6 +27,7 @@ export function RunnersPage() {
   // KIN-162: with no runner the empty state carries the one primary action instead of the heading.
   const runners = useRunners();
   const empty = runners.data?.length === 0;
+  const inHead = !runners.isPending && !empty; // never a button that moves away under the pointer
   const add = (
     <Button variant="primary" onClick={() => setAdding(true)}>
       {t("runners.add")}
@@ -34,7 +35,7 @@ export function RunnersPage() {
   );
   return (
     <>
-      <PageHeader title={t("runners.title")} action={!empty && add} />
+      <PageHeader title={t("runners.title")} action={inHead && add} />
       <Intro text={t("runners.intro")} more={t("runners.introMore")} />
       <EgressCheckNotice runners={runners.data ?? []} />
       <RunnerList enroll={add} />

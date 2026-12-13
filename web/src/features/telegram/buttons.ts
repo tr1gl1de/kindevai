@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { navPageOf } from "../../app/navigation";
 import { useTelegramLaunch } from "./TelegramContext";
 import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
 
-const DETAIL = /^\/(projects|tasks|runners|approvals)\/[^/]+$/;
+const DETAIL = /^\/(projects|tasks|runners|servers|github-runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
 
 const BOARD = /^\/projects\/[^/]+\/board$/;
@@ -17,7 +18,10 @@ export function parentPath(pathname: string): string | null {
   if (BOARD.test(pathname)) return pathname.replace(/\/board$/, "");
   if (CARD.test(pathname)) return "/board";
   const detail = DETAIL.exec(pathname);
-  return detail ? `/${detail[1]}` : null;
+  if (detail) return `/${detail[1]}`;
+  if (pathname.startsWith("/audit/")) return "/audit";
+  // KIN-271: a section of the settings hub.
+  return navPageOf(pathname) === "settings" && pathname !== "/settings" ? "/settings" : null;
 }
 
 /**

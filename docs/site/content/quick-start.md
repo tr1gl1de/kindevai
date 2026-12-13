@@ -78,7 +78,7 @@ No version of Claude Code or Codex? Install one first: [Claude Code](https://cod
 | 6 | **Create Owner and finish setup** | Click it | | |
 
 **You should see** the setup guide with four steps. It remembers where you stopped. Later you find it under
-**Integrations → Open the setup guide**.
+**Settings → Setup guide**.
 
 ![An example of the setup guide: four steps, project, repository, runner and Telegram bot, two of them already done](shot:setup-guide)
 

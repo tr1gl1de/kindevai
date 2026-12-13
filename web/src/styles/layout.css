@@ -16,15 +16,6 @@
 .content p {
   max-width: var(--width-text);
 }
-@media (max-width: 1023.98px) {
-  .sidebar {
-    display: none;
-  }
-  .shell[data-nav="open"] .sidebar {
-    display: flex;
-    animation: drawer-in var(--motion-base) var(--ease-enter); /* KIN-161 */
-  }
-}
 @media (min-width: 768px) {
   .content {
     padding: var(--space-24);
@@ -38,8 +29,7 @@
   /* The sidebar column's fill and divider run the full page height; the sticky nav itself is one screen tall. */
   .shell {
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: "header header" "sidebar main" "sidebar panel";
+    grid-template-areas: "header header" "sidebar main";
     background-image: linear-gradient(
       to right,
       var(--surface) calc(var(--sidebar) - 1px),
@@ -57,10 +47,6 @@
   .brand {
     width: calc(var(--sidebar) - 2 * var(--space-16));
   }
-  /* Two classes: the shared .button rule later in this sheet would otherwise show it again (KIN-157). */
-  .button.menu-button {
-    display: none;
-  }
   .sidebar {
     display: flex;
     position: sticky;
@@ -69,7 +55,6 @@
     overflow-y: auto;
     align-self: start;
     padding: var(--space-16) var(--space-12);
-    border-bottom: 0;
     border-right: 1px solid var(--border);
   }
   .content {
@@ -87,17 +72,15 @@
 }
 /* KIN-179: a column that scrolls on its own (sidebar, context panel) fades out at its bottom edge while more is below,
    so a card cut by the screen's edge reads as "scroll for more". At the end the fade covers only its own empty strip. */
-@media (min-width: 1024px) {
-  .sidebar::after,
-  .shell.ide .context-panel::after {
-    content: "";
-    position: sticky;
-    bottom: 0;
-    flex: none;
-    height: var(--scroll-fade);
-    background: linear-gradient(to bottom, transparent, var(--surface));
-    pointer-events: none;
-  }
+.sidebar::after,
+.context-panel::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: var(--scroll-fade);
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
 }
 .content:focus {
   outline: none;

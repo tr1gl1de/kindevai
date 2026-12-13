@@ -94,6 +94,10 @@ test("filters keep to one line beside the context panel", async ({ page }, info)
   for (const path of ["/tasks", "/blockers", "/github-runners", "/audit"]) {
     await page.goto(path);
     await settle(page);
+    // KIN-271: the panel is closed on these pages until the user opens it; the choice then stays.
+    const panel = page.getByRole("button", { name: "Context panel" });
+    if ((await panel.getAttribute("aria-expanded")) === "false") await panel.click();
+    await settle(page);
     const bottoms = await page.locator(".filter-bar > *").evaluateAll((xs) => xs.map((x) => Math.round(x.getBoundingClientRect().bottom)));
     expect.soft(Math.max(...bottoms) - Math.min(...bottoms), `lines of filters on ${path}`).toBeLessThanOrEqual(8);
     const spill = await page.locator(".filter-bar .field").evaluateAll((xs) => xs.map((x) => Math.round(x.scrollWidth - x.clientWidth)));

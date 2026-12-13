@@ -1,4 +1,4 @@
-/* KIN-157: labelled groups (Work, Infrastructure, Administration), an icon per page, counters as badges. */
+/* KIN-157: labelled groups (Work, Infrastructure, System), an icon per page, counters as badges. */
 .nav-group + .nav-group {
   margin-top: var(--space-16);
 }
@@ -25,7 +25,7 @@
   width: 20px;
   height: 20px;
 }
-.sidebar a[aria-current="page"] .nav-icon {
+[aria-current] > .nav-icon {
   color: var(--accent);
 }
 .nav-text {
@@ -34,6 +34,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sidebar .nav-count {
+/* The number alone: the warning sign would cost the item its name. */
+.nav-count > svg {
+  display: none;
+}
+.nav-text + .nav-count {
   margin-inline-start: auto;
 }

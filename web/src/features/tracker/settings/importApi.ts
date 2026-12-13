@@ -12,9 +12,10 @@ const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectI
 
 export const isImportRunning = (s?: ImportState) => s === "previewing" || s === "importing" || s === "linking";
 
-export function useTrackerImport(projectId: string) {
+export function useTrackerImport(projectId: string, enabled = true) {
   return useQuery({
     queryKey: key(projectId),
+    enabled,
     queryFn: ({ signal }) => api<TrackerImportStatus>("GET", path(projectId), undefined, signal),
     refetchInterval: (q) => (isImportRunning(q.state.data?.import?.state) ? IMPORT_POLL_MS : false),
     refetchIntervalInBackground: false,

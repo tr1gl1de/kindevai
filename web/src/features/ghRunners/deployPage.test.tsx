@@ -300,7 +300,7 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     serve();
     const { container } = await renderApp("/github-runners/new", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Развернуть раннеры GitHub" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Добавить сервер" })).toHaveAttribute("href", "/servers/add");
+    expect(await screen.findByRole("link", { name: "Добавить сервер" })).toHaveAttribute("href", "/servers/add");
     await expectAccessible(container);
   });
 });

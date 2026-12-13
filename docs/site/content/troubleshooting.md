@@ -108,8 +108,10 @@ Open **Machines → Runners** and the machine's name, then check from top to bot
 
 ## The program is not found { #cli-missing }
 
-`claude --version` works in your terminal, but the panel shows **Not found**. The reason: the runner is a service, and it
-looks in fewer folders than your terminal.
+Open the machine's page and the card **AI CLIs**. **Not installed**? [Install it from there](cli-login.md#install).
+
+**Not visible to the runner**, although `claude --version` works in your terminal? The reason: the runner is a service, and
+it looks in fewer folders than your terminal.
 
 1. Find the folder: `which claude`. It prints, for example, `/home/maria/.local/bin/claude`.
 2. [Add this folder to the service](runners-reference.md#cli-path). For a system service install the program for the whole

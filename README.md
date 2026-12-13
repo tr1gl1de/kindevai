@@ -15,7 +15,7 @@
 > runners, how it works, security model, configuration reference, upgrades and troubleshooting (EN/RU). Sources in
 > [`docs/site/`](docs/site/); this README keeps the full reference.
 
-Kindevai is a self-hosted platform that turns YouTrack tasks into code changes executed by AI CLIs (Codex, Claude
+Kindevai is a self-hosted platform that turns tasks from its own board or YouTrack into code changes executed by AI CLIs (Codex, Claude
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
 
@@ -180,6 +180,12 @@ project admin delete cards and configure columns, WIP limits, the key and the pr
 `GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
 `GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
 
+Limits: 10,000 cards, 12 columns and 200 labels per project; 20 labels, 2,000 comments (16 KiB each) and 200 links per
+card (`422 validation`: `too_many_comments`, `too_many_links`); per user 60 new cards and 120 changes of any kind a minute (`429
+rate_limited`). The agent's context holds the newest 20 comments by people. Moving a card with an active agent task to a
+backlog, to do or done column cancels the task and needs the Owner or a project admin. Taking a blocking link off a card is
+audited (`tracker.blocker_removed`).
+
 **Run with agent** (`POST /api/issues/{key}/run`, Owner and project admin) creates the card's one workflow task and
 starts planning with the card's description, comments and links as untrusted context; a card blocked by a card that
 is not done does not start unless the Owner forces it (`{"force": true}`, audited). Moving an agent's card into the
@@ -188,7 +194,8 @@ done) and posts the plan and the outcome as agent comments; YouTrack projects ke
 
 A project takes its tasks from one source, chosen on its **Tracker** tab (`/projects/{id}/tracker`, KIN-248): the
 built-in board (the default) or YouTrack. The switch needs a project without active agent tasks (`409 active_tasks`)
-and moves no data. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
+and moves no data. While the source is YouTrack the built-in board is a read-only archive (KIN-261): every write answers
+`409 not_local_tracker`, the Owner's too. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
 linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
 and the state map.
 
@@ -224,7 +231,7 @@ rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB
 its planner gets the files like a plan chat message's, and the publish leak guard covers them. Retention as for the
 plan chat: files go `--attachments-terminal-grace` after the card's task is COMPLETED or CANCELLED (or the card sits in
 a done column without a running task), `--attachments-failed-grace` after it FAILED, and after
-`--attachments-max-age-days` in any case; deleting the card deletes its files. A removed file keeps its name and size
+`--attachments-max-age-days` in any case, also on the archive board of a YouTrack project; deleting the card deletes its files. A removed file keeps its name and size
 and is shown as removed with the reason.
 
 ### Runners

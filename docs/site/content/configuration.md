@@ -33,8 +33,8 @@ the authoritative list of your version.
 | `--runner-output-retention-days` | `KINDEV_RUNNER_OUTPUT_RETENTION_DAYS` | `14` | days runner output is kept after its execution finished |
 | `--runner-event-retention-days` | `KINDEV_RUNNER_EVENT_RETENTION_DAYS` | `30` | days other runner events are kept |
 | `--runner-output-limit-mb` | `KINDEV_RUNNER_OUTPUT_LIMIT_MB` | `1024` | total stored runner output; oldest finished output is evicted first |
-| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | total plan chat attachments; `0` turns uploads off |
-| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | remove a COMPLETED or CANCELLED task's attachment files after this; `0` = with the next sweep |
+| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | total files of plan chats and [cards](card.md#limits); `0` turns uploads off |
+| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | remove the files of a COMPLETED or CANCELLED task, or of a card in Done, after this; `0` = with the next sweep |
 | `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | remove a FAILED task's attachment files after this (a retry cancels it); `0` = the terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | remove sent attachment files of a task still open after this many days; `0` = off |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | total agent artifacts; `0` = no quota |

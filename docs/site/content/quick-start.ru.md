@@ -19,8 +19,7 @@ git --version
 claude --version   # или: codex --version
 ```
 
-Нет ни Claude Code, ни Codex? Сначала установите что-то одно: [Claude Code](https://code.claude.com/docs/en/setup) или
-[Codex](https://developers.openai.com/codex/cli).
+Нет ни Claude Code, ни Codex? Продолжайте: после шага 4 панель [установит что-то одно](cli-login.md#install) за вас.
 
 ## 1. Запустите панель
 
@@ -105,8 +104,10 @@ claude --version   # или: codex --version
    которую напечатал установщик. Строки должны совпасть. Пишет `command not found`? Здесь и на шаге 5 вместо `ai-runner`
    пишите `~/.local/bin/ai-runner`.
 5. Отметьте свой проект и нажмите **Одобрить раннер**.
+6. Откройте **Машины → Раннеры** и нажмите на имя компьютера. В карточке **Внешний IPv4 для ИИ** нажмите
+   **Подтвердить**. До этого агенты не получают работу. [Подробнее об этой проверке](network.md#ipv4).
 
-**Что вы увидите:** на странице **Раннеры** у компьютера стоит «В сети».
+**Что вы увидите:** у компьютера стоит «В сети», а в карточке — «Подтверждён».
 
 **Если не получилось:** [Машина не появляется](troubleshooting.md#machine). Каждый шаг с картинками:
 [Добавить машину](runners.md).
@@ -128,8 +129,10 @@ claude --version   # или: codex --version
     ai-runner cli-login codex -- --device-auth   # покажет ссылку и код
     ```
 
+Установили из панели? Скопируйте команды из карточки **ИИ-CLI** на странице машины: просто `claude` терминал не найдёт.
+
 **Проверка:** `ai-runner cli-login status` показывает токен и срок его действия или `logged in`, но не `not logged in`. Подробнее:
-[Вход в Claude Code и Codex](cli-login.md).
+[Claude Code и Codex](cli-login.md).
 
 ## Дальше: GitHub и первая задача
 

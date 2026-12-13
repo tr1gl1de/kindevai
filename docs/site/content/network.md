@@ -11,17 +11,27 @@ agents start only from it.
 
 ## The address check of a machine { #ipv4 }
 
-Agents on a machine start only while it goes to the internet from an address you confirmed. Open **Machines → Runners**, the machine's
-name and the card **Public IPv4 for AI**:
+Agents on a machine start only while it goes to the internet from an address you confirmed.
 
-| You want to | What to do |
+**Where it is:** menu **Machines** → the tab **Runners** → the machine's name → the card **Public IPv4 for AI**. Only the
+Owner sees and changes it. The dialog **Add runner** shows the same card as soon as the new machine is online.
+
+![The card Public IPv4 for AI: 1 confirm the current address, 2 enter addresses by hand, 3 skip the check](shot:runner-ipv4)
+
+| | You want to | What to do |
+|---|---|---|
+| 1 | Allow the address the machine has now | Turn the VPN or proxy on, then click **Confirm** |
+| 2 | Allow a changing address | **Enter addresses**: up to 8 addresses or ranges up to `/24`, for example `203.0.113.0/24` |
+| 3 | Not check at all | Tick **Skip the IPv4 check on this runner** and confirm that it is you |
+
+| The card says | What it means |
 |---|---|
-| Allow the address the machine has now | Turn the VPN or proxy on, then click **Confirm** |
-| Allow a changing address | **Enter addresses**: up to 8 addresses or ranges up to `/24`, for example `203.0.113.0/24` |
-| Not check at all | Tick **Skip the IPv4 check on this runner** (only the Owner can) |
-
-Until you choose, a new machine gets no work for agents. Machines connected before this check keep working without it; the
-panel asks you to choose.
+| **Choose** | A new machine. It gets no work for agents until you choose |
+| **Confirmed** | Agents start |
+| **AI is paused** | The address is not the confirmed one or could not be measured. Turn the VPN or proxy on, or confirm the new address |
+| **Check skipped** | Agents start from any address |
+| **Not checked yet** | The machine was connected before this check existed and works without it. Please choose |
+| **No fresh data** | The machine has not reported its address for 15 minutes. It still checks before every start |
 
 **What happens when the VPN drops:** agents do not start, running ones are stopped, and the work waits. It continues by
 itself when the address is back, at the latest half an hour later.

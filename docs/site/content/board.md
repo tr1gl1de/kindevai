@@ -82,7 +82,7 @@ nobody can change the cards. [Switch the source](tracker.md#switch-the-source) t
 | Cards in a project | 10,000 |
 | Columns | 12 |
 | Labels | 200 in a project, 20 on a card |
-| New cards | 60 a minute for one person. The board then says "Too many new cards in a minute" |
-| Changes of any kind: moves, edits, comments, links | 120 a minute for one person |
+| New cards | About 60 a minute for one person. The board then says "Too many new cards in a minute" |
+| Changes of any kind: moves, edits, comments, links | About 120 a minute for one person |
 
 The limits of a single card are on [its own page](card.md#limits).

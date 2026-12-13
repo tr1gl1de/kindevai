@@ -2,8 +2,12 @@
 # continued lines joined, no spaces around "=". Put before preflight.sh and install.sh, so the plan the Owner confirms
 # and the install judge the server alike. Only reads. A doubt counts as "no": the Owner is then asked.
 unit=/etc/systemd/system/kindevai-runner.service
+# systemctl knows every drop-in, also those outside /etc; without it, the files in /etc are read.
+unit_text() {
+  timeout 15 systemctl cat --no-pager kindevai-runner.service 2>/dev/null || cat "$unit" "$unit.d"/*.conf 2>/dev/null
+}
 unit_lines() {
-  cat "$unit" "$unit.d"/*.conf 2>/dev/null | sed -e '/^[[:space:]]*[#;]/d' |
+  unit_text | sed -e '/^[[:space:]]*[#;]/d' |
     sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/[[:space:]]*\\\n[[:space:]]*/ /' -e 'ta' -e 's/[[:space:]]*\\$//' -e '}' |
     sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*=[[:space:]]*/=/' | tr '\t' ' '
 }

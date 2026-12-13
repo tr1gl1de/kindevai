@@ -399,21 +399,28 @@ func TestIntegrationDockerAccess(t *testing.T) {
 	for name, tc := range map[string]struct {
 		unit, dropIn string
 		ci, docker   string
+		systemctl    string // what "systemctl cat" prints; "" when it does not work
 	}{
-		"not yet":                      {"User=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no"},
-		"only comments mention them":   {"# --ci-workloads\n# SupplementaryGroups=docker\nUser=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no"},
-		"the flag without the group":   {"User=plain\n" + flag, "", "yes", "no"},
-		"both":                         {"User=plain\nSupplementaryGroups=video docker\n" + flag, "", "yes", "yes"},
-		"spaces around the equals":     {"User = plain\n" + flag, "", "yes", "no"},
-		"the user is in the group":     {"User=indocker\n" + flag, "", "yes", "yes"},
-		"root":                         {flag, "", "yes", "yes"},
-		"the group reset by a drop-in": {"User=plain\nSupplementaryGroups=docker\n" + flag, "SupplementaryGroups=", "yes", "no"},
-		"another user in a drop-in":    {"User=indocker\n" + flag, "User=plain", "yes", "no"},
+		"not yet":                      {"User=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no", ""},
+		"only comments mention them":   {"# --ci-workloads\n# SupplementaryGroups=docker\nUser=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no", ""},
+		"the flag without the group":   {"User=plain\n" + flag, "", "yes", "no", ""},
+		"both":                         {"User=plain\nSupplementaryGroups=video docker\n" + flag, "", "yes", "yes", ""},
+		"spaces around the equals":     {"User = plain\n" + flag, "", "yes", "no", ""},
+		"the user is in the group":     {"User=indocker\n" + flag, "", "yes", "yes", ""},
+		"root":                         {flag, "", "yes", "yes", ""},
+		"the group reset by a drop-in": {"User=plain\nSupplementaryGroups=docker\n" + flag, "SupplementaryGroups=", "yes", "no", ""},
+		"another user in a drop-in":    {"User=indocker\n" + flag, "User=plain", "yes", "no", ""},
+		"another user in a drop-in outside /etc": {flag, "", "yes", "no", "# " + unit + "\\n[Service]\\n" + flag +
+			"\\n\\n# /run/systemd/system/kindevai-runner.service.d/o.conf\\n[Service]\\nUser=plain"},
 	} {
 		t.Run(name, func(t *testing.T) { //nolint:paralleltest // the cases share the server's one unit file
 			s.exec(t, "mkdir -p "+unit+".d; rm -f "+unit+".d/* /tmp/ran; printf '[Service]\n"+tc.unit+"\n' >"+unit)
 			if tc.dropIn != "" {
 				s.exec(t, "printf '[Service]\n"+tc.dropIn+"\n' >"+unit+".d/o.conf")
+			}
+			s.exec(t, "rm -f /usr/local/bin/systemctl")
+			if tc.systemctl != "" {
+				s.exec(t, "printf '#!/bin/sh\\nprintf \"%%b\\\\n\" \"%s\"\\n' '"+tc.systemctl+"' >/usr/local/bin/systemctl; chmod 0755 /usr/local/bin/systemctl")
 			}
 			run := func(stdin, script string, args ...string) (string, error) {
 				cmd := exec.CommandContext(t.Context(), "docker", append([]string{"exec", "-i", s.name, "sh", "-c", script, "sh"}, args...)...)

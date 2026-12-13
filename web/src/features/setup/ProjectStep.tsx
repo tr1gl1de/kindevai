@@ -217,6 +217,10 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
   const { t, i18n } = useTranslation();
   const sync = useSyncRepository(projectId);
   const create = useCreateBranch(projectId);
+  const look = () => {
+    create.reset(); // what went wrong before says nothing about the new state
+    sync.mutate(repo.id);
+  };
   const gh = repo.github;
   const reading = gh.sync.status === "pending";
   const stuck = !reading && (gh.sync.status !== "ok" || !!gh.branchMissing);
@@ -225,7 +229,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
   const onVisible = useEffectEvent(() => {
     if (document.visibilityState !== "visible" || !stuck || sync.isPending || create.isPending || Date.now() - last.current < AUTO_SYNC_MS) return;
     last.current = Date.now();
-    sync.mutate(repo.id);
+    look();
   });
   useEffect(() => {
     document.addEventListener("visibilitychange", onVisible);
@@ -266,7 +270,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {stuck && (
         <>
           <div className="form-actions">
-            <Button variant={gh.sync.status === "ok" ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={() => sync.mutate(repo.id)}>
+            <Button variant={gh.sync.status === "ok" ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
               {t("githubConnect.checkAgain")}
             </Button>
           </div>

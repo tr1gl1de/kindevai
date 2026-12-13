@@ -201,6 +201,9 @@ describe("the guide to the first task (KIN-282)", () => {
     await renderApp("/setup");
     await userEvent.setup().click(await screen.findByRole("button", { name: "Create branch “dev”" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The repository has changed in the meantime");
+    server.use(http.post("/api/projects/p1/repositories/r1/sync", () => json(repo({ branchMissing: true }))));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("leads a machine from the command to ready: approval, its IPv4, then the CLI", async () => {

@@ -83,8 +83,12 @@ func (s *GitHubService) HandleBranchCreate(ctx context.Context, d messaging.Deli
 	if err != nil {
 		return fmt.Errorf("loading repository: %w", err)
 	}
+	if r.GitHub.Sync.ID == p.SyncID && r.GitHub.Sync.Status != domain.CheckPending {
+		return nil // done and recorded by an earlier delivery
+	}
 	if !r.GitHub.Sync.Running(s.Now()) || r.GitHub.Sync.ID != p.SyncID || r.IntegrationBranch != p.Branch {
-		return nil // superseded, or so late that the Owner was told it timed out
+		// Superseded, or so late that the Owner was told it timed out: nothing is sent any more.
+		return s.recordBranch(ctx, r, p.Branch, branchResult(branchDropped, d), domain.BranchCreation{})
 	}
 	var made domain.BranchCreation
 	var read domain.SyncResult
@@ -104,12 +108,12 @@ func (s *GitHubService) HandleBranchCreate(ctx context.Context, d messaging.Deli
 		read = s.API.ReadRepository(ctx, creds, r.Owner, r.Name, p.Branch)
 	}
 	made.CheckResult, read.CheckResult = scrub(made.CheckResult), scrub(read.CheckResult)
-	result := "failed"
+	result := branchFailed
 	switch {
 	case made.Created:
-		result = "created"
+		result = branchCreated
 	case made.OK:
-		result = "exists"
+		result = branchResult(branchExists, d)
 	}
 	// The write has happened (or not) whatever became of the repository meanwhile: it is always audited.
 	err = s.inTx(ctx, func(ctx context.Context) error {
@@ -123,13 +127,35 @@ func (s *GitHubService) HandleBranchCreate(ctx context.Context, d messaging.Deli
 				return fmt.Errorf("saving repository: %w", err)
 			}
 		}
-		return s.record(ctx, auditapp.System(), KindBranchCreated, r.ProjectID, repoSubject(p.RepositoryID), map[string]string{
-			"repository": r.FullName(), "branch": p.Branch, "result": result, "code": made.Code, "from": made.From, "sha": made.SHA})
+		return s.recordBranch(ctx, r, p.Branch, result, made)
 	})
 	if err == nil {
 		s.logger().Info("integration branch", "repository", r.FullName(), "branch", p.Branch, "result", result, "code", made.Code)
 	}
 	return err
+}
+
+// Outcomes of a requested branch in the audit log.
+const (
+	branchCreated = "created"
+	branchExists  = "exists"  // it was there already and was left as it is
+	branchFailed  = "failed"  // code says why
+	branchDropped = "dropped" // nothing was sent to GitHub
+	// branchUnconfirmed: an earlier delivery was cut short after it may have created the branch.
+	branchUnconfirmed = "unconfirmed"
+)
+
+// branchResult is result, unless an earlier delivery of d may have created the branch without recording it.
+func branchResult(result string, d messaging.Delivery) string {
+	if d.Attempt > 1 {
+		return branchUnconfirmed
+	}
+	return result
+}
+
+func (s *GitHubService) recordBranch(ctx context.Context, r domain.Repository, branch, result string, made domain.BranchCreation) error {
+	return s.record(ctx, auditapp.System(), KindBranchCreated, r.ProjectID, repoSubject(r.ID), map[string]string{
+		"repository": r.FullName(), "branch": branch, "result": result, "code": made.Code, "from": made.From, "sha": made.SHA})
 }
 
 // branchTokenCode is the stable code of a token that could not be had.

@@ -30,7 +30,7 @@ const (
 	KindGitHubChecked        = "integration.github_checked"
 	KindRepositorySynced     = "integration.repository_synced"
 	KindBranchRequested      = "integration.branch_requested" // KIN-308: the Owner asked to create the integration branch
-	KindBranchCreated        = "integration.branch_created"   // what came of it: result created, exists or failed
+	KindBranchCreated        = "integration.branch_created"   // what came of it: result created, exists, failed, dropped or unconfirmed
 )
 
 // Outbox and inbox topics of the GitHub App.

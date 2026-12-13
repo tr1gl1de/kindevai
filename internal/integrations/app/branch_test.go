@@ -8,6 +8,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
 // missingBranch is a registered repository whose integration branch the last read did not find.
@@ -187,6 +188,38 @@ func TestLateBranchCreationIsDropped(t *testing.T) {
 			if e.creations() != 0 {
 				t.Fatal("the branch was created")
 			}
+			if name == "repository removed" {
+				return // gone with everything about it; the request stays in the log
+			}
+			if d := e.branchAudit(t, app.KindBranchCreated); d["result"] != "dropped" {
+				t.Fatalf("audited as %v", d)
+			}
 		})
+	}
+}
+
+// KIN-308: the panel died after GitHub had created the branch and before that was recorded. The next delivery finds the
+// branch; the audit log does not claim that someone else made it.
+func TestInterruptedBranchCreationIsAudited(t *testing.T) {
+	t.Parallel()
+	e, r := missingBranch(t)
+	if _, err := e.gh.CreateIntegrationBranch(t.Context(), owner, "p1", r.ID, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	e.api.made = domain.BranchCreation{CheckResult: domain.CheckResult{OK: true}}
+	e.api.read.State.BranchMissing = false
+	for _, m := range e.out.msgs {
+		if m.Topic != app.TopicBranchCreate {
+			continue
+		}
+		if err := e.gh.HandleBranchCreate(t.Context(), messaging.Delivery{Topic: m.Topic, Key: m.Key, Payload: m.Payload, Attempt: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := e.branchAudit(t, app.KindBranchCreated); d["result"] != "unconfirmed" {
+		t.Fatalf("audited as %v", d)
+	}
+	if e.repo(t, r.ID).GitHub.BranchMissing {
+		t.Fatal("still missing")
 	}
 }

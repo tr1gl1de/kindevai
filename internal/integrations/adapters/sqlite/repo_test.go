@@ -238,12 +238,13 @@ func TestFirstRepository(t *testing.T) {
 			t.Fatal(err)
 		}
 		repo.GitHub.BranchMissing = id == "r2"
+		repo.GitHub.BranchError = map[string]string{"r2": "empty_repository"}[id]
 		if err := r.CreateRepository(ctx, repo); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := r.FirstRepository(ctx)
-	if err != nil || got.ID != "r2" || !got.GitHub.BranchMissing {
+	if err != nil || got.ID != "r2" || !got.GitHub.BranchMissing || got.GitHub.BranchError != "empty_repository" {
 		t.Fatalf("first = %+v %v", got, err)
 	}
 	got.GitHub.BranchMissing = false

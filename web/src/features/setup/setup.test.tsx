@@ -162,6 +162,47 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
   });
 
+  it("creates the missing branch with one button, only when it is pressed", async () => {
+    const state = panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: repo({ branchMissing: true }) });
+    const asked: unknown[] = [];
+    server.use(
+      http.post("/api/projects/p1/repositories/r1/branch", async ({ request }) => {
+        asked.push(await request.json());
+        state.repo = repo();
+        state.guide = guideOf({ repository });
+        return json(repo({ branchMissing: true, sync: { status: "pending", requestedAt: at, checkedAt: null } }), 202);
+      }),
+    );
+    await renderApp("/setup");
+    const button = await screen.findByRole("button", { name: "Create branch “dev”" });
+    expect(screen.getByText(/from “main” as it is now/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the branches on GitHub" })).toBeInTheDocument(); // the way by hand stays
+    expect(asked).toEqual([]);
+    await userEvent.setup().click(button);
+    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(asked).toEqual([{ branch: "dev" }]);
+  });
+
+  it.each([
+    ["empty_repository", /has no commits yet/],
+    ["unprocessable", /A rule of the repository may forbid/],
+    ["permission_missing", /The branch was not created\. The GitHub App lacks a permission/],
+  ])("says why the branch was not created (%s) and leaves both ways open", async (branchError, text) => {
+    panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: repo({ branchMissing: true, branchError }) });
+    await renderApp("/setup");
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(screen.getByRole("button", { name: "Create branch “dev”" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Open the branches on GitHub" })).toBeInTheDocument();
+  });
+
+  it("asks to look again when the branch is no longer missing", async () => {
+    panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: repo({ branchMissing: true }) });
+    server.use(http.post("/api/projects/p1/repositories/r1/branch", () => json({ error: "branch_changed", message: "x" }, 409)));
+    await renderApp("/setup");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create branch “dev”" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The repository has changed in the meantime");
+  });
+
   it("leads a machine from the command to ready: approval, its IPv4, then the CLI", async () => {
     const state = panel(connected);
     let approved: unknown;

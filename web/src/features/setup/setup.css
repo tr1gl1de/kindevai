@@ -249,8 +249,13 @@
   border-radius: var(--radius);
 }
 
+.setup-trouble-room {
+  min-height: 24rem;
+}
+
 /* KIN-163: checklist links are 44 px touch targets on touch screens and phones. */
 @media (pointer: coarse), (max-width: 767.98px) {
+  .setup-panel > ol > li > a,
   .setup-checklist a {
     display: inline-flex;
     align-items: center;

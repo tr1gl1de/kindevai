@@ -129,7 +129,9 @@ type RepoGitHub struct {
 	Protection    string   `json:"protection"`    // unknown | protected | unprotected
 	Unprotected   []string `json:"unprotected"`   // existing main/master without a ruleset or branch protection
 	BranchMissing bool     `json:"branchMissing"` // the integration branch is not on GitHub (KIN-282)
-	Sync          Check    `json:"sync"`
+	// BranchError is why the platform could not create it when the Owner asked (KIN-308): a code as in sync.
+	BranchError string `json:"branchError,omitempty"`
+	Sync        Check  `json:"sync"`
 }
 
 // ProjectIntegrations is a project's integration settings; YouTrackProject is "" when unbound.
@@ -172,6 +174,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/integrations/github", h.deleteGitHub)
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
+	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)
 	mux.HandleFunc("POST /api/webhooks/github", h.webhook)
 	h.registerManifest(mux)
 }
@@ -208,6 +211,10 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "repository_exists", Message: "repository already registered", Field: "name"})
 	case errors.Is(err, domain.ErrShortNameTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "short_name_taken", Message: "YouTrack project already bound", Field: "shortName"})
+	case errors.Is(err, domain.ErrBranchChanged):
+		httpx.WriteError(w, http.StatusConflict, "branch_changed", "the integration branch is not known to be missing; read the repository again")
+	case errors.Is(err, domain.ErrProtectedBranch):
+		httpx.WriteError(w, http.StatusForbidden, "branch_protected", "automation never writes to main or master")
 	case errors.Is(err, domain.ErrActiveTasks):
 		httpx.WriteError(w, http.StatusConflict, "active_tasks", "the project has active agent tasks")
 	case errors.As(err, &ve):
@@ -252,7 +259,7 @@ func repoView(r domain.Repository) Repository {
 	return Repository{ID: r.ID, Owner: r.Owner, Name: r.Name, FullName: r.FullName(), IntegrationBranch: r.IntegrationBranch,
 		TestCommand: r.TestCommand, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		GitHub: RepoGitHub{Installed: g.InstallationID != 0, DefaultBranch: g.DefaultBranch, Protection: string(protection),
-			Unprotected: unprotected, BranchMissing: g.BranchMissing, Sync: checkView(g.Sync)}}
+			Unprotected: unprotected, BranchMissing: g.BranchMissing, BranchError: g.BranchError, Sync: checkView(g.Sync)}}
 }
 
 func githubView(v app.GitHubView) GitHub {
@@ -513,6 +520,34 @@ func (h *Handler) syncRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repo, err := gh.SyncRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, repoView(repo))
+}
+
+// CreateBranchRequest names the branch to create: the integration branch as the Owner saw it.
+type CreateBranchRequest struct {
+	Branch string `json:"branch"`
+}
+
+// createBranch has the platform create the missing integration branch (KIN-308); the answer is the repository being read
+// again, with the outcome once that is done.
+func (h *Handler) createBranch(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	gh, ok := h.github(w)
+	if !ok {
+		return
+	}
+	var req CreateBranchRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	repo, err := gh.CreateIntegrationBranch(r.Context(), p, r.PathValue("id"), r.PathValue("repo"), req.Branch)
 	if err != nil {
 		h.fail(w, err)
 		return

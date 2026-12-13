@@ -218,7 +218,7 @@
 .board-card-actions {
   display: flex;
   align-items: center;
-  margin-inline-start: auto;
+  margin-inline: auto calc(-1 * var(--space-8)); /* to the card's edge: room for the priority beside the key */
   margin-block: calc(-1 * var(--space-8));
 }
 .board-move-handle {
@@ -232,6 +232,12 @@
   background: none;
   color: var(--muted);
   cursor: grab;
+}
+/* KIN-278: a mouse needs no 44 px, and the width is the card's. */
+@media (pointer: fine) and (min-width: 768px) {
+  .board-move-handle {
+    width: 32px;
+  }
 }
 .board-move-handle:hover,
 .board-move-handle[aria-pressed="true"] {
@@ -420,11 +426,11 @@
   min-width: 0;
 }
 .issue-page .page-heading {
-  margin-bottom: var(--space-4);
+  margin-bottom: 0;
   overflow-wrap: anywhere;
 }
 .issue-meta {
-  margin: 0 0 var(--space-16);
+  margin: var(--space-4) 0 var(--space-16);
 }
 .issue-key {
   display: block;

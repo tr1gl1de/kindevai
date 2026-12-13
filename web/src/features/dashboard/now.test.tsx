@@ -59,12 +59,12 @@ describe("waiting for you", () => {
     expect(first).toHaveAttribute("href", "/approvals/a1");
     expect(rows[1]).toHaveTextContent(/^Fix VAT exportThe agent's work failed · Web · /);
     expect(within(rows[1]!).getByRole("link", { name: "Open: Fix VAT export" })).toHaveAttribute("href", "/tasks/t2");
-    expect(rows[2]).toHaveTextContent("Runner build-01 is unreachable (no heartbeats)");
+    expect(rows[2]).toHaveTextContent("Machine build-01 is unreachable (no heartbeats)");
     expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
     // The lists behind it, with what waits in each (one task with two requests is one decision).
     expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
     expect(within(card).getByRole("link", { name: "Blockers: 1 of 4" })).toHaveAttribute("href", "/blockers?mine=1");
-    expect(within(card).getByRole("link", { name: "Failures: 1" })).toHaveAttribute("href", "/alerts");
+    expect(within(card).getByRole("link", { name: "Alerts: 1" })).toHaveAttribute("href", "/alerts");
     await expectAccessible(container);
   });
 
@@ -74,7 +74,7 @@ describe("waiting for you", () => {
     const card = await region("Ждут вас · 3");
     expect(within(card).getByRole("link", { name: "Проверить план: Add login" })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Блокеры: 1 из 4" })).toBeInTheDocument();
-    await waitFor(() => expect(card).toHaveTextContent(/Раннер build-01 недоступен/));
+    await waitFor(() => expect(card).toHaveTextContent(/Машина build-01 недоступна/));
   });
 
   it.each([[1440, 5], [390, 3]])("shows at %i px at most %i and counts all", async (width, shown) => {
@@ -297,7 +297,7 @@ describe("capacity", () => {
     expect((await within(card).findByRole("link", { name: "GitHub runners" })).closest("p")).toHaveTextContent("GitHub runners: 2 of 5 online, 1 busy");
     const why = within(card).getByRole("list", { name: /Unavailable because of/ });
     expect(within(why).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Low memory (1)1 runner", "Server not connected (1)1 runner", "Failed (1)1 runner",
+      "Low memory (1)1 runner", "Machine not connected (1)1 runner", "Failed (1)1 runner",
     ]);
   });
 

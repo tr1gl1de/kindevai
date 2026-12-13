@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{#- KIN-284: the site describes dev, the newest release looks different. Change or remove this when the next release is out. -#}
+{% block announce %}
+  {% if config.theme.language == "ru" %}
+    Здесь описана версия в разработке. Стоит v0.2.0? <a href="{{ 'ru/v0-2-0/' | url }}">Что в ней на другом месте</a>.
+  {% else %}
+    This guide describes the version in development. Running v0.2.0? <a href="{{ 'v0-2-0/' | url }}">What is elsewhere there</a>.
+  {% endif %}
+{% endblock %}

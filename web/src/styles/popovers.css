@@ -1,33 +1,3 @@
-/* Tooltip (KIN-156, web/src/ui/Tooltip.tsx) */
-.tooltip-wrap {
-  position: relative;
-  display: inline-flex;
-}
-.tooltip {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-popover);
-  width: max-content;
-  max-width: 16rem;
-  padding: var(--space-4) var(--space-8);
-  border-radius: var(--radius-sm);
-  background: var(--text);
-  color: var(--bg);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-/* Bridges the gap to the trigger, so the pointer can move onto the tooltip without closing it (WCAG 1.4.13). */
-.tooltip::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 8px;
-}
-
 /* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
 .menu-wrap {
   position: relative;

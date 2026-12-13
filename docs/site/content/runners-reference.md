@@ -185,11 +185,11 @@ see [Upgrading → enable CI workloads](upgrading-reference.md#ci-workloads). Ev
 ## Updating runners { #update }
 
 Keep runners on the Control Plane's release. **Machines** marks an older agent with
-**Agent outdated**; an action it does not implement is refused with `agent_update_required`.
+**Runner outdated**; an action it does not implement is refused with `agent_update_required`.
 
 === "From the panel"
 
-    **Update agent** on the server's page, or **Update outdated agents (n)** on the list (Owner, confirmation and
+    **Update runner** on the server's page, or **Update outdated runners (n)** on the list (Owner, confirmation and
     step-up, audited). The runner downloads the Control Plane's release from GitHub, checks the SHA-256, swaps the
     binary and rolls back if the new agent does not reconnect within 2 minutes. Needs a runner installed or upgraded
     by `install.sh` on Linux with systemd — details in [Upgrading → Update agents](upgrading-reference.md#update-agent).
@@ -211,7 +211,7 @@ Keep runners on the Control Plane's release. **Machines** marks an older agent w
 | `--measure-space` | report space consumers to the Storage page (every 6 h) |
 | `--usage-probe` | refresh Claude Code usage limits with a zero-token probe |
 | `--repo-seed owner/name=/abs/path` | fill a large repository's first mirror from a local checkout |
-| `--self-update=system\|user` | allow **Update agent** from the panel (set by `install.sh` with systemd; empty turns it off) |
+| `--self-update=system\|user` | allow **Update runner** from the panel (set by `install.sh` with systemd; empty turns it off) |
 | `--cli-install=on\|off` | let the Owner [install Claude Code or Codex](#cli-install) here from the panel (on by default) |
 | `--allow-terminal` | let the Owner open a shell on this host from the Dashboard (off by default; **outside the sandbox**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | GitHub Actions runners, see [GitHub Actions runners](github-runners.md) |

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Button, buttonClass } from "../../ui/Button";
 import { Kibi } from "../../ui/Kibi";
-import { useTasks } from "../tasks/api";
+import { useTasks } from "../tasks/queries";
 import "./dashboard.css";
 
 const storageKey = (userId: string) => `kindevai.firstMergeSeen.${userId}`;

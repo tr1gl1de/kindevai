@@ -1,4 +1,5 @@
 import type { GHRunner, GHRunnerActual, GHRunnerOp } from "../../api/types";
+import { numberFormat } from "../../ui/intl";
 
 /** KIN-219: the actual states that take jobs or finish one (the "online" tile of KIN-A-30 §14.1). */
 export const ONLINE_STATES: readonly GHRunnerActual[] = ["idle", "busy", "draining"];
@@ -102,4 +103,4 @@ export function canRun(r: GHRunner, op: GHRunnerOp): boolean {
 }
 
 /** CPU in cores from millicores: "2", "0.5". */
-export const cores = (millis: number, lng: string) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(millis / 1000);
+export const cores = (millis: number, lng: string) => numberFormat(lng, { maximumFractionDigits: 2 }).format(millis / 1000);

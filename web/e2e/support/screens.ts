@@ -224,6 +224,9 @@ export const screens: Screen[] = [
     },
   },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
+  // KIN-284: lists with buttons in their rows.
+  { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
+  { name: "project-repositories", path: (ids) => `/projects/${ids.project}/integrations` },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {
     name: "project-tracker-import",
@@ -356,6 +359,25 @@ export const screens: Screen[] = [
     },
   },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
+  // KIN-284: the pages of the user menu, and an Owner's page opened by somebody else. The sign-ins are the suite's own.
+  {
+    name: "account-security",
+    path: () => "/account/security",
+    answers: {
+      "/api/auth/sessions": {
+        sessions: [
+          { id: "s1", via: "password", browser: "Firefox", os: "Linux", network: "203.0.113.0/24", createdAt: "2026-12-01T07:30:00Z", lastSeenAt: "2026-12-01T09:00:00Z", current: true },
+          { id: "s2", via: "telegram", browser: "Safari", os: "iOS", network: "198.51.100.0/24", createdAt: "2026-11-30T18:05:00Z", lastSeenAt: "2026-11-30T19:40:00Z", current: false },
+        ],
+      },
+    },
+  },
+  { name: "account-notifications", path: () => "/account/notifications" },
+  {
+    name: "owner-only",
+    path: () => "/machines",
+    answers: { "/api/auth/session": { authenticated: true, user: { id: "u2", login: "olga", role: "user", mustChangePassword: false } } },
+  },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
   { name: "state-error-runner", path: (ids) => `/machines/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
   { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },

@@ -156,7 +156,7 @@ describe("reading a card", () => {
       "Assignee: Unassigned → anna.k",
       "Created the card",
     ]);
-    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "Board", current: "page" })[0]).toHaveAttribute("aria-current", "page");
     await expectAccessible(container);
   });
 

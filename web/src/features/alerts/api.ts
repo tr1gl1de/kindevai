@@ -1,23 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Alert, AlertAction, AlertAnalysisPreview, AlertState, NotificationPreferences } from "../../api/types";
+import { keys } from "./queries";
 
-export type AlertFilter = "active" | "all";
-
-const keys = {
-  all: ["alerts"] as const,
-  list: (f: AlertFilter) => ["alerts", "list", f] as const,
-  prefs: ["notification-preferences"] as const,
-};
-
-/** Alerts visible to the signed-in user; refreshed every minute so the navigation count stays current. */
-export function useAlerts(filter: AlertFilter, pollMs = 60_000) {
-  return useQuery({
-    queryKey: keys.list(filter),
-    queryFn: ({ signal }) => api<Alert[]>("GET", `/api/alerts?state=${filter}`, undefined, signal),
-    refetchInterval: pollMs,
-  });
-}
+export { useAlerts, type AlertFilter } from "./queries";
 
 const after: Record<AlertAction, AlertState> = { acknowledge: "ACKNOWLEDGED", resolve: "RESOLVED", dismiss: "DISMISSED" };
 

@@ -147,9 +147,9 @@ describe("machines list: load, agent and additions", () => {
     await screen.findByRole("heading", { level: 1, name: "Machines" });
     const row = (await within(screen.getByRole("main")).findByRole("link", { name: "build-01" })).closest("tr")!;
     expect(within(row).getByText("0.9.0")).toBeInTheDocument();
-    expect(within(row).getByText("Agent outdated")).toHaveAttribute("title", "The Control Plane runs 1.0.0. Update the agent on this server.");
+    expect(within(row).getByText("Runner outdated")).toHaveAttribute("title", "The Control Plane runs 1.0.0. Update the runner on this machine.");
     const other = within(screen.getByRole("main")).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
-    expect(within(other).queryByText("Agent outdated")).not.toBeInTheDocument();
+    expect(within(other).queryByText("Runner outdated")).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -158,7 +158,7 @@ describe("machines list: load, agent and additions", () => {
     serveNode();
     server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
     await renderApp("/machines/r1?tab=access", "ru");
-    expect(await screen.findByText("Агент устарел")).toHaveAttribute("title", "Панель управления работает на версии 1.0.0. Обновите агент на этом сервере.");
+    expect(await screen.findByText("Раннер устарел")).toHaveAttribute("title", "Панель управления работает на версии 1.0.0. Обновите раннер на этой машине.");
   });
 
   it("says what failed and retries", async () => {
@@ -183,7 +183,7 @@ describe("machines list: load, agent and additions", () => {
     const job: ProvisioningJob = { ...awaiting, id: "j7" };
     server.use(http.get("/api/provisioning/jobs", () => json({ jobs: [job] })));
     await renderApp("/machines");
-    const jobs = await screen.findByRole("region", { name: "Server additions" });
+    const jobs = await screen.findByRole("region", { name: "Machine additions" });
     expect(within(jobs).getByRole("link", { name: "203.0.113.10" })).toHaveAttribute("href", "/machines/add?job=j7");
     expect(within(jobs).getByText("Waiting for your confirmation")).toBeInTheDocument();
   });
@@ -229,10 +229,10 @@ describe("machine page: hardware and load", () => {
     await renderApp("/machines/r1?tab=github");
     const row = await screen.findByRole("row", { name: /kindevai-build-01-1/ });
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
-    expect(within(row).getByText("Memory pressure")).toBeInTheDocument();
+    expect(within(row).getByText("Low memory")).toBeInTheDocument();
     // KIN-219: each runner opens its GitHub runner page; the card opens the GitHub runners list filtered to the server.
     expect(within(row).getByRole("link", { name: "kindevai-build-01-1" })).toHaveAttribute("href", expect.stringMatching(/^\/github-runners\/[^/?]+$/));
-    expect(screen.getByRole("link", { name: "Manage these GitHub runners" })).toHaveAttribute("href", "/github-runners?server=r1");
+    expect(screen.getByRole("link", { name: "Manage GitHub runners" })).toHaveAttribute("href", "/github-runners?server=r1");
   });
 
   it("shows the applied policy and the restriction reasons", async () => {
@@ -245,7 +245,7 @@ describe("machine page: hardware and load", () => {
       expect.arrayContaining(["CPU above 90%", "Free memory below 15%", "CPU below 60%"]),
     );
     const reasons = screen.getByRole("region", { name: "Automatic restrictions" });
-    expect(await within(reasons).findByText("Memory pressure")).toBeInTheDocument();
+    expect(await within(reasons).findByText("Low memory")).toBeInTheDocument();
     expect(within(reasons).getByText("Suspend")).toBeInTheDocument();
   });
 
@@ -318,15 +318,15 @@ describe("add server via SSH", () => {
     );
     const { container } = await renderApp("/machines/add");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Add server via SSH" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Add machine via SSH" })).toBeInTheDocument();
     const steps = screen.getByRole("list", { name: "Steps" });
-    expect(within(steps).getByText("Server").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(within(steps).getByText("Machine").closest("li")).toHaveAttribute("aria-current", "step");
     await expectAccessible(container);
 
     // Step 1: validated on submit, focus on the first invalid field.
     await user.click(screen.getByRole("button", { name: "Read host key" }));
     expect(screen.getByLabelText("Address")).toHaveFocus();
-    expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(/Enter the server’s IP address or name/);
+    expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(/Enter the machine’s IP address or name/);
     await fill(user, screen.getByLabelText("Address"), "203.0.113.10");
     expect(screen.getByLabelText("Port")).toHaveValue(22);
     await fill(user, screen.getByLabelText("User"), "root");
@@ -341,13 +341,13 @@ describe("add server via SSH", () => {
     expect(trusted).toEqual({ host: "203.0.113.10", port: 22, keyType: "ssh-ed25519", fingerprint: FP });
 
     // Step 3: credentials, sent once and dropped from the form.
-    const signIn = await screen.findByRole("region", { name: "Sign in to the server" });
+    const signIn = await screen.findByRole("region", { name: "Sign in to the machine" });
     expect(within(signIn).getByRole("radio", { name: "Password" })).toBeChecked();
-    await user.click(within(signIn).getByRole("button", { name: "Check the server" }));
+    await user.click(within(signIn).getByRole("button", { name: "Check the machine" }));
     expect(within(signIn).getByLabelText("SSH password")).toHaveFocus();
     await fill(user, within(signIn).getByLabelText("SSH password"), "s3cret-pass");
     await expectAccessible(container);
-    await user.click(within(signIn).getByRole("button", { name: "Check the server" }));
+    await user.click(within(signIn).getByRole("button", { name: "Check the machine" }));
     await waitFor(() => expect(started).toBeDefined());
     expect(started).toEqual({ host: "203.0.113.10", port: 22, user: "root", auth: "password", password: "s3cret-pass" });
 
@@ -377,7 +377,7 @@ describe("add server via SSH", () => {
 
     // Step 5: the log and the new server.
     const done = await screen.findByRole("region", { name: "Installation" });
-    expect(await within(done).findByText("Server added")).toBeInTheDocument();
+    expect(await within(done).findByText("Machine added")).toBeInTheDocument();
     expect(within(done).getByText(/enroll: done/)).toBeInTheDocument();
     expect(await within(done).findByRole("link", { name: "Approve the machine" })).toHaveAttribute("href", "/machines/r9");
     await expectAccessible(container);
@@ -456,7 +456,7 @@ describe("add server via SSH", () => {
     );
     await renderApp("/machines/add?job=j1");
     const done = await screen.findByRole("region", { name: "Installation" });
-    expect(await within(done).findByText(/The server refused the user name or credentials/)).toBeInTheDocument();
+    expect(await within(done).findByText(/The machine refused the user name or credentials/)).toBeInTheDocument();
     expect(within(done).getByRole("link", { name: "Start again" })).toHaveAttribute("href", "/machines/add");
   });
 });

@@ -96,7 +96,7 @@ describe("task list", () => {
     expect(within(row).getByText("1 min 30 sec")).toBeInTheDocument(); // agent time
     expect(within(row).getByText("2 min")).toBeInTheDocument(); // calendar
     const other = screen.getByRole("link", { name: "Fix CI" }).closest("tr") as HTMLElement;
-    expect(within(other).getByText("Waiting for a runner")).toBeInTheDocument();
+    expect(within(other).getByText("Waiting for a machine")).toBeInTheDocument();
     expect(within(other).getByText("Not started")).toBeInTheDocument();
     const total = screen.getByRole("region", { name: "Agent time for this filter" });
     expect(within(total).getByText("Accounting incomplete")).toBeInTheDocument();
@@ -263,7 +263,7 @@ describe("task detail", () => {
     expect(within(attempts).getByText("exit status 1")).toBeVisible();
 
     await user.click(within(attempts).getByText("Attempt 2"));
-    expect(within(attempts).getByRole("link", { name: "runner-abc" })).toHaveAttribute("href", "/machines/runner-abcdef-123");
+    expect(within(attempts).getByRole("link", { name: "runner" })).toHaveAttribute("href", "/machines/runner-abcdef-123");
     const log = await screen.findByLabelText("Log of attempt 2");
     await waitFor(() => expect(log).toHaveTextContent("Process completed"));
     expect(log).toHaveTextContent("<b>mock agent: done</b>"); // shown as text, never as markup
@@ -337,10 +337,12 @@ describe("task detail", () => {
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/tasks/t1", () => json(reviewed)),
+      http.get("/api/runners", () => json([{ id: "r1", hostname: "build-01" }])),
       http.get("/api/approvals", () => json([])),
     );
     const { container } = await renderApp("/tasks/t1?tab=steps");
     const loop = await screen.findByRole("region", { name: "Implementation and review" });
+    expect(await within(loop).findByText("Runs on machine build-01, which holds the step's branch.")).toBeInTheDocument(); // its name, not an ID (KIN-284)
     expect(within(loop).getByText("Fixing review findings (round 1 of 2)")).toBeInTheDocument();
     expect(within(loop).getByText("Added the <b>endpoint</b>")).toBeInTheDocument(); // untrusted: text, never markup
     expect(within(loop).getByText("Commits aaaaaaaaaa…bbbbbbbbbb")).toBeInTheDocument();
@@ -698,7 +700,7 @@ describe("task detail", () => {
     const dialog = await screen.findByRole("alertdialog");
     await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Plan created; the task starts when a runner is free.");
+    await expectStatus("Plan created; the task starts when a machine is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
 
@@ -714,7 +716,7 @@ describe("task detail", () => {
     expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
     await userEvent.setup().click(within(screen.getByRole("list", { name: "Attempts of step backend" })).getByText("Attempt 1"));
-    expect(screen.getByText("runner-abc").tagName).toBe("CODE"); // machine pages are Owner-only
+    expect(screen.getByText("runner").tagName).toBe("CODE"); // machine pages are Owner-only
     unmount();
     await renderApp("/tasks/nope");
     expect(await screen.findByRole("heading", { level: 1, name: "Task not found" })).toBeInTheDocument();
@@ -985,7 +987,7 @@ describe("AI planner (KIN-34)", () => {
     expect(posted).toBe(1);
     await user.click(screen.getByRole("tab", { name: "Plan" }));
     const planner = await screen.findByRole("region", { name: "AI planner" });
-    expect(within(planner).getByText("Waiting for a runner")).toBeInTheDocument();
+    expect(within(planner).getByText("Waiting for a machine")).toBeInTheDocument();
     expect(within(planner).getByText(/repository_not_in_project/)).toBeInTheDocument();
     expect(within(planner).getByText("issue text · articles KIN-A-15")).toBeInTheDocument();
     expect(within(planner).getByText("1 of 2")).toBeInTheDocument();

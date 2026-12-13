@@ -8,7 +8,7 @@ import { expectAccessible, fill, renderWithI18n } from "../../test/render";
 import { StepUpDialog } from "./StepUpDialog";
 import { stepUpRequired } from "./stepUp";
 
-const action = "Open a terminal on runner build-01";
+const action = "Open a terminal on machine build-01";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,7 +57,7 @@ describe("step-up dialog", () => {
     const { container } = await r;
     const user = userEvent.setup();
     const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(dialog).toHaveAccessibleDescription(/Open a terminal on runner build-01/);
+    expect(dialog).toHaveAccessibleDescription(/Open a terminal on machine build-01/);
     await expectAccessible(container.ownerDocument.body);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));

@@ -45,14 +45,32 @@ export function initialJs(bundle: Bundle, startup: string[]) {
 const kb = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} kB` : `${n} B`); // kB as Vite reports them
 
 /**
+ * KIN-284: a lazy page names the chunks to preload with it, and Vite names those too that the entry has loaded already:
+ * some 4 kB of the first visit that do nothing. Give `resolveDependencies` to build.modulePreload and the plugin to plugins.
+ */
+export function preloadOnlyNew(): { plugin: Plugin; resolveDependencies: (file: string, deps: string[]) => string[] } {
+  let loaded = new Set<string>();
+  return {
+    plugin: {
+      name: "kindevai-preload-only-new",
+      apply: "build",
+      enforce: "pre", // before Vite writes the lists
+      generateBundle: { order: "pre", handler: (_options, bundle) => void (loaded = new Set(initialJs(bundle as unknown as Bundle, []).files)) },
+    },
+    resolveDependencies: (_file, deps) => deps.filter((d) => !loaded.has(d)),
+  };
+}
+
+/**
  * KIN-161: fails `vite build` (and so `make build`) when the first visit's JavaScript passes the limit, so the route
- * code splitting cannot silently erode.
+ * code splitting cannot silently erode. It reads the written files: the preload lists (KIN-284, 12 kB then) are added last,
+ * and an earlier hook does not see them.
  */
 export function bundleBudget({ limit, startup }: { limit: number; startup: string[] }): Plugin {
   return {
     name: "kindevai-bundle-budget",
     apply: "build",
-    generateBundle(_options, bundle) {
+    writeBundle(_options, bundle) {
       const { files, bytes } = initialJs(bundle as unknown as Bundle, startup);
       const report = `initial JS ${kb(bytes)} (${bytes} B) in ${files.length} chunks, budget ${kb(limit)} (${limit} B)`;
       if (bytes > limit) this.error(`bundle budget exceeded: ${report}. Load the new code lazily or raise the budget with a reason.`);

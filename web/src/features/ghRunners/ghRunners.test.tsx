@@ -62,10 +62,10 @@ describe("GitHub runners list", () => {
     expect(within(row).getByText("Low memory")).toBeInTheDocument();
     expect(within(row).getByText("Usage not reported")).toBeInTheDocument();
     // What brings it back, what is wanted and GitHub's side open under the row.
-    expect(screen.queryByText("Resumes by itself once the server's load is back to normal.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Resumes by itself once the machine's load is back to normal.")).not.toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: /Details: kdv-build02-c/ }));
     const more = within(row.nextElementSibling as HTMLElement);
-    expect(more.getByText("Resumes by itself once the server's load is back to normal.")).toBeInTheDocument();
+    expect(more.getByText("Resumes by itself once the machine's load is back to normal.")).toBeInTheDocument();
     expect(more.getByText("Should run")).toBeInTheDocument();
     expect(more.getByText("Registered")).toBeInTheDocument();
     expect(more.getByText("self-hosted")).toBeInTheDocument();
@@ -73,10 +73,10 @@ describe("GitHub runners list", () => {
     expect(within(idleRow).getByText("Limit 2 CPU · 4 GB")).toBeInTheDocument();
     expect(within(idleRow).getByText("Memory: 512 MB of 4 GB")).toBeInTheDocument();
     await user.click(within(idleRow).getByRole("button", { name: /Details: kdv-build01-a/ }));
-    expect(screen.getByText("3.5% of the server")).toBeInTheDocument();
+    expect(screen.getByText("3.5% of the machine")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.selectOptions(screen.getByLabelText("Server"), "n1");
+    await user.selectOptions(screen.getByLabelText("Machine"), "n1");
     expect(screen.queryByRole("link", { name: "kdv-build02-c" })).not.toBeInTheDocument();
     expect(screen.getByText("2 runners shown of 3")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("State"), "busy");
@@ -231,7 +231,7 @@ describe("GitHub runner page", () => {
     expect(within(reason).getByText("Low memory")).toBeInTheDocument();
     expect(
       await within(reason).findByText(
-        "Free memory on the server stayed below 15% for 2 min, so runners were paused one by one to protect it.",
+        "Free memory on the machine stayed below 15% for 2 min, so runners were paused one by one to protect it.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -239,11 +239,11 @@ describe("GitHub runner page", () => {
         "It resumes by itself when CPU stays below 50% and free memory above 30% for 5 min; one runner starts every 1 min.",
       ),
     ).toBeInTheDocument();
-    expect(within(reason).getByText("Server detail: MemAvailable 9%")).toBeInTheDocument();
+    expect(within(reason).getByText("Machine detail: MemAvailable 9%")).toBeInTheDocument();
     const events = await screen.findByRole("region", { name: "Events" });
     const items = await within(events).findAllByRole("listitem");
     expect(items[0]).toHaveTextContent(/Suspended.*Low memory.*available 9% < 15%/);
-    expect(items[1]).toHaveTextContent(/Held back.*No fresh server metrics.*Whole server/);
+    expect(items[1]).toHaveTextContent(/Held back.*No fresh machine metrics.*Whole machine/);
     await expectAccessible(container);
   });
 
@@ -343,7 +343,7 @@ describe("GitHub runner page", () => {
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
     const card = await screen.findByRole("region", { name: "Container log" });
-    expect(await within(card).findByText("No log fetched yet. The server must be online to send one.")).toBeInTheDocument();
+    expect(await within(card).findByText("No log fetched yet. The machine must be online to send one.")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Fetch latest log" }));
     expect(await within(card).findByText(/Listening for Jobs/, {}, { timeout: 6000 })).toBeInTheDocument();
     expect(within(card).getByText(/Only the last lines are shown\./)).toBeInTheDocument();
@@ -370,7 +370,7 @@ describe("GitHub runner page", () => {
     server.use(http.get("/api/runners/:id/resource-policy", () => apiError(500, "internal")));
     await renderApp("/github-runners/g9");
     const reason = await screen.findByRole("region", { name: "Why it is not running" });
-    expect(await within(reason).findByText("Free some space on the server; the runner then resumes by itself.")).toBeInTheDocument();
+    expect(await within(reason).findByText("Free some space on the machine; the runner then resumes by itself.")).toBeInTheDocument();
     expect(reason).not.toHaveTextContent("—");
   });
 
@@ -447,7 +447,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
   it("warns on the runner page when jobs use the server's Docker", async () => {
     serve([ghRunner({ id: "g9", name: "kdv-build01-h", dockerMode: "host-socket", trustedHostSocket: true, resourceGuarantee: false })]);
     const { container } = await renderApp("/github-runners/g9");
-    expect(await screen.findByText(/Jobs use the server's own Docker: they are root on the server/)).toBeInTheDocument();
+    expect(await screen.findByText(/Jobs use the machine's own Docker: they are root on the machine/)).toBeInTheDocument();
     expect(screen.getByText(/Limits are not guaranteed/)).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -470,7 +470,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(cpu);
     await fill(user, cpu, "3");
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
     await user.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() =>
       expect(bodies).toEqual([
@@ -497,7 +497,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     expect(within(form).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
     expect(within(form).getByLabelText("Time zone")).toHaveValue("UTC");
     await expectAccessible(container);
-    await user.click(within(form).getByRole("radio", { name: "As the server's schedule" }));
+    await user.click(within(form).getByRole("radio", { name: "As the machine's schedule" }));
     await user.click(within(form).getByRole("button", { name: "Save schedule" }));
     await waitFor(() => expect(bodies).toEqual([{ schedule: null }]));
   });

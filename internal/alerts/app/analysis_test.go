@@ -128,7 +128,7 @@ func TestPreviewAnalysisDraftsWithoutSecretsAndCreatesNothing(t *testing.T) {
 		t.Fatalf("preview had effects: task=%v requests=%v audit=%v", p.Task, tr.requests, f.audit.kinds)
 	}
 	ru, err := f.svc.PreviewAnalysis(t.Context(), admin, "A1", domain.LangRU)
-	if err != nil || !strings.HasPrefix(ru.Draft.Summary, "Разобрать алерт") {
+	if err != nil || !strings.HasPrefix(ru.Draft.Summary, "Разобрать сбой") {
 		t.Fatalf("ru preview = %+v, %v", ru.Draft, err)
 	}
 }

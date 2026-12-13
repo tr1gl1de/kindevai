@@ -1,16 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { CreateProjectRequest, Member, Project, ProjectRole } from "../../api/types";
+import { keys } from "./queries";
 
-export const keys = {
-  all: ["projects"] as const,
-  one: (id: string) => ["projects", id] as const,
-  members: (id: string) => ["projects", id, "members"] as const,
-};
-
-export function useProjects() {
-  return useQuery({ queryKey: keys.all, queryFn: ({ signal }) => api<Project[]>("GET", "/api/projects", undefined, signal) });
-}
+export { keys, useProjects } from "./queries";
 
 export function useProject(id: string) {
   return useQuery({

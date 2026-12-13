@@ -25,7 +25,7 @@ Open **Machines** → your server → **Limits and policy** → **Edit policy, b
 
 | | Field | What to enter | Example | Where to get it |
 |---|---|---|---|---|
-| 1 | **CPU** | Processors for all checks. `0` means no limit | `8` of 16 | The line **Server** below the fields |
+| 1 | **CPU** | Processors for all checks. `0` means no limit | `8` of 16 | The line **Machine** below the fields |
 | 2 | **Memory, GB** | Memory for all checks. `0` means no limit | `32` of 64 | The same line |
 
 Click **Save changes** at the bottom of the window: the button stays in view until you save.
@@ -41,7 +41,7 @@ Open **GitHub runners** and click **Deploy runners**. A wizard with five steps o
 
 ![Wizard, the server: 1 choose a server, 2 the link to the budget](shot:deploy-server)
 
-1. **Server**: choose yours. Below you see how much is still free.
+1. **Machine**: choose yours. Below you see how much is still free.
 2. **Change budget and policy** leads to the page from part 1. Otherwise click **Continue**.
 
 ### Step 2: the repository
@@ -66,11 +66,11 @@ Open **GitHub runners** and click **Deploy runners**. A wizard with five steps o
     | Field | What it is for | Default |
     |---|---|---|
     | **Labels** | The names your workflow uses to find these runners | `self-hosted, kindevai` |
-    | **Docker in jobs** | **Own Docker (dind)** for private repositories you trust. **No Docker** is the safest. **Server's Docker (host socket)** gives a check full power over the server | Own Docker |
+    | **Docker in jobs** | **Own Docker (dind)** for private repositories you trust. **No Docker** is the safest. **Machine's Docker (host socket)** gives a check full power over the server | Own Docker |
     | **Swap per runner, GB** | Extra memory on the disk, slow | 0 |
     | **Priority** | Under load the lower numbers pause first, 0–100 | 50 |
     | **Drain timeout, minutes** | How long a stop waits for a running check | 60 |
-    | **When these runners may run** | As the server's schedule, or their own | Server's |
+    | **When these runners may run** | As the machine's schedule, or their own | Machine's |
 
 ### Step 4: the plan
 
@@ -81,7 +81,7 @@ Open **GitHub runners** and click **Deploy runners**. A wizard with five steps o
 
 ### Step 5: wait
 
-**You should see** four marks: Created, Running on the server, Registered on GitHub, Ready for jobs. This takes a minute or
+**You should see** four marks: Created, Running on the machine, Registered on GitHub, Ready for jobs. This takes a minute or
 two. On GitHub the runner is under the repository's **Settings → Actions → Runners**.
 
 **If not:** [GitHub Actions runners do not start](troubleshooting.md#github-actions-runners).

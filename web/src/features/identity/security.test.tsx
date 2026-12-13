@@ -328,7 +328,7 @@ describe("removing the password (KIN-151)", () => {
     passkeysServer([laptop]);
     const { container } = await renderApp("/account/security", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Безопасность" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Добавить ключ входа" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Добавить ключ доступа" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Удалить пароль" })).toBeInTheDocument();
     expect(screen.getByText("Только на этом устройстве")).toBeInTheDocument();
     await expectAccessible(container);

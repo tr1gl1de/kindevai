@@ -106,7 +106,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ policy: { ...defaultPolicy(), autoResume: false, suspend: { ...defaultPolicy().suspend, psiMemorySomeAvg60: 0.5 } }, budget: { cpuMillis: 6500, memoryBytes: 16e9 } });
-    await expectStatus("Saved. The server applies it within seconds.");
+    await expectStatus("Saved. The machine applies it within seconds.");
   });
 
   it("edits the schedule with a window across midnight and the boot policy", async () => {
@@ -133,7 +133,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.clear(within(window1).getByLabelText("Until"));
     await fill(user, within(window1).getByLabelText("Until"), "06:00");
     expect(within(window1).getByText("22:00–06:00 runs past midnight: it belongs to the day it starts.")).toBeInTheDocument();
-    await user.selectOptions(within(form).getByLabelText("After the server boots"), "stay_off");
+    await user.selectOptions(within(form).getByLabelText("After the machine boots"), "stay_off");
     expect(within(form).getByText(/scheduled start is not instant/)).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
@@ -219,15 +219,15 @@ describe("server resource policy editor (KIN-220)", () => {
     const cpu = within(form).getByLabelText("CPU");
     await user.clear(cpu);
     await fill(user, cpu, "6");
-    await user.selectOptions(within(form).getByLabelText("After the server boots"), "stay_off");
+    await user.selectOptions(within(form).getByLabelText("After the machine boots"), "stay_off");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await within(form).findByText(/^The schedule is not saved\..* Everything else is saved\.$/)).toBeInTheDocument();
     expect(within(form).queryByText(/The budget and the rules are not saved/)).not.toBeInTheDocument();
-    expect(within(form).getByLabelText("After the server boots")).toHaveValue("stay_off");
+    expect(within(form).getByLabelText("After the machine boots")).toHaveValue("stay_off");
     expect(within(form).getByLabelText("CPU")).toHaveValue("6");
     refuse = false;
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
-    await expectStatus("Saved. The server applies it within seconds.");
+    await expectStatus("Saved. The machine applies it within seconds.");
     expect(bodies).toEqual(["policy", "schedule", "schedule"]); // what is saved is not sent again
   });
 
@@ -251,7 +251,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.clear(memory);
     await fill(user, memory, "12");
     answer();
-    await expectStatus("Saved. The server applies it within seconds.");
+    await expectStatus("Saved. The machine applies it within seconds.");
     expect(cpu).toHaveValue("6");
     expect(memory).toHaveValue("12");
     expect(within(form).getByText("Unsaved changes")).toBeInTheDocument();

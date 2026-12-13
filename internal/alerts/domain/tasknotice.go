@@ -174,9 +174,9 @@ func PlanUserFlush(due []NoticeGroup, sentInWindow, folded int) UserFlush {
 }
 
 var blockReasons = map[Language]map[string]string{
-	LangEN: {"runner": "no runner is available", "network": "waits for network access", "cli_limit": "the AI CLI hit its usage limit",
+	LangEN: {"runner": "no machine is available", "network": "waits for network access", "cli_limit": "the AI CLI hit its usage limit",
 		"ci": "CI or the merge into dev failed", "approval": "waits for an approval", "agent": "no AI CLI is allowed for the step"},
-	LangRU: {"runner": "нет доступного раннера", "network": "ждёт доступа к сети", "cli_limit": "AI CLI упёрся в лимит",
+	LangRU: {"runner": "нет доступной машины", "network": "ждёт доступа к сети", "cli_limit": "AI CLI упёрся в лимит",
 		"ci": "не прошёл CI или merge в dev", "approval": "ждёт одобрения", "agent": "для шага не разрешён ни один AI CLI"},
 }
 

@@ -24,7 +24,7 @@ func TestRenderAlertInUserLanguage(t *testing.T) {
 		t.Fatal("unlisted detail leaked into the message")
 	}
 	r, _ := domain.NewAlert("a2", occ(domain.SeverityWarning), t0)
-	if got := domain.RenderAlert(domain.LangRU, r); !strings.Contains(got, "недоступен") || !strings.Contains(got, "r1") {
+	if got := domain.RenderAlert(domain.LangRU, r); !strings.Contains(got, "недоступна") || !strings.Contains(got, "r1") {
 		t.Fatalf("runner ru = %q", got)
 	}
 	if domain.ButtonLabel(domain.LangRU, domain.NotifyApprovalRequested) == domain.ButtonLabel(domain.LangEN, domain.NotifyApprovalRequested) {
@@ -114,7 +114,7 @@ func TestRenderCLIUsage(t *testing.T) {
 		a      domain.Alert
 		en, ru string
 	}{
-		{hit, "claude on runner r1 has used up its five_hour limit window until 2026-12-07T17:00:00Z", "claude на раннере r1 исчерпал окно лимита five_hour"},
+		{hit, "claude on machine r1 has used up its five_hour limit window until 2026-12-07T17:00:00Z", "claude на машине r1 исчерпал окно лимита five_hour"},
 		{high, "has used 92% of its five_hour limit window", "израсходовал 92% окна лимита five_hour"},
 	} {
 		if en := domain.RenderAlert(domain.LangEN, c.a); !strings.Contains(en, c.en) {
@@ -132,7 +132,7 @@ func TestRenderRunnerOutputFull(t *testing.T) {
 	a, _ := domain.NewAlert("a1", domain.Occurrence{Kind: domain.KindRunnerOutputFull, Severity: domain.SeverityWarning,
 		DedupKey: "runner-output/full", Subject: "control-plane", Details: map[string]string{"limitBytes": "1073741824", "limitMiB": "1024"}}, t0)
 	en, ru := domain.RenderAlert(domain.LangEN, a), domain.RenderAlert(domain.LangRU, a)
-	if !strings.Contains(en, "Runner output storage is full (1024 MiB)") || !strings.Contains(ru, "Хранилище вывода раннеров заполнено (1024 МиБ)") {
+	if !strings.Contains(en, "Storage for agent output is full (1024 MiB)") || !strings.Contains(ru, "Хранилище вывода агентов заполнено (1024 МиБ)") {
 		t.Fatalf("en = %q, ru = %q", en, ru)
 	}
 }
@@ -144,8 +144,8 @@ func TestRenderCLIHeld(t *testing.T) {
 		cause, parked string
 		en, ru        []string
 	}{
-		{"auth", "false", []string{"claude is logged out on runner r1", "Log in to claude on runner r1", "3 times in a row"},
-			[]string{"claude на раннере r1 не авторизован", "Войдите в claude на раннере r1", "3 раз подряд"}},
+		{"auth", "false", []string{"claude is logged out on machine r1", "Log in to claude on machine r1", "3 times in a row"},
+			[]string{"claude на машине r1 не авторизован", "Войдите в claude на машине r1", "3 раз подряд"}},
 		{"billing", "true", []string{"refused by its subscription or billing", "Automatic retries have stopped"},
 			[]string{"подписка или оплата", "Автоматические повторы остановлены"}},
 		{"rate_limit", "false", []string{"keeps hitting its usage limit", "bind another CLI"}, []string{"упирается в лимит"}},

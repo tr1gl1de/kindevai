@@ -2,12 +2,12 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
-import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CliText } from "../../ui/CliText";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
+import { FormFooter } from "../../ui/FormFooter";
 import { useNotify } from "../../ui/notify";
 import { useRunnerAction } from "./api";
 import "./runners.css";
@@ -20,7 +20,8 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const action = useRunnerAction(runner.id);
-  const [value, setValue] = useState(runner.maxParallelSteps ? String(runner.maxParallelSteps) : "");
+  const saved = runner.maxParallelSteps ? String(runner.maxParallelSteps) : "";
+  const [value, setValue] = useState(saved);
   const [error, setError] = useState<string>();
   const flag = runner.capabilities?.maxParallelSteps;
   const steps = (n: number) => (n > 0 ? t("runners.parallelSteps", { count: n }) : t("runners.parallelNoLimit"));
@@ -79,11 +80,7 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
             setError(undefined);
           }}
         />
-        <div className="form-actions">
-          <Button type="submit" variant="primary" loading={action.isPending} loadingText={t("form.submitting")}>
-            {t("runners.parallelSave")}
-          </Button>
-        </div>
+        <FormFooter dirty={value.trim() !== saved} saving={action.isPending} label={t("runners.parallelSave")} />
       </form>
     </Card>
   );

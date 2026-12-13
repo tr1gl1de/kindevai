@@ -1,0 +1,69 @@
+import { expect, type Page } from "@playwright/test";
+import type { Variant } from "./support/matrix";
+import { ids, prepare, settle, test } from "./support/page";
+import { screens } from "./support/screens";
+
+// KIN-284: a walk through the main pages with the Tab key alone. Everything it stops at shows its focus, has a name and is
+// in view, not under the header or a bar at the bottom edge (WCAG 2.4.3, 2.4.7, 2.4.11, 4.1.2), and the walk gets to the
+// end of the page: nothing keeps the focus. Takes no pictures.
+test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+
+const walks = ["overview", "inbox", "approval", "board", "issue", "tasks", "task-blocked", "machines", "machine-access", "github-runners", "server-policy", "settings", "users", "account-notifications"];
+
+interface Stop {
+  what: string;
+  name: string;
+  focusShown: boolean;
+  inView: boolean;
+  covered: string;
+}
+
+const stop = (page: Page) =>
+  page.evaluate((): Stop | null => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return null;
+    // The thing the user sees focused: a hidden checkbox or file field draws its focus on the label around it.
+    const shows = (x: Element) => {
+      const s = getComputedStyle(x);
+      return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 1) || s.boxShadow !== "none";
+    };
+    const box = el.getBoundingClientRect();
+    const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
+    const y = Math.min(Math.max(box.top + Math.min(box.height / 2, 20), 0), innerHeight - 1);
+    const top = document.elementFromPoint(x, y);
+    const label = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])].map((l) => l.textContent).join(" ") : "";
+    const by = (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    const related = !!top && (el.contains(top) || top.contains(el) || (el as HTMLInputElement).labels?.[0]?.contains(top));
+    return {
+      what: `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 40)}"`,
+      name: (el.getAttribute("aria-label") || by || label || el.textContent || el.title).trim(),
+      focusShown: shows(el) || !!(el.parentElement && shows(el.parentElement)) || !!(el.nextElementSibling && shows(el.nextElementSibling)),
+      inView: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
+      covered: related ? "" : top ? `${top.tagName.toLowerCase()}.${top.className}` : "nothing",
+    };
+  });
+
+for (const name of walks) {
+  test(`${name} can be walked with the Tab key`, async ({ page }, info) => {
+    test.skip(!["desktop-light-en", "mobile-dark-ru"].includes(info.project.name), "one desktop and one phone");
+    const s = screens.find((x) => x.name === name)!;
+    await prepare(page, info.project.metadata as Variant, s);
+    await page.goto(s.path(ids()));
+    await settle(page);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Tab");
+    expect((await stop(page))?.what, "the first stop").toContain("skip-link");
+    const bad: string[] = [];
+    let stops = 1;
+    for (; stops < 250; stops++) {
+      await page.keyboard.press("Tab");
+      const at = await stop(page);
+      if (!at) break; // past the last control: the browser's own
+      const wrong = [!at.name && "no name", !at.focusShown && "focus not shown", !at.inView && "out of view", at.covered && `under ${at.covered}`].filter(Boolean);
+      if (wrong.length) bad.push(`${at.what}: ${wrong.join(", ")}`);
+    }
+    expect(bad).toEqual([]);
+    expect(stops, "the walk ends").toBeLessThan(250);
+    expect(stops, "controls on the page").toBeGreaterThan(8);
+  });
+}

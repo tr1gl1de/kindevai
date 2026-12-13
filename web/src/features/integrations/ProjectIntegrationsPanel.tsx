@@ -158,9 +158,9 @@ export function Repositories({
       key: "actions",
       header: t("members.actions"),
       hideHeader: true,
-      className: "row-actions",
+      className: "cell-actions",
       render: (r) => (
-        <>
+        <span className="row-actions">
           <Button
             variant="ghost"
             size="sm"
@@ -175,7 +175,7 @@ export function Repositories({
           <Button variant="danger" size="sm" aria-label={t("integrations.removeRepoLabel", { repo: r.fullName })} onClick={() => setConfirm(r)}>
             {t("members.remove")}
           </Button>
-        </>
+        </span>
       ),
     },
   ];

@@ -34,7 +34,6 @@ export const CORE_KEYS = [
   "cliUsage.resetDue",
   "cliUsage.resetsIn",
   // KIN-268: the Overview's tile and meters; forecasts and volumes' details load with the Storage page
-  "storage.title",
   "storage.controlPlane",
   "storage.diskHeavyPaused",
   "storage.role_",

@@ -22,6 +22,7 @@ import { useNodeSchedule, useSetNodeSchedule, useSetResourcePolicy } from "./api
 import { blocking, defaultPolicy, policyIssues, recoveryMargins, type PolicyField, type PolicyIssue } from "./policy";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
+import { numberFormat } from "../../ui/intl";
 import { useRunner } from "../runners/api";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
 import "./ghRunners.css";
@@ -378,7 +379,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?: number; cpuMillis: number; memoryBytes: number; lng: string }) {
   const { t } = useTranslation();
   const { budget: b, hwThreads, hwMemory, cpuMillis, memoryBytes, lng } = props;
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const cpuProtected = hwThreads && cpuMillis > 0 && Number.isFinite(cpuMillis) ? Math.max(0, hwThreads - cpuMillis / 1000) : null;
   const memProtected = hwMemory && memoryBytes > 0 && Number.isFinite(memoryBytes) ? Math.max(0, hwMemory - memoryBytes) : null;
   const items: { key: string; label: string; value: ReactNode }[] = [
@@ -425,7 +426,7 @@ function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?
 /** The recovery thresholds the governor really uses: the hysteresis keeps a band between suspend and resume. */
 function Margins({ m, lng }: { m: ReturnType<typeof recoveryMargins>; lng: string }) {
   const { t } = useTranslation();
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 1 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 1 }).format(v);
   const id = useId();
   return (
     <section className="gh-margins" aria-labelledby={id}>

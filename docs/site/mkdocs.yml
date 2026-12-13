@@ -17,6 +17,7 @@ validation: # with strict, a link to a missing page or heading fails the build
 
 theme:
   name: material
+  custom_dir: overrides
   logo: assets/mark-dark.svg
   favicon: assets/app-light.svg
   font: false # no third-party font CDN (brand rule); the stylesheet names the brand fonts with system fallbacks
@@ -88,6 +89,7 @@ plugins:
             Proxy, VPN and IP address: Прокси, VPN и IP-адрес
             Telegram: Telegram
             Work with tasks: Работа с задачами
+            What differs in v0.2.0: Чем отличается v0.2.0
             First task: Первая задача
             Board: Доска
             A card: Карточка
@@ -127,6 +129,7 @@ nav:
   - Keep it running:
       - "Something isn't working": troubleshooting.md
       - Updating and backups: upgrading.md
+      - What differs in v0.2.0: v0-2-0.md
       - GitHub Actions runners: github-runners.md
   - Reference:
       - How it works inside: how-it-works.md

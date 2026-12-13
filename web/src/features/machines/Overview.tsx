@@ -175,7 +175,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
                   {t("machines.githubRunner")} · <Name>{j.repository}</Name>
                 </p>
               </div>
-              <Badge tone="info">{t("servers.actual_busy")}</Badge>
+              <Badge tone="info">{t("ghRunners.state_busy")}</Badge>
             </li>
           ))}
         </ul>

@@ -226,7 +226,7 @@ describe("project page (KIN-160)", () => {
     setup();
     await renderApp("/projects/p1");
     const links = [
-      await screen.findByRole("link", { name: "Back to projects" }),
+      await screen.findByRole("link", { name: "Projects" }),
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");

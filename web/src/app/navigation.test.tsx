@@ -90,7 +90,7 @@ describe("the menu on a desktop", () => {
     await within(filters).findByRole("link", { name: "All 3 items" });
     expect(within(filters).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/inbox", "/approvals", "/blockers", "/alerts"]);
     const heading = screen.getByRole("heading", { level: 1, name: "Waiting for you" });
-    const failures = within(filters).getByRole("link", { name: "Failures 1 item" });
+    const failures = within(filters).getByRole("link", { name: "Alerts 1 item" });
     await userEvent.setup().click(failures);
     expect(await screen.findByRole("table", { name: "Alerts" })).toBeInTheDocument();
     // The heading and the filters stay where they are, and so does the focus: only the list under them changes.
@@ -135,10 +135,13 @@ describe("settings", () => {
     expect(within(nav).getByRole("link", { name: "Аудит" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("does not exist for a member", async () => {
+  it("tells a member who has the page, and an unknown address stays unknown", async () => {
     as(member);
-    await renderApp("/settings");
+    const { unmount } = await renderApp("/no-such-page");
     expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    unmount();
+    await renderApp("/settings");
+    expect(await screen.findByRole("heading", { level: 1, name: "Only for the Owner" })).toBeInTheDocument();
   });
 });
 
@@ -156,9 +159,9 @@ describe("old addresses", () => {
     ["/queues?view=runners", "Agent queue", "Waiting for you"],
     ["/alerts", "Waiting for you", "Waiting for you"],
     ["/machines", "Machines", "Machines"],
-    ["/machines/add", "Add server via SSH", "Machines"],
+    ["/machines/add", "Add machine via SSH", "Machines"],
     ["/servers", "Machines", "Machines"],
-    ["/servers/add", "Add server via SSH", "Machines"],
+    ["/servers/add", "Add machine via SSH", "Machines"],
     ["/runners", "Machines", "Machines"],
     ["/github-runners", "GitHub runners", "GitHub runners"],
     ["/agents", "Agents", "Agents"],

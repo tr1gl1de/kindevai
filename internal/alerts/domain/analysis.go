@@ -59,7 +59,7 @@ func DraftAnalysis(l Language, a Alert, projectName string) AnalysisDraft {
 	}
 	prefix := "Analyze alert: "
 	if ru {
-		prefix = "Разобрать алерт: "
+		prefix = "Разобрать сбой: "
 	}
 	summary := clipRunes(strings.TrimSpace(oneLine(prefix+body)), MaxAnalysisSummary)
 
@@ -74,7 +74,7 @@ func DraftAnalysis(l Language, a Alert, projectName string) AnalysisDraft {
 		return en
 	}
 	var b strings.Builder
-	b.WriteString(label("Analysis task suggested from a kindevai alert.", "Задача на анализ, предложенная по алерту kindevai."))
+	b.WriteString(label("Analysis task suggested from a kindevai alert.", "Задача на анализ, предложенная по сбою kindevai."))
 	b.WriteString("\n\n")
 	b.WriteString(oneLine(text))
 	b.WriteString("\n\n")
@@ -101,7 +101,7 @@ func DraftAnalysis(l Language, a Alert, projectName string) AnalysisDraft {
 	}
 	b.WriteString("\n")
 	b.WriteString(label("The platform does not act on alerts automatically (Alert First): investigate the cause, then plan the fix.",
-		"Платформа не действует по алертам автоматически (Alert First): выясните причину и спланируйте исправление."))
+		"Платформа не действует по сбоям автоматически (Alert First): выясните причину и спланируйте исправление."))
 	b.WriteString("\n\n")
 	b.WriteString(AnalysisMarker(clip(a.ID)))
 	desc := b.String()

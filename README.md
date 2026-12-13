@@ -23,7 +23,7 @@ specification lives in the YouTrack Knowledge Base (project `KIN`, root article 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo/overview-dark-en.png">
-  <img src="docs/demo/overview-light-en.png" alt="Kindevai Overview: tasks completed, pull requests merged, agent hours, runners and approvals">
+  <img src="docs/demo/overview-light-en.png" alt="Kindevai Overview: tasks completed, pull requests merged, agent hours, machines and what waits for a decision">
 </picture>
 
 The presentation kit in [`docs/demo/`](docs/demo/README.md) has the key screens in light and dark, English and
@@ -253,15 +253,15 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 `POST /api/runners/enrollment-tokens/{id}/revoke`, `GET /api/runners`, `GET /api/runners/{id}`,
 `POST /api/runners/{id}/{approve|disable|enable|revoke}`, `PUT /api/runners/{id}/projects`.
 
-**Agent version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
+**Runner version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
 kinds it implements. `GET /api/runners` returns `agentVersion`, `agentStatus` (`current`, `outdated` — older than the
 Control Plane's release, or from before version reporting — `newer`, `unknown` for dev builds or a runner that never
 connected) and `controlPlaneVersion`; **Machines** marks an outdated agent. The Control Plane never queues a command the
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
-**Update agent** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update agent** action on
-its page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
+**Update runner** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update runner** action on
+its page, and the list offers **Update outdated runners (n)**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
 (or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
@@ -270,7 +270,7 @@ release only from `https://github.com/tr1gl1de/kindevai/releases`, over HTTPS, d
 its SHA-256 against the release's `SHA256SUMS`; it refuses a version that is not newer than the installed one. It
 keeps the previous binary as `ai-runner.prev`, swaps in the new one with a rename and restarts the runner; if the new
 agent does not connect to the Control Plane within 2 minutes, the previous binary comes back and runs again. The
-outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build provenance is not checked here (that needs
+outcome (`updated`, `rolled_back`, `failed`) shows on the machine page. Build provenance is not checked here (that needs
 `gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
 command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
 `agent_update_required`, `agent_current`, `agent_update_running`, or `no_release_version` for a development build of
@@ -481,12 +481,12 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 
 | Symptom | Cause and fix |
 |---|---|
-| Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Server refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
+| Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Machine refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
 | The SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed there without the flag; add it to the service file (see the upgrade guide) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
-| `host-socket` is "Not available on this server", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
+| `host-socket` is "Not available on this machine", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
 | A `dind` runner fails with "dind sidecar image not allowed" | The sidecar image is not `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
 | `409 public_repository` / `409 critical_apps` | `host-socket` is never allowed for a public repository; on a server with other containers or marked as hosting critical apps it needs an explicit confirmation. |
 | `409 public_repository_dind` | `dind` for a public repository needs the Owner's explicit confirmation and a step-up (the runner page asks for both on **Start**; a bulk start never confirms). Prefer `isolated`. |
@@ -746,7 +746,7 @@ ai-runner fingerprint                                    # compare with the runn
   repository starts fast. The checkout is only read (no hooks, no config executed, nothing written), must have
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
-  Control Plane never sends a path, and the runner page lists only the seeded repository names.
+  Control Plane never sends a path, and the machine page lists only the seeded repository names.
 - Overview (KIN-158, KIN-273): what waits for the user (approvals, blocked tasks and open alerts, each task once), what
   the agents work on now, and for the Owner the capacity: machines online, CLI limits, disks, GitHub runners and what
   needs attention there. Then what the agents delivered in the last 7 or 30 days against the period before
@@ -759,14 +759,14 @@ ai-runner fingerprint                                    # compare with the runn
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
   2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is deleted automatically.
 - Repository mirrors (Owner, KIN-168): the same measurement breaks the repos category down per mirror (`owner/name`
-  and size, names only), shown on the runner page and the Storage page. **Prune unused mirrors** on the runner page
+  and size, names only), shown on the machine page and the Storage page. **Prune unused mirrors** on the machine page
   (online, approved runner; confirmation and step-up) sends the runner only the repositories to keep — those of its
   projects and of running tasks on it. The runner itself deletes mirrors under its own `repos/` outside that set,
   never one with a worktree, workspace record, running preparation or push, and never a `--repo-seed` checkout; it
   reports what it freed (audited: `runner.mirrors_prune_requested`, `runner.mirrors_pruned`).
 - Runner terminal (runner side, KIN-138): **off by default**. Only the runner host's own `ai-runner run --allow-terminal`
   enables it (`--terminal-shell` picks the shell, default `$SHELL`; `--terminal-sessions` 1–3, default 1); the Control
-  Plane cannot switch it on and only shows `terminal` read-only on the runner page. The shell runs as the runner's
+  Plane cannot switch it on and only shows `terminal` read-only on the machine page. The shell runs as the runner's
   OS user **outside any task sandbox** on a PTY carried over the existing outbound WSS (no inbound port). Every
   message carries an Ed25519 grant signed by the Control Plane for this runner, session, user and expiry; session ids
   are single use. Limits on the runner: idle 15 min without input, 60 min maximum, then SIGHUP → 5 s → SIGKILL to
@@ -781,13 +781,13 @@ ai-runner fingerprint                                    # compare with the runn
   (generated once, stored encrypted) and bound to the runner's current connection, so a recorded open cannot be
   replayed after a reconnect. Every session is audited (`runner.terminal_opened` / `runner.terminal_closed`: user,
   IP, duration, bytes, reason) and raises an info alert with a Telegram notice to the Owners. Open sessions are
-  listed on the runner page, where the Owner can end them. Optional recording `--terminal-recording`
+  listed on the machine page, where the Owner can end them. Optional recording `--terminal-recording`
   (`KINDEV_TERMINAL_RECORDING`, off): asciicast v2 of the **output only** (typed input is never stored) under
   `<data>/artifacts/terminal/<runner>/<session>.cast` (0600, ≤ 32 MiB per session), kept
   `--terminal-recording-retention-days` (30), part of `ai-platform export`, downloadable by the Owner only.
   The origin check accepts the request's own Host or any `--public-url` origin, so a reverse proxy that rewrites Host
   still works (KIN-140).
-- Runner terminal in the browser (KIN-140): the runner page's **Runner terminal** card opens an xterm.js terminal
+- Runner terminal in the browser (KIN-140): the machine page's **Machine terminal** card opens an xterm.js terminal
   (loaded only on demand) after the step-up dialog; a runner without `--allow-terminal` shows why it is off. The card
   always warns that the shell runs **outside the task sandbox as the runner OS user** and is audited, counts down the
   idle and maximum time, shows the one-minute warning, and never reconnects on its own (a new session needs a new
@@ -943,8 +943,7 @@ machine itself: `ai-runner test-network` (it also says whether strict egress is 
 **Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
-- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the
-  IPv4 check on this runner". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the IPv4 check on this machine". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
   after confirming their identity, and the change is audited.
 - **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
   to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
@@ -952,7 +951,7 @@ that AI CLIs leave from the right address. This works in every profile mode, not
 - **When it is checked.** Before every start of Claude Code or Codex (planning, implementation, review, plan chat) the
   runner measures the address the same way the CLI connects. If the address is wrong or cannot be determined, the CLI
   does not start; the step waits (WAITING, reason `network`) and retries at the usual network interval (2 to 30 minutes).
-  Only the Owner sees the addresses, on the runner's page; the step's reason and the alert do not name them.
+  Only the Owner sees the addresses, on the machine page; the step's reason and the alert do not name them.
 - **While a CLI works** the address is measured every minute, and within 5 seconds after the machine's network address
   changes (which is what a dropped VPN on the machine itself looks like). On a wrong address the CLI is stopped. **The
   remaining window:** seconds when a VPN on the machine drops; a little over a minute when it drops on a router, on the
@@ -1027,7 +1026,7 @@ follows. Running attempts are not touched. An attempt whose CLI has just gone is
 retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
 (`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
 
-The runner's page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
+The machine page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
 (KIN-290; Owner, step-up, audited, one at a time). Nothing is installed by itself. The Control Plane sends only the CLI's id
 (`cli.install`); the runner takes the vendor's official npm package, checks the registry's ECDSA signature with a pinned key
 and the signed SHA-512, runs no package script, needs neither Node.js nor root, and installs into
@@ -1386,7 +1385,7 @@ What happens:
    installer prints the newest pre-migration backup and the commands to restore it.
 
 **From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
-**Machines** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
+**Machines** with **Update runner** (see [Runner version and command gating](#runners)): the same SHA-256 check and
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
@@ -1451,7 +1450,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
 3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write**
    (**Permissions & events**) and approve it on each installation. Until then the existing integration works as before; only runner registration is
    refused.
-4. **Enable CI workloads on a server**: new servers added with **Add server via SSH** get it automatically. On an
+4. **Enable CI workloads on a server**: new servers added with **Add machine via SSH** get it automatically. On an
    existing runner, run as root `install.sh runner --ci-workloads` — it writes the polkit rule
    `/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules` (the `kindevai-runner` user may only `set-property`, `start`
    and `stop` the `kindevai-ghr*.slice` units) and merges these settings into the existing service file, keeping your

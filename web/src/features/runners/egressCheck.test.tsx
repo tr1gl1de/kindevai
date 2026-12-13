@@ -63,7 +63,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     const puts = serve(undecided);
     await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
-    const box = await within(await card()).findByRole("checkbox", { name: "Skip the IPv4 check on this runner" });
+    const box = await within(await card()).findByRole("checkbox", { name: "Skip the IPv4 check on this machine" });
     await user.click(box);
     expect(puts).toEqual([]);
     await user.click(within(await screen.findByRole("alertdialog", { name: "Skip the IPv4 check on wsl-box?" })).getByRole("button", { name: "Skip the check" }));
@@ -89,7 +89,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     serve({ ...undecided, mode: "legacy", supported: false, routes: [], checkedAt: null });
     await renderApp("/machines/r1?tab=access");
     const c = await card();
-    expect(await within(c).findByText(/agent on this machine is too old/)).toBeInTheDocument();
+    expect(await within(c).findByText(/runner on this machine is too old/)).toBeInTheDocument();
     expect(within(c).queryByRole("button", { name: /Confirm|Check now/ })).not.toBeInTheDocument();
   });
 
@@ -98,13 +98,13 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText("AI CLIs start from any address.")).toBeInTheDocument();
-    expect(within(c).queryByText(/agent on this machine is too old/)).not.toBeInTheDocument();
+    expect(within(c).queryByText(/runner on this machine is too old/)).not.toBeInTheDocument();
   });
 
   it("asks on the Network page to choose for a runner from before the check (RU)", async () => {
     serve({ ...undecided, mode: "legacy" });
     await renderApp("/network", "ru");
-    const notice = await screen.findByRole("region", { name: "Внешний IPv4 раннеров" });
+    const notice = await screen.findByRole("region", { name: "Внешний IPv4 машин" });
     expect(within(notice).getByText(/Работают без проверки, как до обновления/)).toBeInTheDocument();
     expect(within(notice).getByRole("link", { name: "wsl-box" })).toHaveAttribute("href", "/machines/r1?tab=access");
   });

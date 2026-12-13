@@ -83,7 +83,7 @@ describe("addresses from before the machines (bookmarks, Telegram, docs)", () =>
       return apiError(404, "not_found");
     }));
     await renderApp("/servers/add?job=j7");
-    expect(await screen.findByRole("heading", { level: 1, name: "Add server via SSH" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Add machine via SSH" })).toBeInTheDocument();
     await waitFor(() => expect(asked).toBe("j7"));
   });
 
@@ -91,7 +91,7 @@ describe("addresses from before the machines (bookmarks, Telegram, docs)", () =>
     const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
     server.use(http.get("/api/auth/me", () => json(member)));
     await renderApp("/servers/r1");
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Only for the Owner" })).toBeInTheDocument();
   });
 });
 
@@ -200,7 +200,7 @@ describe("what a machine still needs, on its first tab", () => {
     expect(todo).toHaveAccessibleName("This machine gets no AI work yet: 1 step left");
     expect(within(todo).getAllByRole("listitem").map((li) => li.dataset.state)).toEqual(["done", "done", "todo", "done"]);
     const card = screen.getByRole("region", { name: "Public IPv4 for AI" });
-    expect(within(card).getByRole("checkbox", { name: "Skip the IPv4 check on this runner" })).not.toBeChecked();
+    expect(within(card).getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
     await expectAccessible(container);
     const user = userEvent.setup();
     await user.click(within(todo).getByRole("button", { name: "Confirm or skip" }));
@@ -293,10 +293,10 @@ describe("what a machine still needs, on its first tab", () => {
 /** Every action of the former server and runner pages, and the tab it is on now. */
 const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton", string | RegExp][] = [
   ["overview", "AI CLIs", "button", "Install Codex"],
-  ["overview", "Agent", "button", "Update agent"],
+  ["overview", "Runner", "button", "Update runner"],
   ["work", "Work", "link", "Open the whole queue"],
-  ["github", "Managed workloads", "link", "Manage these GitHub runners"],
-  ["github", "Managed workloads", "link", "Deploy runners"],
+  ["github", "GitHub runners", "link", "Manage GitHub runners"],
+  ["github", "GitHub runners", "link", "Deploy runners"],
   ["limits", "CLI limits", "button", "Refresh"],
   ["limits", "Parallel steps", "spinbutton", "Owner's limit"],
   ["limits", "Parallel steps", "button", "Save limit"],
@@ -306,7 +306,7 @@ const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton", s
   ["access", "Public IPv4 for AI", "button", "Check now"],
   ["access", "Public IPv4 for AI", "checkbox", /Skip the IPv4 check/],
   ["access", "Public IPv4 for AI", "button", "Save addresses"],
-  ["access", "Runner terminal", "button", "Open terminal"],
+  ["access", "Machine terminal", "button", "Open terminal"],
   ["access", "Terminal sessions", "button", "End session"],
   ["access", "Terminal sessions", "link", /Session of/],
   ["access", "Turn off or revoke", "button", "Disable"],
@@ -345,7 +345,7 @@ describe("every action of the two former pages", () => {
     serve([ready]);
     await renderApp("/machines/r1");
     await userEvent.setup().click(await screen.findByRole("button", { name: "Terminal" }));
-    const card = await screen.findByRole("region", { name: "Runner terminal" });
+    const card = await screen.findByRole("region", { name: "Machine terminal" });
     await waitFor(() => expect(card).toHaveFocus());
     expect(within(card).getByRole("button", { name: "Open terminal" })).toBeInTheDocument();
     expect(await tab("Access and details")).toHaveAttribute("aria-selected", "true");

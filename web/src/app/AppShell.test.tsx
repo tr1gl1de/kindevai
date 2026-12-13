@@ -82,7 +82,7 @@ describe("business IDE layout", () => {
     expect(within(tree).getByRole("treeitem", { name: "Beta" })).toHaveAttribute("aria-expanded", "false");
 
     const panel = screen.getByRole("complementary", { name: "Context" });
-    const card = await within(panel).findByRole("region", { name: "Runner status" });
+    const card = await within(panel).findByRole("region", { name: "Machine status" });
     expect(await within(card).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
     expect(within(card).getByText("Online")).toBeInTheDocument();
     expect(within(card).getByText(/Attempt 2/)).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe("business IDE layout", () => {
   });
 
   // KIN-202: the publisher's attempt is the runner's own git push: the panel names it, never "CLI publish".
-  it.each([["en", "Built-in publisher", "Runner status"], ["ru", "Встроенная публикация", "Статус раннера"]] as const)(
+  it.each([["en", "Built-in publisher", "Machine status"], ["ru", "Встроенная публикация", "Статус машины"]] as const)(
     "names the publisher's agent in words (%s)", async (lng, label, region) => {
       restore = stubViewport(1440);
       ideServer();
@@ -120,7 +120,7 @@ describe("business IDE layout", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     // A page that provides nothing for the panel still shows the runner overview.
-    const overview = await within(screen.getByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
+    const overview = await within(screen.getByRole("complementary", { name: "Context" })).findByRole("region", { name: "Machine status" });
     // KIN-179: a runner without CLI limit data says so instead of a bare dash.
     expect((await within(overview).findByText("No limit data")).closest(".visually-hidden")).toBeNull();
     first.unmount();
@@ -218,7 +218,7 @@ describe("business IDE layout", () => {
     ideServer();
     server.use(http.get("/api/tasks/t1", () => json({ error: "boom", message: "boom" }, 500)));
     await renderApp("/tasks/t1");
-    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
+    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Machine status" });
     expect(await within(card).findByText("Could not load the task.")).toBeInTheDocument();
   });
 
@@ -346,7 +346,7 @@ describe("business IDE layout", () => {
     const tree = await screen.findByRole("tree", { name: "Проекты и задачи" });
     expect(tree).toBeInTheDocument();
     const panel = screen.getByRole("complementary", { name: "Контекст" });
-    const card = await within(panel).findByRole("region", { name: "Статус раннера" });
+    const card = await within(panel).findByRole("region", { name: "Статус машины" });
     expect(await within(card).findByText("r1")).toBeInTheDocument();
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
@@ -364,7 +364,7 @@ describe("business IDE layout", () => {
       heldUntil: null, windows: [{ kind, usedPercent: pct, resetsAt: at(90), windowMinutes: 300, state: "ok" as const }] });
     server.use(http.get("/api/runners", () => json([{ ...runner, usage: [snap("codex", "primary", 12), snap("claude", "five_hour", 81)] }])));
     const { container } = await renderApp("/tasks/t1");
-    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Runner status" });
+    const card = await within(await screen.findByRole("complementary", { name: "Context" })).findByRole("region", { name: "Machine status" });
     const bars = await within(card).findAllByRole("progressbar");
     expect(bars.map((b) => b.getAttribute("aria-valuetext"))).toEqual(["81%", "12%"]);
     expect(within(card).getByRole("progressbar", { name: "5-hour" })).toBeInTheDocument();

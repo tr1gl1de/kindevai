@@ -64,7 +64,7 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   return (
     <div className="board-page">
       <PageHeader
-        back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: t("board.back", { project: project.name }), className: "tap-link" }}
+        back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: project.name, className: "tap-link" }}
         title={t("board.pageTitle", { project: project.name })}
       />
       {!loading && board.data?.provider === "youtrack" ? (
@@ -131,7 +131,7 @@ function BoardData({
 }
 
 /** /board — the navigation's Board entry: the last board opened, else the first project's. */
-export function BoardRedirectPage() {
+export function BoardRedirectPage({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const projects = useProjects();
   if (projects.isPending) return <PageSkeleton title={t("board.title")} />;
@@ -149,11 +149,11 @@ export function BoardRedirectPage() {
         title={t("projects.emptyTitle")}
         action={
           <Link className={buttonClass("primary")} to="/projects">
-            {t("nav.projects")}
+            {isOwner ? t("projects.emptyAction") : t("nav.projects")}
           </Link>
         }
       >
-        <p>{t("projects.emptyMember")}</p>
+        <p>{isOwner ? t("projects.emptyOwner") : t("projects.emptyMember")}</p>
       </EmptyState>
     </>
   );

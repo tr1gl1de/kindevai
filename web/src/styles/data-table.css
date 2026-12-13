@@ -44,8 +44,7 @@
 .linked-row input,
 .linked-row select,
 .linked-row textarea,
-.linked-row label,
-.linked-row .tooltip-wrap {
+.linked-row label {
   position: relative;
   z-index: var(--z-raised);
 }

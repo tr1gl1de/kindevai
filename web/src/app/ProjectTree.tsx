@@ -1,8 +1,8 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { useProjects } from "../features/projects/api";
-import { useTasks } from "../features/tasks/api";
+import { useProjects } from "../features/projects/queries";
+import { useTasks } from "../features/tasks/queries";
 import { Icon } from "../ui/Icon";
 
 /**

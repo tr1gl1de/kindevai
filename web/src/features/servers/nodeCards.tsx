@@ -18,10 +18,12 @@ import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../a
 import type { TFunction } from "i18next";
 import { useNodeSchedule } from "../ghRunners/api";
 import { cores as cpus } from "../ghRunners/model";
+import { ReasonLabel, StateBadge } from "../ghRunners/parts";
 import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics, useNodePolicy } from "./api";
 import { AgentVersion } from "./AgentVersion";
 import { cores, cpuPercent, dockerVersion, filesystemPercent, memoryPercent, shareOf } from "./model";
 import { percentText, UsageMeter } from "./NodeMeters";
+import { numberFormat } from "../../ui/intl";
 import "./servers.css";
 
 // The cards of one machine's page about its hardware and load (KIN-218); the deploy wizard shows two of them (KIN-220).
@@ -154,7 +156,7 @@ export function AllocationCard({ id, metrics, headingLevel }: { id: string; metr
 
 function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetrics | undefined; lng: string }) {
   const { t } = useTranslation();
-  const num = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 1 }).format(v);
+  const num = (v: number) => numberFormat(lng, { maximumFractionDigits: 1 }).format(v);
   const cpuShare = shareOf(b.allocated.cpuMillis, b.capacity.cpuMillis);
   const memShare = shareOf(b.allocated.memoryBytes, b.capacity.memoryBytes);
   const pct = (v: number | null) => (v === null ? "" : ` (${percentText(v, lng)})`);
@@ -274,28 +276,17 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
   );
 }
 
-/** Reason and state labels shared by the workloads and the governor decisions. */
-function useLabels() {
-  const { t } = useTranslation();
-  return {
-    reason: (v: string | undefined) => (v ? t(`servers.reason_${v}`, { defaultValue: v }) : "—"),
-    state: (v: string) => t(`servers.actual_${v}`, { defaultValue: v }),
-    action: (v: string) => t(`servers.action_${v}`, { defaultValue: v }),
-  };
-}
-
 /** The managed GitHub Actions runners on the machine. */
 export function WorkloadsCard({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const q = useManagedRunners(runner.id);
-  const l = useLabels();
-  const num = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const num = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const columns: Column<ManagedRunner>[] = [
     { key: "name", header: t("servers.wlName"), render: (w) => <Name>{w.name}</Name>, sortValue: (w) => w.name }, // linked: rowHref (KIN-219)
     { key: "repo", inList: "facts", header: t("servers.wlRepository"), render: (w) => w.repository, hideBelow: 880 },
-    { key: "state", inList: "status", header: t("servers.wlState"), render: (w) => <Badge tone={w.actual === "failed" ? "danger" : w.actual === "suspended" ? "warning" : "neutral"}>{l.state(w.actual)}</Badge> },
-    { key: "reason", inList: "facts", header: t("servers.wlReason"), render: (w) => l.reason(w.reason) },
+    { key: "state", inList: "status", header: t("servers.wlState"), render: (w) => <StateBadge state={w.actual} /> },
+    { key: "reason", inList: "facts", header: t("servers.wlReason"), render: (w) => (w.reason ? <ReasonLabel reason={w.reason} /> : "—") },
     {
       key: "limits",
       header: t("servers.wlLimits"),
@@ -457,11 +448,10 @@ function Conditions({ lead, items }: { lead: string; items: string[] }) {
 export function DecisionsCard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useGovernorDecisions(id);
-  const l = useLabels();
   const columns: Column<GovernorDecision>[] = [
     { key: "at", inList: "facts", header: t("servers.decisionAt"), render: (d) => <RelativeTime iso={d.at} />, className: "cell-nowrap" },
-    { key: "action", inList: "title", header: t("servers.decisionAction"), render: (d) => l.action(d.action) },
-    { key: "reason", inList: "facts", header: t("servers.decisionReason"), render: (d) => l.reason(d.reason) },
+    { key: "action", inList: "title", header: t("servers.decisionAction"), render: (d) => t(`servers.action_${d.action}`, { defaultValue: d.action }) },
+    { key: "reason", inList: "facts", header: t("servers.decisionReason"), render: (d) => (d.reason === "recovered" ? t("ghRunners.reason_recovered") : <ReasonLabel reason={d.reason} />) },
     { key: "detail", header: t("servers.decisionDetail"), render: (d) => d.detail || "—", hideBelow: 880 },
   ];
   return (

@@ -150,7 +150,7 @@ describe("integrations page (owner)", () => {
       http.get("/api/projects", () => json([])),
     );
     await renderApp("/integrations");
-    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Only for the Owner" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Integrations" })).not.toBeInTheDocument();
   });
 });

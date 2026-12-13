@@ -121,7 +121,7 @@ describe("task header (KIN-159)", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Simulated run" });
     await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
     await user.click(within(dialog).getByRole("button", { name: "Run the demo" }));
-    await expectStatus("Plan created; the task starts when a runner is free.");
+    await expectStatus("Plan created; the task starts when a machine is free.");
     expect(scenario).toEqual({ scenario: "flaky" });
   });
 
@@ -323,7 +323,7 @@ describe("task header (KIN-159)", () => {
     expect(status).toHaveTextContent("Nothing has happened yet. Start with a plan.");
     server.use(http.get("/api/tasks/t1", () => json(base({ task: { ...base().task, state: "BLOCKED", blockReason: "runner" } }))));
     await client.invalidateQueries();
-    await waitFor(() => expect(status).toHaveTextContent("Waiting for a runner"));
+    await waitFor(() => expect(status).toHaveTextContent("Waiting for a machine"));
     expect(within(h).getByRole("status")).toBe(status);
   });
 

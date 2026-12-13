@@ -80,7 +80,8 @@ type BlockerState struct {
 	// whose card is not done or that, without a card, failed at or after failedSince; oldest first.
 	Tasks []domain.Task
 	Steps []BlockedStep
-	// Planning are the active planner runs (kind plan).
+	// Planning are the active planner runs (kind plan), with only their id, task, kind, state, agent, wait (reason,
+	// detail, NotBefore) and CreatedAt: the rest, the context above all, is left empty.
 	Planning []domain.PlanningRun
 	// Artifacts are the unmerged pull requests of the current run of VERIFYING tasks and tasks BLOCKED on CI.
 	Artifacts []domain.GitArtifact

@@ -36,13 +36,14 @@ export function useAlertTexts(needed: boolean): AlertText | null | undefined {
  * KIN-273: what needs the user, first on the page: at most five things (three on a phone), the most urgent on top with
  * the page's one primary button. The three lists behind it are one click away with their counts.
  */
-export function WaitingCard({ waiting, alertText, primary }: { waiting: Waiting; alertText: AlertText | null | undefined; primary: boolean }) {
+export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: Waiting; owner: boolean; alertText: AlertText | null | undefined; primary: boolean }) {
   const { t } = useTranslation();
-  const { items, approvals, blockers, alerts } = waiting;
+  const { items, approvals, blockers, alerts, integrations } = waiting;
   const shown = items.slice(0, useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
   const list = useRef<HTMLUListElement>(null);
   useHighlightNew(list, shown.map((i) => i.key));
-  const queries = [approvals, blockers, alerts];
+  // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
+  const queries = owner ? [approvals, blockers, alerts, integrations] : [approvals, blockers, alerts];
   const open = alerts.data?.filter((a) => a.state === "OPEN").length ?? 0;
   const held = blockers.data?.summary;
   return (

@@ -15,7 +15,7 @@ import { useTelegramSettings } from "../telegram/queries";
 import { useSettled } from "./api";
 
 const TONE = {
-  connected: "success", pending: "info", unchecked: "neutral", incomplete: "warning", failed: "danger", missing: "warning", unused: "neutral",
+  connected: "success", configured: "neutral", pending: "info", unchecked: "neutral", incomplete: "warning", failed: "danger", missing: "warning", unused: "neutral",
   unknown: "warning",
 } as const satisfies Record<string, Tone>;
 type Status = keyof typeof TONE;
@@ -48,13 +48,18 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
   const rows: { name: string; about?: string; status: Status | null }[] = [
     {
       name: "YouTrack", about: yt?.baseUrl.replace(/^https?:\/\//, ""),
-      status: guide.isPending ? null : of(integrations, () => (yt ? CHECKED[yt.check.status] : guide.data?.usesYouTrack === false ? "unused" : "missing")),
+      status: guide.isPending ? null : of(integrations, () => (yt ? CHECKED[yt.check.status] : !guide.data ? "unknown" : guide.data.usesYouTrack ? "missing" : "unused")),
     },
     { name: "GitHub", about: gh?.slug, status: of(integrations, github) },
-    { name: t("overview.telegramBot"), about: bot?.configured && bot.botUsername ? `@${bot.botUsername}` : undefined, status: of(telegram, () => (bot?.configured ? "connected" : "missing")) },
+    {
+      // Nothing tests the bot's token, so its settings are not called a connection.
+      name: t("overview.telegramBot"), about: bot?.configured && bot.botUsername ? `@${bot.botUsername}` : undefined,
+      status: of(telegram, () => (bot?.configured ? "configured" : "missing")),
+    },
   ];
   const is = (...s: Status[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
-  const failed = [integrations, telegram].filter((q) => q.isError && !q.data);
+  const failed = [integrations, telegram, guide].filter((q) => q.isError);
+  const error = coreErrorMessage(t, failed[0]?.error);
   // The guide sets up GitHub and the bot; YouTrack and a failed check are fixed on the Integrations page.
   const inGuide = !demo && rows.slice(1).some((r) => r.status === "missing");
   return (
@@ -77,7 +82,7 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
       </ul>
       {failed.length > 0 && (
         <div className="overview-stale">
-          <p role="alert">{coreErrorMessage(t, failed[0]!.error)}</p>
+          <p role="alert">{failed.some((q) => !q.data) ? error : t("overview.stale", { error })}</p>
           <Button size="sm" onClick={() => failed.forEach((q) => void q.refetch())}>{t("app.retry")}</Button>
         </div>
       )}

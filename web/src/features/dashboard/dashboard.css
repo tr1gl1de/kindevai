@@ -14,7 +14,7 @@
   display: none;
 }
 /* The grid's gap is the only room between the blocks. */
-.overview > * {
+.overview > :is(section, div) {
   margin-block: 0;
 }
 .overview-now,

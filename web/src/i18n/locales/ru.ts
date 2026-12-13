@@ -1325,6 +1325,7 @@ export const ru: Messages = {
     disks: "Диски",
     attention: "Требуют внимания",
     ghOnline: "в сети {{online}} из {{total}}, заняты: {{busy}}",
+    integration_configured: "Настроено",
     integration_pending: "Проверяется…",
     integration_unchecked: "Ещё не проверено",
     integration_incomplete: "Не все доступы",

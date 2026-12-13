@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ConnectionCheck, GitHubApp, Overview, TelegramSettings, YouTrackConnection } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
@@ -46,20 +46,45 @@ describe("integrations on the overview", () => {
     await waitFor(() => expect(c).toBeVisible());
     expect(row(c, "YouTrack")).toHaveTextContent("YouTrack acme.youtrack.cloudConnected");
     expect(row(c, "GitHub")).toHaveTextContent("GitHub acme-kindevaiConnected");
-    expect(row(c, "Telegram bot")).toHaveTextContent("Telegram bot @acme_botConnected");
+    expect(row(c, "Telegram bot")).toHaveTextContent("Telegram bot @acme_botSet up");
     expect(c).not.toHaveClass("warn");
     expect(within(c).getByRole("link", { name: "Manage integrations" })).toHaveAttribute("href", "/integrations");
     await expectAccessible(container);
   });
 
-  it("shows an integration added elsewhere at the next look, without a reload", async () => {
-    installation();
+  it("shows an integration added elsewhere within a minute, without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      installation();
+      await renderApp("/");
+      const c = await card();
+      expect(row(c, "GitHub")).toHaveTextContent("Not set up");
+      installation({ gh: github(), tg: bot });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      await waitFor(() => expect(row(c, "GitHub")).toHaveTextContent("Connected"));
+      await waitFor(() => expect(row(c, "Telegram bot")).toHaveTextContent("Set up"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when a later look fails: the last state may not be the real one", async () => {
+    installation({ yt: youtrack(), gh: github(), tg: bot });
     const { client } = await renderApp("/");
     const c = await card();
-    expect(row(c, "GitHub")).toHaveTextContent("Not set up");
-    installation({ gh: github() });
-    await act(() => client.refetchQueries({ queryKey: ["integrations"] })); // the minute's background refresh
-    await waitFor(() => expect(row(c, "GitHub")).toHaveTextContent("Connected"));
+    expect(row(c, "GitHub")).toHaveTextContent("Connected");
+    server.use(http.get("/api/integrations", () => apiError(500, "internal")));
+    await act(() => client.refetchQueries({ queryKey: ["integrations"] }));
+    expect(await within(c).findByRole("alert")).toHaveTextContent(/This may be out of date/);
+  });
+
+  it("does not guess about YouTrack when the setup state could not be read", async () => {
+    installation({ gh: github(), tg: bot });
+    server.use(http.get("/api/setup/guide", () => apiError(500, "internal")));
+    await renderApp("/");
+    const c = await card();
+    await waitFor(() => expect(row(c, "YouTrack")).toHaveTextContent("Could not load"));
+    expect(c).not.toHaveClass("warn");
   });
 
   it.each([

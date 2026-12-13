@@ -6,7 +6,7 @@ import { Badge, LevelBadge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { Meter, meterTone, type MeterTone } from "../../ui/Meter";
-import { formatDateTime } from "../../ui/format";
+import { formatBytes, formatDateTime } from "../../ui/format";
 import { cliName } from "../../ui/labels";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -188,7 +188,15 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
       key: "runner-output", name: t("storageOutput.title"), href: "/infrastructure/storage",
       notes: (
         <>
-          {o.state !== "ok" && <LevelBadge level={o.state === "full" ? "critical" : "high"}>{t(`storageOutput.state_${o.state}`)}</LevelBadge>}
+          {o.state !== "ok" && (
+            <>
+              <LevelBadge level={o.state === "full" ? "critical" : "high"}>{t(`storageOutput.state_${o.state}`)}</LevelBadge>
+              <span>
+                {t("storageOutput.used", { used: formatBytes(o.usedBytes, i18n.language), limit: formatBytes(o.limitBytes, i18n.language),
+                  percent: Math.min(100, Math.round(o.usedPercent)) })}
+              </span>
+            </>
+          )}
           <Drops o={o} />
         </>
       ),

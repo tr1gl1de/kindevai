@@ -64,5 +64,6 @@ export function waitingItems({ owner, approvals = [], blockers = [], alerts = []
     if (a.state !== "OPEN" || (ABOUT_TASK.includes(a.kind) && (tasks.has(a.details.taskId) || tasks.has(a.subject)))) continue;
     add(ALERT_RANK[a.severity], { key: `alert-${a.id}`, what: "alert", alert: a, project: a.projectName, since: a.firstSeenAt, href: "/alerts" });
   }
-  return ranked.sort((x, y) => x.rank - y.rank || (x.item.since ?? "").localeCompare(y.item.since ?? "")).map((r) => r.item);
+  const since = (i: WaitingItem) => (i.since ? Date.parse(i.since) : Number.MAX_VALUE);
+  return ranked.sort((x, y) => x.rank - y.rank || since(x.item) - since(y.item)).map((r) => r.item);
 }

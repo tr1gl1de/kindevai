@@ -39,6 +39,11 @@ describe("what waits for the user (KIN-273)", () => {
     })).toEqual(["integration-GitHub", "alert-crit", "approval-t1", "approval-t5", "blocker-b1", "alert-warn"]);
   });
 
+  it("orders by the moment, however precisely it is written", () => {
+    expect(keys({ blockers: [blocker({ id: "late", taskId: "x", since: "2026-12-06T10:00:00.500Z" }), blocker({ id: "early", taskId: "y", since: "2026-12-06T10:00:00Z" })] }))
+      .toEqual(["blocker-early", "blocker-late"]);
+  });
+
   it("leaves out what waits for somebody else, is acknowledged or belongs to the Owner", () => {
     expect(keys({ blockers: [blocker({ actionable: false })], alerts: [alert({ state: "ACKNOWLEDGED" })] })).toEqual([]);
     // A project admin sees the approvals of their project but cannot decide them.

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
@@ -20,6 +20,7 @@ import { useOnDemand } from "./useOnDemand";
 import { WORKING_POLL_MS, WorkingCard } from "./WorkingCard";
 import "./dashboard.css";
 
+const PATIENCE_MS = 3000;
 const loadDetails = () => import("./details");
 
 /**
@@ -66,6 +67,11 @@ export function OverviewPage() {
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
   if (!ready && (q.isError || (!q.isPending && settled))) setReady(true);
+  // One slow answer does not hold back the rest for long: its card shows its own placeholder.
+  useEffect(() => {
+    const id = setTimeout(() => setReady(true), PATIENCE_MS);
+    return () => clearTimeout(id);
+  }, []);
 
   const setup = (
     <SetupBanner
@@ -80,7 +86,7 @@ export function OverviewPage() {
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}
-        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} alertText={alertText} primary={!firstRun} />}
+        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} primary={!firstRun} />}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}

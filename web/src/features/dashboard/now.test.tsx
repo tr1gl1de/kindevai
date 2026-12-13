@@ -108,6 +108,14 @@ describe("waiting for you", () => {
     expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("does not claim that nothing waits while the Owner's integrations are unknown", async () => {
+    server.use(http.get("/api/integrations", () => apiError(500, "internal")));
+    await renderApp("/");
+    const card = await region("Waiting for you");
+    expect(await within(card).findByRole("alert")).toHaveTextContent(/Some of it could not be loaded/);
+    expect(within(card).queryByText("Nothing is waiting for you.")).not.toBeInTheDocument();
+  });
+
   it("names what an alert is about when its words do not arrive", async () => {
     serve();
     const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));
@@ -236,7 +244,7 @@ describe("capacity", () => {
     const first = await renderApp("/");
     let card = await region("Capacity");
     await waitFor(() => expect(line(card, "Kindevai server")).toHaveTextContent("Data directory: 90% used"));
-    expect(line(card, "Runner output (server database)")).toHaveTextContent(/^Runner output \(server database\)Full.*Output storage is full/);
+    expect(line(card, "Runner output (server database)")).toHaveTextContent(/^Runner output \(server database\)Full1\.1 GB of 1\.1 GB used \(100%\).*Output storage is full/);
     first.unmount();
     infrastructure([], storage({ runnerOutput: { ...output, state: "ok" } }));
     await renderApp("/");

@@ -252,6 +252,15 @@ describe("overview dashboard", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("does not hold the page back for one answer that never comes", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/storage/overview", () => new Promise<Response>(() => {})));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Capacity" })).getByText("Loading…")).toBeInTheDocument();
+  });
+
   it("keeps the numbers but says so when a refresh fails, with retry", async () => {
     signedIn();
     let fail = false;
@@ -261,11 +270,11 @@ describe("overview dashboard", () => {
     expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
     fail = true;
     await act(() => client.refetchQueries({ queryKey: ["overview"] })); // the minute's background refresh
-    expect(await screen.findByText(/These numbers may be out of date/)).toBeInTheDocument();
+    expect(await screen.findByText(/This may be out of date/)).toBeInTheDocument();
     expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(/These numbers may be out of date/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/This may be out of date/)).not.toBeInTheDocument());
   });
 
   it("links a merged pull request only when its address is https", async () => {

@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Button, buttonClass } from "../../ui/Button";
+import { buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
+import { Incomplete, type Part } from "./Incomplete";
 import { byUrgency } from "./order";
 import { useWaiting } from "./useWaiting";
 import { WaitingList } from "./WaitingList";
@@ -17,11 +18,11 @@ export function InboxPage() {
   const { t } = useTranslation();
   const { items, owner, approvals, blockers, alerts } = useWaiting(POLL_MS);
   const loading = useFirstLoad(approvals, blockers, alerts);
-  const parts = [
+  const parts: Part[] = [
     { name: "decisions", query: approvals },
     { name: "blockers", query: blockers },
     { name: "failures", query: alerts },
-  ] as const;
+  ];
   const failed = parts.filter((p) => p.query.isError);
   const retry = () => failed.forEach((p) => void p.query.refetch());
 
@@ -31,17 +32,7 @@ export function InboxPage() {
   }
   return (
     <>
-      {failed.length > 0 && (
-        <div className="warning">
-          {/* An incomplete list must not read as "nothing waits for you". */}
-          <p role="alert">
-            {t("inbox.incomplete", { parts: failed.map((p) => t(`inbox.${p.name}`)).join(", "), error: errorMessage(t, failed[0]!.query.error) })}
-          </p>
-          <Button size="sm" onClick={retry}>
-            {t("app.retry")}
-          </Button>
-        </div>
-      )}
+      <Incomplete parts={parts} />
       {items.length > 0 ? (
         <WaitingList items={byUrgency(items)} owner={owner} />
       ) : (

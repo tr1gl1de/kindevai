@@ -96,7 +96,7 @@ describe("Waiting for you", () => {
     expect(within(task).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" })).toHaveAttribute("href", "/approvals/a1");
     expect(within(task).getByRole("link", { name: "Open (Merge into dev: Add billing tables)" })).toHaveAttribute("href", "/approvals/a2");
     expect(within(task).getByText("You can decide after CI and the review have passed.")).toBeInTheDocument();
-    expect(within(task).getAllByText(/plan revision 2/)).toHaveLength(1);
+    expect(within(task).getAllByText(/plan revision 2/)).toHaveLength(2);
     expect(within(task).getAllByText("L2")).toHaveLength(2);
   });
 
@@ -126,6 +126,29 @@ describe("Waiting for you", () => {
     await renderApp("/inbox");
     await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
     expect(within(await entry(/Runner r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
+    const row = await entry(/Runner r1/);
+    await waitFor(() => expect(row.closest("li")!.contains(document.activeElement)).toBe(true));
+  });
+
+  it("names the task of a request that stands under another task of the same card", async () => {
+    const issue = { provider: "local" as const, key: "PAY-4" };
+    serve({
+      approvals: [plan, { ...plan, id: "a7", taskId: "t7", taskTitle: "Add billing tables, second try" }],
+      holds: [{ ...held, issue }, { ...held, id: "b7", taskId: "t7", issue, where: { href: "/approvals/a7" } }],
+      alerts: [],
+    });
+    await renderApp("/inbox");
+    const card = await entry("Add billing tables");
+    expect(within(card).getByText("Add billing tables, second try")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables, second try)" })).toHaveAttribute("href", "/approvals/a7");
+  });
+
+  it("says in Decisions when it is unknown what can be decided", async () => {
+    serve({ alerts: [] });
+    server.use(http.get("/api/blockers", () => apiError(500, "internal")));
+    await renderApp("/approvals");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not loaded: Blockers.");
+    expect(await entry("Add billing tables")).toBeInTheDocument();
   });
 
   it("is good news when nothing waits, in both languages", async () => {

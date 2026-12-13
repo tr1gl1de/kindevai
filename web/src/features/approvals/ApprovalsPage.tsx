@@ -8,6 +8,7 @@ import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { Incomplete } from "../inbox/Incomplete";
 import { useWaiting } from "../inbox/useWaiting";
 import { groupApprovals } from "../inbox/waiting";
 import { WaitingList } from "../inbox/WaitingList";
@@ -68,6 +69,8 @@ function Pending() {
   const groups = groupApprovals(approvals.data, blockers.data?.blockers, owner);
   return (
     <>
+      {/* Without the blockers it is unknown which merges can be decided already. */}
+      {owner && <Incomplete parts={[{ name: "blockers", query: blockers }]} />}
       {!owner && <p className="muted">{t("approvals.ownerOnly")}</p>}
       {groups.ready.length > 0 ? <WaitingList items={groups.ready} owner={owner} /> : <p className="muted">{t("approvals.emptyPending")}</p>}
       {groups.later.length > 0 && (

@@ -29,11 +29,13 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
   const tools = useAlertActions((a, request) => {
     motion.expectChange(request);
     const index = items.findIndex((i) => i.entries.some((e) => e.id === a.id));
-    const places = [items[index], items[index + 1], items[index - 1]].map((i) => i && document.getElementById(itemId(i.key)));
+    // Looked up when the answer is there: a refused change puts the alert back as a new element.
+    const keys = [items[index], items[index + 1], items[index - 1]].flatMap((i) => (i ? [i.key] : []));
     const settle = () => {
       // The button went away with the alert: the focus goes on to what is next, not to the top of the document.
       if (document.activeElement && document.activeElement !== document.body) return;
-      (places.find((el) => el?.isConnected) ?? document.querySelector<HTMLElement>("h1"))?.focus();
+      const place = keys.map((key) => document.getElementById(itemId(key))).find(Boolean);
+      (place ?? document.querySelector<HTMLElement>("h1"))?.focus();
     };
     request.then(settle, settle);
   });
@@ -99,12 +101,12 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
 }
 
 function Entry({ e, title, owner, tools }: { e: WaitingEntry; title?: string; owner: boolean; tools: AlertTools }) {
-  if (e.type === "approval") return <Decision a={e.approval} ready={e.ready} owner={owner} />;
+  if (e.type === "approval") return <Decision a={e.approval} title={title} ready={e.ready} owner={owner} />;
   if (e.type === "blocker") return <Blocked b={e.blocker} />;
   return <Failure a={e.alert} titled={title !== undefined} tools={tools} />;
 }
 
-function Decision({ a, ready, owner }: { a: Approval; ready: boolean; owner: boolean }) {
+function Decision({ a, title, ready, owner }: { a: Approval; title?: string; ready: boolean; owner: boolean }) {
   const { t } = useTranslation();
   const request = t(`approvals.scope_${a.scope}`);
   const decide = ready && owner;
@@ -114,10 +116,12 @@ function Decision({ a, ready, owner }: { a: Approval; ready: boolean; owner: boo
       what={
         <>
           <strong>{request}</strong> <RiskBadge risk={a.risk} />
+          {/* A card may have had several tasks: a request never stands under the name of another one. */}
+          {a.taskTitle !== title && <span>{a.taskTitle}</span>}
         </>
       }
       note={!ready ? t("inbox.afterVerification") : a.reason === "scope_exceeded" ? t("approvals.reason_scope_exceeded") : undefined}
-      facts={!ready ? [] : [t("inbox.kind_approval"), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
+      facts={[t("inbox.kind_approval"), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
       action={
         <Link to={`/approvals/${encodeURIComponent(a.id)}`} className={buttonClass(decide ? "secondary" : "ghost")}>
           {t(decide ? "blockers.decide" : "inbox.open")} <span className="visually-hidden">{t("inbox.requestOf", { request, title: a.taskTitle })}</span>
@@ -197,17 +201,15 @@ function Row({ tone, what, note, facts, action }: {
       <div className="inbox-text">
         {what && <p className="inbox-what">{what}</p>}
         {note && <p>{note}</p>}
-        {facts.length > 0 && (
-          <p className="muted small">
-            {facts.map((f, i) => (
-              // oxlint-disable-next-line react/no-array-index-key -- a fixed order of facts
-              <Fragment key={i}>
-                {i > 0 && " · "}
-                {f}
-              </Fragment>
-            ))}
-          </p>
-        )}
+        <p className="muted small">
+          {facts.map((f, i) => (
+            // oxlint-disable-next-line react/no-array-index-key -- a fixed order of facts
+            <Fragment key={i}>
+              {i > 0 && " · "}
+              {f}
+            </Fragment>
+          ))}
+        </p>
       </div>
       <div className="inbox-action">{action}</div>
     </div>

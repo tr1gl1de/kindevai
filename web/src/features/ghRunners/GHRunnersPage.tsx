@@ -208,7 +208,7 @@ export function GHRunnersPage() {
           rowKey={(r) => r.id}
           initialSort={{ key: "name", dir: "asc" }}
           listBelow={LIST_BELOW}
-          details={{ label: t("ui.details"), name: (r) => r.name, render: (r) => <RunnerDetails r={r} /> }}
+          details={{ label: t("ui.details"), name: (r) => r.name, render: (r) => <RunnerDetails r={r} />, withDropped: true }}
           className="gh-table"
           error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={

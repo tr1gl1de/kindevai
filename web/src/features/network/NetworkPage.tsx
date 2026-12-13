@@ -109,7 +109,7 @@ function ProfileList({ profiles, onEdit }: { profiles: NetworkProfile[]; onEdit:
       ),
     },
     { key: "ip", hideBelow: 700, header: t("network.expectedIp"), render: (p) => [p.expectedIpv4, p.expectedIpv6].filter(Boolean).join(", ") || "—" },
-    { key: "used", hideBelow: 820, header: t("network.assignedTo"), render: (p) => (p.assigned.length ? t("network.places", { count: p.assigned.length }) : t("network.unassigned")) },
+    { key: "used", hideBelow: 960, header: t("network.assignedTo"), render: (p) => (p.assigned.length ? t("network.places", { count: p.assigned.length }) : t("network.unassigned")) },
     {
       key: "actions",
       inList: "actions",

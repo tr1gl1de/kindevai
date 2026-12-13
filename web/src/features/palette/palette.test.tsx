@@ -1,0 +1,208 @@
+// KIN-283: the command palette in the whole app.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Me, Project, RiskPolicy, Runner, TaskListItem } from "../../api/types";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, fill, renderApp } from "../../test/render";
+import { stubContainerWidth } from "../../test/viewport";
+
+const member: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
+const web: Project = { id: "p1", slug: "web", name: "Web shop", myRole: "owner", createdAt: "2026-12-01T10:00:00Z" };
+const task = (n: number, title: string): TaskListItem => ({
+  id: `t${n}`, projectId: "p1", title, issue: { provider: "local", key: `WEB-${n}` }, state: "AWAITING_APPROVAL", planRevision: 1,
+  createdAt: "2026-12-07T10:00:00Z", updatedAt: "2026-12-07T10:00:00Z",
+  time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+});
+const runner: Runner = {
+  id: "r1", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "build-box", os: "linux", arch: "amd64",
+  version: "0.1.0", enrolledAt: "2026-12-01T10:00:00Z", approvedAt: "2026-12-01T10:00:00Z", disabledAt: null, revokedAt: null,
+  lastSeenAt: "2026-12-07T10:00:00Z", projects: [], availability: "online", lastHeartbeatAt: "2026-12-07T10:00:00Z", capabilities: null,
+};
+
+let calls: string[];
+function as(me: Me, myRole: Project["myRole"] = "owner") {
+  server.use(
+    http.get("/api/auth/me", () => json(me)),
+    http.get("/api/projects", () => json([{ ...web, myRole }])),
+    http.get("/api/tasks", () => json({ tasks: [task(1, "Add card payments"), task(2, "Fix the footer")], total: { ms: 0, status: "none" } })),
+    http.get("/api/runners", () => (me.role === "owner" ? json([runner]) : apiError(403, "forbidden"))),
+  );
+}
+beforeEach(() => {
+  calls = [];
+  // cmdk measures its list and brings the chosen row into view; jsdom can do neither.
+  const size = stubContainerWidth(600);
+  Element.prototype.scrollIntoView ??= () => {};
+  const note = ({ request }: { request: Request }) => void calls.push(`${request.method} ${new URL(request.url).pathname}`);
+  server.events.removeAllListeners();
+  server.events.on("request:start", note);
+  return () => {
+    size.restore();
+    server.events.removeAllListeners();
+  };
+});
+
+// The page first: in a browser the page under a dialog is inert, in jsdom its heading would take the focus late.
+const button = async (name = "Search") => {
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument());
+  return screen.getByRole("button", { name: `${name} Ctrl K` }); // the shortcut is part of the name
+};
+async function openPalette(name = "Search") {
+  const user = userEvent.setup();
+  await user.click(await button(name));
+  const dialog = await screen.findByRole("dialog", { name });
+  return { user, dialog, field: within(dialog).getByRole("combobox") };
+}
+const options = (dialog: HTMLElement) => within(dialog).getAllByRole("option");
+const ctrlK = (el: Element | Window = document.body, init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(el, { key: "k", code: "KeyK", ctrlKey: true, ...init });
+
+describe("what the palette finds", () => {
+  it("offers the Owner recent tasks, quick actions, projects, machines and pages", async () => {
+    as(owner);
+    await renderApp("/projects");
+    const { dialog, field } = await openPalette();
+    expect(field).toHaveFocus();
+    await within(dialog).findByRole("option", { name: /WEB-1 · Add card payments/ });
+    expect(within(dialog).getAllByRole("group").map((g) => g.getAttribute("aria-labelledby") && document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent))
+      .toEqual(["Recent tasks", "Quick actions", "Projects", "Machines", "Pages"]);
+    const to = options(dialog).map((o) => o.getAttribute("href"));
+    expect(to).toEqual(expect.arrayContaining(["/tasks/t1", "/tasks?new=1", "/machines/add", "/projects/p1", "/machines/r1", "/board", "/network"]));
+    await expectAccessible(dialog);
+  });
+
+  it("shows a member only what the server gives them, and does not ask for the machines", async () => {
+    as(member, "viewer" as Project["myRole"]);
+    await renderApp("/projects");
+    const { dialog } = await openPalette();
+    await within(dialog).findByRole("option", { name: /WEB-1/ });
+    const to = options(dialog).map((o) => o.getAttribute("href") ?? "");
+    expect(to.filter((a) => /^\/(machines|settings|users|network|audit|agents|github-runners|integrations)/.test(a))).toEqual([]);
+    expect(to).not.toContain("/tasks?new=1");
+    expect(calls).not.toContain("GET /api/runners");
+  });
+
+  it("only opens pages: every result is a link, none is a request for approval, nothing is written", async () => {
+    as(owner);
+    await renderApp("/projects");
+    const { user, dialog, field } = await openPalette();
+    await within(dialog).findByRole("option", { name: /WEB-1/ });
+    for (const o of options(dialog)) {
+      expect(o.tagName).toBe("A");
+      expect(o.getAttribute("href")).toMatch(/^\/(?!approvals\/|api\/)/);
+    }
+    await fill(user, field, "card");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(calls.filter((c) => !c.startsWith("GET "))).toEqual([]);
+  });
+
+  it("says which list did not load, shows the others and tries again", async () => {
+    as(owner);
+    let up = false;
+    server.use(http.get("/api/runners", () => (up ? json([runner]) : apiError(500, "internal"))));
+    await renderApp("/projects");
+    const { user, dialog } = await openPalette();
+    expect(await within(dialog).findByText("Not loaded: Machines.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("option", { name: /WEB-1/ })).toBeInTheDocument();
+    up = true;
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByRole("option", { name: /build-box/ })).toBeInTheDocument();
+  });
+
+  it("announces the number of results, also when there are none, in Russian", async () => {
+    as(owner);
+    await renderApp("/projects", "ru");
+    const { user, dialog, field } = await openPalette("Поиск");
+    await within(dialog).findByRole("option", { name: /WEB-1/ });
+    const said = () => within(dialog).getAllByRole("status").map((s) => s.textContent).join(" ");
+    await fill(user, field, "footer");
+    await waitFor(() => expect(said()).toContain("1 результат"));
+    await fill(user, field, " нетакого");
+    await waitFor(() => expect(said()).toContain("Ничего не найдено"));
+    await expectAccessible(dialog);
+  });
+});
+
+describe("using the palette", () => {
+  it("moves with the arrows, opens with Enter and closes", async () => {
+    as(owner);
+    await renderApp("/projects");
+    const { user, dialog } = await openPalette();
+    await within(dialog).findByRole("option", { name: /WEB-1/, selected: true });
+    await user.keyboard("{ArrowDown}");
+    expect(within(dialog).getByRole("option", { name: /WEB-2/ })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowDown}{Enter}"); // New task
+    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before it leaves a page with unsaved changes", async () => {
+    as(owner);
+    const policy: RiskPolicy = { custom: false, rules: [{ category: "paths", risk: "L2", patterns: ["**/auth/**"] }] };
+    server.use(http.get("/api/projects/p1", () => json(web)), http.get("/api/projects/p1/risk-policy", () => json(policy)));
+    await renderApp("/projects/p1/risk-policy");
+    const user = userEvent.setup();
+    const draft = await screen.findByLabelText("Paths: patterns");
+    await fill(user, draft, "\nbilling/**");
+    const { dialog, field } = await openPalette();
+    await fill(user, field, "board");
+    await user.keyboard("{Enter}");
+    const question = await screen.findByRole("alertdialog");
+    await user.click(within(question).getByRole("button", { name: "Keep editing" }));
+    expect(dialog).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(draft).toHaveValue("**/auth/**\nbilling/**");
+  });
+
+  it("closes on Escape and gives the focus back", async () => {
+    as(owner);
+    await renderApp("/projects");
+    const { user } = await openPalette();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await button()).toHaveFocus();
+  });
+});
+
+describe("the shortcut", () => {
+  it("opens and closes the palette, also from a text field and with a Russian layout", async () => {
+    as(owner);
+    await renderApp("/projects");
+    await button();
+    expect(ctrlK(document.body, { key: "л" })).toBe(false); // taken from the browser
+    await screen.findByRole("dialog", { name: "Search" });
+    ctrlK(document.activeElement!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const text = document.body.appendChild(document.createElement("textarea"));
+    ctrlK(text);
+    expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+    text.remove();
+  });
+
+  it("leaves the keys to the terminal, to an open dialog, to who handled them and to other shortcuts", async () => {
+    as(owner);
+    await renderApp("/projects");
+    await button();
+    const term = document.body.appendChild(document.createElement("div"));
+    term.className = "xterm";
+    const keys = term.appendChild(document.createElement("textarea"));
+    keys.focus();
+    expect(ctrlK(keys)).toBe(true);
+    keys.blur();
+    const handled = document.body.appendChild(document.createElement("textarea"));
+    handled.addEventListener("keydown", (e) => e.preventDefault());
+    ctrlK(handled);
+    expect(ctrlK(document.body, { shiftKey: true })).toBe(true);
+    expect(ctrlK(document.body, { ctrlKey: false })).toBe(true);
+    expect(ctrlK(document.body, { ctrlKey: false, metaKey: true })).toBe(true); // Cmd is the Mac's
+    const other = document.body.appendChild(document.createElement("dialog"));
+    other.showModal();
+    expect(ctrlK()).toBe(true);
+    other.close();
+    expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+    for (const el of [term, handled, other]) el.remove();
+  });
+});

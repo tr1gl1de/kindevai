@@ -36,6 +36,9 @@ test.describe("runner terminal", () => {
     await page.keyboard.type("colors");
     await page.keyboard.press("Enter");
     const rows = panel.locator(".xterm-rows");
+    // KIN-283: in the terminal Ctrl+K is the shell's, not the command palette's.
+    await page.keyboard.press("Control+k");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
     const fg = rows.locator("span", { hasText: "foreground #ff7900" }).last();
     const bg = rows.locator("span", { hasText: "background #2e5bff" }).last();
     await expect(fg).toHaveCSS("color", "rgb(255, 121, 0)");

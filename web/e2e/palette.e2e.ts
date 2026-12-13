@@ -82,3 +82,25 @@ test("a palette that did not load says so in view, and the page goes on working"
   await page.getByRole("link", { name: /Acme/ }).first().click();
   await expect(message).toHaveCount(0);
 });
+
+test("every address the palette offers opens a page of its own", async ({ page, errors }, info) => {
+  only(info.project.name, ["desktop-light-en"]);
+  test.slow(); // some thirty pages
+  await prepare(page, info.project.metadata as Variant, projects);
+  await page.goto("/projects");
+  await settle(page);
+  await page.locator(".search button").click();
+  await expect(page.locator(".palette-row").first()).toBeVisible();
+  const links = await page.locator(".palette-row").evaluateAll((rows) => rows.map((r) => r.getAttribute("href")!));
+  // One of each kind, and every page of the menu and of Settings.
+  expect(links).toEqual(expect.arrayContaining(["/inbox", "/machines", "/machines/add", "/settings", "/setup", "/queues", "/tasks?new=1"]));
+  const opened: string[] = [];
+  for (const to of links) {
+    await page.goto(to);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible(); // not settle(): its wait for a quiet network adds up
+    const heading = await page.getByRole("heading", { level: 1 }).first().textContent();
+    if (heading === "Page not found" || new URL(page.url()).pathname !== to.split("?")[0]) opened.push(`${to} -> ${page.url()} (${heading})`);
+  }
+  expect(opened.filter((o) => !o.startsWith("/board ->")), "missing or moved").toEqual([]); // /board leads to a project's board
+  expect(errors).toEqual([]);
+});

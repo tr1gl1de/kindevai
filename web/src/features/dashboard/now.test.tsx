@@ -327,7 +327,7 @@ describe("an installation without projects", () => {
     empty();
     server.use(http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: false, usesYouTrack: false, publicUrl: "" })));
     const { container } = await renderApp("/");
-    const setup = await region("Finish setup 0/4");
+    const setup = await region("Finish setup 1/6");
     await waitFor(() => expect(setup).toBeVisible());
     expect([...document.querySelectorAll("main .button.primary")].map((b) => b.textContent)).toEqual(["Continue setup"]);
     for (const name of ["No projects yet", "Key metrics", "Working now", "Capacity", "Tasks by state"]) {

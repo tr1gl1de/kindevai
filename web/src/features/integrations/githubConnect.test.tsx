@@ -228,9 +228,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     server.use(
       http.get("/api/projects/p1", () => json(project)),
       http.get("/api/github/repositories", () => json({ repositories: [{ id: 1, fullName: "acme/api", private: true, archived: false, syncedAt: "2026-12-12T10:00:00Z" }] })),
-      http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null })),
     );
-    await renderApp("/setup");
+    await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByLabelText("Choose from GitHub"), "acme/api");
     expect(screen.getByLabelText("Owner")).toHaveValue("acme");

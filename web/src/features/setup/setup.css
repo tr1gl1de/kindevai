@@ -1,4 +1,4 @@
-/* KIN-146: first-run setup guide and the Overview banner. Brand tokens only (Brand System v1.0). */
+/* KIN-146, KIN-282: the first-run guide, its card in the menu and the Overview banner. Brand tokens only. */
 .setup-guide {
   display: grid;
   gap: var(--space-16);
@@ -6,117 +6,204 @@
 }
 .setup-welcome {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-16);
 }
 .setup-welcome .kibi {
+  flex: none;
   margin: 0;
-  width: 88px;
+  width: 72px;
 }
 .setup-welcome > div {
-  flex: 1 1 240px;
   min-width: 0;
 }
-.setup-tagline {
+.setup-welcome h1,
+.setup-welcome p {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-  font-weight: 600;
+}
+.setup-all-set {
+  margin: 0;
 }
 .setup-count {
-  margin: 0;
+  margin: 0 0 var(--space-8);
   font-weight: 700;
 }
+/* One row per step: the mark, then the name and what is known; the open one carries its content. */
 .setup-steps {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.setup-steps > li {
   display: grid;
-  gap: var(--space-8);
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--space-12);
+  padding-block: var(--space-12);
+  border-top: 1px solid var(--border);
 }
-.setup-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-  align-content: start;
-  width: 100%;
-  height: 100%; /* as tall as a neighbour whose name takes two lines (KIN-298) */
-  min-height: var(--tap);
-  padding: var(--space-8) var(--space-12);
-  text-align: start;
-  font: inherit;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease-enter);
-}
-.setup-step:hover {
-  border-color: var(--accent);
-}
-.setup-step[aria-current="step"] {
-  border: 2px solid var(--accent);
-  font-weight: 700;
-}
-.setup-step-number {
-  display: inline-grid;
+.setup-mark {
+  display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
+  margin-top: var(--space-8);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--primary-text);
   font-weight: 800;
 }
-.setup-step-name {
-  flex: 1 1 auto;
+[data-state="open"] > .setup-mark {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+[data-state="done"] > .setup-mark {
+  border-color: var(--success);
+  color: var(--success);
+}
+.setup-step {
+  min-width: 0;
+}
+.setup-step > h2 {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+[data-state="open"] > .setup-step > h2 {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.setup-step > h2,
+.setup-step > h2 > button {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.setup-step > h2 > button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.setup-step > h2 > button:hover .setup-step-name {
+  text-decoration: underline;
+}
+.setup-fact {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .setup-panel {
   display: grid;
   gap: var(--space-12);
   min-width: 0;
+  margin-top: var(--space-12);
 }
-.setup-panel h2:focus {
-  outline: none;
-}
-.setup-panel h2:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-.setup-panel h3 {
-  margin: var(--space-8) 0 0;
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-}
-.setup-done {
-  font-weight: 700;
-  color: var(--success);
-  margin: 0;
-}
-.setup-secret,
-.setup-runner {
-  display: grid;
-  gap: var(--space-8);
+.setup-panel > * {
   min-width: 0;
+  margin-block: 0;
 }
-.setup-secret .command {
-  overflow-x: auto;
-}
-.setup-waiting {
-  font-style: italic;
-}
-.setup-success .kibi {
+.setup-panel > ol,
+.setup-trouble > ul {
   margin: 0;
+  padding-inline-start: var(--space-24);
+}
+.setup-panel > ol > li + li,
+.setup-trouble > ul > li + li {
+  margin-top: var(--space-8);
+}
+.setup-trouble > ul {
+  margin-top: var(--space-8);
+}
+.setup-form,
+.setup-first {
+  display: grid;
+  gap: var(--space-12);
+  justify-items: start;
+}
+.setup-form > * {
+  width: 100%;
+}
+.setup-first > p {
+  margin: 0;
+}
+.setup-waiting,
+.setup-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.setup-waiting > span:last-child {
+  flex: 1 1 12rem;
+}
+.setup-safe {
+  font-weight: 700;
+}
+.setup-cheer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--success);
+  font-weight: 700;
+}
+.setup-cheer .kibi {
+  flex: none;
+  width: 48px;
+  margin: 0;
+  color: var(--text);
+}
+.setup-cheer p {
+  margin: 0;
+}
+.setup-later h2 {
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.setup-later ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .setup-dismiss {
   display: grid;
   gap: var(--space-4);
   justify-items: start;
+}
+.setup-dismiss p {
+  margin: 0;
+}
+/* The reminder in the menu. */
+.setup-menu {
+  display: grid;
+  gap: var(--space-8);
+  margin: var(--space-16) 0;
+  padding: var(--space-12);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  text-decoration: none;
+}
+.setup-menu:hover .setup-menu-next {
+  text-decoration: underline;
+}
+.setup-menu-bar {
+  display: flex;
+  gap: var(--space-4);
+}
+.setup-menu-bar > span {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+.setup-menu-bar > span[data-done] {
+  background: var(--success);
 }
 .setup-banner {
   border-color: var(--primary);
@@ -151,6 +238,14 @@
 /* KIN-163: checklist links are 44 px touch targets on touch screens and phones. */
 @media (pointer: coarse), (max-width: 767.98px) {
   .setup-checklist a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+
+@media (pointer: coarse), (max-width: 767.98px) {
+  .setup-later a {
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);

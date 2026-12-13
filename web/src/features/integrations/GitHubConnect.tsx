@@ -195,7 +195,7 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
 const AUTO_CHECK_MS = 15_000;
 
 /** Where to install the App on GitHub; undefined while its name is unknown. */
-const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
+export const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
 
 /**
  * Where the App is installed and what it may do there: not installed yet, suspended, permissions waiting for approval,

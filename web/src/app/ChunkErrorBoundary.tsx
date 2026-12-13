@@ -15,9 +15,10 @@ function Failed({ reload }: { reload: () => void }) {
 
 /**
  * KIN-161: pages load lazily, so a tab or Telegram webview opened before a deploy can ask for a chunk that no longer
- * exists. Instead of a blank screen it says so and offers a reload (which fetches the new index.html).
+ * exists. Instead of a blank screen it says so and offers a reload (which fetches the new index.html); `quiet`: an
+ * extra the page is whole without is left out.
  */
-export class ChunkErrorBoundary extends Component<{ children: ReactNode; reload?: () => void }, { failed: boolean }> {
+export class ChunkErrorBoundary extends Component<{ children: ReactNode; reload?: () => void; quiet?: boolean }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -26,6 +27,7 @@ export class ChunkErrorBoundary extends Component<{ children: ReactNode; reload?
 
   render() {
     if (!this.state.failed) return this.props.children;
+    if (this.props.quiet) return null;
     return <Failed reload={this.props.reload ?? (() => window.location.reload())} />;
   }
 }

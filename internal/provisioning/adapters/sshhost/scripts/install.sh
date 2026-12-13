@@ -45,9 +45,9 @@ token=''
 echo "kindevai: installing the runner"
 sh "$dir/installer.sh" "$@"
 # The installer merges --ci-workloads into an existing unit (KIN-255); an ExecStart in a drop-in can still hide it.
-if [ -e "$unit" ] && ! runner_has_ci_workloads; then
+if runner_installed && ! runner_has_ci_workloads; then
   echo "kindevai: the runner is installed, but its service starts without --ci-workloads."
-  echo "kindevai: add the flag to ExecStart in $unit.d/ (or remove the override there), then run this again"
+  echo "kindevai: add the flag to ExecStart in /etc/systemd/system/kindevai-runner.service.d/ (or remove the override there), then run this again"
   exit 1
 fi
 echo "kindevai: provisioning finished"

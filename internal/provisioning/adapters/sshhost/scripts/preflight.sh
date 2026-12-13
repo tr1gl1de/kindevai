@@ -52,7 +52,7 @@ else
   kv docker ''
   kv compose ''
 fi
-if [ -f "$unit" ]; then
+if runner_installed; then
   kv agent_installed yes
   if runner_has_ci_workloads; then kv agent_ci_workloads yes; else kv agent_ci_workloads no; fi
   if runner_has_docker; then kv agent_docker_access yes; else kv agent_docker_access no; fi

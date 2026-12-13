@@ -65,6 +65,7 @@
   padding: var(--space-8) var(--space-12);
 }
 .palette-failed {
+  margin-bottom: var(--space-12);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -1,7 +1,7 @@
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "cmdk";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Runner } from "../../api/types";
 import { NavIcon } from "../../app/NavIcon";
 import { navPath, navSections } from "../../app/navigation";
@@ -20,7 +20,7 @@ export interface PaletteProps {
   owner: boolean;
   onClose: () => void;
   /** The shortcut, which closes the palette too; handed over, as a shared module would cost the first visit a chunk. */
-  isPaletteKey: (e: KeyboardEvent) => boolean;
+  isPaletteKey: (e: globalThis.KeyboardEvent) => boolean;
 }
 
 interface Row extends Entry {
@@ -62,7 +62,24 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
   const [chosen, setChosen] = useState("");
   const projects = useProjects();
   const tasks = useTasks({ projectId: "", state: "" }, false);
-  const loading = useFirstLoad(projects, tasks, machines) && !query.trim();
+  const loading = useFirstLoad(projects, tasks, machines);
+  const held = loading && !query.trim(); // typing searches what is there already
+
+  // On the window: the focus may be on the dialog's own buttons.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!isPaletteKey(e)) return;
+      e.preventDefault();
+      if (!e.repeat) onClose(); // held down, it would open and close in turns
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // From the list of tasks the new one keeps its filters, so also the project.
+  const here = useLocation();
+  const newTask = new URLSearchParams(here.pathname === navPath.tasks ? here.search : "");
+  newTask.set("new", "1");
 
   const projectName = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
   const canCreate = (projects.data ?? []).some((p) => p.myRole === "owner" || p.myRole === "project_admin");
@@ -88,7 +105,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
     {
       name: t("palette.actions"),
       entries: [
-        ...(canCreate ? [{ id: "new-task", to: "/tasks?new=1", label: t("tasks.new"), icon: plus }] : []),
+        ...(canCreate ? [{ id: "new-task", to: `/tasks?${newTask.toString()}`, label: t("tasks.new"), icon: plus }] : []),
         ...(owner ? [{ id: "add-machine", to: "/machines/add", label: t("runners.add"), icon: plus }] : []),
       ],
     },
@@ -141,19 +158,22 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
 
   // Enter follows the link itself, so the router and the unsaved-changes guard see an ordinary click.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (isPaletteKey(e)) {
-      e.preventDefault();
-      if (!e.repeat) onClose(); // held down, it would open and close in turns
-      return;
-    }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    // Not the Enter that ends a word in an input method (229 in Safari).
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     e.currentTarget.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.click();
   };
 
   return (
     <Dialog title={t("nav.search")} onClose={onClose} initialFocus={input} headerEnd={<Button variant="ghost" onClick={onClose}>{t("nav.close")}</Button>}>
-      <Command className="palette" label={t("palette.label")} shouldFilter={false} value={current} onValueChange={setChosen} onKeyDown={onKeyDown}>
+      {/* Outside the list: cmdk takes the Enter of everything inside it. */}
+      {failed.length > 0 && (
+        <div className="palette-failed">
+          <p role="alert">{t("palette.failed", { parts: failed.map((f) => f.name).join(", ") })}</p>
+          <Button size="sm" onClick={() => failed.forEach((f) => void f.source.refetch())}>{t("app.retry")}</Button>
+        </div>
+      )}
+      <Command className="palette" label={t("palette.label")} shouldFilter={false} vimBindings={false} value={current} onValueChange={setChosen} onKeyDown={onKeyDown}>
         <div className="palette-field">
           <Icon name="search" />
           <CommandInput
@@ -170,14 +190,8 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
         <output className="visually-hidden">
           {loading ? t("app.loading") : rows.length ? t("palette.results", { count: rows.length }) : t("palette.emptyTitle")}
         </output>
-        {failed.length > 0 && (
-          <div className="palette-failed">
-            <p role="alert">{t("palette.failed", { parts: failed.map((f) => f.name).join(", ") })}</p>
-            <Button size="sm" onClick={() => failed.forEach((f) => void f.source.refetch())}>{t("app.retry")}</Button>
-          </div>
-        )}
         <CommandList className="palette-list" label={t("palette.list")} aria-busy={loading || undefined}>
-          {!loading &&
+          {!held &&
             shown.map((g) => (
               <CommandGroup key={g.name} heading={g.name}>
                 {g.entries.map((r) => (

@@ -68,3 +68,17 @@ test("a phone has a search button with room for a finger, down to 320 px", async
   }
   expect(errors).toEqual([]);
 });
+
+test("a palette that did not load says so in view, and the page goes on working", async ({ page }, info) => {
+  only(info.project.name, ["desktop-light-en", "mobile-light-ru"]);
+  await prepare(page, info.project.metadata as Variant, projects);
+  await page.route("**/assets/Palette-*.js", (r) => r.abort());
+  await page.goto("/projects");
+  await settle(page);
+  await page.locator(".search button").first().click();
+  const message = page.locator(".search .error-state");
+  await expect(message).toBeInViewport({ ratio: 1 });
+  expect((await message.boundingBox())!.y).toBeGreaterThan(300);
+  await page.getByRole("link", { name: /Acme/ }).first().click();
+  await expect(message).toHaveCount(0);
+});

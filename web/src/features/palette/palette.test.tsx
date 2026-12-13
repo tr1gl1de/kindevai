@@ -94,8 +94,10 @@ describe("what the palette finds", () => {
       expect(o.getAttribute("href")).toMatch(/^\/(?!approvals\/|api\/)/);
     }
     await fill(user, field, "card");
+    expect(within(dialog).getByRole("option", { selected: true })).toHaveAttribute("href", "/tasks/t1");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(calls).toContain("GET /api/tasks/t1"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.filter((c) => !c.startsWith("GET "))).toEqual([]);
   });
 
@@ -108,7 +110,25 @@ describe("what the palette finds", () => {
     expect(await within(dialog).findByText("Not loaded: Machines.")).toBeInTheDocument();
     expect(within(dialog).getByRole("option", { name: /WEB-1/ })).toBeInTheDocument();
     up = true;
-    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    within(dialog).getByRole("button", { name: "Try again" }).focus();
+    await user.keyboard("{Enter}"); // the button's own, not the chosen result's
+    expect(await within(dialog).findByRole("option", { name: /build-box/ })).toBeInTheDocument();
+  });
+
+  it("does not say that nothing was found while the lists are still on their way", async () => {
+    as(owner);
+    let answer = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    server.use(http.get("/api/runners", async () => {
+      await held;
+      return json([runner]);
+    }));
+    await renderApp("/projects");
+    const { user, dialog, field } = await openPalette();
+    await fill(user, field, "build-box");
+    expect(within(dialog).queryByText("Nothing found")).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("status").map((s) => s.textContent).join(" ")).toContain("Loading");
+    answer();
     expect(await within(dialog).findByRole("option", { name: /build-box/ })).toBeInTheDocument();
   });
 
@@ -167,7 +187,42 @@ describe("using the palette", () => {
   });
 });
 
+describe("New task by its address", () => {
+  it("keeps the project the list is filtered by, takes the focus, and leaves no trace when cancelled", async () => {
+    as(owner);
+    server.use(http.get("/api/projects", () => json([{ ...web, id: "p0", name: "Alpha" }, web])));
+    await renderApp("/tasks?projectId=p1");
+    const { user, field } = await openPalette();
+    await fill(user, field, "new task");
+    await user.keyboard("{Enter}");
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+    const form = title.closest("form")!;
+    expect(within(form).getByRole("combobox")).toHaveValue("p1");
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();
+  });
+
+  it("opens no form for who may not create tasks", async () => {
+    as(member, "viewer" as Project["myRole"]);
+    await renderApp("/tasks?new=1");
+    await screen.findByRole("link", { name: /Add card payments/ });
+    expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
+  });
+});
+
 describe("the shortcut", () => {
+  it("closes the palette from its Close button too", async () => {
+    as(owner);
+    await renderApp("/projects");
+    const { dialog } = await openPalette();
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    close.focus();
+    expect(ctrlK(close)).toBe(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("opens and closes the palette, also from a text field and with a Russian layout", async () => {
     as(owner);
     await renderApp("/projects");

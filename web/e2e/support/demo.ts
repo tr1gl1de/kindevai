@@ -68,7 +68,9 @@ const CP_USED = CP_DISK.totalBytes - CP_DISK.availableBytes;
  * - durations the server runs up to the wall clock (calendar time of a running task, agent time of a running CLI)
  *   lose the time since the demo's "now", rounded to the minute;
  * - the Control Plane's own disk (the data directory of whatever machine runs the suite) reads as CP_DISK, in its
- *   volumes and in the samples of its history chart.
+ *   volumes and in the samples of its history chart;
+ * - a disk's history is one point at the demo's "now", without a forecast: the running demo adds a point at every full
+ *   hour, and a run that passed one showed a chart on the screens after it (KIN-307).
  */
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
@@ -94,6 +96,13 @@ export function pinLiveValues(json: string, wallClock: number = Date.now()): str
       if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
       if (o.kind === "control_plane" && Array.isArray(o.volumes)) {
         o.volumes = o.volumes.map((vol) => (vol !== null && typeof vol === "object" ? { ...vol, ...CP_DISK } : vol));
+      }
+      for (const [key, windowDays] of [["forecast7d", 7], ["forecast30d", 30]] as const) {
+        if (key in o) o[key] = { state: "insufficient_data", windowDays, growthBytesPerDay: 0, daysTo85: null, daysTo90: null };
+      }
+      if (typeof o.kind === "string" && o.history !== null && typeof o.history === "object") {
+        const last = (xs: unknown) => (Array.isArray(xs) ? xs.slice(-1).map((x: object) => ({ ...x, at: DEMO_NOW })) : xs);
+        o.history = Object.fromEntries(Object.entries(o.history).map(([role, xs]) => [role, last(xs)]));
       }
       // KIN-189: and the points of its history chart (machine detail), which plot the same host disk.
       if (o.kind === "control_plane" && o.history !== null && typeof o.history === "object") {

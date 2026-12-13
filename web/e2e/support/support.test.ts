@@ -78,7 +78,7 @@ describe("pinLiveValues on storage", () => {
 
   // KIN-189: the storage chart plots the Control Plane's history too; its points came from the suite's own disk.
   it("replaces the Control Plane's host disk in its history samples, not the runners'", () => {
-    const sample = { at: "2026-11-30T09:00:00Z", totalBytes: 7, usedBytes: 4 };
+    const sample = { at: DEMO_NOW, totalBytes: 7, usedBytes: 4 };
     const json = JSON.stringify({ kind: "control_plane", history: { data: [sample] } });
     const runner = JSON.stringify({ kind: "runner", history: { workspaces: [sample] } });
     const wall = Date.parse("2026-12-07T00:00:00Z");
@@ -86,6 +86,26 @@ describe("pinLiveValues on storage", () => {
       { ...sample, totalBytes: CP_DISK.totalBytes, usedBytes: CP_DISK.totalBytes - CP_DISK.availableBytes },
     ]);
     expect(JSON.parse(pinLiveValues(runner, wall)).history.workspaces).toEqual([sample]);
+  });
+
+  // KIN-307: history points are hourly, so a run that passes a full hour (or midnight: a third day makes a forecast)
+  // showed a chart on the screens after it.
+  it("reads the same whatever points the running demo adds to a disk's history", () => {
+    const sample = (at: string) => ({ at, totalBytes: 10, usedBytes: 4 });
+    const none = (windowDays: number) => ({ state: "insufficient_data", windowDays, growthBytesPerDay: 0, daysTo85: null, daysTo90: null });
+    const detail = (kind: string, state: string, hours: string[]) =>
+      JSON.stringify({
+        kind,
+        volumes: [{ role: "data", forecast7d: none(7), forecast30d: { ...none(30), state } }],
+        history: { data: hours.map(sample) },
+      });
+    for (const kind of ["runner", "control_plane"]) {
+      const before = pinLiveValues(detail(kind, "insufficient_data", ["2026-12-13T23:00:00Z"]), Date.parse("2026-12-13T23:59:00Z"));
+      const after = pinLiveValues(
+        detail(kind, "not_needed", [DEMO_NOW, "2026-12-13T23:00:00Z", "2026-12-14T00:00:00Z"]), Date.parse("2026-12-14T00:01:00Z"));
+      expect(JSON.parse(after)).toEqual(JSON.parse(before));
+      expect(JSON.parse(after).history.data.map((s: { at: string }) => s.at)).toEqual([DEMO_NOW]);
+    }
   });
 });
 

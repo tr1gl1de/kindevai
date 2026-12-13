@@ -63,7 +63,7 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 
 ## 4. Invite people (optional)
 
-1. In the menu open **Settings → Users** and find **Invitations**.
+1. In the menu open **Settings → Users** and click **Invite a person**.
 2. Choose the project and the role, then click **Create invitation link**.
 3. Send the link over a safe channel. It works once and is shown only now.
 

@@ -300,6 +300,7 @@ function UserLinks({ links }: { links: YouTrackUserLink[] }) {
       key: "actions",
       inList: "actions",
       hideHeader: true,
+      className: "cell-actions",
       header: t("members.actions"),
       render: (l) => (
         <Button size="sm" variant="ghost" aria-label={t("intake.unlinkLabel", { login: l.login || l.youtrackLogin })} onClick={() => setConfirm(l)}>

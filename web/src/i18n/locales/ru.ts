@@ -2567,6 +2567,7 @@ export const ru: Messages = {
     reaches90: "90% — {{when}}",
     details: "История",
     noForecast: "Прогноза пока нет: нужно несколько дней измерений.",
+    noData: "Нет данных",
   },
   integrations: {
     title: "Интеграции",
@@ -3846,7 +3847,7 @@ export const ru: Messages = {
     retried: "Сообщение отправлено снова.",
     retryAt: "Отправить снова можно в {{at}}.",
     limitsTitle: "Лимиты обсуждения плана",
-    limitsIntro: "Сколько можно обсуждать план с ИИ. Ограничения действуют во всех проектах.",
+    limitsIntro: "Сколько можно обсуждать план с ИИ. Лимиты действуют во всех проектах.",
     limit_maxMessageChars: "Символов в сообщении",
     limitHint_maxMessageChars: "Более длинные сообщения не отправляются.",
     limit_maxMessagesPerPlan: "Сообщений на задачу",
@@ -3873,7 +3874,7 @@ export const ru: Messages = {
       plan_outdated: "Предложенный план написан для старой ревизии и не применён.",
       plan_not_applied: "Задача больше не принимает новый план; предложение не применено.",
     },
-    limitsChange: "Изменить ограничения",
+    limitsChange: "Изменить лимиты",
   },
   stepUp: {
     title: "Подтвердите, что это вы",

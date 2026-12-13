@@ -68,7 +68,7 @@ export function UsersPage() {
       inList: "status",
       header: t("users.status"),
       render: (u) => (
-        <Badge tone={u.disabled ? "neutral" : u.mustChangePassword ? "warning" : "success"}>
+        <Badge tone={u.disabled || u.mustChangePassword ? "neutral" : "success"}>
           {u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")}
         </Badge>
       ),

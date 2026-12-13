@@ -72,6 +72,12 @@ function Switches({ settings }: { settings: AgentSettings }) {
     }
   }
 
+  const changed: Column<Switch> = {
+    key: "changed",
+    inList: "below",
+    header: t("agents.changedColumn"),
+    render: (s) => s.set && s.updatedAt && <span className="muted small">{t("agents.changedBy", { by: s.updatedBy, at: formatDateTime(s.updatedAt, i18n.language) })}</span>,
+  };
   const columns: Column<Switch>[] = [
     { key: "cli", header: t("agents.cliColumn"), render: (s) => <strong>{t(`agents.cli_${s.agent}`)}</strong> },
     {
@@ -80,16 +86,12 @@ function Switches({ settings }: { settings: AgentSettings }) {
       header: t("agents.statusColumn"),
       render: (s) => <Badge tone={s.enabled ? "success" : "neutral"}>{t(s.enabled ? "agents.enabled" : "agents.disabled")}</Badge>,
     },
-    {
-      key: "changed",
-      inList: "below",
-      header: t("agents.changedColumn"),
-      render: (s) => s.set && s.updatedAt && <span className="muted small">{t("agents.changedBy", { by: s.updatedBy, at: formatDateTime(s.updatedAt, i18n.language) })}</span>,
-    },
+    ...(settings.switches.some((s) => s.set) ? [changed] : []),
     {
       key: "actions",
       inList: "actions",
       hideHeader: true,
+      className: "cell-actions",
       header: t("agents.actionsColumn"),
       render: (s) => (
         <Button size="sm" disabled={toggle.isPending} onClick={() => void flip(s.agent, !s.enabled)}>

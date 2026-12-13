@@ -106,7 +106,8 @@ textarea.code-value {
   padding-block: var(--space-12);
   border-top: 1px solid var(--border);
 }
-.system-row p {
+.system-row p,
+.system-row h4 {
   margin: 0;
 }
 .system-row > div {

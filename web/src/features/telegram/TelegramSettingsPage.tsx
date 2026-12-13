@@ -138,6 +138,7 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
     }
   }
 
+  const dirty = values.botToken !== "" || values.botUsername !== loaded.botUsername || values.appShortName !== loaded.appShortName;
   const set = (f: Field) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
     clear(f);
@@ -195,10 +196,10 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           onChange={set("botToken")}
         />
         <FormFooter
-          dirty={values.botToken !== "" || values.botUsername !== loaded.botUsername || values.appShortName !== loaded.appShortName}
+          dirty={dirty}
           saving={save.isPending}
           label={t("telegram.saveSettings")}
-          sticky
+          sticky={dirty}
         />
       </form>
     </>

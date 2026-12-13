@@ -57,6 +57,7 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
       key: "actions",
       inList: "actions",
       hideHeader: true,
+      className: "cell-actions",
       header: t("invitations.actions"),
       render: (inv) =>
         inv.state === "pending" && (

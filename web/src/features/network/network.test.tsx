@@ -160,7 +160,7 @@ describe("network page", () => {
     const user = userEvent.setup();
     await renderApp("/network");
     expect(await screen.findByRole("button", { name: "Remove the rule: Machine old" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Change the profile: Whole installation" }));
+    await user.click(screen.getByRole("button", { name: "Edit the profile: Whole installation" }));
     const dialog = screen.getByRole("dialog", { name: "Profile for: Whole installation" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Profile" }), "None (direct)");
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));

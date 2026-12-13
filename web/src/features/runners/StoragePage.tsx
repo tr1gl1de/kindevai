@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { StorageMachine, StorageVolume } from "../../api/types";
-import { LevelBadge } from "../../ui/Badge";
+import { Badge, LevelBadge } from "../../ui/Badge";
 import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
@@ -78,7 +78,7 @@ export function StoragePage() {
       header: t("storagePage.colState"),
       render: (m) => {
         const v = worst(m);
-        return v && <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>;
+        return v ? <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge> : <Badge>{t("storagePage.noData")}</Badge>;
       },
     },
     {

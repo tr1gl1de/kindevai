@@ -114,6 +114,7 @@ function ProfileList({ profiles, onEdit }: { profiles: NetworkProfile[]; onEdit:
       key: "actions",
       inList: "actions",
       hideHeader: true,
+      className: "cell-actions",
       header: t("network.actions"),
       render: (p) => (
         <div className="row-actions">

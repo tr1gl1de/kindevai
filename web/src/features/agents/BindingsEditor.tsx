@@ -64,6 +64,7 @@ export function BindingsEditor({ scope, bindings }: { scope: AgentScope; binding
       key: "actions",
       inList: "actions",
       hideHeader: true,
+      className: "cell-actions",
       header: t("agents.actionsColumn"),
       render: (b) => (
         <Button size="sm" aria-label={t("agents.changeRole", { role: t(`agents.role_${b.role}`) })} onClick={() => setEditing(b)}>

@@ -49,19 +49,21 @@ function Settings() {
       {integrations.isPending || loading ? (
         <Loading />
       ) : (
-        <div className="systems">
-          {integrations.isError ? (
-            <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />
-          ) : (
-            <>
-              <GitHubCard key={integrations.data.github?.updatedAt ?? "none"} app={integrations.data.github ?? null} />
-              <YouTrackCard connection={integrations.data.youtrack} />
-            </>
-          )}
-          <TelegramCard />
-        </div>
+        <>
+          <div className="systems">
+            {integrations.isError ? (
+              <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />
+            ) : (
+              <>
+                <GitHubCard key={integrations.data.github?.updatedAt ?? "none"} app={integrations.data.github ?? null} />
+                <YouTrackCard connection={integrations.data.youtrack} />
+              </>
+            )}
+            <TelegramCard />
+          </div>
+          <ProjectLinks />
+        </>
       )}
-      <ProjectLinks />
     </>
   );
 }

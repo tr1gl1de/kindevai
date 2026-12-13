@@ -2569,6 +2569,7 @@ export const en = {
     reaches90: "90% full {{when}}",
     details: "History",
     noForecast: "No forecast yet: it takes a few days of measurements.",
+    noData: "No data",
   },
   integrations: {
     title: "Integrations",
@@ -3613,7 +3614,7 @@ export const en = {
     newRule: "New rule",
     ruleTitle: "Profile for: {{where}}",
     saveRule: "Apply",
-    changeRule: "Change the profile: {{where}}",
+    changeRule: "Edit the profile: {{where}}",
     remove: "Remove",
     removeRule: "Remove the rule: {{where}}",
     removeRuleTitle: "Remove the rule: {{where}}?",

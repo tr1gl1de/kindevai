@@ -778,6 +778,8 @@ export interface RepositoryGitHub {
   unprotected: string[];
   /** The integration branch is not on GitHub, so no work can start from it (KIN-282). */
   branchMissing?: boolean;
+  /** Why the platform could not create it when the Owner asked (KIN-308): a code as in `sync`, or empty_repository. */
+  branchError?: string;
   /** The last read from GitHub; failure codes as in ConnectionCheck plus not_installed. */
   sync: ConnectionCheck;
 }

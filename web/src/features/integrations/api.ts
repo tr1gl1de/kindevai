@@ -148,6 +148,16 @@ export function useSyncRepository(id: string) {
   });
 }
 
+/** Asks the platform to create the repository's missing integration branch on GitHub (KIN-308), then to read it again. */
+export function useCreateBranch(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (repo: ProjectRepository) =>
+      api<ProjectRepository>("POST", `${projectPath(id)}/repositories/${encodeURIComponent(repo.id)}/branch`, { branch: repo.integrationBranch }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+  });
+}
+
 export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({

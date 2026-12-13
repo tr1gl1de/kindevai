@@ -29,6 +29,8 @@ const (
 	KindGitHubCheckRequested = "integration.github_check_requested"
 	KindGitHubChecked        = "integration.github_checked"
 	KindRepositorySynced     = "integration.repository_synced"
+	KindBranchRequested      = "integration.branch_requested" // KIN-308: the Owner asked to create the integration branch
+	KindBranchCreated        = "integration.branch_created"   // what came of it: result created, exists, failed, dropped or unconfirmed
 )
 
 // Outbox and inbox topics of the GitHub App.
@@ -36,6 +38,7 @@ const (
 	AdapterGitHub       = "github"
 	TopicGitHubCheck    = "github.check_app"
 	TopicRepositorySync = "github.sync_repository"
+	TopicBranchCreate   = "github.create_branch"
 	TopicGitHubEvent    = "github.event"
 	SourceGitHub        = "github"
 )
@@ -71,6 +74,9 @@ type GitHubAPI interface {
 	ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error)
 	// ReadRepository reads the repository's state; branch is its integration branch.
 	ReadRepository(ctx context.Context, c AppCredentials, owner, name, branch string) domain.SyncResult
+	// CreateBranch creates branch at the head of the repository's default branch; a branch that exists is left as it is
+	// (KIN-308).
+	CreateBranch(ctx context.Context, tok domain.Secret, owner, name, branch string) domain.BranchCreation
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of

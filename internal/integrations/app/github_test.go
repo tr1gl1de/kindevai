@@ -51,6 +51,7 @@ type githubAPI struct {
 	forgotten     int
 	conv          domain.AppConversion
 	convErr       error
+	made          domain.BranchCreation
 	during        func() // runs while a conversion is "on the wire"
 }
 
@@ -91,6 +92,13 @@ func (g *githubAPI) ReadRepository(_ context.Context, _ app.AppCredentials, owne
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, "read "+owner+"/"+name+" "+branch)
 	return g.read
+}
+
+func (g *githubAPI) CreateBranch(_ context.Context, _ domain.Secret, owner, name, branch string) domain.BranchCreation {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "create "+owner+"/"+name+" "+branch)
+	return g.made
 }
 
 func (g *githubAPI) InstallationToken(_ context.Context, c app.AppCredentials, inst int64, repo string) (domain.Secret, error) {
@@ -173,6 +181,8 @@ func (e *ghEnv) deliver(t *testing.T, topic string) {
 			err = e.gh.HandleGitHubCheck(t.Context(), messaging.Delivery{Topic: topic, Key: m.Key, Payload: m.Payload})
 		case app.TopicRepositorySync:
 			err = e.gh.HandleRepositorySync(t.Context(), messaging.Delivery{Topic: topic, Key: m.Key, Payload: m.Payload})
+		case app.TopicBranchCreate:
+			err = e.gh.HandleBranchCreate(t.Context(), messaging.Delivery{Topic: topic, Key: m.Key, Payload: m.Payload})
 		}
 		if err != nil {
 			t.Fatal(err)

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -8,7 +9,7 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
-import { useCheckGitHub, useProjectIntegrations, useReachableRepositories, useRegisterRepository, useSyncRepository } from "../integrations/api";
+import { useCheckGitHub, useCreateBranch, useProjectIntegrations, useReachableRepositories, useRegisterRepository, useSyncRepository } from "../integrations/api";
 import { installURL } from "../integrations/GitHubConnect";
 import { fieldError } from "../integrations/fieldError";
 import { githubFailure } from "../integrations/GitHubSettings";
@@ -195,24 +196,40 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
 function Registered({ repository, github }: { repository: NonNullable<SetupGuide["repository"]>; github: GitHubApp | null }) {
   const { t } = useTranslation();
   const data = useProjectIntegrations(repository.projectId);
-  if (data.isPending) return <Loading />;
+  // Work cannot start there yet: what to do about it takes room, kept free so that the steps below do not jump.
+  const loading = <div className={repository.ready ? undefined : "setup-trouble-room"}><Loading /></div>;
+  if (data.isPending) return loading;
   if (data.isError) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
   const repo = data.data.repositories.find((r) => r.fullName === repository.fullName);
-  return repo ? <State projectId={repository.projectId} repo={repo} github={github} /> : <Loading />;
+  return repo ? <State projectId={repository.projectId} repo={repo} github={github} /> : loading;
 }
+
+/** Why the platform could not create the branch. */
+function branchFailure(t: TFunction, code: string): string {
+  if (code === "empty_repository") return t("setupGuide.branchError_empty");
+  if (code === "unprocessable") return t("setupGuide.branchError_refused");
+  return t("setupGuide.branchError", { reason: githubFailure(t, { status: "failed", code, requestedAt: null, checkedAt: null }) });
+}
+
+const createFailure = (t: TFunction, e: unknown) => (isApiError(e) && e.code === "branch_changed" ? t("setupGuide.branchChanged") : errorMessage(t, e));
 
 function State({ projectId, repo, github }: { projectId: string; repo: ProjectRepository; github: GitHubApp | null }) {
   const { t, i18n } = useTranslation();
   const sync = useSyncRepository(projectId);
+  const create = useCreateBranch(projectId);
+  const look = () => {
+    create.reset(); // what went wrong before says nothing about the new state
+    sync.mutate(repo.id);
+  };
   const gh = repo.github;
   const reading = gh.sync.status === "pending";
   const stuck = !reading && (gh.sync.status !== "ok" || !!gh.branchMissing);
   // Back from GitHub, where the branch was created or the App installed: look again without being asked.
   const last = useRef(0);
   const onVisible = useEffectEvent(() => {
-    if (document.visibilityState !== "visible" || !stuck || sync.isPending || Date.now() - last.current < AUTO_SYNC_MS) return;
+    if (document.visibilityState !== "visible" || !stuck || sync.isPending || create.isPending || Date.now() - last.current < AUTO_SYNC_MS) return;
     last.current = Date.now();
-    sync.mutate(repo.id);
+    look();
   });
   useEffect(() => {
     document.addEventListener("visibilitychange", onVisible);
@@ -231,6 +248,14 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {gh.sync.status === "ok" && gh.branchMissing && (
         <>
           <p className="warning">{t("setupGuide.branchMissing", { branch: repo.integrationBranch, repo: repo.fullName })}</p>
+          <FormAlert message={create.isError ? createFailure(t, create.error) : gh.branchError ? branchFailure(t, gh.branchError) : undefined} />
+          <div className="form-actions">
+            <Button variant="primary" loading={create.isPending} loadingText={t("setupGuide.branchCreating")} onClick={() => create.mutate(repo)}>
+              {t("setupGuide.branchMake", { branch: repo.integrationBranch })}
+            </Button>
+          </div>
+          <p className="muted">{t("setupGuide.branchMakeHint", { from: gh.defaultBranch, branch: repo.integrationBranch })}</p>
+          <p>{t("setupGuide.branchByHand")}</p>
           <ol>
             <li>
               <a href={`${web}/branches`} target="_blank" rel="noopener noreferrer">
@@ -245,7 +270,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {stuck && (
         <>
           <div className="form-actions">
-            <Button variant="primary" loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={() => sync.mutate(repo.id)}>
+            <Button variant={gh.sync.status === "ok" ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
               {t("githubConnect.checkAgain")}
             </Button>
           </div>

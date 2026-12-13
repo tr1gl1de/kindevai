@@ -188,6 +188,16 @@ export const screens: Screen[] = [
     open: async (page) => void (await page.locator(".setup-form select").first().selectOption("acme/online-shop")),
   },
   {
+    name: "setup-branch",
+    path: () => "/setup",
+    answers: {
+      ...firstRun("project", { hasRepository: true, repository: { projectId: "shop", fullName: "acme/online-shop", integrationBranch: "dev", ready: false } }),
+      "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: at }],
+      "/api/projects/shop/integrations": { projectId: "shop", youtrackProject: "", repositories: [{ id: "r1", owner: "acme", name: "online-shop", fullName: "acme/online-shop", integrationBranch: "dev", protectedBranches: ["main", "master"], createdAt: at, updatedAt: at,
+        github: { installed: true, defaultBranch: "main", protection: "protected", unprotected: [], branchMissing: true, branchError: "empty_repository", sync: { status: "ok", requestedAt: null, checkedAt: at } } }] },
+    },
+  },
+  {
     name: "setup-machine",
     path: () => "/setup",
     answers: { ...firstRun("machine"), "/api/runners/enrollment-tokens": [] },

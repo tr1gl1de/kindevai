@@ -115,7 +115,10 @@ Right after the Owner is created, the **setup guide** (`/setup`, Owner only) lea
 steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
 a machine (the `install.sh runner` command, approval, its public IPv4), the sign-in of Claude Code or Codex there, and a
 sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
-that the integration branch exists on GitHub and says how to create it. The sample task adds a short overview to the
+that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
+(`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
+the head of the default branch, only once per press and only if it is not there (an existing branch is never moved,
+`main`/`master` are refused), and audits the request and its outcome. The sample task adds a short overview to the
 README; `POST /api/setup/sample-task` creates it with "Ask me about this task" on, so it neither starts nor merges without
 the Owner, whatever the risk level or the project's autonomy. The guide is finished once any task has a pull request.
 Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide setup guide" removes both, and the guide

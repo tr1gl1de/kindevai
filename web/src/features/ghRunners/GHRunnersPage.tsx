@@ -244,22 +244,28 @@ function RunnerLink({ r }: { r: GHRunner }) {
   );
 }
 
-/** The state and, under it, the one thing that explains it: the running operation, the reason, or what is wanted instead. */
+/**
+ * The state and, under it, what explains it: the running operation, the reason, or what is wanted instead. What to do about
+ * a repository that became public is a matter of safety, so it is not left to the details.
+ */
 function StateCell({ r }: { r: GHRunner }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
       <StateBadge state={r.actual} />
       {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
-      {r.operation ? (
+      {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
-      ) : r.reason ? (
+      )}
+      {r.reason && (
         <span className="gh-sub">
           <ReasonLabel reason={r.reason} />
         </span>
-      ) : (
-        wanted && <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>
+      )}
+      {r.reason === "public_repository" && <span className="muted gh-sub">{reasonTexts(t, i18n.language, r.reason)?.resume}</span>}
+      {!r.operation && !r.reason && wanted && (
+        <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>
       )}
     </>
   );
@@ -337,7 +343,9 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
   useEffect(() => {
     if (shown || !leaving.current) return;
     leaving.current = false;
-    document.querySelector<HTMLElement>(".gh-check-all")?.focus({ preventScroll: true });
+    // Without runners there is nothing to select: then the page's heading.
+    const next = document.querySelector<HTMLElement>(".gh-check-all:enabled") ?? document.querySelector<HTMLElement>("h1");
+    next?.focus({ preventScroll: true });
   }, [shown]);
   const keyOf = (op: BulkOp) => BULK.find((b) => b.op === op)!.key;
 

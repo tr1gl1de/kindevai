@@ -100,6 +100,39 @@ describe("GitHub runners list", () => {
     serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "disabled", desired: "disabled", reason: "public_repository" })]);
     await renderApp("/github-runners");
     expect(await screen.findByText("Repository became public (host socket disabled)")).toBeInTheDocument();
+    // What to do about it is in view without opening anything.
+    expect(screen.getByText(/^Make the repository private again and start the runner/)).toBeVisible();
+  });
+
+  it("keeps the reason in view while an operation runs", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "suspended", reason: "memory_pressure", operation: { id: "o", op: "restart", since: "2026-12-01T08:58:00Z" } })]);
+    await renderApp("/github-runners");
+    expect(await screen.findByText("Operation running: Restarting")).toBeInTheDocument();
+    expect(screen.getByText("Low memory")).toBeInTheDocument();
+  });
+
+  it("sends a bulk action once however often it is pressed", async () => {
+    serve();
+    let posts = 0;
+    let answer = () => {};
+    server.use(
+      http.post("/api/ghrunners/bulk", async () => {
+        posts++;
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json({ results: [{ id: "g1" }] });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-a" }));
+    // A double click on the bar only opens the question.
+    await user.dblClick(screen.getByRole("button", { name: "Remove selected" }));
+    expect(posts).toBe(0);
+    await user.dblClick(within(screen.getByRole("alertdialog", { name: "Remove 1 runner?" })).getByRole("button", { name: "Remove selected" }));
+    await waitFor(() => expect(posts).toBe(1));
+    answer();
+    await expectStatus("1 runner: request sent.");
+    expect(posts).toBe(1);
   });
 
   it("shows the bulk actions, removal among them, only while runners are selected, and gives the focus back (KIN-276)", async () => {

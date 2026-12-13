@@ -83,6 +83,12 @@ const UNITS: Record<NumField, Unit> = {
 const FIELDS = Object.keys(UNITS) as NumField[];
 type Flag = "enabled" | "autoSuspend" | "autoResume" | "forceStop";
 
+/** Only what the Owner changed: the other fields follow the server, so saving never puts old values back over new ones. */
+interface Edit {
+  num: Partial<Record<NumField, string>>;
+  flag: Partial<Record<Flag, boolean>>;
+}
+
 interface Draft {
   num: Record<NumField, string>;
   flag: Record<Flag, boolean>;
@@ -159,13 +165,12 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
   const saveSchedule = useSetNodeSchedule(runner.id);
   const metrics = useNodeMetrics(runner.id);
   const budget = useNodeBudget(runner.id);
-  // What the Owner changed; without it the form follows the server.
   const initial = useMemo(() => toDraft(current.policy, current.budget), [current]);
-  const [edit, setEdit] = useState<Draft | null>(null);
-  const draft = edit ?? initial;
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const draft: Draft = { ...initial, num: { ...initial.num, ...edit?.num }, flag: { ...initial.flag, ...edit?.flag } };
   const plan = useMemo(() => schedule.data && toPlan(schedule.data), [schedule.data]);
-  const [planEdit, setPlanEdit] = useState<Plan | null>(null);
-  const planned = planEdit ?? plan;
+  const [planEdit, setPlanEdit] = useState<Partial<Plan> | null>(null);
+  const planned = plan && { ...plan, ...planEdit };
   const [tuning, setTuning] = useState(false);
   const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
@@ -179,14 +184,14 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
   for (const f of notNumbers) errors[f] = t(`ghPolicy.err_number_${UNITS[f]}`);
   for (const i of issues.filter((x) => x.level === "error")) errors[ISSUE_FIELD[i.field]] ??= t(`ghPolicy.issue_${i.code}`);
   const warnings = issues.filter((i) => i.level === "warning");
-  const policyDirty = !!edit && JSON.stringify(edit) !== JSON.stringify(initial);
-  const planDirty = !!planEdit && JSON.stringify(planEdit) !== JSON.stringify(plan);
-  const planErrors = planDirty && planEdit.on ? scheduleIssues(planEdit.schedule).filter((i) => i.level === "error") : [];
+  const policyDirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const planDirty = JSON.stringify(planned) !== JSON.stringify(plan);
+  const planErrors = planDirty && planned?.on ? scheduleIssues(planned.schedule).filter((i) => i.level === "error") : [];
   const totalMemory = metrics.data?.hardware?.memoryBytes ?? metrics.data?.metrics?.memory?.totalBytes;
   const margins = recoveryMargins(parsed.policy, totalMemory);
 
-  const setNum = (f: NumField, v: string) => setEdit({ ...draft, num: { ...draft.num, [f]: v } });
-  const setFlag = (f: Flag, v: boolean) => setEdit({ ...draft, flag: { ...draft.flag, [f]: v } });
+  const setNum = (f: NumField, v: string) => setEdit((e) => ({ num: { ...e?.num, [f]: v }, flag: { ...e?.flag } }));
+  const setFlag = (f: Flag, v: boolean) => setEdit((e) => ({ num: { ...e?.num }, flag: { ...e?.flag, [f]: v } }));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -206,19 +211,20 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
     if (policyDirty) {
       try {
         await save.mutateAsync(parsed);
-        setEdit(null);
+        setEdit((now) => (now === edit ? null : now)); // what was typed meanwhile stays
       } catch (err) {
         refused.push(t("ghPolicy.policyNotSaved", { reason: isApiError(err, "validation") ? t("ghPolicy.refused") : errorMessage(t, err) }));
       }
     }
-    if (planDirty) {
+    if (planDirty && planned) {
       try {
-        await saveSchedule.mutateAsync({ schedule: planEdit.on ? planEdit.schedule : null, onBoot: planEdit.onBoot });
-        setPlanEdit(null);
+        await saveSchedule.mutateAsync({ schedule: planned.on ? planned.schedule : null, onBoot: planned.onBoot });
+        setPlanEdit((now) => (now === planEdit ? null : now));
       } catch (err) {
         refused.push(t("ghPolicy.scheduleNotSaved", { reason: isApiError(err, "validation") ? t("ghSchedule.refused") : errorMessage(t, err) }));
       }
     }
+    if (refused.length === 1 && policyDirty && planDirty) refused.push(t("ghPolicy.restSaved"));
     setFailed(refused);
     if (refused.length === 0) {
       setTried(false);
@@ -282,7 +288,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
       </Card>
       <Card title={t("ghPolicy.scheduleTitle")}>
         {planned ? (
-          <PlanFields value={planned} onChange={setPlanEdit} showErrors={tried} />
+          <PlanFields value={planned} onChange={(patch) => setPlanEdit((p) => ({ ...p, ...patch }))} showErrors={tried} />
         ) : schedule.isError ? (
           <ErrorState message={errorMessage(t, schedule.error)} onRetry={() => void schedule.refetch()} />
         ) : (
@@ -344,11 +350,8 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
           variant="ghost"
           onClick={() => {
             // The thresholds go back to the defaults; the budget keeps what is typed.
-            setEdit({
-              ...STANDARD,
-              num: { ...STANDARD.num, budgetCpu: draft.num.budgetCpu, budgetMemory: draft.num.budgetMemory },
-              exact: { ...STANDARD.exact, budgetCpu: draft.exact.budgetCpu, budgetMemory: draft.exact.budgetMemory },
-            });
+            const { budgetCpu: _cpu, budgetMemory: _memory, ...thresholds } = STANDARD.num;
+            setEdit((e) => ({ num: { ...e?.num, ...thresholds }, flag: STANDARD.flag }));
           }}
         >
           {t("ghPolicy.resetDefaults")}
@@ -464,7 +467,7 @@ function focusSchedule(form: HTMLFormElement) {
   wrong?.focus();
 }
 
-function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p: Plan) => void; showErrors: boolean }) {
+function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (patch: Partial<Plan>) => void; showErrors: boolean }) {
   const { t } = useTranslation();
   const issues = value.on ? scheduleIssues(value.schedule) : [];
   return (
@@ -472,17 +475,17 @@ function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p
       <fieldset className="gh-radios">
         <legend>{t("ghPolicy.whenRun")}</legend>
         <label>
-          <input type="radio" name="sched" checked={!value.on} onChange={() => onChange({ ...value, on: false })} />
+          <input type="radio" name="sched" checked={!value.on} onChange={() => onChange({ on: false })} />
           {t("ghPolicy.alwaysOn")}
         </label>
         <label>
-          <input type="radio" name="sched" checked={value.on} onChange={() => onChange({ ...value, on: true })} />
+          <input type="radio" name="sched" checked={value.on} onChange={() => onChange({ on: true })} />
           {t("ghPolicy.onSchedule")}
         </label>
       </fieldset>
       {value.on && (
         <>
-          <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ ...value, schedule })} issues={issues} showErrors={showErrors} />
+          <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ schedule })} issues={issues} showErrors={showErrors} />
           {issues.some((i) => i.code === "never") && <p className="warning">{t("ghSchedule.warn_never")}</p>}
           <ScheduleNotes />
         </>
@@ -491,7 +494,7 @@ function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p
         label={t("ghPolicy.onBoot")}
         hint={t(`ghPolicy.onBootHint_${value.onBoot}`)}
         value={value.onBoot}
-        onChange={(e) => onChange({ ...value, onBoot: e.target.value as OnBoot })}
+        onChange={(e) => onChange({ onBoot: e.target.value as OnBoot })}
       >
         {ON_BOOT.map((o) => (
           <option key={o} value={o}>

@@ -221,7 +221,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await fill(user, cpu, "6");
     await user.selectOptions(within(form).getByLabelText("After the server boots"), "stay_off");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
-    expect(await within(form).findByText(/^The schedule is not saved\./)).toBeInTheDocument();
+    expect(await within(form).findByText(/^The schedule is not saved\..* Everything else is saved\.$/)).toBeInTheDocument();
     expect(within(form).queryByText(/The budget and the rules are not saved/)).not.toBeInTheDocument();
     expect(within(form).getByLabelText("After the server boots")).toHaveValue("stay_off");
     expect(within(form).getByLabelText("CPU")).toHaveValue("6");
@@ -229,6 +229,74 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     await expectStatus("Saved. The server applies it within seconds.");
     expect(bodies).toEqual(["policy", "schedule", "schedule"]); // what is saved is not sent again
+  });
+
+  it("keeps what is typed while the save is on its way", async () => {
+    serve();
+    let answer = () => {};
+    server.use(
+      http.put("/api/runners/n1/resource-policy", async ({ request }) => {
+        const b = (await request.json()) as NodePolicy;
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json({ policy: b.policy, budget: b.budget, default: false, updatedAt: "2026-12-01T09:00:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const [cpu, memory] = [within(form).getByLabelText("CPU"), within(form).getByLabelText("Memory, GB")];
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await user.clear(memory);
+    await fill(user, memory, "12");
+    answer();
+    await expectStatus("Saved. The server applies it within seconds.");
+    expect(cpu).toHaveValue("6");
+    expect(memory).toHaveValue("12");
+    expect(within(form).getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("does not put old values back over a change made elsewhere", async () => {
+    serve();
+    const bodies: NodePolicy[] = [];
+    server.use(
+      http.put("/api/runners/n1/resource-policy", async ({ request }) => {
+        const b = (await request.json()) as NodePolicy;
+        bodies.push(b);
+        return json({ ...b, default: false, updatedAt: "2026-12-01T09:00:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    const { client } = await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const cpu = within(form).getByLabelText("CPU");
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    // Another tab changes the memory budget; this page reads the policy again.
+    server.use(http.get("/api/runners/n1/resource-policy", () => json({ policy: defaultPolicy(), default: false, budget: { cpuMillis: 8000, memoryBytes: 10e9 }, updatedAt: null })));
+    await client.invalidateQueries({ queryKey: ["runners", "n1", "resource-policy"] });
+    await waitFor(() => expect(within(form).getByLabelText("Memory, GB")).toHaveValue("10"));
+    expect(cpu).toHaveValue("6");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(bodies.map((b) => b.budget)).toEqual([{ cpuMillis: 6000, memoryBytes: 10e9 }]));
+  });
+
+  it("resets the thresholds and keeps the typed budget", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const [cpu, suspendCpu] = [within(form).getByLabelText("CPU"), within(form).getByLabelText("CPU use above, %")];
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    await user.clear(suspendCpu);
+    await fill(user, suspendCpu, "70");
+    expect(within(form).getByText("Changed thresholds")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Reset thresholds to defaults" }));
+    expect(suspendCpu).toHaveValue("85");
+    expect(cpu).toHaveValue("6");
+    expect(within(form).getByText("Recommended thresholds")).toBeInTheDocument();
   });
 
   it("keeps the budget usable when the schedule cannot be read", async () => {

@@ -223,7 +223,11 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
   await critical.getByLabel("Available memory below, %").fill("30");
   await suspend.getByLabel("CPU use above, %").fill("101");
+  // An error in the closed part opens it and takes the focus.
+  await form.getByRole("heading", { name: "Fine tuning" }).click();
+  await expect(suspend).toBeHidden();
   await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(suspend.getByLabel("CPU use above, %")).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
   await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
   await expect(page.getByText("Percentages go from 0 to 100.")).toBeVisible();

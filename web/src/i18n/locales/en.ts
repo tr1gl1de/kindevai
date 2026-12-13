@@ -3393,6 +3393,7 @@ export const en = {
     onBootHint_respect_policy: "Runners that were running come back one by one after the server settles (2 minutes); suspended ones and ones you stopped stay so.",
     onBootHint_resume: "Every runner you did not stop by hand starts, one by one, once the server has settled and has resources.",
     onBootHint_stay_off: "Every runner stays stopped until you start it.",
+    restSaved: "Everything else is saved.",
     policyNotSaved: "The budget and the rules are not saved. {{reason}}",
     scheduleNotSaved: "The schedule is not saved. {{reason}}",
     tuningTitle: "Fine tuning",

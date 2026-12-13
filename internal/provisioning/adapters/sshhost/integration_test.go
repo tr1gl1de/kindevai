@@ -43,9 +43,26 @@ type sshd struct {
 	key  ed25519.PrivateKey
 }
 
-// startSSHD builds the image and starts a container. Without Docker the tests skip, except in CI
-// (KINDEV_REQUIRE_DOCKER=1), where they must run.
+// startSSHD starts the container and waits until its sshd answers.
 func startSSHD(t *testing.T) *sshd {
+	t.Helper()
+	s := startServer(t)
+	deadline := time.Now().Add(time.Minute)
+	for {
+		if _, err := (sshhost.Connector{Timeout: 2 * time.Second}).ScanHostKey(t.Context(), s.host, s.port); err == nil {
+			return s
+		}
+		if time.Now().After(deadline) {
+			logs, _ := exec.CommandContext(t.Context(), "docker", "logs", s.name).CombinedOutput()
+			t.Fatalf("sshd did not come up:\n%s", logs)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// startServer builds the image and starts a container. Without Docker the tests skip, except in CI
+// (KINDEV_REQUIRE_DOCKER=1), where they must run.
+func startServer(t *testing.T) *sshd {
 	t.Helper()
 	docker := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -82,18 +99,7 @@ func startSSHD(t *testing.T) *sshd {
 		t.Fatalf("docker port %q: %v", out, err)
 	}
 	port, _ := strconv.Atoi(portStr)
-	s := &sshd{name: name, host: host, port: port, key: priv}
-	deadline := time.Now().Add(time.Minute)
-	for {
-		if _, err := (sshhost.Connector{Timeout: 2 * time.Second}).ScanHostKey(t.Context(), host, port); err == nil {
-			return s
-		}
-		if time.Now().After(deadline) {
-			logs, _ := docker("logs", name)
-			t.Fatalf("sshd did not come up:\n%s", logs)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	return &sshd{name: name, host: host, port: port, key: priv}
 }
 
 func (s *sshd) exec(t *testing.T, cmd string) string {
@@ -345,6 +351,40 @@ func TestIntegrationReprovisioningIsIdempotent(t *testing.T) {
 		if strings.Contains(stored.String(), secret) || strings.Contains(logs.String(), secret) {
 			t.Fatalf("secret %q stored or logged", secret)
 		}
+	}
+}
+
+// AC (KIN-255): after the installer ran, the ExecStart systemd uses must have --ci-workloads, wherever it comes from;
+// otherwise the job fails and says so, instead of leaving CI workloads off unnoticed.
+func TestIntegrationInstallChecksCIWorkloads(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	const unit = "/etc/systemd/system/kindevai-runner.service"
+	for name, tc := range map[string]struct {
+		unit, dropIn string
+		ok           bool
+	}{
+		"merged":                       {"ExecStart=/usr/local/bin/ai-runner run --data-dir /srv/r --ci-workloads", "", true},
+		"merged, continued":            {"ExecStart=/usr/local/bin/ai-runner run \\\n# CI\n\t--ci-workloads", "", true},
+		"not merged":                   {"# add --ci-workloads here\nExecStart=/usr/local/bin/ai-runner run", "", false},
+		"hidden by a drop-in":          {"ExecStart=/usr/local/bin/ai-runner run --ci-workloads", "ExecStart=\nExecStart=/usr/local/bin/ai-runner run", false},
+		"a drop-in with the flag":      {"ExecStart=/usr/local/bin/ai-runner run --ci-workloads", "ExecStart=\nExecStart=/usr/local/bin/ai-runner run --ci-workloads", true},
+		"a drop-in about other things": {"ExecStart=/usr/local/bin/ai-runner run --ci-workloads", "Environment=A=1", true},
+	} {
+		t.Run(name, func(t *testing.T) { //nolint:paralleltest // the cases share the server's one unit file
+			installer := "mkdir -p " + unit + ".d; rm -f " + unit + ".d/*\n" +
+				"printf '%b\\n' '[Service]\\n" + strings.ReplaceAll(strings.ReplaceAll(tc.unit, `\`, `\\`), "\n", `\n`) + "' >" + unit + "\n"
+			if tc.dropIn != "" {
+				installer += "printf '%b\\n' '[Service]\\n" + strings.ReplaceAll(tc.dropIn, "\n", `\n`) + "' >" + unit + ".d/override.conf\n"
+			}
+			cmd := exec.CommandContext(t.Context(), "docker", "exec", "-i", s.name, "sh", "-c", sshhost.InstallScript, "sh",
+				"https://cp.example.com", "", "", "no")
+			cmd.Stdin = strings.NewReader("\n" + installer)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.ok || strings.Contains(string(out), "starts without --ci-workloads") == tc.ok {
+				t.Fatalf("err %v\n%s\n%s", err, out, s.exec(t, "cat "+unit))
+			}
+		})
 	}
 }
 

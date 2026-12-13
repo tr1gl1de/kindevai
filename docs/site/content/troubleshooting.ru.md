@@ -249,7 +249,7 @@ ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http:/
 | Симптом | Причина и решение |
 |---|---|
 | `409 workloads_unsupported` | Раннер сервера запущен без `--ci-workloads` или режим Docker недоступен: `docker_unavailable`, `cgroup_unsupported` (нет правила polkit), `strict_sandbox_required`. Агент перепроверяет раз в минуту. |
-| Мастер SSH останавливается с `agent_without_ci_workloads` | Раннер уже установлен без флага; [добавьте его](upgrading-reference.md#ci-workloads) и запустите мастер снова. |
+| Мастер SSH завершается с «its service starts without --ci-workloads» | Файл в `/etc/systemd/system/kindevai-runner.service.d/` задаёт свой `ExecStart` без этого флага. Добавьте туда `--ci-workloads` (или уберите переопределение) и запустите мастер снова. |
 | `host_key_mismatch` | SSH-ключ сервера изменился. Проверьте его; после переустановки забудьте сохранённый ключ и подтвердите новый. |
 | `permission_missing` / нет репозиториев в мастере | Добавьте App право *Administration: Read and write*, одобрите на установке, установите App на репозиторий. |
 | `409 oversubscribed` | Лимиты превышают CI-бюджет сервера; уменьшите их или подтвердите. |

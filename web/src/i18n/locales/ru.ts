@@ -2206,8 +2206,6 @@ export const ru: Messages = {
     blocker_unsupported_arch: "Поддерживаются только x86_64 и arm64.",
     blocker_no_systemd: "Нужен «systemd».",
     blocker_no_apt: "Нужен «apt».",
-    blocker_agent_without_ci_workloads:
-      "Раннер Kindevai уже установлен без --ci-workloads: сначала добавьте этот флаг (и «SupplementaryGroups=docker») в его службу «systemd».",
     blocker_github_unreachable: "Машина не видит github.com, откуда скачивается раннер.",
     planTitle: "План",
     plan_packages: "Установить недостающие утилиты",
@@ -2219,6 +2217,7 @@ export const ru: Messages = {
     reason_present: "Уже есть",
     reason_enrolled: "Уже зарегистрирован",
     reason_upgrade: "Обновление с сохранением настроек",
+    reason_upgrade_merge: "Обновление с сохранением настроек; добавятся CI-нагрузки и доступ к Docker",
     allow: "Разрешаю отмеченные изменения системы (системные пакеты, Docker).",
     allowRequired: "Разрешите изменения системы, чтобы установить, или отмените.",
     install: "Установить",

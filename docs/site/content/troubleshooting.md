@@ -251,7 +251,7 @@ Exact wording for administrators and for searching on this page.
 | Symptom | Cause and fix |
 |---|---|
 | `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the Docker mode is unavailable: `docker_unavailable`, `cgroup_unsupported` (no polkit rule), `strict_sandbox_required`. The agent re-checks every minute. |
-| SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed without the flag; [add it](upgrading-reference.md#ci-workloads) and run the wizard again. |
+| SSH wizard fails with "its service starts without --ci-workloads" | An override in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without the flag. Add `--ci-workloads` there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add *Administration: Read and write* to the App, approve it on the installation, install the App on the repository. |
 | `409 oversubscribed` | The limits exceed the server's CI budget; lower them or confirm. |

@@ -2208,8 +2208,6 @@ export const en = {
     blocker_unsupported_arch: "Only x86_64 and arm64 are supported.",
     blocker_no_systemd: "systemd is required.",
     blocker_no_apt: "apt is required.",
-    blocker_agent_without_ci_workloads:
-      "The Kindevai runner is already installed without --ci-workloads: add it (and SupplementaryGroups=docker) to its systemd unit first.",
     blocker_github_unreachable: "The machine cannot reach github.com, where the runner is downloaded from.",
     planTitle: "Plan",
     plan_packages: "Install missing tools",
@@ -2221,6 +2219,7 @@ export const en = {
     reason_present: "Already in place",
     reason_enrolled: "Already registered",
     reason_upgrade: "Upgrade, keeps its settings",
+    reason_upgrade_merge: "Upgrade, keeps its settings, adds CI workloads and access to Docker",
     allow: "I allow the system changes marked above (system packages, Docker).",
     allowRequired: "Allow the system changes to install, or cancel.",
     install: "Install",

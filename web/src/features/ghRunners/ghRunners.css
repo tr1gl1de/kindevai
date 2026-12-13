@@ -27,43 +27,113 @@
 .gh-table .cell-select {
   width: var(--tap);
 }
-.gh-bulk {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+/* KIN-276: at the bottom edge while runners are selected, above the tab bar where there is one. */
+.gh-bulkbar {
+  position: sticky;
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  z-index: var(--z-raised);
+  display: grid;
   gap: var(--space-8);
-  margin: var(--space-8) 0;
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  justify-items: start;
+  margin-top: var(--space-16);
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+.gh-bulkbar > * {
+  margin: 0;
+  max-width: 100%;
+}
+.gh-bulk {
+  justify-self: stretch;
+}
+.gh-bulk legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .gh-bulk-count {
   font-weight: 600;
+}
+.gh-bulk-clear {
   margin-right: auto;
+}
+.gh-bulk-failed {
+  max-height: 30vh;
+  overflow: auto;
 }
 .gh-bulk-failed ul {
   margin: var(--space-4) 0 0;
   padding-left: var(--space-24);
 }
-/* The reason and its resume line need room to read; a runner name (kdv-<server>-<id>) may wrap anywhere. */
-.gh-table th.gh-col-reason,
-.gh-table td.gh-col-reason {
+/* A row reached with the keyboard is not under the bar. */
+.gh-list:has(.gh-bulkbar) :is(a, button, input) {
+  scroll-margin-bottom: 96px;
+}
+/* On a phone: the count and "Clear selection" on one line, the four actions two by two under it. */
+@media (max-width: 767.98px) {
+  .gh-bulk {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .gh-bulk-clear {
+    margin: 0;
+    justify-self: end;
+  }
+  .gh-list:has(.gh-bulkbar) :is(a, button, input) {
+    scroll-margin-bottom: 200px;
+  }
+}
+/* KIN-276: the name takes the width the other columns leave and stays on one line: the server's part gives way, the id
+   never does. */
+.gh-table td.gh-col-name {
+  width: 100%;
+  max-width: 0;
   min-width: 13rem;
 }
-.gh-table td.gh-col-name {
-  min-width: 10rem;
+.gh-name {
+  display: inline-flex;
+  max-width: 100%;
+  white-space: nowrap;
 }
-.gh-table td.gh-col-name a {
-  overflow-wrap: anywhere;
+.gh-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-name-id {
+  flex: none;
+}
+/* The repository shows whole or almost whole, or it is left to the details: never a sliver of it after a long reason. */
+.gh-list .data-list-line {
+  flex-wrap: wrap;
+  height: 28px;
+  overflow: hidden;
+}
+.gh-list .data-list-facts {
+  flex-basis: 4rem;
+}
+.gh-list .row-details .details,
+.gh-budget .details {
+  margin: 0;
+}
+.gh-list .row-details .details + .details {
+  margin-top: var(--space-4);
+}
+.gh-table td.gh-col-state {
+  min-width: 11rem;
 }
 .gh-sub {
   display: block;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-.gh-reason {
-  font-weight: 600;
+.gh-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
 }
 .gh-labels {
   display: flex;
@@ -80,7 +150,7 @@
 .gh-resources {
   display: grid;
   gap: var(--hairline);
-  min-width: 10rem;
+  white-space: nowrap;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -227,6 +297,28 @@
   background: var(--primary);
   color: var(--primary-text);
 }
+/* On a phone the steps stay one row: numbers, and the name of the current one. */
+@media (max-width: 767.98px) {
+  .gh-steps {
+    flex-wrap: nowrap;
+    gap: var(--space-4);
+  }
+  .gh-steps li:not([aria-current]) {
+    padding: var(--space-4);
+  }
+  .gh-steps li:not([aria-current]) > span:not(.gh-step-number) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .gh-steps li[aria-current] {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}
 .gh-step {
   display: grid;
   gap: var(--space-16);
@@ -263,6 +355,20 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+}
+/* KIN-276: what is free, in one line with the way to change it; the rest opens under it. */
+.gh-server {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-24);
+}
+.gh-free {
+  margin: 0;
+}
+.gh-server-more {
+  flex-basis: 100%;
+  min-width: 0;
 }
 .gh-server-facts {
   display: grid;
@@ -526,11 +632,52 @@
 .gh-times .field {
   margin: 0;
 }
-.gh-schedule-form,
-.gh-policy {
+.gh-schedule-form {
   display: grid;
   gap: var(--space-16);
   min-width: 0;
+}
+/* A column, not a grid: the save bar sticks within the whole form, in a grid it could not leave its own row. */
+.gh-policy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+.gh-policy .form-footer {
+  margin-top: 0;
+}
+/* A field reached with the keyboard is not under the save bar. */
+.gh-policy :is(input, select, summary, button) {
+  scroll-margin-bottom: 96px;
+}
+/* KIN-276: the two fields of the budget beside what they leave, under each other on a phone. */
+.gh-budget {
+  display: grid;
+  gap: var(--space-16) var(--space-32);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  align-items: start;
+}
+/* KIN-276: the thresholds, closed until someone needs them. */
+.gh-tuning > summary {
+  cursor: pointer;
+}
+.gh-tuning > summary h2 {
+  display: inline;
+  margin-right: var(--space-12);
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.gh-tuning > summary > span {
+  display: inline-block;
+}
+.gh-group {
+  padding: var(--space-16) 0;
+  border-top: 1px solid var(--border);
+}
+.gh-group > h3 {
+  margin: 0 0 var(--space-12);
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
 }
 .gh-schedule-form .field {
   margin: 0;

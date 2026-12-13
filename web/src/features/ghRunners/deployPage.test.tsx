@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { DockerModes, GHRepository, GHRunner, NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { ghRunner } from "./fixtures";
 import { defaultPolicy } from "./policy";
@@ -98,7 +98,12 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Choose a server.")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Server" }), "n1");
-    // Step 2 of the spec: size, live load, allocation and the protected and available budget.
+    // KIN-276: what is free in one line; step 2 of the spec (size, live load, allocation, budget) opens on demand.
+    expect(await screen.findByText("Free: 4 CPU · 8 GB")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Change budget and policy" })).toHaveAttribute("href", "/machines/n1/policy");
+    const more = screen.getByText("Capacity, load and budget in detail");
+    expect(more.closest("details")).not.toHaveAttribute("open");
+    await user.click(more);
     const facts = await screen.findByRole("region", { name: "Capacity and budget" });
     expect(within(facts).getByText("16 CPU · 32 GB")).toBeInTheDocument();
     // CI budget 8 CPU · 16 GB; protected = server − budget = 8 CPU · 16 GB too.
@@ -262,6 +267,21 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Deployment" })).toBeInTheDocument();
     expect(stepUps).toBe(1);
     expect(bodies.at(-1)).toMatchObject({ confirmCriticalApps: true });
+  });
+
+  it("says when what is free is not known or not limited", async () => {
+    serve();
+    let refused = true;
+    let calls = 0;
+    server.use(http.get("/api/runners/:id/budget", () => (calls++, refused ? apiError(403, "forbidden") : json({ ...budget, capacity: { cpuMillis: 0, memoryBytes: 0 } }))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new?server=n1");
+    const retry = (await screen.findAllByRole("button", { name: "Try again" }))[0]!;
+    expect(calls).toBeLessThan(4); // asks again only when told to
+    refused = false;
+    await user.click(retry);
+    expect(await screen.findByText("No limit for runners on this server")).toBeInTheDocument();
+    expect(screen.queryByText(/^Free:/)).not.toBeInTheDocument();
   });
 
   it("explains what the GitHub App needs when it reaches no repository", async () => {

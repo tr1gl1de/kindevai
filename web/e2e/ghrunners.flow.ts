@@ -62,7 +62,7 @@ async function toRunnersStep(page: Page, repo = REPO) {
   await page.goto("/github-runners/new");
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
   await page.getByRole("combobox", { name: "Server" }).selectOption({ label: SERVER });
-  await expect(page.getByRole("region", { name: "Capacity and budget" })).toBeVisible();
+  await expect(page.getByText(/^Free: /)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Repository" })).toBeFocused();
   await page.getByRole("radio", { name: repo }).check();
@@ -102,6 +102,8 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Choose a server.")).toBeVisible();
   await page.getByRole("combobox", { name: "Server" }).selectOption({ label: SERVER });
+  await expect(page.getByText(/^Free: /)).toBeVisible();
+  await page.getByText("Capacity, load and budget in detail").click();
   const facts = page.getByRole("region", { name: "Capacity and budget" });
   await expect(facts).toContainText("16 CPU");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -214,12 +216,14 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   const suspend = form.getByRole("region", { name: "Suspend runners when" });
   const recovery = form.getByRole("region", { name: "Resume runners when" });
 
+  await form.getByRole("heading", { name: "Fine tuning" }).click();
+
   // Conflicts are warned about as they are typed; errors block the save and say what to fix.
   await recovery.getByLabel("CPU use below, %").fill("85");
   await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
   await critical.getByLabel("Available memory below, %").fill("30");
   await suspend.getByLabel("CPU use above, %").fill("101");
-  await page.getByRole("button", { name: "Save policy" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
   await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
   await expect(page.getByText("Percentages go from 0 to 100.")).toBeVisible();
@@ -232,40 +236,41 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   await suspend.getByLabel("CPU use above, %").fill("90");
   await critical.getByLabel("Available memory below, %").fill("5");
   await recovery.getByLabel("CPU use below, %").fill("50");
-  await page.getByRole("button", { name: "Save policy" }).click();
-  await expect(page.getByText("Policy saved. The server applies it within seconds.")).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. The server applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
   expect(view.policy.suspend.cpuAbovePercent).toBe(90);
   expect(view.budget.cpuMillis).toBe(12_000);
 
   // The schedule: a bad time zone and an empty schedule are refused; a valid window saves.
-  const schedule = page.getByRole("form", { name: "Schedule" });
+  const schedule = form.getByRole("region", { name: "Schedule" });
   await schedule.getByRole("radio", { name: "Only on a schedule" }).check();
   await schedule.getByLabel("Time zone").fill("Mars/Olympus");
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
+  await form.getByRole("button", { name: "Save changes" }).click();
   await expect(schedule.getByText("Enter a known time zone name, e.g. Europe/Berlin.")).toBeVisible();
   await schedule.getByLabel("Time zone").fill("Europe/Berlin");
   await schedule.getByRole("button", { name: "Remove window 1" }).click();
   await expect(schedule.getByText("This schedule has no window: the runners will not run until you add one.")).toBeVisible();
   await schedule.getByRole("button", { name: "Add window" }).click();
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByText("Schedule saved.")).toBeVisible();
-  const sched = (await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: { timezone: string; windows: unknown[] } | null };
-  expect(sched.schedule?.timezone).toBe("Europe/Berlin");
-  expect(sched.schedule?.windows).toHaveLength(1);
+  await form.getByRole("button", { name: "Save changes" }).click();
+  // The notice of the first save may still be there: the server says when the schedule is in.
+  await expect.poll(async () => {
+    const v = (await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: { timezone: string; windows: unknown[] } | null };
+    return [v.schedule?.timezone, v.schedule?.windows.length];
+  }).toEqual(["Europe/Berlin", 1]);
 
   // Back to the default thresholds and no budget, then always on, so the rest of the demo run is unchanged.
   await page.getByRole("button", { name: "Reset thresholds to defaults" }).click();
   await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("0");
-  await page.getByRole("button", { name: "Save policy" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => {
     const v = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown; budget: { cpuMillis: number } };
     return JSON.stringify([v.policy, v.budget.cpuMillis]);
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByText("Schedule saved.").last()).toBeVisible();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. The server applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 
@@ -300,7 +305,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await stop.getByRole("button", { name: "Stop selected", exact: true }).click();
   await expect(page.getByText("2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => seeded.some((s) => s.id === r.id) && r.manualOff).length).toBe(2);
-  await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Stopped by you");
+  await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Operation running: Stopping");
 
   // Started again at once, they are refused: the stop holds each runner's operation lock until its server reports
   // back (the demo has no agent), and the list says which runners were not sent and why.

@@ -17,6 +17,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { useNodeSchedule } from "../ghRunners/api";
 import { useRunnerChecks } from "../network/runnerChecks";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "../queues/api";
@@ -175,7 +176,7 @@ function GitHub({ runner: r, metrics }: { runner: Runner; metrics: Metrics }) {
 }
 
 function Limits({ runner: r }: { runner: Runner }) {
-  const loading = useFirstLoad(useRunnerUsage(r.id), useNodePolicy(r.id), useGovernorDecisions(r.id));
+  const loading = useFirstLoad(useRunnerUsage(r.id), useNodePolicy(r.id), useNodeSchedule(r.id), useGovernorDecisions(r.id));
   if (loading) return <Waiting />;
   if (r.status === "revoked") return <CliUsageSection runner={r} />;
   return (

@@ -36,29 +36,21 @@ export function desiredLabel(t: TFunction, r: GHRunner): string {
   return t(`ghRunners.desired_${r.desired}`);
 }
 
-/** Limits and live usage as two distinct lines: the cap of the container, then what it uses now. */
+/** Limits and live usage as two distinct lines: the cap of the container, then the memory it uses now. */
 export function ResourcesCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const limit = r.resources.memoryBytes;
   const pct = r.usage && limit > 0 ? (r.usage.memoryBytes / limit) * 100 : null;
+  const used = r.usage && t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) });
   return (
     <div className="gh-resources">
       <span>{t("ghRunners.limitsLine", { cpu: cores(r.resources.cpuMillis, lng), memory: formatBytes(limit, lng) })}</span>
-      {r.usage ? (
-        <>
-          <Meter
-            size="mini"
-            label={t("ghRunners.usageMemoryLabel", { name: r.name })}
-            value={pct}
-            valueText={t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) })}
-            tone={meterTone(pct)}
-          />
-          <span className="muted">
-            {t("ghRunners.usageCpu", { percent: Math.round(r.usage.cpuPercent * 10) / 10 })} ·{" "}
-            {t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) })}
-          </span>
-        </>
+      {used ? (
+        <span className="gh-usage muted">
+          <Meter size="mini" label={t("ghRunners.usageMemoryLabel", { name: r.name })} value={pct} valueText={used} tone={meterTone(pct)} />
+          {used}
+        </span>
       ) : (
         <span className="muted">{t("ghRunners.usageUnknown")}</span>
       )}

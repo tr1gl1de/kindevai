@@ -60,10 +60,34 @@ for (const s of screens) {
         expect.soft(bottom, "the machine's first tab (px)").toBeLessThanOrEqual(900);
       }
 
+      if (s.name === "github-runners") {
+        // KIN-276: a name never wraps and keeps its id, a row on a phone stays short, and the table has nothing to scroll.
+        const list = await page.evaluate(() => ({
+          rows: [...document.querySelectorAll(".gh-list .data-list-row")].map((x) => Math.round(x.getBoundingClientRect().height)),
+          wrapped: [...document.querySelectorAll<HTMLElement>(".gh-name")].filter((x) => new Set([...x.children].map((c) => Math.round(c.getBoundingClientRect().top))).size > 1 || x.querySelector(".gh-name-id")!.getClientRects().length > 1).length,
+          names: document.querySelectorAll(".gh-name").length,
+          cut: [...document.querySelectorAll<HTMLElement>(".gh-name-id")].filter((x) => x.scrollWidth > x.clientWidth + 1).length,
+          over: Math.max(0, ...[...document.querySelectorAll(".gh-list .table-wrap")].map((x) => x.scrollWidth - x.clientWidth)),
+        }));
+        expect.soft(list.names, "runners in the list").toBeGreaterThan(0);
+        expect.soft(list.wrapped, "runner names over one line").toBe(0);
+        expect.soft(list.cut, "runner ids that are cut").toBe(0);
+        expect.soft(list.over, "horizontal scroll of the table (px)").toBeLessThanOrEqual(0);
+        if (variant.viewport.width < 768) expect.soft(Math.max(...list.rows), "the tallest row (px)").toBeLessThanOrEqual(120);
+      }
+      if (s.name === "github-runners-deploy" && variant.viewport.width >= 1440) {
+        // KIN-276: "Continue" is in view without scrolling on a 1440×900 screen.
+        const next = (await page.locator(".gh-nav .button").first().boundingBox())!;
+        expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
+      }
+
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
       await page.evaluate(() => {
         document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");
         document.querySelector<HTMLElement>(".tab-bar")?.style.setProperty("position", "absolute");
+        // The same for a bar that sticks to the bottom edge while there is something to save or to do (KIN-276).
+        for (const bar of document.querySelectorAll<HTMLElement>(".gh-bulkbar, .gh-policy .form-footer.sticky")) bar.style.setProperty("position", "static");
+        window.scrollTo(0, 0);
       });
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.

@@ -28,9 +28,9 @@ Open **Machines** → your server → **Limits and policy** → **Edit policy, b
 | 1 | **CPU** | Processors for all checks. `0` means no limit | `8` of 16 | The line **Server** below the fields |
 | 2 | **Memory, GB** | Memory for all checks. `0` means no limit | `32` of 64 | The same line |
 
-Click **Save policy** lower on the page.
+Click **Save changes** at the bottom of the window: the button stays in view until you save.
 
-The page has many more numbers. The defaults are good: under heavy load the server pauses checks one by one and lets them
+**Fine tuning** on the same page holds many more numbers. The defaults are good: under heavy load the server pauses checks one by one and lets them
 continue later. [What each number means](github-runners-reference.md#governor).
 
 ## 2. Deploy a runner
@@ -103,14 +103,14 @@ installed by a step in the workflow.
 
 ## 4. Run only at certain times (optional)
 
-Do the checks disturb the server's work in the daytime? Let them run at night. Open the same page as in part 1 and scroll to
-**Schedule**.
+Do the checks disturb the server's work in the daytime? Let them run at night. Open the same page as in part 1; **Schedule**
+is right under the budget.
 
 ![The schedule: 1 only on a schedule, 2 Save](shot:server-schedule)
 
 1. Choose **Only on a schedule**. Set **Time zone**, for example `Europe/Berlin`, tick the days and set **From** and
    **Until**. `22:00`–`06:00` runs over midnight.
-2. Click **Save schedule**.
+2. Click **Save changes**.
 
 A check that runs at the end of the window is allowed to finish.
 

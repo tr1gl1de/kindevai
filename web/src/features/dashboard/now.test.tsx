@@ -220,7 +220,7 @@ describe("capacity", () => {
     const card = await region("Capacity");
     expect(await within(card).findByRole("link", { name: "Machines online: 3 of 5" })).toHaveAttribute("href", "/machines");
     expect(within(card).getByRole("link", { name: "Disks" })).toHaveAttribute("href", "/infrastructure/storage");
-    await waitFor(() => expect(line(card, "wsl-box")).toHaveTextContent("CriticalWorkspaces: 96% usedDisk-heavy steps are paused on this runner"));
+    await waitFor(() => expect(line(card, "wsl-box")).toHaveTextContent("CriticalWorkspaces: 96% usedDisk-heavy steps are paused on this machine"));
     expect(line(card, "wsl-box").querySelector("a")).toHaveAttribute("href", "/machines/wsl-box");
     expect(line(card, "mac-mini")).toHaveTextContent("Unreachable");
     expect(line(card, "new-box")).toHaveTextContent(/never/i);

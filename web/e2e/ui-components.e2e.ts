@@ -17,10 +17,10 @@ test("a dialog keeps the focus inside, the page behind it inert, and gives the f
   await prepare(page, info.project.metadata as Variant, s);
   await page.goto(s.path(ids()));
   await settle(page);
-  const opener = page.getByRole("button", { name: "Add runner" });
+  const opener = page.getByRole("button", { name: "Add machine" });
   await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Add runner" });
-  await expect(dialog.getByRole("heading", { name: "Add runner" })).toBeFocused();
+  const dialog = page.getByRole("dialog", { name: "Add machine" });
+  await expect(dialog.getByRole("heading", { name: "Add machine" })).toBeFocused();
   await expect(dialog.locator(".add-runner-token")).toBeVisible();
   expect(await dialog.evaluate((d) => d.matches(":modal"))).toBe(true);
   // Tab goes round the dialog; between rounds the browser's own controls (then nothing on the page) have it.
@@ -34,7 +34,7 @@ test("a dialog keeps the focus inside, the page behind it inert, and gives the f
   const link = (await page.getByRole("link", { name: "Projects", includeHidden: true }).first().boundingBox())!;
   await page.mouse.click(link.x + 5, link.y + 5);
   await expect(dialog).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/runners");
+  expect(new URL(page.url()).pathname).toBe("/machines");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -79,7 +79,7 @@ test("the lists and their filters fit a 320 px phone", async ({ page }, info) =>
   only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
   await prepare(page, info.project.metadata as Variant, screen("tasks"));
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/tasks", "/inbox", "/approvals", "/alerts", "/blockers", "/runners", "/servers", "/github-runners", "/users", "/audit"]) {
+  for (const path of ["/tasks", "/inbox", "/approvals", "/alerts", "/blockers", "/machines", "/github-runners", "/users", "/audit"]) {
     await page.goto(path);
     await settle(page);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

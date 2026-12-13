@@ -5,8 +5,7 @@ this sign-in. One of the two programs is enough. With both, one writes the code 
 
 ## Check and install { #install }
 
-**Where it is:** menu **Machines** → the tab **Runners** → the machine's name → the card **AI CLIs**. The dialog **Add
-runner** shows it too.
+**Where it is:** menu **Machines** → the machine's name → the card **AI CLIs**. The dialog **Add machine** shows it too.
 
 ![The card AI CLIs: 1 the state of each program, 2 the Install button, 3 the command to install it by hand](shot:runner-clis)
 
@@ -115,7 +114,7 @@ The card **AI CLIs** then says **Ready**. Below it, **Capabilities** lists every
 
 ## A task stopped with "The AI CLI cannot run: usage limit or sign-in"
 
-1. Open **Machines → Runners** and the machine. Under **CLI limits** you see how much of the subscription is used and when it resets.
+1. Open **Machines**, the machine and the tab **Limits and policy**. Under **CLI limits** you see how much of the subscription is used and when it resets.
 2. Is it a limit? Wait. The task continues by itself after the reset.
 3. Did the sign-in end? Sign in again on the machine. Then open **Agents** in the panel and click the button "… is ready
    again" next to the program.

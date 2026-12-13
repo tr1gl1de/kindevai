@@ -252,7 +252,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
 
 function RunnerRef({ id, isOwner }: { id: string; isOwner: boolean }) {
   const short = id.slice(0, 10);
-  return isOwner ? <Link to={`/runners/${encodeURIComponent(id)}`}>{short}</Link> : <code>{short}</code>;
+  return isOwner ? <Link to={`/machines/${encodeURIComponent(id)}`}>{short}</Link> : <code>{short}</code>;
 }
 
 function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {

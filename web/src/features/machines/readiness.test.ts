@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import type { CLIStatus, Runner, RunnerCheck } from "../../api/types";
+import { missing, stepsOf } from "./readiness";
+
+const cli = (name: string, x: Partial<CLIStatus>): CLIStatus => ({ name, installed: true, version: "1.0.0", login: "signed_in", reportedAt: null, signIn: null, ...x });
+const machine = (x: Partial<Runner> = {}) =>
+  ({ id: "r1", status: "approved", availability: "online", projects: [{ id: "p1", name: "Alpha" }], clis: [cli("claude", {})], ...x }) as Runner;
+const check = (x: Partial<RunnerCheck> = {}) => ({ runnerId: "r1", mode: "check", supported: true, state: "passed", ...x }) as RunnerCheck;
+const states = (r: Runner, c?: RunnerCheck) => Object.fromEntries(stepsOf(r, c).map((s) => [s.step, s.state]));
+
+describe("what a machine still needs before it gets work", () => {
+  it("is nothing when it is approved, online, has an IPv4 decision and one CLI that is signed in", () => {
+    expect(missing(machine(), check())).toEqual([]);
+    expect(missing(machine({ clis: [cli("claude", { installed: false }), cli("codex", {})] }), check({ mode: "skip" }))).toEqual([]);
+  });
+
+  it("is everything for a machine that just enrolled, the approval first", () => {
+    const r = machine({ status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] });
+    expect(states(r, check({ mode: "undecided" }))).toEqual({ approve: "todo", online: "todo", ipv4: "todo", cli: "unknown" });
+  });
+
+  it("is the IPv4 until it is confirmed or skipped, and again while the address does not match", () => {
+    expect(missing(machine(), check({ mode: "undecided", state: "unknown" }))).toEqual(["ipv4"]);
+    expect(missing(machine(), check({ state: "failed" }))).toEqual(["ipv4"]);
+    expect(states(machine(), check({ state: "unknown" })).ipv4).toBe("unknown"); // not reported yet: neither ready nor missing
+    expect(missing(machine(), check({ mode: "legacy", state: "failed" }))).toEqual([]); // works without the check
+  });
+
+  it("is the IPv4 when the agent is too old for the check that was chosen, but not once it is skipped", () => {
+    expect(missing(machine(), check({ supported: false, state: "unknown" }))).toEqual(["ipv4"]);
+    expect(missing(machine(), check({ mode: "skip", supported: false, state: "unknown" }))).toEqual([]);
+  });
+
+  it("is a CLI only when the machine said that none of them can work", () => {
+    const signedOut = cli("claude", { login: "signed_out" });
+    expect(missing(machine({ clis: [signedOut, cli("codex", { installed: false })] }), check())).toEqual(["cli"]);
+    expect(missing(machine({ clis: [signedOut, cli("codex", { login: "unknown" })] }), check())).toEqual([]);
+    expect(missing(machine({ clis: [] }), check())).toEqual([]);
+    expect(missing(machine({ clis: undefined }), check())).toEqual([]);
+  });
+
+  it("is a project when the last one was taken away, and the switch when it is disabled", () => {
+    expect(missing(machine({ projects: [] }), check())).toEqual(["projects"]);
+    expect(missing(machine({ status: "disabled", availability: "unreachable" }), check())).toEqual(["enable", "online"]);
+  });
+
+  it("says nothing about the IPv4 without the server's answer, nor about a revoked machine", () => {
+    expect(states(machine()).ipv4).toBe("unknown");
+    expect(stepsOf(machine({ status: "revoked" }), check())).toEqual([]);
+  });
+});

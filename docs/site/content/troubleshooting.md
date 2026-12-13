@@ -96,14 +96,15 @@ ai-platform recover-owner --data-dir ~/.local/share/kindevai --public-url http:/
 
 ## The machine gets no work { #no-work }
 
-Open **Machines → Runners** and the machine's name, then check from top to bottom:
+Open **Machines** and the machine's name. If something is missing, the first tab says what, with the button for it. Nothing
+there? Then check from top to bottom:
 
-1. Is it **Approved** and **Online**?
-2. Is your project ticked under **Projects this runner may work on**?
+1. Is it **Online**?
+2. Is your project ticked on the tab **Access and details**, under **Projects this machine may work on**?
 3. Does the card **Public IPv4 for AI** say **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
    off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
-4. Does **Capabilities** show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
-5. Is a limit used up under **CLI limits**? The work starts again after the reset.
+4. Does **Capabilities** on the same tab show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
+5. Is a limit used up on the tab **Limits and policy**, under **CLI limits**? The work starts again after the reset.
 6. Is the program switched on under **Agents**?
 
 ## The program is not found { #cli-missing }
@@ -224,7 +225,7 @@ Exact wording for administrators and for searching on this page.
 | Remote runner refused | The Control Plane is plain HTTP or the proxy is not trusted. Use HTTPS and set `--trusted-proxies`. |
 | Runner connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
 | Runner stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
-| Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Runners and Agents. |
+| Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Machines and Agents. |
 | A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
 | "the AI CLI is not installed on this runner, or not on the PATH of its service" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
 | Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |

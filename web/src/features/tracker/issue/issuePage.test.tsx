@@ -476,7 +476,7 @@ describe("Run with agent", () => {
     setup({ issue: { task: { id: "t3", state: "BLOCKED", blockReason: "runner" } }, blockers: [held({ kind: "no_runner", action: "add_runner", where: { href: "/runners" } })] });
     await open("ru");
     const agent = (await screen.findByRole("heading", { level: 3, name: "Что держит" })).parentElement!;
-    expect(within(agent).getByRole("link", { name: "Открыть раннеры" })).toHaveAttribute("href", "/runners");
+    expect(within(agent).getByRole("link", { name: "Открыть машины" })).toHaveAttribute("href", "/runners");
   });
 
   it("the Owner may run a blocked card after a confirmation that names the blockers", async () => {

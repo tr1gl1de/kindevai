@@ -269,7 +269,7 @@ describe("audit log names and reasons (KIN-204)", () => {
     expect(actor).toHaveAttribute("title", RUNNER);
     expect(stored!.row).not.toHaveTextContent(RUNNER);
     expect(stored!.facts).not.toHaveTextContent(RUNNER);
-    expect(within(stored!.facts).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/runners/${RUNNER}`);
+    expect(within(stored!.facts).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/machines/${RUNNER}`);
     // A known reason code is translated; the code itself is not shown.
     expect(held!.facts).toHaveTextContent(reason);
     expect(held!.facts).toHaveTextContent(reasonKey);

@@ -206,7 +206,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
 test("the policy editor flags invalid and conflicting thresholds, then saves the policy and a schedule", async ({ page }) => {
   await signIn(page);
   const id = await serverId(page);
-  await page.goto(`/servers/${id}/policy`);
+  await page.goto(`/machines/${id}/policy`);
   const original = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown };
   await expect(page.getByRole("heading", { level: 1, name: `Resource policy of ${SERVER}` })).toBeVisible();
   const form = page.getByRole("form", { name: "Resource policy" });

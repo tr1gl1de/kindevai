@@ -88,7 +88,7 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
   return (
     <Card title={t("overview.capacityTitle")} className="capacity-card" actions={
       <>
-        {approved.length > 0 && <Link to="/runners">{t("overview.machinesOnline", { online, total: approved.length })}</Link>}
+        {approved.length > 0 && <Link to="/machines">{t("overview.machinesOnline", { online, total: approved.length })}</Link>}
         <Link to="/infrastructure/storage">{t("overview.disks")}</Link>
       </>
     }>
@@ -96,7 +96,7 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
       {queries.some((q) => q.isPending) && <Skeleton lines={2} />}
       {runners.data && approved.length === 0 && (
         <p className="capacity-line">
-          {t("overview.machinesNone")} <Link to="/runners">{t("overview.addMachine")}</Link>
+          {t("overview.machinesNone")} <Link to="/machines">{t("overview.addMachine")}</Link>
         </p>
       )}
       {stale && <p className="capacity-line muted">{t("overview.limitsStale")}</p>}
@@ -157,7 +157,7 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
   for (const r of limits) {
     if (r.state !== "full" && r.state !== "high") continue;
     out.push({
-      key: r.cli, name: cliName(r.cli), href: `/runners/${encodeURIComponent(r.runnerId)}`,
+      key: r.cli, name: cliName(r.cli), href: `/machines/${encodeURIComponent(r.runnerId)}`,
       notes: (
         <>
           <Badge tone={r.state === "full" ? "danger" : "warning"}>{t(`overview.limit_${r.state}`)}</Badge>
@@ -174,7 +174,7 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
     const disk = diskNotes(machine(r.id), away);
     if (!away && !disk) continue;
     out.push({
-      key: r.id, name: r.hostname, href: `/runners/${encodeURIComponent(r.id)}`,
+      key: r.id, name: r.hostname, href: `/machines/${encodeURIComponent(r.id)}`,
       notes: <>{away && <Badge tone="warning">{t(`runners.availability_${r.availability}`)}</Badge>}{disk}</>,
     });
   }

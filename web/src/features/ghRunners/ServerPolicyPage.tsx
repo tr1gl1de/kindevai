@@ -34,9 +34,9 @@ export function ServerPolicyPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
   const policy = useNodePolicy(id);
-  const back = { to: `/servers/${encodeURIComponent(id)}?tab=policies`, label: t("ghPolicy.back") };
+  const back = { to: `/machines/${encodeURIComponent(id)}?tab=limits`, label: t("ghPolicy.back") };
   if (runner.isPending || policy.isPending) return <PageSkeleton back={back} title={t("ghPolicy.title")} />;
-  if (isApiError(runner.error, "not_found")) return <PageError title={t("ghPolicy.title")} back={back} message={t("servers.notFoundText")} />;
+  if (isApiError(runner.error, "not_found")) return <PageError title={t("ghPolicy.title")} back={back} message={t("machines.notFoundText")} />;
   const failed = runner.error ?? policy.error;
   if (failed || !runner.data || !policy.data) {
     return (

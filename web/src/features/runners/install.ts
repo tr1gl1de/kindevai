@@ -52,3 +52,6 @@ export const cliPathDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru")
 
 /** How to set the public URL (docs site, "Start the Control Plane"). */
 export const installDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}installation/#start`;
+
+/** What to check when a machine does not connect (docs site, "Troubleshooting"). */
+export const machineDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}troubleshooting/#machine`;

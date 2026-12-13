@@ -183,6 +183,10 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
 
   const open = state.phase === "open";
   useEffect(() => {
+    // KIN-275: the card may stand low on its tab, and the shell would open below the edge of the screen.
+    if (open) panelRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+  useEffect(() => {
     if (!open) return;
     const tick = () => setClockAt({ now: Date.now(), lastInput: lastInputRef.current });
     tick();

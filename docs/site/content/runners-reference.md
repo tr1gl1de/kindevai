@@ -9,7 +9,7 @@ sequenceDiagram
   actor O as Owner
   participant CP as Control Plane
   participant R as Runner host
-  O->>CP: Machines → Runners → Add runner
+  O->>CP: Machines → Add machine
   CP-->>O: install command + one-time token (10 min)
   O->>R: install.sh runner --server https://…
   R->>R: generate Ed25519 key
@@ -23,7 +23,7 @@ sequenceDiagram
 
 ## What the install command does { #install-command }
 
-Open **Machines → Runners → Add runner**, copy the command, run it on the machine and paste the one-time token when the installer
+Open **Machines → Add machine**, copy the command, run it on the machine and paste the one-time token when the installer
 asks. The dialog then shows the machine, its fingerprint and the approval, and says when it is online.
 
 The command is filled in for you: the address is the first `--public-url` (without it, the address your browser uses) and
@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 
 ## Prepare a server over SSH { #ssh }
 
-Machines → Servers → **Add server via SSH** prepares an **Ubuntu or Debian** server (x86_64/aarch64,
+**Machines → Add machine → Connect over SSH** prepares an **Ubuntu or Debian** server (x86_64/aarch64,
 systemd, apt) without you logging in. Needs `--public-url`.
 
 1. **Host key** — the wizard shows the server's `SHA256:` fingerprint; compare it with
@@ -63,7 +63,7 @@ systemd, apt) without you logging in. Needs `--public-url`.
 3. **Preflight and plan** — a read-only check (OS, CPU, memory, disk, Docker, cgroup v2, GitHub reachability…).
    Steps that change the system (packages, Docker) are marked dangerous.
 4. **Install** — confirmed with a step-up. The Control Plane runs `install.sh runner --ci-workloads` there; the runner
-   then appears on the Runners page for the usual fingerprint check.
+   then appears on the Machines page for the usual fingerprint check.
 
 Provisioning never touches other containers, the firewall, SSH configuration or the OS version and never reboots.
 Running it again is safe.
@@ -87,8 +87,7 @@ Running it again is safe.
 
 ## Install Claude Code or Codex { #cli-install }
 
-The runner needs **one** of the two CLIs. By default you install it yourself; nothing is ever installed on its own. The
-runner's page and **Add runner** show for each CLI whether it is installed, whether the service sees it, whether it is
+The runner needs **one** of the two CLIs. By default you install it yourself; nothing is ever installed on its own. The machine's page and **Add machine** show for each CLI whether it is installed, whether the service sees it, whether it is
 signed in, and the next step. If one is missing:
 
 - **From the panel** — **Install Claude Code** / **Install Codex**. Owner only, after a confirmation and a step-up, one
@@ -185,7 +184,7 @@ see [Upgrading → enable CI workloads](upgrading-reference.md#ci-workloads). Ev
 
 ## Updating runners { #update }
 
-Keep runners on the Control Plane's release. **Machines → Servers** marks an older agent with
+Keep runners on the Control Plane's release. **Machines** marks an older agent with
 **Agent outdated**; an action it does not implement is refused with `agent_update_required`.
 
 === "From the panel"

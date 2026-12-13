@@ -17,7 +17,8 @@ import { useRunnerChecks } from "../network/runnerChecks";
 import { useCreateEnrollmentToken, useEnrollmentTokens, useRunner, useRunnerAction } from "./api";
 import { addressReach, ciApplies, defaultInstallOptions, installCommand, installDocsUrl, platforms, serverAddress, type InstallOptions } from "./install";
 import { runnersKey } from "./queries";
-import { ProjectsForm } from "./RunnerPage";
+import { ProjectsForm } from "./ProjectsForm";
+import { needsCli } from "../machines/readiness";
 import "./runners.css";
 
 // KIN-290: the next step after the machine is online; loaded then.
@@ -100,11 +101,11 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
       footer={
         <>
           {r ? (
-            <Link to={`/runners/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
+            <Link to={`/machines/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
               {t("addRunner.open")}
             </Link>
           ) : (
-            <Link to="/servers/add" className={buttonClass("ghost")}>
+            <Link to="/machines/add" className={buttonClass("ghost")}>
               {t("addRunner.overSsh")}
             </Link>
           )}
@@ -293,10 +294,6 @@ function stateOf(r: Runner): "pending" | "approved" | "online" | "blocked" {
   if (r.status !== "approved") return "blocked";
   return r.availability === "online" ? "online" : "approved";
 }
-
-/** The runner said that none of its AI CLIs can work yet (KIN-290); one that predates the report said nothing. */
-const needsCli = (r: Runner) =>
-  !!r.clis?.length && r.clis.every((c) => c.installed === false || (c.installed && c.login === "signed_out"));
 
 function Approval({ runner }: { runner: Runner }) {
   const { t } = useTranslation();

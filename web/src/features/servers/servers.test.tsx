@@ -122,23 +122,20 @@ function serveNode(m: NodeMetrics = metrics) {
   );
 }
 
-describe("servers list", () => {
+describe("machines list: load, agent and additions", () => {
   it("lists each server with its connection, live load and agent, unknown values as —", async () => {
     serveNode();
-    const { container } = await renderApp("/servers");
-    expect(await screen.findByRole("heading", { level: 1, name: "Servers" })).toBeInTheDocument();
+    const { container } = await renderApp("/machines");
+    expect(await screen.findByRole("heading", { level: 1, name: "Machines" })).toBeInTheDocument();
     const main = screen.getByRole("main");
     const row = (await within(main).findByRole("link", { name: "build-01" })).closest("tr")!;
-    expect(row.querySelector("a")).toHaveAttribute("href", "/servers/r1");
+    expect(row.querySelector("a")).toHaveAttribute("href", "/machines/r1");
     expect(within(row).getByText("Online")).toBeInTheDocument();
     expect(await within(row).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "37%");
     expect(within(row).getByRole("progressbar", { name: "Memory" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^38%/));
     expect(within(row).getByText("v0.9.0")).toBeInTheDocument();
-    expect(within(row).getByText("27.3.1")).toBeInTheDocument();
     const other = within(main).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
     expect(await within(other).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "—");
-    expect(within(other).getByText("Not reported")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add server via SSH" })).toHaveAttribute("href", "/servers/add");
     await expectAccessible(container);
   });
 
@@ -146,8 +143,8 @@ describe("servers list", () => {
     const old: Runner = { ...runner, agentVersion: "0.9.0", agentStatus: "outdated", controlPlaneVersion: "1.0.0" };
     serveNode();
     server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
-    const { container } = await renderApp("/servers");
-    await screen.findByRole("heading", { level: 1, name: "Servers" });
+    const { container } = await renderApp("/machines");
+    await screen.findByRole("heading", { level: 1, name: "Machines" });
     const row = (await within(screen.getByRole("main")).findByRole("link", { name: "build-01" })).closest("tr")!;
     expect(within(row).getByText("0.9.0")).toBeInTheDocument();
     expect(within(row).getByText("Agent outdated")).toHaveAttribute("title", "The Control Plane runs 1.0.0. Update the agent on this server.");
@@ -160,15 +157,8 @@ describe("servers list", () => {
     const old: Runner = { ...runner, agentVersion: "0.9.0", agentStatus: "outdated", controlPlaneVersion: "1.0.0" };
     serveNode();
     server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
-    await renderApp("/servers/r1?tab=inventory", "ru");
+    await renderApp("/machines/r1?tab=access", "ru");
     expect(await screen.findByText("Агент устарел")).toHaveAttribute("title", "Панель управления работает на версии 1.0.0. Обновите агент на этом сервере.");
-  });
-
-  it("shows the next step when there is no server yet", async () => {
-    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/provisioning/jobs", () => json({ jobs: [] })));
-    await renderApp("/servers");
-    const empty = await screen.findByRole("region", { name: "No servers yet" });
-    expect(within(empty).getByRole("link", { name: "Add server via SSH" })).toHaveAttribute("href", "/servers/add");
   });
 
   it("says what failed and retries", async () => {
@@ -179,8 +169,8 @@ describe("servers list", () => {
       http.get("/api/runners", () => (down ? apiError(500, "internal") : json([runner]))),
       http.get("/api/runners/r1/metrics", () => json(metrics)),
     );
-    await renderApp("/servers");
-    await screen.findByRole("heading", { level: 1, name: "Servers" });
+    await renderApp("/machines");
+    await screen.findByRole("heading", { level: 1, name: "Machines" });
     const main = screen.getByRole("main");
     const retry = await within(main).findByRole("button", { name: "Try again" });
     down = false;
@@ -192,22 +182,24 @@ describe("servers list", () => {
     serveNode();
     const job: ProvisioningJob = { ...awaiting, id: "j7" };
     server.use(http.get("/api/provisioning/jobs", () => json({ jobs: [job] })));
-    await renderApp("/servers");
+    await renderApp("/machines");
     const jobs = await screen.findByRole("region", { name: "Server additions" });
-    expect(within(jobs).getByRole("link", { name: "203.0.113.10" })).toHaveAttribute("href", "/servers/add?job=j7");
+    expect(within(jobs).getByRole("link", { name: "203.0.113.10" })).toHaveAttribute("href", "/machines/add?job=j7");
     expect(within(jobs).getByText("Waiting for your confirmation")).toBeInTheDocument();
   });
 });
 
-describe("server page", () => {
+describe("machine page: hardware and load", () => {
   it("keeps the allocated CI limits apart from the actual usage", async () => {
     serveNode();
-    const { container } = await renderApp("/servers/r1");
+    const { container } = await renderApp("/machines/r1?tab=work");
     expect(await screen.findByRole("heading", { level: 1, name: "build-01" })).toBeInTheDocument();
     const usage = await screen.findByRole("region", { name: "Actual usage" });
     expect(await within(usage).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "37% · 16 cores");
     expect(within(usage).getByRole("progressbar", { name: "Disk /" })).toBeInTheDocument();
-    const limits = screen.getByRole("region", { name: "Allocated to CI workloads" });
+    await expectAccessible(container);
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "GitHub runners · 1" }));
+    const limits = await screen.findByRole("region", { name: "Allocated to CI workloads" });
     expect(await within(limits).findByRole("progressbar", { name: "CPU allocated" })).toHaveAttribute("aria-valuetext", "4 of 8 cores (50%)");
     expect(within(limits).getByRole("progressbar", { name: "CI workloads use of the allocation, CPU" })).toBeInTheDocument();
     expect(within(limits).getByText(/2 runners/)).toBeInTheDocument();
@@ -216,7 +208,7 @@ describe("server page", () => {
 
   it("shows the hardware inventory and what is unknown", async () => {
     serveNode();
-    await renderApp("/servers/r1?tab=inventory");
+    await renderApp("/machines/r1?tab=access");
     const inv = await screen.findByRole("region", { name: "Inventory" });
     expect(await within(inv).findByText("AMD EPYC 7543P 32-Core Processor")).toBeInTheDocument();
     expect(within(inv).getByText("8 cores, 16 threads")).toBeInTheDocument();
@@ -226,7 +218,7 @@ describe("server page", () => {
 
   it("says when the node never sent metrics instead of showing zeros", async () => {
     serveNode(unknown);
-    await renderApp("/servers/r1");
+    await renderApp("/machines/r1?tab=work");
     const usage = await screen.findByRole("region", { name: "Actual usage" });
     expect(await within(usage).findByText(/has not sent metrics yet/)).toBeInTheDocument();
     expect(within(usage).getByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "—");
@@ -234,7 +226,7 @@ describe("server page", () => {
 
   it("lists the managed workloads and why they were limited", async () => {
     serveNode();
-    await renderApp("/servers/r1?tab=workloads");
+    await renderApp("/machines/r1?tab=github");
     const row = await screen.findByRole("row", { name: /kindevai-build-01-1/ });
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
     expect(within(row).getByText("Memory pressure")).toBeInTheDocument();
@@ -245,7 +237,7 @@ describe("server page", () => {
 
   it("shows the applied policy and the restriction reasons", async () => {
     serveNode();
-    await renderApp("/servers/r1?tab=policies");
+    await renderApp("/machines/r1?tab=limits");
     const pol = await screen.findByRole("region", { name: "Resource policy" });
     expect(await within(pol).findByText("Default policy")).toBeInTheDocument();
     expect(within(pol).getByText(/^Any of these for 1 min:/)).toBeInTheDocument();
@@ -259,8 +251,9 @@ describe("server page", () => {
 
   it("speaks Russian", async () => {
     serveNode();
-    await renderApp("/servers/r1", "ru");
+    await renderApp("/machines/r1?tab=work", "ru");
     expect(await screen.findByRole("region", { name: "Фактическое потребление" })).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "Раннеры GitHub · 1" }));
     expect(await screen.findByRole("region", { name: "Выделено CI-нагрузкам" })).toBeInTheDocument();
   });
 });
@@ -323,7 +316,7 @@ describe("add server via SSH", () => {
       http.post("/api/auth/step-up", () => json({ status: "granted", scope: "provision:j1", method: "password", expiresAt: "2026-12-07T10:05:00Z" })),
       http.get("/api/runners/enrollment-tokens", () => json([{ ...token, runnerId: "r9" }])),
     );
-    const { container } = await renderApp("/servers/add");
+    const { container } = await renderApp("/machines/add");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Add server via SSH" })).toBeInTheDocument();
     const steps = screen.getByRole("list", { name: "Steps" });
@@ -386,7 +379,7 @@ describe("add server via SSH", () => {
     const done = await screen.findByRole("region", { name: "Installation" });
     expect(await within(done).findByText("Server added")).toBeInTheDocument();
     expect(within(done).getByText(/enroll: done/)).toBeInTheDocument();
-    expect(await within(done).findByRole("link", { name: "Approve it on the runner card" })).toHaveAttribute("href", "/runners/r9");
+    expect(await within(done).findByRole("link", { name: "Approve the machine" })).toHaveAttribute("href", "/machines/r9");
     await expectAccessible(container);
   });
 
@@ -403,7 +396,7 @@ describe("add server via SSH", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    await renderApp("/servers/add");
+    await renderApp("/machines/add");
     const user = userEvent.setup();
     await fill(user, await screen.findByLabelText("Address"), "203.0.113.10");
     await fill(user, screen.getByLabelText("User"), "root");
@@ -430,7 +423,7 @@ describe("add server via SSH", () => {
         return json({ ...blocked, status: "cancelled" });
       }),
     );
-    await renderApp("/servers/add?job=j1");
+    await renderApp("/machines/add?job=j1");
     const review = await screen.findByRole("region", { name: "Review the plan" });
     expect(await within(review).findByText(/Only Ubuntu and Debian are supported/)).toBeInTheDocument();
     expect(within(review).getByRole("button", { name: "Install" })).toBeDisabled();
@@ -449,7 +442,7 @@ describe("add server via SSH", () => {
         return json([{ id: "t1", state: "revoked", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T10:10:00Z" }]);
       }),
     );
-    await renderApp("/servers/add?job=j1");
+    await renderApp("/machines/add?job=j1");
     const done = await screen.findByRole("region", { name: "Installation" });
     await userEvent.setup().click(await within(done).findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(calls).toBe(2));
@@ -461,9 +454,9 @@ describe("add server via SSH", () => {
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/provisioning/jobs/j1", () => json({ ...awaiting, status: "failed", plan: undefined, errorCode: "auth_failed", error: "x" })),
     );
-    await renderApp("/servers/add?job=j1");
+    await renderApp("/machines/add?job=j1");
     const done = await screen.findByRole("region", { name: "Installation" });
     expect(await within(done).findByText(/The server refused the user name or credentials/)).toBeInTheDocument();
-    expect(within(done).getByRole("link", { name: "Start again" })).toHaveAttribute("href", "/servers/add");
+    expect(within(done).getByRole("link", { name: "Start again" })).toHaveAttribute("href", "/machines/add");
   });
 });

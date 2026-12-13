@@ -39,7 +39,7 @@ export function EgressCheckSection({ runner, headingLevel }: { runner: Runner; h
   const checks = useRunnerChecks(5_000);
   const check = checks.data?.find((c) => c.runnerId === runner.id);
   return (
-    <Card title={t("egressCheck.title")} headingLevel={headingLevel} className="page-section">
+    <Card title={t("egressCheck.title")} headingLevel={headingLevel} id="machine-ipv4" className="page-section">
       <p className="muted">{t("egressCheck.hint")}</p>
       {checks.isPending ? (
         <Loading />
@@ -253,7 +253,7 @@ export function EgressCheckNotice({ runners }: { runners: Runner[] }) {
           {list.map((r, i) => (
             <span key={r.id}>
               {i > 0 && ", "}
-              <Link to={`/runners/${encodeURIComponent(r.id)}`}>
+              <Link to={`/machines/${encodeURIComponent(r.id)}${state === "legacy" ? "?tab=access" : ""}`}>
                 <Name>{r.hostname}</Name>
               </Link>
             </span>

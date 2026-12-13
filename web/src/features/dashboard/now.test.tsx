@@ -218,10 +218,10 @@ describe("capacity", () => {
     );
     const { container } = await renderApp("/");
     const card = await region("Capacity");
-    expect(await within(card).findByRole("link", { name: "Machines online: 3 of 5" })).toHaveAttribute("href", "/runners");
+    expect(await within(card).findByRole("link", { name: "Machines online: 3 of 5" })).toHaveAttribute("href", "/machines");
     expect(within(card).getByRole("link", { name: "Disks" })).toHaveAttribute("href", "/infrastructure/storage");
     await waitFor(() => expect(line(card, "wsl-box")).toHaveTextContent("CriticalWorkspaces: 96% usedDisk-heavy steps are paused on this runner"));
-    expect(line(card, "wsl-box").querySelector("a")).toHaveAttribute("href", "/runners/wsl-box");
+    expect(line(card, "wsl-box").querySelector("a")).toHaveAttribute("href", "/machines/wsl-box");
     expect(line(card, "mac-mini")).toHaveTextContent("Unreachable");
     expect(line(card, "new-box")).toHaveTextContent(/never/i);
     expect(line(card, "quiet")).toHaveTextContent(/Stale: last report/);
@@ -306,7 +306,7 @@ describe("capacity", () => {
     await renderApp("/");
     const card = await region("Capacity");
     expect(await within(card).findByText(/No machine is connected yet/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Add a machine" })).toHaveAttribute("href", "/runners");
+    expect(within(card).getByRole("link", { name: "Add a machine" })).toHaveAttribute("href", "/machines");
   });
 
   it("shows what loaded and says that a part did not", async () => {

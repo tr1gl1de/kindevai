@@ -1,5 +1,5 @@
 // KIN-271: nine menu items instead of nineteen. Every page keeps its address; a page without an item of its own is a
-// filter of "Waiting for you", a tab of "Machines", or a section of "Settings".
+// filter of "Waiting for you", or a section of "Settings".
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
@@ -53,7 +53,7 @@ describe("the menu on a desktop", () => {
     expect(group("Work")).toEqual([
       ["Overview", "/"], ["Waiting for you", "/inbox"], ["Board", "/board"], ["Tasks", "/tasks"], ["Projects", "/projects"],
     ]);
-    expect(group("Infrastructure")).toEqual([["Machines", "/servers"], ["GitHub runners", "/github-runners"], ["Agents", "/agents"]]);
+    expect(group("Infrastructure")).toEqual([["Machines", "/machines"], ["GitHub runners", "/github-runners"], ["Agents", "/agents"]]);
     expect(group("System")).toEqual([["Settings", "/settings"]]);
     expect(within(menu()).getAllByRole("link")).toHaveLength(9);
     for (const link of within(menu()).getAllByRole("link")) {
@@ -99,16 +99,6 @@ describe("the menu on a desktop", () => {
     expect(failures).toHaveAttribute("aria-current", "page");
     expect(failures).toHaveFocus();
     expect(within(menu()).getByRole("link", { name: /^Waiting for you/ })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("keeps servers and runners one click away as tabs of Machines", async () => {
-    as(owner);
-    await renderApp("/servers");
-    const tabs = await screen.findByRole("navigation", { name: "Machines" });
-    expect(within(tabs).getByRole("link", { name: "Servers" })).toHaveAttribute("aria-current", "page");
-    await userEvent.setup().click(within(tabs).getByRole("link", { name: "Runners" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Runners" })).toBeInTheDocument();
-    expect(within(menu()).getByRole("link", { name: "Machines" })).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -165,9 +155,11 @@ describe("old addresses", () => {
     ["/blockers?mine=1", "Waiting for you", "Waiting for you"],
     ["/queues?view=runners", "Agent queue", "Waiting for you"],
     ["/alerts", "Waiting for you", "Waiting for you"],
-    ["/servers", "Servers", "Machines"],
+    ["/machines", "Machines", "Machines"],
+    ["/machines/add", "Add server via SSH", "Machines"],
+    ["/servers", "Machines", "Machines"],
     ["/servers/add", "Add server via SSH", "Machines"],
-    ["/runners", "Runners", "Machines"],
+    ["/runners", "Machines", "Machines"],
     ["/github-runners", "GitHub runners", "GitHub runners"],
     ["/agents", "Agents", "Agents"],
     ["/network", "Network", "Settings"],

@@ -4,6 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OldMachineAddress } from "../machines/OldMachineAddress";
 import { StartRedirect } from "./StartRedirect";
 import { TelegramContext } from "./TelegramContext";
 import { parentPath, useTelegramBackButton, useTelegramMainButton, useTelegramNoSwipeClose, type MainButtonOptions } from "./buttons";
@@ -52,7 +53,9 @@ describe("Telegram Back button", () => {
     expect(parentPath("/tasks/T1")).toBe("/tasks");
     expect(parentPath("/tasks/T1/plan/revisions/2")).toBe("/tasks/T1");
     expect(parentPath("/projects/P1")).toBe("/projects");
-    expect(parentPath("/runners/R1")).toBe("/runners");
+    expect(parentPath("/machines/R1")).toBe("/machines");
+    expect(parentPath("/machines/add")).toBe("/machines");
+    expect(parentPath("/machines/R1/policy")).toBe("/machines/R1");
     expect(parentPath("/approvals/A1")).toBe("/approvals");
     expect(parentPath("/projects/P1/board")).toBe("/projects/P1"); // KIN-249
     expect(parentPath("/issues/PAY-4")).toBe("/board");
@@ -62,7 +65,6 @@ describe("Telegram Back button", () => {
     for (const p of ["/settings/telegram", "/users", "/audit", "/infrastructure/storage"]) expect(parentPath(p)).toBe("/settings");
     expect(parentPath("/audit/review")).toBe("/audit");
     expect(parentPath("/settings")).toBeNull();
-    expect(parentPath("/servers/S1")).toBe("/servers");
     expect(parentPath("/github-runners/R1")).toBe("/github-runners");
   });
 
@@ -97,6 +99,20 @@ describe("Telegram Back button", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/issues/PAY-4");
     receive("back_button_pressed");
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/board$/);
+  });
+
+  it("leads from an old link to a machine to the list, not out of the app (KIN-275)", () => {
+    const Old = () => (useLocation().pathname.startsWith("/runners/") ? <OldMachineAddress /> : <Where />);
+    render(
+      <MemoryRouter initialEntries={["/runners/R1"]}>
+        <TelegramContext.Provider value={launch}>
+          <Old />
+        </TelegramContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("where")).toHaveTextContent("/machines/R1");
+    receive("back_button_pressed");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/machines$/);
   });
 
   it("is hidden on list pages", () => {

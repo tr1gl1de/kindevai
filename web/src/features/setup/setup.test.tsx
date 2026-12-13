@@ -145,7 +145,7 @@ describe("setup guide", () => {
     expect(await screen.findByText("build-box connected and waits for your approval.", undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByText("SHA256:build-box")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Web" }));
-    await user.click(screen.getByRole("button", { name: "Approve runner" }));
+    await user.click(screen.getByRole("button", { name: "Approve machine" }));
     await waitFor(() => expect(stepButton(/Runner/)).toHaveTextContent("Done"));
     expect(approved).toEqual({ projectIds: ["p1"] });
     expect(screen.queryByText("secret-token")).not.toBeInTheDocument();

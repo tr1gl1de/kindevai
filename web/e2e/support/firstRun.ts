@@ -6,6 +6,7 @@ import https from "node:https";
 import { connect, type AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runCgi } from "./cgi";
 
 // KIN-282: the world around an empty panel, for e2e/first-run.flow.ts: GitHub (its API, its web page for a new App and its
 // git server) and a machine with a Claude Code. Panel and runner are the real binaries; they reach the fake GitHub through
@@ -143,17 +144,12 @@ export class FakeGitHub {
     const url = new URL(req.url!, "https://github.com");
     const raw = await bodyOf(req);
     if (url.pathname.endsWith("/git-receive-pack")) this.writes.push(`push ${[...raw.toString("latin1").matchAll(/refs\/heads\/([\w./-]+)/g)].map((m) => m[1]).join(" ")}`);
-    const cgi = spawn("git", ["http-backend"], {
-      env: {
-        PATH: process.env.PATH, GIT_PROJECT_ROOT: path.join(this.dir, "git"), GIT_HTTP_EXPORT_ALL: "1", REMOTE_USER: "app", PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1),
-        REQUEST_METHOD: req.method, CONTENT_TYPE: req.headers["content-type"] ?? "", CONTENT_LENGTH: String(raw.length), HTTP_CONTENT_ENCODING: req.headers["content-encoding"] ?? "",
-        GIT_PROTOCOL: String(req.headers["git-protocol"] ?? ""), GIT_CONFIG_GLOBAL: "/dev/null",
-      },
-    });
-    cgi.stdin.end(raw);
-    const out: Buffer[] = [];
-    for await (const part of cgi.stdout) out.push(part as Buffer);
-    const all = Buffer.concat(out);
+    const env = {
+      PATH: process.env.PATH, GIT_PROJECT_ROOT: path.join(this.dir, "git"), GIT_HTTP_EXPORT_ALL: "1", REMOTE_USER: "app", PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1),
+      REQUEST_METHOD: req.method, CONTENT_TYPE: req.headers["content-type"] ?? "", CONTENT_LENGTH: String(raw.length), HTTP_CONTENT_ENCODING: req.headers["content-encoding"] ?? "",
+      GIT_PROTOCOL: String(req.headers["git-protocol"] ?? ""), GIT_CONFIG_GLOBAL: "/dev/null",
+    };
+    const all = await runCgi("git", ["http-backend"], env, raw);
     const end = all.indexOf("\r\n\r\n");
     const headers = all.subarray(0, end).toString().split("\r\n").map((h) => h.split(": ") as [string, string]);
     const status = Number(headers.find(([k]) => k === "Status")?.[1].split(" ")[0] ?? 200);

@@ -113,9 +113,15 @@ func (e *env) approve(t *testing.T) {
 	}
 }
 
-func dial(t *testing.T, url string) *websocket.Conn {
+// dialOptions dials through the server's own client. Never without HTTPClient: that is http.DefaultClient, and closing
+// any httptest server closes the idle connections of its shared transport under a parallel test (KIN-286).
+func (e *env) dialOptions() *websocket.DialOptions {
+	return &websocket.DialOptions{HTTPClient: e.srv.Client(), Subprotocols: []string{protocol.Subprotocol}}
+}
+
+func (e *env) dial(t *testing.T) *websocket.Conn {
 	t.Helper()
-	c, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+	c, resp, err := websocket.Dial(t.Context(), e.url, e.dialOptions())
 	if err != nil {
 		t.Fatalf("dial: %v (%v)", err, resp)
 	}
@@ -182,7 +188,7 @@ func closeCode(t *testing.T, c *websocket.Conn) int {
 // connect performs the whole handshake and returns the open, authorized connection.
 func (e *env) connect(t *testing.T) (*websocket.Conn, protocol.Authorized) {
 	t.Helper()
-	c := dial(t, e.url)
+	c := e.dial(t)
 	send(t, c, protocol.TypeAuthenticate, authMsg(t, e.key, e.runner, challenge(t, c)))
 	m, err := readEnv(t, c)
 	if err != nil || m.Type != protocol.TypeAuthorized {
@@ -208,7 +214,7 @@ func TestChallengeResponseAuthorizesApprovedRunner(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, opts{})
 	e.approve(t)
-	c := dial(t, e.url)
+	c := e.dial(t)
 	if c.Subprotocol() != protocol.Subprotocol {
 		t.Fatalf("subprotocol %q", c.Subprotocol())
 	}
@@ -251,20 +257,20 @@ func TestImpostorAndReplayAreRejected(t *testing.T) {
 	e := newEnv(t, opts{})
 	e.approve(t)
 	_, impostor, _ := ed25519.GenerateKey(rand.Reader)
-	c := dial(t, e.url)
+	c := e.dial(t)
 	send(t, c, protocol.TypeAuthenticate, authMsg(t, impostor, e.runner, challenge(t, c)))
 	if code := closeCode(t, c); code != protocol.CloseAuthFailed {
 		t.Fatalf("impostor close %d", code)
 	}
 
 	// Capture a valid answer and replay it on a fresh connection.
-	c1 := dial(t, e.url)
+	c1 := e.dial(t)
 	good := authMsg(t, e.key, e.runner, challenge(t, c1))
 	send(t, c1, protocol.TypeAuthenticate, good)
 	if m, err := readEnv(t, c1); err != nil || m.Type != protocol.TypeAuthorized {
 		t.Fatalf("legit runner: %+v %v", m, err)
 	}
-	c2 := dial(t, e.url)
+	c2 := e.dial(t)
 	challenge(t, c2)
 	send(t, c2, protocol.TypeAuthenticate, good)
 	if code := closeCode(t, c2); code != protocol.CloseAuthFailed {
@@ -289,7 +295,7 @@ func TestUnapprovedRunnersAreRejectedWithValidSignature(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, opts{})
 			tc.setup(t, e)
-			c := dial(t, e.url)
+			c := e.dial(t)
 			send(t, c, protocol.TypeAuthenticate, authMsg(t, e.key, e.runner, challenge(t, c)))
 			if code := closeCode(t, c); code != tc.code {
 				t.Fatalf("close %d, want %d", code, tc.code)
@@ -313,7 +319,7 @@ func TestRevokeClosesLiveSessionWithinOneSecondAndBlocksReconnect(t *testing.T) 
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("revocation took %v", d)
 	}
-	c2 := dial(t, e.url)
+	c2 := e.dial(t)
 	send(t, c2, protocol.TypeAuthenticate, authMsg(t, e.key, e.runner, challenge(t, c2)))
 	if code := closeCode(t, c2); code != protocol.CloseRevoked {
 		t.Fatalf("reconnect close %d", code)
@@ -373,7 +379,7 @@ func TestProtocolViolationsClose(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := dial(t, e.url)
+			c := e.dial(t)
 			tc.act(t, c)
 			if code := closeCode(t, c); code != tc.code {
 				t.Fatalf("close %d, want %d", code, tc.code)
@@ -385,7 +391,7 @@ func TestProtocolViolationsClose(t *testing.T) {
 func TestAuthenticationTimeoutCloses(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, opts{cfg: Config{AuthTimeout: 50 * time.Millisecond}})
-	c := dial(t, e.url)
+	c := e.dial(t)
 	challenge(t, c) // and never answer it
 	if code := closeCode(t, c); code != protocol.CloseAuthTimeout {
 		t.Fatalf("close %d, want %d", code, protocol.CloseAuthTimeout)
@@ -429,7 +435,7 @@ func TestHTTPChecksBeforeUpgrade(t *testing.T) {
 	httpURL := e.srv.URL + protocol.ConnectPath
 	status := func(h http.Header) (int, string) {
 		t.Helper()
-		_, resp, err := websocket.Dial(t.Context(), httpURL, &websocket.DialOptions{HTTPHeader: h,
+		_, resp, err := websocket.Dial(t.Context(), httpURL, &websocket.DialOptions{HTTPClient: e.srv.Client(), HTTPHeader: h,
 			Subprotocols: map[bool][]string{true: nil, false: {protocol.Subprotocol}}[h.Get("X-No-Proto") != ""]})
 		if err == nil || resp == nil {
 			t.Fatalf("dial succeeded: %v", err)
@@ -446,7 +452,7 @@ func TestHTTPChecksBeforeUpgrade(t *testing.T) {
 	}
 	// Refused requests above did not spend the per-address budget (burst 3); well-formed attempts do.
 	for range 3 {
-		dial(t, e.url)
+		e.dial(t)
 	}
 	if code, _ := status(nil); code != http.StatusTooManyRequests {
 		t.Fatalf("rate limit: %d", code)
@@ -456,8 +462,8 @@ func TestHTTPChecksBeforeUpgrade(t *testing.T) {
 func TestConnectionLimit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, opts{cfg: Config{MaxConnections: 1}})
-	dial(t, e.url)
-	_, resp, err := websocket.Dial(t.Context(), e.url, &websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+	e.dial(t)
+	_, resp, err := websocket.Dial(t.Context(), e.url, e.dialOptions())
 	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("second connection: %v %v", resp, err)
 	}
@@ -554,7 +560,7 @@ func TestRevokeCutsOffAnUncooperativeRunner(t *testing.T) {
 func TestForeignAudienceIsRefusedWhenOriginsAreConfigured(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, opts{cfg: Config{Audiences: []string{"https://cp.example.com"}}})
-	_, resp, err := websocket.Dial(t.Context(), e.url, &websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+	_, resp, err := websocket.Dial(t.Context(), e.url, e.dialOptions())
 	if err == nil || resp == nil || resp.StatusCode != http.StatusMisdirectedRequest {
 		t.Fatalf("relay with its own Host: %v %v", resp, err)
 	}
@@ -625,7 +631,7 @@ func TestWaitCountsAConnectionHijackedDuringShutdown(t *testing.T) {
 	t.Cleanup(unstall)
 	dialed := make(chan error, 1)
 	go func() {
-		c, _, err := websocket.Dial(t.Context(), e.url, &websocket.DialOptions{Subprotocols: []string{protocol.Subprotocol}})
+		c, _, err := websocket.Dial(t.Context(), e.url, e.dialOptions())
 		if err == nil {
 			_ = c.CloseNow()
 		}

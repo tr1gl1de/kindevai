@@ -115,6 +115,10 @@
 .gh-list .data-list-facts {
   flex-basis: 4rem;
 }
+/* At 320 px the name still stands beside the checkbox, not under it. */
+.gh-list .data-list-main {
+  flex-basis: 10rem;
+}
 .gh-list .row-details .details,
 .gh-budget .details {
   margin: 0;

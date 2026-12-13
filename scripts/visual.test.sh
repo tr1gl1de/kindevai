@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for visual.sh and visual-baselines.sh (KIN-293) against fake docker and gh. Run: make test-scripts
+# Tests for visual.sh, visual-baselines.sh (KIN-293) and visual-report.sh (KIN-313) against fake docker and gh. Run: make test-scripts
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -20,7 +20,7 @@ check "image version = @playwright/test $want (update IMAGE in scripts/visual.sh
 # ---- a throwaway checkout with fake docker and gh ----
 r="$tmp/repo"
 mkdir -p "$tmp/bin" "$r/scripts" "$r/bin/visual" "$r/web/e2e/support" "$r/web/e2e/__screenshots__/desktop-light-en"
-cp "$here/visual.sh" "$here/visual-baselines.sh" "$r/scripts/"
+cp "$here/visual.sh" "$here/visual-baselines.sh" "$here/visual-report.sh" "$r/scripts/"
 printf '  { name: "overview" },\n  { name: "board" },\n' >"$r/web/e2e/support/screens.ts"
 printf '#!/bin/sh\n' >"$r/bin/visual/ai-platform"; chmod +x "$r/bin/visual/ai-platform"
 echo 'SECRET=1' >"$r/.env"
@@ -95,5 +95,27 @@ out=$(pull); code "stale set" $? 1
 check "stale set is refused" "$out" "differ between run 6"
 check "stale set leaves the files" "$(cat "$png")" "newer"
 
-[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh: all tests passed"
+# ---- visual-report.sh ----
+report() { "$r/scripts/visual-report.sh" "$@" 2>&1; }
+out=$(report changed); code "nothing differs" $? 0
+check "nothing differs" "$out" "every screen looks like its baseline"
+echo re-recorded >"$png"
+mkdir -p "$r/web/e2e/__screenshots__/mobile-dark-ru" "$r/web/e2e/__screenshots__/terminal"
+echo first >"$r/web/e2e/__screenshots__/mobile-dark-ru/board.png"
+echo first >"$r/web/e2e/__screenshots__/terminal/terminal.png"
+out=$(report changed); code "screens differ" $? 1
+check "screens differ: count" "$out" "3 screenshots differ"
+check "screens differ: a new one counts" "$out" "mobile-dark-ru/board.png"
+out=$(FAKE_DOCKER_RC=1 report diffs); code "the comparison fails" $? 1
+check "compares the changed screens" "$out" "[-g][ (board|overview) looks right]"
+check "in the changed variants" "$out" "[--project=desktop-light-en][--project=mobile-dark-ru]"
+check "stops after enough of them" "$out" "[--max-failures=150]"
+refute "compares, does not record" "$out" "--update-snapshots"
+check "against the committed baselines" "$(cat "$png")" "newer"
+[ ! -e "$r/web/e2e/__screenshots__/mobile-dark-ru/board.png" ] || { echo "FAIL: a new baseline stays before the comparison"; fail=1; }
+mkdir -p "$r/web/e2e/__screenshots__/terminal"; echo first >"$r/web/e2e/__screenshots__/terminal/terminal.png"
+check "only the terminal" "$(report diffs)" "[--project=terminal][--no-deps]"
+report >/dev/null; code "no mode" $? 2
+
+[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh: all tests passed"
 exit "$fail"

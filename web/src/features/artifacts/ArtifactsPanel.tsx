@@ -5,7 +5,7 @@ import { useLocation } from "react-router";
 import type { Artifact, ArtifactGroup, ArtifactKind } from "../../api/types";
 import { Card } from "../../ui/Card";
 import { ContextPanelContent } from "../../ui/ContextPanelSlot";
-import { EmptyState, ErrorState } from "../../ui/feedback";
+import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
 import { fileHash } from "../telegram/webapp";
@@ -83,11 +83,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
   if (q.isPending) body = <Skeleton variant="text" />;
   else if (q.isError) body = <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   else if (groups.length === 0) {
-    body = (
-      <EmptyState title={t("artifacts.emptyTitle")} level={3}>
-        <p className="muted small">{t("artifacts.emptyText")}</p>
-      </EmptyState>
-    );
+    body = <p className="muted small">{t("artifacts.emptyText")}</p>; // KIN-277: a line, not a picture
   } else {
     body = (
       <>

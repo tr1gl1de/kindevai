@@ -217,6 +217,19 @@ export const screens: Screen[] = [
   },
   { name: "tasks", path: () => "/tasks" },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
+  { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
+  {
+    name: "task-steps",
+    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
+    open: async (page) => {
+      await page.locator(".attempt-list summary").first().click();
+      await page.locator(".attempt-body .attempt-workspace, .attempt-body .attempt-log").first().waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0)); // the sticky header and menu stand at the top of the picture
+      await page.mouse.move(0, 0);
+    },
+  },
+  { name: "approval", path: (ids) => `/approvals/${ids.approval}` },
   // KIN-274: "Waiting for you": everything at once, then its filters (blockers, approvals, alerts).
   { name: "inbox", path: () => "/inbox" },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.

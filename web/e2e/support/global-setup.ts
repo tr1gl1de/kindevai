@@ -19,6 +19,7 @@ export default async function globalSetup(config: FullConfig) {
       projects: await get("/api/projects"),
       tasks: await get("/api/tasks"),
       runners: await get("/api/runners"),
+      approvals: await get("/api/approvals?state=pending"),
     });
     process.env.VISUAL_IDS = JSON.stringify(ids);
     process.env.VISUAL_STATE = JSON.stringify(await api.storageState());

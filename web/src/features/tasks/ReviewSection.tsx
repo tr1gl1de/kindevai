@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import type { Finding, Handoff, ReviewLoop, TestRun, Verdict } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { agentLabel } from "../../ui/labels";
+import { TestsBadge, VerdictBadge } from "./workBadges";
 
 const shownFiles = 20;
 
@@ -20,7 +22,7 @@ export function ReviewSection({ review, stepKey }: { review: ReviewLoop; stepKey
     <section className="review-loop" aria-labelledby={headingId}>
       <h5 id={headingId}>{t("tasks.reviewTitle")}</h5>
       <p>
-        <span className="badge review-phase">{phase}</span>
+        <Badge>{phase}</Badge>
         {review.pinnedRunner && <span className="muted"> {t("tasks.reviewPinned", { runner: review.pinnedRunner.slice(0, 10) })}</span>}
       </p>
       {review.handoff && <HandoffBlock h={review.handoff} />}
@@ -81,7 +83,7 @@ function TestEvidence({ status, run }: { status: Handoff["testStatus"]; run: Tes
   return (
     <div className="tests">
       <p>
-        {t("tasks.testsTitle")}: <span className={`badge tests-${status}`}>{t(`tasks.tests_${status}`)}</span>
+        {t("tasks.testsTitle")}: <TestsBadge status={status} />
         {run && (
           <span className="muted">
             {" "}
@@ -109,7 +111,7 @@ function VerdictBlock({ v, stepKey }: { v: Verdict; stepKey: string }) {
     <div className="verdict">
       <h6>{t("tasks.verdictTitle")}</h6>
       <p>
-        <span className={`badge verdict-${v.verdict}`}>{t(`tasks.verdict_${v.verdict}`)}</span>
+        <VerdictBadge verdict={v.verdict} />
         {v.agent && <span className="muted"> {t("tasks.verdictBy", { agent: agentLabel(t, v.agent), n: v.attempt })}</span>}
       </p>
       {v.summary && <p className="prewrap">{v.summary}</p>}

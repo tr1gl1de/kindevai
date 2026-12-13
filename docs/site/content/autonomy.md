@@ -52,7 +52,7 @@ at every step** for the one with payments. If a task touches several repositorie
 | You want to | What to do |
 |---|---|
 | Stop everything automatic in the project | **Pause now** on the **Autonomy** tab. Running agents finish their step, and your own approvals still work. **Resume** asks you to confirm that it is you |
-| Be asked about one task only | Open the task → the tab **Details** → tick **Ask me about this task** |
+| Be asked about one task only | Open the task and tick **Ask me about this task** above its tabs |
 | Go back to the default | Choose **Ask me at every step** and save |
 
 A stricter choice applies to running tasks too. If you were already asked about something, it keeps waiting for your answer.

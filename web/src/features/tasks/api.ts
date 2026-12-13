@@ -4,7 +4,7 @@ import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskList, TaskSt
 
 export interface TaskFilter {
   projectId: string; // "" = every visible project
-  state: TaskState | ""; // "" = all states
+  state: string; // "" = all states; several with commas
 }
 
 const keys = {
@@ -32,12 +32,13 @@ function live(d: TaskDetail | undefined): boolean {
 }
 
 /** poll = false: no polling (the sidebar tree, KIN-136); the list still refreshes when it is opened again. */
-export function useTasks(f: TaskFilter, poll = true) {
+export function useTasks(f: TaskFilter, poll = true, enabled = true) {
   const qs = new URLSearchParams();
   if (f.projectId) qs.set("projectId", f.projectId);
   if (f.state) qs.set("state", f.state);
   return useQuery({
     queryKey: keys.list(f),
+    enabled,
     queryFn: ({ signal }) => api<TaskList>("GET", `/api/tasks?${qs.toString()}`, undefined, signal),
     refetchInterval: (q) =>
       poll && q.state.data?.tasks.some((t) => !isTerminal(t.state) || t.time.running) ? LIVE_REFRESH_MS : false,
@@ -52,6 +53,10 @@ export function useTask(id: string, enabled = true) {
     refetchInterval: (q) => (live(q.state.data) ? LIVE_REFRESH_MS : false),
   });
 }
+
+/** The list of the task's project, with the task in it: the list leaves out what is over unless asked (KIN-277). */
+export const tasksPath = (t: { projectId: string; state: TaskState }) =>
+  `/tasks?projectId=${encodeURIComponent(t.projectId)}${t.state === "COMPLETED" || t.state === "CANCELLED" ? "&state=all" : ""}`;
 
 /** The page of plan revision n of a task and its diff (KIN-97). */
 export const revisionPath = (taskId: string, n: number) => `/tasks/${encodeURIComponent(taskId)}/plan/revisions/${n}`;
@@ -80,7 +85,10 @@ function useTaskAction<V>(id: string, fn: (v: V) => Promise<TaskDetail>) {
   return useMutation({
     mutationFn: fn,
     onSuccess: (d) => qc.setQueryData(keys.one(id), d),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["blockers"] }); // the action may have lifted what held the task
+      return qc.invalidateQueries({ queryKey: keys.all });
+    },
   });
 }
 

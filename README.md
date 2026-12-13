@@ -627,7 +627,8 @@ ai-runner fingerprint                                    # compare with the runn
   after 5 s. A lost runner's attempt becomes `UNKNOWN` when its 60 s lease (renewed by heartbeats) runs out and
   nothing is started again until the runner reconciles: a live process continues (a restarted runner adopts it from
   its journal under `attempts/`), a gone one fails and is retried once.
-- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state, and a task page with the plan
+- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state (the active
+  tasks unless asked otherwise), and a task page with the plan
   revision, steps by stage, attempts (runner, CLI) and each attempt's output and events, read by polling in bounded
   pages. The Owner and project admins create tasks, plan them with the mock planner, cancel them and retry a failed
   one (`POST /api/tasks/{id}/retry`: the current plan becomes a new revision, checked by the risk policy again).

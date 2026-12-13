@@ -106,6 +106,9 @@ h3 {
     align-items: center;
     min-height: var(--tap);
   }
+  .breadcrumbs a {
+    min-width: var(--tap); /* "Tasks" */
+  }
   /* A list-item box (it keeps its disclosure marker): padding instead of flex centring. */
   summary {
     padding-block: var(--space-12);

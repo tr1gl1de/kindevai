@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { DocsDecision, Publication } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 
 const knownErrors = ["conflict", "unauthorized", "not_configured", "not_found", "dead"] as const;
 type KnownError = (typeof knownErrors)[number];
@@ -17,16 +18,14 @@ export function PublicationStatus({ p }: { p: Publication }) {
     <>
       <dt>{t("tasks.publicationTitle")}</dt>
       <dd>
-        {p.failed > 0 && <span className="badge pr-failed">{t("tasks.publicationFailed", { n: p.failed })}</span>}
+        {p.failed > 0 && <Badge tone="danger">{t("tasks.publicationFailed", { n: p.failed })}</Badge>}
         {p.pending > 0 && (
           <>
             {p.failed > 0 && " "}
-            <span className="badge pr-opening">
-              {t("tasks.publicationPending", { n: p.pending })}
-            </span>
+            <Badge tone="info">{t("tasks.publicationPending", { n: p.pending })}</Badge>
           </>
         )}
-        {p.failed + p.pending === 0 && <span className="badge pr-open">{t("tasks.publicationDone")}</span>}
+        {p.failed + p.pending === 0 && <Badge tone="success">{t("tasks.publicationDone")}</Badge>}
         {error && <span className="muted"> — {error}</span>}
         {superseded > 0 && <span className="muted"> · {t("tasks.publicationSuperseded", { n: superseded })}</span>}
       </dd>

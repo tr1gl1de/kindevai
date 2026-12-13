@@ -294,7 +294,7 @@ describe("Telegram deep links", () => {
         requestedAt: "2026-11-25T10:00:00Z", decidedAt: null },
       task: { id: "t1", title: "Add billing", state: "AWAITING_APPROVAL", planRevision: 1 },
       revision: { number: 1, hash: "1".repeat(64), risk: "L2", createdBy: "planner", createdAt: "2026-11-25T10:00:00Z",
-        plan: { summary: "s", risk: "L2", maxParallel: 1, steps: [] } },
+        plan: { summary: "s", risk: "L2", maxParallel: 1, steps: [], tests: [], contracts: [], migrations: [], docs: [] } },
       previous: null, changes: [], related: [], canDecide: true,
     } as unknown as ApprovalDetail;
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/AP1", () => json(detail)));

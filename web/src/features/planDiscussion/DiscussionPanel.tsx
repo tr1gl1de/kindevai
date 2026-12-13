@@ -388,7 +388,8 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
         <span className={`discussion-counter${count > max ? " over" : ""}`}>
           {t("planDiscussion.counter", { n: count, max })}
         </span>
-        <button type="submit" className="button primary" disabled={post.isPending}>
+        {/* KIN-277: the page's one main button is its next step (or the decision), so this one is plain. */}
+        <button type="submit" className="button" disabled={post.isPending}>
           {post.isPending ? t("planDiscussion.sending") : t("planDiscussion.send")}
         </button>
       </div>

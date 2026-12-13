@@ -1,45 +1,71 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Approval, MockScenario, PullRequest, TaskDetail } from "../../api/types";
-import { Badge, type Tone } from "../../ui/Badge";
+import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
+import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SelectField } from "../../ui/Field";
 import { FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { blockerAction } from "../blockers/BlockerItem";
+import { blockerDetail, destination } from "../blockers/model";
+import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
 import {
-  useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
+  tasksPath, useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
-import { taskActions, type TaskActionId } from "./taskActivity";
-
-const CI_TONE: Record<string, Tone> = { passed: "success", failed: "danger", pending: "info", none: "neutral" };
-const MERGE_TONE: Record<string, Tone> = { merged: "success", failed: "danger", waiting: "neutral" };
+import { decidable, taskActions, type TaskActionId } from "./taskActivity";
+import { PrBadges, VerdictBadge } from "./workBadges";
 
 /**
- * The task header (KIN-159): title and state, the facts that matter (project, YouTrack issue, pull requests with CI
- * and merge, the review, agent time), what happens now, one primary next action and the rest in an overflow menu.
- * The mock planner is a secondary "Demo" action, only in demo mode or a developer build (KIN-154).
+ * The task header (KIN-159, KIN-277): the title with its state; then what happens now, in plain words, beside the one
+ * primary next action (the rest is in the menu); then the facts: project, YouTrack issue, pull requests with CI and
+ * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
+ * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals }: { d: TaskDetail; projectName: string; approvals?: Approval[] }) {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
+  d: TaskDetail;
+  projectName: string;
+  approvals?: Approval[];
+  blockers?: Blocker[];
+  isOwner: boolean;
+}) {
   const { t } = useTranslation();
   const task = d.task;
   const actions = taskActions(d, approvals);
-  const pending = approvals?.find((a) => a.state === "pending");
+  // A blocker read before the task's last change no longer holds: only one that knows the same state is shown.
+  const held = (blockers ?? []).filter((b) => b.taskId === task.id && (!b.taskState || b.taskState === task.state))
+    .sort((x, y) => Number(y.actionable) - Number(x.actionable));
+  const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
   return (
     <header className="task-header">
       <div className="task-title-row">
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
+      <div className={needsPerson ? "card warn task-now" : "card task-now"}>
+        <div className="task-now-text">
+          {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
+              is announced (a region inserted together with its text is not). */}
+          <output className="task-status">
+            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} />}
+          </output>
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} />)}
+        </div>
+        {d.canManage && (
+          <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+        )}
+      </div>
       <ul className="task-chips" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>
-          <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{projectName}</Link>
+          <Link to={tasksPath(task)}>{projectName}</Link>
         </li>
         {task.youtrackIssue && (
           <li className="task-chip">
@@ -62,16 +88,59 @@ export function TaskHeader({ d, projectName, approvals }: { d: TaskDetail; proje
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
-      {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change is
-          announced (a region inserted together with its text is not); its look follows the state. */}
-      <output className={task.blockReason ? "card warn task-status" : "task-status muted"}>
-        {task.blockReason
-          ? `${t(`tasks.block_${task.blockReason}`)}${task.reason ? ` — ${task.reason}` : ""}`
-          : t(`taskPage.status_${task.state}`)}
-      </output>
-      {d.canManage && <ActionBar d={d} primary={actions.primary} more={actions.more} approval={pending} />}
     </header>
   );
+}
+
+/** What holds the task, who acts and what they do: the words of the Blockers page (KIN-247). */
+function HeldBy({ b }: { b: Blocker }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <strong>{t(`blockers.kind_${b.kind}`)}</strong>
+      <span>{t(`blockers.action_${b.action}`)}</span>
+      {b.who.kind !== "system" && (
+        <span className="small">{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>
+      )}
+    </>
+  );
+}
+
+/** The technical reason, the next try and the place to act, where that is not this page or its main button. */
+function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covered: boolean }) {
+  const { t, i18n } = useTranslation();
+  const detail = blockerDetail(b);
+  const to = b.where.href;
+  const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
+  if (!detail && !b.retryAt && !elsewhere) return null;
+  return (
+    <>
+      {/* The platform and GitHub write the detail in English. Untrusted: text only. */}
+      {detail && <p className="small task-now-detail" lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+      {b.retryAt && <p className="small">{t("blockers.retryAt")}: <RelativeTime iso={b.retryAt} /></p>}
+      {elsewhere && <p><Link to={to} className="tap-link">{blockerAction(t, b)}</Link></p>}
+    </>
+  );
+}
+
+/** Nothing holds the task, or it is not known what: its state in a sentence. */
+function StatusText({ d }: { d: TaskDetail }) {
+  const { t } = useTranslation();
+  const task = d.task;
+  if (task.blockReason) return <>{t(`tasks.block_${task.blockReason}`)}{task.reason && ` — ${task.reason}`}</>;
+  // Red CI that the agent is already fixing is not the person's problem yet: say so, and when it becomes one.
+  const red = task.state === "RUNNING" || task.state === "VERIFYING"
+    ? (d.pullRequests ?? []).find((p) => p.state === "open" && p.ci === "failed" && (p.ciRound ?? 0) > 0)
+    : undefined;
+  if (red) {
+    return (
+      <>
+        <strong>{t("taskPage.ciFixing", { repo: red.repository, n: red.number ?? 0 })}</strong>
+        <span>{t("taskPage.ciFixingText", { round: red.ciRound ?? 0, max: red.ciMaxRounds ?? 0 })}</span>
+      </>
+    );
+  }
+  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && task.reason && <span>{task.reason}</span>}</>;
 }
 
 function PrChip({ p }: { p: PullRequest }) {
@@ -84,18 +153,6 @@ function PrChip({ p }: { p: PullRequest }) {
   );
 }
 
-/** A pull request's CI and merge state, as text with a tone (never colour alone). */
-export function PrBadges({ p }: { p: PullRequest }) {
-  const { t } = useTranslation();
-  const ci = p.ci === "pending" && p.ciNoChecksSince ? "noChecks" : (p.ci ?? "none");
-  return (
-    <>
-      <Badge tone={CI_TONE[ci] ?? "warning"}>{t(`tasks.ci_${ci}`)}</Badge>
-      {p.merge && <Badge tone={MERGE_TONE[p.merge] ?? "neutral"}>{t(`tasks.merge_${p.merge}`)}</Badge>}
-    </>
-  );
-}
-
 /** The latest review verdict of the execution, or the round in progress. */
 function ReviewChip({ d }: { d: TaskDetail }) {
   const { t } = useTranslation();
@@ -104,28 +161,26 @@ function ReviewChip({ d }: { d: TaskDetail }) {
   const changes = loops.some((r) => r.verdict?.verdict === "changes_requested" && r.phase !== "publish");
   const inReview = loops.find((r) => r.phase === "review");
   const approved = loops.some((r) => r.verdict?.verdict === "approve");
-  let label: string;
-  let tone: Tone;
-  // Rounds count from 0 (the first review); people count from 1.
-  if (inReview) [label, tone] = [t("taskPage.reviewRound", { n: inReview.round + 1 }), "info"];
-  else if (changes) [label, tone] = [t("taskPage.reviewChanges"), "warning"];
-  else if (approved) [label, tone] = [t("taskPage.reviewApproved"), "success"];
-  else [label, tone] = [t("taskPage.reviewPending"), "neutral"];
   return (
     <li className="task-chip">
       <span className="task-chip-label">{t("taskPage.review")}</span>
-      <Badge tone={tone}>{label}</Badge>
+      {/* Rounds count from 0 (the first review); people count from 1. */}
+      {inReview ? <Badge tone="info">{t("taskPage.reviewRound", { n: inReview.round + 1 })}</Badge>
+        : changes ? <VerdictBadge verdict="changes_requested" />
+        : approved ? <VerdictBadge verdict="approve" />
+        : <Badge>{t("taskPage.reviewPending")}</Badge>}
     </li>
   );
 }
 
 const scenarios: MockScenario[] = ["success", "fail", "flaky", "crash", "hang", "gate", "scope"];
 
-function ActionBar({ d, primary, more, approval }: {
+function ActionBar({ d, primary, more, approval, isOwner }: {
   d: TaskDetail;
   primary?: TaskActionId;
   more: TaskActionId[];
   approval?: Approval;
+  isOwner: boolean;
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -161,7 +216,7 @@ function ActionBar({ d, primary, more, approval }: {
   }
   const label = (a: TaskActionId): string => {
     switch (a) {
-      case "approve": return t("taskPage.approve");
+      case "approve": return t(isOwner ? "taskPage.approve" : "taskPage.seeRequest"); // only the Owner decides
       case "planAI": return t("tasks.planAI");
       case "replanAI": return t("tasks.replanAI");
       case "resumeCI": return t("tasks.resumeCI");
@@ -197,8 +252,8 @@ function ActionBar({ d, primary, more, approval }: {
         ) : primary && primary !== "approve" ? (
           <Button variant="primary" loading={run[primary].busy} onClick={() => {
             setError(undefined);
-            // A replan drops the current revision's approvals: it confirms even as the next action.
-            if (primary === "replanAI") setConfirming(primary);
+            // A replan drops the current revision's approvals, and a merge changes dev: they confirm even as the next action.
+            if (primary === "replanAI" || primary === "retryMerge") setConfirming(primary);
             else run[primary].go();
           }}>
             {label(primary)}

@@ -568,7 +568,7 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
               s.dangerous ? (
                 <Badge tone="warning">{t("provision.dangerous")}</Badge>
               ) : (
-                <Badge tone="info">{s.reason === "upgrade" ? t("provision.reason_upgrade") : t("provision.willRun")}</Badge>
+                <Badge tone="info">{s.reason === "upgrade" ? t("provision.reason_upgrade") : s.reason === "upgrade_merge" ? t("provision.reason_upgrade_merge") : t("provision.willRun")}</Badge>
               )
             ) : (
               <Badge>{t(`provision.reason_${s.reason ?? "present"}`, { defaultValue: t("provision.reason_present") })}</Badge>

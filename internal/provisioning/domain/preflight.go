@@ -181,11 +181,6 @@ func (p Preflight) Blockers() []string {
 	if !p.PackageManager {
 		b = append(b, "no_apt")
 	}
-	if p.AgentInstalled && !p.AgentCIWorkloads {
-		// install.sh keeps an existing unit as it is: CI workloads would silently stay off. The Owner adds
-		// --ci-workloads to its ExecStart (and SupplementaryGroups=docker) first.
-		b = append(b, "agent_without_ci_workloads")
-	}
 	if p.GitHub == "no" {
 		b = append(b, "github_unreachable") // the runner release is downloaded from GitHub
 	}

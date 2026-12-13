@@ -38,9 +38,17 @@ fi
 token=''
 echo "kindevai: installing the runner"
 sh "$dir/installer.sh" "$@"
+# The installer merges --ci-workloads into an existing unit (KIN-255). Check the ExecStart systemd uses: the last one of
+# the unit and its drop-ins (an override there hides the merged one), continued lines joined.
 unit=/etc/systemd/system/kindevai-runner.service
-if [ -e "$unit" ] && ! grep -q -- '--ci-workloads' "$unit"; then
-  echo "kindevai: $unit was kept and has no --ci-workloads; add it to ExecStart (and SupplementaryGroups=docker)"
-  exit 1
-fi
+start=$(cat "$unit" "$unit.d"/*.conf 2>/dev/null |
+  sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/\\\n[[:space:]]*/ /' -e 'ta' -e '}' | grep '^ExecStart=.' | tail -n 1) || start=''
+case " $start " in
+  *' --ci-workloads '* | *' --ci-workloads=true '*) ;;
+  *)
+    echo "kindevai: the runner is installed, but its service starts without --ci-workloads."
+    echo "kindevai: add the flag to ExecStart in $unit.d/ (or remove the override there), then run this again"
+    exit 1
+    ;;
+esac
 echo "kindevai: provisioning finished"

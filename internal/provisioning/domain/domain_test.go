@@ -264,9 +264,8 @@ func TestJobLifecycle(t *testing.T) {
 	}
 }
 
-// Review findings (KIN-210): short secrets could not be scrubbed, a private key is scrubbed line by line, and an
-// existing runner unit without --ci-workloads blocks the plan instead of silently staying without CI workloads.
-func TestScrubbableSecretsAndCIWorkloadsBlocker(t *testing.T) {
+// Review findings (KIN-210): short secrets could not be scrubbed, and a private key is scrubbed line by line.
+func TestScrubbableSecrets(t *testing.T) {
 	t.Parallel()
 	if _, err := domain.NewCredentials(domain.AuthPassword, "abc", "", "", ""); !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("3-character password: %v", err)
@@ -279,13 +278,29 @@ func TestScrubbableSecretsAndCIWorkloadsBlocker(t *testing.T) {
 	if got := domain.Scrub("echo b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ", c.Secrets()); strings.Contains(got, "b3Blbn") {
 		t.Fatalf("a private key line survived: %q", got)
 	}
-	p, _ := domain.ParsePreflight(goodPreflight)
-	p.AgentInstalled = true
-	if b := p.Blockers(); len(b) != 1 || b[0] != "agent_without_ci_workloads" {
-		t.Fatalf("blockers = %v", b)
+}
+
+// AC (KIN-255): an installed runner without --ci-workloads no longer blocks the plan: the installer merges the flag
+// into its service, and the plan says that it will.
+func TestInstalledRunnerGetsCIWorkloads(t *testing.T) {
+	t.Parallel()
+	p, err := domain.ParsePreflight(goodPreflight)
+	if err != nil {
+		t.Fatal(err)
 	}
-	p.AgentCIWorkloads = true
-	if b := p.Blockers(); len(b) != 0 {
-		t.Fatalf("blockers = %v", b)
+	for _, tc := range []struct {
+		installed, ci bool
+		reason        string
+	}{{false, false, ""}, {true, false, "upgrade_merge"}, {true, true, "upgrade"}} {
+		p.AgentInstalled, p.AgentCIWorkloads = tc.installed, tc.ci
+		pl := domain.NewPlan(p)
+		if len(pl.Blockers) != 0 {
+			t.Fatalf("%+v: blockers = %v", tc, pl.Blockers)
+		}
+		for _, s := range pl.Steps {
+			if s.ID == domain.StepRunner && (!s.Run || s.Reason != tc.reason) {
+				t.Fatalf("%+v: runner step %+v", tc, s)
+			}
+		}
 	}
 }

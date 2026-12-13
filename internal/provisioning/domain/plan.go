@@ -55,8 +55,11 @@ func NewPlan(p Preflight) Plan {
 		pl.Steps = append(pl.Steps, Step{ID: StepDocker, Reason: "present"}) // its configuration is left as it is
 	}
 	runner := Step{ID: StepRunner, Run: true}
-	if p.AgentInstalled {
-		runner.Reason = "upgrade" // the binary is replaced, the existing unit and registration are kept
+	switch { // the binary is replaced; the registration and the operator's settings in the unit are kept
+	case p.AgentInstalled && p.AgentCIWorkloads:
+		runner.Reason = "upgrade"
+	case p.AgentInstalled: // the installer merges --ci-workloads and the docker group into the unit (KIN-255)
+		runner.Reason = "upgrade_merge"
 	}
 	pl.Steps = append(pl.Steps, runner)
 	if p.AgentEnrolled {

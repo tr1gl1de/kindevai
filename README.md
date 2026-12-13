@@ -320,7 +320,8 @@ below, which are also available over the API. It needs `--public-url`, because t
    /api/provisioning/jobs/{id}/cancel` stops a job before the install.
 
 Running it again is safe: Docker is installed only if missing, an enrolled runner is upgraded but not registered again,
-and its service file is kept. Provisioning never restarts or reconfigures an existing Docker daemon, never touches
+keeping the settings in its service file; a runner installed without CI workloads gets `--ci-workloads` merged into that
+file (the plan says so, KIN-255). Provisioning never restarts or reconfigures an existing Docker daemon, never touches
 other containers, volumes, networks or Compose projects, the firewall, routing, the SSH configuration, never upgrades
 the OS and never reboots. With `--ci-workloads` the runner's service also joins the `docker` group, which is
 root-equivalent on that server, and a polkit rule (`/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules`) lets it
@@ -482,7 +483,7 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | Symptom | Cause and fix |
 |---|---|
 | Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Machine refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
-| The SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed there without the flag; add it to the service file (see the upgrade guide) and run the wizard again. |
+| The SSH wizard fails with "its service starts without --ci-workloads" | The installer merges the flag into the runner's service file, but a drop-in in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without it. Add the flag there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
@@ -1377,7 +1378,8 @@ What happens:
 3. On a terminal it asks before upgrading; `--yes` skips the question, and without a terminal none is asked. It then
    keeps the old binary as `<binary>.prev` and swaps in the new one with a rename.
 4. **Runner**: it merges the service file instead of keeping it as it is. Kindevai's own settings come from the new
-   release (`Restart`, `TimeoutStopSec`, `KillMode`, the hardening options, the CI settings). Everything that is yours
+   release (`Restart`, `TimeoutStopSec`, `KillMode`, the hardening options, the CI settings; your own
+   `SupplementaryGroups` stay next to `docker`). Everything that is yours
    stays: every flag on the `ExecStart` line (`--max-parallel-steps`, `--allow-terminal`, `--ci-workloads`, …),
    `Environment=` variables (proxy, CLI home), `User=` and any other setting or section. Comments come from the
    template. The previous file is kept as `<unit>.bak`. When nothing changes, the file is not touched.

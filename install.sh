@@ -248,7 +248,7 @@ service_mode() {
 existing_paths() {
   case $MODE in system | user) ;; *) return 0 ;; esac
   [ -f "$UNIT" ] || return 0
-  line=$(sed -n 's/^ExecStart=//p' "$UNIT" | grep -v '^[[:space:]]*$' | tail -n 1)
+  line=$(sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/\\\n[[:space:]]*/ /' -e 'ta' -e '}' "$UNIT" | sed -n 's/^ExecStart=//p' | grep -v '^[[:space:]]*$' | tail -n 1)
   set -f # split the line into words, never expand globs from it
   # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
   set -- $line
@@ -480,10 +480,10 @@ start_service() {
 }
 
 # merge_unit <existing> <template>: the template with the operator's own settings carried over (KIN-234). Kindevai
-# manages the keys in `managed` (the template wins), After=/Wants= are unions, the ExecStart keeps every flag of the
-# existing line and gains the template's missing ones (--data-dir only when it has none), Environment= variables and
-# every other key keep the existing value; keys only the existing file has are added at the end of their section.
-# Comments come from the template.
+# manages the keys in `managed` (the template wins), After=/Wants=/SupplementaryGroups= are unions, the ExecStart keeps
+# every flag of the existing line and gains the template's missing ones (--data-dir only when it has none), Environment=
+# variables and every other key keep the existing value; keys only the existing file has are added at the end of their
+# section. Lines continued with a backslash are joined first (KIN-255). Comments come from the template.
 merge_unit() {
   awk -v exe="$EXE" '
     function key(l, i) { i = index(l, "="); return i ? substr(l, 1, i - 1) : "" }
@@ -506,6 +506,7 @@ merge_unit() {
       return out
     }
     function union(nl, ol, k, out, n, a, i) {
+      gsub(/\n[^=]*=/, " ", ol) # the key may be given on several lines
       out = nl; n = split(val(ol), a, " ")
       for (i = 1; i <= n; i++) if (!has(val(out), a[i])) out = out " " a[i]
       return out
@@ -521,10 +522,13 @@ merge_unit() {
     BEGIN {
       split("Description Documentation Type Restart RestartSec RestartPreventExitStatus KillMode TimeoutStopSec UMask " \
         "NoNewPrivileges PrivateTmp ProtectSystem ProtectKernelTunables ProtectKernelModules ProtectControlGroups " \
-        "RestrictSUIDSGID LockPersonality StateDirectory StateDirectoryMode SupplementaryGroups WantedBy", m, " ")
+        "RestrictSUIDSGID LockPersonality StateDirectory StateDirectoryMode WantedBy", m, " ")
       for (i in m) managed[m[i]] = 1
     }
     FNR == NR {
+      if (cont != "" && $0 ~ /^[ \t]*[#;]/) next
+      if (cont != "") { sub(/^[ \t]+/, ""); $0 = cont $0; cont = "" }
+      if ($0 ~ /\\$/ && $0 !~ /^[ \t]*[#;]/) { sub(/[ \t]*\\$/, " "); cont = $0; next }
       if ($0 ~ /^\[.*\]$/) { sec = $0; if (!(sec in osec)) { osec[sec] = 1; secs[++nsecs] = sec }; next }
       if ($0 ~ /^[ \t]*([#;]|$)/) next
       k = key($0); if (k == "") next
@@ -545,7 +549,7 @@ merge_unit() {
       used[sec, k] = 1
       if (k == "ExecStart") { print exec($0, lastexec[sec]); next }
       if ((k in managed) || !((sec, k) in old)) { print; next }
-      if (k == "After" || k == "Wants") { print union($0, old[sec, k]); next }
+      if (k == "After" || k == "Wants" || k == "SupplementaryGroups") { print union($0, old[sec, k]); next }
       print old[sec, k]
     }
     END {
@@ -607,8 +611,8 @@ write_unit() { # stdin -> $UNIT; an existing file is kept as it is
 
 # The CI workloads opt-in (KIN-208, KIN-210): the flag, start after Docker (so the agent stops its runners before
 # Docker on a shutdown) and, for the system user, the docker group. KIN-216: always restarted (the schedule and the
-# governor run on the node), and TimeoutStopSec leaves the agent's 60 s runner stop (the variable) plus 30 s. An
-# existing unit is kept: its agent stops the runners within 25 s, inside the old TimeoutStopSec=30s.
+# governor run on the node), and TimeoutStopSec leaves the agent's 60 s runner stop (the variable) plus 30 s.
+# merge_unit brings all of it into an existing unit.
 ci_unit() {
   if [ "$CI_WORKLOADS" = 1 ]; then
     awk -v sys="$([ "$MODE" = system ] && echo 1)" '

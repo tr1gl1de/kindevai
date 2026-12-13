@@ -412,6 +412,18 @@ describe("add server via SSH", () => {
     expect(await within(key).findByRole("button", { name: "The fingerprint matches — trust this key" })).toBeInTheDocument();
   });
 
+  it("says that an installed runner gets CI workloads, and does not block (KIN-255)", async () => {
+    const steps = awaiting.plan!.steps.map((s) => (s.id === "runner" ? { ...s, reason: "upgrade_merge" } : s));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/provisioning/jobs/j1", () => json({ ...awaiting, preflight: { ...awaiting.preflight!, agentInstalled: true }, plan: { steps, blockers: [] } })),
+    );
+    await renderApp("/machines/add?job=j1");
+    const review = await screen.findByRole("region", { name: "Review the plan" });
+    expect(await within(review).findByText("Upgrade, keeps its settings, adds CI workloads and access to Docker")).toBeInTheDocument();
+    expect(within(review).getByRole("button", { name: "Install" })).toBeEnabled();
+  });
+
   it("blocks the install while the checks found a blocker, and can cancel", async () => {
     let cancelled = false;
     const blocked: ProvisioningJob = { ...awaiting, plan: { ...awaiting.plan!, blockers: ["unsupported_os"] } };

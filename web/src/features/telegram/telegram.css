@@ -35,3 +35,12 @@
   flex: 1;
   border-top: 1px solid var(--border);
 }
+
+/* Settings → Telegram (KIN-279) */
+.mini-app-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  margin-top: var(--space-8);
+}

@@ -35,11 +35,14 @@ describe("invitations (owner)", () => {
     expect(await screen.findByText("No invitations yet.")).toBeInTheDocument();
     await expectAccessible(container);
 
-    const form = screen.getByRole("form", { name: "New invitation" });
+    await user.click(screen.getByRole("button", { name: "Invite a person" }));
+    const form = screen.getByRole("dialog", { name: "Invite a person" });
     await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
     expect(within(form).getByLabelText("Project")).toHaveAccessibleDescription("Choose a project");
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
+    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/Creates and moves cards/);
     await user.selectOptions(within(form).getByLabelText("Role"), "Project admin");
+    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/also starts the agent/);
     await user.selectOptions(within(form).getByLabelText("Valid for"), "1 day");
     await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
 
@@ -47,7 +50,7 @@ describe("invitations (owner)", () => {
     expect(created).toEqual({ projectId: "p1", role: "project_admin", ttlHours: 24 });
     expect(within(secret).getByText(`http://localhost:3000/invite#token=${TOKEN}`)).toBeInTheDocument();
     expect(within(secret).getByRole("heading", { name: "Invitation link for Alpha" })).toHaveFocus();
-    expect(within(form).getByRole("button", { name: "Create invitation link" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(within(secret).getByRole("button", { name: "Done" }));
     expect(screen.queryByText(new RegExp(TOKEN))).not.toBeInTheDocument();
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain(TOKEN);
@@ -63,6 +66,7 @@ describe("invitations (owner)", () => {
   it("asks for a project first when there is none", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/users", () => json([])));
     await renderApp("/users");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Invite a person" }));
     expect(await screen.findByText("Create a project first to invite people to it.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to projects" })).toHaveAttribute("href", "/projects");
   });

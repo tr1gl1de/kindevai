@@ -1,29 +1,39 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Badge } from "../../ui/Badge";
+import { Section } from "../../ui/Card";
+import { Command } from "../../ui/Command";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import type { MaintenanceStatus } from "../../api/types";
 import { useMaintenance, useSetMaintenance } from "./api";
 import { Intro } from "../../ui/Intro";
+import { PageHeader } from "../../ui/PageHeader";
+
+const EXPORT = "ai-platform export --out backup.tar.gz --key-out backup.key";
 
 /** Owner: maintenance mode before moving or backing up the installation (KIN-41). */
 export function MaintenancePage() {
   const { t } = useTranslation();
   const st = useMaintenance();
   return (
-    <div className="narrow">
-      <PageHeading>{t("maintenance.title")}</PageHeading>
-      <Intro text={t("maintenance.intro")} more={t("maintenance.introMore")} tone="plain" />
+    <div className="narrow-form">
+      <PageHeader
+        title={t("maintenance.title")}
+        status={st.data && <Badge tone={st.data.enabled ? "warning" : "neutral"}>{t(st.data.enabled ? "maintenance.on" : "maintenance.off")}</Badge>}
+      />
+      <Intro text={t("maintenance.intro")} more={t("maintenance.introMore")} />
       {st.isPending && <Loading />}
       {st.isError && <ErrorState message={errorMessage(t, st.error)} onRetry={() => void st.refetch()} />}
       {st.data && <MaintenanceForm status={st.data} />}
-      <h2>{t("maintenance.backupTitle")}</h2>
-      <p>{t("maintenance.backupText")}</p>
-      <pre className="command">ai-platform export --out backup.tar.gz --key-out backup.key</pre>
+      <Section title={t("maintenance.backupTitle")}>
+        <p>{t("maintenance.backupText")}</p>
+        <Command command={EXPORT} copyLabel={t("maintenance.copyCommand")} failedHint={t("runners.copyFailed")} />
+      </Section>
     </div>
   );
 }

@@ -27,7 +27,7 @@ The choice is on the **Tracker** tab of the project's page. The Owner and projec
 
 ### 2. Enter them in the panel
 
-In the panel open **Settings → Integrations**. YouTrack is at the top.
+In the panel open **Settings → Integrations** and click **Set up** on the **YouTrack** card.
 
 ![The YouTrack form: 1 address, 2 token, 3 Save](shot:youtrack-connect)
 
@@ -62,8 +62,8 @@ This also makes YouTrack the project's source, so the project must have no activ
 
 An issue runs for the person who **put the tag on it**. Kindevai has to know this person.
 
-1. On **Settings → Integrations** find **YouTrack users**.
-2. Enter **Platform login** (the name in Kindevai) and **YouTrack login**, then click **Link user**.
+1. On **Settings → Integrations**, on the **YouTrack** card, find **Who is who** and click **Link a person**.
+2. Enter **YouTrack login** and **Login in Kindevai**, then click **Link**.
 
 ### 5. Try it
 

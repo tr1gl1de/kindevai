@@ -24,7 +24,7 @@ describe("one primary action per section", () => {
     ["/inbox", "Waiting for you", null],
     ["/approvals", "Waiting for you", null],
     ["/alerts", "Waiting for you", null],
-    ["/users", "Users", "Create user"],
+    ["/users", "Users", "Invite a person"],
   ])("%s", async (route, heading, primary) => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

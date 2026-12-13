@@ -221,6 +221,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* KIN-284: two tiles side by side on a 320 px phone have about 110 px each. */
+@container kpi (max-width: 300px) {
+  .stat-value {
+    font-size: var(--size-h3);
+    line-height: var(--leading-h3);
+  }
+}
 /* KIN-268: words instead of a figure ("No merges yet") wrap at the text size, never cut. */
 .stat-tile .stat-none {
   font-size: var(--size-body);

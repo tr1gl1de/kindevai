@@ -59,6 +59,17 @@
   }
 }
 
+/* KIN-284: the narrowest phones: buttons with an icon alone take just their 44 px, so the row stays one line in the demo. */
+@media (max-width: 359.98px) {
+  .user-area .button {
+    width: var(--tap);
+    padding-inline: 0;
+  }
+  .user-area {
+    flex: none;
+  }
+}
+
 /* KIN-283: the shortcut is for a keyboard; a tablet and a phone keep the width. */
 .search kbd {
   color: var(--muted);

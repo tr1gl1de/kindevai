@@ -88,6 +88,19 @@ test("the lists and their filters fit a 320 px phone", async ({ page }, info) =>
   }
 });
 
+// KIN-284: the search button made the header of the demo break into two lines, and "2 hr 11 min" lost its end.
+test("the header keeps to one line and no metric is cut on a 320 px phone", async ({ page }, info) => {
+  only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
+  await prepare(page, info.project.metadata as Variant, screen("overview"));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await settle(page);
+  const middles = await page.locator(".topbar :is(a, button):visible").evaluateAll((xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
+  expect(Math.max(...middles) - Math.min(...middles), "header in one line (px)").toBeLessThanOrEqual(4);
+  expect(await page.locator(".stat-value").evaluateAll((xs) => xs.filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent))).toEqual([]);
+  expect(await smallTouchTargets(page)).toEqual([]);
+});
+
 test("filters keep to one line beside the context panel", async ({ page }, info) => {
   only(info.project.name, ["desktop-light-en"]);
   await prepare(page, info.project.metadata as Variant, screen("tasks"));

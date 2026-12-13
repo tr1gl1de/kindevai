@@ -29,8 +29,10 @@ Nothing under **For me**? Then somebody else has to act, or the task continues b
 
 ## What else is on the page
 
-**Waiting for you** in the menu has four tabs: **Approvals**, **Blockers**, **Agent queue** and **Alerts**. **Blockers**
-says what is stuck and who can help, **Agent queue** what the agents do now and next. Both update every 5 seconds while the tab is visible.
+**Waiting for you** opens with **All**: everything you can act on, one entry per task, and an alert can be acknowledged,
+resolved or dismissed right there. The number in the menu counts these entries. The filters show one kind: **Decisions**,
+**Blockers**, **Failures**. **Blockers** also says what waits for others. The button **Agent queue** shows what the agents
+do now and next. Blockers and the queue update every 5 seconds while the tab is visible.
 
 ## Blockers
 

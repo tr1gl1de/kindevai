@@ -55,7 +55,7 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 3. **Live run — "give it a task".** Tasks → **New task**, a title such as *Show a receipt link after payment* →
    **Create task** → **Plan with AI**. The demo plans, implements, reviews, opens the pull request, passes CI and
    merges, a few seconds per phase. The finished run leaves a report in **Files**.
-4. **Control — "nothing risky ships on its own".** While it runs: **Waiting for you → Approvals** → *Drop the legacy CSV exporter* →
+4. **Control — "nothing risky ships on its own".** While it runs: **Waiting for you → Decisions** → *Drop the legacy CSV exporter* →
    *Run the plan* → **Approve revision 1**. The plan runs; its merge then waits for a second approval, as the project's risk
    policy (L2) asks. Approve it too and the task completes.
 5. **Your machines, your subscriptions.** Runners → `build-01`: the Claude Code and Codex limits the runner reports

@@ -7,7 +7,7 @@ export type NavPage = "overview" | "inbox" | "board" | "tasks" | "projects" | "m
 
 export const navPath: Record<NavPage, string> = {
   overview: "/",
-  inbox: "/approvals", // until KIN-274 gives it a page of its own
+  inbox: "/inbox",
   board: "/board",
   tasks: "/tasks",
   projects: "/projects",
@@ -35,6 +35,7 @@ export const navSections = (owner: boolean): NavSection[] =>
 
 const OWNER: Record<string, NavPage> = {
   "": "overview",
+  inbox: "inbox",
   approvals: "inbox",
   blockers: "inbox",
   queues: "inbox",

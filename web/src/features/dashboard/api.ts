@@ -12,10 +12,10 @@ export function useOverview(period: OverviewPeriod) {
   });
 }
 
-/** The blockers' counts for the Blockers tile (KIN-247), as often as the rest of the Overview. */
+/** The blockers' counts for the Blockers tile (KIN-247), as often as the rest of the Overview; one request with the menu's counter (inbox/useWaiting.ts). */
 export function useBlockerSummary() {
   return useQuery({
-    queryKey: ["blockers", "summary"] as const,
+    queryKey: ["blockers", "?mine=1"] as const,
     queryFn: ({ signal }) => api<BlockerList>("GET", "/api/blockers?mine=1", undefined, signal),
     select: (d) => d.summary,
     refetchInterval: 60_000,

@@ -53,6 +53,6 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await expect(secure).toContainText(/Estimate: starts in about/);
   await expect(page.getByRole("region", { name: /^On hold/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
 
-  await page.getByRole("radio", { name: "Runner" }).click();
+  await page.getByRole("radio", { name: "Machine" }).click();
   await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The machine that holds this work is offline");
 });

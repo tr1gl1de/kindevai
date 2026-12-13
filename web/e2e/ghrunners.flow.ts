@@ -188,7 +188,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   await expect(trust).toBeFocused();
   await trust.check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the server's own Docker/ })).toBeVisible();
+  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the machine's own Docker/ })).toBeVisible();
 
   // Deploy: the server's other applications are confirmed first, then one step-up (a wrong password is refused).
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();

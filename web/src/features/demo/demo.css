@@ -11,3 +11,15 @@
   font-weight: 700;
   letter-spacing: 0.02em;
 }
+/* KIN-284: on the narrowest phones it takes less room, so that the header stays one line; what does not fit ends in "…" (the
+   whole name stays for screen readers). */
+@media (max-width: 359.98px) {
+  .demo-badge {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline: var(--space-8);
+    letter-spacing: 0;
+  }
+}

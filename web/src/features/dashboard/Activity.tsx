@@ -17,7 +17,7 @@ export function TasksByState({ o }: { o: Overview }) {
   const { t, i18n } = useTranslation();
   const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
   return (
-    <Card title={t("overview.tasksByState")} footer={<Link to="/tasks">{t("overview.openTasks")}</Link>}>
+    <Card title={t("overview.tasksByState")} actions={<Link to="/tasks">{t("overview.openTasks")}</Link>}>
       {o.tasksByState.length === 0 ? (
         <p className="muted">{t("overview.noTasks")}</p>
       ) : (
@@ -117,7 +117,7 @@ export function ActivityFeed({ o }: { o: Overview }) {
       className="activity-card"
       actions={
         more && (
-          <Button variant="ghost" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
+          <Button variant="ghost" size="sm" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
             {all ? t("overview.activityFewer") : t("overview.activityAll", { count: o.activity.length })}
           </Button>
         )

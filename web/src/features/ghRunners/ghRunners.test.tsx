@@ -294,50 +294,6 @@ describe("GitHub runner page", () => {
   });
 });
 
-describe("Overview GitHub runners tile", () => {
-  it("counts online, idle, busy, offline, suspended and failed runners and names why capacity is unavailable", async () => {
-    const runners = [
-      idle, busy, suspended,
-      ghRunner({ id: "g4", actual: "offline", reason: "connectivity" }),
-      ghRunner({ id: "g5", actual: "failed", reason: "image_pull_failed" }),
-    ];
-    serve(runners);
-    // KIN-228: the tile is on the page (loading) before the runner list arrives; hold the list until the test has seen
-    // that state, so the counts are always awaited instead of racing the response.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    server.use(
-      http.get("/api/overview", () => apiError(500, "internal")),
-      http.get("/api/ghrunners", async () => {
-        await held;
-        return json({ runners });
-      }),
-    );
-    const { container } = await renderApp("/");
-    let tile: HTMLElement;
-    try {
-      tile = await screen.findByRole("region", { name: "GitHub runners" });
-      expect(within(tile).getByText("Loading…")).toBeInTheDocument();
-    } finally {
-      release(); // never leave the request hanging past the test
-    }
-    const counts = await within(tile).findByRole("list", { name: "Runner states" });
-    const value = (label: string) => within(counts).getByText(label).closest("li");
-    expect(value("Online")).toHaveTextContent("2");
-    expect(value("Idle")).toHaveTextContent("1");
-    expect(value("Busy")).toHaveTextContent("1");
-    expect(value("Offline")).toHaveTextContent("1");
-    expect(value("Suspended")).toHaveTextContent("1");
-    expect(value("Failed")).toHaveTextContent("1");
-    expect(within(tile).getByText("5 runners · limits 10 CPU, 20 GB")).toBeInTheDocument();
-    const why = within(tile).getByRole("list", { name: "Unavailable because of" });
-    expect(within(why).getByText("Low memory").closest("li")).toHaveTextContent("1 runner");
-    expect(within(why).getByText("Server not connected")).toBeInTheDocument();
-    expect(within(tile).getByRole("link", { name: "Open GitHub runners" })).toHaveAttribute("href", "/github-runners");
-    await expectAccessible(container);
-  });
-});
-
 describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-220)", () => {
   it("removes the selected runners after a confirmation naming them and a step-up", async () => {
     serve();

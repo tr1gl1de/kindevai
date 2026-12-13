@@ -45,11 +45,13 @@ for (const s of screens) {
           return nav ? nav.scrollHeight - nav.clientHeight : 0;
         });
         expect.soft(hidden, "menu below the fold (px)").toBeLessThanOrEqual(0);
-        // KIN-185: one-line deltas, full KPI rows of equal height, and a short page (~2000 px wide, ~3500 px on phones).
+        // KIN-185: one-line deltas, full KPI rows of equal height. KIN-273: on a 1440×900 screen what waits, what runs, the
+        // capacity and the metrics are in view without scrolling, and the page is short: 1500 px, 2600 px on phones.
         const o = await measureOverview(page);
         expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
         expect.soft(o.rows, "KPI rows with unequal tiles or an empty cell").toEqual([]);
-        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 2000 : 3500);
+        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 1500 : 2600);
+        if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.

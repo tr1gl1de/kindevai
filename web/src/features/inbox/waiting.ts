@@ -40,10 +40,10 @@ export function groupApprovals(approvals: readonly Approval[], blockers: readonl
   const g = grouper(blockers ?? []);
   const holding = blockers && owner ? new Set(blockers.map((b) => b.where.href)) : undefined;
   const isReady = (a: Approval) => a.scope !== "integrate_dev" || !holding || holding.has(approvalHref(a.id));
-  // What can be decided now goes first in its task, whatever order the API has.
-  for (const ready of [true, false]) {
-    for (const approval of approvals.filter((a) => isReady(a) === ready)) {
-      g.add(g.task(approval.taskId), { type: "approval", id: approval.id, ready, approval });
+  // In a task the plan is decided before the merge it leads to, whatever order the API has.
+  for (const scope of ["execute", "integrate_dev"]) {
+    for (const approval of approvals.filter((a) => a.scope === scope)) {
+      g.add(g.task(approval.taskId), { type: "approval", id: approval.id, ready: isReady(approval), approval });
     }
   }
   const all = [...g.items.values()];

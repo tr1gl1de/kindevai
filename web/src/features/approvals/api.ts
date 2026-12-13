@@ -13,11 +13,11 @@ const keys = {
 
 const path = (id: string) => `/api/approvals/${encodeURIComponent(id)}`;
 
-export function useApprovals(filter: ApprovalFilter, pollMs: number | false = false) {
+export function useApprovals(filter: ApprovalFilter, refetchInterval?: number) {
   return useQuery({
     queryKey: keys.list(filter),
+    refetchInterval,
     queryFn: ({ signal }) => api<Approval[]>("GET", `/api/approvals?state=${filter}`, undefined, signal),
-    refetchInterval: pollMs,
   });
 }
 

@@ -74,12 +74,12 @@ function serveStorage(seen: string[] = []) {
 }
 
 describe("Infrastructure → Storage page", () => {
-  it("is linked from the Storage card on the overview", async () => {
+  it("is linked from the capacity on the overview", async () => {
     signedIn();
     serveStorage();
     await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Storage" });
-    await userEvent.click(await within(card).findByRole("link", { name: "Open storage details" }));
+    const card = await screen.findByRole("region", { name: "Capacity" });
+    await userEvent.click(await within(card).findByRole("link", { name: "Disks" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Storage" })).toBeInTheDocument();
   });
 

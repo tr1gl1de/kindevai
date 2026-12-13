@@ -61,7 +61,7 @@ Choose **For me**, a project, what holds the task, or who acts. Sort by the long
 up. The filters are part of the page address, so you can bookmark them or send the link.
 On a phone, **Filters** opens them.
 
-The **Blockers** tile on the Overview shows the total and how many wait for you.
+The Overview lists what waits for you in **Waiting for you**; its **Blockers** link shows how many of them are yours.
 
 ## Agent queue
 

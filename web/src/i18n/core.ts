@@ -56,12 +56,6 @@ export const CORE_KEYS = [
   "maintenance.banner", // KIN-165: the banner only; the Maintenance page loads with the rest
   "maintenance.draining",
   "maintenance.manage",
-  // KIN-190: the Overview setup banner only; the setup guide page loads with the rest
-  "setupGuide.banner",
-  "setupGuide.checklistLabel",
-  "setupGuide.step_",
-  "setupGuide.status_",
-  "setupGuide.dismiss",
   // KIN-190: Mini App sign-in and the sign-in errors (ui/coreErrors.ts); linking and settings load with the rest
   "telegram.signIn",
   "telegram.signingIn",

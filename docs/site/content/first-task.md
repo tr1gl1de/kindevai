@@ -10,6 +10,10 @@ text, a button, a fix with a clear result.
       the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 
+!!! tip "The very first time"
+    The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
+    repository.
+
 Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
 [step 3](#plan).
 
@@ -60,7 +64,9 @@ A plan that waits shows up under **Waiting for you → Decisions**, and in [Tele
 1. Open **Waiting for you → Decisions**.
 2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
 
-![Your decision: 1 approve, 2 reject](shot:approval)
+The top of the page says what you approve: the plan revision, the risk and why, and every file the plan may change.
+
+![Your decision under what it applies to: 1 approve, 2 reject](shot:approval)
 
 Then decide:
 

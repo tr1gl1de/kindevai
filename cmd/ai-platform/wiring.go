@@ -191,7 +191,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Users: sqlite.NewUserRepository(inst.DB), Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now},
 		Logger: logger}
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
-		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB), // KIN-146, KIN-162
+		Audit: audit.Service, Now: time.Now, Repositories: guideRepository{integrationsdb.New(inst.DB)}, // KIN-146, KIN-162
 		Trackers: trackerdb.New(inst.DB)} // KIN-268
 	return &identityModule{
 		SetupGuide: guide,

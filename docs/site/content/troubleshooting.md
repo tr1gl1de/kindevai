@@ -128,6 +128,7 @@ it looks in fewer folders than your terminal.
 | "Enter the numeric App ID…" | You copied the **Client ID**. The App ID is only digits |
 | "The App is not installed on this repository…" | [Install it](github.md#connect) on this repository, then click **Refresh** |
 | "The GitHub App lacks a permission…" | Add it and [approve the change](github.md#administration) |
+| "… has no branch “dev” yet" in the setup guide | Open the repository on GitHub, click the branch name, type `dev` and click **Create branch**. Then click **Check again** in the guide |
 | "Not protected on GitHub: main…" | [Protect the main branch](installation.md#protect-main) |
 | "GitHub could not be reached. Check the network." | The panel's computer has no way to `api.github.com` |
 | "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |

@@ -124,11 +124,7 @@ describe("stylesheets", () => {
   it.each([
     ["features/tasks/tasks.css", ".time-incomplete", "border-color: var(--warn-border)"],
     ["features/tasks/tasks.css", ".ws-note", "border-color: var(--warn-border)"],
-    ["features/tasks/tasks.css", ".tests-not_configured", "border-color: var(--warn-border)"],
     ["features/tasks/tasks.css", ".ws-status-D", "border-color: var(--danger)"],
-    ["features/tasks/tasks.css", ".tests-failed", "border-color: var(--danger)"],
-    ["features/tasks/tasks.css", ".tests-missing", "border-color: var(--danger)"],
-    ["features/tasks/tasks.css", ".verdict-changes_requested", "border-color: var(--danger)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-FAILED", "border-color: var(--danger)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-PENDING", "border-color: var(--warn-border)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-DELIVERED", "border-color: var(--warn-border)"],

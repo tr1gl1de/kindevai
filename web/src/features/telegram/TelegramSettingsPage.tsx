@@ -13,7 +13,7 @@ import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import type { TelegramSettings } from "../../api/types";
-import { useSetupGuide } from "../setup/api";
+import { useSetupGuide } from "../setup/guide";
 import { useSaveTelegramSettings, useTelegramSettings } from "./api";
 import { miniAppAddress } from "./miniAppAddress";
 import "./telegram.css";

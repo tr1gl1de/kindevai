@@ -56,7 +56,7 @@ test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh,
 	scripts/visual.test.sh
 
 test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
-	go test -count=1 -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
+	go test -count=1 -v -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 	go test $(GO_RACE) -shuffle=on -count=1 $(P)

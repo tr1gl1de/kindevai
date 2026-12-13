@@ -129,7 +129,7 @@ export const shots: Shot[] = [
     crop: (page) => page.locator("main"),
     marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.passwordRepeat"), field("setup.platformName"), button("setup.submit")],
   },
-  { key: "setup-guide", screen: { path: () => "/setup" }, crop: (page, t) => page.getByRole("navigation", { name: t("setupGuide.stepsLabel") }) },
+  { key: "setup-guide", screen: visual("setup-cli"), crop: (page) => page.locator(".setup-card") },
   { key: "overview", screen: { path: () => "/" }, height: 820 },
 
   // GitHub
@@ -351,14 +351,14 @@ export const shots: Shot[] = [
       await page.getByRole("link", { name: `(${t("approvals.scope_execute")}: Encrypt card fingerprints at rest)` }).click();
       await page.getByRole("button", { name: start(visibleName(t("approvals.approve"))) }).waitFor();
     },
-    crop: (page, t) => page.getByRole("form", { name: t("approvals.decideTitle") }),
+    crop: (page, t) => page.getByRole("region", { name: start(visibleName(t("approvals.subject_plan"))) }),
     marks: [button("approvals.approve"), button("approvals.reject")],
   },
   {
     key: "task-done",
     screen: { path: () => "/" },
     act: async (page, t) => {
-      await page.goto("/tasks");
+      await page.goto("/tasks?state=all");
       await page.getByRole("link", { name: "Save cards for returning customers" }).first().click();
       await page.getByRole("heading", { name: t("taskPage.activity") }).waitFor();
     },

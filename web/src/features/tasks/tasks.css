@@ -24,12 +24,6 @@
   --muted: var(--warn-muted);
   --link: var(--warn-link);
 }
-.task-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-16);
-  align-items: flex-start;
-}
 .stages {
   list-style: none;
   padding: 0;
@@ -47,8 +41,45 @@
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
-.attempt-details {
-  margin-top: var(--space-8);
+.pr-card {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a branch name has no place to break */
+}
+.attempt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attempt-list > li + li {
+  border-top: 1px solid var(--border);
+}
+/* KIN-277: an attempt is one line: what ran, how long, how it went. */
+.attempt-line {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.attempt-body {
+  margin: var(--space-4) 0 var(--space-16);
+}
+.attempt-body > .details {
+  margin: 0;
+}
+.attempt-body dt {
+  align-self: center; /* the machine's link is a full touch target, so its row is taller */
+}
+.attempt-part {
+  margin: var(--space-16) 0 var(--space-4);
+  font-weight: 600;
+}
+.attempt-error {
+  margin: 0 0 var(--space-8);
+  overflow-wrap: anywhere;
 }
 /* KIN-186: a flex summary has no disclosure triangle, so it draws a chevron that turns when open, in the link colour
    with an underline on hover, so "Log of attempt N" reads as a control. */
@@ -193,19 +224,6 @@ td.ws-path {
   margin: var(--space-8) 0 0;
   font-weight: 600;
 }
-.tests-failed,
-.tests-missing,
-.verdict-changes_requested {
-  border-color: var(--danger);
-}
-.tests-not_configured {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-}
 /* Plan revision diff (KIN-97) */
 .revision-nav {
   display: flex;
@@ -247,26 +265,6 @@ td.ws-path {
 .diff-items ins {
   overflow-wrap: anywhere;
 }
-/* KIN-37: CI and merge of a pull request; the text names the state, the colour only repeats it. */
-.badge.ci-failed,
-.badge.merge-failed {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-  border-color: var(--warn-border);
-}
-/* KIN-154: the Demo label of the mock planner controls: a secondary action, below the real ones. */
-.demo-run-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
-
 /* Task page (KIN-159): header with the next action, activity timeline. Brand tokens only. */
 .task-header {
   display: grid;
@@ -309,14 +307,35 @@ td.ws-path {
 .task-chip-label {
   color: var(--muted);
 }
+/* KIN-277: what happens now and the one next step, side by side; under each other on a phone. */
+.task-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-24);
+}
+.task-now-text {
+  flex: 1 1 22rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-now-text > p {
+  margin: var(--space-4) 0 0;
+}
 .task-status {
-  display: block; /* an <output>, inline by default */
-  margin: 0;
-  max-width: var(--width-form);
+  display: grid; /* an <output>, inline by default */
+  gap: var(--space-4);
+  max-width: var(--width-text);
+}
+.task-now-detail {
+  color: var(--muted);
 }
 .task-actions-bar {
   display: grid;
+  flex: 0 1 auto;
   gap: var(--space-8);
+  max-width: 17rem;
 }
 .task-actions-row {
   display: flex;
@@ -326,9 +345,7 @@ td.ws-path {
 }
 .task-action-hint {
   margin: 0;
-  max-width: var(--width-form);
 }
-
 .timeline {
   list-style: none;
   padding: 0;
@@ -363,13 +380,14 @@ td.ws-path {
   display: block;
   color: var(--muted);
 }
-.timeline-attempt .log {
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
-}
 .timeline-composer {
-  margin-top: var(--space-16);
+  margin-block: var(--space-16); /* on a phone the files follow */
+}
+
+@media (max-width: 767.98px) {
+  .task-actions-bar {
+    max-width: none;
+  }
 }
 
 /* KIN-155: a chip's link (project, YouTrack issue) is a 44 px touch target; the chip drops its own padding for it. */
@@ -381,5 +399,10 @@ td.ws-path {
   }
   .task-chip:has(a) {
     padding-block: 0;
+  }
+  .timeline-approval p > a:only-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
   }
 }

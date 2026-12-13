@@ -80,6 +80,16 @@ for (const s of screens) {
         const next = (await page.locator(".gh-nav .button").first().boundingBox())!;
         expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
+      if (s.name === "approval") {
+        // KIN-277: what is approved, its risk and the reason are on the first screen; on a desktop the decision is too.
+        const bottom = async (selector: string) => {
+          const box = await page.locator(selector).last().boundingBox();
+          return Math.round((box?.y ?? Infinity) + (box?.height ?? 0));
+        };
+        expect.soft(await bottom(".approval-facts .badge"), "the risk (px)").toBeLessThanOrEqual(variant.viewport.height);
+        if (variant.viewport.width >= 1440) expect.soft(await bottom(".approval-form button"), "the decision (px)").toBeLessThanOrEqual(variant.viewport.height);
+      }
+
       if (s.name === "agents" && variant.viewport.width >= 1440) {
         // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
         const height = await page.evaluate(() => document.documentElement.scrollHeight);

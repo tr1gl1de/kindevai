@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TaskState } from "../../api/types";
 import { Card } from "../../ui/Card";
-import { FormAlert } from "../../ui/feedback";
+import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -14,14 +14,40 @@ import "./autonomy.css";
 
 const ended = (s: TaskState) => s === "COMPLETED" || s === "CANCELLED";
 
-/** What the platform did for the task without asking, with who allowed it, and why it waits now (KIN-291). */
-export function TaskAutonomyNotice({ taskId, state }: { taskId: string; state: TaskState }) {
+/**
+ * How far the agent goes alone in this task (KIN-291), above the task's tabs (KIN-277): what ran without the Owner's
+ * approval and who allowed it, what may still run so, and "Ask me about this task" — at once when turned on, after a
+ * step-up when turned off.
+ */
+export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskState }) {
   const { t, i18n } = useTranslation();
-  const a = useTaskAutonomy(taskId, state).data;
-  if (!a) return null;
+  const notify = useNotify();
+  const q = useTaskAutonomy(taskId, state);
+  const a = q.data;
+  const ask = useSetAskMe(taskId);
+  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
+  const [error, setError] = useState<string>();
+
+  async function set(on: boolean) {
+    setError(undefined);
+    try {
+      await ask.mutateAsync(on);
+      notify(t(on ? "autonomy.askMeOn" : "autonomy.askMeOff"));
+    } catch (err) {
+      const su = stepUpRequired(err);
+      if (su) setStepUp(su);
+      else setError(errorMessage(t, err));
+    }
+  }
+
+  // What ran without an approval must not go missing silently.
+  if (!a) return q.isError ? <ErrorState title={t("autonomy.taskUnknown")} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : null;
+  const open = !ended(state);
   const waits = a.pause && (state === "READY" || state === "VERIFYING");
+  const alone = !a.askMe && (a.inForce.start || a.inForce.merge);
+  if (a.actions.length === 0 && !waits && !open) return null;
   return (
-    <>
+    <div className="task-autonomy">
       {waits && (
         <Card tone="warn">
           <p>{t("autonomy.taskPaused")}</p>
@@ -48,52 +74,27 @@ export function TaskAutonomyNotice({ taskId, state }: { taskId: string; state: T
           </ul>
         </Card>
       )}
-    </>
-  );
-}
-
-/** "Ask me about this task": at once when turned on, after a step-up when turned off. */
-export function TaskAutonomyControl({ taskId, state }: { taskId: string; state: TaskState }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const a = useTaskAutonomy(taskId, state).data;
-  const ask = useSetAskMe(taskId);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
-  const [error, setError] = useState<string>();
-
-  async function set(on: boolean) {
-    setError(undefined);
-    try {
-      await ask.mutateAsync(on);
-      notify(t(on ? "autonomy.askMeOn" : "autonomy.askMeOff"));
-    } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
-    }
-  }
-
-  if (!a) return null;
-  return (
-    <section aria-labelledby="task-autonomy" className="section">
-      <h2 id="task-autonomy">{t("autonomy.title")}</h2>
-      <p>{t(`autonomy.${resultKeys(a.askMe ? { start: false, merge: false, mergeWithoutCi: false, releasePr: false } : a.inForce)[0]}`)}</p>
-      <FormAlert message={error} />
-      {!ended(state) &&
-        (a.canEdit ? (
-          <label className="autonomy-choice">
-            <input type="checkbox" checked={!!a.askMe} disabled={ask.isPending} aria-label={t("autonomy.askMe")}
-              aria-describedby="task-autonomy-hint" onChange={(e) => void set(e.target.checked)} />
-            <span>
-              {t("autonomy.askMe")}
-              <span className="muted small" id="task-autonomy-hint">
-                {t("autonomy.askMeHint")}
+      {open && (
+        <section aria-labelledby="task-autonomy">
+          <h2 id="task-autonomy" className="visually-hidden">{t("autonomy.title")}</h2>
+          {alone && <p className="small">{resultKeys(a.inForce).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
+          <FormAlert message={error} />
+          {a.canEdit ? (
+            <label className="autonomy-choice">
+              <input type="checkbox" checked={!!a.askMe} disabled={ask.isPending} aria-label={t("autonomy.askMe")}
+                aria-describedby="task-autonomy-hint" onChange={(e) => void set(e.target.checked)} />
+              <span>
+                {t("autonomy.askMe")}
+                <span className="muted small" id="task-autonomy-hint">
+                  {t("autonomy.askMeHint")}
+                </span>
               </span>
-            </span>
-          </label>
-        ) : (
-          a.askMe && <p className="muted">{t("autonomy.askMeOn")}</p>
-        ))}
+            </label>
+          ) : (
+            a.askMe && <p className="muted">{t("autonomy.askMeOn")}</p>
+          )}
+        </section>
+      )}
       {stepUp && (
         <StepUpDialog
           scope={stepUp.scope}
@@ -106,6 +107,6 @@ export function TaskAutonomyControl({ taskId, state }: { taskId: string; state: 
           }}
         />
       )}
-    </section>
+    </div>
   );
 }

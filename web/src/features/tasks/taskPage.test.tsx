@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  Approval, DiscussionMessage, DiscussionThread, Health, Me, Project, PullRequest, Step, TaskDetail,
+  Approval, BlockerList, DiscussionMessage, DiscussionThread, Health, Me, Project, PullRequest, Step, TaskDetail,
 } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import { formatTime } from "../../ui/format";
 import { devBuild } from "../demo/build";
-import { buildTimeline, taskActions } from "./taskActivity";
+import { buildTimeline, decidable, taskActions } from "./taskActivity";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => false) })); // a production bundle
 
@@ -79,6 +79,11 @@ function page(d: TaskDetail, opts: { me?: Me; approvals?: Approval[]; messages?:
 
 /** The task header (the banner of the page's main heading). */
 const header = async () => (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header") as HTMLElement;
+
+const none: BlockerList = { generatedAt: "2026-11-25T11:00:00Z", blockers: [], summary: { total: 0, mine: 0, byKind: {}, byWho: {} }, truncated: false };
+const held = (): BlockerList => ({ ...none, blockers: [{ id: "b1", kind: "ci_failing", projectId: "p1", projectName: "Alpha", title: "Add login",
+  taskId: "t1", taskState: "BLOCKED", since: "2026-11-25T10:00:00Z", who: { kind: "role", id: "project_admin" }, action: "resume_ci",
+  where: { href: "/tasks/t1#ci" }, detail: "failed checks: test (failure)", impact: 1, actionable: true, mine: true }] });
 
 beforeEach(() => vi.mocked(devBuild).mockReturnValue(false));
 
@@ -226,6 +231,77 @@ describe("task header (KIN-159)", () => {
     expect(within(await header()).getByRole("button", { name: "Retry task" })).toHaveClass("primary");
   });
 
+  // KIN-277: blocked and waiting states say what happened, who acts and what to do, beside the button that does it.
+  it.each([
+    ["en", "CI checks fail on the pull request", /^Fix the failing checks/, "Who acts: You", "Open CI status", "Resume"],
+    ["ru", "В PR не проходят проверки CI", /^Исправьте проверки/, "Кто действует: Вы", "Открыть статус CI", "Продолжить"],
+  ] as const)("explains red CI that waits for the person (%s)", async (lng, what, todo, who, link, button) => {
+    page(base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1, reason: "raw reason" }, revision,
+      pullRequests: [pr({ merge: undefined, mergeError: undefined, ciRound: 3, ciMaxRounds: 3 })] }));
+    server.use(http.get("/api/blockers", ({ request }) => json(new URL(request.url).searchParams.get("taskId") === "t1" ? held() : none)));
+    const { container } = await renderApp("/tasks/t1", lng);
+    const h = (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header") as HTMLElement;
+    const status = within(h).getByRole("status");
+    expect(within(status).getByText(what)).toBeInTheDocument();
+    expect(within(status).getByText(todo)).toBeInTheDocument();
+    expect(within(status).getByText(who)).toBeInTheDocument();
+    expect(within(h).getByText("failed checks: test (failure)")).toBeInTheDocument();
+    expect(within(h).getByRole("link", { name: link })).toHaveAttribute("href", "/tasks/t1#ci");
+    expect(within(h).getByRole("button", { name: button })).toHaveClass("primary");
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+    await expectAccessible(container);
+  });
+
+  it("says when it could not load what the task waits for, instead of showing nothing to do", async () => {
+    let fail = true;
+    page(awaiting());
+    server.use(http.get("/api/approvals", () => (fail ? apiError(500, "internal") : json([approval]))));
+    await renderApp("/tasks/t1");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("What this task waits for could not be loaded");
+    fail = false;
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await within(await header()).findByRole("link", { name: "Review and approve" })).toBeInTheDocument();
+  });
+
+  it("leads back to a list that has the task in it", async () => {
+    page(base({ task: { ...base().task, state: "COMPLETED", planRevision: 1 }, revision }));
+    const { container } = await renderApp("/tasks/t1");
+    await header();
+    expect(container.querySelector(".breadcrumbs a")).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
+  });
+
+  it("says that the agent is fixing red CI by itself, and when it would ask for help", async () => {
+    page(base({ task: { ...base().task, state: "VERIFYING", planRevision: 1 }, revision,
+      pullRequests: [pr({ merge: undefined, mergeError: undefined, ciRound: 1, ciMaxRounds: 3 })] }));
+    await renderApp("/tasks/t1");
+    const status = within(await header()).getByRole("status");
+    expect(status).toHaveTextContent("CI failed on acme/app #7. The agent is fixing it.");
+    expect(status).toHaveTextContent(/Fix round 1 of 3: nothing is needed from you/);
+  });
+
+  it("drops a blocker that was read before the task moved on", async () => {
+    page(base({ task: { ...base().task, state: "VERIFYING", planRevision: 1 }, revision }));
+    server.use(http.get("/api/blockers", () => json(held())));
+    await renderApp("/tasks/t1");
+    expect(within(await header()).getByRole("status")).toHaveTextContent("The changes are being checked: review, CI and the merge.");
+  });
+
+  it("leads a project admin to the request without promising that they decide", async () => {
+    page(awaiting(), { me: member, approvals: [approval] });
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(await within(h).findByRole("link", { name: "See the request" })).toHaveAttribute("href", "/approvals/ap1");
+    expect(within(h).queryByRole("link", { name: "Review and approve" })).toBeNull();
+  });
+
+  it("has one main button, also with the chat open", async () => {
+    page(awaiting(), { approvals: [approval], messages: [msg({})] });
+    const { container } = await renderApp("/tasks/t1");
+    expect(await screen.findByRole("button", { name: "Send" })).not.toHaveClass("primary");
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+  });
+
   it("has no primary action while the agent works, and says so", async () => {
     page(base({ task: { ...base().task, state: "RUNNING", planRevision: 1 }, revision,
       execution: { id: "e1", planRevision: 1, planHash: "a".repeat(64), state: "RUNNING", createdAt: "2026-11-25T09:00:00Z",
@@ -304,13 +380,17 @@ describe("task timeline (KIN-159)", () => {
     const attempt = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "attempt") as HTMLElement;
     expect(within(attempt).getByText("Running")).toBeInTheDocument();
     expect(within(attempt).queryByRole("region", { name: /log/i })).toBeNull();
-    const logToggle = within(attempt).getByText("Log of attempt 1");
+    const logToggle = attempt.querySelector("summary") as HTMLElement;
+    expect(logToggle).toHaveTextContent(/^API · attempt 1 · Claude Code\s*Running$/); // no running time in the live region
     expect(logToggle.closest("details")).not.toHaveAttribute("open");
-    server.use(http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [{ seq: 1, kind: "workspace.preparing", at: "2026-11-25T09:10:06Z", reason: "fetching" }], next: 1, more: false })));
+    server.use(
+      http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [{ seq: 1, kind: "workspace.preparing", at: "2026-11-25T09:10:06Z", reason: "fetching" }], next: 1, more: false })),
+      http.get("/api/tasks/t1/steps/s1/attempts/1/workspace", () => json({ prepared: null, changes: null })),
+    );
     // KIN-186: the disclosure is the details' own summary, so it is in the tab order and the browser toggles it with
     // Enter and Space (jsdom does not synthesise that activation; the smoke run checks it in Chromium).
-    expect(logToggle.tagName).toBe("SUMMARY");
     expect(logToggle.parentElement?.firstElementChild).toBe(logToggle);
+    expect(attempt.querySelectorAll("details")).toHaveLength(1); // KIN-277: one line to open, the log and the workspace inside
     logToggle.focus();
     expect(logToggle).toHaveFocus();
     await user.click(logToggle);
@@ -358,6 +438,15 @@ describe("taskActions", () => {
   it("picks one primary and puts the rest in the menu", () => {
     expect(taskActions(base(), [])).toEqual({ primary: "planAI", more: ["cancel"] });
     expect(taskActions(awaiting(), [approval])).toMatchObject({ primary: "approve", more: ["replanAI", "cancel"] });
+    // KIN-277: a merge requested with the plan is no next step before verification; a refused merge with green CI is.
+    const merge: Approval = { ...approval, id: "ap2", scope: "integrate_dev" };
+    expect(decidable(awaiting(), [merge, approval])?.id).toBe("ap1");
+    expect(taskActions(awaiting(), [merge]).primary).toBeUndefined();
+    expect(taskActions(awaiting({ task: { ...awaiting().task, state: "VERIFYING" } }), [merge]).primary).toBe("approve");
+    const refused = (ci: PullRequest["ci"]) => base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1 }, revision,
+      pullRequests: [pr({ ci })] });
+    expect(taskActions(refused("passed"), [])).toEqual({ primary: "retryMerge", more: ["resumeCI", "cancel"] });
+    expect(taskActions(refused("failed"), [])).toEqual({ primary: "resumeCI", more: ["retryMerge", "cancel"] });
     expect(taskActions(base({ canManage: false }), [])).toEqual({ more: [] });
     expect(taskActions(base({ task: { ...base().task, state: "COMPLETED" } }), [])).toEqual({ more: [] });
   });
@@ -396,7 +485,7 @@ describe("timeline labels (KIN-202)", () => {
     expect(within(log).getByText(`· ${author}`)).toBeInTheDocument();
     expect(within(log).getByText(`· ${cli}`)).toBeInTheDocument();
     const item = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "attempt") as HTMLElement;
-    expect(item.querySelector("p")?.textContent?.replace(/\s*(Succeeded|Успешно)\s*$/, "").trim()).toMatch(attempt);
+    expect(item.querySelector("summary")?.textContent?.replace(/\s*(Succeeded|Успешно)\s*$/, "").trim()).toMatch(attempt);
     expect(log).not.toHaveTextContent(/by policy|Одобрил policy|planner\/|· publish\b|· claude\b/);
   });
 });

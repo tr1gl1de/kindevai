@@ -215,6 +215,7 @@ type RepoState struct {
 	DefaultBranch  string
 	Public         *bool // nil: GitHub did not say
 	Branches       []BranchProtection
+	BranchMissing  bool // the integration branch is not on GitHub (KIN-282)
 }
 
 // Protection derives the status and the unprotected branches. A protected name that does not exist needs no
@@ -245,6 +246,7 @@ type GitHubState struct {
 	Public         *bool // whether anyone can read it and open issues (KIN-291); nil: not read yet
 	Protection     ProtectionStatus
 	Unprotected    []string
+	BranchMissing  bool // the last read found no integration branch (KIN-282)
 	Sync           Check
 }
 
@@ -262,6 +264,7 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
 		r.GitHub.Public = res.State.Public
+		r.GitHub.BranchMissing = res.State.BranchMissing
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()
 	case res.Code == "not_installed":
 		r.GitHub.InstallationID, r.GitHub.Protection, r.GitHub.Unprotected = 0, ProtectionUnknown, nil

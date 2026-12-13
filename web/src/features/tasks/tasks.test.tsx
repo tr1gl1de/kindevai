@@ -100,12 +100,35 @@ describe("task list", () => {
     expect(within(other).getByText("Not started")).toBeInTheDocument();
     const total = screen.getByRole("region", { name: "Agent time for this filter" });
     expect(within(total).getByText("Accounting incomplete")).toBeInTheDocument();
-    expect(asked[0]).toBe("projectId=p1");
+    // KIN-277: what is over is left out until asked for.
+    const active = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,RUNNING,VERIFYING,BLOCKED,FAILED";
+    expect(screen.getByLabelText("State")).toHaveDisplayValue("Active");
+    expect(asked).toContain(`projectId=p1&state=${encodeURIComponent(active)}`);
     await expectAccessible(container);
 
     await user.selectOptions(screen.getByLabelText("State"), "FAILED");
     expect(await screen.findByRole("heading", { name: "No tasks match this filter" })).toBeInTheDocument();
     expect(asked.at(-1)).toBe("projectId=p1&state=FAILED");
+    await user.selectOptions(screen.getByLabelText("State"), "All states");
+    await screen.findByRole("link", { name: "Add login" });
+    expect(asked).toContain("projectId=p1");
+  });
+
+  it("tells finished work from no work at all (KIN-277)", async () => {
+    const done = listItem({ title: "Old one", state: "COMPLETED" });
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks", ({ request }) =>
+        json<TaskList>({ tasks: new URL(request.url).searchParams.has("state") ? [] : [done], total: { ms: 0, status: "none" } })),
+    );
+    const { container } = await renderApp("/tasks");
+    expect(await screen.findByRole("heading", { name: "No active tasks" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New task" })).toHaveClass("primary");
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show all tasks" }));
+    expect(await screen.findByRole("link", { name: "Old one" })).toBeInTheDocument();
+    expect(screen.getByLabelText("State")).toHaveDisplayValue("All states");
   });
 
   it("creates a task in a project the user manages, validates the title and opens the new task (KIN-184)", async () => {
@@ -233,13 +256,14 @@ describe("task detail", () => {
     expect(screen.getByRole("heading", { name: "Stage 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
-    const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
-    expect(within(attempts).getAllByRole("link", { name: "runner-abc" })[0]).toHaveAttribute("href", "/machines/runner-abcdef-123");
-    expect(within(attempts).getAllByText("Simulated agent")).toHaveLength(2);
-    expect(within(attempts).getByText("40 sec")).toBeInTheDocument();
-    expect(within(attempts).getByText("exit status 1")).toBeInTheDocument();
+    const attempts = screen.getByRole("list", { name: "Attempts of step backend" });
+    // KIN-277: an attempt is one line with its agent, time and state; a failure's reason needs no opening.
+    expect([...attempts.querySelectorAll("summary")].map((x) => x.textContent)).toEqual([
+      "Attempt 1 · Simulated agent30 secFailed", "Attempt 2 · Simulated agent40 secSucceeded"]);
+    expect(within(attempts).getByText("exit status 1")).toBeVisible();
 
-    await user.click(screen.getByText("Output and events of attempt 2"));
+    await user.click(within(attempts).getByText("Attempt 2"));
+    expect(within(attempts).getByRole("link", { name: "runner-abc" })).toHaveAttribute("href", "/machines/runner-abcdef-123");
     const log = await screen.findByLabelText("Log of attempt 2");
     await waitFor(() => expect(log).toHaveTextContent("Process completed"));
     expect(log).toHaveTextContent("<b>mock agent: done</b>"); // shown as text, never as markup
@@ -276,13 +300,12 @@ describe("task detail", () => {
     );
     const { container } = await renderApp("/tasks/t1?tab=steps");
     const user = userEvent.setup();
-    const attempts = await screen.findByRole("table", { name: "Attempts of step backend" });
-    expect(within(attempts).getByRole("columnheader", { name: "Usage" })).toBeInTheDocument();
+    const attempts = await screen.findByRole("list", { name: "Attempts of step backend" });
+    await user.click(within(attempts).getByText("Attempt 1"));
     expect(within(attempts).getByText("2,000 tokens · $0.125 · 4 turns")).toHaveAttribute("title",
       "1,200 input, 300 output, 400 cache read, 100 cache write tokens");
     expect(within(attempts).getByText("session sess-1 · CLI 2.1.0")).toBeInTheDocument();
     expect(screen.getAllByText("2,000 tokens · $0.125 · 4 turns")).toHaveLength(2); // the execution's total too
-    await user.click(screen.getByText("Output and events of attempt 1"));
     const log = await screen.findByLabelText("Log of attempt 1");
     await waitFor(() => expect(log).toHaveTextContent("Agent: tool_use · Edit · <b>x</b>"));
     expect(log).toHaveTextContent("Preparing the workspace: fetching the base branch"); // KIN-71
@@ -328,8 +351,8 @@ describe("task detail", () => {
     const findings = within(loop).getByRole("table", { name: "Review findings (backend)" });
     expect(within(findings).getByText("api/login.go:12")).toBeInTheDocument();
     expect(within(findings).getByText("Major")).toBeInTheDocument();
-    const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
-    expect(within(attempts).getByText("reviewer")).toBeInTheDocument();
+    const attempts = screen.getByRole("list", { name: "Attempts of step backend" });
+    expect(within(attempts).getByText(/Review round 1/).closest("summary")).toHaveTextContent("Changes requested");
     await expectAccessible(container);
   });
 
@@ -365,8 +388,8 @@ describe("task detail", () => {
     expect(within(prs).getByText("Not opened: the App is not installed")).toBeInTheDocument();
     const loop = screen.getByRole("region", { name: "Implementation and review" });
     expect(within(loop).getByText("Publishing the approved work")).toBeInTheDocument();
-    const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
-    expect(within(attempts).getByText("publisher")).toBeInTheDocument();
+    const attempts = screen.getByRole("list", { name: "Attempts of step backend" });
+    expect(within(attempts).getByText(/publisher/)).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -440,14 +463,17 @@ describe("task detail", () => {
     );
     const { container } = await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    // CI is green and only the merge was refused: that is the next step; another look at CI is in the menu (KIN-277).
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Resume" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Resume the task?" })).getByRole("button", { name: "Resume" }));
     await expectStatus("Task resumed: CI is checked again.");
-    await user.click(screen.getByRole("button", { name: "More actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Retry merge" }));
+    expect(screen.getByRole("button", { name: "Retry merge" })).toHaveClass("primary");
+    await user.click(screen.getByRole("button", { name: "Retry merge" }));
     await user.click(within(await screen.findByRole("alertdialog", { name: "Retry the merge?" })).getByRole("button", { name: "Retry merge" }));
     await expectStatus("Merge retried.");
     expect(calls).toEqual(["resume", "retry-merge"]);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry merge" })).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.queryByRole("menuitem", { name: "Retry merge" })).not.toBeInTheDocument();
     await expectAccessible(container);
@@ -687,7 +713,8 @@ describe("task detail", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("runner-abc")[0]?.tagName).toBe("CODE"); // runner pages are Owner-only
+    await userEvent.setup().click(within(screen.getByRole("list", { name: "Attempts of step backend" })).getByText("Attempt 1"));
+    expect(screen.getByText("runner-abc").tagName).toBe("CODE"); // machine pages are Owner-only
     unmount();
     await renderApp("/tasks/nope");
     expect(await screen.findByRole("heading", { level: 1, name: "Task not found" })).toBeInTheDocument();
@@ -850,7 +877,7 @@ describe("attempt workspace", () => {
     );
     const { container } = await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Workspace of attempt 2"));
+    await user.click(await screen.findByText("API · attempt 2"));
     const facts = await screen.findByRole("region", { name: "Workspace of attempt 2" });
     expect(within(facts).getByText("feature/t1--s1")).toBeInTheDocument();
     expect(within(facts).getByText("dev")).toBeInTheDocument();
@@ -889,9 +916,9 @@ describe("attempt workspace", () => {
     );
     const { container } = await renderApp("/tasks/t1", "ru");
     const user = userEvent.setup();
-    await user.click((await screen.findAllByText("Рабочий каталог попытки 1"))[0]!); // step backend
+    await user.click(await screen.findByText("API · попытка 1"));
     expect(await screen.findByText(/Раннер не сообщил о рабочем каталоге/)).toBeInTheDocument();
-    await user.click(screen.getByText("Рабочий каталог попытки 2"));
+    await user.click(screen.getByText("API · попытка 2"));
     expect(await screen.findByText("Файлы инструкций в репозитории не найдены.")).toBeInTheDocument();
     expect(screen.getByText("Раннер не сообщил об изменённых файлах.")).toBeInTheDocument();
     await expectAccessible(container);
@@ -908,7 +935,7 @@ describe("attempt workspace", () => {
     );
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Workspace of attempt 2"));
+    await user.click(await screen.findByText("API · attempt 2"));
     const retry = await screen.findByRole("button", { name: /try again/i });
     fail = false;
     await user.click(retry);

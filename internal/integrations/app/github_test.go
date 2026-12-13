@@ -86,10 +86,10 @@ func (g *githubAPI) CheckApp(_ context.Context, c app.AppCredentials) domain.Che
 	return g.check
 }
 
-func (g *githubAPI) ReadRepository(_ context.Context, _ app.AppCredentials, owner, name string) domain.SyncResult {
+func (g *githubAPI) ReadRepository(_ context.Context, _ app.AppCredentials, owner, name, branch string) domain.SyncResult {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.calls = append(g.calls, "read "+owner+"/"+name)
+	g.calls = append(g.calls, "read "+owner+"/"+name+" "+branch)
 	return g.read
 }
 
@@ -260,6 +260,28 @@ func TestCheckGitHubRunsThroughOutbox(t *testing.T) {
 	}
 }
 
+// KIN-282: whether a newly chosen integration branch exists is read at once; other changes read nothing.
+func TestChangedIntegrationBranchIsReadFromGitHub(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	r := e.addRepo(t, "p1", "acme", "api")
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7}}
+	e.deliver(t, app.TopicRepositorySync)
+	cmd := "make test"
+	got, err := e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, "dev", &cmd)
+	if err != nil || got.GitHub.Sync.Status != domain.CheckOK {
+		t.Fatalf("same branch: %+v %v", got.GitHub, err)
+	}
+	if got, err = e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, "develop", nil); err != nil || got.GitHub.Sync.Status != domain.CheckPending {
+		t.Fatalf("new branch: %+v %v", got.GitHub, err)
+	}
+	e.deliver(t, app.TopicRepositorySync)
+	if last := e.api.calls[len(e.api.calls)-1]; last != "read acme/api develop" {
+		t.Fatalf("last read: %q", last)
+	}
+}
+
 func TestRepositoryReadFromGitHub(t *testing.T) {
 	t.Parallel()
 	e := newGitHubEnv(t)
@@ -273,14 +295,14 @@ func TestRepositoryReadFromGitHub(t *testing.T) {
 		t.Fatalf("new repository not read: %+v", r.GitHub)
 	}
 	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7,
-		DefaultBranch: "main", Branches: []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master"}}}}
+		DefaultBranch: "main", BranchMissing: true, Branches: []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master"}}}}
 	e.deliver(t, app.TopicRepositorySync)
 	pi, err := e.svc.ProjectIntegrations(t.Context(), owner, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, got := range pi.Repositories {
-		if got.GitHub.InstallationID != 7 || got.GitHub.DefaultBranch != "main" || got.GitHub.Protection != domain.ProtectionUnprotected ||
+		if got.GitHub.InstallationID != 7 || !got.GitHub.BranchMissing || got.GitHub.DefaultBranch != "main" || got.GitHub.Protection != domain.ProtectionUnprotected ||
 			!slices.Equal(got.GitHub.Unprotected, []string{"main"}) {
 			t.Fatalf("%s: %+v", got.FullName(), got.GitHub)
 		}

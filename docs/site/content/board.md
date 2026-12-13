@@ -14,7 +14,7 @@ with tasks from YouTrack it has no card.
 ## Columns
 
 A new board has six columns: Backlog, To do, In progress, Review, Blocked and Done. The number next to a column's name
-counts its cards. Done shows the newest 50.
+counts its cards. Done shows the newest 50. Any other column starts with 50 cards, and **Show 50 more** adds the next ones.
 
 A column can have a **WIP limit** (work in progress). Over the limit it gets a strong outline and a warning. The limit
 only warns: you can still move cards in. Columns and limits are set in [Task tracker](tracker.md#set-up-the-board).
@@ -27,7 +27,8 @@ only warns: you can still move cards in. Columns and limits are set in [Task tra
 | Priority | Critical, High or Low; a normal priority is not shown |
 | Blocked strip | What holds the card, and who can help when a person has to act |
 | Labels, estimate | As set on the card |
-| Agent task | The state of the agent's task, when the card has one |
+| Blocks `PAY-4` | The unfinished cards that wait for this one |
+| Agent task | The state of the agent's task, when the card has one, with the AI CLI and what it does now, or the card's place in the [agent queue](blockers.md) |
 | Circle | The person's initials, or a spark for the agent |
 
 Select a card's title to open [its page](card.md): description, comments, links, files and the agent.
@@ -51,7 +52,8 @@ Select a card's title to open [its page](card.md): description, comments, links,
     Open the card's **…** menu: **Move to …** another column, to the top or to the bottom. On a phone this is the
     quickest way to another column, because the board shows one column at a time.
 
-If someone changed the card before you, it goes back to its place, the board reloads and a message tells you.
+If a move is refused, for example because someone changed the card before you, the card goes back to its place and says
+why until your next move. Cards that other people or agents change light up for a moment.
 
 If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. Only
 the Owner and project admins can do this: they are the ones who may stop the agent.

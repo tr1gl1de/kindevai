@@ -13,7 +13,7 @@ import { formatDateTime } from "../../ui/format";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { useKeepFocus } from "../machines/show";
-import { useSetupGuide } from "../setup/api";
+import { useSetupGuide } from "../setup/guide";
 import { useCheckYouTrack, useDisconnectYouTrack, useSaveYouTrack } from "./api";
 import { fieldError } from "./fieldError";
 import { IntakeSettingsSection } from "./IntakeSettingsSection";

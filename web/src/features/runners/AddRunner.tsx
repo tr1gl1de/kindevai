@@ -295,7 +295,8 @@ function stateOf(r: Runner): "pending" | "approved" | "online" | "blocked" {
   return r.availability === "online" ? "online" : "approved";
 }
 
-function Approval({ runner }: { runner: Runner }) {
+/** Compare the fingerprint, then approve the machine for projects. Shared with the setup guide, which ticks its project. */
+export function Approval({ runner, project }: { runner: Runner; project?: string }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const action = useRunnerAction(runner.id);
@@ -306,6 +307,7 @@ function Approval({ runner }: { runner: Runner }) {
       </p>
       <ProjectsForm
         runner={runner}
+        preselect={project}
         headingLevel={3}
         busy={action.isPending}
         onSubmit={async (projectIds) => {

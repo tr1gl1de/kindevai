@@ -34,7 +34,10 @@ type Runs struct {
 	Audit    AuditLog
 	Workflow Workflow
 	Now      func() time.Time // nil: time.Now
-	Tx       interface {
+	// CarryHold gives a card's new task the "ask me on this one" of the task it replaces (KIN-282): what the Owner held
+	// stays held when the card runs again. nil: nothing is carried.
+	CarryHold func(ctx context.Context, fromTask, toTask string) error
+	Tx        interface {
 		InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	}
 }
@@ -96,7 +99,7 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 				return ErrRunForbidden
 			}
 		}
-		taskID, err := r.Workflow.StartForIssue(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID,
+		taskID, err := r.start(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID,
 			IssueKey: k.String(), Title: card.Title, Actor: actor, Force: force && len(blockers) > 0})
 		if err != nil {
 			return err
@@ -152,7 +155,7 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 		return "", false, nil
 	}
 	key := card.Key(st.Key).String()
-	taskID, err := r.Workflow.StartForIssue(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID, IssueKey: key,
+	taskID, err := r.start(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID, IssueKey: key,
 		Title: card.Title, Actor: actor})
 	if errors.Is(err, ErrAgentUnavailable) || errors.Is(err, ErrRunActive) {
 		return "", false, nil // the move stands; the card just does not start
@@ -165,6 +168,24 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 	}
 	return taskID, true, r.record(ctx, actor, KindRunStarted, st.ProjectID, card.ID,
 		map[string]string{"issue": key, "task": taskID, "trigger": "auto_run_column"})
+}
+
+// start starts the card's task and carries the hold of the one it replaces, in the caller's transaction: a new task
+// never works for a moment without it.
+func (r *Runs) start(ctx context.Context, req RunRequest) (string, error) {
+	var last string
+	if r.CarryHold != nil {
+		tasks, err := r.Workflow.Tasks(ctx, []string{req.IssueID})
+		if err != nil {
+			return "", err
+		}
+		last = tasks[req.IssueID].TaskID
+	}
+	id, err := r.Workflow.StartForIssue(ctx, req)
+	if err != nil || last == "" || last == id {
+		return id, err
+	}
+	return id, r.CarryHold(ctx, last, id)
 }
 
 // started writes the run to the card's history, which keeps the task reachable after a later run takes the card.

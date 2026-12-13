@@ -111,12 +111,15 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
-Right after the Owner is created, the **setup guide** (`/setup`, Owner only) walks through four steps: create a
-project, connect the GitHub App and a repository (with the main/master ruleset reminder), install and approve a
-runner (enrollment token, the `install.sh runner` command, the page waits for the machine to appear), and set up
-the Telegram bot and link your own account (Telegram needs HTTPS: start with `--public-url https://…`). Each step's
-status comes from the real state; every step can be skipped and the guide resumes at the first open one. Until all
-four are done, Overview shows "Finish setup N/4"; "Hide setup guide" removes that reminder for the installation.
+Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
+steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
+a machine (the `install.sh runner` command, approval, its public IPv4), the sign-in of Claude Code or Codex there, and a
+sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
+that the integration branch exists on GitHub and says how to create it. The sample task adds a short overview to the
+README; `POST /api/setup/sample-task` creates it with "Ask me about this task" on, so it neither starts nor merges without
+the Owner, whatever the risk level or the project's autonomy. The guide is finished once any task has a pull request.
+Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide setup guide" removes both, and the guide
+stays in Settings. Telegram, YouTrack and invitations are optional and linked from there.
 
 ### Signing in
 
@@ -624,7 +627,8 @@ ai-runner fingerprint                                    # compare with the runn
   after 5 s. A lost runner's attempt becomes `UNKNOWN` when its 60 s lease (renewed by heartbeats) runs out and
   nothing is started again until the runner reconciles: a live process continues (a restarted runner adopts it from
   its journal under `attempts/`), a gone one fails and is retried once.
-- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state, and a task page with the plan
+- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state (the active
+  tasks unless asked otherwise), and a task page with the plan
   revision, steps by stage, attempts (runner, CLI) and each attempt's output and events, read by polling in bounded
   pages. The Owner and project admins create tasks, plan them with the mock planner, cancel them and retry a failed
   one (`POST /api/tasks/{id}/retry`: the current plan becomes a new revision, checked by the risk policy again).

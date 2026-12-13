@@ -173,6 +173,16 @@ export function useAddRepository(id: string) {
   });
 }
 
+/** The same for a project that may have been created a moment ago (the setup guide, KIN-282). */
+export function useRegisterRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...req }: RepositoryRequest & { projectId: string }) =>
+      api<ProjectRepository>("POST", `${projectPath(projectId)}/repositories`, req),
+    onSuccess: (_, { projectId }) => invalidateRepositories(qc, projectId),
+  });
+}
+
 export function useUpdateRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({

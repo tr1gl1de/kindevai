@@ -2,6 +2,16 @@
 
 Update in this order: **backup → panel → machines**. The panel and the machines should have the same version.
 
+!!! warning "Coming from v0.1.0? Save the files from old chats first"
+    v0.1.0 kept the files attached to a plan chat as long as the task. **v0.2.0 deletes the files of every task
+    that finished more than an hour ago as soon as it starts**, and the copy the panel makes by itself does not contain them. Before you update:
+
+    - open the tasks you care about and download their files;
+    - make the backup from step 1: it contains the files.
+
+    Versions after v0.2.0 keep these old files for 30 more days if you update to them directly from v0.1.0.
+    [What is deleted and when](upgrading-reference.md#old-files)
+
 ## 1. Make a backup { #backup }
 
 You need two files: the **backup** (make a new one regularly) and the **encryption key** (copy it once). Keep them in
@@ -57,12 +67,11 @@ different places: together they open all your stored tokens.
 
 **If not:** [The panel does not start after an update](troubleshooting.md#after-update).
 
-Coming from v0.1.0? Files attached to old tasks stay [30 more days](upgrading-reference.md#old-files); the **Overview**
-lists them.
-
 ## 3. Update the machines { #update-agent }
 
 Old machines keep working, but new functions are missing. The list **Machines** marks them **Agent outdated**.
+
+In v0.2.0 this list is called **Servers**: in the menu, under **Infrastructure**.
 
 In the menu open **Machines** and click the machine.
 
@@ -75,7 +84,7 @@ comes back by itself.
 
 Several machines? The button **Update outdated agents** in the list updates all of them.
 
-**There is no button?** Then run this on the machine itself:
+**There is no button?** Machines with v0.1.0 do not have it yet. Run this on the machine itself:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade

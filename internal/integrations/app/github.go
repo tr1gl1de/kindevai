@@ -69,7 +69,8 @@ type GitHubAPI interface {
 	Installations(ctx context.Context, c AppCredentials) ([]domain.Installation, error)
 	ForgetRepositories()
 	ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error)
-	ReadRepository(ctx context.Context, c AppCredentials, owner, name string) domain.SyncResult
+	// ReadRepository reads the repository's state; branch is its integration branch.
+	ReadRepository(ctx context.Context, c AppCredentials, owner, name, branch string) domain.SyncResult
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of
@@ -571,7 +572,7 @@ func (s *GitHubService) HandleRepositorySync(ctx context.Context, d messaging.De
 	case err != nil:
 		return err
 	default:
-		res = s.API.ReadRepository(ctx, creds, r.Owner, r.Name)
+		res = s.API.ReadRepository(ctx, creds, r.Owner, r.Name, r.IntegrationBranch)
 	}
 	res.CheckResult = scrub(res.CheckResult)
 	var applied bool

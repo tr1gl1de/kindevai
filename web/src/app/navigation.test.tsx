@@ -171,7 +171,7 @@ describe("old addresses", () => {
     ["/settings/maintenance", "Maintenance mode", "Settings"],
     ["/audit", "Audit log", "Settings"],
     ["/audit/review", /changes/i, "Settings"],
-    ["/setup", /set ?up/i, "Settings"],
+    ["/setup", /first task/i, "Settings"],
   ])("%s opens its page under its item", async (path, heading, item) => {
     as(owner);
     await renderApp(path);

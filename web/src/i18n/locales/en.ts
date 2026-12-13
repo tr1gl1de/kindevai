@@ -1317,7 +1317,7 @@ export const en = {
     cause_invalidApp: "GitHub shows “Invalid GitHub App configuration”: come back here and use “Connect by hand”.",
     cause_orgOwner: "The repository belongs to an organisation: only its owner can create and install the App. Ask them, or choose a repository of your own to try things out.",
     cause_closedTab: "You closed the GitHub tab: press the button here once more. Nothing is left half done.",
-    cause_install: "The App exists but is not installed: press “Install the App”, choose your repository on GitHub and come back to this tab.",
+    cause_install: "The App exists but is not installed: press “Install App”, choose your repository on GitHub and come back to this tab.",
     githubFirst: "The list of repositories comes from GitHub. Connect it first.",
     repository: "Repository",
     repositoryNone: "Choose a repository",

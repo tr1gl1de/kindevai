@@ -96,7 +96,7 @@ The guide explains every step and checks it by itself. Below is the same in shor
 
 1. Click **Connect GitHub** and confirm with your password. GitHub opens with everything filled in: click
    **Create GitHub App**.
-2. Back in the panel click **Install the App**, choose your repository on GitHub and return to this tab.
+2. Back in the panel click **Install App**, choose your repository on GitHub and return to this tab.
 
 **You should see** "GitHub connected". Click **Continue**. [The same with pictures](github.md).
 

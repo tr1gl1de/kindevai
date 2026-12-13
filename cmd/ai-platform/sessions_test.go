@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -144,5 +146,46 @@ func TestOlderRunnerGetsNoSessionPurge(t *testing.T) {
 	sweepSessions(t, cp, 1)
 	if got := purges(t, cp, runnerID); len(got) != 0 {
 		t.Fatalf("purges %v", got)
+	}
+}
+
+// failingSessions cannot reach the runners of one task.
+type failingSessions struct {
+	runnerSessions
+	task string
+}
+
+func (f failingSessions) PurgeSessions(ctx context.Context, t workflow.Task, ranOn []string) error {
+	if t.ID == f.task {
+		return errors.New("no command log")
+	}
+	return f.runnerSessions.PurgeSessions(ctx, t, ranOn)
+}
+
+// KIN-239: a task whose purge fails is tried again with the next sweep and holds up no other task.
+func TestFailedSessionPurgeHoldsUpNoOtherTask(t *testing.T) {
+	t.Parallel()
+	cp, runnerID, _, clk := chatCP(t, t.TempDir())
+	wireSessionPurge(cp.wf, cp.inst, cp.channel)
+	advertise(t, cp, runnerID, protocol.CommandAssign, protocol.CommandCancel, protocol.CommandSessionsPurge)
+	var ids []string
+	for range 2 {
+		task := plannedTask(t, cp, clk, runnerID, planJSON("Login", "L1", "api/**"))
+		if _, err := cp.wf.CancelTask(t.Context(), task.ID, "not needed"); err != nil {
+			t.Fatal(err)
+		}
+		clk.Add(time.Second)
+		ids = append(ids, task.ID)
+	}
+	clk.Add(2 * time.Hour)
+	works := cp.wf.RunnerSessions
+	cp.wf.RunnerSessions = failingSessions{works.(runnerSessions), ids[0]}
+	if n, err := cp.wf.SweepSessions(t.Context()); err == nil || n != 1 {
+		t.Fatalf("swept %d %v", n, err)
+	}
+	cp.wf.RunnerSessions = works
+	sweepSessions(t, cp, 1)
+	if got := purges(t, cp, runnerID); len(got) != 2 || got[0] != ids[1] || got[1] != ids[0] {
+		t.Fatalf("purges %v, tasks %v", got, ids)
 	}
 }

@@ -38,11 +38,12 @@ func (s *Service) SweepSessions(ctx context.Context) (int, error) {
 	}
 	now, lim := s.now(), s.attachmentLimits()
 	purged := 0
+	var failed []error
 	for _, g := range lim.FinishedGraces() {
 		before := now.Add(-g.Grace)
 		ids, err := s.SessionPurges.FinishedTasksWithSessions(ctx, g.States, before, sweepBatch)
 		if err != nil {
-			return purged, err
+			return purged, errors.Join(append(failed, err)...)
 		}
 		for _, id := range ids {
 			done := false
@@ -66,12 +67,13 @@ func (s *Service) SweepSessions(ctx context.Context) (int, error) {
 				return s.RunnerSessions.PurgeSessions(ctx, t, ranOn)
 			})
 			if err != nil {
-				return purged, fmt.Errorf("purging the CLI sessions of task %s: %w", id, err)
+				failed = append(failed, fmt.Errorf("purging the CLI sessions of task %s: %w", id, err))
+				continue // it is tried again with the next sweep and holds up no other task
 			}
 			if done {
 				purged++
 			}
 		}
 	}
-	return purged, nil
+	return purged, errors.Join(failed...)
 }

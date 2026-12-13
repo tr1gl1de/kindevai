@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 )
 
@@ -92,17 +93,21 @@ func (s *SessionStore) EmptyTrash() error {
 	if ok, err := realDir(root, trashDir); !ok {
 		return err
 	}
-	trash := filepath.Join(s.Root, trashDir)
-	entries, err := os.ReadDir(trash)
+	entries, err := fs.ReadDir(root.FS(), trashDir)
 	if err != nil {
 		return fmt.Errorf("session store: %w", err)
 	}
 	var failed []error
 	for _, e := range entries {
-		if e.IsDir() {
-			unlock(filepath.Join(trash, e.Name())) // an agent may have made a directory read-only
-		}
-		if err := root.RemoveAll(filepath.Join(trashDir, e.Name())); err != nil { // never follows a symlink
+		name := path.Join(trashDir, e.Name())
+		// An agent may have made a directory read-only. Symlinks are not followed.
+		_ = fs.WalkDir(root.FS(), name, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = root.Chmod(p, 0o700)
+			}
+			return nil
+		})
+		if err := root.RemoveAll(name); err != nil { // never follows a symlink
 			failed = append(failed, fmt.Errorf("session store: %w", err))
 		}
 	}

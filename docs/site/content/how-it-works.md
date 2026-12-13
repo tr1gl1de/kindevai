@@ -116,7 +116,7 @@ flowchart LR
 
 | Page | Purpose |
 |---|---|
-| **Overview** | Tasks completed, PRs merged, agent hours, median time to merge; runners, approvals, alerts. |
+| **Overview** | What waits for you, what the agents work on now, the capacity of your machines, metrics, integrations, recent activity. |
 | **Tasks** | Every task, its plan revisions, steps, attempts, output, files and agent time. |
 | **Waiting for you** | Plans and merges waiting for the Owner, what blocks tasks, the agents' queue, alerts. |
 | **Machines**, **GitHub runners** | Servers and the runners on them; GitHub Actions runners. |

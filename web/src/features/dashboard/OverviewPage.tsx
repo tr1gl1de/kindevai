@@ -1,36 +1,33 @@
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { KeptAttachments, OverviewPeriod } from "../../api/types";
+import type { OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
-import { useMediaQuery } from "../../ui/useMediaQuery";
+import { Skeleton } from "../../ui/Skeleton";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
-import { StorageOverviewCard } from "../runners/StorageOverviewCard";
-import { GHRunnersTile } from "../ghRunners/GHRunnersTile";
+import { useAgentQueues } from "../queues/api";
 import { SetupBanner } from "../setup/SetupBanner";
 import { FirstMergeCard } from "./FirstMergeCard";
-import { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
-import { useKeptFiles, useOverview } from "./api";
-import { CliLimitsCard } from "./CliLimitsCard";
-import { IntegrationsCard } from "./IntegrationsCard";
-import { KpiRow, KpiSkeleton } from "./KpiRow";
+import { useKeptFiles, useOverview, useWaitingItems } from "./api";
+import { CapacityCard } from "./CapacityCard";
+import { KpiCard, KpiRow } from "./KpiRow";
+import { SHOWN, useAlertTexts, WaitingCard } from "./WaitingCard";
+import { useOnDemand } from "./useOnDemand";
+import { WORKING_POLL_MS, WorkingCard } from "./WorkingCard";
 import "./dashboard.css";
 
-/** Phones (ux.md breakpoints): the KPI row before the notices. */
-const PHONE = "(max-width: 767.98px)";
-
-const PERIODS: { id: OverviewPeriod; days: number }[] = [
-  { id: "7d", days: 7 },
-  { id: "30d", days: 30 },
-];
+const PATIENCE_MS = 3000;
+const loadDetails = () => import("./details");
 
 /**
- * Home dashboard (KIN-158): what the AI delivered in the period against the one before (KPI row with trends), where
- * the work stands (tasks by state, agent hours per day, recent activity) and, for the Owner, the platform's health
- * (compact storage, integrations). The CLI usage limits tile (KIN-172) joins once a runner reports its usage.
+ * Home (KIN-158, KIN-273), in the order of the questions it answers: what needs me, what runs now and whether it has
+ * where to run (the Owner's capacity), what the AI delivered in the period, then the details: agent hours, tasks by
+ * state, the integrations' real state (Owner) and recent activity. An installation without projects shows the setup
+ * checklist instead of a grid of zeros.
  */
 export function OverviewPage() {
   const { t, i18n } = useTranslation();
@@ -39,125 +36,120 @@ export function OverviewPage() {
   const [period, setPeriod] = useState<OverviewPeriod>("7d");
   const q = useOverview(period);
   const firstRun = q.data?.projects === 0;
-  // KIN-187: the content shows in one step, once the metrics and the cards above them (first merge, setup banner)
-  // are known; until then a skeleton of the whole page holds the place, so nothing moves while it loads.
+  const waiting = useWaitingItems(owner);
+  const hasAlert = waiting.items.slice(0, SHOWN).some((i) => i.alert);
+  const alertText = useAlertTexts(hasAlert);
+  const queues = useAgentQueues(WORKING_POLL_MS);
+
+  // KIN-187: the content shows in one step, once what decides its height is known; until then a skeleton of the whole
+  // page holds the place, so nothing moves while it loads.
   const [firstMergeSettled, setFirstMergeSettled] = useState(!me);
   const [setupSettled, setSetupSettled] = useState(!owner);
+  const [capacitySettled, setCapacitySettled] = useState(!owner);
+  const [integrationsSettled, setIntegrationsSettled] = useState(!owner);
   const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
   const onSetup = useCallback(() => setSetupSettled(true), []);
+  const onCapacity = useCallback(() => setCapacitySettled(true), []);
+  const onIntegrations = useCallback(() => setIntegrationsSettled(true), []);
+  const listsLoading = useFirstLoad(waiting.approvals, waiting.blockers, waiting.alerts, queues);
   const kept = useKeptFiles(me !== undefined);
   const keptFiles = (kept.data?.files ?? 0) > 0;
   // KIN-297: only for the weeks after an upgrade from a version without retention, so the notice and its strings are not
   // in the first load; null: they did not arrive, and the page goes on without them.
-  const [KeptNotice, setKeptNotice] = useState<ComponentType<{ kept: KeptAttachments }> | null>();
-  useEffect(() => {
-    if (!keptFiles) return;
-    Promise.all([import("./KeptFilesNotice"), loadFullCatalogue(i18n)]).then(
-      ([m]) => setKeptNotice(() => m.KeptFilesNotice),
-      () => setKeptNotice(null),
-    );
-  }, [keptFiles, i18n]);
-  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || KeptNotice !== undefined));
+  const loadNotice = useCallback(() => Promise.all([import("./KeptFilesNotice"), loadFullCatalogue(i18n)]).then(([m]) => m), [i18n]);
+  const notice = useOnDemand(loadNotice, keptFiles).got;
+  const keptSettled = !me || kept.isError || (kept.data !== undefined && (!keptFiles || notice !== undefined));
+  const details = useOnDemand(loadDetails);
+  const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
+  const settled =
+    firstMergeSettled && setupSettled && capacitySettled && (integrationsSettled || details.got === null) && keptSettled && !listsLoading &&
+    details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
-  const [revealed, setRevealed] = useState(false);
-  if (!revealed && (q.isError || (!q.isPending && firstMergeSettled && setupSettled && keptSettled))) setRevealed(true);
-  const ready = revealed;
-  // KIN-185: on a phone the metrics come first; the success card and the setup checklist follow the KPI row. The
-  // content is revealed in one step (above), so the order never changes in front of the user.
-  const phone = useMediaQuery(PHONE);
-  const noticesAfterKpi = phone && !firstRun;
-  const notices = (
-    <>
-      {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
-      {owner && <SetupBanner onSettled={onSetup} />}
-      {kept.data && KeptNotice && <KeptNotice kept={kept.data} />}
-    </>
+  const [ready, setReady] = useState(false);
+  if (!ready && (q.isError || (!q.isPending && settled))) setReady(true);
+  // One slow answer does not hold back the rest for long: its card shows its own placeholder.
+  useEffect(() => {
+    const id = setTimeout(() => setReady(true), PATIENCE_MS);
+    return () => clearTimeout(id);
+  }, []);
+
+  const setup = (
+    <SetupBanner
+      onSettled={onSetup}
+      primary={firstRun || waiting.items.length === 0}
+      fallback={firstRun && <NoProjects owner />}
+    />
   );
   return (
     <>
       <PageHeading>{t("overview.title")}</PageHeading>
-      {!ready && <OverviewSkeleton tiles={owner ? 8 : 7} />}
-      <div hidden={!ready}>
-        {!noticesAfterKpi && notices}
-        {q.isError && !q.data ? (
-          <>
-            <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-            {noticesAfterKpi && notices}
-          </>
-        ) : firstRun ? (
-          <EmptyState title={t("overview.noProjectsTitle")}>
-            {owner ? (
-              <>
-                <p>{t("overview.noProjectsOwner")}</p>
-                <Link className={buttonClass("secondary")} to="/setup">
-                  {t("overview.openSetup")}
-                </Link>
-              </>
-            ) : (
-              <p>{t("overview.noProjectsMember")}</p>
-            )}
-          </EmptyState>
+      {!ready && <OverviewSkeleton owner={owner} />}
+      <div className="overview" hidden={!ready}>
+        {firstRun && (owner ? setup : <NoProjects />)}
+        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} primary={!firstRun} />}
+        {/* The checklist and the notices come after what waits for the user, on every screen. */}
+        {!firstRun && owner && setup}
+        {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
+        {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
+        {firstRun ? (
+          owner && (
+            <>
+              <CapacityCard onSettled={onCapacity} optional />
+              {details.got ? <details.got.IntegrationsCard onSettled={onIntegrations} /> : missing}
+            </>
+          )
         ) : (
           <>
-            <div className="overview-toolbar">
-              <fieldset className="segmented period-switch">
-                <legend className="visually-hidden">{t("overview.period")}</legend>
-                {PERIODS.map((p) => (
-                  <label key={p.id}>
-                    <input type="radio" name="overview-period" value={p.id} checked={period === p.id} onChange={() => setPeriod(p.id)} />
-                    {t("overview.days", { count: p.days })}
-                  </label>
-                ))}
-              </fieldset>
-              {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}
-              <p className="trend-note muted">{t("overview.trendNote", { days: PERIODS.find((p) => p.id === period)!.days })}</p>
+            <div className="overview-now">
+              <WorkingCard />
+              {owner && <CapacityCard onSettled={onCapacity} />}
             </div>
-            {q.isError && q.data && (
-              <div className="warning overview-stale">
-                <p role="alert">{t("overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
-                <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
-              </div>
-            )}
-            {q.data ? (
-              <div aria-busy={q.isFetching && q.isPlaceholderData} className="overview-body">
-                <KpiRow o={q.data} />
-                {noticesAfterKpi && notices}
-                <div className="overview-grid">
-                  <AgentHoursChart o={q.data} />
-                  <TasksByState o={q.data} />
-                  <ActivityFeed o={q.data} />
+            <KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData}>
+              {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
+              {q.isError && q.data && (
+                <div className="warning overview-stale">
+                  <p role="alert">{t("overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
+                  <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
                 </div>
-              </div>
-            ) : (
-              noticesAfterKpi && notices
-            )}
+              )}
+              {q.data && <KpiRow o={q.data} />}
+            </KpiCard>
+            <div className="overview-grid">
+              {q.data && details.got && <details.got.AgentHoursChart o={q.data} />}
+              {q.data && details.got && <details.got.TasksByState o={q.data} />}
+              {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
+              {q.data && details.got && <details.got.ActivityFeed o={q.data} />}
+              {missing}
+            </div>
           </>
-        )}
-        {owner && (
-          <div className="overview-grid health">
-            {/* KIN-185: limits and integrations pair up in one row; storage, a line per machine, spans the row under them. */}
-            <CliLimitsCard />
-            <IntegrationsCard />
-            <GHRunnersTile />
-            <StorageOverviewCard />
-          </div>
         )}
       </div>
     </>
   );
 }
 
-/** The period switch, the KPI row and the three activity cards, in their real places and columns. */
-function OverviewSkeleton({ tiles }: { tiles: 7 | 8 }) {
+/** No project yet: the Owner's way to the setup guide, or whom a member asks. */
+function NoProjects({ owner }: { owner?: boolean }) {
+  const { t } = useTranslation();
   return (
-    <>
-      <div className="period-switch-skeleton skeleton-block" aria-hidden="true" />
-      <KpiSkeleton tiles={tiles} />
-      <div className="overview-grid" aria-hidden="true">
-        <div className="card skeleton-card overview-chart-skeleton" />
-        <div className="card skeleton-card overview-chart-skeleton" />
-        <div className="card skeleton-card activity-card overview-activity-skeleton" />
-      </div>
-    </>
+    <EmptyState title={t("overview.noProjectsTitle")}>
+      <p>{t(owner ? "overview.noProjectsOwner" : "overview.noProjectsMember")}</p>
+      {owner && <Link className={buttonClass("primary")} to="/setup">{t("overview.openSetup")}</Link>}
+    </EmptyState>
+  );
+}
+
+/** The blocks in their places: waiting, the pair under it, the metrics and the row of details. */
+function OverviewSkeleton({ owner }: { owner: boolean }) {
+  const { t } = useTranslation();
+  const blocks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => <Skeleton key={i} variant="card" lines={lines} />);
+  return (
+    <div className="overview" aria-busy="true">
+      <p className="visually-hidden">{t("overview.loadingMetrics")}</p>
+      {blocks(1, 6)}
+      <div className="overview-now">{blocks(owner ? 2 : 1, 5)}</div>
+      {blocks(1, 2)}
+      <div className="overview-grid">{blocks(owner ? 3 : 2, 6)}</div>
+    </div>
   );
 }

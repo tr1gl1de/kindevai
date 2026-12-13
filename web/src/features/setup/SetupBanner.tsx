@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
+import { buttonClass } from "../../ui/Button";
 import { FormAlert } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Meter } from "../../ui/Meter";
@@ -14,18 +15,24 @@ import "./setup.css";
  * Overview: the "Finish setup N/4" checklist for the Owner while setup is incomplete and the guide was not dismissed
  * (KIN-146, KIN-162): each step from the real state, linking into its wizard step.
  */
-export function SetupBanner({ onSettled }: { onSettled?: () => void }) {
+export function SetupBanner({ onSettled, primary = true, fallback = null }: {
+  onSettled?: () => void;
+  /** Its button is the page's main one (KIN-273): not while something else waits for the user. */
+  primary?: boolean;
+  /** Shown in its place while the checklist is dismissed or cannot be read. */
+  fallback?: ReactNode;
+}) {
   const guide = useSetupGuide();
   // KIN-187 (onSettled must be a stable callback): the Overview reveals its content once it knows whether the banner shows, so nothing moves under it.
   const hidden = guide.isError || guide.data?.dismissed === true;
   useEffect(() => {
     if (hidden) onSettled?.();
   }, [hidden, onSettled]);
-  if (!guide.data || guide.data.dismissed) return null;
-  return <Progress onSettled={onSettled} />;
+  if (hidden) return fallback;
+  return guide.data ? <Progress onSettled={onSettled} primary={primary} fallback={fallback} /> : null;
 }
 
-function Progress({ onSettled }: { onSettled?: () => void }) {
+function Progress({ onSettled, primary, fallback }: { onSettled?: () => void; primary: boolean; fallback: ReactNode }) {
   const { t } = useTranslation();
   const progress = useSetupProgress();
   useEffect(() => {
@@ -36,7 +43,7 @@ function Progress({ onSettled }: { onSettled?: () => void }) {
   const [error, setError] = useState<string>();
   const steps = progress.steps;
   // Loading or a failed read: the other Overview cards report errors; the banner just waits.
-  if (!steps) return null;
+  if (!steps) return progress.pending ? null : fallback;
   const done = doneCount(steps);
   if (done === steps.length) return null;
   const title = t("setupGuide.bannerTitle", { done, total: steps.length });
@@ -63,7 +70,7 @@ function Progress({ onSettled }: { onSettled?: () => void }) {
       </ol>
       <FormAlert message={error} />
       <div className="form-actions">
-        <Link className="button primary" to="/setup">
+        <Link className={buttonClass(primary ? "primary" : "secondary")} to="/setup">
           {t("setupGuide.bannerOpen")}
         </Link>
         <button

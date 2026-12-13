@@ -79,7 +79,7 @@ describe("pages while their data is pending", () => {
     expect(container.querySelector("main [aria-busy='true'] .skeleton-block")).not.toBeNull();
   });
 
-  it("shows the overview's KPI tiles as shared skeleton shapes while it loads", async () => {
+  it("shows the overview's blocks as shared skeleton shapes while it loads", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/overview", async () => {
@@ -89,7 +89,7 @@ describe("pages while their data is pending", () => {
     );
     const { container } = await renderApp("/");
     await screen.findByRole("heading", { level: 1 });
-    expect(container.querySelectorAll("main [aria-busy='true'] .skeleton-tile .skeleton-block").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("main [aria-busy='true'] .skeleton-card .skeleton-block").length).toBeGreaterThan(0);
     expect(screen.queryByText("Loading…", { ignore: ".visually-hidden" })).toBeNull();
   });
 });

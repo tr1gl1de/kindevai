@@ -9,6 +9,8 @@ export interface OverviewLayout {
   deltas: string[];
   /** Rows of KPI tiles with unequal heights or an empty cell: "row N: …". */
   rows: string[];
+  /** The bottom of the metrics, the fourth block: everything up to it answers "what now" (KIN-273). */
+  metricsBottom: number;
   /** The bottom of the overview's content in document pixels. */
   contentBottom: number;
 }
@@ -43,6 +45,7 @@ export function measureOverview(page: Page): Promise<OverviewLayout> {
     }
     const main = document.querySelector("main");
     const last = main?.lastElementChild?.getBoundingClientRect();
-    return { deltas, rows, contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY) };
+    const metrics = document.querySelector(".kpi-section")?.getBoundingClientRect();
+    return { deltas, rows, metricsBottom: Math.round((metrics?.bottom ?? 0) + window.scrollY), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY) };
   });
 }

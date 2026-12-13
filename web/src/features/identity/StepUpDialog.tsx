@@ -171,6 +171,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       role="alertdialog"
       describedBy={id}
       initialFocus="control"
+      still
       onClose={onCancel}
       footer={
         <button type="button" className="button" onClick={onCancel}>

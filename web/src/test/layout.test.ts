@@ -254,7 +254,7 @@ describe("motion", () => {
 
   it("times every animation with a motion token (KIN-161: spinner aside)", () => {
     const offenders = all
-      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner")
+      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner" && r.decls.animation !== "none")
       .filter((r) => !/var\(--motion-(fast|base|slow)\)/.test(r.decls.animation!))
       .map((r) => `${r.file} ${r.selector} { animation: ${r.decls.animation} }`);
     expect(offenders).toEqual([]);
@@ -275,5 +275,36 @@ describe("motion", () => {
     const reduced = all.filter((r) => r.media === "@media (prefers-reduced-motion: reduce)" && r.selector === "*");
     expect(reduced.map((r) => r.decls.transition)).toContain("none !important");
     expect(reduced.map((r) => r.decls.animation)).toContain("none !important");
+    // KIN-272: '*' matches no pseudo-element. One rule each: an unknown one voids the whole selector list.
+    for (const pseudo of ["*::before", "*::after", "*::backdrop", "*::-webkit-progress-value", "::view-transition-group(*)", "::view-transition-old(*)", "::view-transition-new(*)"]) {
+      const own = all.filter((r) => r.media === "@media (prefers-reduced-motion: reduce)" && r.selector === pseudo);
+      expect([pseudo, ...own.map((r) => [r.decls.animation, r.decls.transition])]).toEqual([pseudo, ["none !important", "none !important"]]);
+    }
+  });
+
+  it("opens a dialog in 180 ms, a sheet from the bottom edge, and closes both in 120 ms (KIN-272)", () => {
+    const phone = "@media (max-width: 767.98px)";
+    expect(decl(".dialog", "animation")).toBe("dialog-in var(--motion-base) var(--ease-enter)");
+    expect(decl(".dialog[data-leaving]", "animation")).toBe("dialog-out var(--motion-fast) var(--ease-exit) forwards");
+    expect(decl(".dialog", "animation-name", phone)).toBe("sheet-in");
+    expect(decl(".dialog[data-leaving]", "animation-name", phone)).toBe("sheet-out");
+    expect(decl(".dialog[data-still]", "animation")).toBe("none");
+    expect(decl(".dialog[data-still]::backdrop", "animation")).toBe("none");
+  });
+
+  it("moves by transform and opacity only, so nothing is laid out again (KIN-272)", () => {
+    // Colours of a control or a new row repaint in place; a meter's fill is drawn inside the native bar.
+    const paint = /^(opacity|transform|color|background-color|border-color|box-shadow|filter)$/;
+    const offenders = all
+      .filter((r) => r.decls.transition !== undefined && r.selector !== ".meter-track::-webkit-progress-value" && !r.media.includes("prefers-reduced-motion"))
+      .flatMap((r) => r.decls.transition!.split(/,(?![^(]*\))/).map((x) => [r, x.trim().split(/\s/)[0]!] as const))
+      .filter(([, prop]) => prop !== "none" && !paint.test(prop))
+      .map(([r, prop]) => `${r.file} ${r.selector}: ${prop}`);
+    expect(offenders).toEqual([]);
+    const frames = Object.entries(sheets).flatMap(([file, css]) =>
+      [...css.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)/g)].flatMap((m) => [...m[2]!.matchAll(/([\w-]+)\s*:/g)].map((d) => [`${file} ${m[1]}`, d[1]!] as const)),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter(([, prop]) => !paint.test(prop))).toEqual([]);
   });
 });

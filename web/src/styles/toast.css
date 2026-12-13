@@ -40,6 +40,16 @@
 .notice[data-leaving="true"] {
   opacity: 0;
   transform: translateY(8px);
+  transition-timing-function: var(--ease-exit);
+}
+/* KIN-272: at the top edge they come down from it and go back. */
+.notices[data-edge="top"] .notice {
+  @starting-style {
+    transform: translateY(-8px);
+  }
+}
+.notices[data-edge="top"] .notice[data-leaving="true"] {
+  transform: translateY(-8px);
 }
 .notice-text {
   min-width: 0;

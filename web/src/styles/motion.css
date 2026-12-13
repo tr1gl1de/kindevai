@@ -1,5 +1,35 @@
+/* Reduced motion: every change shows at once. `*` matches no pseudo-element, so each has a rule of its own (one unknown
+   to the browser voids a whole selector list). Scripts ask ui/motion/motion.ts, as no style rule stops them. */
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
+    transition: none !important;
+  }
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  *::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+  *::-webkit-progress-value {
+    animation: none !important;
+    transition: none !important;
+  }
+  ::view-transition-group(*) {
+    animation: none !important;
+    transition: none !important;
+  }
+  ::view-transition-old(*) {
+    animation: none !important;
+    transition: none !important;
+  }
+  ::view-transition-new(*) {
     animation: none !important;
     transition: none !important;
   }

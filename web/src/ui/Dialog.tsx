@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { leave } from "./motion/motion";
 import { NoticeRegion } from "./notify";
 
 export interface DialogProps {
@@ -24,6 +25,8 @@ export interface DialogProps {
   headerEnd?: ReactNode;
   /** The buttons, the main one last; they stay in view while the content scrolls. */
   footer?: ReactNode;
+  /** Opens and closes without motion: what confirms who the user is (step-up). */
+  still?: boolean;
 }
 
 /**
@@ -31,14 +34,14 @@ export interface DialogProps {
  * the focus inside. Escape closes; the focus returns to where it was. On a phone it is a sheet at the bottom edge.
  * Messages (ui/notify) show and are announced inside it, as the page's status region is inert.
  */
-export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer }: DialogProps) {
+export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer, still }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // The dialog opens once: a new onClose each render (inline callbacks) must not move the focus out of a field.
-  const latest = useRef({ onClose, initialFocus, returnFocus });
+  const latest = useRef({ onClose, initialFocus, returnFocus, still });
   useEffect(() => {
-    latest.current = { onClose, initialFocus, returnFocus };
+    latest.current = { onClose, initialFocus, returnFocus, still };
   });
 
   // Layout effects, as their cleanup runs while the dialog is still in the page: close() lets go of the inert page
@@ -65,6 +68,7 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     return () => {
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("close", onNativeClose);
+      if (!latest.current.still) leave(dialog);
       dialog.close();
       const back = latest.current.returnFocus ?? opener;
       // The opener may be gone (an empty state that got its first row): then the page's heading.
@@ -73,7 +77,7 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
   }, []);
 
   return createPortal(
-    <dialog ref={ref} role={role} aria-labelledby={`${id}-title`} aria-describedby={describedBy} className={`dialog dialog-${size}`}>
+    <dialog ref={ref} role={role} aria-labelledby={`${id}-title`} aria-describedby={describedBy} className={`dialog dialog-${size}`} data-still={still || undefined}>
       <div className="dialog-head">
         {icon}
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>

@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { DURATION } from "./motion/motion";
+import { useEnterMotion } from "./motion/useEnterMotion";
 import { useTabRow } from "./useTabRow";
 
 export interface TabItem {
@@ -39,6 +41,11 @@ export function Tabs({
 
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const more = useTabRow(list, (id) => refs.current.get(id), currentId);
+
+  // The new panel comes from the side its tab is on (KIN-272).
+  const panel = useRef<HTMLDivElement>(null);
+  const at = (id: string | undefined) => tabs.findIndex((x) => x.id === id);
+  useEnterMotion(panel, currentId, (from) => ({ opacity: 0, transform: `translateX(${at(currentId) < at(from) ? -8 : 8}px)` }), DURATION.fast);
 
   const choose = (id: string, focus = false) => {
     focusNext.current = focus ? id : null;
@@ -86,7 +93,7 @@ export function Tabs({
         })}
       </div>
       {current && (
-        <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current.id}`} tabIndex={0} className="tab-panel">
+        <div ref={panel} role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current.id}`} tabIndex={0} className="tab-panel">
           {current.content}
         </div>
       )}

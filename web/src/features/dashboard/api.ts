@@ -1,9 +1,8 @@
 import { useEffect } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { BlockerList, KeptAttachments, Overview, OverviewPeriod } from "../../api/types";
-import { useAlerts } from "../alerts/api";
-import { useApprovals } from "../approvals/api";
+import type { KeptAttachments, Overview, OverviewPeriod } from "../../api/types";
+import { useWaiting } from "../inbox/useWaiting";
 import { useIntegrations } from "../integrations/queries";
 import { waitingItems } from "./waiting";
 
@@ -19,21 +18,11 @@ export function useOverview(period: OverviewPeriod) {
 
 const MINUTE_MS = 60_000;
 
-/** What the Overview's "Waiting for you" is made of (waiting.ts), refreshed every minute; integrations are the Owner's. */
+/** What the Overview's "Waiting for you" is made of: the inbox (KIN-274) and the Owner's broken connections. */
 export function useWaitingItems(owner: boolean) {
-  const approvals = useApprovals("pending", MINUTE_MS);
-  // The address and key of the blockers page filtered to "for me", so it opens with what is already here.
-  const blockers = useQuery({
-    queryKey: ["blockers", "?mine=1"] as const,
-    queryFn: ({ signal }) => api<BlockerList>("GET", "/api/blockers?mine=1", undefined, signal),
-    refetchInterval: MINUTE_MS,
-  });
-  const alerts = useAlerts("active");
+  const { items: inbox, approvals, blockers, alerts } = useWaiting(MINUTE_MS);
   const integrations = useIntegrations({ enabled: owner, interval: MINUTE_MS });
-  const items = waitingItems({
-    owner, approvals: approvals.data, blockers: blockers.data?.blockers, alerts: alerts.data, ...integrations.data,
-  });
-  return { items, approvals, blockers, alerts, integrations };
+  return { items: waitingItems(inbox, integrations.data), inbox, approvals, blockers, alerts, integrations };
 }
 
 /** Files from before the retention rules that an upgrade keeps for a while (KIN-297). */

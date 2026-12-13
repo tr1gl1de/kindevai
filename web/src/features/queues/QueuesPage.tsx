@@ -7,8 +7,9 @@ import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
-import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { agentLabel } from "../../ui/labels";
+import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
@@ -29,7 +30,7 @@ export function QueuesPage() {
   const loading = useFirstLoad(q, useProjects()); // the projects' names are in every row
   return (
     <div className="queues-page">
-      <PageHeading>{t("queues.title")}</PageHeading>
+      <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} title={t("queues.title")} />
       <p className="muted">{t("queues.intro")}</p>
       {q.isPending || loading ? (
         <Skeleton variant="card" lines={4} />

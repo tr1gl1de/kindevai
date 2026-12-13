@@ -83,18 +83,18 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Waiting for you" });
-    expect(within(nav).getByRole("link", { name: /^Approvals/ })).toBeInTheDocument(); // the name carries the waiting count
-    const rows = await screen.findAllByRole("link", { name: "Add billing tables" });
-    expect(rows).toHaveLength(2);
-    const execRow = rows[0]!.closest("tr")!;
-    expect(within(execRow).getByText("Run the plan")).toBeInTheDocument();
-    expect(within(execRow).getByText("L2")).toBeInTheDocument();
-    expect(within(rows[1]!.closest("tr")!).getByText("Merge into dev")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Waiting for you" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Show what waits" });
+    expect(within(nav).getByRole("link", { name: /^Decisions/ })).toHaveAttribute("aria-current", "page"); // the name carries the waiting count
+    // KIN-274: the requests of one task are one entry, each with its own decision.
+    const entry = await screen.findByRole("article", { name: "Add billing tables" });
+    expect(within(entry).getByText("Run the plan")).toBeInTheDocument();
+    expect(within(entry).getAllByText("L2")).toHaveLength(2);
+    expect(within(entry).getByText("Merge into dev")).toBeInTheDocument();
+    expect(within(entry).queryByRole("button")).not.toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(rows[0]!);
+    await user.click(within(entry).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
     expect(screen.getByText(/raised from L1 to L2/i)).toBeInTheDocument();
     expect(screen.getByText("**/migrations/**")).toBeInTheDocument();
@@ -253,7 +253,7 @@ describe("approval center in Russian", () => {
   it("translates the list", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals", () => json([exec])));
     await renderApp("/approvals", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Согласования" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ждут вас" })).toBeInTheDocument();
     expect(await screen.findByText("Выполнение плана")).toBeInTheDocument();
   });
 });

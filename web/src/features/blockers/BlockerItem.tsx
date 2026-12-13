@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -16,16 +17,20 @@ function issueHref(key: string) {
   return `/issues/${encodeURIComponent(key)}`;
 }
 
+/** What the blocker's link does: "Review and decide", "Open CI status". */
+export function blockerAction(t: TFunction, b: Blocker): string {
+  const to = destination(b.where.href);
+  return to === "approval" && b.actionable
+    ? t("blockers.decide")
+    : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
+}
+
 /** One blocker: the task it holds, then what holds it, who acts, what to do and where. Task texts are untrusted: text only. */
 export function BlockerItem({ b }: { b: Blocker }) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const own = b.taskId ? `/tasks/${encodeURIComponent(b.taskId)}` : b.issue ? issueHref(b.issue.key) : undefined;
   const detail = blockerDetail(b);
-  const to = destination(b.where.href);
-  const action = to === "approval" && b.actionable
-    ? t("blockers.decide")
-    : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
   return (
     <li className="card blocker">
       <article aria-labelledby={title}>
@@ -81,7 +86,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
         )}
         <p className="blocker-action">
           <Link to={b.where.href} className={buttonClass("secondary")}>
-            {action}{" "}
+            {blockerAction(t, b)}{" "}
             <span className="visually-hidden">{t("blockers.openFor", { title: b.title })}</span>
           </Link>
         </p>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Alert, Approval, Blocker, GitHubApp } from "../../api/types";
-import { waitingItems } from "./waiting";
+import { collectWaiting } from "../inbox/waiting";
+import { waitingItems as rows } from "./waiting";
 
 const approval = (a: Partial<Approval>): Approval => ({
   id: "a1", projectId: "p1", projectName: "Web", taskId: "t1", taskTitle: "Add login", planRevision: 1, planHash: "h", scope: "execute",
@@ -14,6 +15,8 @@ const alert = (a: Partial<Alert>): Alert => ({
   id: "l1", kind: "runner_unreachable", severity: "warning", subject: "r1", details: {}, state: "OPEN", occurrences: 1,
   firstSeenAt: "2026-12-07T09:00:00Z", lastSeenAt: "2026-12-07T09:30:00Z", ackedAt: null, closedAt: null, canManage: true, ...a,
 });
+type Sources = Parameters<typeof collectWaiting>[0] & { github?: GitHubApp };
+const waitingItems = ({ github, ...inbox }: Sources) => rows(collectWaiting(inbox), { github });
 const none = { owner: true, approvals: [], blockers: [], alerts: [] };
 const keys = (o: Partial<Parameters<typeof waitingItems>[0]>) => waitingItems({ ...none, ...o }).map((i) => i.key);
 
@@ -58,6 +61,9 @@ describe("what waits for the user (KIN-273)", () => {
   it("tells an approval of extra files from one of a plan or a merge", () => {
     const what = (a: Partial<Approval>) => waitingItems({ ...none, approvals: [approval(a)] })[0]!.what;
     expect(what({ reason: "scope_exceeded" })).toBe("approval_scope");
-    expect(what({ scope: "integrate_dev" })).toBe("approval_merge");
+    // A merge waits once the work is verified: then a blocker names it.
+    const merge = { approvals: [approval({ scope: "integrate_dev" })], blockers: [blocker({ kind: "approval_merge", taskId: "t1", where: { href: "/approvals/a1" } })] };
+    expect(waitingItems({ ...none, ...merge })[0]!.what).toBe("approval_merge");
+    expect(waitingItems({ ...none, ...merge, blockers: [] })).toEqual([]);
   });
 });

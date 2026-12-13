@@ -29,7 +29,7 @@ flowchart TD
 |---|---|---|
 | **Intake** | Issues with the project's trigger tag are polled every 60 s (webhook optional). The task runs for the platform account linked to **whoever applied the tag**, if that account may start AI in the project. | Tasks, project page |
 | **Plan** | The planner CLI runs read-only in a worktree. Its context (issue, KB articles) is fenced as **untrusted text** that cannot change rules, scope or permissions. An invalid plan gets one repeat, then the task fails. | Task page → plan revisions |
-| **Approve** | A deterministic Policy Evaluator applies the project's rules (paths, migrations, auth, schema): it can only **raise** the AI's risk level. L2/L3 wait on **Approvals**. A newer revision supersedes pending approvals. | Approvals, Telegram |
+| **Approve** | A deterministic Policy Evaluator applies the project's rules (paths, migrations, auth, schema): it can only **raise** the AI's risk level. L2/L3 wait under **Waiting for you → Decisions**. A newer revision supersedes pending approvals. | Approvals, Telegram |
 | **Discuss** | Before approving, chat with the planner about the plan; a new JSON plan in its answer becomes the next revision (it cannot lower the risk). | Task page → plan chat |
 | **Implement** | The step runs on an approved runner granted the project, with the needed CLI, on its own branch. Files outside the approved scope stop the step until you approve them. | Task page → attempts, output |
 | **Test** | After the CLI, the runner runs the repository's test command itself and reports exit code and output. A missing or failing result fails the attempt. | Task page → test evidence |

@@ -61,10 +61,10 @@ describe("waiting for you", () => {
     expect(within(rows[1]!).getByRole("link", { name: "Open: Fix VAT export" })).toHaveAttribute("href", "/tasks/t2");
     expect(rows[2]).toHaveTextContent("Runner build-01 is unreachable (no heartbeats)");
     expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
-    // The lists behind it, with everything they hold.
-    expect(within(card).getByRole("link", { name: "Approvals: 2" })).toHaveAttribute("href", "/approvals");
+    // The lists behind it, with what waits in each (one task with two requests is one decision).
+    expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
     expect(within(card).getByRole("link", { name: "Blockers: 1 of 4" })).toHaveAttribute("href", "/blockers?mine=1");
-    expect(within(card).getByRole("link", { name: "Alerts: 1" })).toHaveAttribute("href", "/alerts");
+    expect(within(card).getByRole("link", { name: "Failures: 1" })).toHaveAttribute("href", "/alerts");
     await expectAccessible(container);
   });
 

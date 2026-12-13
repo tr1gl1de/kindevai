@@ -11,11 +11,11 @@ const keys = {
 };
 
 /** Alerts visible to the signed-in user; refreshed every minute so the navigation count stays current. */
-export function useAlerts(filter: AlertFilter) {
+export function useAlerts(filter: AlertFilter, pollMs = 60_000) {
   return useQuery({
     queryKey: keys.list(filter),
     queryFn: ({ signal }) => api<Alert[]>("GET", `/api/alerts?state=${filter}`, undefined, signal),
-    refetchInterval: 60_000,
+    refetchInterval: pollMs,
   });
 }
 

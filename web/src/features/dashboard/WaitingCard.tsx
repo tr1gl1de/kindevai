@@ -11,6 +11,7 @@ import { useHighlightNew } from "../../ui/useHighlightNew";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { Facts } from "./Facts";
 import { LoadProblem } from "./LoadProblem";
+import { isOpenFor } from "../inbox/waiting";
 import type { useWaitingItems } from "./api";
 import { useOnDemand } from "./useOnDemand";
 import type { WaitingItem } from "./waiting";
@@ -38,21 +39,23 @@ export function useAlertTexts(needed: boolean): AlertText | null | undefined {
  */
 export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: Waiting; owner: boolean; alertText: AlertText | null | undefined; primary: boolean }) {
   const { t } = useTranslation();
-  const { items, approvals, blockers, alerts, integrations } = waiting;
+  const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
   const shown = items.slice(0, useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
   const list = useRef<HTMLUListElement>(null);
   useHighlightNew(list, shown.map((i) => i.key));
   // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
   const queries = owner ? [approvals, blockers, alerts, integrations] : [approvals, blockers, alerts];
-  const open = alerts.data?.filter((a) => a.state === "OPEN").length ?? 0;
+  // The numbers of the menu and of the filters behind the links; a broken connection is in neither.
+  const open = alerts.data?.filter(isOpenFor).length ?? 0;
+  const decisions = inbox.filter((i) => i.entries.some((e) => e.type === "approval" && e.ready)).length;
   const held = blockers.data?.summary;
   return (
     <Card
-      title={items.length > 0 ? `${t("nav.inbox")} · ${items.length}` : t("nav.inbox")}
+      title={inbox.length > 0 ? `${t("nav.inbox")} · ${inbox.length}` : t("nav.inbox")}
       className="waiting-card"
       actions={
         <>
-          {!!approvals.data?.length && <Link to="/approvals">{t("overview.waitingApprovals", { count: approvals.data.length })}</Link>}
+          {decisions > 0 && <Link to="/approvals">{t("overview.waitingApprovals", { count: decisions })}</Link>}
           {!!held?.total && (
             <Link to={held.mine > 0 ? "/blockers?mine=1" : "/blockers"}>{t("overview.waitingBlockers", { total: held.total, mine: held.mine })}</Link>
           )}

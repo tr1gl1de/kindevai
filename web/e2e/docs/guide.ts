@@ -341,12 +341,12 @@ export const shots: Shot[] = [
     marks: [field("issue.titleLabel"), at("issue.descriptionLabel", (s, t) => s.getByRole("textbox", { name: t("issue.descriptionLabel"), exact: true })), button("issue.save")],
   },
   { key: "card-run", screen: { path: () => "/issues/PAY-2" }, crop: region("issue.agentPanel"), marks: [button("issue.run")] },
-  { key: "approvals", screen: { path: () => "/approvals" }, height: 640, marks: [menu("nav.inbox"), at("approvals.scope_execute", (s, t) => s.getByRole("row").filter({ hasText: t("approvals.scope_execute") }).first())] },
+  { key: "approvals", screen: { path: () => "/approvals" }, height: 640, marks: [menu("nav.inbox"), at("approvals.scope_execute", (s, t) => s.locator(".inbox-entry").filter({ hasText: t("approvals.scope_execute") }).first())] },
   {
     key: "approval",
     screen: { path: () => "/approvals" },
     act: async (page, t) => {
-      await page.getByRole("row").filter({ hasText: "Encrypt card fingerprints at rest" }).filter({ hasText: t("approvals.scope_execute") }).getByRole("link").first().click();
+      await page.getByRole("link", { name: `(${t("approvals.scope_execute")}: Encrypt card fingerprints at rest)` }).click();
       await page.getByRole("button", { name: start(visibleName(t("approvals.approve"))) }).waitFor();
     },
     crop: (page, t) => page.getByRole("form", { name: t("approvals.decideTitle") }),

@@ -53,12 +53,12 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 ## 4. Approve { #approve }
 
-A plan that waits shows up under **Waiting for you → Approvals**, and in [Telegram](telegram.md) if it is connected.
+A plan that waits shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
 
-![The Approvals page: 1 the menu item with the number of waiting requests, 2 a plan that waits](shot:approvals)
+![Decisions: 1 the menu item with the number of things that wait, 2 a plan that waits](shot:approvals)
 
-1. Open **Waiting for you → Approvals**.
-2. Click the task in the row **Run the plan**. Read what the agent wants to change and in which files.
+1. Open **Waiting for you → Decisions**.
+2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
 
 ![Your decision: 1 approve, 2 reject](shot:approval)
 
@@ -70,7 +70,7 @@ Then decide:
 Is something unclear? Open the task and write to the AI in the plan chat. Its answer can change the plan. Then you approve
 the new revision.
 
-A risky task asks twice: first **Run the plan**, later **Merge into dev**. Should the agent not ask in this project? The
+A risky task asks twice: first **Run the plan**, later **Merge into dev**. Both are under the task; the second can be decided once CI and the review have passed. Should the agent not ask in this project? The
 Owner can [let it work alone](autonomy.md).
 
 ## 5. Watch or do something else

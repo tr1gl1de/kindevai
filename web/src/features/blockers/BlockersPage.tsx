@@ -4,7 +4,7 @@ import type { BlockerKind, BlockerList, BlockerWhoKind, Project } from "../../ap
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
-import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
@@ -20,7 +20,7 @@ import "./blockers.css";
 type ChangeFilters = (patch: Partial<BlockerFilters>) => void;
 
 /**
- * Who and where blocks which task (KIN-247, KB KIN-A-33 F4): one entry per blocker with what holds the task, who acts,
+ * "Blockers" of Waiting for you: who and where blocks which task (KIN-247, KB KIN-A-33 F4): one entry per blocker with what holds the task, who acts,
  * what to do and a link to the place, the caller's own first. The filters and the order live in the URL.
  */
 export function BlockersPage() {
@@ -33,7 +33,6 @@ export function BlockersPage() {
 
   return (
     <div className="blockers-page">
-      <PageHeading>{t("blockers.title")}</PageHeading>
       <p className="muted">{t("blockers.intro")}</p>
       <BlockerFilterBar filters={filters} onChange={set} summary={list.data?.summary} projects={projects.data ?? []} />
       {list.isPending ? (

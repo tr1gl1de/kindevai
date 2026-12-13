@@ -20,6 +20,7 @@ export function parentPath(pathname: string): string | null {
   const detail = DETAIL.exec(pathname);
   if (detail) return `/${detail[1]}`;
   if (pathname.startsWith("/audit/")) return "/audit";
+  if (pathname === "/queues") return "/inbox"; // KIN-274: opened from "Waiting for you"
   // KIN-271: a section of the settings hub.
   return navPageOf(pathname) === "settings" && pathname !== "/settings" ? "/settings" : null;
 }

@@ -1,11 +1,17 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
 import type { Approval } from "../../api/types";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
-import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useUrlParams } from "../../ui/useUrlParams";
+import { Incomplete } from "../inbox/Incomplete";
+import { useWaiting } from "../inbox/useWaiting";
+import { groupApprovals } from "../inbox/waiting";
+import { WaitingList } from "../inbox/WaitingList";
 import { useApprovals, type ApprovalFilter } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
 import { Skeleton } from "../../ui/Skeleton";
@@ -14,15 +20,16 @@ import { Intro } from "../../ui/Intro";
 
 const filters: ApprovalFilter[] = ["pending", "decided", "all"];
 
-/** Approval Center list: the Owner sees every project; a Project Admin sees the projects they administer. */
+/**
+ * "Decisions" of Waiting for you (the Approval Center): the Owner sees every project; a Project Admin sees the projects
+ * they administer. What waits is grouped by task; `?state=decided|all` is the history.
+ */
 export function ApprovalsPage() {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<ApprovalFilter>("pending");
-  const list = useApprovals(filter);
-
+  const [params, change] = useUrlParams();
+  const filter = filters.find((f) => f === params.get("state")) ?? "pending";
   return (
     <>
-      <PageHeading>{t("approvals.title")}</PageHeading>
       <Intro text={t("approvals.intro")} more={t("approvals.introMore")} />
       <FilterBar
         label={t("approvals.filters")}
@@ -30,27 +37,60 @@ export function ApprovalsPage() {
           <Segmented
             label={t("approvals.filterLabel")}
             value={filter}
-            onChange={setFilter}
+            onChange={(f) => change((p) => (f === "pending" ? p.delete("state") : p.set("state", f)))}
             options={filters.map((f) => ({ value: f, label: t(`approvals.filter_${f}`) }))}
           />
         }
       />
-      {list.isPending ? (
-        <Skeleton variant="table" columns={4} />
-      ) : list.isError ? (
-        <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
-      ) : list.data.length === 0 ? (
-        <EmptyState
-          title={t(filter === "pending" ? "approvals.emptyPending" : "approvals.emptyOther")}
-          mood={filter === "pending" ? "success" : "idle"}
-        >
-          {filter === "pending" && <p>{t("approvals.emptyPendingText")}</p>}
-        </EmptyState>
-      ) : (
-        <ApprovalTable items={list.data} />
+      {filter === "pending" ? <Pending /> : <History filter={filter} />}
+    </>
+  );
+}
+
+/** The requests of one task together, each with the link to its own page: nothing is decided from the list. */
+function Pending() {
+  const { t } = useTranslation();
+  const { approvals, blockers, owner } = useWaiting();
+  const loading = useFirstLoad(approvals, blockers);
+  const later = useId();
+  if (approvals.isPending || loading) return <Skeleton variant="card" lines={3} />;
+  if (!approvals.data) return <ErrorState message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />;
+  if (approvals.data.length === 0) {
+    return owner ? (
+      <EmptyState title={t("approvals.emptyPending")} mood="success">
+        <p>{t("approvals.emptyPendingText")}</p>
+      </EmptyState>
+    ) : (
+      <EmptyState title={t("approvals.emptyPending")}>
+        <p>{t("approvals.emptyNotOwner")}</p>
+      </EmptyState>
+    );
+  }
+  const groups = groupApprovals(approvals.data, blockers.data?.blockers, owner);
+  return (
+    <>
+      {/* Without the blockers it is unknown which merges can be decided already. */}
+      {owner && <Incomplete parts={[{ name: "blockers", query: blockers }]} />}
+      {!owner && <p className="muted">{t("approvals.ownerOnly")}</p>}
+      {groups.ready.length > 0 ? <WaitingList items={groups.ready} owner={owner} /> : <p className="muted">{t("approvals.emptyPending")}</p>}
+      {groups.later.length > 0 && (
+        <section aria-labelledby={later} className="page-section">
+          <h2 id={later}>{t("approvals.later")}</h2>
+          <p className="muted">{t("approvals.integrateWait")}</p>
+          <WaitingList items={groups.later} owner={owner} level={3} />
+        </section>
       )}
     </>
   );
+}
+
+function History({ filter }: { filter: ApprovalFilter }) {
+  const { t } = useTranslation();
+  const list = useApprovals(filter);
+  if (list.isPending) return <Skeleton variant="table" columns={4} />;
+  if (list.isError) return <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
+  if (list.data.length === 0) return <EmptyState title={t("approvals.emptyOther")} />;
+  return <ApprovalTable items={list.data} />;
 }
 
 function ApprovalTable({ items }: { items: Approval[] }) {

@@ -1,36 +1,34 @@
-import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Alert, AlertAction, AlertSeverity } from "../../api/types";
+import type { Alert, AlertSeverity } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
-import { Button } from "../../ui/Button";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { useNotify } from "../../ui/notify";
-import { AnalysisDialog, AnalysisStatus } from "./AnalysisDialog";
-import { useAlertText } from "./alertText";
-import { useAlertAction, useAlerts, type AlertFilter } from "./api";
 import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
 import { NameText } from "../../ui/CliText";
-import { Menu } from "../../ui/Menu";
+import { useUrlParams } from "../../ui/useUrlParams";
+import { AlertActions, useAlertActions } from "./AlertActions";
+import { useAlerts, type AlertFilter } from "./api";
+import { useAlertText } from "./alertText";
 
 const filters: AlertFilter[] = ["active", "all"];
 
 /**
- * Alert Center: anomalies the platform found. The Owner sees platform alerts (runners, storage) and every project;
- * other users see their projects' alerts. Alert First: nothing acts on an alert automatically.
+ * "Failures" of Waiting for you (the Alert Center): anomalies the platform found. The Owner sees platform alerts
+ * (runners, storage) and every project; other users see their projects' alerts. Alert First: nothing acts on an alert
+ * automatically. `?state=all` keeps the closed ones in view.
  */
 export function AlertsPage() {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<AlertFilter>("active");
+  const [params, change] = useUrlParams();
+  const filter: AlertFilter = params.get("state") === "all" ? "all" : "active";
   const list = useAlerts(filter);
   return (
     <>
-      <PageHeading>{t("alerts.title")}</PageHeading>
       <Intro text={t("alerts.intro")} more={t("alerts.introMore")} />
       <FilterBar
         label={t("alerts.filters")}
@@ -38,7 +36,7 @@ export function AlertsPage() {
           <Segmented
             label={t("alerts.filterLabel")}
             value={filter}
-            onChange={setFilter}
+            onChange={(f) => change((p) => (f === "all" ? p.set("state", f) : p.delete("state")))}
             options={filters.map((f) => ({ value: f, label: t(`alerts.filter_${f}`) }))}
           />
         }
@@ -61,27 +59,12 @@ export function AlertsPage() {
   );
 }
 
-const actions: AlertAction[] = ["acknowledge", "resolve", "dismiss"];
 const severityRank: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 
 function AlertTable({ items }: { items: Alert[] }) {
   const { t } = useTranslation();
   const text = useAlertText();
-  const act = useAlertAction();
-  const notify = useNotify();
-  const [error, setError] = useState<string>();
-  const [analysis, setAnalysis] = useState<Alert>();
-  const closeAnalysis = useCallback(() => setAnalysis(undefined), []);
-
-  async function run(a: Alert, action: AlertAction) {
-    setError(undefined);
-    try {
-      await act.mutateAsync({ id: a.id, action });
-      notify(t(`alerts.done_${action}`));
-    } catch (err) {
-      setError(errorMessage(t, err));
-    }
-  }
+  const actions = useAlertActions();
 
   const columns: Column<Alert>[] = [
     {
@@ -124,46 +107,13 @@ function AlertTable({ items }: { items: Alert[] }) {
       key: "actions",
       inList: "actions",
       header: t("alerts.colActions"),
-      // KIN-186: one visible action, the next step of the alert's lifecycle; the others in its "…" menu.
-      render: (a) => {
-        const all: { id: string; label: string; aria: string; run: () => void }[] = [
-          ...(a.canManage ? actions.filter((x) => x !== "acknowledge" || a.state === "OPEN") : []).map((x) => ({
-            id: x,
-            label: t(`alerts.action_${x}`),
-            aria: t(`alerts.action_${x}_label`, { alert: text(a) }),
-            run: () => void run(a, x),
-          })),
-          ...((!a.analysisTask || a.analysisTask.failure) && a.canSuggestAnalysis
-            ? [{ id: "analysis", label: t("alerts.action_analysis"), aria: t("alerts.action_analysis_label", { alert: text(a) }), run: () => setAnalysis(a) }]
-            : []),
-        ];
-        const [main, ...more] = all;
-        if (!main && !a.analysisTask) return <span className="muted">—</span>;
-        return (
-          <div className="actions">
-            {a.analysisTask && <AnalysisStatus task={a.analysisTask} />}
-            {main && (
-              <div className="alert-actions">
-                <Button variant="secondary" size="sm" disabled={act.isPending && main.id !== "analysis"} aria-label={main.aria} onClick={main.run}>
-                  {main.label}
-                </Button>
-                {more.length > 0 && (
-                  <Menu
-                    label={t("alerts.moreActions_label", { alert: text(a) })}
-                    items={more.map((m) => ({ id: m.id, label: m.label, onSelect: m.run, disabled: act.isPending && m.id !== "analysis" }))}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        );
-      },
+      render: (a) => <AlertActions alert={a} text={text(a)} {...actions} none={<span className="muted">—</span>} />,
     },
   ];
 
   return (
     <>
-      <FormAlert message={error} />
+      <FormAlert message={actions.error?.message} />
       <DataTable
         caption={t("alerts.title")}
         columns={columns}
@@ -172,7 +122,7 @@ function AlertTable({ items }: { items: Alert[] }) {
         rowId={(a) => `alert-${a.id}`}
         listBelow={DENSE_LIST_BELOW}
       />
-      {analysis && <AnalysisDialog alert={analysis} onClose={closeAnalysis} />}
+      {actions.dialog}
     </>
   );
 }

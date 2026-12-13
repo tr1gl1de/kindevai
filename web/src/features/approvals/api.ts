@@ -25,13 +25,16 @@ export function useApproval(id: string) {
   return useQuery({ queryKey: keys.one(id), queryFn: ({ signal }) => api<ApprovalDetail>("GET", path(id), undefined, signal) });
 }
 
-/** Approve or reject the revision the Owner reviewed; every approvals view is refreshed afterwards. */
+/** Approve or reject the revision the Owner reviewed; every approvals view is refreshed, and what the request held. */
 export function useDecide(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ approve, ...body }: DecisionRequest & { approve: boolean }) =>
       api<Approval>("POST", `${path(id)}/${approve ? "approve" : "reject"}`, body),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["blockers"] });
+      return qc.invalidateQueries({ queryKey: keys.all });
+    },
   });
 }
 

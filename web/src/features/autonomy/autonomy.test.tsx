@@ -49,30 +49,68 @@ async function confirmWithPassword(user: ReturnType<typeof userEvent.setup>) {
   await user.keyboard("{Enter}");
 }
 
+/** Opens the form: the project's, or a repository's. */
+async function change(user: ReturnType<typeof userEvent.setup>, repository?: string) {
+  await user.click(await screen.findByRole("button", { name: repository ? `Change autonomy of ${repository}` : "Change" }));
+  return screen.findByRole("dialog");
+}
+
 describe("agent autonomy of a project", () => {
-  it("shows today's behaviour by default and says in a sentence what a choice means", async () => {
+  it("says what the agent does without asking, when it asks and what it never does (KIN-315)", async () => {
     setup(base);
-    const user = userEvent.setup();
     const { container } = await renderApp("/projects/p1/autonomy");
-    expect(await screen.findByRole("radio", { name: "Ask me at every step" })).toBeChecked();
-    expect(screen.getByText(/waits again before the merge into dev/)).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /no CI/ })).not.toBeInTheDocument();
+    const now = await screen.findByRole("region", { name: "Ask me at every step" });
+    const steps = (name: string, within_: HTMLElement = now) => within(within(within_).getByRole("list", { name })).getAllByRole("listitem").map((x) => x.textContent);
+    expect(steps("Without asking you the agent").join(" ")).toMatch(/starts work only if the plan's risk is low.*merges a low-risk task/);
+    expect(steps("It stops and asks you")).toEqual(["before it starts work on a plan with risk L2 or L3", "before it merges a task with risk L2 or L3 into dev"]);
+    expect(steps("It never")).toEqual(["merges or pushes into main or master: that is yours alone"]);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument(); // the form opens from its button
     expect(screen.queryByRole("heading", { name: "Repositories" })).not.toBeInTheDocument(); // one repository: one setting
-    await user.click(screen.getByRole("radio", { name: "Work alone up to dev" }));
-    expect(screen.getByText(/You merge into main/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Work alone and open a pull request into main" }));
-    expect(screen.getByText(/opens a pull request from dev into main; you merge into main/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "My own combination" }));
-    await user.click(screen.getByRole("checkbox", { name: "Start without my approval of the plan" }));
-    expect(screen.getByText(/asks you before the merge into dev/)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const form = await change(user);
+    expect(within(form).getByRole("radio", { name: "Ask me at every step" })).toBeChecked();
+    expect(within(form).queryByRole("checkbox", { name: /no CI/ })).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("radio", { name: "Work alone up to dev" }));
+    expect(steps("Without asking you the agent", form)[0]).toBe("starts work as soon as a plan is ready");
+    expect(within(form).queryByRole("list", { name: "It stops and asks you" })).not.toBeInTheDocument();
+    expect(steps("It never", form)).toHaveLength(1);
+    await user.click(within(form).getByRole("radio", { name: "Work alone and open a pull request into main" }));
+    expect(steps("Without asking you the agent", form).at(-1)).toMatch(/opens a pull request from dev into main, which waits for you/);
+    await user.click(within(form).getByRole("radio", { name: "My own combination" }));
+    await user.click(within(form).getByRole("checkbox", { name: "Start without my approval of the plan" }));
+    await user.click(within(form).getByRole("checkbox", { name: "Open a pull request into main after a merge" }));
+    expect(steps("It stops and asks you", form)).toEqual(["before it merges a task with risk L2 or L3 into dev"]);
     await expectAccessible(container);
+  });
+
+  it.each([
+    ["unprotected", /No protection on GitHub: acme\/web/],
+    ["unknown", /Not known yet whether they are protected: acme\/web/],
+  ] as const)("warns that the runner's token could reach main while its protection is %s", async (protection, state) => {
+    setup(base);
+    server.use(http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [{ id: "r1", fullName: "acme/web", github: { protection, sync: { status: "ok" } } }] })));
+    await renderApp("/projects/p1/autonomy");
+    const card = await screen.findByRole("region", { name: "Protect main and master on GitHub" });
+    expect(card).toHaveClass("warn");
+    expect(card).toHaveTextContent(/runner's access token the whole repository.*could push there too.*ruleset/);
+    expect(card).toHaveTextContent(state);
+    expect(within(card).getByRole("link", { name: "How to add the rule" })).toHaveAttribute("href", expect.stringMatching(/installation\/#protect-main$/));
+  });
+
+  it("is calm about main once GitHub protects it in every repository", async () => {
+    setup(base);
+    server.use(http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [{ id: "r1", fullName: "acme/web", github: { protection: "protected", sync: { status: "ok" } } }] })));
+    await renderApp("/projects/p1/autonomy");
+    expect(await screen.findByRole("region", { name: "main and master are protected on GitHub" })).not.toHaveClass("warn");
   });
 
   it("warns before outsiders' text can reach dev, then asks for a confirmation and saves", async () => {
     const puts = setup({ ...base, exposures: [{ code: "public_repository", repositories: ["acme/web"] }, { code: "external_tracker", repositories: [] }] });
     const user = userEvent.setup();
     await renderApp("/projects/p1/autonomy");
-    await user.click(await screen.findByRole("radio", { name: "Work alone up to dev" }));
+    await change(user);
+    await user.click(screen.getByRole("radio", { name: "Work alone up to dev" }));
     await user.click(screen.getByRole("button", { name: "Save autonomy" }));
     const warning = await screen.findByRole("alertdialog");
     expect(warning).toHaveTextContent(/anyone can write there \(acme\/web\)/);
@@ -93,11 +131,32 @@ describe("agent autonomy of a project", () => {
       repositories: [{ repository: "acme/web", own: null, inForce: dev }, { repository: "acme/api", own: null, inForce: dev }] });
     const user = userEvent.setup();
     await renderApp("/projects/p1/autonomy");
-    await user.selectOptions(await screen.findByLabelText("acme/web: autonomy"), "Ask me at every step");
+    const form = await change(user, "acme/web");
+    expect(within(form).getByRole("radio", { name: "Same as the project" })).toBeChecked();
+    await user.click(within(form).getByRole("radio", { name: "Ask me at every step" }));
     await user.click(screen.getByRole("button", { name: "Save autonomy" }));
     await confirmWithPassword(user);
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts.at(-1)).toEqual({ project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false }, repositories: { "acme/web": off }, acknowledged: [] });
+  });
+
+  it("sends a repository's own setting back unchanged when the project changes, and lets it follow the project again", async () => {
+    const own: AutonomySetting = { ...off, merge: true, preset: "custom", setBy: "owner", setAt: null };
+    const puts = setup({ ...base, project: dev, repositories: [{ repository: "acme/web", own, inForce: own }] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    const form = await change(user);
+    await user.click(within(form).getByRole("radio", { name: "Ask me at every step" }));
+    await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
+    await confirmWithPassword(user);
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts.at(-1)).toEqual({ project: off, repositories: { "acme/web": { ...off, merge: true } }, acknowledged: [] });
+
+    const repository = await change(user, "acme/web");
+    await user.click(within(repository).getByRole("radio", { name: "Same as the project" }));
+    await user.click(within(repository).getByRole("button", { name: "Save autonomy" }));
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts.at(-1)).toMatchObject({ repositories: {} });
   });
 
   it("pauses at once and confirms before it resumes", async () => {
@@ -117,15 +176,17 @@ describe("agent autonomy of a project", () => {
   it("is read-only for a project admin", async () => {
     setup({ ...base, project: dev, canEdit: false }, { id: "u2", login: "alice", role: "user", mustChangePassword: false });
     await renderApp("/projects/p1/autonomy");
-    expect(await screen.findByRole("radio", { name: "Work alone up to dev" })).toBeDisabled();
+    expect(await screen.findByRole("region", { name: "Work alone up to dev" })).toBeInTheDocument();
+    // The state of each repository is the Owner's to read; the warning itself is for everyone here.
+    expect(screen.getByRole("region", { name: "Protect main and master on GitHub" })).toBeInTheDocument();
     expect(screen.getByText("Only the Owner can change this.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Save autonomy|Pause now/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change|Pause now/ })).not.toBeInTheDocument();
   });
 
   it("reads naturally in Russian", async () => {
     setup(base);
     await renderApp("/projects/p1/autonomy", "ru");
-    expect(await screen.findByRole("radio", { name: "Спрашивать меня на каждом шаге" })).toBeChecked();
+    expect(await screen.findByRole("region", { name: "Спрашивать меня на каждом шаге" })).toHaveTextContent(/Остановится и спросит вас/);
     expect(screen.getByRole("heading", { name: "Самостоятельность агента" })).toBeInTheDocument();
   });
 
@@ -134,7 +195,8 @@ describe("agent autonomy of a project", () => {
     server.use(http.put("/api/projects/p1/autonomy", () => apiError(500, "internal")));
     const user = userEvent.setup();
     await renderApp("/projects/p1/autonomy");
-    await user.click(await screen.findByRole("radio", { name: "Work alone up to dev" }));
+    await change(user);
+    await user.click(screen.getByRole("radio", { name: "Work alone up to dev" }));
     await user.click(screen.getByRole("button", { name: "Save autonomy" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Work alone up to dev" })).toBeChecked();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Project, ProjectRepository } from "../../api/types";
@@ -6,7 +6,7 @@ import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
-import { FormFooter } from "../../ui/FormFooter";
+import { FormDialog } from "../../ui/FormDialog";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -18,36 +18,35 @@ import { fieldError } from "./fieldError";
 import "./integrations.css";
 
 /**
- * Owner-only part of the project page's "Repositories & YouTrack" tab (KIN-160): the repository registry. The YouTrack
- * project link lives in the YouTrack section next to it (ProjectYouTrackPanel), so YouTrack is set up in one place.
+ * Owner-only part of the project page's "Repositories & YouTrack" tab (KIN-160): the repository registry. Each form opens
+ * from a button (KIN-315).
  */
 export function ProjectIntegrationsPanel({ project }: { project: Project }) {
   const { t } = useTranslation();
   const data = useProjectIntegrations(project.id);
+  const [adding, setAdding] = useState(false);
   return (
-    <Section title={t("integrations.repositories")} description={t("integrations.repositoriesHint")}>
+    <Section
+      title={t("integrations.repositories")}
+      description={t("integrations.repositoriesHint")}
+      actions={
+        data.isSuccess && (
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            {t("integrations.addRepository")}
+          </Button>
+        )
+      }
+    >
       {data.isPending && <Loading />}
       {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
-      {data.isSuccess && (
-        <>
-          <Repositories project={project} repositories={data.data.repositories} heading={false} />
-          <AddRepository project={project} />
-        </>
-      )}
+      {data.isSuccess && <Repositories project={project} repositories={data.data.repositories} />}
+      {adding && <AddRepository project={project} onDone={() => setAdding(false)} />}
     </Section>
   );
 }
 
-/** The Owner's link of the project to a YouTrack project (shown in the project's YouTrack section). */
-export function YouTrackLink({ project }: { project: Project }) {
-  const { t } = useTranslation();
-  const data = useProjectIntegrations(project.id);
-  if (data.isPending) return <Loading />;
-  if (data.isError) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
-  return <YouTrackBinding key={data.data.youtrackProject} project={project} current={data.data.youtrackProject} />;
-}
-
-function YouTrackBinding({ project, current }: { project: Project; current: string }) {
+/** Links the project to a YouTrack project; an empty name unlinks it. */
+export function YouTrackBinding({ project, current, onDone }: { project: Project; current: string; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const bind = useBindYouTrackProject(project.id);
@@ -55,8 +54,7 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
   const [shortName, setShortName] = useState(current);
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     try {
       const pi = await bind.mutateAsync(shortName.trim());
@@ -65,6 +63,7 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
           ? t("integrations.bound", { project: project.name, shortName: pi.youtrackProject })
           : t("integrations.unbound", { project: project.name }),
       );
+      onDone();
     } catch (err) {
       if (isApiError(err, "short_name_taken")) show({ shortName: t("integrations.shortNameTaken") });
       else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail) });
@@ -73,8 +72,16 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("integrations.youtrackLinkForm")} className="card form-card inline-form">
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("integrations.youtrackLinkForm")}
+      saveLabel={t("integrations.saveYoutrackProject")}
+      size="sm"
+      dirty={shortName.trim() !== current}
+      saving={bind.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <TextField
         ref={register("shortName")}
         label={t("integrations.youtrackProject")}
@@ -89,37 +96,18 @@ function YouTrackBinding({ project, current }: { project: Project; current: stri
           clear("shortName");
         }}
       />
-      <FormFooter dirty={shortName.trim() !== current} saving={bind.isPending} label={t("integrations.saveYoutrackProject")} />
-    </form>
+    </FormDialog>
   );
 }
 
-export function Repositories({
-  project,
-  repositories,
-  heading = true,
-}: {
-  project: Project;
-  repositories: ProjectRepository[];
-  /** false inside a section that already names the list (the project page). */
-  heading?: boolean;
-}) {
+function Repositories({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const remove = useRemoveRepository(project.id);
   const [confirm, setConfirm] = useState<ProjectRepository | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ProjectRepository | null>(null);
   const [error, setError] = useState<string>();
   const top = useRef<HTMLDivElement>(null);
-  const editingRepo = repositories.find((r) => r.id === editing);
-  // After a removal or a closed editor, focus returns to the list's heading (the section's, when it has none).
-  const focusList = () =>
-    queueMicrotask(() => {
-      const h = heading ? top.current?.querySelector("h3") : top.current?.closest("section")?.querySelector("h2");
-      if (!h) return;
-      h.tabIndex = -1;
-      h.focus();
-    });
 
   async function doRemove(r: ProjectRepository) {
     setError(undefined);
@@ -130,7 +118,13 @@ export function Repositories({
       setError(errorMessage(t, err));
     } finally {
       setConfirm(null);
-      focusList();
+      // The row and its button are gone: the focus goes to the section's heading.
+      queueMicrotask(() => {
+        const h = top.current?.closest("section")?.querySelector("h2");
+        if (!h) return;
+        h.tabIndex = -1;
+        h.focus();
+      });
     }
   }
 
@@ -165,10 +159,7 @@ export function Repositories({
             variant="ghost"
             size="sm"
             aria-label={t("integrations.changeBranchLabel", { repo: r.fullName })}
-            aria-expanded={editing === r.id}
-            // One editor at a time: switching would drop the open editor's draft.
-            disabled={editing !== null && editing !== r.id}
-            onClick={() => setEditing(r.id)}
+            onClick={() => setEditing(r)}
           >
             {t("integrations.changeBranch")}
           </Button>
@@ -182,29 +173,17 @@ export function Repositories({
 
   return (
     <>
-      <div ref={top} className="repo-list">
-        {heading && <h3>{t("integrations.repositories")}</h3>}
-        {heading && <p className="muted">{t("integrations.repositoriesHint")}</p>}
+      <div ref={top}>
+        <FormAlert message={error} />
       </div>
-      <FormAlert message={error} />
       <DataTable
         caption={t("integrations.repositories")}
         columns={columns}
         rows={repositories}
         rowKey={(r) => r.id}
-        empty={<EmptyState title={t("integrations.noRepositories")} mood="none" level={heading ? 4 : 3} />}
+        empty={<EmptyState title={t("integrations.noRepositories")} mood="none" level={3} />}
       />
-      {editingRepo && (
-        <BranchEditor
-          key={editingRepo.id}
-          project={project}
-          repo={editingRepo}
-          onDone={() => {
-            setEditing(null);
-            focusList();
-          }}
-        />
-      )}
+      {editing && <BranchEditor project={project} repo={editing} onDone={() => setEditing(null)} />}
       {confirm && (
         <ConfirmDialog
           title={t("integrations.removeRepoTitle", { repo: confirm.fullName, project: project.name })}
@@ -268,12 +247,8 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
   const [branch, setBranch] = useState(repo.integrationBranch);
   const [testCommand, setTestCommand] = useState(repo.testCommand ?? "");
   const [formError, setFormError] = useState<string>();
-  const input = useRef<HTMLInputElement | null>(null);
-  // The editor opens under the list: move keyboard focus into it.
-  useEffect(() => input.current?.focus(), []);
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     if (!branch.trim()) {
       show({ integrationBranch: t("form.required") });
@@ -291,13 +266,17 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("integrations.changeBranchLabel", { repo: repo.fullName })} className="card form-card inline-form">
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("integrations.changeBranchLabel", { repo: repo.fullName })}
+      saveLabel={t("integrations.saveBranch")}
+      dirty={branch.trim() !== repo.integrationBranch || testCommand.trim() !== (repo.testCommand ?? "")}
+      saving={update.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <TextField
-        ref={(el) => {
-          register("integrationBranch")(el);
-          input.current = el;
-        }}
+        ref={register("integrationBranch")}
         label={t("integrations.integrationBranch")}
         error={errors.integrationBranch}
         autoCapitalize="none"
@@ -323,22 +302,13 @@ function BranchEditor({ project, repo, onDone }: { project: Project; repo: Proje
           clear("testCommand");
         }}
       />
-      <FormFooter
-        dirty={branch.trim() !== repo.integrationBranch || testCommand.trim() !== (repo.testCommand ?? "")}
-        saving={update.isPending}
-        label={t("integrations.saveBranch")}
-      >
-        <Button variant="ghost" onClick={onDone}>
-          {t("users.cancel")}
-        </Button>
-      </FormFooter>
-    </form>
+    </FormDialog>
   );
 }
 
 const repoFields = ["owner", "name", "integrationBranch"] as const;
 
-export function AddRepository({ project }: { project: Project }) {
+function AddRepository({ project, onDone }: { project: Project; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const add = useAddRepository(project.id);
@@ -347,8 +317,7 @@ export function AddRepository({ project }: { project: Project }) {
   const [values, setValues] = useState({ owner: "", name: "", integrationBranch: "dev" });
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<(typeof repoFields)[number], string>> = {};
     if (!values.owner.trim()) missing.owner = t("form.required");
@@ -360,7 +329,7 @@ export function AddRepository({ project }: { project: Project }) {
     try {
       const r = await add.mutateAsync({ owner: values.owner.trim(), name: values.name.trim(), integrationBranch: values.integrationBranch.trim() });
       notify(t("integrations.repoAdded", { repo: r.fullName }));
-      setValues({ owner: "", name: "", integrationBranch: "dev" });
+      onDone();
     } catch (err) {
       const f = isApiError(err) ? err.field : undefined;
       if (isApiError(err, "repository_exists")) show({ name: t("integrations.repoExists") });
@@ -392,8 +361,15 @@ export function AddRepository({ project }: { project: Project }) {
   });
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("integrations.addRepository")} className="card form-card inline-form">
-      <FormAlert message={count ? t("form.summary", { count }) : formError} />
+    <FormDialog
+      title={t("integrations.addRepository")}
+      saveLabel={t("integrations.addRepository")}
+      dirty={values.owner.trim() !== "" || values.name.trim() !== ""}
+      saving={add.isPending}
+      error={count ? t("form.summary", { count }) : formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       {!!reachable.data?.length && (
         <SelectField label={t("githubConnect.choose")} hint={t("githubConnect.chooseHint")} value={picked} onChange={(e) => pick(e.target.value)}>
           <option value="">{t("githubConnect.chooseNone")}</option>
@@ -409,12 +385,6 @@ export function AddRepository({ project }: { project: Project }) {
       <TextField label={t("integrations.owner")} hint={t("integrations.ownerHint")} {...field("owner")} />
       <TextField label={t("integrations.repository")} {...field("name")} />
       <TextField label={t("integrations.integrationBranch")} hint={t("integrations.integrationBranchHint")} {...field("integrationBranch")} />
-      <FormFooter
-        dirty={values.owner.trim() !== "" || values.name.trim() !== ""}
-        saving={add.isPending}
-        label={t("integrations.addRepository")}
-        track={false}
-      />
-    </form>
+    </FormDialog>
   );
 }

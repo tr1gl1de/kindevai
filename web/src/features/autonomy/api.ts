@@ -7,8 +7,9 @@ const taskKey = (id: string) => ["autonomy", "task", id] as const;
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}/autonomy`;
 const taskPath = (id: string) => `/api/tasks/${encodeURIComponent(id)}/autonomy`;
 
-export function useProjectAutonomy(projectId: string) {
+export function useProjectAutonomy(projectId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: projectKey(projectId),
     queryFn: ({ signal }) => api<ProjectAutonomy>("GET", projectPath(projectId), undefined, signal),
   });

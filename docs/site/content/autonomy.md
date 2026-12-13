@@ -6,14 +6,26 @@ project, how far it goes without asking.
 **Where it is:** menu **Projects** → the project's name → the tab **Autonomy**. Only the Owner can change it. Project admins can read
 it, other members do not see the tab.
 
+## See what is set
+
+![The Autonomy tab: 1 Change, 2 Pause now](shot:project-autonomy)
+
+The tab says in three lists what the agent does **without asking you**, when it **stops and asks**, and what it **never** does.
+
+1. **Change** opens the choice, see the next picture.
+2. **Pause now** is for emergencies: it stops automatic starts and merges at once, see [below](#pause).
+
+!!! warning "Protect main and master on GitHub"
+    Kindevai itself never writes to `main` or `master`. But the access token GitHub gives the runner covers the whole
+    repository, not one branch: technically it could push there too. Only a [branch rule on GitHub](installation.md#protect-main)
+    rules that out. The tab names the repositories that have no such rule.
+
 ## Change it
 
-![The Autonomy tab: 1 a choice in plain words, 2 the Save button, 3 pause](shot:project-autonomy)
+![The choice: 1 how far the agent goes, 2 the Save button](shot:project-autonomy-change)
 
-1. Choose how far the agent goes, for example **Work alone up to dev**. The line under **What happens now** says in one sentence
-   what your choice means.
+1. Choose how far the agent goes, for example **Work alone up to dev**. **What happens now** shows what your choice means.
 2. Click **Save autonomy**. If the agent may now do more than before, confirm that it is you.
-3. **Pause now** is for emergencies: it stops automatic starts and merges at once, see [below](#pause).
 
 **You should see** "Agent autonomy saved."
 
@@ -44,8 +56,8 @@ Low-risk plans (L0 and L1) start and merge without asking under every choice, as
 
 ## One repository is different
 
-Does the project have several repositories? Under **Repositories** choose another value for one of them, for example **Ask me
-at every step** for the one with payments. If a task touches several repositories, the strictest value decides.
+Does the project have several repositories? Under **Repositories** click **Change** next to one of them and
+choose another value, for example **Ask me at every step** for the one with payments. If a task touches several repositories, the strictest value decides.
 
 ## Stop it { #pause }
 

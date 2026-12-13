@@ -203,11 +203,15 @@ describe("project integrations (owner)", () => {
     expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await fill(user, await within(youtrack).findByLabelText("YouTrack project"), "kin");
-    await user.click(within(youtrack).getByRole("button", { name: "Save YouTrack project" }));
+    await user.click(await within(youtrack).findByRole("button", { name: "Change the YouTrack project" }));
+    const link = screen.getByRole("dialog");
+    await fill(user, within(link).getByLabelText("YouTrack project"), "kin");
+    await user.click(within(link).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to YouTrack project KIN.");
+    expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
 
-    const add = within(section).getByRole("form", { name: "Add repository" });
+    await user.click(within(section).getByRole("button", { name: "Add repository" }));
+    const add = screen.getByRole("dialog", { name: "Add repository" });
     await fill(user, within(add).getByLabelText("Owner"), "acme");
     await fill(user, within(add).getByLabelText("Repository"), "web");
     const branch = within(add).getByLabelText("Integration branch");
@@ -225,16 +229,15 @@ describe("project integrations (owner)", () => {
     expect(within(row).getByText("Not configured")).toBeInTheDocument(); // KIN-35: no test command yet
 
     await user.click(within(row).getByRole("button", { name: "Change branch of acme/web" }));
-    const editor = within(section).getByRole("form", { name: "Change branch of acme/web" });
+    const editor = screen.getByRole("dialog", { name: "Change branch of acme/web" });
     const edit = within(editor).getByLabelText("Integration branch");
-    expect(edit).toHaveFocus();
     await user.clear(edit);
     await fill(user, edit, "next");
     await fill(user, within(editor).getByLabelText("Test command"), "make test");
     await user.click(within(editor).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(section).getByRole("cell", { name: "next" })).toBeInTheDocument());
     expect(within(section).getByText("make test")).toBeInTheDocument();
-    expect(within(section).queryByRole("form", { name: "Change branch of acme/web" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     const row2 = within(section).getByRole("cell", { name: "acme/web" }).closest("tr")!;
     await user.click(within(row2).getByRole("button", { name: "Remove acme/web" }));

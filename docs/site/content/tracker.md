@@ -47,7 +47,8 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 
 ### 3. Link the project
 
-On the project's page open **Repositories & YouTrack**.
+On the project's page open **Repositories & YouTrack**. In the **YouTrack** section, next to **YouTrack project**, click
+**Change**.
 
 ![The project's YouTrack form: 1 the short name, 2 Save](shot:youtrack-project)
 

@@ -272,7 +272,8 @@ export const shots: Shot[] = [
   {
     key: "repository-add",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
-    crop: (page, t) => page.locator("form").filter({ has: page.getByLabel(t("integrations.owner"), { exact: true }) }),
+    act: async (page, t) => page.getByRole("button", { name: t("integrations.addRepository"), exact: true }).click(),
+    crop: dialog,
     marks: [field("githubConnect.choose"), field("integrations.integrationBranch"), button("integrations.addRepository")],
   },
   {
@@ -285,7 +286,7 @@ export const shots: Shot[] = [
     key: "repository-command",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
     act: async (page, t) => page.getByRole("button").filter({ hasText: t("integrations.changeBranch") }).first().click(),
-    crop: (page, t) => page.locator("form").filter({ has: page.getByLabel(t("integrations.testCommand"), { exact: true }) }),
+    crop: dialog,
     marks: [field("integrations.testCommand"), button("integrations.saveBranch")],
   },
 
@@ -310,18 +311,30 @@ export const shots: Shot[] = [
   {
     key: "youtrack-project",
     screen: { path: (ids) => `/projects/${ids.project}/repositories`, answers: { "/api/integrations": { youtrack, github: null } } },
-    act: async (page, t) => page.getByLabel(t("integrations.youtrackProject"), { exact: true }).fill("SHOP"),
-    crop: (page, t) => page.getByRole("form", { name: t("integrations.youtrackLinkForm") }),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
+      await page.getByLabel(t("integrations.youtrackProject"), { exact: true }).fill("SHOP");
+    },
+    crop: dialog,
     marks: [field("integrations.youtrackProject"), button("integrations.saveYoutrackProject")],
   },
 
   // How far the agent goes alone
   {
     key: "project-autonomy",
-    screen: { path: (ids) => `/projects/${ids.project}/autonomy` },
-    act: async (page, t) => page.getByRole("radio", { name: t("autonomy.preset_dev") }).check(),
+    screen: visual("project-autonomy"),
     crop: region("autonomy.title"),
-    marks: [choice("autonomy.preset_dev"), button("autonomy.save"), button("autonomy.pause")],
+    marks: [button("autonomy.change"), button("autonomy.pause")],
+  },
+  {
+    key: "project-autonomy-change",
+    screen: visual("project-autonomy"),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: t("autonomy.change"), exact: true }).click();
+      await page.getByRole("radio", { name: t("autonomy.preset_dev") }).check();
+    },
+    crop: dialog,
+    marks: [choice("autonomy.preset_dev"), button("autonomy.save")],
   },
 
   // The first task

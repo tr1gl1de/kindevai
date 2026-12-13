@@ -54,6 +54,12 @@ for (const s of screens) {
         if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
+      if (s.name.startsWith("project-") || s.name === "project") {
+        // KIN-315: the project's sections are on the first screen, phones included.
+        const bottom = await page.locator(".project-tabs [role=tablist]").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));
+        expect.soft(bottom, "bottom of the project's tabs (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 300 : 420);
+      }
+
       if (s.name === "machine" && variant.viewport.width >= 1440) {
         // KIN-275: whether the machine is all right and what it does now, without scrolling.
         const bottom = await page.locator(".tab-panel").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));

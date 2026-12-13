@@ -21,7 +21,8 @@ Is [a machine](runners.md) connected already? Then open **Machines** → its nam
 
 ## 2. Add a repository { #repository }
 
-First [connect GitHub](github.md). Then, on the project's page, open the tab **Repositories & YouTrack**.
+First [connect GitHub](github.md). Then, on the project's page, open the tab **Repositories & YouTrack** and
+click **Add repository**.
 
 ![The repository form: 1 choose from GitHub, 2 the integration branch, 3 the Add button](shot:repository-add)
 

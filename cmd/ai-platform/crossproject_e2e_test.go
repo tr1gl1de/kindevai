@@ -184,6 +184,7 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 		{"PUT", r, `{"integrationBranch":"release"}`},
 		{"DELETE", r, ""},
 		{"POST", r + "/sync", ""},
+		{"POST", r + "/branch", `{"branch":"dev"}`},
 		{"GET", p + "/risk-policy", ""},
 		{"PUT", p + "/risk-policy", `{"rules":[]}`},
 		{"GET", p + "/agents", ""},

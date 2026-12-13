@@ -107,13 +107,17 @@ for (const lang of ["en", "ru"] as const) {
     }).toPass();
     await next("github");
 
-    // 3. The repository from the list. Its branch for the agents is missing: the guide says how to make it.
+    // 3. The repository from the list. Its branch for the agents is missing: EN has the panel create it, RU does it on GitHub.
     await main.getByLabel(t("setupGuide.repository"), { exact: true }).selectOption("acme/online-shop");
     await expect(main.getByLabel(t("setupGuide.projectName"), { exact: true })).toHaveValue("Online shop");
     await button("setupGuide.useRepository").click();
     await expect(main.getByText(t("setupGuide.branchMissing", { repo: "acme/online-shop", branch: "dev" }))).toBeVisible({ timeout: 30_000 });
-    await onGitHub(t("setupGuide.branchOpen"));
-    await button("githubConnect.checkAgain").click();
+    if (lang === "en") { // the panel creates it (KIN-308)
+      await main.getByRole("button", { name: t("setupGuide.branchMake", { branch: "dev" }) }).click();
+    } else {
+      await onGitHub(t("setupGuide.branchOpen"));
+      await button("githubConnect.checkAgain").click();
+    }
     await next("project");
 
     // 4. The machine: the command, the token, the fingerprint, the address its AI traffic leaves from.

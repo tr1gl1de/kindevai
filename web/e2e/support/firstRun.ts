@@ -127,6 +127,16 @@ export class FakeGitHub {
     if (route === `GET ${own}` || route === "GET /repositories/1") return reply(200, repository);
     if (at.startsWith(`${own}/branches/`)) return this.head(decodeURIComponent(at.slice(`${own}/branches/`.length))) ? reply(200, { protected: false }) : reply(404, { message: "Branch not found" });
     if (at.startsWith(`${own}/rules/branches/`)) return reply(200, []);
+    if (at.startsWith(`${own}/git/ref/heads/`)) {
+      const sha = this.head(decodeURIComponent(at.slice(`${own}/git/ref/heads/`.length)));
+      return sha ? reply(200, { object: { type: "commit", sha } }) : reply(404, { message: "Not Found" });
+    }
+    if (route === `POST ${own}/git/refs`) {
+      const branch = body.ref!.replace(/^refs\/heads\//, "");
+      if (this.head(branch)) return reply(422, { message: "Reference already exists" });
+      execFileSync("git", ["-C", this.bare, "branch", branch, body.sha!]);
+      return reply(201, { ref: body.ref });
+    }
     if (at.endsWith("/check-runs")) return reply(200, { total_count: 0, check_runs: [] });
     if (route === `GET ${own}/pulls`) return reply(200, this.pulls.filter((p) => p.state === "open" && p.base.ref === url.searchParams.get("base") && url.searchParams.get("head") === `acme:${p.head.ref}`));
     if (route === `POST ${own}/pulls`) {

@@ -105,7 +105,8 @@ The guide explains every step and checks it by itself. Below is the same in shor
 1. Choose your repository. The project gets its name; you can change it.
 2. Leave the branch `dev` and click **Use this repository**.
 
-The repository has no branch `dev` yet? The guide says so and shows how to create it on GitHub.
+The repository has no branch `dev` yet? Press **Create branch “dev”**: it starts from the
+repository's default branch, and nothing else changes. You can also create it on GitHub yourself: the guide shows how.
 
 **You should see** "Repository and project" with a tick.
 

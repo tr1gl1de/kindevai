@@ -65,6 +65,7 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 	svc.RepositoryAdded = gh.RepositoryAdded
 	msg.Outbox.Handle(integrationsapp.TopicGitHubCheck, gh.HandleGitHubCheck)
 	msg.Outbox.Handle(integrationsapp.TopicRepositorySync, gh.HandleRepositorySync)
+	msg.Outbox.Handle(integrationsapp.TopicBranchCreate, gh.HandleBranchCreate) // KIN-308
 	msg.Inbox.Handle(integrationsapp.TopicGitHubEvent, gh.HandleGitHubEvent)
 	return &integrationsModule{Service: svc, GitHub: gh, HTTP: &integrationshttp.Handler{Service: svc, GitHub: gh, Logger: logger}}
 }

@@ -30,11 +30,9 @@ export function ProjectIntegrationsPanel({ project }: { project: Project }) {
       title={t("integrations.repositories")}
       description={t("integrations.repositoriesHint")}
       actions={
-        data.isSuccess && (
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            {t("integrations.addRepository")}
-          </Button>
-        )
+        <Button variant="primary" onClick={() => setAdding(true)}>
+          {t("integrations.addRepository")}
+        </Button>
       }
     >
       {data.isPending && <Loading />}

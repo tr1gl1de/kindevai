@@ -10,7 +10,11 @@ import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { UnsavedChangesGuard, useConfirmLeave } from "../../ui/unsaved";
+import { Skeleton } from "../../ui/Skeleton";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNotificationPreferences } from "../alerts/api";
+import { useProjectIntegrations } from "../integrations/api";
+import { useProjectYouTrack } from "../integrations/intakeApi";
 import { useProject } from "./api";
 import { ProjectIntegrationsPanel } from "../integrations/ProjectIntegrationsPanel";
 import { ProjectYouTrackPanel } from "../integrations/ProjectYouTrackPanel";
@@ -98,12 +102,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
       case "members":
         return <Members project={p} canManage={owner} />;
       case "repositories":
-        return (
-          <>
-            {owner && <ProjectIntegrationsPanel project={p} />}
-            <ProjectYouTrackPanel project={p} isOwner={owner} />
-          </>
-        );
+        return <Repositories project={p} owner={owner} />;
       case "tracker":
         return <TrackerSettingsPanel project={p} canManage={manages} />;
       case "autonomy":
@@ -156,6 +155,17 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
           tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), content: panel(x) }))}
         />
       </div>
+    </>
+  );
+}
+
+/** The list of repositories stands over YouTrack: both show once each has its first answer, so nothing moves. */
+function Repositories({ project, owner }: { project: Project; owner: boolean }) {
+  if (useFirstLoad(useProjectIntegrations(project.id, owner), useProjectYouTrack(project.id))) return <Skeleton variant="card" lines={6} />;
+  return (
+    <>
+      {owner && <ProjectIntegrationsPanel project={project} />}
+      <ProjectYouTrackPanel project={project} isOwner={owner} />
     </>
   );
 }

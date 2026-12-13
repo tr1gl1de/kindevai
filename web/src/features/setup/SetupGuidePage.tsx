@@ -208,7 +208,7 @@ function RepositoryStep({ onGo }: { onGo: (i: number) => void }) {
           </p>
         </>
       ) : (
-        <GitHubSettings app={null} />
+        <GitHubSettings />
       )}
       <h3>{t("setupGuide.repository")}</h3>
       <p className="muted">{t("github.guideRuleset")}</p>

@@ -49,9 +49,13 @@ describe("integrations page (owner)", () => {
     const { container, client } = await renderApp("/integrations");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Integrations" })).toBeInTheDocument();
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "YouTrack" });
+    expect(within(card).getByText(/built-in board works without it/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument(); // KIN-279: the form opens from the button
     await expectAccessible(container);
 
+    await user.click(within(card).getByRole("button", { name: "Set up YouTrack" }));
+    await expectAccessible(screen.getByRole("dialog", { name: "YouTrack connection" }));
     await user.click(screen.getByRole("button", { name: "Save connection" }));
     expect(screen.getByLabelText("Base URL")).toHaveFocus();
     expect(screen.getByLabelText("Permanent token")).toHaveAttribute("aria-invalid", "true");
@@ -63,9 +67,13 @@ describe("integrations page (owner)", () => {
     await user.click(screen.getByRole("button", { name: "Save connection" }));
     await expectStatus("YouTrack connection saved.");
     expect(bodies).toEqual([{ baseUrl: "https://acme.youtrack.cloud", token: TOKEN }]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    // Opened again, the form says that a token is set and does not show it.
+    await user.click(within(card).getByRole("button", { name: "Set up YouTrack" }));
     expect(screen.getByLabelText("Permanent token")).toHaveValue("");
     expect(screen.getByText(/Token set, updated/)).toBeInTheDocument();
-    expect(container.innerHTML).not.toContain(TOKEN);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state))).not.toContain(TOKEN);
 
     await user.click(screen.getByRole("button", { name: "Test connection" }));
@@ -89,6 +97,8 @@ describe("integrations page (owner)", () => {
     await renderApp("/integrations");
     const user = userEvent.setup();
     expect(await screen.findByText(/YouTrack rejected the token/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "YouTrack" })).getByText("Check failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Set up YouTrack" }));
     const url = await screen.findByLabelText("Base URL");
     expect(url).toHaveValue("https://acme.youtrack.cloud");
     await user.clear(url);
@@ -111,11 +121,13 @@ describe("integrations page (owner)", () => {
     );
     await renderApp("/integrations");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+    await user.click(await screen.findByRole("button", { name: "More actions: YouTrack" }));
+    await user.click(screen.getByRole("menuitem", { name: "Disconnect" }));
     const dialog = screen.getByRole("alertdialog", { name: "Disconnect YouTrack?" });
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     await expectStatus("YouTrack disconnected.");
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("https://acme.youtrack.cloud")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions: YouTrack" })).not.toBeInTheDocument();
   });
 
   it("is in Russian", async () => {
@@ -125,8 +137,9 @@ describe("integrations page (owner)", () => {
     );
     const { container } = await renderApp("/integrations", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Интеграции" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("Постоянный токен")).toBeInTheDocument();
     await expectAccessible(container);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Настроить YouTrack" }));
+    expect(screen.getByLabelText("Постоянный токен")).toBeInTheDocument();
   });
 
   it("is hidden from non-owners", async () => {
@@ -274,40 +287,44 @@ describe("GitHub App (owner)", () => {
     const { container, client } = await renderApp("/integrations");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "GitHub" });
-    expect(await within(section).findByText("No GitHub App configured")).toBeInTheDocument();
-    await user.click(within(section).getByText("How to set up the GitHub App"));
-    expect(within(section).getByText("Contents: read and write")).toBeInTheDocument();
-    expect(within(section).getByText(/^Administration: read and write — only for the GitHub Actions runners/)).toBeInTheDocument();
-    expect(within(section).getByText(/Do not grant Workflows/)).toBeInTheDocument();
-    expect(within(section).getByText(`${window.location.origin}/api/webhooks/github`)).toBeInTheDocument();
+    expect(await within(section).findByText("Not set up")).toBeInTheDocument();
     await expectAccessible(container);
+    await user.click(within(section).getByRole("button", { name: "Connect by hand" }));
+    const dialog = screen.getByRole("dialog", { name: "Connect by hand" });
+    await user.click(within(dialog).getByText("How to set up the GitHub App"));
+    expect(within(dialog).getByText("Contents: read and write")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Administration: read and write — only for the GitHub Actions runners/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Do not grant Workflows/)).toBeInTheDocument();
+    expect(within(dialog).getByText(`${window.location.origin}/api/webhooks/github`)).toBeInTheDocument();
+    await expectAccessible(dialog);
 
-    await user.click(within(section).getByRole("button", { name: "Save GitHub App" }));
-    expect(within(section).getByLabelText("App ID")).toHaveFocus();
-    expect(within(section).getByLabelText("Private key")).toHaveAttribute("aria-invalid", "true");
+    await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
+    expect(within(dialog).getByLabelText("App ID")).toHaveFocus();
+    expect(within(dialog).getByLabelText("Private key")).toHaveAttribute("aria-invalid", "true");
 
-    await fill(user, within(section).getByLabelText("App ID"), "x");
-    await fill(user, within(section).getByLabelText("Private key"), PEM);
-    const secret = within(section).getByLabelText("Webhook secret");
+    await fill(user, within(dialog).getByLabelText("App ID"), "x");
+    await fill(user, within(dialog).getByLabelText("Private key"), PEM);
+    const secret = within(dialog).getByLabelText("Webhook secret");
     expect(secret).toHaveAttribute("type", "password");
     await fill(user, secret, HOOK);
-    await user.click(within(section).getByRole("button", { name: "Save GitHub App" }));
-    expect(await within(section).findByText("Enter the numeric App ID from the App's settings page.")).toBeInTheDocument();
-    expect(within(section).getByLabelText("Private key")).toHaveValue(PEM); // never clear what the user typed
+    await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
+    expect(await within(dialog).findByText("Enter the numeric App ID from the App's settings page.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Private key")).toHaveValue(PEM); // never clear what the user typed
 
-    await user.clear(within(section).getByLabelText("App ID"));
-    await fill(user, within(section).getByLabelText("App ID"), "42");
-    await user.click(within(section).getByRole("button", { name: "Save GitHub App" }));
+    await user.clear(within(dialog).getByLabelText("App ID"));
+    await fill(user, within(dialog).getByLabelText("App ID"), "42");
+    await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
     await expectStatus("GitHub App saved. Registered repositories are being read from GitHub.");
     expect(bodies.at(-1)).toEqual({ appId: "42", privateKey: PEM, webhookSecret: HOOK });
-    expect(await within(section).findByLabelText("Private key")).toHaveValue("");
-    expect(container.innerHTML).not.toContain("secretkeymaterial");
-    expect(container.innerHTML).not.toContain(HOOK);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("secretkeymaterial");
+    expect(document.body.innerHTML).not.toContain(HOOK);
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state))).not.toContain(HOOK);
-    expect(within(section).getByText("No webhook received yet.")).toBeInTheDocument();
+    const connected = screen.getByRole("region", { name: "GitHub" });
+    expect(within(connected).getByText("No webhook received yet.")).toBeInTheDocument();
 
-    await user.click(within(section).getByRole("button", { name: "Test App" }));
-    expect(await within(section).findByText("Authenticated as kindev-bot.")).toBeInTheDocument();
+    await user.click(within(connected).getByRole("button", { name: "Test App" }));
+    expect(await within(connected).findByText("Authenticated as kindev-bot.")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -318,9 +335,10 @@ describe("GitHub App (owner)", () => {
     );
     const { container } = await renderApp("/integrations", "ru");
     const section = await screen.findByRole("region", { name: "GitHub" });
-    expect(await within(section).findByLabelText("Закрытый ключ")).toBeInTheDocument();
-    expect(within(section).getByText(/Последний вебхук: push/)).toBeInTheDocument();
+    expect(await within(section).findByText(/Последний вебхук: push/)).toBeInTheDocument();
     await expectAccessible(container);
+    await userEvent.setup().click(within(section).getByRole("button", { name: "Настроить GitHub" }));
+    expect(screen.getByLabelText("Закрытый ключ")).toBeInTheDocument();
   });
 
   it.each([
@@ -342,9 +360,10 @@ describe("GitHub App (owner)", () => {
       http.get("/api/integrations", () => json({ youtrack: null, github: githubApp() })),
       http.put("/api/integrations/github", () => invalid("private_key_format", "privateKey")),
     );
-    const { container } = await renderApp("/integrations", lang);
+    await renderApp("/integrations", lang);
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "GitHub" });
+    await user.click(await screen.findByRole("button", { name: lang === "en" ? "Set up GitHub" : "Настроить GitHub" }));
+    const section = screen.getByRole("dialog");
     const field = await within(section).findByLabelText(key);
     expect(field).toHaveAccessibleDescription(path);
     expect(within(section).getByLabelText("App ID")).toHaveAccessibleDescription(appId);
@@ -359,7 +378,7 @@ describe("GitHub App (owner)", () => {
     await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить GitHub App" }));
     expect(await within(section).findByText(error)).toBeInTheDocument();
     expect(field).toHaveAccessibleDescription(path); // the way to the right key stays next to the error
-    await expectAccessible(container);
+    await expectAccessible(section);
   });
 
   it("warns about unprotected main/master and refreshes a repository from GitHub", async () => {

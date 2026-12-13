@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitHubApp, GitHubManifest, Project } from "../../api/types";
@@ -36,6 +36,11 @@ function installation(init: { github?: GitHubApp | null; manifest?: Partial<GitH
 }
 
 const github = () => screen.findByRole("region", { name: "GitHub" });
+/** KIN-279: the one-click form opens from the card. */
+async function openConnect(user: UserEvent) {
+  await user.click(within(await github()).getByRole("button", { name: "Connect GitHub" }));
+  return within(screen.getByRole("dialog", { name: "Connect GitHub" })).getByRole("form", { name: "One-click connection" });
+}
 
 describe("one-click GitHub App (KIN-280)", () => {
   let leaveTo: ReturnType<typeof vi.spyOn>;
@@ -59,13 +64,13 @@ describe("one-click GitHub App (KIN-280)", () => {
         return json({ status: "granted", scope: "github_app:connect", method: "password", expiresAt: "2026-12-12T11:00:00Z" });
       }),
     );
-    const { container } = await renderApp("/integrations");
+    await renderApp("/integrations");
     const user = userEvent.setup();
-    const form = await screen.findByRole("form", { name: "One-click connection" });
+    const form = await openConnect(user);
     const admin = within(form).getByRole("checkbox", { name: /Administration: read and write/ });
     expect(admin).toBeChecked();
     expect(admin).toHaveAccessibleDescription(/only to register GitHub Actions runners.*also covers repository settings/);
-    await expectAccessible(container);
+    await expectAccessible(form);
 
     await user.click(within(form).getByRole("radio", { name: "An organisation" }));
     await user.click(within(form).getByRole("button", { name: "Connect GitHub" }));
@@ -86,12 +91,13 @@ describe("one-click GitHub App (KIN-280)", () => {
   it("says what works without a public address and keeps the manual way", async () => {
     installation({ manifest: { webhook: false } });
     await renderApp("/integrations");
-    const form = await screen.findByRole("form", { name: "One-click connection" });
+    const user = userEvent.setup();
+    const form = await openConnect(user);
     expect(within(form).getByText(/no public HTTPS address.*created without a webhook.*once a minute/)).toBeInTheDocument();
     expect(within(form).queryByRole("checkbox", { name: /webhook/ })).not.toBeInTheDocument();
-    const section = await github();
-    expect(within(section).getByText("Connect by hand")).toBeInTheDocument();
-    expect(within(section).getByLabelText("Private key")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(within(await github()).getByRole("button", { name: "Connect by hand" }));
+    expect(screen.getByLabelText("Private key")).toBeInTheDocument();
   });
 
   it.each([
@@ -101,8 +107,9 @@ describe("one-click GitHub App (KIN-280)", () => {
     installation({ manifest: { available: false, reason } });
     await renderApp("/integrations");
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "One-click connection" })).not.toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "GitHub App" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Connect GitHub" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Connect by hand" }));
+    expect(screen.getByRole("dialog", { name: "Connect by hand" })).toBeVisible();
   });
 
   it("replaces a connected App only after explaining the consequences", async () => {
@@ -116,7 +123,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     );
     await renderApp("/integrations");
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Replace with a new App"));
+    await user.click(within(await github()).getByRole("button", { name: "More actions: GitHub" }));
+    await user.click(screen.getByRole("menuitem", { name: "Replace with a new App" }));
     await user.click(screen.getByRole("button", { name: "Create a new App" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Replace GitHub App 42?" });
     expect(dialog).toHaveTextContent(/agents cannot push.*old App stays on GitHub/);
@@ -180,7 +188,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     );
     await renderApp("/integrations");
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "One-click connection" })).toBeInTheDocument(); // start again right here
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument(); // start again right here
     await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
   });
@@ -229,11 +237,29 @@ describe("one-click GitHub App (KIN-280)", () => {
     expect(screen.getByLabelText("Repository")).toHaveValue("api");
   });
 
+  it("folds where the App is installed while nothing is left to do there (KIN-279)", async () => {
+    installation({ github: app({ installations: [{ account: "acme", suspended: false, missing: [], runners: true }] }) });
+    server.use(http.get("/api/github/repositories", () => json({ repositories: [] })));
+    await renderApp("/integrations");
+    const section = await github();
+    expect(within(section).getByText("Connected")).toBeInTheDocument();
+    expect(within(section).getByText("Where the App is installed: acme").closest("details")).not.toHaveAttribute("open");
+    expect(within(section).queryByRole("region", { name: "Where the App is installed" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the one-click form on the setup guide's page", async () => {
+    installation();
+    server.use(http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null })));
+    await renderApp("/setup");
+    expect(await screen.findByRole("form", { name: "One-click connection" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "GitHub App" })).toBeInTheDocument();
+  });
+
   it("speaks Russian", async () => {
     installation();
     await renderApp("/integrations", "ru");
-    const form = await screen.findByRole("form", { name: "Подключение в один клик" });
-    expect(within(form).getByRole("button", { name: "Подключить GitHub" })).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Подключить GitHub" }));
+    expect(screen.getByRole("form", { name: "Подключение в один клик" })).toBeInTheDocument();
     expect(screen.getByText("Подключить вручную")).toBeInTheDocument();
   });
 });

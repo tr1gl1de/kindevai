@@ -1,9 +1,13 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { DiscussionLimits } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Section } from "../../ui/Card";
+import { DescriptionList } from "../../ui/DescriptionList";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { FormDialog } from "../../ui/FormDialog";
+import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
@@ -22,36 +26,49 @@ const order: Key[] = ["maxMessageChars", "maxMessagesPerPlan", "maxMessagesPerHo
 const serverField = (f: string | undefined): Key | undefined =>
   f === "answerTimeout" ? "answerTimeoutMin" : order.find((k) => k === f);
 
-/** The Owner's limits of the plan discussion with the AI (KIN-43/44), on the Agents page. */
+/** The Owner's limits of the plan discussion with the AI (KIN-43/44), on the Agents page: the values, the form on demand. */
 export function LimitsSection() {
   const { t } = useTranslation();
   const q = useDiscussionLimits();
+  const [editing, setEditing] = useState(false);
   return (
-    <section aria-labelledby="discussion-limits-title" className="page-section">
-      <h2 id="discussion-limits-title">{t("planDiscussion.limitsTitle")}</h2>
-      <p className="muted">{t("planDiscussion.limitsIntro")}</p>
+    <Section
+      title={t("planDiscussion.limitsTitle")}
+      description={t("planDiscussion.limitsIntro")}
+      actions={
+        q.data && (
+          <Button size="sm" onClick={() => setEditing(true)}>
+            {t("planDiscussion.limitsChange")}
+          </Button>
+        )
+      }
+    >
       {q.data ? (
-        <LimitsForm limits={q.data} />
+        <DescriptionList items={order.map((k) => ({ label: t(`planDiscussion.limit_${k}`), value: k === "answerTimeoutMin" ? minutes(q.data) : q.data[k] }))} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <Loading />
       )}
-    </section>
+      {editing && q.data && <LimitsForm limits={q.data} onDone={() => setEditing(false)} />}
+    </Section>
   );
 }
 
-function LimitsForm({ limits }: { limits: DiscussionLimits }) {
+const minutes = (l: DiscussionLimits) => Math.max(1, Math.round(l.answerTimeoutSec / 60));
+
+function LimitsForm({ limits, onDone }: { limits: DiscussionLimits; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveDiscussionLimits();
-  const initialMin = String(Math.max(1, Math.round(limits.answerTimeoutSec / 60)));
-  const [values, setValues] = useState<Record<Key, string>>({
+  const initialMin = String(minutes(limits));
+  const [initial] = useState<Record<Key, string>>({
     maxMessageChars: String(limits.maxMessageChars),
     maxMessagesPerPlan: String(limits.maxMessagesPerPlan),
     maxMessagesPerHour: String(limits.maxMessagesPerHour),
     answerTimeoutMin: initialMin,
   });
+  const [values, setValues] = useState(initial);
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Partial<Record<Key, string>>>({});
   const [error, setError] = useState<string>();
@@ -67,8 +84,7 @@ function LimitsForm({ limits }: { limits: DiscussionLimits }) {
   ) as Partial<Record<Key, string>>;
   const invalid = order.filter((k) => errors[k]);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     setSubmitted(true);
     setServerErrors({});
     setError(undefined);
@@ -86,7 +102,10 @@ function LimitsForm({ limits }: { limits: DiscussionLimits }) {
         answerTimeoutSec: values.answerTimeoutMin === initialMin ? limits.answerTimeoutSec : Number(values.answerTimeoutMin) * 60,
       },
       {
-        onSuccess: () => notify(t("planDiscussion.limitsSaved")),
+        onSuccess: () => {
+          notify(t("planDiscussion.limitsSaved"));
+          onDone();
+        },
         onError: (err) => {
           const k = isApiError(err, "validation") ? serverField(err.field) : undefined;
           if (k) {
@@ -102,8 +121,15 @@ function LimitsForm({ limits }: { limits: DiscussionLimits }) {
   };
 
   return (
-    <form noValidate className="card form-card" onSubmit={submit}>
-      <FormAlert message={invalid.length > 0 ? t("form.summary", { count: invalid.length }) : error} />
+    <FormDialog
+      title={t("planDiscussion.limitsTitle")}
+      saveLabel={t("planDiscussion.limitsSave")}
+      dirty={order.some((k) => values[k] !== initial[k])}
+      saving={save.isPending}
+      error={invalid.length > 0 ? t("form.summary", { count: invalid.length }) : error}
+      onSubmit={submit}
+      onClose={onDone}
+    >
       {order.map((k) => (
         <TextField
           key={k}
@@ -126,11 +152,6 @@ function LimitsForm({ limits }: { limits: DiscussionLimits }) {
           }}
         />
       ))}
-      <div>
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("planDiscussion.limitsSave")}
-        </button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }

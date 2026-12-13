@@ -1,34 +1,86 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Badge } from "../../ui/Badge";
+import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
+import { FormFooter } from "../../ui/FormFooter";
 import { useNotify } from "../../ui/notify";
+import { PageHeader } from "../../ui/PageHeader";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import type { TelegramSettings } from "../../api/types";
+import { useSetupGuide } from "../setup/api";
 import { useSaveTelegramSettings, useTelegramSettings } from "./api";
+import { miniAppAddress } from "./miniAppAddress";
+import "./telegram.css";
 
 const fields = ["botUsername", "appShortName", "botToken"] as const;
 type Field = (typeof fields)[number];
 
-/** Owner: the bot and Mini App used for Telegram sign-in. The bot token is write-only. */
+/** Owner: the bot and the Mini App (KIN-279: whether they are set, where each value comes from). The token is write-only. */
 export function TelegramSettingsPage() {
   const { t } = useTranslation();
   const settings = useTelegramSettings();
+  const guide = useSetupGuide();
+  const loading = useFirstLoad(settings, guide);
+  const s = settings.data;
   return (
-    <div className="narrow">
-      <PageHeading>{t("telegram.settingsTitle")}</PageHeading>
-      {settings.isPending && <Loading />}
-      {settings.isError && (
-        <ErrorState
-          message={errorMessage(t, settings.error)}
-          onRetry={() => void settings.refetch()}
-        />
+    <div className="narrow-form">
+      <PageHeader
+        title={t("telegram.settingsTitle")}
+        status={s && !loading && <Badge tone={s.configured ? "neutral" : "warning"}>{t(`overview.integration_${s.configured ? "configured" : "missing"}`)}</Badge>}
+      />
+      <p className="muted">{t("telegram.settingsIntro")}</p>
+      {settings.isError ? (
+        <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
+      ) : !s || loading ? (
+        <Loading />
+      ) : (
+        <>
+          <Steps open={!s.configured} publicUrl={guide.data?.publicUrl} />
+          <SettingsForm loaded={s} />
+        </>
       )}
-      {settings.data && <SettingsForm loaded={settings.data} />}
     </div>
+  );
+}
+
+/** Where BotFather gives each value, with the address it asks for; folded once the bot is set. */
+function Steps({ open, publicUrl }: { open: boolean; publicUrl?: string }) {
+  const { t } = useTranslation();
+  const address = publicUrl === undefined ? null : miniAppAddress(publicUrl);
+  return (
+    <>
+      {publicUrl !== undefined && !address && (
+        <p className="warning" role="note">
+          {t("setupGuide.telegramHttps")}
+        </p>
+      )}
+      <details className="fold" open={open}>
+        <summary>{t("telegram.stepsTitle")}</summary>
+        <ol className="steps">
+          <li>{t("telegram.stepBot")}</li>
+          <li>
+            {t("telegram.stepApp")}
+            {address && (
+              <>
+                {" "}
+                {t("telegram.stepAddress")}
+                <div className="mini-app-address">
+                  <code>{address}</code>
+                  <CopyButton text={address} label={t("setupGuide.copyMiniAppUrl")} failedHint={t("runners.copyFailed")} />
+                </div>
+              </>
+            )}
+          </li>
+          <li>{t("telegram.stepShort")}</li>
+        </ol>
+      </details>
+    </>
   );
 }
 
@@ -67,13 +119,13 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
       return;
     }
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         botUsername: values.botUsername.trim(),
         appShortName: values.appShortName.trim(),
         botToken: values.botToken.trim(),
       });
       save.reset(); // drop the variables holding the token
-      setValues((v) => ({ ...v, botToken: "" }));
+      setValues({ botUsername: saved.botUsername, appShortName: saved.appShortName, botToken: "" });
       notify(t("telegram.settingsSaved"));
     } catch (err) {
       if (isApiError(err, "validation") && fields.includes(err.field as Field))
@@ -86,6 +138,7 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
     }
   }
 
+  const dirty = values.botToken !== "" || values.botUsername !== loaded.botUsername || values.appShortName !== loaded.appShortName;
   const set = (f: Field) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
     clear(f);
@@ -93,7 +146,6 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
 
   return (
     <>
-      <p>{t("telegram.settingsIntro")}</p>
       <p className={loaded.configured ? undefined : "muted"}>
         {loaded.configured && loaded.updatedAt
           ? t("telegram.settingsConfigured", {
@@ -143,15 +195,12 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           value={values.botToken}
           onChange={set("botToken")}
         />
-        <div className="form-actions">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={save.isPending}
-          >
-            {save.isPending ? t("form.submitting") : t("telegram.saveSettings")}
-          </button>
-        </div>
+        <FormFooter
+          dirty={dirty}
+          saving={save.isPending}
+          label={t("telegram.saveSettings")}
+          sticky={dirty}
+        />
       </form>
     </>
   );

@@ -73,7 +73,7 @@ textarea[aria-invalid="true"] {
 }
 .form-footer.sticky {
   position: sticky;
-  bottom: 0;
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom)); /* above the tab bar, where there is one */
   z-index: var(--z-raised);
   margin-top: var(--space-16);
   padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom));

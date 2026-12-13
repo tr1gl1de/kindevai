@@ -80,6 +80,11 @@ for (const s of screens) {
         const next = (await page.locator(".gh-nav .button").first().boundingBox())!;
         expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
+      if (s.name === "agents" && variant.viewport.width >= 1440) {
+        // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1400);
+      }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
       await page.evaluate(() => {

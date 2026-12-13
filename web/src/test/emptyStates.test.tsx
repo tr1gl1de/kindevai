@@ -115,7 +115,7 @@ describe("page-level empty states", () => {
     expect(within(region).getByText("Nothing has been recorded yet.")).toBeInTheDocument();
   });
 
-  it("users: only the Owner so far — Invite moves to the invitation form", async () => {
+  it("users: only the Owner so far — Invite opens the invitation form", async () => {
     signedIn();
     server.use(
       http.get("/api/users", () => json([owner])),
@@ -123,20 +123,20 @@ describe("page-level empty states", () => {
     );
     const { container } = await renderApp("/users");
     const region = await emptyState("Just you so far");
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a teammate" }));
-    expect(screen.getByLabelText("Project")).toHaveFocus();
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a person" }));
+    expect(within(screen.getByRole("dialog", { name: "Invite a person" })).getByLabelText("Project")).toBeInTheDocument();
     // The invitation list below is a nested small list: no second Kibi.
     expect(container.querySelectorAll("svg.kibi")).toHaveLength(1);
     await expectAccessible(container);
   });
 
-  it("users: without a project, Invite moves to the step that comes first", async () => {
+  it("users: without a project, Invite says what comes first", async () => {
     signedIn();
     server.use(http.get("/api/users", () => json([owner])));
     await renderApp("/users");
     const region = await emptyState("Just you so far");
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a teammate" }));
-    expect(screen.getByRole("link", { name: "Go to projects" })).toHaveFocus();
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a person" }));
+    expect(within(screen.getByRole("dialog", { name: "Invite a person" })).getByRole("link", { name: "Go to projects" })).toBeInTheDocument();
   });
 
   it("errors never show Kibi", async () => {

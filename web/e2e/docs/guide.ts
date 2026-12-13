@@ -63,7 +63,6 @@ const at = (key: string, find: Mark["find"]): Mark => ({ key, find });
 export const main = (page: Page) => page.locator("#main");
 const dialog = (page: Page) => page.getByRole("dialog");
 const region = (key: string) => (page: Page, t: T) => page.getByRole("region", { name: t(key), exact: true });
-const cardOf = (key: string) => (page: Page, t: T) => page.locator(".card").filter({ has: page.getByLabel(t(key), { exact: true }) }).first();
 
 /** The state of a screen the visual suite already fakes, so both show the same. */
 const visual = (name: string): Open => {
@@ -137,6 +136,7 @@ export const shots: Shot[] = [
   {
     key: "github-connect",
     screen: visual("integrations-github-new"),
+    act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
     marks: [at("githubConnect.account", (s, t) => s.getByRole("group", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
   },
@@ -150,10 +150,10 @@ export const shots: Shot[] = [
     key: "github-manual",
     screen: visual("integrations-github-new"),
     act: async (page, t) => {
-      await page.getByText(t("githubConnect.manualSummary")).click();
+      await page.getByRole("button", { name: t("githubConnect.manualSummary") }).click();
       await page.getByLabel(t("github.appId")).fill("2104417");
     },
-    crop: (page, t) => page.getByRole("form", { name: t("github.form") }),
+    crop: dialog,
     marks: [field("github.appId"), field("github.privateKey"), field("github.webhookSecret"), button("github.save")],
   },
 
@@ -242,15 +242,14 @@ export const shots: Shot[] = [
       await page.getByLabel(t("network.enforcement")).selectOption("monitor");
       await page.getByLabel(t("network.expectedIpv4")).fill("203.0.113.10");
     },
-    crop: (page, t) => page.locator("form").filter({ has: page.getByLabel(t("network.proxyUrl")) }),
-    marks: [field("network.name"), field("network.proxyUrl"), field("network.password"), field("network.enforcement"), field("network.expectedIpv4"), button("network.save")],
+    crop: dialog,
+    marks: [field("network.name"), field("network.enforcement"), field("network.proxyUrl"), field("network.password"), field("network.expectedIpv4"), button("network.save")],
   },
   {
     key: "network-assign",
     screen: withProfile,
-    crop: (page, t) => page.locator("div, form, fieldset, .card").filter({ has: page.getByLabel(t("network.level_system"), { exact: true }) }).filter({ has: page.getByLabel(t("network.runnerNamed").replace("{{name}}", "build-01")) }).last(),
-    height: 330,
-    marks: [field("network.level_system")],
+    crop: region("network.assignments"),
+    marks: [at("network.level_system", (s, t) => s.getByText(t("network.level_system"), { exact: true })), button("network.addRule")],
   },
   {
     key: "network-test",
@@ -301,8 +300,11 @@ export const shots: Shot[] = [
   {
     key: "youtrack-connect",
     screen: visual("integrations-github-new"),
-    act: async (page, t) => page.getByLabel(t("integrations.baseUrl")).fill("https://yourcompany.youtrack.cloud"),
-    crop: cardOf("integrations.baseUrl"),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: t("integrations.setUpNamed").replace("{{name}}", "YouTrack") }).click();
+      await page.getByLabel(t("integrations.baseUrl")).fill("https://yourcompany.youtrack.cloud");
+    },
+    crop: dialog,
     marks: [field("integrations.baseUrl"), field("integrations.token"), button("integrations.save")],
   },
   {

@@ -1,40 +1,21 @@
-/* Agent Management (KIN-33) */
-.bindings {
-  display: grid;
-  gap: var(--space-16);
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  align-items: start;
+/* Agents (KIN-33, KIN-279): the role table and the form of a role. */
+.role-hint {
+  display: block;
+  font-weight: normal;
 }
-.binding-form {
-  align-content: start;
-}
-.binding-form h3,
-.binding-form > p {
+.spares {
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.binding-form .choice {
+.choice {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-8);
   justify-items: stretch;
-  margin-bottom: var(--space-12);
 }
-.binding-form .choice > .button {
+.choice > .button {
   justify-self: start;
 }
-@media (max-width: 600px) {
-  .agents-table thead {
-    display: none;
-  }
-  .agents-table tr {
-    display: grid;
-    gap: var(--space-4);
-    padding: var(--space-8) 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .agents-table th,
-  .agents-table td {
-    display: block;
-    border: 0;
-    padding: 0;
-  }
+.emergency .form-actions {
+  margin-top: var(--space-12);
 }

@@ -18,6 +18,7 @@ import { InstallSteps, useEnrollment } from "../runners/AddRunner";
 import { useRunnerAction, useRunners } from "../runners/api";
 import { ProjectsForm } from "../runners/ProjectsForm";
 import { useTelegramSettings } from "../telegram/api";
+import { miniAppAddress } from "../telegram/miniAppAddress";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
 import { SettingsForm as TelegramSettingsForm } from "../telegram/TelegramSettingsPage";
 import { RUNNER_POLL_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
@@ -27,20 +28,6 @@ const doneKey = (steps: Step[]) => steps.map((s) => (s.done ? "1" : "0")).join("
 import "./setup.css";
 
 const statusTone: Record<StepStatus, Tone> = { done: "success", skipped: "warning", current: "info", todo: "neutral" };
-
-/**
- * The Mini App address for @BotFather: the --public-url origin, never the address this browser happens to use
- * (KIN-162). Telegram opens Mini Apps only over HTTPS, so without an HTTPS public URL there is none.
- */
-export function miniAppAddress(publicUrl: string): string | null {
-  if (!publicUrl) return null;
-  try {
-    const u = new URL(publicUrl);
-    return u.protocol === "https:" ? `${u.origin}/` : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Owner-only first-run setup guide (KIN-146): project, repository, runner and Telegram bot, each done/skipped from the
@@ -208,7 +195,7 @@ function RepositoryStep({ onGo }: { onGo: (i: number) => void }) {
           </p>
         </>
       ) : (
-        <GitHubSettings app={null} />
+        <GitHubSettings />
       )}
       <h3>{t("setupGuide.repository")}</h3>
       <p className="muted">{t("github.guideRuleset")}</p>

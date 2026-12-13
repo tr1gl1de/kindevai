@@ -67,6 +67,54 @@ const archive: Screen["answer"] = {
   },
 };
 
+/** Opens a dialog with the first button of a selector and waits for it. */
+async function openDialog(page: Page, button: string) {
+  await page.locator(button).first().click();
+  await page.locator("dialog[open]").waitFor();
+}
+
+/** KIN-279: one profile for everything, a rule for one program, a test that passed and one that failed. */
+const office = {
+  id: "office", name: "Office proxy", proxy: { scheme: "http", host: "proxy.example.com", port: 3128, username: "kindevai", url: "http://kindevai@proxy.example.com:3128" },
+  passwordSet: true, enforcement: "monitor", dns: "system", failClosed: false, expectedIpv4: "203.0.113.10", expectedIpv6: "", allow: [], diagnosticUrl: "",
+  assigned: [{ level: "system", target: "" }], createdAt: at, updatedAt: at,
+};
+const strict = {
+  ...office, id: "strict", name: "Codex through the datacentre", enforcement: "strict", dns: "proxy", failClosed: true, passwordSet: false, expectedIpv4: "198.51.100.4",
+  proxy: { scheme: "socks5", host: "10.0.0.5", port: 1080, username: "", url: "socks5://10.0.0.5:1080" }, allow: [{ host: "api.openai.com", ports: [443] }],
+  assigned: [{ level: "role", target: "codex" }],
+};
+const network: Pick<Screen, "answers" | "answer"> = {
+  answers: {
+    "/api/network/profiles": [office, strict],
+    "/api/network/assignments": [{ level: "system", target: "", profileId: "office" }, { level: "role", target: "codex", profileId: "strict" }],
+  },
+  answer: {
+    path: /^\/api\/network\/tests$/,
+    json: async (get) => {
+      const runnerId = ((await get("/api/runners")) as { id: string; hostname: string }[]).find((r) => r.hostname === "build-01")!.id;
+      const passed = {
+        id: "t2", runnerId, profileId: "office", status: "ok", code: "", detail: "", expectedIpv4: "203.0.113.10", expectedIpv6: "", observedIpv4: "203.0.113.10",
+        observedIpv6: "", checks: [{ name: "github", host: "github.com", ok: true, code: "", latencyMs: 47 }], durationMs: 640, requestedAt: at, completedAt: at,
+      };
+      return [passed, { ...passed, id: "t1", profileId: "strict", status: "failed", code: "proxy_unreachable", observedIpv4: "", expectedIpv4: "198.51.100.4", checks: [] }];
+    },
+  },
+};
+
+/** KIN-279: everything connected, YouTrack with its intake. */
+const connectedSystems = {
+  "/api/integrations": {
+    youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", detail: "kindevai-bot", requestedAt: at, checkedAt: at } },
+    github: githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: true }]).github,
+  },
+  ...manifest(),
+  "/api/integrations/youtrack/intake": {
+    pollIntervalSeconds: 60, webhookSecret: { set: false, updatedAt: null }, webhookPath: "/api/webhooks/youtrack", webhookHeader: "X-Kindevai-Webhook-Secret",
+    health: { state: "ok", lastError: "" }, links: [{ userId: "u1", login: "maria", youtrackLogin: "maria.k", updatedAt: at }],
+  },
+};
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -172,6 +220,26 @@ export const screens: Screen[] = [
   { name: "server-add", path: () => "/machines/add" },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
+  // KIN-279: the settings pages: what is set on the page, the forms in dialogs; a machine's history opens under its row.
+  {
+    name: "storage-history",
+    path: () => "/infrastructure/storage",
+    open: async (page) => {
+      await page.locator(".details-toggle, .data-list-toggle").nth(1).click();
+      await page.locator(".volume-detail").first().waitFor();
+      await page.mouse.move(0, 0);
+    },
+  },
+  { name: "agents", path: () => "/agents" },
+  { name: "agents-role", path: () => "/agents", open: (page) => openDialog(page, "main .data-table button, main .data-list button") },
+  { name: "network", path: () => "/network", ...network },
+  { name: "network-profile", path: () => "/network", ...network, open: (page) => openDialog(page, "main .row-actions button") },
+  { name: "integrations", path: () => "/integrations", answers: connectedSystems },
+  { name: "integrations-github-connect", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() }, open: (page) => openDialog(page, "#github-title .button.primary") },
+  { name: "users", path: () => "/users" },
+  { name: "users-invite", path: () => "/users", open: (page) => openDialog(page, ".page-head .button.primary") },
+  { name: "telegram-settings", path: () => "/settings/telegram" },
+  { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
   // KIN-276: runners are selected (the bar with the bulk actions) and one of them is opened.

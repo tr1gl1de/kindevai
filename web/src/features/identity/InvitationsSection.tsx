@@ -1,23 +1,32 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Invitation, ProjectRole } from "../../api/types";
 import { useProjects } from "../projects/api";
+import { Badge, type Tone } from "../../ui/Badge";
+import { Button, buttonClass } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { Dialog } from "../../ui/Dialog";
 import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
+import { FormDialog } from "../../ui/FormDialog";
 import { useNotify } from "../../ui/notify";
-import { INVITATIONS_ID, invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
+import { invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
 
 const ttlOptions = [24, 72, 168] as const;
+const TONE: Record<Invitation["state"], Tone> = { pending: "info", used: "success", revoked: "neutral", expired: "neutral" };
 
-/** Owner-only: one-time invitation links that let someone create their own account with a project role. */
-export function InvitationsSection() {
+/**
+ * Owner-only: one-time invitation links that let someone create their own account with a project role. The page's button
+ * opens the form (`inviting`); the link itself is shown here, once.
+ */
+export function InvitationsSection({ inviting, onInvited }: { inviting: boolean; onInvited: () => void }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const invitations = useInvitations();
@@ -39,53 +48,47 @@ export function InvitationsSection() {
   }
 
   const projectName = (inv: Invitation) => inv.projectName || t("invitations.deletedProject");
-
+  const columns: Column<Invitation>[] = [
+    { key: "project", header: t("invitations.project"), render: projectName },
+    { key: "role", inList: "facts", header: t("invitations.role"), render: (inv) => t(`projects.role_${inv.role}`) },
+    { key: "state", inList: "status", header: t("invitations.state"), render: (inv) => <Badge tone={TONE[inv.state]}>{t(`invitations.state_${inv.state}`)}</Badge> },
+    { key: "expires", inList: "below", header: t("invitations.expires"), render: (inv) => formatDateTime(inv.expiresAt, i18n.language) },
+    {
+      key: "actions",
+      inList: "actions",
+      hideHeader: true,
+      header: t("invitations.actions"),
+      render: (inv) =>
+        inv.state === "pending" && (
+          <Button size="sm" variant="ghost" aria-label={t("invitations.revokeLabel", { project: projectName(inv) })} onClick={() => setConfirm(inv)}>
+            {t("invitations.revoke")}
+          </Button>
+        ),
+    },
+  ];
   return (
-    <section aria-labelledby="invitations-heading" className="page-section" id={INVITATIONS_ID}>
+    <section aria-labelledby="invitations-heading" className="page-section">
       <h2 id="invitations-heading">{t("invitations.title")}</h2>
       <p className="muted">{t("invitations.intro")}</p>
       {link && <InvitationLink key={link.url} {...link} onDone={() => setLink(null)} />}
-      <NewInvitation blocked={link !== null} onCreated={setLink} />
       <FormAlert message={actionError} />
-      {invitations.isPending && <Loading />}
-      {invitations.isError && <ErrorState message={errorMessage(t, invitations.error)} onRetry={() => void invitations.refetch()} />}
-      {invitations.data?.length === 0 && <EmptyState title={t("invitations.empty")} mood="none" />}
-      {invitations.data && invitations.data.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("invitations.project")}</th>
-                <th scope="col">{t("invitations.role")}</th>
-                <th scope="col">{t("invitations.state")}</th>
-                <th scope="col">{t("invitations.expires")}</th>
-                <th scope="col">{t("invitations.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invitations.data.map((inv) => (
-                <tr key={inv.id}>
-                  <td>{projectName(inv)}</td>
-                  <td>{t(`projects.role_${inv.role}`)}</td>
-                  <td>{t(`invitations.state_${inv.state}`)}</td>
-                  <td>{formatDateTime(inv.expiresAt, i18n.language)}</td>
-                  <td className="row-actions">
-                    {inv.state === "pending" && (
-                      <button
-                        type="button"
-                        className="button subtle"
-                        aria-label={t("invitations.revokeLabel", { project: projectName(inv) })}
-                        onClick={() => setConfirm(inv)}
-                      >
-                        {t("invitations.revoke")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <DataTable
+        caption={t("invitations.title")}
+        columns={columns}
+        rows={invitations.data}
+        rowKey={(inv) => inv.id}
+        listBelow={560}
+        error={invitations.isError && <ErrorState message={errorMessage(t, invitations.error)} onRetry={() => void invitations.refetch()} />}
+        empty={<p className="muted">{t("invitations.empty")}</p>}
+      />
+      {inviting && (
+        <NewInvitation
+          onClose={onInvited}
+          onCreated={(l) => {
+            setLink(l);
+            onInvited();
+          }}
+        />
       )}
       {confirm && (
         <ConfirmDialog
@@ -102,7 +105,7 @@ export function InvitationsSection() {
   );
 }
 
-function NewInvitation({ blocked, onCreated }: { blocked: boolean; onCreated: (l: { url: string; project: string; expiresAt: string }) => void }) {
+function NewInvitation({ onClose, onCreated }: { onClose: () => void; onCreated: (l: { url: string; project: string; expiresAt: string }) => void }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const create = useCreateInvitation();
@@ -112,20 +115,25 @@ function NewInvitation({ blocked, onCreated }: { blocked: boolean; onCreated: (l
   const [ttl, setTtl] = useState<number>(72);
   const [formError, setFormError] = useState<string>();
 
-  if (projects.isPending) return <Loading />;
-  if (projects.isError) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
-  if (projects.data.length === 0) {
+  if (!projects.data || projects.data.length === 0) {
     return (
-      <EmptyState title={t("invitations.noProjects")} mood="none">
-        <Link className="button" to="/projects">
-          {t("invitations.toProjects")}
-        </Link>
-      </EmptyState>
+      <Dialog title={t("invitations.new")} onClose={onClose}>
+        {projects.isError ? (
+          <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />
+        ) : projects.isPending ? (
+          <Loading />
+        ) : (
+          <EmptyState title={t("invitations.noProjects")} mood="none">
+            <Link className={buttonClass("primary")} to="/projects">
+              {t("invitations.toProjects")}
+            </Link>
+          </EmptyState>
+        )}
+      </Dialog>
     );
   }
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     if (!projectId) {
       show({ projectId: t("invitations.chooseProject") });
@@ -143,8 +151,7 @@ function NewInvitation({ blocked, onCreated }: { blocked: boolean; onCreated: (l
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("invitations.new")} className="card form-card inline-form">
-      <FormAlert message={formError} />
+    <FormDialog title={t("invitations.new")} saveLabel={t("invitations.create")} size="sm" dirty={false} saving={create.isPending} error={formError} onSubmit={() => void submit()} onClose={onClose}>
       <SelectField
         ref={register("projectId")}
         label={t("invitations.project")}
@@ -162,7 +169,14 @@ function NewInvitation({ blocked, onCreated }: { blocked: boolean; onCreated: (l
           </option>
         ))}
       </SelectField>
-      <SelectField ref={register("role")} label={t("invitations.role")} error={errors.role} value={role} onChange={(e) => setRole(e.target.value as ProjectRole)}>
+      <SelectField
+        ref={register("role")}
+        label={t("invitations.role")}
+        hint={t(`invitations.roleHint_${role}`)}
+        error={errors.role}
+        value={role}
+        onChange={(e) => setRole(e.target.value as ProjectRole)}
+      >
         <option value="member">{t("projects.role_member")}</option>
         <option value="project_admin">{t("projects.role_project_admin")}</option>
       </SelectField>
@@ -173,12 +187,7 @@ function NewInvitation({ blocked, onCreated }: { blocked: boolean; onCreated: (l
           </option>
         ))}
       </SelectField>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={create.isPending || blocked}>
-          {create.isPending ? t("form.submitting") : t("invitations.create")}
-        </button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }
 
@@ -199,9 +208,9 @@ function InvitationLink({ url, project, expiresAt, onDone }: { url: string; proj
       </p>
       <div className="form-actions">
         <CopyButton text={url} label={t("invitations.copyLink")} failedHint={t("invitations.copyFailed")} />
-        <button type="button" className="button primary" onClick={onDone}>
+        <Button variant="primary" onClick={onDone}>
           {t("users.done")}
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -95,6 +96,9 @@ func TestBlockerState(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := domain.NewPlanningRun("run1", planned.ID, "u1", false, t0)
+	retry := t0.Add(time.Minute)
+	run.Agent, run.WaitReason, run.WaitDetail, run.NotBefore = "claude", domain.WaitRunner, "no runner", &retry
+	run.Context, run.Result = domain.PlanningContext{IssueText: "the card's text"}, "an answer"
 	if err := repo.CreatePlanningRun(ctx, &run); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +130,12 @@ func TestBlockerState(t *testing.T) {
 	}
 	if len(got.Planning) != 1 || got.Planning[0].ID != "run1" {
 		t.Errorf("planning %+v", got.Planning)
+	}
+	// Every poll of an unchanged board reads the runs: without the card's text and the answer (KIN-253).
+	if p := got.Planning[0]; p.TaskID != planned.ID || p.Kind != domain.PlanningKindPlan || p.State != domain.PlanningQueued ||
+		p.Agent != "claude" || p.WaitReason != domain.WaitRunner || p.WaitDetail != "no runner" || !p.CreatedAt.Equal(t0) ||
+		p.NotBefore == nil || !p.NotBefore.Equal(retry) || !reflect.DeepEqual(p.Context, domain.PlanningContext{}) || p.Result != "" {
+		t.Errorf("planning run %+v", p)
 	}
 	if len(got.Artifacts) != 1 || got.Artifacts[0].Repository != "api" {
 		t.Errorf("artifacts %+v", got.Artifacts)

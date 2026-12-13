@@ -76,6 +76,8 @@ describe("optimistic quick actions", () => {
     );
     await renderApp("/projects/p1");
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More actions for Web" }));
+    await user.click(screen.getByRole("menuitem", { name: "Notifications" }));
     const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
     expect(sw).not.toBeChecked();
     await user.click(sw);

@@ -392,17 +392,20 @@ describe("project risk policy", () => {
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
-    const paths = within(section).getByLabelText("Paths: patterns");
+    expect(within(section).getByText("**/auth/**")).toBeInTheDocument(); // what is set is read without opening the form
+    await user.click(within(section).getByRole("button", { name: "Change the rules" }));
+    const dialog = screen.getByRole("dialog", { name: "Risk policy" });
+    const paths = within(dialog).getByLabelText("Paths: patterns");
     await user.clear(paths);
     await user.type(paths, "billing/**{enter}../x");
-    await user.click(within(section).getByRole("button", { name: "Save risk policy" }));
-    expect(await within(section).findByText(/relative path pattern/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    expect(await within(dialog).findByText(/relative path pattern/i)).toBeInTheDocument();
     expect(paths).toHaveAttribute("aria-invalid", "true");
 
     await user.clear(paths);
     await fill(user, paths, "billing/**");
-    await user.selectOptions(within(section).getByLabelText("Paths: minimum risk"), "L3");
-    await user.click(within(section).getByRole("button", { name: "Save risk policy" }));
+    await user.selectOptions(within(dialog).getByLabelText("Paths: minimum risk"), "L3");
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
     await expectStatus("Risk policy saved.");
     expect((body as { rules: RiskPolicy["rules"] }).rules[0]).toEqual({ category: "paths", risk: "L3", patterns: ["billing/**"] });
   });
@@ -417,7 +420,7 @@ describe("project risk policy", () => {
     const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
-    expect(within(section).queryByRole("button", { name: "Save risk policy" })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Change the rules" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 });

@@ -111,6 +111,18 @@ textarea.code-value {
   flex: 1 1 16rem;
   min-width: 0;
 }
+.system-row-title {
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.system-row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 /* In a dialog the form needs no surface of its own. */
 .dialog .github-connect {
   margin: 0;

@@ -231,6 +231,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     );
     await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add repository" }));
     await user.selectOptions(await screen.findByLabelText("Choose from GitHub"), "acme/api");
     expect(screen.getByLabelText("Owner")).toHaveValue("acme");
     expect(screen.getByLabelText("Repository")).toHaveValue("api");

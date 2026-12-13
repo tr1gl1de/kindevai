@@ -223,6 +223,16 @@ export const screens: Screen[] = [
       },
     },
   },
+  // KIN-315: the choice of the project's autonomy, and the risk policy as it is read.
+  {
+    name: "project-autonomy-change",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    open: async (page) => {
+      await page.locator(".autonomy > .section-head button").click();
+      await page.getByRole("dialog").getByRole("radio").nth(1).check();
+    },
+  },
+  { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },

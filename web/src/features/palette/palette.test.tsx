@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Me, Project, RiskPolicy, Runner, TaskListItem } from "../../api/types";
+import type { Me, Project, Runner, TaskListItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { stubContainerWidth } from "../../test/viewport";
@@ -161,12 +161,13 @@ describe("using the palette", () => {
 
   it("asks before it leaves a page with unsaved changes", async () => {
     as(owner);
-    const policy: RiskPolicy = { custom: false, rules: [{ category: "paths", risk: "L2", patterns: ["**/auth/**"] }] };
-    server.use(http.get("/api/projects/p1", () => json(web)), http.get("/api/projects/p1/risk-policy", () => json(policy)));
-    await renderApp("/projects/p1/risk-policy");
+    const tracker = { projectId: "p1", provider: "local", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {},
+      columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] };
+    server.use(http.get("/api/projects/p1", () => json(web)), http.get("/api/projects/p1/tracker", () => json(tracker)));
+    await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
-    const draft = await screen.findByLabelText("Paths: patterns");
-    await fill(user, draft, "\nbilling/**");
+    const draft = await screen.findByLabelText("Project key");
+    await fill(user, draft, "2");
     const { dialog, field } = await openPalette();
     await fill(user, field, "board");
     await user.keyboard("{Enter}");
@@ -174,7 +175,7 @@ describe("using the palette", () => {
     await user.click(within(question).getByRole("button", { name: "Keep editing" }));
     expect(dialog).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(draft).toHaveValue("**/auth/**\nbilling/**");
+    expect(draft).toHaveValue("WEB2");
   });
 
   it("closes on Escape and gives the focus back", async () => {

@@ -41,6 +41,9 @@ type githubAPI struct {
 	tokens int
 	runs   []domain.CheckRun       // KIN-37: check runs of any commit
 	pr     domain.PullRequestState // KIN-37: the pull request read before a merge
+	// KIN-301: the answer to a merge, and what the pull request looks like after it.
+	mergeErr     error
+	prAfterMerge domain.PullRequestState
 	// KIN-280
 	installations []domain.Installation
 	installErr    error

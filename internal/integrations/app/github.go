@@ -824,7 +824,8 @@ type MergeInput struct {
 // returns the merge commit. It reads the pull request first and merges only when it is open, its head is a
 // feature/ branch at HeadSHA (else domain.ErrHeadMoved) and its base is the integration branch, never main/master
 // (domain.ErrProtectedBranch; another base is domain.ErrNotMergeable). A pull request already merged at HeadSHA
-// returns its merge commit (an outbox redelivery).
+// returns its merge commit (an outbox redelivery), also when GitHub refused the merge because another one of the
+// same pull request was faster (KIN-301).
 func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (string, error) {
 	r, err := s.projectRepository(ctx, in.ProjectID, in.Repository)
 	if err != nil {
@@ -859,7 +860,17 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 	case !strings.HasPrefix(pr.HeadRef, "feature/"):
 		return "", fmt.Errorf("pull request #%d head %q is no feature branch: %w", in.Number, pr.HeadRef, domain.ErrNotMergeable)
 	}
-	return s.API.MergePullRequest(ctx, tok, r.Owner, r.Name, in.Number, in.HeadSHA, pr.Base)
+	sha, err := s.API.MergePullRequest(ctx, tok, r.Owner, r.Name, in.Number, in.HeadSHA, pr.Base)
+	if errors.Is(err, domain.ErrNotMergeable) || errors.Is(err, domain.ErrHeadMoved) {
+		now, rerr := s.API.PullRequest(ctx, tok, r.Owner, r.Name, in.Number)
+		if rerr != nil {
+			return "", rerr // not known to be refused: retried
+		}
+		if now.Merged && now.HeadSHA == in.HeadSHA && now.Base == base {
+			return now.MergeCommitSHA, nil
+		}
+	}
+	return sha, err
 }
 
 // projectRepository returns the registered repository ("owner/name") of the project (domain.ErrNotFound otherwise).

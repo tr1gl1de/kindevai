@@ -76,10 +76,10 @@ No version of Claude Code or Codex? Go on: the panel [installs one for you](cli-
 | 5 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
 | 6 | **Create Owner and finish setup** | Click it | | |
 
-**You should see** the setup guide with four steps. It remembers where you stopped. Later you find it under
-**Settings → Setup guide**.
+**You should see** the setup guide: six steps up to your first finished task, the first one already done. The menu shows
+how far you are, so you can leave and come back. Later you find it under **Settings → Setup guide**.
 
-![An example of the setup guide: four steps, project, repository, runner and Telegram bot, two of them already done](shot:setup-guide)
+![The setup guide: four of six steps are done, the fifth is open and shows the commands for the sign-in](shot:setup-guide)
 
 **If not:** "The setup token is invalid or expired" means an hour has passed or a character is missing. Reload the page
 and then print the token again.
@@ -89,31 +89,46 @@ and then print the token again.
     `~/.local/share/kindevai/secrets/master.key`. With Docker:
     `docker compose cp cp:/data/secrets/master.key ./kindevai-master.key`.
 
-## 3. Create a project
+The guide explains every step and checks it by itself. Below is the same in short. Does something not work? Open
+**Not working?** in the step.
 
-In the setup guide, step 1, type a name and click **Create project**. A project holds repositories, people and tasks.
+## 3. Connect GitHub
 
-**You should see** "Done" under the first step. Skip the repository for now with **Skip for now**.
+1. Click **Connect GitHub** and confirm with your password. GitHub opens with everything filled in: click
+   **Create GitHub App**.
+2. Back in the panel click **Install the App**, choose your repository on GitHub and return to this tab.
 
-## 4. Connect this computer
+**You should see** "GitHub connected". Click **Continue**. [The same with pictures](github.md).
 
-1. In step 3 of the guide click **Create enrollment token**. You see a command and a one-time token.
+## 4. Choose a repository
+
+1. Choose your repository. The project gets its name; you can change it.
+2. Leave the branch `dev` and click **Use this repository**.
+
+The repository has no branch `dev` yet? The guide says so and shows how to create it on GitHub.
+
+**You should see** "Repository and project" with a tick.
+
+## 5. Connect this computer { #computer }
+
+1. Click **Show the command**. You see a command and a one-time token.
 2. Copy the command and run it in the terminal.
 3. The installer asks for the token. Paste it and press ++enter++. Nothing appears while you paste: that is on purpose.
 4. The panel shows your computer and a **fingerprint** that starts with `SHA256:`. Run the fingerprint command the
    installer printed. Both lines must be the same. `command not found`? Write `~/.local/bin/ai-runner` instead of
-   `ai-runner`, here and in step 5.
-5. Tick your project and click **Approve machine**.
-6. Open **Machines** and click your computer's name. In the card **Public IPv4 for AI** click **Confirm**. Until
-   then the agents get no work. [More about this check](network.md#ipv4).
+   `ai-runner`, here and in step 6.
+5. Click **Approve machine**. Your project is already ticked.
+6. In the card **Public IPv4 for AI** click **Confirm**. Until then the agents get no work.
+   [More about this check](network.md#ipv4).
 
-**You should see** your computer marked **Online** and **Confirmed** in the card.
+**You should see** "Machine ready".
 
 **If not:** [The machine does not appear](troubleshooting.md#machine). Pictures of every step: [Add a machine](runners.md).
 
-## 5. Sign the agent in
+## 6. Sign the agent in
 
-The agent program needs its own sign-in on this computer:
+The agent program needs its own sign-in on this computer. No Claude Code and no Codex here? Click **Install Claude Code** or
+**Install Codex** first. Then run the commands the guide shows, for example:
 
 === "Claude Code"
 
@@ -128,15 +143,30 @@ The agent program needs its own sign-in on this computer:
     ai-runner cli-login codex -- --device-auth   # shows a link and a code
     ```
 
-Installed from the panel? Copy the commands from the card **AI CLIs** on the machine's page: `claude` alone is not found then.
+Installed from the panel? Copy the commands from the guide: `claude` alone is not found then.
 
-**Check it:** `ai-runner cli-login status` shows a token with its end date or `logged in`, not `not logged in`. More: [Claude Code and Codex](cli-login.md).
+**You should see** "AI program signed in" after about 15 seconds. More: [Claude Code and Codex](cli-login.md).
 
-## Next: GitHub and the first task
+## 7. Run the first task { #sample }
 
-1. [Connect GitHub](github.md): one click, then choose the repositories.
-2. [Add the repository to your project](first-project.md#repository).
-3. [Give the agent its first task](first-task.md).
+Click **Start the example task**. The agent gets a small real task: add a short project overview to the README.
+
+1. After a few minutes the plan is ready. In the guide click **Read the plan**, then **Approve revision 1**.
+2. The agent works and opens a pull request: a proposal to change the code, into the branch `dev`.
+
+!!! tip "It is safe"
+    This task always asks you: before the work begins and before anything is merged, whatever the project's settings say.
+    Nothing is ever written to `main`.
+
+**You should see** "Your first task is done!" and a link to the changes on GitHub.
+
+**If not:** [A task stands still](troubleshooting.md#task).
+
+## Next
+
+1. [Write a task of your own](first-task.md).
+2. [Tell the project how to run its tests](first-project.md).
+3. Not needed right away: [Telegram](telegram.md), [YouTrack](tracker.md), people in **Settings → Users**.
 
 !!! info "On your own computer GitHub cannot call the panel"
     That is fine. The panel asks GitHub itself once a minute, so results come a little later.

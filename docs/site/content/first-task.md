@@ -10,6 +10,10 @@ text, a button, a fix with a clear result.
       the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 
+!!! tip "The very first time"
+    The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
+    repository.
+
 Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
 [step 3](#plan).
 

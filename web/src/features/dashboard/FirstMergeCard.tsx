@@ -56,7 +56,7 @@ function Celebration({ userId, onDismiss, onSettled }: { userId: string; onDismi
         <h2 id="first-merge-title">{t("overview.firstMergeTitle")}</h2>
         <p>{t("overview.firstMergeText")}</p>
         <div className="form-actions">
-          <Link className={buttonClass("primary")} to={`/tasks/${encodeURIComponent(only.id)}`}>
+          <Link className={buttonClass("secondary")} to={`/tasks/${encodeURIComponent(only.id)}`}>
             {t("overview.firstMergeOpen")}
           </Link>
           <Button variant="ghost" onClick={dismiss}>

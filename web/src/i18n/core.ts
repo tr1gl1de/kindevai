@@ -35,16 +35,13 @@ export const CORE_KEYS = [
   "cliUsage.resetsIn",
   // KIN-268: the Overview's tile and meters; forecasts and volumes' details load with the Storage page
   "storage.title",
-  "storage.empty",
   "storage.controlPlane",
-  "storage.noReport",
   "storage.diskHeavyPaused",
   "storage.role_",
   "storage.level_",
   "storage.fullest",
   "storage.used",
   "storage.stale",
-  "storage.openDetails",
   // KIN-190: the dashboard's output-storage block (runners/OutputStorageSummary.tsx); the Storage page loads the rest
   "storageOutput.title",
   "storageOutput.state_",
@@ -76,6 +73,9 @@ export const CORE_KEYS = [
   "tasks.state_",
   "runners.availability_",
   "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
-  "ghRunners.tile", // KIN-219: the Overview tile of GitHub runners and the reasons it names
+  "ghRunners.tile", // KIN-219: GitHub runners in the Overview's "Capacity" and the reasons it names
   "ghRunners.reason_",
+  // KIN-273: why a task waits for the user and what an agent does now; alert texts load with the first alert
+  "blockers.kind_",
+  "queues.phase_",
 ] as const;

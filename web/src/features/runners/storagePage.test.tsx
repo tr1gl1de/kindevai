@@ -74,12 +74,12 @@ function serveStorage(seen: string[] = []) {
 }
 
 describe("Infrastructure → Storage page", () => {
-  it("is linked from the Storage card on the overview", async () => {
+  it("is linked from the capacity on the overview", async () => {
     signedIn();
     serveStorage();
     await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Storage" });
-    await userEvent.click(await within(card).findByRole("link", { name: "Open storage details" }));
+    const card = await screen.findByRole("region", { name: "Capacity" });
+    await userEvent.click(await within(card).findByRole("link", { name: "Disks" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Storage" })).toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe("Infrastructure → Storage page", () => {
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
     const wsl = await screen.findByRole("region", { name: "wsl-box" });
-    expect(within(wsl).getByRole("link", { name: "Runner details" })).toHaveAttribute("href", "/machines/r1");
+    expect(within(wsl).getByRole("link", { name: "Open the machine" })).toHaveAttribute("href", "/machines/r1");
 
     const ws = await within(wsl).findByRole("region", { name: "Workspaces" });
     const chart = within(ws).getByRole("img", { name: /Used space of Workspaces over the last 7 days: from 50% to 62%/ });

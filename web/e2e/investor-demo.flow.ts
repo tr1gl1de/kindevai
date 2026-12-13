@@ -60,7 +60,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
 
   // Approve a merge waiting in the Approval Center: the in-process GitHub merges it.
   await page.goto("/approvals");
-  await page.getByRole("link", { name: "Backfill job for the Q3 ledger" }).first().click();
+  await page.getByRole("link", { name: "Review and decide (Merge into dev: Backfill job for the Q3 ledger)" }).click();
   await page.getByRole("button", { name: /^Approve revision/ }).click();
   await expect(page.getByText("Approved.")).toBeVisible();
   await page.goto("/tasks");
@@ -101,7 +101,7 @@ test("an approved seeded plan runs to a merged change", async ({ page }) => {
     const approve = page.getByRole("button", { name: /^Approve revision/ });
     await expect(async () => {
       await page.goto("/approvals");
-      await page.getByRole("row").filter({ hasText: title }).filter({ hasText: request }).getByRole("link").first().click();
+      await page.getByRole("link", { name: `Review and decide (${request}: ${title})` }).click();
       await expect(approve).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
     await approve.click();

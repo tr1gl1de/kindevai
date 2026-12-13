@@ -18,8 +18,8 @@ export function useTelegramLink() {
   });
 }
 
-export function useTelegramSettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: ({ signal }) => api<TelegramSettings>("GET", "/api/telegram/settings", undefined, signal) });
+export function useTelegramSettings(refetchInterval?: number) {
+  return useQuery({ queryKey: settingsKey, refetchInterval, queryFn: ({ signal }) => api<TelegramSettings>("GET", "/api/telegram/settings", undefined, signal) });
 }
 
 /** Mini App sign-in with the raw initData; on success the gate sees the user. */

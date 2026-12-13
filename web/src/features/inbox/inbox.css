@@ -1,0 +1,85 @@
+/* KIN-274: "Waiting for you", a card per task with a line per thing that waits in it. */
+/* The title and the link to the queue share a line on a phone too. */
+.inbox-head .page-head-title {
+  flex-basis: auto;
+}
+.inbox-item > article {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.inbox-item > article > *,
+.inbox-text > * {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inbox-about,
+.inbox-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+}
+.inbox-key {
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+}
+.inbox-entries {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+.inbox-entry {
+  padding-block: var(--space-12);
+}
+.inbox-entry + .inbox-entry {
+  border-top: 1px solid var(--border);
+}
+.inbox-entry:last-child {
+  padding-bottom: 0;
+}
+.inbox-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-8) var(--space-12);
+}
+.inbox-text {
+  display: grid;
+  gap: var(--space-4);
+}
+.inbox-tone {
+  width: 20px;
+  height: 20px;
+  color: var(--warn-border);
+}
+.inbox-tone[data-tone="info"] {
+  color: var(--info);
+}
+.inbox-tone[data-tone="danger"] {
+  color: var(--danger);
+}
+/* A phone: the action under its text, in line with it. */
+.inbox-action {
+  grid-column: 2;
+}
+@media (min-width: 768px) {
+  .inbox-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .inbox-icon {
+    align-self: start;
+  }
+  .inbox-action {
+    grid-column: 3;
+  }
+}
+@media (max-width: 1023.98px) {
+  .inbox-title a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

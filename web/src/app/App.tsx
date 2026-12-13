@@ -27,7 +27,7 @@ const ForcedPasswordChange = page(() => import("../features/identity/ForcedPassw
 const boundaryKey = (path: string) => {
   const item = navPageOf(path);
   if (item === "settings" && path !== navPath.settings) return "settings";
-  if (/^\/(approvals|blockers|queues|alerts)$/.test(path)) return item;
+  if (/^\/(inbox|approvals|blockers|alerts)$/.test(path)) return item;
   return path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
 };
 
@@ -65,7 +65,8 @@ const StoragePage = page(() => import("../features/runners/StoragePage"), "Stora
 const IntegrationsPage = page(() => import("../features/integrations/IntegrationsPage"), "IntegrationsPage");
 const MaintenancePage = page(() => import("../features/maintenance/MaintenancePage"), "MaintenancePage");
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
-const InboxTabs = page(() => import("./SectionTabs"), "InboxTabs"); // KIN-271
+const InboxLayout = page(() => import("../features/inbox/InboxLayout"), "InboxLayout"); // KIN-274
+const InboxPage = page(() => import("../features/inbox/InboxPage"), "InboxPage");
 const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
@@ -152,12 +153,13 @@ function Gate() {
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
-              <Route element={<InboxTabs />}>
+              <Route element={<InboxLayout />}>
+                <Route path="/inbox" element={<InboxPage />} />
                 <Route path="/approvals" element={<ApprovalsPage />} />
                 <Route path="/blockers" element={<BlockersPage />} />
-                <Route path="/queues" element={<QueuesPage />} />
                 <Route path="/alerts" element={<AlertsPage />} />
               </Route>
+              <Route path="/queues" element={<QueuesPage />} />
               <Route path="/approvals/:id" element={<ApprovalPage />} />
               <Route path="/account/security" element={<SecurityPage />} />
               <Route path="/account/notifications" element={<AccountPage />} />

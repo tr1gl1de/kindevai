@@ -115,7 +115,7 @@ describe("alert center", () => {
     );
     const { container } = await renderApp("/alerts");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Waiting for you" })).toBeInTheDocument();
     const row = (await screen.findByText("Runner r1 is unreachable (no heartbeats)")).closest("tr")!;
     expect(within(row).getByText("Warning")).toBeInTheDocument();
     expect(within(row).getByText("Platform")).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe("alert center", () => {
     expect(within(diskRow).getByText("Critical")).toBeInTheDocument();
     expect(within(diskRow).getByText("Alpha")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: /Waiting.*2 open alerts/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Waiting.* 2 items$/ })).toBeInTheDocument();
     await expectAccessible(container);
 
     // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
@@ -203,7 +203,7 @@ describe("alert center", () => {
     first.unmount();
     server.use(http.get("/api/alerts", () => json([disk])));
     await renderApp("/alerts", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Алерты" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ждут вас" })).toBeInTheDocument();
     expect(await screen.findByText(fullText("Диск m1/data заполнен на 96%"))).toBeInTheDocument();
     expect(screen.getByText("Критично")).toBeInTheDocument();
   });
@@ -305,7 +305,7 @@ describe("Telegram deep links", () => {
   it("opens the alert center from an alert notification", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([runner])));
     await renderApp("/", "en", launch("alert_A1"));
-    expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Waiting for you" })).toBeInTheDocument();
   });
 });
 

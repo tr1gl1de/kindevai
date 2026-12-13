@@ -213,7 +213,7 @@ approvals, CI and merges, runners, CLI limits, the network, review findings, fai
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
 `sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Waiting for you → Blockers** (`/blockers`;
-the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
+the **Agent queue** button there, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
 `blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
 under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
 Mini App there (KIN-249).
@@ -743,11 +743,13 @@ ai-runner fingerprint                                    # compare with the runn
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
   Control Plane never sends a path, and the runner page lists only the seeded repository names.
-- Overview (KIN-158, `GET /api/overview?period=7d|30d`): what the agents delivered in the last 7 or 30 days against
-  the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
-  runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
-  and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
-- Storage (Owner): the Overview shows each machine's fullest disk; **Settings → Storage** (`/infrastructure/storage`)
+- Overview (KIN-158, KIN-273): what waits for the user (approvals, blocked tasks and open alerts, each task once), what
+  the agents work on now, and for the Owner the capacity: machines online, CLI limits, disks, GitHub runners and what
+  needs attention there. Then what the agents delivered in the last 7 or 30 days against the period before
+  (`GET /api/overview?period=7d|30d`): tasks completed, pull requests merged, agent hours, median time from task to
+  merge; agent hours per day (with a data table), tasks by state, the state of each integration (Owner) and recent
+  activity. Read-only and scoped to the projects the user belongs to.
+- Storage (Owner): the Overview shows the fullest disk and names every machine that runs short; **Settings → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
@@ -1050,8 +1052,8 @@ for Claude Code (telemetry to `*.datadoghq.com` is optional).
 
 Every plan revision gets its effective risk from a deterministic **Policy Evaluator**: the project's rules (paths,
 migrations, auth/security, database schema — globs, `**` matches any folders) can only raise the level the AI proposed,
-never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait in the
-**Approvals** page for the Owner, plus a separate *merge into dev* request decided after verification. A decision
+never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait under
+**Waiting for you → Decisions** for the Owner, plus a separate *merge into dev* request decided after verification. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. A running step that changes files outside its approved scope (or above the approved risk) is stopped
 until the Owner approves the extra files. Only the Owner decides and edits the policy; Project Admins see their

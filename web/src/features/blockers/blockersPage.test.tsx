@@ -38,14 +38,18 @@ const list = (blockers: Blocker[], more: Partial<BlockerList> = {}): BlockerList
   ...more,
 });
 
-/** Signs in and answers the blockers with blockers; returns the query strings asked for. */
+/** The menu's own request for its counter (KIN-274). */
+const COUNTER = "?mine=1";
+
+/** Signs in and answers the blockers with blockers; returns the query strings the page asked for. */
 function serve(blockers: Blocker[], me: Me = owner, more: Partial<BlockerList> = {}) {
   const asked: string[] = [];
   server.use(
     http.get("/api/auth/me", () => json(me)),
     http.get("/api/projects", () => json([alpha])),
     http.get("/api/blockers", ({ request }) => {
-      asked.push(new URL(request.url).search);
+      const { search } = new URL(request.url);
+      if (search !== COUNTER) asked.push(search);
       return json(list(blockers, more));
     }),
   );
@@ -167,17 +171,18 @@ describe("blockers page", () => {
     expect(within(await item("Charge saved cards")).getByText("3 задачи")).toBeInTheDocument();
   });
 
-  it("is a tab of Waiting for you, next to the queue", async () => {
+  it("is a filter of Waiting for you, and the agents' queue is one click away", async () => {
     serve([approval]);
     const user = userEvent.setup();
     await renderApp("/blockers");
     await item("Encrypt card fingerprints");
-    const views = screen.getByRole("navigation", { name: "Waiting for you" });
-    expect(within(views).getByRole("link", { name: "Blockers" })).toHaveAttribute("aria-current", "page");
-    await user.click(within(views).getByRole("link", { name: "Agent queue" }));
+    const views = screen.getByRole("navigation", { name: "Show what waits" });
+    expect(within(views).getByRole("link", { name: /^Blockers/ })).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("link", { name: "Agent queue" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Agent queue" })).toHaveFocus();
     const menu = screen.getByRole("navigation", { name: "Main" });
-    expect(within(menu).getByRole("link", { name: "Waiting" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("link", { name: /^Waiting/ })).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Waiting for you" })).toHaveAttribute("href", "/inbox");
   });
 });
 

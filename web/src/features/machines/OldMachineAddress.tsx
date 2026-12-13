@@ -8,7 +8,7 @@ const TAB: Record<string, string | undefined> = { resources: undefined, inventor
  * their machine, their tab and everything else in the address.
  */
 export function OldMachineAddress() {
-  const { pathname, search, hash } = useLocation();
+  const { pathname, search, hash, key, state } = useLocation();
   const params = new URLSearchParams(search);
   const tab = params.get("tab");
   if (tab !== null && Object.hasOwn(TAB, tab)) {
@@ -16,5 +16,7 @@ export function OldMachineAddress() {
     if (now) params.set("tab", now);
     else params.delete("tab");
   }
-  return <Navigate replace to={{ pathname: pathname.replace(/^\/(servers|runners)(?=\/|$)/, "/machines"), search: params.toString(), hash }} />;
+  // Opened first, e.g. from a message: Telegram's Back button then leads to the list (features/telegram/buttons.ts).
+  const origin: unknown = key === "default" ? { tgFirst: true } : state;
+  return <Navigate replace state={origin} to={{ pathname: pathname.replace(/^\/(servers|runners)(?=\/|$)/, "/machines"), search: params.toString(), hash }} />;
 }

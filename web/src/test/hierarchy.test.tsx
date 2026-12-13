@@ -21,8 +21,9 @@ describe("one primary action per section", () => {
     ["/tasks", "Tasks", "New task"],
     ["/machines", "Machines", "Add machine"],
     ["/machines/r1", "wsl-box", "Approve machine"],
-    ["/approvals", "Approvals", null],
-    ["/alerts", "Alerts", null],
+    ["/inbox", "Waiting for you", null],
+    ["/approvals", "Waiting for you", null],
+    ["/alerts", "Waiting for you", null],
     ["/users", "Users", "Create user"],
   ])("%s", async (route, heading, primary) => {
     server.use(

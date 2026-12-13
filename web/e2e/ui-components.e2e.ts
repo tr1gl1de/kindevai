@@ -79,7 +79,7 @@ test("the lists and their filters fit a 320 px phone", async ({ page }, info) =>
   only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
   await prepare(page, info.project.metadata as Variant, screen("tasks"));
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/tasks", "/approvals", "/alerts", "/blockers", "/machines", "/github-runners", "/users", "/audit"]) {
+  for (const path of ["/tasks", "/inbox", "/approvals", "/alerts", "/blockers", "/machines", "/github-runners", "/users", "/audit"]) {
     await page.goto(path);
     await settle(page);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

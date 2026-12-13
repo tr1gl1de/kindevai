@@ -1,5 +1,5 @@
 // KIN-271: nine menu items instead of nineteen. Every page keeps its address; a page without an item of its own is a
-// tab of "Waiting for you", or a section of "Settings".
+// filter of "Waiting for you", or a section of "Settings".
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
@@ -27,7 +27,10 @@ const waits = () =>
   server.use(
     http.get("/api/alerts", () => json([alert])),
     http.get("/api/approvals", ({ request }) =>
-      json(new URL(request.url).searchParams.get("state") === "pending" ? [{ id: "ap1" }, { id: "ap2" }] : []),
+      json(new URL(request.url).searchParams.get("state") === "pending" ? [
+        { id: "ap1", taskId: "t1", taskTitle: "Add billing", scope: "execute", reason: "plan", risk: "L2", planRevision: 1, requestedAt: alert.firstSeenAt },
+        { id: "ap2", taskId: "t2", taskTitle: "Drop the table", scope: "execute", reason: "plan", risk: "L3", planRevision: 1, requestedAt: alert.firstSeenAt },
+      ] : []),
     ),
   );
 
@@ -48,7 +51,7 @@ describe("the menu on a desktop", () => {
     const { container } = await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     expect(group("Work")).toEqual([
-      ["Overview", "/"], ["Waiting for you", "/approvals"], ["Board", "/board"], ["Tasks", "/tasks"], ["Projects", "/projects"],
+      ["Overview", "/"], ["Waiting for you", "/inbox"], ["Board", "/board"], ["Tasks", "/tasks"], ["Projects", "/projects"],
     ]);
     expect(group("Infrastructure")).toEqual([["Machines", "/machines"], ["GitHub runners", "/github-runners"], ["Agents", "/agents"]]);
     expect(group("System")).toEqual([["Settings", "/settings"]]);
@@ -71,29 +74,30 @@ describe("the menu on a desktop", () => {
     ]);
   });
 
-  it("counts approvals and open alerts on Waiting for you, and says what it counts", async () => {
+  it("counts what waits on Waiting for you", async () => {
     as(owner);
     waits();
     await renderApp("/");
-    const link = await within(await screen.findByRole("navigation", { name: "Main" })).findByRole("link", {
-      name: "Waiting for you 2 waiting for a decision, 1 open alert",
-    });
+    const link = await within(await screen.findByRole("navigation", { name: "Main" })).findByRole("link", { name: "Waiting for you 3 items" });
     expect(link.querySelector(".badge")).toHaveTextContent(/^3/);
   });
 
-  it("keeps approvals, blockers, the queue and alerts one click away as tabs", async () => {
-    as(member);
+  it("keeps decisions, blockers and failures one click away as filters of one page", async () => {
+    as(owner);
     waits();
-    await renderApp("/approvals");
-    const tabs = await screen.findByRole("navigation", { name: "Waiting for you" });
-    await within(tabs).findByRole("link", { name: "Alerts 1 open alert" });
-    expect(within(tabs).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/approvals", "/blockers", "/queues", "/alerts"]);
-    expect(within(tabs).getByRole("link", { name: "Approvals 2 waiting for a decision" })).toHaveAttribute("aria-current", "page");
-    await userEvent.setup().click(within(tabs).getByRole("link", { name: /^Alerts/ }));
-    const heading = await screen.findByRole("heading", { level: 1, name: "Alerts" });
-    await waitFor(() => expect(heading).toHaveFocus());
-    // The tabs stay where they are: only the page under them changes.
-    expect(tabs).toBeInTheDocument();
+    await renderApp("/inbox");
+    const filters = await screen.findByRole("navigation", { name: "Show what waits" });
+    await within(filters).findByRole("link", { name: "All 3 items" });
+    expect(within(filters).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/inbox", "/approvals", "/blockers", "/alerts"]);
+    const heading = screen.getByRole("heading", { level: 1, name: "Waiting for you" });
+    const failures = within(filters).getByRole("link", { name: "Failures 1 item" });
+    await userEvent.setup().click(failures);
+    expect(await screen.findByRole("table", { name: "Alerts" })).toBeInTheDocument();
+    // The heading and the filters stay where they are, and so does the focus: only the list under them changes.
+    expect(filters).toBeInTheDocument();
+    expect(heading).toBeInTheDocument();
+    expect(failures).toHaveAttribute("aria-current", "page");
+    expect(failures).toHaveFocus();
     expect(within(menu()).getByRole("link", { name: /^Waiting for you/ })).toHaveAttribute("aria-current", "page");
   });
 });
@@ -145,11 +149,12 @@ describe("old addresses", () => {
   });
 
   it.each([
-    ["/approvals", "Approvals", "Waiting for you"],
-    ["/blockers", "Blockers", "Waiting for you"],
-    ["/blockers?mine=1", "Blockers", "Waiting for you"],
+    ["/inbox", "Waiting for you", "Waiting for you"],
+    ["/approvals", "Waiting for you", "Waiting for you"],
+    ["/blockers", "Waiting for you", "Waiting for you"],
+    ["/blockers?mine=1", "Waiting for you", "Waiting for you"],
     ["/queues?view=runners", "Agent queue", "Waiting for you"],
-    ["/alerts", "Alerts", "Waiting for you"],
+    ["/alerts", "Waiting for you", "Waiting for you"],
     ["/machines", "Machines", "Machines"],
     ["/machines/add", "Add server via SSH", "Machines"],
     ["/servers", "Machines", "Machines"],
@@ -201,7 +206,7 @@ describe("the tab bar on phones and in the Mini App", () => {
     expect([...bar.querySelectorAll("a, button")].map((el) => el.querySelector(".tab-text")?.textContent)).toEqual([
       "Overview", "Waiting", "Board", "Tasks", "More",
     ]);
-    expect(await within(bar).findByRole("link", { name: "Waiting 2 waiting for a decision, 1 open alert" })).toHaveAttribute("href", "/approvals");
+    expect(await within(bar).findByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     expect(within(bar).getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
     await expectAccessible(container);
 

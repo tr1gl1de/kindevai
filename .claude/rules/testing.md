@@ -18,6 +18,8 @@ paths:
 - Runner e2e tests never depend on the host: fake the probe's disk/tools (`e2eProbe`), wait by time (`waitFor`).
 - Network: `httptest.NewServer` / listen on `127.0.0.1:0`; never a fixed port. No real external calls (YouTrack,
   GitHub, Telegram) in unit tests — fake them behind interfaces.
+- An address that refuses connections: `nettest.HoldAddr(t)` (`internal/platform/nettest`), never the port of a closed
+  server — the kernel gives it to another test (KIN-302). A server that restarts on its port: `nettest.Listen` on it.
 - HTTP clients in tests: `srv.Client()`, or a client with its own `Transport` closed via `t.Cleanup` (`newClient(t)` in
   `cmd/ai-platform`). Never `http.Get`/`http.DefaultClient`, an `http.Client` without `Transport` or `websocket.Dial`
   without `HTTPClient`: closing any httptest server closes the idle connections of the shared `http.DefaultTransport`

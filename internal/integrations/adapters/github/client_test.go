@@ -22,6 +22,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/nettest"
 )
 
 var testKey = sync.OnceValue(func() *rsa.PrivateKey {
@@ -156,9 +157,7 @@ func TestCheckApp(t *testing.T) {
 	if res := bad.CheckApp(t.Context(), creds(t)); res.OK || res.Code != "unauthorized" || res.Detail != "HTTP 401" {
 		t.Fatalf("unauthorized: %+v", res)
 	}
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	down := &github.Client{BaseURL: closed.URL, HTTP: &http.Client{Transport: &http.Transport{}}, Now: func() time.Time { return t0 }}
+	down := &github.Client{BaseURL: "http://" + nettest.HoldAddr(t), HTTP: &http.Client{Transport: &http.Transport{}}, Now: func() time.Time { return t0 }}
 	if res := down.CheckApp(t.Context(), creds(t)); res.Code != "unreachable" || strings.Contains(res.Detail, "127.0.0.1") {
 		t.Fatalf("unreachable: %+v", res)
 	}

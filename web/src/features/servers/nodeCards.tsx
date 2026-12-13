@@ -1,96 +1,30 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams, useSearchParams } from "react-router";
-import { isApiError } from "../../api/client";
+import { Link } from "react-router";
 import type { NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
 import { Badge } from "../../ui/Badge";
+import { buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { PageHeader } from "../../ui/PageHeader";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
-import { Tabs } from "../../ui/Tabs";
 import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../api/types";
 import type { TFunction } from "i18next";
-import { useRunner } from "../runners/api";
 import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics, useNodePolicy } from "./api";
-import { AgentUpdateCard } from "./AgentUpdate";
 import { AgentVersion } from "./AgentVersion";
-import { ConnectionBadge } from "./ConnectionBadge";
 import { cores, cpuPercent, dockerVersion, filesystemPercent, memoryPercent, shareOf } from "./model";
 import { percentText, UsageMeter } from "./NodeMeters";
 import "./servers.css";
 
-const TABS = ["resources", "inventory", "workloads", "policies"] as const;
-type Tab = (typeof TABS)[number];
+// The cards of one machine's page about its hardware and load (KIN-218); the deploy wizard shows two of them (KIN-220).
 
-/** Owner-only server page (KIN-218): live usage against the CI allocation, inventory, workloads and policy. */
-export function ServerPage() {
-  const { t } = useTranslation();
-  const { id = "" } = useParams();
-  const runner = useRunner(id);
-  const back = { to: "/servers", label: t("servers.back") };
-  if (runner.isPending) return <PageSkeleton back={back} title={t("servers.detailTitle")} />;
-  if (isApiError(runner.error, "not_found")) {
-    return (
-      <>
-        <PageHeading>{t("servers.notFound")}</PageHeading>
-        <p>{t("servers.notFoundText")}</p>
-        <Link to="/servers">{t("servers.back")}</Link>
-      </>
-    );
-  }
-  if (runner.isError) {
-    return <PageError title={t("servers.detailTitle")} back={back} message={errorMessage(t, runner.error)} onRetry={() => void runner.refetch()} />;
-  }
-  return <ServerView runner={runner.data} />;
-}
-
-function ServerView({ runner: r }: { runner: Runner }) {
-  const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
-  const raw = params.get("tab");
-  const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : "resources";
-  const metrics = useNodeMetrics(r.id);
-  return (
-    <>
-      <PageHeader
-        back={{ to: "/servers", label: t("servers.back") }}
-        title={r.hostname}
-        status={
-          <>
-            <ConnectionBadge runner={r} />
-            {metrics.data?.stale && metrics.data.receivedAt && <Badge tone="warning">{t("servers.staleBadge")}</Badge>}
-          </>
-        }
-      />
-      <p className="muted server-links">
-        {t("servers.runnerCardHint")} <Link to={`/runners/${encodeURIComponent(r.id)}`}>{t("servers.runnerCard")}</Link>
-      </p>
-      <AgentUpdateCard runner={r} />
-      <Tabs
-        label={t("servers.tabsLabel")}
-        selected={tab}
-        onSelect={(next) => setParams(next === "resources" ? {} : { tab: next }, { replace: true })}
-        tabs={[
-          { id: "resources", label: t("servers.tab_resources"), content: <ResourcesTab runner={r} metrics={metrics} /> },
-          { id: "inventory", label: t("servers.tab_inventory"), content: <InventoryTab runner={r} metrics={metrics} /> },
-          { id: "workloads", label: t("servers.tab_workloads"), content: <WorkloadsTab runner={r} /> },
-          { id: "policies", label: t("servers.tab_policies"), content: <PoliciesTab runner={r} /> },
-        ]}
-      />
-    </>
-  );
-}
-
-type MetricsQuery = ReturnType<typeof useNodeMetrics>;
+export type MetricsQuery = ReturnType<typeof useNodeMetrics>;
 
 /** Shared loading/error frame of the metrics-backed cards. */
 function MetricsGate({ q, children }: { q: MetricsQuery; children: (m: NodeMetrics) => ReactNode }) {
@@ -98,16 +32,6 @@ function MetricsGate({ q, children }: { q: MetricsQuery; children: (m: NodeMetri
   if (q.isPending) return <Skeleton variant="card" lines={4} />;
   if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   return <>{children(q.data)}</>;
-}
-
-function ResourcesTab({ runner, metrics }: { runner: Runner; metrics: MetricsQuery }) {
-  const loading = useFirstLoad(metrics);
-  return (
-    <div className="server-resources">
-      <UsageCard q={metrics} />
-      {!loading && <AllocationCard id={runner.id} metrics={metrics.data} />}
-    </div>
-  );
 }
 
 /** What the machine uses now, as measured on it (KIN-209); the deploy wizard shows it too (KIN-220). */
@@ -291,7 +215,8 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
   );
 }
 
-function InventoryTab({ runner: r, metrics }: { runner: Runner; metrics: MetricsQuery }) {
+/** The hardware, the system and what runs the workloads. */
+export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics: MetricsQuery }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const docker = dockerVersion(r);
@@ -357,7 +282,8 @@ function useLabels() {
   };
 }
 
-function WorkloadsTab({ runner }: { runner: Runner }) {
+/** The managed GitHub Actions runners on the machine. */
+export function WorkloadsCard({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const q = useManagedRunners(runner.id);
@@ -383,7 +309,16 @@ function WorkloadsTab({ runner }: { runner: Runner }) {
     <Card
       title={t("servers.workloadsTitle")}
       className="server-workloads"
-      actions={<Link to={`/github-runners?server=${encodeURIComponent(runner.id)}`}>{t("servers.workloadsManage")}</Link>}
+      actions={
+        <>
+          <Link to={`/github-runners?server=${encodeURIComponent(runner.id)}`}>{t("servers.workloadsManage")}</Link>
+          {runner.status === "approved" && (
+            <Link className={buttonClass()} to={`/github-runners/new?server=${encodeURIComponent(runner.id)}`}>
+              {t("ghRunners.deploy")}
+            </Link>
+          )}
+        </>
+      }
     >
       <p className="muted">{t("servers.workloadsHint")}</p>
       <DataTable
@@ -403,16 +338,7 @@ function WorkloadsTab({ runner }: { runner: Runner }) {
   );
 }
 
-function PoliciesTab({ runner }: { runner: Runner }) {
-  return (
-    <div className="server-resources">
-      <PolicyCard id={runner.id} />
-      <DecisionsCard id={runner.id} />
-    </div>
-  );
-}
-
-function PolicyCard({ id }: { id: string }) {
+export function PolicyCard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useNodePolicy(id);
   return (
@@ -478,7 +404,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
         ]}
       />
       <p>
-        <Link className="server-policy-edit" to={`/servers/${encodeURIComponent(id)}/policy`}>
+        <Link className="server-policy-edit" to={`/machines/${encodeURIComponent(id)}/policy`}>
           {t("servers.policyEdit")}
         </Link>
       </p>
@@ -501,7 +427,7 @@ function Conditions({ lead, items }: { lead: string; items: string[] }) {
 }
 
 /** Why the Resource Governor limited the node's workloads, newest first. */
-function DecisionsCard({ id }: { id: string }) {
+export function DecisionsCard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useGovernorDecisions(id);
   const l = useLabels();

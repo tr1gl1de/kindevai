@@ -234,7 +234,7 @@ describe("task detail", () => {
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
     const attempts = screen.getByRole("table", { name: "Attempts of step backend" });
-    expect(within(attempts).getAllByRole("link", { name: "runner-abc" })[0]).toHaveAttribute("href", "/runners/runner-abcdef-123");
+    expect(within(attempts).getAllByRole("link", { name: "runner-abc" })[0]).toHaveAttribute("href", "/machines/runner-abcdef-123");
     expect(within(attempts).getAllByText("Simulated agent")).toHaveLength(2);
     expect(within(attempts).getByText("40 sec")).toBeInTheDocument();
     expect(within(attempts).getByText("exit status 1")).toBeInTheDocument();

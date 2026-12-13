@@ -153,14 +153,14 @@ describe("agent queue page", () => {
   });
 });
 
-describe("the runner page's Work section", () => {
+describe("the machine page's Work tab", () => {
   it("shows what the machine does and what waits for it", async () => {
     serve();
     server.use(http.get("/api/runners/:id", () =>
       json<Runner>({ id: "runner-one", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "build-01", os: "linux", arch: "amd64",
         version: "0.1.0", enrolledAt: since, approvedAt: since, disabledAt: null, revokedAt: null, lastSeenAt: since, projects: [],
         availability: "online", lastHeartbeatAt: since, capabilities: null })));
-    await renderApp("/runners/runner-one");
+    await renderApp("/machines/runner-one?tab=work");
     const work = await screen.findByRole("region", { name: "Work" });
     expect(await within(work).findByText("1 of 2 slots busy")).toBeInTheDocument();
     expect(titles(work)).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);

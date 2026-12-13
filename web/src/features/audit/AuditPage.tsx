@@ -211,7 +211,7 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>, nam
 /** Detail keys that hold the id of a nameable object (KIN-204). */
 const REF_KEYS: Record<string, RefType> = { runnerId: "runner", taskId: "task", approvalId: "approval" };
 type RefType = "runner" | "task" | "approval";
-const REF_PATH: Record<RefType, string> = { runner: "/runners/", task: "/tasks/", approval: "/approvals/" };
+const REF_PATH: Record<RefType, string> = { runner: "/machines/", task: "/tasks/", approval: "/approvals/" };
 /** Detail keys with a translated name; others show as recorded. */
 const DETAIL_KEYS = new Set(["reason", "runnerId", "taskId", "approvalId"]);
 

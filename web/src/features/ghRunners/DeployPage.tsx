@@ -23,7 +23,7 @@ import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
-import { AllocationCard, UsageCard } from "../servers/ServerPage";
+import { AllocationCard, UsageCard } from "../servers/nodeCards";
 import { useDeploy, useDockerModes, useGHRunners, useRefreshRepositories, useRepositories } from "./api";
 import { deployIssues, initialDeploy, MAX_COUNT, parseLabels, planFit, toDeployRequest, type DeployField, type DeployForm, type DeployIssue, type LabelError } from "./deploy";
 import { cores, ONLINE_STATES } from "./model";
@@ -201,7 +201,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
     return (
       <EmptyState title={t("ghDeploy.noServers")} level={3}>
         <p className="muted">{t("ghDeploy.noServersHint")}</p>
-        <Link className={buttonClass("primary")} to="/servers/add">
+        <Link className={buttonClass("primary")} to="/machines/add">
           {t("ghDeploy.addServer")}
         </Link>
       </EmptyState>
@@ -221,7 +221,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
           ))}
         </SelectField>
         <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link to="/servers/add">{t("ghDeploy.addServer")}</Link>
+          {t("ghDeploy.orAdd")} <Link to="/machines/add">{t("ghDeploy.addServer")}</Link>
         </p>
       </div>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
@@ -280,7 +280,7 @@ function ServerFacts({ server }: { server: Runner }) {
           />
         )}
         <p>
-          <Link className="gh-tap" to={`/servers/${encodeURIComponent(server.id)}/policy`}>
+          <Link className="gh-tap" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
             {t("ghDeploy.editBudget")}
           </Link>
         </p>
@@ -450,7 +450,7 @@ function RunnersStep({
         <h3>{t("ghDeploy.autoTitle")}</h3>
         <p className="muted">
           {!p ? t("ghDeploy.autoUnknown") : p.enabled ? t(p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume") : t("ghDeploy.autoOff")}{" "}
-          <Link to={`/servers/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
+          <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>
       <details className="gh-advanced" open={advancedHasError || undefined}>

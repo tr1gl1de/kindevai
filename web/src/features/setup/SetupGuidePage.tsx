@@ -16,7 +16,7 @@ import { useProjects } from "../projects/api";
 import { NewProjectForm } from "../projects/ProjectsPage";
 import { InstallSteps, useEnrollment } from "../runners/AddRunner";
 import { useRunnerAction, useRunners } from "../runners/api";
-import { ProjectsForm } from "../runners/RunnerPage";
+import { ProjectsForm } from "../runners/ProjectsForm";
 import { useTelegramSettings } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
 import { SettingsForm as TelegramSettingsForm } from "../telegram/TelegramSettingsPage";
@@ -253,7 +253,7 @@ function RunnerStep({ done }: { done: boolean }) {
         <ul>
           {approved.map((r) => (
             <li key={r.id}>
-              <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.hostname}</Link>
+              <Link to={`/machines/${encodeURIComponent(r.id)}`}>{r.hostname}</Link>
             </li>
           ))}
         </ul>

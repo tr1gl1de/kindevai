@@ -18,7 +18,7 @@ const lists: Case[] = [
   { route: "/tasks", heading: "Tasks" },
   { route: "/approvals", heading: "Approvals" },
   { route: "/alerts", heading: "Alerts" },
-  { route: "/runners", heading: "Runners" },
+  { route: "/machines", heading: "Machines" },
 ];
 
 const details: Case[] = [
@@ -26,7 +26,7 @@ const details: Case[] = [
   { route: "/tasks/t1", heading: "Task", back: { name: "All tasks", href: "/tasks" } },
   { route: "/tasks/t1/plan/revisions/2", heading: "Plan revision 2", back: { name: "Back to the task", href: "/tasks/t1" } },
   { route: "/approvals/a1", heading: "Approval", back: { name: "All approvals", href: "/approvals" } },
-  { route: "/runners/r1", heading: "Runner", back: { name: "All runners", href: "/runners" } },
+  { route: "/machines/r1", heading: "Machine", back: { name: "All machines", href: "/machines" } },
 ];
 
 /** The signed-in Owner; every other read of the API answers 500. */

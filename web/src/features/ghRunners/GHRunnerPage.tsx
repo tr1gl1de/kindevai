@@ -94,7 +94,7 @@ function RunnerView({ r }: { r: GHRunner }) {
           <DescriptionList
             items={[
               { label: t("ghRunners.colRepo"), value: <Name>{r.repository}</Name> },
-              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/servers/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
+              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/machines/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
               {
                 label: t("ghRunners.colLabels"),
                 value: r.labels.length ? (

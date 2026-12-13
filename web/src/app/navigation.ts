@@ -11,7 +11,7 @@ export const navPath: Record<NavPage, string> = {
   board: "/board",
   tasks: "/tasks",
   projects: "/projects",
-  machines: "/servers", // until KIN-275
+  machines: "/machines",
   ghRunners: "/github-runners",
   agents: "/agents",
   settings: "/settings",
@@ -43,7 +43,8 @@ const OWNER: Record<string, NavPage> = {
   issues: "board",
   tasks: "tasks",
   projects: "projects",
-  servers: "machines",
+  machines: "machines",
+  servers: "machines", // the addresses before KIN-275 lead to /machines
   runners: "machines",
   "github-runners": "ghRunners",
   agents: "agents",

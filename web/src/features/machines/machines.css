@@ -1,0 +1,123 @@
+/* KIN-275: the machines' list and one machine's page. Brand tokens only (Brand System v1.0). */
+.machine-facts {
+  margin: 0 0 var(--space-16);
+  overflow-wrap: anywhere;
+}
+.machine-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+}
+/* Cards side by side where there is room for two. */
+.machine-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--space-16);
+  align-items: start;
+}
+.machine-stack > *,
+.machine-columns > * {
+  min-width: 0;
+  margin-block: 0;
+}
+.machine-columns + .card {
+  margin-top: var(--space-16);
+}
+
+/* What the machine still needs: every step, done or not. */
+.machine-setup:focus,
+#machine-ipv4:focus,
+#machine-clis:focus,
+#machine-approval:focus {
+  outline: none;
+}
+.machine-setup:focus-visible,
+#machine-ipv4:focus-visible,
+#machine-clis:focus-visible,
+#machine-approval:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.machine-setup h2 {
+  margin-top: 0;
+}
+.machine-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-16) var(--space-24);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.machine-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-8);
+}
+.machine-steps p {
+  margin: 0 0 var(--space-8);
+}
+.machine-step-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-full);
+}
+.machine-steps li[data-state="todo"] .machine-step-mark {
+  border-color: var(--accent);
+}
+.machine-steps li[data-state="done"] .machine-step-mark {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+/* The load in one row of tiles. */
+.machine-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.machine-tiles .meter {
+  margin: 0;
+}
+.machine-load > p {
+  margin: var(--space-8) 0 0;
+}
+
+.machine-now {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.machine-now li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+  padding-block: var(--space-12);
+}
+.machine-now li + li {
+  border-top: 1px solid var(--border);
+}
+.machine-now li > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.machine-now p {
+  margin: 0;
+}
+
+/* The list: what a machine needs, with the way to it. */
+.machine-needs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+}

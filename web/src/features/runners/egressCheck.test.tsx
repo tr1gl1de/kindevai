@@ -49,7 +49,7 @@ const card = () => screen.findByRole("region", { name: "Public IPv4 for AI" });
 describe("public IPv4 check of a runner (KIN-289)", () => {
   it("shows the current address and confirms it, with the IPv6 the machine uses", async () => {
     const puts = serve({ ...undecided, routes: [{ ...route, ipv6: "2001:db8:1:2::9", confirmIpv6: "2001:db8:1:2::/64" }] });
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText(/gets no AI work until you confirm/)).toBeInTheDocument();
     expect(within(c).getByText(/also confirms IPv6 2001:db8:1:2::\/64/)).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
 
   it("skips the check only after a confirmation and step-up", async () => {
     const puts = serve(undecided);
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
     const box = await within(await card()).findByRole("checkbox", { name: "Skip the IPv4 check on this runner" });
     await user.click(box);
@@ -78,7 +78,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
 
   it("says why AI is paused, with the confirmed and the current address", async () => {
     serve({ ...undecided, mode: "check", expectedIpv4: "198.51.100.1", code: "egress_ip_mismatch", routes: [{ ...route, verdict: "egress_ip_mismatch" }] });
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText(/current address is not a confirmed one/)).toBeInTheDocument();
     expect(within(c).getByText("198.51.100.1")).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
 
   it("offers only the skip to an agent that cannot check", async () => {
     serve({ ...undecided, mode: "legacy", supported: false, routes: [], checkedAt: null });
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText(/agent on this machine is too old/)).toBeInTheDocument();
     expect(within(c).queryByRole("button", { name: /Confirm|Check now/ })).not.toBeInTheDocument();
@@ -95,17 +95,17 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
 
   it("does not nag about an old agent once the check is skipped", async () => {
     serve({ ...undecided, mode: "skip", supported: false, routes: [], checkedAt: null });
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText("AI CLIs start from any address.")).toBeInTheDocument();
     expect(within(c).queryByText(/agent on this machine is too old/)).not.toBeInTheDocument();
   });
 
-  it("asks on the runners page to choose for a runner from before the check (RU)", async () => {
+  it("asks on the Network page to choose for a runner from before the check (RU)", async () => {
     serve({ ...undecided, mode: "legacy" });
-    await renderApp("/runners", "ru");
+    await renderApp("/network", "ru");
     const notice = await screen.findByRole("region", { name: "Внешний IPv4 раннеров" });
     expect(within(notice).getByText(/Работают без проверки, как до обновления/)).toBeInTheDocument();
-    expect(within(notice).getByRole("link", { name: "wsl-box" })).toHaveAttribute("href", "/runners/r1");
+    expect(within(notice).getByRole("link", { name: "wsl-box" })).toHaveAttribute("href", "/machines/r1?tab=access");
   });
 });

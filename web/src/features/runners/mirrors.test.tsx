@@ -38,7 +38,7 @@ function serve(r: Runner, m: RunnerMirrors) {
 describe("repository mirrors on the runner page (KIN-168)", () => {
   it("lists each mirror with its size, largest first, names only", async () => {
     serve(runner, measured);
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=storage");
     const card = await screen.findByRole("region", { name: "Repository mirrors" });
     const table = await within(card).findByRole("table", { name: /Repository mirrors/ });
     const rows = within(table).getAllByRole("row").slice(1);
@@ -54,7 +54,7 @@ describe("repository mirrors on the runner page (KIN-168)", () => {
 
   it("explains how to allow the measurement when the runner never measured", async () => {
     serve(runner, { measuredAt: null, mirrors: [], prune: null });
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=storage");
     const card = await screen.findByRole("region", { name: "Repository mirrors" });
     expect(await within(card).findByText(/ai-runner run --measure-space/)).toBeInTheDocument();
   });
@@ -75,7 +75,7 @@ describe("repository mirrors on the runner page (KIN-168)", () => {
         json({ status: "granted", scope: "mirrors_prune:r1", method: "password", expiresAt: "2026-12-07T10:05:00Z" }),
       ),
     );
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=storage");
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Repository mirrors" });
     await user.click(await within(card).findByRole("button", { name: "Prune unused mirrors" }));
@@ -93,7 +93,7 @@ describe("repository mirrors on the runner page (KIN-168)", () => {
 
   it("offers the prune only while the runner is online", async () => {
     serve({ ...runner, availability: "unreachable" }, measured);
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=storage");
     const card = await screen.findByRole("region", { name: "Repository mirrors" });
     const button = await within(card).findByRole("button", { name: "Prune unused mirrors" });
     expect(button).toBeDisabled();

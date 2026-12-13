@@ -7,7 +7,7 @@ import { SectionPages } from "./SectionPages";
 
 /**
  * The lists behind one menu item (KIN-271), as tabs over their pages. They are links, not ARIA tabs: each one is a page
- * with its own address and filters. KIN-274 and KIN-275 replace them with one page each.
+ * with its own address and filters. KIN-274 replaces them with one page.
  */
 export function InboxTabs() {
   const { t } = useTranslation();
@@ -24,16 +24,6 @@ export function InboxTabs() {
         {t("alerts.title")}
         {waiting.alerts}
       </Tab>
-    </Tabs>
-  );
-}
-
-export function MachineTabs() {
-  const { t } = useTranslation();
-  return (
-    <Tabs label={t("nav.machines")}>
-      <Tab to="/servers">{t("servers.title")}</Tab>
-      <Tab to="/runners">{t("runners.title")}</Tab>
     </Tabs>
   );
 }

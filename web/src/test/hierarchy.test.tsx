@@ -19,8 +19,8 @@ describe("one primary action per section", () => {
   it.each([
     ["/", "Overview", null],
     ["/tasks", "Tasks", "New task"],
-    ["/runners", "Runners", "Add runner"],
-    ["/runners/r1", "wsl-box", "Approve runner"],
+    ["/machines", "Machines", "Add machine"],
+    ["/machines/r1", "wsl-box", "Approve machine"],
     ["/approvals", "Approvals", null],
     ["/alerts", "Alerts", null],
     ["/users", "Users", "Create user"],

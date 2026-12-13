@@ -88,9 +88,12 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   await expect(clis.getByText("Not installed")).toHaveCount(2, { timeout: 30_000 });
   await expect(clis.getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
 
-  const href = await dialog.getByRole("link", { name: "Open runner" }).getAttribute("href");
-  const revoked = await page.request.post(`/api${href}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
+  // KIN-275: its page says the same, with the controls at hand.
+  await dialog.getByRole("link", { name: "Open machine" }).click();
+  await expect(page.getByRole("region", { name: /gets no AI work yet: 2 steps left/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm or skip" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Skip the IPv4 check on this runner" })).not.toBeChecked();
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+  const revoked = await page.request.post(`/api/runners/${id}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
   expect(revoked.ok()).toBe(true);
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(dialog).toHaveCount(0);
 });

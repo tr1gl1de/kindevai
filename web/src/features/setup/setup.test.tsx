@@ -288,7 +288,7 @@ describe("the guide to the first task (KIN-282)", () => {
     panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
     server.use(
       http.get("/api/tasks/t9", () => json(task("AWAITING_APPROVAL"))),
-      http.get("/api/approvals", () => json([{ id: "a1", taskId: "t9", state: "pending" }])),
+      http.get("/api/approvals", () => json([{ id: "a2", taskId: "t9", state: "pending", scope: "integrate_dev" }, { id: "a1", taskId: "t9", state: "pending", scope: "execute" }])),
     );
     await renderApp("/setup");
     expect(await screen.findByText("The plan is ready and waits for your decision.")).toBeInTheDocument();

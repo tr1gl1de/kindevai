@@ -111,7 +111,7 @@ function Running({ id }: { id: string }) {
   const state = data!.task.state;
   const asks = state === "AWAITING_APPROVAL";
   const approvals = useTaskApprovals(id, asks);
-  const plan = asks ? approvals.data?.find((a) => a.state === "pending") : undefined;
+  const plan = asks ? approvals.data?.find((a) => a.state === "pending" && a.scope === "execute") : undefined;
   const says = asks ? "approve" : state === "BLOCKED" ? "blocked" : state === "CREATED" || state === "ANALYZING" ? "planning" : "working";
   return (
     <>

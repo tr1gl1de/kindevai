@@ -158,7 +158,7 @@ export const shots: Shot[] = [
   },
 
   // A machine
-  { key: "runners-list", screen: { path: () => "/runners" }, height: 620, marks: [menu("nav.machines"), button("runners.add")] },
+  { key: "runners-list", screen: { path: () => "/machines" }, height: 620, marks: [menu("nav.machines"), button("runners.add")] },
   {
     key: "runner-add",
     screen: addRunner,
@@ -189,7 +189,7 @@ export const shots: Shot[] = [
   },
   {
     key: "runner-tools",
-    screen: { path: (ids) => `/runners/${ids.runner}` },
+    screen: { path: (ids) => `/machines/${ids.runner}?tab=access` },
     crop: (page, t) => page.locator(".card, section").filter({ has: page.getByRole("heading", { name: t("runners.capabilities") }) }).last(),
   },
 
@@ -197,7 +197,7 @@ export const shots: Shot[] = [
     // A new machine behind a VPN: online, its address measured, nothing chosen yet.
     key: "runner-ipv4",
     screen: {
-      path: (ids) => `/runners/${ids.runner}`,
+      path: (ids) => `/machines/${ids.runner}`,
       answer: {
         path: /^\/api\/network\/runner-checks$/,
         json: async (get, path) => ((await get(path)) as { runnerId: string }[]).map((c) => ({
@@ -213,7 +213,7 @@ export const shots: Shot[] = [
     // A machine without Claude Code, with Codex ready.
     key: "runner-clis",
     screen: {
-      path: (ids) => `/runners/${ids.runner}`,
+      path: (ids) => `/machines/${ids.runner}`,
       answer: {
         path: /^\/api\/runners\/[^/]+$/,
         json: async (get, path) => {
@@ -410,7 +410,7 @@ export const shots: Shot[] = [
   {
     key: "server-update",
     screen: {
-      path: (ids) => `/servers/${ids.runner}`,
+      path: (ids) => `/machines/${ids.runner}`,
       answer: {
         path: /^\/api\/runners\/[^/]+$/,
         json: async (get, path) => {

@@ -52,6 +52,12 @@ for (const s of screens) {
         expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 2000 : 3500);
       }
 
+      if (s.name === "machine" && variant.viewport.width >= 1440) {
+        // KIN-275: whether the machine is all right and what it does now, without scrolling.
+        const bottom = await page.locator(".tab-panel").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));
+        expect.soft(bottom, "the machine's first tab (px)").toBeLessThanOrEqual(900);
+      }
+
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
       await page.evaluate(() => {
         document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");

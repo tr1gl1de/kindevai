@@ -1676,6 +1676,7 @@ export const en = {
     need_legacy: "Decide about its IPv4",
     setUp: "Set up",
     setUpNamed: "Set up {{name}}",
+    terminal: "Terminal",
     tabsLabel: "Parts of the machine's page",
     tab_overview: "Overview",
     tab_work: "Work",

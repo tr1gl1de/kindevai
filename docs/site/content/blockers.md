@@ -19,7 +19,7 @@ Nothing under **For me**? Then somebody else has to act, or the task continues b
 | "The plan waits for approval" | [Read and approve it](first-task.md#approve) |
 | "The merge waits for approval" | Look at the pull request, then approve |
 | "All runners of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
-| "No runner can do this work" | No machine is approved for the project, or it lacks the program. Check **Runners** |
+| "No runner can do this work" | No machine is approved for the project, or it lacks the program. Check **Machines** |
 | "The AI CLI cannot run: usage limit or sign-in" | Wait for the reset or [sign in again](cli-login.md) |
 | "CI checks fail on the pull request" | Open the pull request on GitHub and look at the red check. Fix it, then click **Resume** on the task |
 | "The repository has no CI checks" | Add checks, or the Owner clicks **Merge without CI** on the task |

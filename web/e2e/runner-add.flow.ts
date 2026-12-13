@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
-// KIN-266: "Add runner" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
+// KIN-266: "Add machine" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
 // this panel's address, the token copied from the dialog, the machine appearing, its approval, and online. The runner is
 // revoked at the end, so it takes no work from the other flows.
 test.use({ actionTimeout: 15_000, permissions: ["clipboard-read", "clipboard-write"] });
@@ -42,9 +42,9 @@ const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readTe
 
 test("add a runner: copy the command, paste the token, approve, online", async ({ page, baseURL }) => {
   await signIn(page);
-  await page.goto("/runners");
-  await page.getByRole("button", { name: "Add runner" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add runner" });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "Add machine" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add machine" });
 
   await dialog.getByRole("button", { name: "Copy command" }).click();
   await expect(page.getByText("Copied to the clipboard.")).toBeVisible();
@@ -74,7 +74,7 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   await expect(dialog.locator(".fingerprint")).toHaveText(/SHA256:\S+/.exec(stdout)![0]);
 
   await dialog.getByRole("checkbox").first().check();
-  await dialog.getByRole("button", { name: "Approve runner" }).click();
+  await dialog.getByRole("button", { name: "Approve machine" }).click();
   await expect(dialog.getByText(/is approved\. Waiting/)).toBeVisible();
   // It accepts no project's work and sees no AI CLI or login of the machine the test runs on.
   daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });

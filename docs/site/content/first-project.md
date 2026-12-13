@@ -16,7 +16,7 @@ A **project** holds what belongs together: repositories, people, tasks and a boa
 
 **You should see** the project's page. It already has a board with six columns.
 
-Is [a machine](runners.md) connected already? Then open **Machines → Runners** → its name, tick the new project and click
+Is [a machine](runners.md) connected already? Then open **Machines** → its name → **Access and details**, tick the new project and click
 **Save projects**. Otherwise no machine may work for it.
 
 ## 2. Add a repository { #repository }

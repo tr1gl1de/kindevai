@@ -10,6 +10,7 @@ import { useRunnerAction } from "../runners/api";
 import { machineDocsUrl } from "../runners/install";
 import { ProjectsForm } from "../runners/ProjectsForm";
 import type { MachineTab } from "./MachinePage";
+import { show } from "./show";
 import { stepsOf, type Step, type StepState } from "./readiness";
 
 /**
@@ -84,15 +85,6 @@ function text(step: Step, r: Runner, check: RunnerCheck | undefined) {
   if (step === "online" && r.availability === "unreachable") return "machines.text_online_lost" as const;
   if (step === "ipv4" && check?.mode === "check") return "machines.text_ipv4_failed" as const;
   return `machines.text_${step}` as const;
-}
-
-/** Takes the reader to a card further down the page. */
-function show(selector: string) {
-  const card = document.querySelector<HTMLElement>(selector);
-  if (!card) return;
-  card.tabIndex = -1;
-  card.focus({ preventScroll: true });
-  card.scrollIntoView?.({ block: "start" });
 }
 
 function Enable({ runner: r }: { runner: Runner }) {

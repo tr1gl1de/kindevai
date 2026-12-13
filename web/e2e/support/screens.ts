@@ -120,11 +120,12 @@ export const screens: Screen[] = [
   { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
-  { name: "runners", path: () => "/runners" },
+  // KIN-275: one list and one page for what used to be a server and a runner.
+  { name: "machines", path: () => "/machines" },
   // KIN-266: the Add runner dialog with the install command of a release behind a public HTTPS address.
   {
     name: "runner-add",
-    path: () => "/runners",
+    path: () => "/machines",
     write: {
       method: "POST",
       path: "/api/runners/enrollment-tokens",
@@ -140,11 +141,33 @@ export const screens: Screen[] = [
       await page.locator(".add-runner-token").waitFor();
     },
   },
-  { name: "runner", path: (ids) => `/runners/${ids.runner}` },
-  // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
-  { name: "servers", path: () => "/servers" },
-  { name: "server", path: (ids) => `/servers/${ids.runner}` },
-  { name: "server-add", path: () => "/servers/add" },
+  { name: "machine", path: (ids) => `/machines/${ids.runner}` },
+  // Online and approved, but nothing decided about its IPv4 and no CLI signed in: the steps that are left.
+  {
+    name: "machine-setup",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        if (!Array.isArray(now)) {
+          const r = now as { clis?: object[] };
+          return { ...r, clis: r.clis?.map((c) => ({ ...c, installed: false, version: "", login: "unknown", signIn: null, installable: true, install: { exact: true, command: "ai-runner cli-install" } })) };
+        }
+        return now.map((c: object) => ({
+          ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
+          routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
+        }));
+      },
+    },
+  },
+  { name: "machine-work", path: (ids) => `/machines/${ids.runner}?tab=work` },
+  { name: "machine-github", path: (ids) => `/machines/${ids.runner}?tab=github` },
+  { name: "machine-limits", path: (ids) => `/machines/${ids.runner}?tab=limits` },
+  { name: "machine-storage", path: (ids) => `/machines/${ids.runner}?tab=storage` },
+  { name: "machine-access", path: (ids) => `/machines/${ids.runner}?tab=access` },
+  // KIN-218: the SSH wizard's first step.
+  { name: "server-add", path: () => "/machines/add" },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
@@ -152,7 +175,7 @@ export const screens: Screen[] = [
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
-  { name: "server-policy", path: (ids) => `/servers/${ids.runner}/policy` },
+  { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
   // waits for approval — and a refused return from GitHub.
   { name: "integrations-github-new", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() } },
@@ -170,7 +193,7 @@ export const screens: Screen[] = [
   },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
-  { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
+  { name: "state-error-runner", path: (ids) => `/machines/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
   { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },

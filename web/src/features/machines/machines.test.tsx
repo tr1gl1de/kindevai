@@ -318,6 +318,16 @@ describe("every action of the two former pages", () => {
     expect(await within(region).findByRole(role, { name, hidden: true })).toBeInTheDocument();
   });
 
+  it("leads from the heading to the terminal, which opens from its own card", async () => {
+    serve([ready]);
+    await renderApp("/machines/r1");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Terminal" }));
+    const card = await screen.findByRole("region", { name: "Runner terminal" });
+    await waitFor(() => expect(card).toHaveFocus());
+    expect(within(card).getByRole("button", { name: "Open terminal" })).toBeInTheDocument();
+    expect(await tab("Access and details")).toHaveAttribute("aria-selected", "true");
+  });
+
   it("confirms the revocation, which names the machine, and then keeps only what is left to read", async () => {
     const now = serve([ready]);
     server.use(http.post("/api/runners/r1/revoke", () => {

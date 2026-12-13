@@ -108,7 +108,7 @@ function useColumns(checks: RunnerCheck[] | undefined): Column<Runner>[] {
     { key: "todo", inList: "below", header: t("machines.needs"), render: (r) => <Needs runner={r} check={checks?.find((c) => c.runnerId === r.id)} /> },
     { key: "cpu", header: t("servers.cpu"), render: (r) => <LoadCell runner={r} kind="cpu" />, className: "server-meter-cell" },
     { key: "memory", header: t("servers.memory"), render: (r) => <LoadCell runner={r} kind="memory" />, className: "server-meter-cell", hideBelow: 720 },
-    { key: "disk", header: t("servers.disk"), render: (r) => <LoadCell runner={r} kind="disk" />, className: "server-meter-cell", hideBelow: 1000 },
+    { key: "disk", header: t("servers.disk"), render: (r) => <LoadCell runner={r} kind="disk" />, className: "server-meter-cell", hideBelow: 1240 },
     {
       key: "usage",
       inList: "facts",
@@ -121,7 +121,7 @@ function useColumns(checks: RunnerCheck[] | undefined): Column<Runner>[] {
       key: "projects",
       header: t("runners.projects"),
       render: (r) => (r.projects.length ? r.projects.map((p) => p.name || p.id).join(", ") : <span className="muted">{t("runners.noProjects")}</span>),
-      hideBelow: 1140,
+      hideBelow: 1100,
     },
     { key: "agent", inList: "facts", header: t("servers.agent"), render: (r) => <AgentVersion runner={r} />, hideBelow: 1000, className: "cell-nowrap" },
   ];

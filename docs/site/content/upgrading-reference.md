@@ -36,7 +36,7 @@ The archive holds a manifest (format, version, schema, installation id, SHA-256 
 
 ```mermaid
 flowchart LR
-  E["ai-platform export"] --> CP["Upgrade Control Plane<br/>(backup + migrations on start)"] --> R["Upgrade runners<br/>same release"] --> C["Check Overview,<br/>Runners, Servers"]
+  E["ai-platform export"] --> CP["Upgrade Control Plane<br/>(backup + migrations on start)"] --> R["Upgrade runners<br/>same release"] --> C["Check Overview,<br/>Machines"]
 ```
 
 === "Docker Compose"
@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 # a system service (installed as root):  ... | sudo sh -s -- runner --upgrade
 ```
 
-Older runners keep working with a newer Control Plane: they miss the new features, **Servers** marks them
+Older runners keep working with a newer Control Plane: they miss the new features, **Machines** marks them
 **Agent outdated**, and an action they do not implement is refused with `agent_update_required` instead of being
 silently ignored.
 
@@ -158,7 +158,7 @@ Owner and the project admins, and the file in the chat says **Kept until …**. 
 
 ### Update agents from the panel { #update-agent }
 
-Once the Control Plane is upgraded, **Machines → Servers** marks every runner whose agent is older than the
+Once the Control Plane is upgraded, **Machines** marks every runner whose agent is older than the
 Control Plane with **Agent outdated**.
 
 - **Update agent** on a server's page updates that runner; **Update outdated agents (n)** on the list updates all
@@ -188,7 +188,7 @@ Control Plane with **Agent outdated**.
 
 ### Enable CI workloads on an existing runner { #ci-workloads }
 
-Servers added with **Add server via SSH** get it automatically. On an existing Linux runner with Docker, as root:
+Machines added over SSH get it automatically. On an existing Linux runner with Docker, as root:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sudo sh -s -- runner --ci-workloads

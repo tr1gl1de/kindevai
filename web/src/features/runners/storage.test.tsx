@@ -169,7 +169,7 @@ describe("runner liveness and capabilities", () => {
     const { container } = await renderApp("/machines/r1?tab=access");
     expect(await screen.findByRole("heading", { level: 1, name: "wsl-box" })).toBeInTheDocument();
     expect(screen.getByText("Unreachable")).toBeInTheDocument();
-    const caps = screen.getByRole("region", { name: "Capabilities" });
+    const caps = await screen.findByRole("region", { name: "Capabilities" });
     expect(within(caps).getByText("1.0.3 (Claude Code)")).toBeInTheDocument();
     expect(within(caps).getByText("codex")).toBeInTheDocument();
     expect(within(caps).getAllByText("Not found").length).toBeGreaterThan(0);

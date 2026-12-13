@@ -11,7 +11,7 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
 
 - [ ] GitHub is connected, and the App has the permission **Administration**: [how to add it](github.md#administration).
 - [ ] A Linux server with Docker is connected with the option **Also run GitHub Actions runners**:
-      [Add a machine](runners.md). No server yet? **Machines → Servers → Add server via SSH** prepares one for you
+      [Add a machine](runners.md). No server yet? **Machines → Add machine → Connect over SSH** prepares one for you
       ([details](runners-reference.md#ssh)).
 - [ ] The repository is private.
 
@@ -19,7 +19,7 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
 
 Skip this when the server does nothing else. Otherwise set a budget: the most that all checks together may take.
 
-Open **Machines → Servers** → your server → **Policies** → **Edit policy, budget and schedule**.
+Open **Machines** → your server → **Limits and policy** → **Edit policy, budget and schedule**.
 
 ![The CI budget: 1 processors, 2 memory](shot:server-budget)
 

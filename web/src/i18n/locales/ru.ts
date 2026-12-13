@@ -1674,6 +1674,7 @@ export const ru: Messages = {
     need_legacy: "Решите про её IPv4",
     setUp: "Настроить",
     setUpNamed: "Настроить {{name}}",
+    terminal: "Терминал",
     tabsLabel: "Разделы страницы машины",
     tab_overview: "Обзор",
     tab_work: "Работа",

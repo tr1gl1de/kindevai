@@ -58,9 +58,9 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 4. **Control — "nothing risky ships on its own".** While it runs: **Waiting for you → Approvals** → *Drop the legacy CSV exporter* →
    *Run the plan* → **Approve revision 1**. The plan runs; its merge then waits for a second approval, as the project's risk
    policy (L2) asks. Approve it too and the task completes.
-5. **Your machines, your subscriptions.** Runners → `build-01`: the Claude Code and Codex limits the runner reports
+5. **Your machines, your subscriptions.** Machines → `build-01` → Limits and policy: the Claude Code and Codex limits the runner reports
    (5-hour and weekly windows, reset times), the projects this machine may work on (one machine serves all three),
-   repository mirrors. **Open terminal** opens the runner terminal (in the demo a simulated shell; the Owner
+   repository mirrors. **Terminal** leads to the runner terminal (in the demo a simulated shell; the Owner
    confirms the step first and every session is audited).
 6. **Telegram.** Play the end of `core-flow-en.webm` or show `miniapp-*.png`: the bot reports the merge and its
    **Open task** button opens the task in the Mini App. The local demo has no bot: Telegram needs a public HTTPS

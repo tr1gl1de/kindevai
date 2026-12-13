@@ -13,8 +13,9 @@ agents start only from it.
 
 Agents on a machine start only while it goes to the internet from an address you confirmed.
 
-**Where it is:** menu **Machines** → the tab **Runners** → the machine's name → the card **Public IPv4 for AI**. Only the
-Owner sees and changes it. The dialog **Add runner** shows the same card as soon as the new machine is online.
+**Where it is:** menu **Machines** → the machine's name → **Access and details** → the card **Public IPv4 for AI**. Until you choose, it is
+on the machine's first tab. Only the
+Owner sees and changes it. The dialog **Add machine** shows the same card as soon as the new machine is online.
 
 ![The card Public IPv4 for AI: 1 confirm the current address, 2 enter addresses by hand, 3 skip the check](shot:runner-ipv4)
 
@@ -123,4 +124,4 @@ checks weaker.
 | "the egress IP could not be verified…" | The check saw only IPv6. Enter the expected IPv6 address too |
 | "strict egress needs a proxy" | Fill in **Proxy URL** or choose **Monitor** |
 | "a required endpoint is not reachable" | Add the address to **Allowed destinations** |
-| "No answer (runner offline or busy)" | Check under **Runners** that the machine is **Online** |
+| "No answer (runner offline or busy)" | Check under **Machines** that the machine is **Online** |

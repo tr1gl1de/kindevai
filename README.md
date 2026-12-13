@@ -66,7 +66,7 @@ system-wide. To upgrade, run it again with `--upgrade` (see [Upgrading with one 
 # Control Plane on http://127.0.0.1:8080
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 
-# Runner: open Runners -> Add runner and copy the command (your address is filled in); it asks for the one-time
+# Runner: open Machines -> Add machine and copy the command (your address is filled in); it asks for the one-time
 # token shown there (input hidden, never an argument)
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 ```
@@ -236,7 +236,7 @@ and is shown as removed with the reason.
 
 ### Runners
 
-The Owner adds a machine on the **Runners** page: **Add runner** opens a dialog with the ready
+The Owner adds a machine on the **Machines** page: **Add machine** opens a dialog with the ready
 `install.sh … runner --server <URL>` command (the first `--public-url` origin, else the browser's address; a release
 build pins its own `--version`) and, apart from it, a one-time enrollment token (256 bits, valid 10 minutes, only its
 SHA-256 is stored). The installer asks for the token on the terminal, so it never appears in argv or shell history.
@@ -253,12 +253,12 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 **Agent version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
 kinds it implements. `GET /api/runners` returns `agentVersion`, `agentStatus` (`current`, `outdated` — older than the
 Control Plane's release, or from before version reporting — `newer`, `unknown` for dev builds or a runner that never
-connected) and `controlPlaneVersion`; **Servers** marks an outdated agent. The Control Plane never queues a command the
+connected) and `controlPlaneVersion`; **Machines** marks an outdated agent. The Control Plane never queues a command the
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
-**Update agent** (KIN-232). On **Servers**, an outdated agent that can update itself gets an **Update agent** action on
-its server page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
+**Update agent** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update agent** action on
+its page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
 (or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
@@ -288,7 +288,7 @@ with `integrity` = `unsolicited`, `target_mismatch` or `agent_version_mismatch`.
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
-aarch64, systemd, apt, github.com reachable): Machines → Servers → **Add server via SSH** walks through the steps
+aarch64, systemd, apt, github.com reachable): **Machines → Add machine → Connect over SSH** walks through the steps
 below, which are also available over the API. It needs `--public-url`, because the new runner connects back to it.
 
 1. **Host key.** `POST /api/provisioning/hostkey {host, port}` connects without logging in and returns the server's key
@@ -312,7 +312,7 @@ below, which are also available over the API. It needs `--public-url`, because t
 4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous}` needs a step-up (scope
    `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. The Control Plane issues a
    one-time enrollment token and runs its own `install.sh runner --ci-workloads --token-file <0600 file>`; the runner
-   then appears on the Runners page for the usual fingerprint check and approval. Progress: `GET
+   then appears on the Machines page for the usual fingerprint check and approval. Progress: `GET
    /api/provisioning/jobs/{id}` or the server-sent events of `GET /api/provisioning/jobs/{id}/events`; `POST
    /api/provisioning/jobs/{id}/cancel` stops a job before the install.
 
@@ -388,7 +388,7 @@ available CI budget, pick a private repository the GitHub App reaches (the App n
 labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
 server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
 step follows each runner until it runs on the server and is registered on GitHub. A server's thresholds, CI budget,
-schedule and `onBoot` are edited at Machines → Servers → server → Policies → **Edit policy, budget and schedule**; a runner's own
+schedule and `onBoot` are edited at Machines → the machine → Limits and policy → **Edit policy, budget and schedule**; a runner's own
 limits, priority and schedule on its page. A minimal workflow that runs on the managed runners picks them by their
 labels (the defaults are `self-hosted` and `kindevai`):
 
@@ -935,7 +935,7 @@ machine itself: `ai-runner test-network` (it also says whether strict egress is 
 **Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
-- **A choice per runner** (the runner's page or the "Add runner" dialog): confirm the current IPv4, or tick "Skip the
+- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the
   IPv4 check on this runner". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
   after confirming their identity, and the change is audited.
 - **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
@@ -960,7 +960,7 @@ that AI CLIs leave from the right address. This works in every profile mode, not
 - **Not checked:** GitHub Actions runners, the runner's own `git`, a CLI you start by hand in the terminal, and VPN split
   tunnelling that sends the check address and the AI provider different ways.
 
-**Upgrade.** Runners that are already approved keep working without the check, and the Runners page asks you to choose.
+**Upgrade.** Runners that are already approved keep working without the check, and the Machines page asks you to choose.
 You can confirm an address once the agent is updated; an older agent cannot check. If the runner's service already has
 proxy variables, the CLIs start using them once the agent is updated. On the machine, `ai-runner test-network` shows the
 same.
@@ -1293,7 +1293,7 @@ sudo sysctl --system
    sha256sum --check --ignore-missing SHA256SUMS
    tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner && sudo install -m 0755 ai-runner /usr/local/bin/
    ```
-2. **Machines → Runners → Add runner** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
+2. **Machines → Add machine** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
@@ -1378,7 +1378,7 @@ What happens:
    installer prints the newest pre-migration backup and the commands to restore it.
 
 **From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
-**Servers** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
+**Machines** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
@@ -1462,7 +1462,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
    its runners within 25 s on a shutdown. Requirements: Linux with Docker and the `docker` group, systemd, and a
    working strict egress sandbox — on such a server AI attempts run only in the strict sandbox (an attempt with a
    non-strict network profile is refused), because the runner's user can reach Docker.
-5. **Check**: Servers shows live metrics for the server, and the GitHub runners deploy wizard offers it.
+5. **Check**: Machines shows live metrics for the server, and the GitHub runners deploy wizard offers it.
 
 **Rollback.** An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`), so
 roll back by restoring the export taken in step 1 with the older image (managed runners created since then are lost
@@ -1474,10 +1474,10 @@ service; the polkit rule can stay or be deleted.
 
 1. GitHub App: Administration: Read and write, approved on the installation of a **private** repository
    ([GitHub App](#github-app)).
-2. Machines → Servers → **Add server via SSH**: address, compare and trust the host key, sign in (root, or a
+2. **Machines → Add machine → Connect over SSH**: address, compare and trust the host key, sign in (root, or a
    user with sudo; password or key), review the checks and the plan, confirm with a step-up. Then compare the new
-   runner's fingerprint on the Runners page and approve it.
-3. Optionally Machines → Servers → server → Policies: CI budget, thresholds, schedule.
+   runner's fingerprint on the Machines page and approve it.
+3. Optionally Machines → the machine → Limits and policy: CI budget, thresholds, schedule.
 4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
    `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
 5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.

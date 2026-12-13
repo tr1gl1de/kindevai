@@ -179,8 +179,8 @@ func logKeptAttachments(ctx context.Context, wf *workflowapp.Service, logger *sl
 	}
 }
 
-// startAttachmentSweep runs the attachment sweeps (the plan chat's, then the cards', KIN-250) every `every` until
-// stop.
+// startAttachmentSweep runs the retention sweeps (the plan chat's files, the cards', KIN-250, then the runners' CLI
+// sessions, KIN-239) every `every` until stop.
 func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog.Logger, sweeps ...func(context.Context) (int, error)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -190,9 +190,9 @@ func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog
 		for {
 			for _, sweep := range sweeps {
 				if n, err := sweep(ctx); err != nil && ctx.Err() == nil {
-					logger.Error("attachment sweep", "err", err)
+					logger.Error("retention sweep", "err", err)
 				} else if n > 0 {
-					logger.Info("attachment sweep", "removed", n)
+					logger.Info("retention sweep", "removed", n)
 				}
 			}
 			select {

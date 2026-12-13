@@ -193,6 +193,10 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// SessionPurges and RunnerSessions remove finished tasks' CLI sessions from the runners in SweepSessions (KIN-239);
+	// any of them nil: the runners' own expiry only.
+	SessionPurges  SessionPurges
+	RunnerSessions RunnerSessions
 	// Cards gives a task created on the Tasks page its card on the built-in board (KIN-296); nil: no cards.
 	Cards TaskCards
 	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the

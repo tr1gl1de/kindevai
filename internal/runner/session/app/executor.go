@@ -185,6 +185,8 @@ type Executor struct {
 	Outputs Outputs
 	// ReturnTimeout bounds returning an attempt's files (DefaultReturnTimeout when zero).
 	ReturnTimeout time.Duration
+	// Sessions removes a finished task's CLI sessions (KIN-239); nil: the runner keeps none.
+	Sessions SessionPurger
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -274,7 +276,7 @@ func (x *Executor) init() {
 	}
 }
 
-// Command applies execution.assign and execution.cancel; other kinds are logged and acknowledged. It returns an
+// Command applies execution.assign, execution.cancel and sessions.purge; other kinds are logged and acknowledged. It returns an
 // error only when the command could not be applied and should be re-sent (e.g. the disk is full).
 func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 	switch cmd.Kind {
@@ -310,6 +312,9 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			return nil
 		}
 		x.Cancel(c.Step, c.Fence, c.Reason)
+		return nil
+	case protocol.CommandSessionsPurge:
+		x.purgeCommand(cmd)
 		return nil
 	}
 	x.logger().Warn("command kind not implemented by this runner; acknowledged", "id", cmd.ID, "kind", cmd.Kind)

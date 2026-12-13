@@ -1044,7 +1044,12 @@ token) fails before the CLI starts as a logged-out CLI: the step is held and the
 `auth`); the runner also warns at start-up and a month before the token expires. For `--resume` between attempts,
 each task gets its own session store in the data directory (`cli-sessions/<project>/<task>/<cli>`), bound at
 `~/.claude/projects` / `~/.codex/sessions` in the sandbox: an attempt sees its own task's sessions only, never another
-task's or yours; stores unused for 30 days are removed. A task's store is limited to 256 MiB and 20,000 entries
+task's or yours. A transcript may hold what the agent read from an attachment, so it goes when the task's chat files
+do: after `--attachments-terminal-grace` for a COMPLETED or CANCELLED task, after `--attachments-failed-grace` for a
+FAILED one (a retry before that resumes its session, a later one starts a new session). The Control Plane tells the
+runners (`sessions.purge`, KIN-239), an offline one when it connects again; runners older than this, and stores unused
+for 30 days in any case, follow the 30-day expiry. Only this store is ever removed, never `~/.claude` or `~/.codex`
+of the user the runner works as. A task's store is limited to 256 MiB and 20,000 entries
 (files, directories, symlinks): before each attempt the oldest session files go until it is within 3/4 of both (the
 attempt's output says so), and while the attempt runs the runner measures the store every 2 seconds and stops an
 attempt that goes over either limit, or whose store it cannot measure (it fails with the reason; it may overshoot

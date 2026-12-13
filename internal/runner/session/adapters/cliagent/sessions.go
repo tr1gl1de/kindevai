@@ -25,7 +25,8 @@ import (
 // project × task × CLI gets its own directory under Root (in the runner's data directory), bound read-write at the
 // CLI's SessionDir below the agent's HOME: an attempt sees its own task's sessions only, never another task's or the
 // host's. The store holds transcripts only: the CLI's login stays a copy (or the runner's token) and is never written
-// back. Stores no attempt used for MaxAge are removed. A task's store (all its CLIs together) is bounded by Limit
+// back. A finished task's store goes when the Control Plane says so (Detach, KIN-239), stores no attempt used for
+// MaxAge go in any case. A task's store (all its CLIs together) is bounded by Limit
 // bytes and EntryLimit entries (KIN-96, KIN-115): before each attempt its oldest session files are removed until it
 // is within 3/4 of both, and the attempt says so; during the attempt the runner stops it once it is over either
 // (OverQuota, polled by the executor).
@@ -432,13 +433,15 @@ func (s *SessionStore) maybeSweep() {
 	}
 }
 
-// Sweep removes the stores of tasks no attempt used for MaxAge and returns them.
+// Sweep removes the stores of tasks no attempt used for MaxAge and returns them, and what a purge left in the trash
+// (KIN-239).
 func (s *SessionStore) Sweep() []string {
+	_ = s.EmptyTrash() // what cannot be removed stays for the next sweep
 	cutoff := s.now().Add(-s.maxAge())
 	var removed []string
 	projects, _ := os.ReadDir(s.Root)
 	for _, p := range projects {
-		if !p.IsDir() {
+		if !p.IsDir() || p.Name() == trashDir {
 			continue
 		}
 		pd := filepath.Join(s.Root, p.Name())

@@ -248,6 +248,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, files)
+	wireSessionPurge(apv.Workflow, inst, channel)        // KIN-239 finished tasks' CLI sessions on the runners
 	wireCardAttachments(trk.Service, apv.Workflow, inst) // KIN-250 card attachments through the plan chat's rules
 	// KIN-133 artifact share links at /s/{token}.
 	if err := wireShares(apv.Workflow, inst, identity.Users, apv.Tasks, artCfg.Shares, *publicURL); err != nil {
@@ -307,12 +308,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer term.start(ctx, logger)()                            // KIN-139 terminal limits, recording retention
 	if demo == nil {
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
-		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)()                                                       // KIN-37
-		defer ghr.start(ctx)()                                                                                                       // KIN-214 GitHub runners sync
-		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()                                                           // KIN-52
-		logKeptAttachments(ctx, apv.Workflow, logger)                                                                                // KIN-297
-		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments)() // KIN-123, KIN-250
-		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)()                                                    // KIN-131
+		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
+		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync
+		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()     // KIN-52
+		logKeptAttachments(ctx, apv.Workflow, logger)                          // KIN-297
+		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments,
+			apv.Workflow.SweepSessions)() // KIN-123, KIN-250, KIN-239
+		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)() // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online
 		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so
 		defer keepDemoRunnersOnline(ctx, tel, demo.OnlineRunners, logger)()

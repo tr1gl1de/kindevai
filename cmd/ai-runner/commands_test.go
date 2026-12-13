@@ -12,7 +12,8 @@ func TestAdvertisedCommands(t *testing.T) {
 	t.Parallel()
 	base := advertisedCommands(false, false, false)
 	for _, k := range []string{protocol.CommandAssign, protocol.CommandCancel, protocol.CommandConfigUpdate,
-		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune} {
+		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune,
+		protocol.CommandSessionsPurge} {
 		if !slices.Contains(base, k) {
 			t.Errorf("%s not advertised", k)
 		}

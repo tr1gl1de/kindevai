@@ -7,7 +7,7 @@ import "github.com/tr1gl1de/kindevai/internal/protocol"
 func advertisedCommands(ciWorkloads, selfUpdate, cliInstall bool) []string {
 	kinds := []string{protocol.CommandAssign, protocol.CommandCancel, protocol.CommandConfigUpdate,
 		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune,
-		protocol.CommandEgressCheck}
+		protocol.CommandEgressCheck, protocol.CommandSessionsPurge}
 	if ciWorkloads {
 		kinds = append(kinds, protocol.CommandWorkloadsApply, protocol.CommandWorkloadsAction)
 	}

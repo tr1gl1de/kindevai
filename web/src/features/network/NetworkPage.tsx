@@ -41,13 +41,13 @@ export function NetworkPage() {
       <p className="muted">
         {t("network.intro")} <Link to="/machines">{t("network.introMachines")}</Link>
       </p>
+      {!loading && <EgressCheckNotice runners={runners.data ?? []} />}
       {profiles.isError ? (
         <ErrorState message={errorMessage(t, profiles.error)} onRetry={() => void profiles.refetch()} />
       ) : profiles.isPending || loading ? (
         <Loading />
       ) : (
         <>
-          <EgressCheckNotice runners={runners.data ?? []} />
           <section aria-labelledby="profiles-title" className="page-section">
             <h2 id="profiles-title">{t("network.profiles")}</h2>
             {none ? (

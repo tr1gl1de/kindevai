@@ -25,7 +25,7 @@ function Page({ onSave = () => undefined }: { onSave?: (v: string) => void }) {
 
 describe("FormDialog (KIN-279)", () => {
   it("is a named form in a dialog whose one save button submits it, also with Enter", async () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<(v: string) => void>();
     await renderWithI18n(<Page onSave={onSave} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Edit name" }));

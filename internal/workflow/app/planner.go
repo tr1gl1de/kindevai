@@ -526,6 +526,15 @@ func (s *Service) CheckPlanningAttempt(ctx context.Context, stepID, runnerID str
 	})
 }
 
+// RenewPlanningAttempt extends the attempt's lease while the runner prepares its workspace (KIN-305), as RenewLease does
+// for a step.
+func (s *Service) RenewPlanningAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
+	return s.updatePlanningAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, run *domain.PlanningRun, now time.Time) error {
+		run.Renew(now, s.leaseTTL())
+		return s.Planning.SavePlanningRun(ctx, run)
+	})
+}
+
 // StartPlanningAttempt records that the planner's CLI was launched (its lease is renewed).
 func (s *Service) StartPlanningAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
 	return s.updatePlanningAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, run *domain.PlanningRun, now time.Time) error {

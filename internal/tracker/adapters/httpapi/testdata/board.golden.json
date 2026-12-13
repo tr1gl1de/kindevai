@@ -57,6 +57,9 @@
       "blockedBy": [
         "DEMO-1"
       ],
+      "blocks": [
+        "DEMO-5"
+      ],
       "task": {
         "id": "t-9",
         "state": "BLOCKED",

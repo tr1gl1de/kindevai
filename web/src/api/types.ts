@@ -2323,7 +2323,7 @@ export interface IssueTask {
   blockReason?: WaitReason;
 }
 
-/** A card on the board (no description). blockedBy = keys of open cards blocking it. */
+/** A card on the board (no description). blockedBy = keys of open cards blocking it; blocks (board only) = of those it blocks. */
 export interface IssueCard {
   id: string;
   key: string;
@@ -2338,6 +2338,7 @@ export interface IssueCard {
   estimateMinutes?: number;
   blockedNote?: string;
   blockedBy?: string[];
+  blocks?: string[];
   task?: IssueTask;
   /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
   blockers?: CardBlocker[];

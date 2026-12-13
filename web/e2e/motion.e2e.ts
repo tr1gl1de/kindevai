@@ -77,7 +77,7 @@ test("a tab's panel comes from the side of its tab", async ({ page, errors }, in
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   const shift = () => page.locator(".tab-panel").evaluate((el) => Math.round(new DOMMatrix(getComputedStyle(el).transform).e));
   await page.getByRole("tab").nth(1).click();
-  await expect(page.locator(".tab-panel h2")).toBeFocused();
+  await expect(page.locator(".tab-panel h2").first()).toBeFocused();
   expect(await running(page)).toEqual([{ el: "div.tab-panel", ms: 120, props: ["opacity", "transform"] }]);
   expect(await shift()).toBe(8);
   expect(await wide(), "horizontal scroll meanwhile (px)").toBeLessThanOrEqual(0);

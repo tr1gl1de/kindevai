@@ -244,12 +244,12 @@ describe("capacity", () => {
     const first = await renderApp("/");
     let card = await region("Capacity");
     await waitFor(() => expect(line(card, "Kindevai server")).toHaveTextContent("Data directory: 90% used"));
-    expect(line(card, "Runner output (server database)")).toHaveTextContent(/^Runner output \(server database\)Full1\.1 GB of 1\.1 GB used \(100%\).*Output storage is full/);
+    expect(line(card, "Output of agents and checks")).toHaveTextContent(/^Output of agents and checksFull1\.1 GB of 1\.1 GB used \(100%\).*Output storage is full/);
     first.unmount();
     infrastructure([], storage({ runnerOutput: { ...output, state: "ok" } }));
     await renderApp("/");
     card = await region("Capacity");
-    await waitFor(() => expect(line(card, "Runner output (server database)")).toHaveTextContent(/3 output events were dropped in the last 24 h/));
+    await waitFor(() => expect(line(card, "Output of agents and checks")).toHaveTextContent(/3 output events were dropped in the last 24 h/));
   });
 
   it("shows each CLI's fullest current limit and where it is near its end (KIN-172)", async () => {

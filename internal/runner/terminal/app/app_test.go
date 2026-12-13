@@ -497,6 +497,30 @@ func TestIdleTimeout(t *testing.T) {
 	}
 }
 
+// KIN-316: a limit check compares the clock with the latest input. Input that arrives while the check runs waits for
+// it; it must not slip in between reading the last input and reading the clock, or a check that was held up there
+// ends a session in use as idle.
+func TestInputDuringTheIdleCheckCounts(t *testing.T) {
+	t.Parallel()
+	limits, _ := domain.NewLimits(1)
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	s := &session{h: &Handler{Limits: limits}, lastInput: c.Now(), deadline: c.Now().Add(limits.Max)}
+	s.h.Now = func() time.Time { // the check reads the clock: the moment an Owner types twice, 10 minutes apart
+		for range 2 {
+			if !s.mu.TryLock() {
+				break // the input waits for the check
+			}
+			s.lastInput = c.Now()
+			s.mu.Unlock()
+			c.Add(10 * time.Minute)
+		}
+		return c.Now()
+	}
+	if reason, ok := s.over(); ok {
+		t.Fatalf("ended with %s although the last input is 10 minutes old", reason)
+	}
+}
+
 // AC: 60 min maximum even with input.
 func TestMaxDuration(t *testing.T) {
 	t.Parallel()

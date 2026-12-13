@@ -54,6 +54,14 @@ func (s *session) input(b []byte) {
 	}
 }
 
+// over reports whether a limit ends the session now. The clock is read under the same lock as the last input: read
+// after it, a check held up in between would compare a newer clock with an older input and call a busy session idle.
+func (s *session) over() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.h.Limits.End(s.h.Now(), s.lastInput, s.deadline)
+}
+
 func (s *session) ack(off int64) {
 	s.mu.Lock()
 	ok := off > s.acks && off <= s.sent
@@ -94,10 +102,7 @@ loop:
 		case reason = <-s.stop:
 			break loop
 		case <-tick.C:
-			s.mu.Lock()
-			last := s.lastInput
-			s.mu.Unlock()
-			if r, ok := s.h.Limits.End(s.h.Now(), last, s.deadline); ok {
+			if r, ok := s.over(); ok {
 				reason = r
 				break loop
 			}

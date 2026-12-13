@@ -12,6 +12,7 @@ import { FormDialog } from "../../ui/FormDialog";
 import { formatDateTime } from "../../ui/format";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
+import { useKeepFocus } from "../machines/show";
 import { useSetupGuide } from "../setup/api";
 import { useCheckYouTrack, useDisconnectYouTrack, useSaveYouTrack } from "./api";
 import { fieldError } from "./fieldError";
@@ -59,6 +60,7 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const failed = check.error ?? disconnect.error;
+  useKeepFocus(connection ? "connected" : "none"); // "…" leaves with the connection
 
   return (
     <SystemCard

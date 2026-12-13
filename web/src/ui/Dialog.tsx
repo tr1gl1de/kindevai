@@ -64,7 +64,10 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     // The browser may close it without asking (Chrome: a second Escape in a row).
     const onNativeClose = (e: Event) => {
       if (e.target !== dialog || dialog.open) return;
-      if (latest.current.stays) dialog.showModal();
+      if (latest.current.stays) {
+        dialog.showModal();
+        heading.current?.focus();
+      }
       latest.current.onClose();
     };
     dialog.addEventListener("cancel", onCancel);

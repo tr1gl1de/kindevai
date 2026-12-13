@@ -3505,7 +3505,7 @@ export const en = {
     enforcement_off: "Off",
     enforcement_monitor: "Monitor",
     enforcement_strict: "Strict egress",
-    enforcementHint_off: "Agents keep the machine's own way to the internet; only the network test uses this proxy. The expected address below is still checked before agents start.",
+    enforcementHint_off: "Agents keep the machine's own way to the internet; only the network test uses this proxy. The expected address below is checked before agents start, unless the check is skipped on the machine's page.",
     enforcementHint_monitor: "Works like Off; the profile is only marked as one you watch.",
     enforcementHint_strict: "Agents leave only through this proxy. If it fails, the work stops and waits. Needs a Linux or WSL2 machine. A rule for one machine, project or program cannot lift it.",
     dns: "DNS",

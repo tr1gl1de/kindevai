@@ -128,6 +128,7 @@ describe("integrations page (owner)", () => {
     await expectStatus("YouTrack disconnected.");
     expect(screen.queryByText("https://acme.youtrack.cloud")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More actions: YouTrack" })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
   });
 
   it("is in Russian", async () => {
@@ -317,6 +318,7 @@ describe("GitHub App (owner)", () => {
     await expectStatus("GitHub App saved. Registered repositories are being read from GitHub.");
     expect(bodies.at(-1)).toEqual({ appId: "42", privateKey: PEM, webhookSecret: HOOK });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
     expect(document.body.innerHTML).not.toContain("secretkeymaterial");
     expect(document.body.innerHTML).not.toContain(HOOK);
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state))).not.toContain(HOOK);

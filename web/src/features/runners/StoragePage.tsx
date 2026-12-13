@@ -35,9 +35,8 @@ export function StoragePage() {
 
   const forecast = (v: StorageVolume) => {
     const f = v.forecast7d.state === "ok" ? v.forecast7d : v.forecast30d.state === "ok" ? v.forecast30d : v.forecast7d;
-    if (f.state !== "ok") return <span className="muted">{t(f.state === "not_needed" ? "storage.forecastNotNeeded" : "storage.forecastInsufficient")}</span>;
-    const days = f.daysTo90 ?? 0;
-    return t("storagePage.reaches90", { when: days === 0 ? t("storage.reached") : t("storage.inDays", { count: days }) });
+    if (f.state !== "ok" || f.daysTo90 === null) return <span className="muted">{t(f.state === "not_needed" ? "storage.forecastNotNeeded" : "storage.forecastInsufficient")}</span>;
+    return t("storagePage.reaches90", { when: f.daysTo90 === 0 ? t("storage.reached") : t("storage.inDays", { count: f.daysTo90 }) });
   };
 
   const columns: Column<StorageMachine>[] = [

@@ -237,6 +237,16 @@ describe("one-click GitHub App (KIN-280)", () => {
     expect(screen.getByLabelText("Repository")).toHaveValue("api");
   });
 
+  it("closes the form instead of offering to replace an App that another tab connected meanwhile", async () => {
+    const state = installation();
+    const { client } = await renderApp("/integrations");
+    await openConnect(userEvent.setup());
+    state.github = app();
+    await act(() => client.invalidateQueries({ queryKey: ["integrations"] }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Create a new App" })).not.toBeInTheDocument();
+  });
+
   it("folds where the App is installed while nothing is left to do there (KIN-279)", async () => {
     installation({ github: app({ installations: [{ account: "acme", suspended: false, missing: [], runners: true }] }) });
     server.use(http.get("/api/github/repositories", () => json({ repositories: [] })));

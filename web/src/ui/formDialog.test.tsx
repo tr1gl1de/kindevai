@@ -59,9 +59,11 @@ describe("FormDialog (KIN-279)", () => {
     await user.click(within(question).getByRole("button", { name: "Keep editing" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(dialog.open).toBe(true);
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
     expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("a");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Edit name" })).toHaveFocus();
   });
 });

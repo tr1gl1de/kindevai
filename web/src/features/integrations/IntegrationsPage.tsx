@@ -55,7 +55,7 @@ function Settings() {
               <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />
             ) : (
               <>
-                <GitHubCard key={integrations.data.github?.updatedAt ?? "none"} app={integrations.data.github ?? null} />
+                <GitHubCard app={integrations.data.github ?? null} />
                 <YouTrackCard connection={integrations.data.youtrack} />
               </>
             )}

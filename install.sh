@@ -243,12 +243,17 @@ service_mode() {
   esac
 }
 
+# unit_lines <unit>: its lines without comments, lines continued with a backslash joined as systemd does (KIN-255).
+unit_lines() {
+  sed -e '/^[[:space:]]*[#;]/d' "$1" | sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/[[:space:]]*\\\n[[:space:]]*/ /' -e 'ta' -e 's/[[:space:]]*\\$//' -e '}'
+}
+
 # An existing systemd unit names the installed binary and data directory: an upgrade without --bin-dir/--data-dir
 # uses those (only plain paths; anything else falls back to the defaults).
 existing_paths() {
   case $MODE in system | user) ;; *) return 0 ;; esac
   [ -f "$UNIT" ] || return 0
-  line=$(sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/\\\n[[:space:]]*/ /' -e 'ta' -e '}' "$UNIT" | sed -n 's/^ExecStart=//p' | grep -v '^[[:space:]]*$' | tail -n 1)
+  line=$(unit_lines "$UNIT" | sed -n 's/^ExecStart=//p' | grep -v '^[[:space:]]*$' | tail -n 1)
   set -f # split the line into words, never expand globs from it
   # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
   set -- $line
@@ -483,9 +488,9 @@ start_service() {
 # manages the keys in `managed` (the template wins), After=/Wants=/SupplementaryGroups= are unions, the ExecStart keeps
 # every flag of the existing line and gains the template's missing ones (--data-dir only when it has none), Environment=
 # variables and every other key keep the existing value; keys only the existing file has are added at the end of their
-# section. Lines continued with a backslash are joined first (KIN-255). Comments come from the template.
+# section. Comments come from the template.
 merge_unit() {
-  awk -v exe="$EXE" '
+  { echo '#'; unit_lines "$1"; } | awk -v exe="$EXE" '
     function key(l, i) { i = index(l, "="); return i ? substr(l, 1, i - 1) : "" }
     function val(l) { return substr(l, index(l, "=") + 1) }
     function envname(v, i) { sub(/^"/, "", v); i = index(v, "="); return i ? substr(v, 1, i - 1) : v }
@@ -526,9 +531,6 @@ merge_unit() {
       for (i in m) managed[m[i]] = 1
     }
     FNR == NR {
-      if (cont != "" && $0 ~ /^[ \t]*[#;]/) next
-      if (cont != "") { sub(/^[ \t]+/, ""); $0 = cont $0; cont = "" }
-      if ($0 ~ /\\$/ && $0 !~ /^[ \t]*[#;]/) { sub(/[ \t]*\\$/, " "); cont = $0; next }
       if ($0 ~ /^\[.*\]$/) { sec = $0; if (!(sec in osec)) { osec[sec] = 1; secs[++nsecs] = sec }; next }
       if ($0 ~ /^[ \t]*([#;]|$)/) next
       k = key($0); if (k == "") next
@@ -556,7 +558,7 @@ merge_unit() {
       if (sec != "") flush(sec)
       for (i = 1; i <= nsecs; i++) if (!(secs[i] in nsec)) { print ""; print secs[i]; flush(secs[i]) }
     }
-  ' "$1" "$2"
+  ' - "$2"
 }
 
 # The settings of a unit file, without comments, blank lines or order: two files with the same settings are the same.

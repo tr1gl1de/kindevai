@@ -365,7 +365,7 @@ func TestIntegrationInstallChecksCIWorkloads(t *testing.T) {
 		ok           bool
 	}{
 		"merged":                       {"ExecStart=/usr/local/bin/ai-runner run --data-dir /srv/r --ci-workloads", "", true},
-		"merged, continued":            {"ExecStart=/usr/local/bin/ai-runner run \\\n  --ci-workloads", "", true},
+		"merged, continued":            {"ExecStart=/usr/local/bin/ai-runner run \\\n# CI\n\t--ci-workloads", "", true},
 		"not merged":                   {"# add --ci-workloads here\nExecStart=/usr/local/bin/ai-runner run", "", false},
 		"hidden by a drop-in":          {"ExecStart=/usr/local/bin/ai-runner run --ci-workloads", "ExecStart=\nExecStart=/usr/local/bin/ai-runner run", false},
 		"a drop-in with the flag":      {"ExecStart=/usr/local/bin/ai-runner run --ci-workloads", "ExecStart=\nExecStart=/usr/local/bin/ai-runner run --ci-workloads", true},

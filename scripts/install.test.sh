@@ -432,7 +432,7 @@ fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOM
 run runner; ok "custom data dir again"; quiet "custom data dir: enrolled" "Next: in the Dashboard"
 has "custom data dir kept" "$(user_unit kindevai-runner)" "run --data-dir $HOME/custom"
 # merge_unit on the system template (a real upgrade as root cannot run here: the fake system user owns nothing).
-sed -n '/^merge_unit() {/,/^}/p' "$script" >"$tmp/merge.sh"
+sed -n -e '/^unit_lines() {/,/^}/p' -e '/^merge_unit() {/,/^}/p' "$script" >"$tmp/merge.sh"
 sys_new="$tmp/sys-new"; sys_old="$tmp/sys-old"
 sed 's#ExecStart=.*#ExecStart=/opt/b/ai-runner run --data-dir /var/lib/kindevai-runner#' "$here/../deploy/runner/kindevai-runner.service" >"$sys_new"
 sed -e 's#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=/srv/cli-home#' -e 's/^KillMode=.*/KillMode=mixed/' \
@@ -465,9 +465,14 @@ has "ci merge: restart" "$m" "^Restart=always\$"; has "ci merge: stop timeout" "
 [ "$(grep -c -e '^ExecStart=' -e '^SupplementaryGroups=' "$m")" = 2 ] || bad "ci merge: one ExecStart and one SupplementaryGroups"
 (EXE=/usr/local/bin/ai-runner; . "$tmp/merge.sh"; merge_unit "$m" "$tmp/ci-new") >"$tmp/ci-again" 2>"$tmp/out"
 cmp -s "$m" "$tmp/ci-again" || bad "ci merge is not idempotent"
+# A unit of comments only counts as empty, and one cut off after a backslash keeps what it has.
+echo '# nothing' >"$tmp/ci-none"; (EXE=/usr/local/bin/ai-runner; . "$tmp/merge.sh"; merge_unit "$tmp/ci-none" "$tmp/ci-new") >"$tmp/ci-none.out"
+has "ci merge: comments only" "$tmp/ci-none.out" "^ExecStart=.* --ci-workloads\$"
+printf '[Service]\nExecStart=/usr/local/bin/ai-runner run --data-dir /srv/runner \\' >"$tmp/ci-cut"; (EXE=/usr/local/bin/ai-runner; . "$tmp/merge.sh"; merge_unit "$tmp/ci-cut" "$tmp/ci-new") >"$tmp/ci-cut.out"
+has "ci merge: cut off" "$tmp/ci-cut.out" "^ExecStart=/usr/local/bin/ai-runner run --data-dir /srv/runner --ci-workloads\$"
 # The data directory of a continued ExecStart is found too, so the runner keeps its registration.
 fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok" --data-dir "$HOME/custom"; ok "continued unit: install"
-u=$(user_unit kindevai-runner); sed -i 's# --data-dir# \\\n  --data-dir#' "$u"; run runner --ci-workloads; ok "continued unit: ci"; quiet "continued unit: enrolled" "Next: in the Dashboard"
+u=$(user_unit kindevai-runner); sed -i 's# --data-dir# \\\n\# ours\n  --data-dir#' "$u"; run runner --ci-workloads; ok "continued unit: ci"; quiet "continued unit: enrolled" "Next: in the Dashboard"
 has "continued unit: data dir kept" "$u" "^ExecStart=.* run --data-dir $HOME/custom .*--ci-workloads\$"
 # An empty unit file is replaced by the template.
 fresh; run runner; ok "runner for an empty unit"; : >"$(user_unit kindevai-runner)"; run runner; ok "empty unit"

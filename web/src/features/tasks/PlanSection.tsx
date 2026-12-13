@@ -6,6 +6,7 @@ import { formatDateTime } from "../../ui/format";
 import { RiskBadge } from "../approvals/badges";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { taskChatHash } from "../telegram/webapp";
+import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
 import { PlanningBadge } from "./workBadges";
@@ -15,7 +16,7 @@ import { agentLabel, authorLabel } from "../../ui/labels";
 const shortHash = (h: string) => h.slice(0, 12);
 
 /** The task's plan: the current revision with its steps and declared impact, and the AI planner's latest run. */
-export function PlanSection({ d }: { d: TaskDetail }) {
+export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const approvals = useTaskApprovals(d.task.id, d.canManage);
   // A notification link (/tasks/<id>#chat, KIN-145) opens the plan chat at its latest message; a task without a plan
@@ -33,7 +34,7 @@ export function PlanSection({ d }: { d: TaskDetail }) {
       <h2 id="task-plan" ref={heading} tabIndex={-1}>
         {t("tasks.planTitle")}
       </h2>
-      {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} />}
+      {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} isOwner={isOwner} />}
       {d.revision ? <Revision taskId={d.task.id} rev={d.revision} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
         <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage}
@@ -138,8 +139,13 @@ function ImpactRow({ label, items }: { label: string; items: string[] }) {
 
 const activePlanning = (s: PlanningRun["state"]) => s === "PREPARING" || s === "QUEUED" || s === "RUNNING";
 
+function PlannerMachine({ id, isOwner }: { id: string; isOwner: boolean }) {
+  const { t } = useTranslation();
+  return <div className="muted">{t("tasks.plannerRunner", { runner: useMachineName(id, isOwner) })}</div>;
+}
+
 /** The AI planner's run: its state, CLI, attempts, what its context package held and the attempt's log. */
-function PlannerRun({ taskId, run }: { taskId: string; run: PlanningRun }) {
+function PlannerRun({ taskId, run, isOwner }: { taskId: string; run: PlanningRun; isOwner: boolean }) {
   const { t, i18n } = useTranslation();
   const context = [
     run.issueText ? t("tasks.plannerIssueText") : t("tasks.plannerNoIssueText"),
@@ -162,7 +168,7 @@ function PlannerRun({ taskId, run }: { taskId: string; run: PlanningRun }) {
             <dt>{t("tasks.colAgent")}</dt>
             <dd>
               {run.model ? `${agentLabel(t, run.agent)} · ${run.model}` : agentLabel(t, run.agent)}
-              {run.runnerId && <div className="muted">{t("tasks.plannerRunner", { runner: run.runnerId })}</div>}
+              {run.runnerId && <PlannerMachine id={run.runnerId} isOwner={isOwner} />}
             </dd>
           </>
         )}

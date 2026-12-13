@@ -44,10 +44,10 @@ describe("alert center", () => {
       details: { limitBytes: "1073741824", limitMiB: "1024" } };
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([full])));
     const { unmount } = await renderApp("/alerts");
-    expect(await screen.findByText("Runner output storage is full: new output is dropped")).toBeInTheDocument();
+    expect(await screen.findByText("Storage for agent output is full: new output is dropped")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
-    expect(await screen.findByText("Хранилище вывода раннеров заполнено: новый вывод отбрасывается")).toBeInTheDocument();
+    expect(await screen.findByText("Хранилище вывода агентов заполнено: новый вывод отбрасывается")).toBeInTheDocument();
   });
 
   // KIN-83: a held CLI names the CLI, the runner, the cause and the Owner's action.
@@ -57,11 +57,11 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([held])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      "Claude Code on runner r1: Logged out. Fix it on the runner, then mark it ready on the Agents page")).toBeInTheDocument();
+      "Claude Code on machine r1: Logged out. Fix it on the machine, then mark it ready on the Agents page")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      "Claude Code на раннере r1: Нет входа. Исправьте на раннере и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
+      "Claude Code на машине r1: Нет входа. Исправьте на машине и отметьте готовым на странице «Агенты»")).toBeInTheDocument();
   });
 
   // KIN-142: a used-up CLI window names the CLI, the runner, the window and its reset (in the user's locale).
@@ -71,11 +71,11 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([hit])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      fullText(/^Claude Code on runner r1 used up its 5-hour limit window until .+; steps go to other runners or CLIs$/))).toBeInTheDocument();
+      fullText(/^Claude Code on machine r1 used up its 5-hour limit window until .+; steps go to other machines or CLIs$/))).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      fullText(/^Claude Code на раннере r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие раннеры или CLI$/))).toBeInTheDocument();
+      fullText(/^Claude Code на машине r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие машины или CLI$/))).toBeInTheDocument();
   });
 
   // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
@@ -89,17 +89,17 @@ describe("alert center", () => {
     ];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json(named)));
     const { unmount } = await renderApp("/alerts");
-    expect(await screen.findByText(fullText("Runner build-01 is unreachable (no heartbeats)"))).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Machine build-01 is unreachable (no heartbeats)"))).toBeInTheDocument();
     const diskText = screen.getByText(fullText("Disk anna-macbook/workspaces is 91% full"));
     // KIN-186: the hostname breaks after its "/" only, never at its hyphen.
     expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
     // KIN-186: the reason is a label, never its code.
     expect(screen.getByText("Task “Fix login” is blocked: waiting for the Owner: CI or the merge into dev")).toBeInTheDocument();
-    expect(screen.getByText(fullText(/^Claude Code on runner build-01: Logged out/))).toBeInTheDocument();
-    expect(screen.getByText("Runner r9 is unreachable (no heartbeats)")).toBeInTheDocument();
+    expect(screen.getByText(fullText(/^Claude Code on machine build-01: Logged out/))).toBeInTheDocument();
+    expect(screen.getByText("Machine r9 is unreachable (no heartbeats)")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
-    expect(await screen.findByText(fullText("Раннер build-01 недоступен (нет сигналов связи)"))).toBeInTheDocument();
+    expect(await screen.findByText(fullText("Машина build-01 недоступна (нет сигналов связи)"))).toBeInTheDocument();
     expect(screen.getByText("Задача «Fix login» заблокирована: ждёт владельца: CI или слияние в dev")).toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe("alert center", () => {
     const { container } = await renderApp("/alerts");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Waiting for you" })).toBeInTheDocument();
-    const row = (await screen.findByText("Runner r1 is unreachable (no heartbeats)")).closest("tr")!;
+    const row = (await screen.findByText("Machine r1 is unreachable (no heartbeats)")).closest("tr")!;
     expect(within(row).getByText("Warning")).toBeInTheDocument();
     expect(within(row).getByText("Platform")).toBeInTheDocument();
     expect(within(row).getByText("Seen 3 times")).toBeInTheDocument();
@@ -129,13 +129,13 @@ describe("alert center", () => {
 
     // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
     expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-      "Acknowledge: Runner r1 is unreachable (no heartbeats)",
-      "More actions: Runner r1 is unreachable (no heartbeats)",
+      "Acknowledge: Machine r1 is unreachable (no heartbeats)",
+      "More actions: Machine r1 is unreachable (no heartbeats)",
     ]);
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: "Acknowledge: Runner r1 is unreachable (no heartbeats)" }));
+    await user.click(within(row).getByRole("button", { name: "Acknowledge: Machine r1 is unreachable (no heartbeats)" }));
     await expectStatus("Alert acknowledged.");
     expect(action).toBe("A1/acknowledge");
     await waitFor(() => expect(within(row).queryByRole("button", { name: /^Acknowledge/ })).not.toBeInTheDocument());
@@ -175,11 +175,11 @@ describe("alert center", () => {
     await renderApp("/alerts");
     // KIN-186: codes are shown as labels, never raw.
     const cell = (text: string) => screen.getByText(fullText(text));
-    expect(await screen.findByText(/^Runner r1: egress check failed/)).toBeInTheDocument();
-    cell("Runner r1: egress check failed (the egress IP is not the expected one)");
+    expect(await screen.findByText(/^Machine r1: egress check failed/)).toBeInTheDocument();
+    cell("Machine r1: egress check failed (the egress IP is not the expected one)");
     cell("CI failed on acme/shop#7 (checks failed)");
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task “t9” is blocked: waiting for a runner")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9” is blocked: waiting for a machine")).toBeInTheDocument();
     cell("YouTrack write-back to KIN-7 failed (YouTrack refused the integration token)");
   });
 
@@ -224,10 +224,14 @@ describe("notification preferences", () => {
     );
     const { container } = await renderApp("/account/notifications");
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "Notifications" });
+    await screen.findByRole("heading", { level: 1 });
+    const section = screen.getByRole("main");
     const box = await within(section).findByRole("checkbox", { name: "New or escalated alerts" });
     expect(box).toBeChecked();
+    const save = within(section).getByRole("button", { name: "Save notifications" });
+    expect(save).not.toHaveClass("primary"); // nothing to save yet
     await user.click(box);
+    expect(save).toHaveClass("primary");
     await user.selectOptions(within(section).getByLabelText("Notification language"), "ru");
     await user.click(within(section).getByRole("button", { name: "Save notifications" }));
     await expectStatus("Notification settings saved.");
@@ -255,7 +259,8 @@ describe("notification preferences", () => {
     );
     const { container } = await renderApp("/account/notifications");
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "Notifications" });
+    await screen.findByRole("heading", { level: 1 });
+    const section = screen.getByRole("main");
     const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
     expect(await within(types).findAllByRole("checkbox")).toHaveLength(8);
     for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task or card is blocked",
@@ -279,8 +284,12 @@ describe("notification preferences", () => {
   it("explains how to mute a project when none is muted, in Russian", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     await renderApp("/account/notifications", "ru");
-    const section = await screen.findByRole("region", { name: "Уведомления" });
+    await screen.findByRole("heading", { level: 1 });
+    const section = screen.getByRole("main");
+    expect(screen.getByRole("heading", { name: "Уведомления" })).toBeInTheDocument(); // once, not a second time above the form
     expect(await within(section).findByText("Заглушённых проектов нет. Заглушить проект можно на его странице.")).toBeInTheDocument();
+    // No Telegram yet: the page leads to where it is linked (it used to say "above").
+    expect(within(section).getByRole("link", { name: "Привязать Telegram на странице «Безопасность»" })).toHaveAttribute("href", "/account/security");
   });
 });
 

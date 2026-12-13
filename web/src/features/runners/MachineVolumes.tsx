@@ -9,6 +9,7 @@ import { useStorageMachine } from "./api";
 import { HistoryChart } from "./HistoryChart";
 import { MirrorTable } from "./Mirrors";
 import { StorageMeter } from "./StorageMeter";
+import { numberFormat } from "../../ui/intl";
 import "./runners.css";
 
 /**
@@ -126,7 +127,7 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
   const items = [...c.items].sort((a, b) => b.bytes - a.bytes);
   const size = (x: SpaceConsumer) =>
     x.partial ? t("storagePage.atLeast", { size: formatBytes(x.bytes, lng) }) : formatBytes(x.bytes, lng);
-  const num = new Intl.NumberFormat(lng);
+  const num = numberFormat(lng);
   return (
     <div className="consumers">
       <div className="table-wrap">

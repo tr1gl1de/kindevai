@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { StorageLevel } from "../api/types";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
 import { useRunners, useStorageOverview } from "../features/runners/queries";
-import { useTask } from "../features/tasks/api";
+import { useTask } from "../features/tasks/queries";
 import { currentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
 import { Loading } from "../ui/feedback";
@@ -50,7 +50,7 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
   return (
     <dl className="runner-facts">
       <dt>{t("workspace.runner")}</dt>
-      <dd>{isOwner ? <OwnerRunner id={run.runnerId} /> : <code>{run.runnerId}</code>}</dd>
+      <dd>{isOwner ? <OwnerRunner id={run.runnerId} /> : <code title={run.runnerId}>{run.runnerId.slice(0, 6)}</code>}</dd>
       <dt>{t("workspace.attempt")}</dt>
       <dd>{t(run.live ? "workspace.attemptLive" : "workspace.attemptN", { n: run.attempt })}</dd>
       {run.step && (

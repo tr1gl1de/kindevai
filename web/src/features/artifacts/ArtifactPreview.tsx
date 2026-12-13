@@ -13,6 +13,7 @@ import { MarkdownView } from "./markdown";
 import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { numberFormat } from "../../ui/intl";
 
 /**
  * The preview of one artifact (KIN-135) in a modal dialog: markdown rendered without HTML, CSV as a table of at most
@@ -150,7 +151,7 @@ function CsvTable({ text, cut }: { text: string; cut: boolean }) {
   const csv = parseCsv(text, CSV_PREVIEW_ROWS);
   const [head, ...rows] = csv.rows;
   if (!head) return <p className="muted">{t("artifacts.emptyFile")}</p>;
-  const n = (x: number) => new Intl.NumberFormat(i18n.language).format(x);
+  const n = (x: number) => numberFormat(i18n.language).format(x);
   return (
     <>
       {(csv.truncated || cut) && (

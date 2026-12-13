@@ -10,7 +10,7 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { cliName } from "../../ui/labels";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
-import { useGHRunners } from "../ghRunners/api";
+import { useGHRunners } from "../ghRunners/queries";
 import { summarize, type Summary } from "../ghRunners/model";
 import { Drops } from "../runners/OutputStorageSummary";
 import { useRunners, useStorageOverview } from "../runners/queries";

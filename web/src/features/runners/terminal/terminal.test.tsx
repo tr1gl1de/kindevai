@@ -130,10 +130,10 @@ function serve(r: Runner = runner, status: object = { available: true, recording
 }
 
 async function openTerminal(user: ReturnType<typeof userEvent.setup>) {
-  const card = await screen.findByRole("region", { name: "Runner terminal" });
+  const card = await screen.findByRole("region", { name: "Machine terminal" });
   await user.click(within(card).getByRole("button", { name: "Open terminal" }));
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveAccessibleDescription(/Open a terminal on runner wsl-box/);
+  expect(dialog).toHaveAccessibleDescription(/Open a terminal on machine wsl-box/);
   await user.type(await within(dialog).findByLabelText("Your password"), "secret");
   await user.click(within(dialog).getByRole("button", { name: "Confirm with password" }));
   await within(card).findByText("Connected");
@@ -144,7 +144,7 @@ describe("runner terminal (KIN-140)", () => {
   it("explains a runner without --allow-terminal and offers no terminal", async () => {
     serve({ ...runner, capabilities: { ...runner.capabilities!, terminal: false } });
     const { container } = await renderApp("/machines/r1?tab=access");
-    const card = await screen.findByRole("region", { name: "Runner terminal" });
+    const card = await screen.findByRole("region", { name: "Machine terminal" });
     expect(within(card).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
       "Disabled on the runner — start it with --allow-terminal",
     );
@@ -156,14 +156,14 @@ describe("runner terminal (KIN-140)", () => {
     serve({ ...runner, status: "disabled" });
     await renderApp("/machines/r1?tab=access");
     await screen.findByRole("region", { name: "Capabilities" });
-    expect(screen.queryByRole("region", { name: "Runner terminal" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Machine terminal" })).toBeNull();
   });
 
   it("asks the Control Plane first, so a busy runner does not use up a step-up", async () => {
     serve(runner, { available: false, error: "terminal_busy", recording: false });
     await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
-    const card = await screen.findByRole("region", { name: "Runner terminal" });
+    const card = await screen.findByRole("region", { name: "Machine terminal" });
     expect(within(card).getByText(/Runs outside the task sandbox as the runner OS user/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Open terminal" }));
     expect(await within(card).findByText(/Another terminal session is already open/)).toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("runner terminal (KIN-140)", () => {
     serve();
     await renderApp("/machines/r1?tab=access", "ru");
     const user = userEvent.setup();
-    const card = await screen.findByRole("region", { name: "Терминал раннера" });
+    const card = await screen.findByRole("region", { name: "Терминал машины" });
     expect(within(card).getByText(/Работает вне песочницы задачи от имени пользователя ОС раннера/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Открыть терминал" }));
     const dialog = await screen.findByRole("alertdialog");

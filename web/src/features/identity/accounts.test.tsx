@@ -123,7 +123,7 @@ describe("users page (owner)", () => {
   it("is not available to other users", async () => {
     server.use(http.get("/api/auth/me", () => json({ id: "u2", login: "bob", role: "user", mustChangePassword: false })));
     await renderApp("/users");
-    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Only for the Owner" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
   });
 });

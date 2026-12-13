@@ -67,7 +67,7 @@ Do you use a VPN or a proxy there? Turn it on first. Then choose one of the thre
 
 1. Click **Confirm** next to the address. From now on agents start only from it. This is the usual choice.
 2. The address changes? Open **Enter addresses** and type a short list or a range.
-3. No matter which address? Tick **Skip the IPv4 check on this runner** and confirm that it is you.
+3. No matter which address? Tick **Skip the IPv4 check on this machine** and confirm that it is you.
 
 Closed the dialog too early? Open **Machines** and click the machine's name: its first tab lists what is still missing, with the
 same card under it. Once you have chosen, the card is on the tab **Access and details**.

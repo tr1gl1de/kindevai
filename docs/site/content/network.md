@@ -23,7 +23,7 @@ Owner sees and changes it. The dialog **Add machine** shows the same card as soo
 |---|---|---|
 | 1 | Allow the address the machine has now | Turn the VPN or proxy on, then click **Confirm** |
 | 2 | Allow a changing address | **Enter addresses**: up to 8 addresses or ranges up to `/24`, for example `203.0.113.0/24` |
-| 3 | Not check at all | Tick **Skip the IPv4 check on this runner** and confirm that it is you |
+| 3 | Not check at all | Tick **Skip the IPv4 check on this machine** and confirm that it is you |
 
 | The card says | What it means |
 |---|---|

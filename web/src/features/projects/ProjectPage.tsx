@@ -280,7 +280,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
             key: "actions",
             header: t("members.actions"),
             hideHeader: true,
-            className: "row-actions",
+            className: "cell-actions",
             render: (m: Member) => (
               <Button variant="danger" size="sm" aria-label={t("members.removeLabel", { login: m.login })} onClick={() => setConfirm(m.login)}>
                 {t("members.remove")}

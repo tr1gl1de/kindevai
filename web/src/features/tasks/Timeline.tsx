@@ -19,6 +19,7 @@ import { TaskStateBadge } from "./badges";
 import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
 import { PlanningBadge, PrBadges } from "./workBadges";
 import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
+import { dateFormat } from "../../ui/intl";
 
 /**
  * The task's activity (KIN-159): one chronological timeline grouped by day — chat messages, plan revisions with their
@@ -103,7 +104,7 @@ function dayLabel(iso: string, lng: string, today: string, yesterday: string): s
   const now = new Date();
   if (key === dayKey(now.toISOString())) return today;
   if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString())) return yesterday;
-  return new Intl.DateTimeFormat(lng, { dateStyle: "long" }).format(new Date(iso));
+  return dateFormat(lng, { dateStyle: "long" }).format(new Date(iso));
 }
 
 /**

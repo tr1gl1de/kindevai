@@ -166,7 +166,7 @@ describe("blockers page", () => {
     serve([approval, chained]);
     await renderApp("/blockers", "ru");
     const card = await item("Encrypt card fingerprints");
-    expect(within(card).getByText("План ждёт согласования")).toBeInTheDocument();
+    expect(within(card).getByText("План ждёт одобрения")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Посмотреть и решить для «Encrypt card fingerprints»" })).toBeInTheDocument();
     expect(within(await item("Charge saved cards")).getByText("3 задачи")).toBeInTheDocument();
   });

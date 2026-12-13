@@ -49,10 +49,10 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await expect(running.getByRole("article", { name: "Retry failed card captures with backoff" })).toContainText(/Working for \d+ min/);
   const secure = page.getByRole("region", { name: /^Up next/ }).getByRole("article", { name: "Add 3-D Secure 2 challenge flow" });
   await expect(secure).toContainText("High");
-  await expect(secure).toContainText("All suitable runners are busy");
+  await expect(secure).toContainText("All suitable machines are busy");
   await expect(secure).toContainText(/Estimate: starts in about/);
   await expect(page.getByRole("region", { name: /^On hold/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
 
-  await page.getByRole("radio", { name: "Runner" }).click();
-  await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The runner that holds this work is offline");
+  await page.getByRole("radio", { name: "Machine" }).click();
+  await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The machine that holds this work is offline");
 });

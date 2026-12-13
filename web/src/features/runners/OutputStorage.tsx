@@ -6,6 +6,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
 import { Drops, Usage } from "./OutputStorageSummary";
 import { StorageMeter } from "./StorageMeter";
+import { numberFormat } from "../../ui/intl";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18).
 
@@ -67,7 +68,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
                     <td>
                       <code>{d.stepId}</code> <span className="muted small">{t("storageOutput.attempt", { fence: d.fence })}</span>
                     </td>
-                    <td>{new Intl.NumberFormat(lng).format(d.events)}</td>
+                    <td>{numberFormat(lng).format(d.events)}</td>
                     <td><RelativeTime iso={d.lastAt} /></td>
                   </tr>
                 ))}

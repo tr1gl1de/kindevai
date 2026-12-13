@@ -89,6 +89,25 @@ describe("page-level empty states", () => {
     expect(screen.getByText(/install\.sh \| sh -s -- runner --server/)).toBeInTheDocument();
   });
 
+  // KIN-284: one thing to do, not a "Continue" that leads nowhere.
+  it("GitHub runner deployment: without a machine the only button adds one", async () => {
+    signedIn();
+    const { container } = await renderApp("/github-runners/new");
+    const region = await emptyState("No machines yet");
+    expect(within(region).getByRole("link", { name: "Add a machine" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    expect(primaryOverflow(container)).toEqual([]);
+  });
+
+  // KIN-284: the Owner was told to ask the Owner.
+  it("board: without a project the Owner creates one", async () => {
+    signedIn();
+    await renderApp("/board");
+    const region = await emptyState("No projects yet");
+    expect(within(region).getByRole("link", { name: "Create project" })).toHaveAttribute("href", "/projects");
+    expect(within(region).queryByText(/Ask the Owner/)).not.toBeInTheDocument();
+  });
+
   it("approvals: nothing waiting is a success, with why", async () => {
     signedIn();
     server.use(http.get("/api/approvals", () => json([])));
@@ -101,7 +120,7 @@ describe("page-level empty states", () => {
     signedIn();
     await renderApp("/alerts");
     const region = await emptyState("No active alerts.", "success");
-    expect(within(region).getByText(/Kindevai watches runners, integrations and CI/)).toBeInTheDocument();
+    expect(within(region).getByText(/Kindevai watches machines, integrations and CI/)).toBeInTheDocument();
   });
 
   it("audit: an empty log greets with Kibi", async () => {

@@ -115,7 +115,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         onSelect={select}
         tabs={[
           { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
-          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} /> },
+          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
@@ -272,7 +272,7 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
         {s.waitReason && <> · {t(`tasks.block_${s.waitReason}`)}</>}
       </p>
       {s.reason && <p>{s.reason}</p>}
-      {s.review && <ReviewSection review={s.review} stepKey={s.key} />}
+      {s.review && <ReviewSection review={s.review} stepKey={s.key} isOwner={isOwner} />}
       <p>
         {t("tasks.agentTime")}: <AgentTimeValue ms={s.agentTime.ms} status={s.agentTime.status} />
       </p>

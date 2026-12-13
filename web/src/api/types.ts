@@ -2039,7 +2039,7 @@ export interface ManagedRunner {
   repository: string;
   resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
   desired: string;
-  actual: string;
+  actual: GHRunnerActual;
   reason?: string;
   reasonDetail?: string;
   reportedAt: string | null;

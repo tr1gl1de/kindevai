@@ -85,7 +85,7 @@ describe("audit log (owner)", () => {
     await user.click(screen.getByRole("button", { name: "Load more events" }));
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument();
     expect(within(table).getAllByRole("row")[3]).toHaveTextContent("System");
-    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("Runner enrolled");
+    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("Machine enrolled");
     expect(screen.queryByRole("button", { name: "Load more events" })).not.toBeInTheDocument();
 
     const form = screen.getByRole("form", { name: "Filter events" });
@@ -209,8 +209,8 @@ describe("audit log (non-owner)", () => {
 
   // KIN-48: runner, integration and Telegram events have names in both languages; an unknown kind shows its identifier.
   it.each([
-    ["en", ["Runner enrolled", "Runner revoked", "YouTrack connected", "Repository added", "Telegram account linked"]],
-    ["ru", ["Раннер зарегистрирован", "Раннер отозван", "YouTrack подключён", "Репозиторий добавлен", "Telegram-аккаунт привязан"]],
+    ["en", ["Machine enrolled", "Machine revoked", "YouTrack connected", "Repository added", "Telegram account linked"]],
+    ["ru", ["Машина зарегистрирована", "Машина отозвана", "YouTrack подключён", "Репозиторий добавлен", "Telegram-аккаунт привязан"]],
   ] as const)("names runner and integration events (%s)", async (lang, labels) => {
     const kinds = ["runner.enrolled", "runner.revoked", "integration.youtrack_configured", "integration.repository_added",
       "telegram.linked", "future.something_new"];
@@ -253,9 +253,9 @@ describe("audit log names and reasons (KIN-204)", () => {
     );
 
   it.each([
-    ["en", "Audit log", "Runner build-01", "Approval: Export CSV",
+    ["en", "Audit log", "Machine build-01", "Approval: Export CSV",
       "Waiting for the Owner to approve the merge into dev", "Reason"],
-    ["ru", "Журнал аудита", "Раннер build-01", "Согласование: Export CSV",
+    ["ru", "Журнал аудита", "Машина build-01", "Решение: Export CSV",
       "Ждёт, пока владелец одобрит слияние в dev", "Причина"],
   ] as const)("names runners, tasks and approvals and translates reasons (%s)", async (lng, title, runner, approval, reason, reasonKey) => {
     serve();

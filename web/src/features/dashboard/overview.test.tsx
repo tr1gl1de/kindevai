@@ -171,7 +171,7 @@ describe("overview dashboard", () => {
     unmount();
     await renderApp("/", "ru");
     const ru = await screen.findByRole("region", { name: "Последние события" });
-    expect(within(ru).getByText("Запрошено согласование · Слияние в dev")).toBeInTheDocument();
+    expect(within(ru).getByText("Запрошено одобрение · Слияние в dev")).toBeInTheDocument();
   });
 
   it("is scoped for members: no capacity and no integrations", async () => {

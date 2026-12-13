@@ -74,7 +74,7 @@ describe("Waiting for you", () => {
     const { container } = await renderApp("/inbox");
     const task = await entry("Add billing tables");
     expect(screen.getAllByRole("article").map((a) => within(a).getByRole("heading", { level: 2 }).textContent)).toEqual([
-      "Add billing tables", "Settle payouts", "Runner r1 is unreachable (no heartbeats)",
+      "Add billing tables", "Settle payouts", "Machine r1 is unreachable (no heartbeats)",
     ]);
     expect(within(task).getByRole("link", { name: "Add billing tables" })).toHaveAttribute("href", "/tasks/t1");
     expect(within(task).getByText("Alpha")).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe("Waiting for you", () => {
     expect(within(menu()).getByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     const filters = screen.getByRole("navigation", { name: "Show what waits" });
     expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "All 33 items", "Decisions 11 item", "Blockers 22 items", "Failures 22 items",
+      "All 33 items", "Decisions 11 item", "Blockers 22 items", "Alerts 22 items",
     ]);
     await expectAccessible(container);
   });
@@ -105,17 +105,17 @@ describe("Waiting for you", () => {
     const writes = serve({ approvals: [], holds: [], alerts: [offline, { ...offline, id: "A3", subject: "r2" }] });
     const user = userEvent.setup();
     await renderApp("/inbox");
-    const row = await entry(/Runner r1/);
+    const row = await entry(/Machine r1/);
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
     await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
     await expectStatus("Alert acknowledged.");
     expect(writes).toEqual(["/api/alerts/A1/acknowledge"]);
-    expect(screen.queryByRole("article", { name: /Runner r1/ })).not.toBeInTheDocument();
-    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Runner r2/));
+    expect(screen.queryByRole("article", { name: /Machine r1/ })).not.toBeInTheDocument();
+    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Machine r2/));
 
-    await user.click(within(await entry(/Runner r2/)).getByRole("button", { name: /^More actions/ }));
+    await user.click(within(await entry(/Machine r2/)).getByRole("button", { name: /^More actions/ }));
     await user.click(screen.getByRole("menuitem", { name: "Resolve" }));
     expect(await screen.findByRole("region", { name: "Nothing waits for you" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
@@ -126,8 +126,8 @@ describe("Waiting for you", () => {
     server.use(http.post("/api/alerts/A1/acknowledge", () => apiError(403, "forbidden")));
     await renderApp("/inbox");
     await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
-    expect(within(await entry(/Runner r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
-    const row = await entry(/Runner r1/);
+    expect(within(await entry(/Machine r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
+    const row = await entry(/Machine r1/);
     await waitFor(() => expect(row.closest("li")!.contains(document.activeElement)).toBe(true));
   });
 
@@ -169,7 +169,7 @@ describe("Waiting for you", () => {
     serve({ approvals: [], holds: [], alerts: [] });
     server.use(http.get("/api/alerts", () => apiError(500, "internal")));
     await renderApp("/inbox");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not loaded: Failures.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not loaded: Alerts.");
     expect(screen.queryByRole("region", { name: "Nothing waits for you" })).not.toBeInTheDocument();
     server.use(http.get("/api/alerts", () => json([])));
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));

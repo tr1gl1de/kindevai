@@ -144,7 +144,7 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 | It waits under **Waiting for you → Decisions** | Only the Owner can approve |
 | The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |
 | "The repository has no CI checks" | Without checks nothing is merged. Add a workflow with checks on pull requests |
-| "All suitable runners are busy" | It starts by itself when one becomes free. [Add a machine](runners.md) if this happens often |
+| "All suitable machines are busy" | It starts by itself when one becomes free. [Add a machine](runners.md) if this happens often |
 
 ## GitHub Actions runners do not start { #github-actions-runners }
 
@@ -255,7 +255,7 @@ Exact wording for administrators and for searching on this page.
 | `host_key_mismatch` | The server's SSH key changed. Verify it; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add *Administration: Read and write* to the App, approve it on the installation, install the App on the repository. |
 | `409 oversubscribed` | The limits exceed the server's CI budget; lower them or confirm. |
-| `host-socket` "Not available on this server" | The runner was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
+| `host-socket` "Not available on this machine" | The runner was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
 | "dind sidecar image not allowed" | Only `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
 | `409 public_repository_dind` | `dind` for a public repository needs the Owner's confirmation and a step-up. Prefer `isolated`. |
 | Runner `suspended` | The governor protects the server (the runner page names the threshold), or it is outside its schedule / just booted (120 s settle). |

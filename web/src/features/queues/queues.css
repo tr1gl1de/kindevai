@@ -1,7 +1,4 @@
 /* KIN-247: what the agents do now and what starts next (Brand System v1.0 tokens only). */
-.queue-views {
-  margin: var(--space-16) 0;
-}
 .queue-part {
   margin-top: calc(var(--space-16) * 1.5);
 }

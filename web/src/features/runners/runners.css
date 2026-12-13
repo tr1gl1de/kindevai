@@ -27,9 +27,6 @@
 .volume p {
   margin: var(--space-4) 0;
 }
-.volume-role {
-  font-weight: 600;
-}
 /* KIN-268: the shared Meter (ui/Meter) across the card's width, a step taller than in a table cell. */
 .meter.storage-meter {
   width: 100%;

@@ -124,7 +124,7 @@ describe("projects", () => {
     server.use(http.get("/api/projects/zzz", () => apiError(404, "not_found")));
     await renderApp("/projects/zzz");
     expect(await screen.findByRole("heading", { level: 1, name: "Project not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to projects" })).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Projects" })).toBeInTheDocument();
   });
 });
 

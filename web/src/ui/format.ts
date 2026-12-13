@@ -1,18 +1,19 @@
 import type { TFunction } from "i18next";
+import { dateFormat, numberFormat } from "./intl";
 
-/** Date and time in the UI language, e.g. "24 Nov 2026, 15:00" / "24 нояб. 2026 г., 15:00". */
 /** A date in words, without the time. */
 export function formatDay(iso: string, lng: string): string {
-  return new Intl.DateTimeFormat(lng, { dateStyle: "long" }).format(new Date(iso));
+  return dateFormat(lng, { dateStyle: "long" }).format(new Date(iso));
 }
 
+/** Date and time in the UI language, e.g. "24 Nov 2026, 15:00" / "24 нояб. 2026 г., 15:00". */
 export function formatDateTime(iso: string, lng: string): string {
-  return new Intl.DateTimeFormat(lng, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  return dateFormat(lng, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 }
 
 /** The clock time alone, e.g. "4:17 PM" / "16:17": under a day header that already names the date (KIN-186). */
 export function formatTime(iso: string, lng: string): string {
-  return new Intl.DateTimeFormat(lng, { timeStyle: "short" }).format(new Date(iso));
+  return dateFormat(lng, { timeStyle: "short" }).format(new Date(iso));
 }
 
 /**
@@ -32,17 +33,17 @@ export function formatBytes(bytes: number, lng: string): string {
   if (i > 0 && Math.round((bytes / units[i]![1]) * 10) / 10 >= 1000) i -= 1;
   const found = i < 0 ? undefined : units[i];
   if (!found) {
-    return new Intl.NumberFormat(lng, { style: "unit", unit: "byte", unitDisplay: "long", maximumFractionDigits: 0 }).format(bytes);
+    return numberFormat(lng, { style: "unit", unit: "byte", unitDisplay: "long", maximumFractionDigits: 0 }).format(bytes);
   }
   const [name, size] = found;
-  return new Intl.NumberFormat(lng, { style: "unit", unit: name, maximumFractionDigits: 1 }).format(bytes / size);
+  return numberFormat(lng, { style: "unit", unit: name, maximumFractionDigits: 1 }).format(bytes / size);
 }
 
 type TimeUnit = "year" | "month" | "week" | "day" | "hour" | "minute" | "second";
 
 /** "3 min", "6 days" / "3 мин", "6 дн.": the one short unit style of every duration and relative time (KIN-186). */
 function unit(n: number, u: TimeUnit, lng: string): string {
-  return new Intl.NumberFormat(lng, { style: "unit", unit: u, unitDisplay: "short" }).format(n);
+  return numberFormat(lng, { style: "unit", unit: u, unitDisplay: "short" }).format(n);
 }
 
 /**

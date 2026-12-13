@@ -50,9 +50,6 @@ textarea.code-value {
 .github-connect .check input {
   flex: none;
 }
-.github-actions {
-  margin-block: var(--space-16);
-}
 .github-accounts,
 .github-repos {
   display: grid;

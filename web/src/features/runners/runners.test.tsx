@@ -106,7 +106,7 @@ describe("machines list (owner)", () => {
     const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
     server.use(http.get("/api/auth/me", () => json(member)));
     await renderApp("/machines");
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Only for the Owner" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Machines" })).not.toBeInTheDocument();
   });
 });
@@ -305,7 +305,7 @@ describe("runner terminal capability (KIN-138)", () => {
     const { container } = await renderApp("/machines/r1?tab=access");
     const section = await screen.findByRole("region", { name: "Capabilities" });
     expect(within(section).getByText("Terminal")).toBeInTheDocument();
-    expect(within(section).getByText("Allowed on the runner host")).toBeInTheDocument();
+    expect(within(section).getByText("Allowed on the machine")).toBeInTheDocument();
     expect(within(section).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
       "only the runner's own --allow-terminal flag changes this",
     );
@@ -365,7 +365,7 @@ describe("runner terminal sessions (KIN-139)", () => {
     await user.click(within(dialog).getByRole("button", { name: "End session" }));
     await expectStatus("Terminal session ended");
     expect(killed).toBe("S1");
-    expect(await within(section).findByText("No terminal session is open on this runner.")).toBeInTheDocument();
+    expect(await within(section).findByText("No terminal session is open on this machine.")).toBeInTheDocument();
   });
 
   it("speaks Russian", async () => {
@@ -375,7 +375,7 @@ describe("runner terminal sessions (KIN-139)", () => {
       http.get("/api/runners/r1", () => json(online)),
     );
     await renderApp("/machines/r1?tab=access", "ru");
-    expect(await screen.findByText("На этом раннере нет открытых сессий терминала.")).toBeInTheDocument();
+    expect(await screen.findByText("На этой машине нет открытых сессий терминала.")).toBeInTheDocument();
     expect(screen.queryByText("Записи")).toBeNull();
   });
 });
@@ -404,7 +404,7 @@ describe("runner page layout (KIN-181)", () => {
     const caps = await screen.findByRole("region", { name: "Возможности" });
     expect(flagsIn(caps)).toEqual(["--allow-terminal", "--repo-seed"]);
     expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самом раннере");
-    expect(flagsIn(screen.getByRole("region", { name: "Терминал раннера" }))).toEqual(["--allow-terminal"]);
+    expect(flagsIn(screen.getByRole("region", { name: "Терминал машины" }))).toEqual(["--allow-terminal"]);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Лимиты и политика" }));
     expect(flagsIn(await screen.findByRole("region", { name: "Параллельные шаги" }))).toEqual(["--max-parallel-steps"]);
     await expectAccessible(container);

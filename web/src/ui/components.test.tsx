@@ -15,7 +15,6 @@ import { SelectField, TextAreaField, TextField } from "./Field";
 import { Menu } from "./Menu";
 import { Tabs } from "./Tabs";
 import { Toolbar } from "./Toolbar";
-import { Tooltip } from "./Tooltip";
 
 const Plus = () => (
   <svg viewBox="0 0 16 16" width="16" height="16">
@@ -538,32 +537,6 @@ describe("Toolbar", () => {
     const bar = screen.getByRole("group", { name: "Filter alerts" });
     expect(bar).toHaveClass("toolbar");
     expect(within(bar).getAllByRole("button")).toHaveLength(2);
-    await expectAccessible(container);
-  });
-});
-
-describe("Tooltip", () => {
-  it("describes its trigger on hover and focus, and Escape dismisses it", async () => {
-    const user = userEvent.setup();
-    const { container } = await renderWithI18n(
-      <Tooltip content="Agent time counts CLI minutes only">
-        <IconButton label="About agent time" icon={<Plus />} />
-      </Tooltip>,
-    );
-    const trigger = screen.getByRole("button", { name: "About agent time" });
-    expect(trigger).toHaveAccessibleDescription("Agent time counts CLI minutes only");
-    const tip = screen.getByRole("tooltip", { hidden: true });
-    expect(tip).not.toBeVisible();
-    await user.hover(trigger);
-    expect(tip).toBeVisible();
-    await user.unhover(trigger);
-    expect(tip).not.toBeVisible();
-    await user.tab();
-    expect(trigger).toHaveFocus();
-    expect(tip).toBeVisible();
-    await user.keyboard("{Escape}");
-    expect(tip).not.toBeVisible();
-    expect(trigger).toHaveFocus();
     await expectAccessible(container);
   });
 });

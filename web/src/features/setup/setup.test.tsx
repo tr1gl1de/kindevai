@@ -351,7 +351,7 @@ describe("the guide to the first task (KIN-282)", () => {
   it("is not available to members", async () => {
     panel({ me: { ...owner, role: "user" } });
     await renderApp("/setup");
-    expect(await screen.findByRole("heading", { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Only for the Owner" })).toBeInTheDocument();
   });
 });
 

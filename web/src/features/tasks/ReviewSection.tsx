@@ -2,12 +2,14 @@ import { useTranslation } from "react-i18next";
 import type { Finding, Handoff, ReviewLoop, TestRun, Verdict } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { agentLabel } from "../../ui/labels";
+import { useMachineName } from "../runners/queries";
 import { TestsBadge, VerdictBadge } from "./workBadges";
+import { numberFormat } from "../../ui/intl";
 
 const shownFiles = 20;
 
 /** A step's implementation and review loop (KIN-35): where it is, the latest handoff and the latest verdict. */
-export function ReviewSection({ review, stepKey }: { review: ReviewLoop; stepKey: string }) {
+export function ReviewSection({ review, stepKey, isOwner }: { review: ReviewLoop; stepKey: string; isOwner: boolean }) {
   const { t } = useTranslation();
   const phase =
     review.phase === "publish"
@@ -23,12 +25,17 @@ export function ReviewSection({ review, stepKey }: { review: ReviewLoop; stepKey
       <h5 id={headingId}>{t("tasks.reviewTitle")}</h5>
       <p>
         <Badge>{phase}</Badge>
-        {review.pinnedRunner && <span className="muted"> {t("tasks.reviewPinned", { runner: review.pinnedRunner.slice(0, 10) })}</span>}
+        {review.pinnedRunner && <PinnedMachine id={review.pinnedRunner} isOwner={isOwner} />}
       </p>
       {review.handoff && <HandoffBlock h={review.handoff} />}
       {review.verdict && <VerdictBlock v={review.verdict} stepKey={stepKey} />}
     </section>
   );
+}
+
+function PinnedMachine({ id, isOwner }: { id: string; isOwner: boolean }) {
+  const { t } = useTranslation();
+  return <span className="muted"> {t("tasks.reviewPinned", { runner: useMachineName(id, isOwner) })}</span>;
 }
 
 function HandoffBlock({ h }: { h: Handoff }) {
@@ -79,7 +86,7 @@ function TextList({ title, items }: { title: string; items: string[] }) {
 /** The runner's test evidence: the status is text, never colour alone. */
 function TestEvidence({ status, run }: { status: Handoff["testStatus"]; run: TestRun | null }) {
   const { t, i18n } = useTranslation();
-  const seconds = run ? new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(run.durationMs / 1000) : "";
+  const seconds = run ? numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(run.durationMs / 1000) : "";
   return (
     <div className="tests">
       <p>

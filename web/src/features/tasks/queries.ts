@@ -1,0 +1,57 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import type { TaskDetail, TaskList, TaskState } from "../../api/types";
+
+// KIN-284: what the first visit (menu, project tree, Overview) reads; the pages' hooks stay in api.ts, which re-exports these.
+
+export interface TaskFilter {
+  projectId: string; // "" = every visible project
+  state: string; // "" = all states; several with commas
+}
+
+export const keys = {
+  all: ["tasks"] as const,
+  list: (f: TaskFilter) => ["tasks", "list", f.projectId, f.state] as const,
+  one: (id: string) => ["tasks", "one", id] as const,
+  approvals: (id: string) => ["approvals", "task", id] as const,
+  revision: (id: string, n: number, base: number) => ["tasks", "revision", id, n, base] as const,
+};
+
+export const path = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
+
+const terminal: TaskState[] = ["COMPLETED", "FAILED", "CANCELLED"];
+export const isTerminal = (s: TaskState) => terminal.includes(s);
+
+/** How often task views refresh while work is going on. */
+export const LIVE_REFRESH_MS = 3000;
+/** A closed task keeps refreshing briefly: the runner reports a cancelled process's end a few seconds later. */
+const SETTLE_MS = 60_000;
+
+function live(d: TaskDetail | undefined): boolean {
+  if (!d) return false;
+  if (!isTerminal(d.task.state) || d.time.agentStatus === "running") return true;
+  return d.time.agentStatus === "incomplete" && Date.now() - Date.parse(d.task.updatedAt) < SETTLE_MS;
+}
+
+/** poll = false: no polling (the sidebar tree, KIN-136); the list still refreshes when it is opened again. */
+export function useTasks(f: TaskFilter, poll = true, enabled = true) {
+  const qs = new URLSearchParams();
+  if (f.projectId) qs.set("projectId", f.projectId);
+  if (f.state) qs.set("state", f.state);
+  return useQuery({
+    queryKey: keys.list(f),
+    enabled,
+    queryFn: ({ signal }) => api<TaskList>("GET", `/api/tasks?${qs.toString()}`, undefined, signal),
+    refetchInterval: (q) =>
+      poll && q.state.data?.tasks.some((t) => !isTerminal(t.state) || t.time.running) ? LIVE_REFRESH_MS : false,
+  });
+}
+
+export function useTask(id: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.one(id),
+    enabled,
+    queryFn: ({ signal }) => api<TaskDetail>("GET", path(id), undefined, signal),
+    refetchInterval: (q) => (live(q.state.data) ? LIVE_REFRESH_MS : false),
+  });
+}

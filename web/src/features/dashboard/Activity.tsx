@@ -8,6 +8,7 @@ import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMediaQuery } from "../../ui/useMediaQuery";
+import { dateFormat, numberFormat } from "../../ui/intl";
 
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
@@ -28,7 +29,7 @@ export function TasksByState({ o }: { o: Overview }) {
               <span className="state-track" aria-hidden="true">
                 <span className="state-bar" style={{ width: `${(100 * s.count) / max}%` }} />
               </span>
-              <span className="state-count">{new Intl.NumberFormat(i18n.language).format(s.count)}</span>
+              <span className="state-count">{numberFormat(i18n.language).format(s.count)}</span>
             </li>
           ))}
         </ul>
@@ -37,7 +38,7 @@ export function TasksByState({ o }: { o: Overview }) {
   );
 }
 
-const dayFormat = (lng: string) => new Intl.DateTimeFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
+const dayFormat = (lng: string) => dateFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Agent hours per UTC day of the period. */
 export function AgentHoursChart({ o }: { o: Overview }) {

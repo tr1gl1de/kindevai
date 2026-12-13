@@ -67,7 +67,7 @@ export function TerminalSection({ runner }: { runner: Runner }) {
             <strong>{t("terminal.warning")}</strong>
           </p>
           <FormAlert message={error} />
-          <Button variant="primary" onClick={() => void start()} loading={step.step === "checking"} loadingText={t("terminal.checking")}>
+          <Button onClick={() => void start()} loading={step.step === "checking"} loadingText={t("terminal.checking")}>
             {t("terminal.open")}
           </Button>
         </>

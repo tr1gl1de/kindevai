@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { FormFooter } from "../../ui/FormFooter";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { EmptyState, ErrorState, Loading } from "../../ui/feedback";
 import { useProjects } from "../projects/api";
@@ -26,6 +27,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
   const [error, setError] = useState<string>();
   const first = useRef<HTMLInputElement>(null);
   const pending = runner.status === "pending";
+  const dirty = chosen.size !== runner.projects.length || runner.projects.some((p) => !chosen.has(p.id));
 
   if (projects.isPending) return <Loading />;
   if (projects.isError) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
@@ -81,11 +83,15 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
           {error}
         </p>
       </fieldset>
-      <div className="form-actions">
-        <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
-          {pending ? t("runners.approve") : t("runners.saveProjects")}
-        </Button>
-      </div>
+      {pending ? (
+        <div className="form-actions">
+          <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
+            {t("runners.approve")}
+          </Button>
+        </div>
+      ) : (
+        <FormFooter dirty={dirty} saving={busy} label={t("runners.saveProjects")} />
+      )}
     </form>
   );
 }

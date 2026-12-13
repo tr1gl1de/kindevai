@@ -15,10 +15,10 @@ Every screen is captured in light and dark, English and Russian: `<screen>-<them
 
 | Screen | Files | What it shows |
 |---|---|---|
-| Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, runners, approvals and alerts |
+| Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, the capacity of your machines and what waits for you |
 | Task timeline | `task-merged-*.png` | A task from its plan to two merged pull requests, with the files the agent returned |
-| Runner and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
-| Approvals | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
+| Machine and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
+| Waiting for you: decisions | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
 | Telegram Mini App | `miniapp-*.png` | The Overview and a task inside Telegram, in phone frames |
 | Core flow (video) | `core-flow-en.webm` | ~40 s: a new task, Plan with AI, an approval, the merge, the Telegram message and the Mini App it opens |
 
@@ -47,7 +47,7 @@ The Telegram message in the recording is the bot's own text: `internal/alerts/do
 Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo` / `kindevai-demo`.
 
 1. **Overview — "what did the AI team do?"** The KPIs for 7 or 30 days: tasks completed, pull requests merged,
-   agent hours, median lead time; runners online, approvals waiting, open alerts. Three projects share the platform.
+   agent hours, median lead time; machines online and everything that waits for your decision. Three projects share the platform.
 2. **A finished task — "how does work happen?"** Tasks → *Save cards for returning customers*. The header: project,
    YouTrack issue, two pull requests (API and web), CI passed, merged, approved by the reviewer, agent time. The
    timeline goes from the plan through each step to the merge. The context panel on the right lists the files the
@@ -81,7 +81,7 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
   worktrees. One machine can serve several projects; the Owner approves each machine and picks its projects.
 - **Uses the CLI subscriptions you have.** Claude Code and Codex limits per machine, with reset times; runner status
   flags a subscription that is nearly used up.
-- **Runner terminal.** The Owner can open a terminal on a runner from the browser, after a step-up confirmation;
+- **Machine terminal.** The Owner can open a terminal on a runner from the browser, after a step-up confirmation;
   sessions are audited.
 - **Telegram built in.** Notifications about merges, pull requests, approvals and returned files; each button opens
   the right page in the Mini App.

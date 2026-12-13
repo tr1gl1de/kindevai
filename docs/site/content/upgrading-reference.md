@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 ```
 
 Older runners keep working with a newer Control Plane: they miss the new features, **Machines** marks them
-**Agent outdated**, and an action they do not implement is refused with `agent_update_required` instead of being
+**Runner outdated**, and an action they do not implement is refused with `agent_update_required` instead of being
 silently ignored.
 
 | Option | Meaning |
@@ -172,10 +172,10 @@ files, the automatic copy does not. You can also set longer periods before the f
 ### Update agents from the panel { #update-agent }
 
 Once the Control Plane is upgraded, **Machines** marks every runner whose agent is older than the
-Control Plane with **Agent outdated**. In v0.2.0 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
+Control Plane with **Runner outdated**. In v0.2.0 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
 updated from the panel yet: run the `install.sh` command on their machine once.
 
-- **Update agent** on a server's page updates that runner; **Update outdated agents (n)** on the list updates all
+- **Update runner** on a server's page updates that runner; **Update outdated runners (n)** on the list updates all
   outdated ones. Owner only, after a confirmation and a step-up; `runners.agent_update_requested` and
   `runners.agent_update_result` are audited.
 - The Control Plane sends only its own release version — never a URL or a checksum. The runner's

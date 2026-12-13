@@ -4,7 +4,7 @@ import { useLocation, useMatch } from "react-router";
 import type { Me } from "../api/types";
 import { DemoBadge } from "../features/demo/DemoBadge";
 import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
-import { useTask } from "../features/tasks/api";
+import { useTask } from "../features/tasks/queries";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { BrandLogo } from "../ui/BrandLogo";
 import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";

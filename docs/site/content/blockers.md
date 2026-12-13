@@ -18,20 +18,20 @@ Nothing under **For me**? Then somebody else has to act, or the task continues b
 |---|---|
 | "The plan waits for approval" | [Read and approve it](first-task.md#approve) |
 | "The merge waits for approval" | Look at the pull request, then approve |
-| "All runners of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
-| "No runner can do this work" | No machine is approved for the project, or it lacks the program. Check **Machines** |
+| "All machines of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
+| "No machine can do this work" | No machine is approved for the project, or it lacks the program. Check **Machines** |
 | "The AI CLI cannot run: usage limit or sign-in" | Wait for the reset or [sign in again](cli-login.md) |
 | "CI checks fail on the pull request" | Open the pull request on GitHub and look at the red check. Fix it, then click **Resume** on the task |
 | "The repository has no CI checks" | Add checks, or the Owner clicks **Merge without CI** on the task |
 | "GitHub refused the merge" | Fix what GitHub says, then **Retry merge** |
-| "The runner cannot reach the network" | [Test the network](network.md#test) |
+| "The machine cannot reach the network" | [Test the network](network.md#test) |
 | "Waits for another card" | Finish that card, or remove the link |
 
 ## What else is on the page
 
 **Waiting for you** opens with **All**: everything you can act on, one entry per task, and an alert can be acknowledged,
 resolved or dismissed right there. The number in the menu counts these entries. The filters show one kind: **Decisions**,
-**Blockers**, **Failures**. **Blockers** also says what waits for others. The button **Agent queue** shows what the agents
+**Blockers**, **Alerts**. **Blockers** also says what waits for others. The button **Agent queue** shows what the agents
 do now and next. Blockers and the queue update every 5 seconds while the tab is visible.
 
 ## Blockers

@@ -232,7 +232,7 @@ describe("plan discussion on the task page", () => {
     expect(await within(panel).findByText("Split the API step in two")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Message to the AI")).not.toBeInTheDocument();
     expect(within(panel).getByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
-    expect(within(panel).getByText("Waiting for a runner")).toBeInTheDocument(); // queued: the runner may be offline
+    expect(within(panel).getByText("Waiting for a machine")).toBeInTheDocument(); // queued: the runner may be offline
     expect(within(panel).queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });

@@ -87,9 +87,9 @@ describe("CLI limits on the runner page (KIN-143)", () => {
     await renderApp("/machines/r1?tab=limits");
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Refresh" });
-    expect(button).toHaveAccessibleDescription("Asks the runner for fresh numbers, at most once in 5 min per CLI.");
+    expect(button).toHaveAccessibleDescription("Asks the machine for fresh numbers, at most once in 5 min per CLI.");
     await user.click(button);
-    await expectStatus("Refresh requested. New numbers arrive with the runner's next heartbeat.");
+    await expectStatus("Refresh requested. New numbers arrive with the machine's next heartbeat.");
     expect(await screen.findByText("Refresh available in 5 min")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(calls).toBe(1);

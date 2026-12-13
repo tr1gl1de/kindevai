@@ -16,16 +16,6 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-.server-links {
-  margin-top: 0;
-}
-/* Usage and allocation side by side on a wide screen, stacked below it. */
-.server-resources {
-  display: grid;
-  gap: var(--space-16);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  align-items: start;
-}
 .server-subhead {
   margin: var(--space-12) 0 var(--space-4);
   font-size: var(--size-body);

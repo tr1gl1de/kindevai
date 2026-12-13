@@ -2,12 +2,15 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { AgentUsage, Attempt, Verdict } from "../../api/types";
+import { Name } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel } from "../../ui/labels";
+import { useMachineName } from "../runners/queries";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { AgentTimeValue, AttemptStateBadge } from "./badges";
 import { VerdictBadge } from "./workBadges";
+import { numberFormat } from "../../ui/intl";
 
 /** Where an attempt's log and workspace are read from. */
 export interface AttemptRef {
@@ -110,15 +113,15 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
 
 /** Machine pages are the Owner's only. */
 function RunnerRef({ id, isOwner }: { id: string; isOwner: boolean }) {
-  const short = id.slice(0, 10);
-  return isOwner ? <Link to={`/machines/${encodeURIComponent(id)}`} className="tap-link">{short}</Link> : <code>{short}</code>;
+  const name = useMachineName(id, isOwner);
+  return isOwner ? <Link to={`/machines/${encodeURIComponent(id)}`} className="tap-link"><Name>{name}</Name></Link> : <code>{name}</code>;
 }
 
 /** AI CLI usage (KIN-79): total tokens, cost and turns; the token breakdown in the title. */
 export function UsageValue({ u }: { u: AgentUsage }) {
   const { t, i18n } = useTranslation();
-  const n = new Intl.NumberFormat(i18n.language);
-  const cost = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+  const n = numberFormat(i18n.language);
+  const cost = numberFormat(i18n.language, { style: "currency", currency: "USD", maximumFractionDigits: 4 });
   const tokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
   return (
     <span

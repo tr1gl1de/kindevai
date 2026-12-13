@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { StorageSample } from "../../api/types";
 import { LineChart, type LineGuide } from "../../ui/chart/LineChart";
 import { formatBytes, formatDateTime } from "../../ui/format";
+import { dateFormat } from "../../ui/intl";
 import "./runners.css";
 
 const HOUR = 3_600_000;
@@ -28,7 +29,7 @@ export function HistoryChart({ samples, days, role }: { samples: StorageSample[]
   const start = last.at - days * 24 * HOUR;
   const free = (s: StorageSample) => formatBytes(s.totalBytes - s.usedBytes, lng);
   const byDay = new Map(samples.map((s) => [s.at.slice(0, 10), s]));
-  const day = new Intl.DateTimeFormat(lng, { dateStyle: "medium", timeZone: "UTC" });
+  const day = dateFormat(lng, { dateStyle: "medium", timeZone: "UTC" });
   return (
     <div className="storage-history">
       <LineChart

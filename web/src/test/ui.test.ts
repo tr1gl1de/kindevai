@@ -25,6 +25,13 @@ const SHARED = /\.(btn|button|card)(?![\w-])/;
 const LAYOUT = /^(margin(-[a-z-]+)?|justify-self|align-self|place-self|grid-(column|row|area)|order|flex(-[a-z]+)?|width|max-width|min-width)$/;
 
 describe("shared components", () => {
+  // KIN-284: a flex box is no table cell: it left the row's line and the lines of Members and Repositories broke. Buttons of
+  // a row: className "cell-actions", with a .row-actions inside for several.
+  it("no table column is a flex box", () => {
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));
+    expect(files.filter((f) => /className: "row-actions/.test(readFileSync(join(src, f), "utf8")))).toEqual([]);
+  });
+
   it.each(featureSheets)("%s does not restyle .btn, .button or .card", (sheet) => {
     const offenders = rules(readFileSync(join(src, sheet), "utf8")).flatMap(({ selector, body }) =>
       selector

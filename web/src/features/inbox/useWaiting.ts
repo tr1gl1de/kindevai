@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { BlockerList } from "../../api/types";
-import { useAlerts } from "../alerts/api";
+import { useAlerts } from "../alerts/queries";
 import { useApprovals } from "../approvals/api";
 import { useMe } from "../identity/api";
 import { collectWaiting } from "./waiting";

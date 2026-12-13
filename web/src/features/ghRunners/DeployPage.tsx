@@ -32,6 +32,7 @@ import { cores, ONLINE_STATES } from "./model";
 import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
+import { numberFormat } from "../../ui/intl";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -92,6 +93,8 @@ export function DeployPage() {
   const panel = useRef<HTMLDivElement>(null);
   const at = (x: string | undefined) => STEPS.indexOf(x as Step);
   useEnterMotion(panel, step, (from) => ({ opacity: 0, transform: `translateX(${at(step) < at(from) ? -8 : 8}px)` }), DURATION.fast);
+  const machines = useRunners();
+  const noMachine = !!machines.data && usable(machines.data).length === 0; // its empty state has the one thing to do
   const back = () => go(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]!);
 
   return (
@@ -101,7 +104,7 @@ export function DeployPage() {
       <StepList current={step} />
       <div ref={panel}>
         {step === "server" && (
-          <StepPanel title={t("ghDeploy.step_server")} focus={moved} footer={<Nav onNext={next} />}>
+          <StepPanel title={t("ghDeploy.step_server")} focus={moved} footer={!noMachine && <Nav onNext={next} />}>
             <ServerStep form={form} set={set} error={fe.errors.server} register={fe.register("server")} />
           </StepPanel>
         )}
@@ -247,7 +250,7 @@ function ServerFacts({ server }: { server: Runner }) {
   const policy = useNodePolicy(server.id);
   const budget = useNodeBudget(server.id);
   const hw = metrics.data?.hardware;
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const b = policy.data?.budget;
   const protectedText = () => {
     if (!b || (b.cpuMillis === 0 && b.memoryBytes === 0)) return t("ghDeploy.protectedNone");
@@ -643,7 +646,7 @@ function ReviewStep({
   const repo = repos.data?.find((r) => r.id === form.repositoryId);
   const req = toDeployRequest(form);
   const fit = budget.data ? planFit(budget.data, req.count, req.cpuMillis, req.memoryBytes) : null;
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
 
   // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
   // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.

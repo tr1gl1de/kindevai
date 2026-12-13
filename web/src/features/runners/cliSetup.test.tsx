@@ -82,7 +82,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Install Codex on build-01?" });
     expect(confirm).toHaveAccessibleDescription(/without root/);
     await user.click(within(confirm).getByRole("button", { name: "Install" }));
-    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Install Codex on runner build-01/);
+    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Install Codex on machine build-01/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     expect(await within(c).findByText("Codex: downloading…")).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     const user = userEvent.setup();
     await user.click(within(await card()).getByRole("button", { name: "Install Codex" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Install" }));
-    expect(await screen.findByText(/An installation on this runner is still running/)).toBeInTheDocument();
+    expect(await screen.findByText(/An installation on this machine is still running/)).toBeInTheDocument();
   });
 
   it("offers only the manual command where the runner does not install", async () => {
@@ -141,6 +141,6 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     await renderApp("/machines/r1");
     const button = within(await card()).getByRole("button", { name: "Install Codex" });
     await waitFor(() => expect(button).toBeDisabled());
-    expect(button).toHaveAccessibleDescription("Available when the runner is online.");
+    expect(button).toHaveAccessibleDescription("Available when the machine is online.");
   });
 });

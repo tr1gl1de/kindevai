@@ -88,7 +88,7 @@ Each user picks the types in **User menu → Notifications** and can mute single
 | Type | When |
 |---|---|
 | A plan needs approval | Owners only: a plan or step waits for your decision. |
-| New or escalated alerts | Runner, disk, CI and integration problems you can see. |
+| New or escalated alerts | Machine, disk, CI and integration problems you can see. |
 | A task finished or failed | |
 | A pull request was opened | |
 | Work was merged into dev | |

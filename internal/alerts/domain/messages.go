@@ -57,8 +57,8 @@ func RenderAlert(l Language, a Alert) string {
 	switch a.Kind {
 	case KindRunnerUnreachable:
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Runner %s is unreachable (no heartbeats).", subject),
-			LangRU: fmt.Sprintf("Раннер %s недоступен (нет heartbeat).", subject),
+			LangEN: fmt.Sprintf("Machine %s is unreachable (no heartbeats).", subject),
+			LangRU: fmt.Sprintf("Машина %s недоступна (нет heartbeat).", subject),
 		}[l]
 	case KindStorageLevel:
 		pct := clip(a.Details["usedPercent"])
@@ -69,8 +69,8 @@ func RenderAlert(l Language, a Alert) string {
 	case KindEgressCheckFailed:
 		code := clip(a.Details["code"])
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Runner %s: egress check failed (%s).", subject, code),
-			LangRU: fmt.Sprintf("Раннер %s: проверка egress не прошла (%s).", subject, code),
+			LangEN: fmt.Sprintf("Machine %s: egress check failed (%s).", subject, code),
+			LangRU: fmt.Sprintf("Машина %s: проверка egress не прошла (%s).", subject, code),
 		}[l]
 	case KindCIFailed:
 		c := clip(a.Details["conclusion"])
@@ -92,8 +92,8 @@ func RenderAlert(l Language, a Alert) string {
 	case KindRunnerOutputFull:
 		mib := clip(a.Details["limitMiB"])
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Runner output storage is full (%s MiB): new output of running executions is dropped until the retention frees space.", mib),
-			LangRU: fmt.Sprintf("Хранилище вывода раннеров заполнено (%s МиБ): новый вывод идущих исполнений отбрасывается, пока очистка не освободит место.", mib),
+			LangEN: fmt.Sprintf("Storage for agent output is full (%s MiB): new output of running executions is dropped until the retention frees space.", mib),
+			LangRU: fmt.Sprintf("Хранилище вывода агентов заполнено (%s МиБ): новый вывод идущих исполнений отбрасывается, пока очистка не освободит место.", mib),
 		}[l]
 	case KindCLIHeld:
 		body = cliHeld(l, a)
@@ -114,13 +114,13 @@ func RenderAlert(l Language, a Alert) string {
 		reason := clip(a.Details["reason"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("GitHub runner %s was suspended (%s).", subject, reason),
-			LangRU: fmt.Sprintf("GitHub-раннер %s приостановлен (%s).", subject, reason),
+			LangRU: fmt.Sprintf("Раннер GitHub %s приостановлен (%s).", subject, reason),
 		}[l]
 	case KindGHRunnerProblem:
 		reason := clip(a.Details["reason"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("GitHub runner %s needs attention (%s).", subject, reason),
-			LangRU: fmt.Sprintf("GitHub-раннер %s требует внимания (%s).", subject, reason),
+			LangRU: fmt.Sprintf("Раннер GitHub %s требует внимания (%s).", subject, reason),
 		}[l]
 	case KindTerminalOpened:
 		login := clip(a.Details["login"])
@@ -132,7 +132,7 @@ func RenderAlert(l Language, a Alert) string {
 		name := clip(a.Details["name"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("Passkey \"%s\" of %s may be cloned: its signature counter went backwards at sign-in. It was blocked; the user should revoke it and register a new one.", name, subject),
-			LangRU: fmt.Sprintf("Ключ входа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
+			LangRU: fmt.Sprintf("Ключ доступа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
 		}[l]
 	case KindArtifactTelegramFailed:
 		files := clip(a.Details["files"])
@@ -143,7 +143,7 @@ func RenderAlert(l Language, a Alert) string {
 	default:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("New alert: %s (%s).", a.Kind, subject),
-			LangRU: fmt.Sprintf("Новый алерт: %s (%s).", a.Kind, subject),
+			LangRU: fmt.Sprintf("Новый сбой: %s (%s).", a.Kind, subject),
 		}[l]
 	}
 	return strings.TrimSpace(head + ": " + body)
@@ -157,37 +157,37 @@ func cliHeld(l Language, a Alert) string {
 	var what, do string
 	switch a.Details["cause"] {
 	case "auth":
-		what = fmt.Sprintf("%s is logged out on runner %s", agent, runner)
-		do = fmt.Sprintf("Log in to %s on runner %s, then mark it ready again on the Agents page.", agent, runner)
+		what = fmt.Sprintf("%s is logged out on machine %s", agent, runner)
+		do = fmt.Sprintf("Log in to %s on machine %s, then mark it ready again on the Agents page.", agent, runner)
 		if ru {
-			what = fmt.Sprintf("%s на раннере %s не авторизован", agent, runner)
-			do = fmt.Sprintf("Войдите в %s на раннере %s и отметьте его готовым на странице «Агенты».", agent, runner)
+			what = fmt.Sprintf("%s на машине %s не авторизован", agent, runner)
+			do = fmt.Sprintf("Войдите в %s на машине %s и отметьте его готовым на странице «Агенты».", agent, runner)
 		}
 	case "billing":
-		what = fmt.Sprintf("%s on runner %s is refused by its subscription or billing", agent, runner)
-		do = fmt.Sprintf("Check the %s subscription and billing used on runner %s, then mark it ready again on the Agents page.", agent, runner)
+		what = fmt.Sprintf("%s on machine %s is refused by its subscription or billing", agent, runner)
+		do = fmt.Sprintf("Check the %s subscription and billing used on machine %s, then mark it ready again on the Agents page.", agent, runner)
 		if ru {
-			what = fmt.Sprintf("%s на раннере %s: подписка или оплата отклоняет запросы", agent, runner)
-			do = fmt.Sprintf("Проверьте подписку и оплату %s на раннере %s и отметьте его готовым на странице «Агенты».", agent, runner)
+			what = fmt.Sprintf("%s на машине %s: подписка или оплата отклоняет запросы", agent, runner)
+			do = fmt.Sprintf("Проверьте подписку и оплату %s на машине %s и отметьте его готовым на странице «Агенты».", agent, runner)
 		}
 	default:
-		what = fmt.Sprintf("%s on runner %s keeps hitting its usage limit", agent, runner)
+		what = fmt.Sprintf("%s on machine %s keeps hitting its usage limit", agent, runner)
 		do = "Check the plan's limits or bind another CLI to the role on the Agents page."
 		if ru {
-			what = fmt.Sprintf("%s на раннере %s раз за разом упирается в лимит", agent, runner)
+			what = fmt.Sprintf("%s на машине %s раз за разом упирается в лимит", agent, runner)
 			do = "Проверьте лимиты тарифа или назначьте роли другой CLI на странице «Агенты»."
 		}
 	}
 	times := fmt.Sprintf(" (%s times in a row)", strikes)
-	stop := " Steps go to other runners or CLIs meanwhile."
+	stop := " Steps go to other machines or CLIs meanwhile."
 	if parked {
-		stop = " Automatic retries have stopped; steps go only to other runners or CLIs."
+		stop = " Automatic retries have stopped; steps go only to other machines or CLIs."
 	}
 	if ru {
 		times = fmt.Sprintf(" (%s раз подряд)", strikes)
-		stop = " Пока шаги идут на другие раннеры или CLI."
+		stop = " Пока шаги идут на другие машины или CLI."
 		if parked {
-			stop = " Автоматические повторы остановлены; шаги идут только на другие раннеры или CLI."
+			stop = " Автоматические повторы остановлены; шаги идут только на другие машины или CLI."
 		}
 	}
 	return what + times + "." + stop + " " + do
@@ -200,17 +200,17 @@ func cliUsage(l Language, a Alert) string {
 	pct, resets := clip(a.Details["usedPercent"]), clip(a.Details["resetsAt"])
 	if a.Kind == KindCLIUsageHigh {
 		if l == LangRU {
-			return fmt.Sprintf("%s на раннере %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этим CLI пойдут сначала на другие раннеры.",
+			return fmt.Sprintf("%s на машине %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этим CLI пойдут сначала на другие машины.",
 				cli, runner, pct, window, resets)
 		}
-		return fmt.Sprintf("%s on runner %s has used %s%% of its %s limit window (resets %s). Steps with this CLI now prefer other runners.",
+		return fmt.Sprintf("%s on machine %s has used %s%% of its %s limit window (resets %s). Steps with this CLI now prefer other machines.",
 			cli, runner, pct, window, resets)
 	}
 	if l == LangRU {
-		return fmt.Sprintf("%s на раннере %s исчерпал окно лимита %s до %s. До сброса шаги с этим CLI идут на другие раннеры или CLI.",
+		return fmt.Sprintf("%s на машине %s исчерпал окно лимита %s до %s. До сброса шаги с этим CLI идут на другие машины или CLI.",
 			cli, runner, window, resets)
 	}
-	return fmt.Sprintf("%s on runner %s has used up its %s limit window until %s. Steps with this CLI go to other runners or CLIs until it resets.",
+	return fmt.Sprintf("%s on machine %s has used up its %s limit window until %s. Steps with this CLI go to other machines or CLIs until it resets.",
 		cli, runner, window, resets)
 }
 
@@ -251,7 +251,7 @@ func ButtonLabel(l Language, t NotificationType) string {
 	case t.Task():
 		return "Open task"
 	case ru:
-		return "Открыть алерты"
+		return "Открыть сбои"
 	default:
 		return "Open alerts"
 	}

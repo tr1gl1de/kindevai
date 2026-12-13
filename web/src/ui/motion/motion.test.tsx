@@ -1,8 +1,8 @@
 // KIN-272: what moves, what does not, and nothing at all with reduced motion. Times, clicks during a transition and the
 // rest that needs a browser: e2e/motion.e2e.ts.
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import { baseCss } from "../../test/baseCss";
@@ -118,6 +118,8 @@ describe("list rows", () => {
         <button type="button" onClick={() => change(["a", "b", "c"], true)}>Change nothing</button>
         <button type="button" onClick={() => change(["x", "y"], true)}>Other list</button>
         <button type="button" onClick={() => change(["c", "b"], false)}>Poll</button>
+        <button type="button" onClick={() => rowMotion.expectChange(Promise.reject(new Error("refused")))}>Refused</button>
+        <button type="button" onClick={() => change([], false)}>Clear</button>
       </>
     );
   }
@@ -170,6 +172,14 @@ describe("list rows", () => {
     expect(await run("Change nothing, Remove a, Poll")).toHaveLength(2);
   });
 
+  it("stay still when the server refused the change and others then change the list", async () => {
+    expect(await run("Refused, Poll")).toEqual([]);
+  });
+
+  it("fade in when they are the first of an empty list", async () => {
+    expect(await run("Clear, Other list")).toEqual([["x", "opacity 0", 180], ["y", "opacity 0", 180]]);
+  });
+
   it("stay still with reduced motion", async () => {
     expect(await run("Remove a", { reduced: true })).toEqual([]);
   });
@@ -217,6 +227,30 @@ describe("a dialog that closes", () => {
     await act(async () => leave());
     expect(screen.getByRole("dialog", { name: "Rename" })).toBeInTheDocument();
     expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  });
+
+  it("stays open when React runs its effects twice", async () => {
+    stub();
+    await renderWithI18n(
+      <StrictMode>
+        <Page />
+      </StrictMode>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("dialog", { name: "Rename" })).toBeInTheDocument();
+    expect(leaving()).toBeNull();
+  });
+
+  // What was in its fields must not stay in the page.
+  it("is gone even if its animation never ends or the browser refuses to show it", async () => {
+    const { user, opener } = await close();
+    await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+    HTMLElement.prototype.showPopover = () => {
+      throw new DOMException("not allowed", "InvalidStateError");
+    };
+    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(document.querySelector("dialog")).toBeNull();
   });
 
   it.each([

@@ -17,8 +17,11 @@ function places(list: HTMLElement) {
 export interface ListMotion {
   /** The element whose children are the rows (a DataTable takes the whole object as `motion`). */
   ref: (list: HTMLElement | null) => void;
-  /** Call it when the user adds, removes or moves a row, before the rows change. */
-  expectChange: () => void;
+  /**
+   * Call it when the user adds, removes or moves a row, before the rows change, with the request that does it: once it
+   * fails no change is expected any more.
+   */
+  expectChange: (request?: Promise<unknown>) => void;
 }
 
 /**
@@ -31,8 +34,12 @@ export function useListMotion(): ListMotion {
   const ref = useCallback((el: HTMLElement | null) => {
     list.current = el;
   }, []);
-  const expectChange = useCallback(() => {
-    expected.current = list.current && { since: performance.now(), before: places(list.current) };
+  const expectChange = useCallback((request?: Promise<unknown>) => {
+    const change = list.current && { since: performance.now(), before: places(list.current) };
+    expected.current = change;
+    request?.catch(() => {
+      if (expected.current === change) expected.current = null;
+    });
   }, []);
   // After every render: which one brings the change is not known, and without an expected one it costs nothing.
   useLayoutEffect(() => {
@@ -43,7 +50,7 @@ export function useListMotion(): ListMotion {
     const rows = [...list.current.children];
     if (!late && rows.length === old.length && rows.every((row, i) => row === old[i])) return;
     expected.current = null;
-    if (late || !rows.some((row) => before.has(row as HTMLElement))) return; // another list altogether
+    if (late || (old.length > 0 && !rows.some((row) => before.has(row as HTMLElement)))) return; // another list altogether
     for (const [row, { x, y }] of places(list.current)) {
       const was = before.get(row);
       if (!was) play(row, { opacity: 0 }, DURATION.base);

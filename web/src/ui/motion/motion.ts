@@ -36,8 +36,15 @@ export function leave(dialog: HTMLDialogElement) {
     dialog.dataset.leaving = "";
     dialog.setAttribute("popover", "manual");
     document.body.append(dialog);
-    dialog.showPopover();
+    const gone = () => dialog.remove();
+    try {
+      dialog.showPopover();
+    } catch {
+      return gone();
+    }
     dialog.scrollTop = scrollTop;
-    void Promise.allSettled(dialog.getAnimations().map((a) => a.finished)).then(() => dialog.remove());
+    void Promise.allSettled(dialog.getAnimations().map((a) => a.finished)).then(gone);
+    // Animations stand still in a tab nobody looks at, and what was typed into the dialog must not stay in the page.
+    setTimeout(gone, 2 * DURATION.base);
   });
 }

@@ -251,9 +251,10 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
 
   async function doRemove(login: string) {
     setRemoveError(undefined);
-    motion.expectChange();
     try {
-      await remove.mutateAsync(login);
+      const removal = remove.mutateAsync(login);
+      motion.expectChange(removal);
+      await removal;
       notify(t("members.removed", { login, project: project.name }));
     } catch (err) {
       if (isApiError(err, "membership_not_found")) {
@@ -323,7 +324,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
 
 const fields = ["login", "role"] as const;
 
-function AddMember({ project, onAdd }: { project: Project; /** The list is about to change. */ onAdd: () => void }) {
+function AddMember({ project, onAdd }: { project: Project; /** The list is about to change. */ onAdd: (request: Promise<unknown>) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const setMember = useSetMember(project.id);
@@ -339,9 +340,10 @@ function AddMember({ project, onAdd }: { project: Project; /** The list is about
       show({ login: t("form.required") });
       return;
     }
-    onAdd();
     try {
-      const m = await setMember.mutateAsync({ login: login.trim().toLowerCase(), role });
+      const adding = setMember.mutateAsync({ login: login.trim().toLowerCase(), role });
+      onAdd(adding);
+      const m = await adding;
       notify(t("members.added", { login: m.login, project: project.name, role: t(`projects.role_${m.role}`) }));
       setLogin("");
     } catch (err) {

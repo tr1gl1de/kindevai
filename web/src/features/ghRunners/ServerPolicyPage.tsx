@@ -1,12 +1,12 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { NodeBudget, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
@@ -14,8 +14,10 @@ import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
+import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { UnsavedChangesGuard } from "../../ui/unsaved";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNodeSchedule, useSetNodeSchedule, useSetResourcePolicy } from "./api";
 import { blocking, defaultPolicy, policyIssues, recoveryMargins, type PolicyField, type PolicyIssue } from "./policy";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
@@ -25,8 +27,8 @@ import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
 import "./ghRunners.css";
 
 /**
- * Owner-only (KIN-220, KIN-A-30 §14.5): the server's Resource Governor policy, its CI budget (what is left stays
- * protected for the server's own applications) and its schedule with the boot policy. Errors the server would refuse
+ * Owner-only (KIN-220, KIN-A-30 §14.5): what CI may take of the server and when its runners may run first (KIN-276), then
+ * the automatic management; the Resource Governor's thresholds are under "Fine tuning". Errors the server would refuse
  * block saving; conflicting but allowed settings are warned about; the recovery margins the governor adds are shown.
  */
 export function ServerPolicyPage() {
@@ -34,8 +36,11 @@ export function ServerPolicyPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
   const policy = useNodePolicy(id);
-  const back = { to: `/machines/${encodeURIComponent(id)}?tab=limits`, label: t("ghPolicy.back") };
-  if (runner.isPending || policy.isPending) return <PageSkeleton back={back} title={t("ghPolicy.title")} />;
+  const schedule = useNodeSchedule(id);
+  const back = { to: `/machines/${encodeURIComponent(id)}?tab=limits`, label: t("machines.tab_limits") };
+  // Cards of unknown height stand one under another: they show together.
+  const loading = useFirstLoad(runner, policy, schedule, useNodeBudget(id), useNodeMetrics(id));
+  if (loading || runner.isPending || policy.isPending) return <PageSkeleton back={back} title={t("ghPolicy.title")} />;
   if (isApiError(runner.error, "not_found")) return <PageError title={t("ghPolicy.title")} back={back} message={t("machines.notFoundText")} />;
   const failed = runner.error ?? policy.error;
   if (failed || !runner.data || !policy.data) {
@@ -53,13 +58,9 @@ export function ServerPolicyPage() {
   }
   return (
     <UnsavedChangesGuard key={id}>
-      <p className="breadcrumbs">
-        <Link to={back.to}>{back.label}</Link>
-      </p>
-      <PageHeading>{t("ghPolicy.heading", { name: runner.data.hostname })}</PageHeading>
+      <PageHeader back={back} title={t("ghPolicy.heading", { name: runner.data.hostname })} />
       <Intro text={t("ghPolicy.intro")} more={t("ghPolicy.introMore")} />
-      <PolicyForm runner={runner.data} current={policy.data} />
-      <ScheduleSection nodeId={id} />
+      <PolicyForm runner={runner.data} current={policy.data} schedule={schedule} />
     </UnsavedChangesGuard>
   );
 }
@@ -81,6 +82,12 @@ const UNITS: Record<NumField, Unit> = {
 };
 const FIELDS = Object.keys(UNITS) as NumField[];
 type Flag = "enabled" | "autoSuspend" | "autoResume" | "forceStop";
+
+/** Only what the Owner changed: the other fields follow the server, so saving never puts old values back over new ones. */
+interface Edit {
+  num: Partial<Record<NumField, string>>;
+  flag: Partial<Record<Flag, boolean>>;
+}
 
 interface Draft {
   num: Record<NumField, string>;
@@ -145,17 +152,28 @@ const ISSUE_FIELD: Record<PolicyField, NumField | Flag> = {
   disk: "disk",
 };
 
-function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }) {
+/** The fields under "Fine tuning": an error in one of them opens it. */
+const TUNING = FIELDS.filter((f) => f !== "budgetCpu" && f !== "budgetMemory");
+
+const STANDARD = toDraft(defaultPolicy(), { cpuMillis: 0, memoryBytes: 0 });
+
+function PolicyForm({ runner, current, schedule }: { runner: Runner; current: NodePolicy; schedule: ReturnType<typeof useNodeSchedule> }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const notify = useNotify();
   const save = useSetResourcePolicy(runner.id);
+  const saveSchedule = useSetNodeSchedule(runner.id);
   const metrics = useNodeMetrics(runner.id);
   const budget = useNodeBudget(runner.id);
   const initial = useMemo(() => toDraft(current.policy, current.budget), [current]);
-  const [draft, setDraft] = useState<Draft>(initial);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const draft: Draft = { ...initial, num: { ...initial.num, ...edit?.num }, flag: { ...initial.flag, ...edit?.flag } };
+  const plan = useMemo(() => schedule.data && toPlan(schedule.data), [schedule.data]);
+  const [planEdit, setPlanEdit] = useState<Partial<Plan> | null>(null);
+  const planned = plan && { ...plan, ...planEdit };
+  const [tuning, setTuning] = useState(false);
   const [tried, setTried] = useState(false);
-  const [formError, setFormError] = useState<string>();
+  const [failed, setFailed] = useState<string[]>([]);
   const order = useMemo(() => [...FIELDS, "enabled", "autoResume", "forceStop"] as (NumField | Flag)[], []);
   const fe = useFieldErrors(order);
 
@@ -166,32 +184,55 @@ function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }
   for (const f of notNumbers) errors[f] = t(`ghPolicy.err_number_${UNITS[f]}`);
   for (const i of issues.filter((x) => x.level === "error")) errors[ISSUE_FIELD[i.field]] ??= t(`ghPolicy.issue_${i.code}`);
   const warnings = issues.filter((i) => i.level === "warning");
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const policyDirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const planDirty = JSON.stringify(planned) !== JSON.stringify(plan);
+  const planErrors = planDirty && planned?.on ? scheduleIssues(planned.schedule).filter((i) => i.level === "error") : [];
   const totalMemory = metrics.data?.hardware?.memoryBytes ?? metrics.data?.metrics?.memory?.totalBytes;
   const margins = recoveryMargins(parsed.policy, totalMemory);
 
-  const setNum = (f: NumField, v: string) => setDraft((d) => ({ ...d, num: { ...d.num, [f]: v } }));
-  const setFlag = (f: Flag, v: boolean) => setDraft((d) => ({ ...d, flag: { ...d.flag, [f]: v } }));
+  const setNum = (f: NumField, v: string) => setEdit((e) => ({ num: { ...e?.num, [f]: v }, flag: { ...e?.flag } }));
+  const setFlag = (f: Flag, v: boolean) => setEdit((e) => ({ num: { ...e?.num }, flag: { ...e?.flag, [f]: v } }));
 
-  async function submit(e: FormEvent) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (save.isPending || saveSchedule.isPending) return;
     setTried(true);
-    setFormError(undefined);
-    if (notNumbers.length || blocking(issues)) {
-      fe.show(errors);
+    setFailed([]);
+    const policyBad = notNumbers.length > 0 || blocking(issues);
+    if ((policyDirty && policyBad) || planErrors.length) {
+      if (TUNING.some((f) => errors[f])) setTuning(true); // a closed field cannot take the focus
+      const form = e.currentTarget;
+      fe.show(policyDirty ? errors : {});
+      if (!policyDirty || !policyBad) queueMicrotask(() => focusSchedule(form));
       return;
     }
-    try {
-      const v = await save.mutateAsync(parsed);
-      setDraft(toDraft(v.policy, v.budget));
+    // The server keeps the two apart: one that is refused does not undo the other, and stays in the form as typed.
+    const refused: string[] = [];
+    if (policyDirty) {
+      try {
+        await save.mutateAsync(parsed);
+        setEdit((now) => (now === edit ? null : now)); // what was typed meanwhile stays
+      } catch (err) {
+        refused.push(t("ghPolicy.policyNotSaved", { reason: isApiError(err, "validation") ? t("ghPolicy.refused") : errorMessage(t, err) }));
+      }
+    }
+    if (planDirty && planned) {
+      try {
+        await saveSchedule.mutateAsync({ schedule: planned.on ? planned.schedule : null, onBoot: planned.onBoot });
+        setPlanEdit((now) => (now === planEdit ? null : now));
+      } catch (err) {
+        refused.push(t("ghPolicy.scheduleNotSaved", { reason: isApiError(err, "validation") ? t("ghSchedule.refused") : errorMessage(t, err) }));
+      }
+    }
+    if (refused.length === 1 && policyDirty && planDirty) refused.push(t("ghPolicy.restSaved"));
+    setFailed(refused);
+    if (refused.length === 0) {
       setTried(false);
-      notify(t("ghPolicy.saved"));
-    } catch (err) {
-      setFormError(isApiError(err, "validation") ? t("ghPolicy.refused") : errorMessage(t, err));
+      if (policyDirty || planDirty) notify(t("ghPolicy.saved"));
     }
   }
 
-  const shown = (f: NumField | Flag) => (tried || dirty ? errors[f] : undefined);
+  const shown = (f: NumField | Flag) => (tried || policyDirty ? errors[f] : undefined);
   const num = (f: NumField, extra?: { hint?: string }) => (
     <TextField
       key={f}
@@ -208,7 +249,7 @@ function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }
   );
   const flag = (f: Flag) => (
     <label className="gh-flag" key={f}>
-      <input type="checkbox" checked={draft.flag[f]} onChange={(e) => setFlag(f, e.target.checked)} />
+      <input ref={fe.register(f)} type="checkbox" checked={draft.flag[f]} onChange={(e) => setFlag(f, e.target.checked)} />
       <span>
         <strong>{t(`ghPolicy.flag_${f}`)}</strong>
         <span className="muted small gh-block">{t(`ghPolicy.flagHint_${f}`)}</span>
@@ -216,11 +257,13 @@ function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }
       </span>
     </label>
   );
-  const errorCount = Object.keys(errors).length;
+  const errorCount = (policyDirty ? Object.keys(errors).length : 0) + planErrors.length;
+  const dirty = policyDirty || planDirty;
+  const standard = TUNING.every((f) => read(draft, f) === STANDARD.exact[f]);
 
   return (
     <form className="gh-policy" onSubmit={(e) => void submit(e)} noValidate aria-label={t("ghPolicy.formLabel")}>
-      <FormAlert message={tried && errorCount ? t("form.summary", { count: errorCount }) : formError} />
+      <FormAlert message={tried && errorCount ? t("form.summary", { count: errorCount }) : failed.join(" ") || undefined} />
       {warnings.length > 0 && (
         <div className="warning gh-policy-warnings" aria-live="polite">
           <p>
@@ -235,72 +278,99 @@ function PolicyForm({ runner, current }: { runner: Runner; current: NodePolicy }
       )}
       <Card title={t("ghPolicy.budgetTitle")}>
         <p className="muted">{t("ghPolicy.budgetIntro")}</p>
-        <div className="gh-fields">
-          {num("budgetCpu", { hint: t("ghPolicy.budgetHint_cores") })}
-          {num("budgetMemory", { hint: t("ghPolicy.budgetHint_gb") })}
+        <div className="gh-budget">
+          <div className="gh-fields">
+            {num("budgetCpu", { hint: t("ghPolicy.budgetHint_cores") })}
+            {num("budgetMemory", { hint: t("ghPolicy.budgetHint_gb") })}
+          </div>
+          <BudgetFacts budget={budget.data} hwThreads={metrics.data?.hardware?.threads} hwMemory={totalMemory} cpuMillis={parsed.budget.cpuMillis} memoryBytes={parsed.budget.memoryBytes} lng={lng} />
         </div>
-        <BudgetFacts budget={budget.data} hwThreads={metrics.data?.hardware?.threads} hwMemory={totalMemory} cpuMillis={parsed.budget.cpuMillis} memoryBytes={parsed.budget.memoryBytes} lng={lng} />
+      </Card>
+      <Card title={t("ghPolicy.scheduleTitle")}>
+        {planned ? (
+          <PlanFields value={planned} onChange={(patch) => setPlanEdit((p) => ({ ...p, ...patch }))} showErrors={tried} />
+        ) : schedule.isError ? (
+          <ErrorState message={errorMessage(t, schedule.error)} onRetry={() => void schedule.refetch()} />
+        ) : (
+          <Skeleton lines={4} />
+        )}
       </Card>
       <Card title={t("ghPolicy.autoTitle")}>
         <div className="gh-flags">
           {flag("enabled")}
           {flag("autoSuspend")}
           {flag("autoResume")}
-        </div>
-        <div className="gh-fields">
-          {num("checkInterval")}
-          {num("cooldown", { hint: t("ghPolicy.cooldownHint") })}
+          {flag("forceStop")}
         </div>
       </Card>
-      <Card title={t("ghPolicy.suspendTitle")}>
-        <p className="muted">{t("ghPolicy.suspendIntro")}</p>
-        <div className="gh-fields">
-          {num("suspendCpu")}
-          {num("suspendMemory", { hint: t("ghPolicy.memoryPercentHint") })}
-          {num("suspendMemoryBytes", { hint: t("ghPolicy.memoryBytesHint") })}
-          {num("psiMemory", { hint: t("ghPolicy.psiHint") })}
-          {num("psiIo", { hint: t("ghPolicy.psiHint") })}
-          {num("suspendSustained")}
-        </div>
-      </Card>
-      <Card title={t("ghPolicy.criticalTitle")}>
-        <p className="muted">{t("ghPolicy.criticalIntro")}</p>
-        <div className="gh-fields">
-          {num("criticalMemory")}
-          {num("criticalMemoryBytes")}
-        </div>
-        <div className="gh-flags">{flag("forceStop")}</div>
-      </Card>
-      <Card title={t("ghPolicy.recoveryTitle")}>
-        <p className="muted">{t("ghPolicy.recoveryIntro")}</p>
-        <div className="gh-fields">
-          {num("recoveryCpu")}
-          {num("recoveryMemory")}
-          {num("recoverySustained")}
-          {num("startupInterval")}
-        </div>
-        {!notNumbers.length && <Margins m={margins} lng={lng} />}
-      </Card>
-      <Card title={t("ghPolicy.diskTitle")}>
-        <div className="gh-fields">{num("disk", { hint: t("ghPolicy.diskHint") })}</div>
-      </Card>
-      <FormFooter dirty={dirty} saving={save.isPending} label={t("ghPolicy.save")}>
+      <details className="card gh-tuning" open={tuning} onToggle={(e) => setTuning(e.currentTarget.open)}>
+        <summary>
+          <h2>{t("ghPolicy.tuningTitle")}</h2>
+          <span className="muted">{t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}</span>
+        </summary>
+        <p className="muted">{t("ghPolicy.tuningIntro")}</p>
+        <Group title={t("ghPolicy.suspendTitle")}>
+          <p className="muted">{t("ghPolicy.suspendIntro")}</p>
+          <div className="gh-fields">
+            {num("suspendCpu")}
+            {num("suspendMemory", { hint: t("ghPolicy.memoryPercentHint") })}
+            {num("suspendMemoryBytes", { hint: t("ghPolicy.memoryBytesHint") })}
+            {num("psiMemory", { hint: t("ghPolicy.psiHint") })}
+            {num("psiIo", { hint: t("ghPolicy.psiHint") })}
+            {num("suspendSustained")}
+          </div>
+        </Group>
+        <Group title={t("ghPolicy.criticalTitle")}>
+          <p className="muted">{t("ghPolicy.criticalIntro")}</p>
+          <div className="gh-fields">
+            {num("criticalMemory")}
+            {num("criticalMemoryBytes")}
+          </div>
+        </Group>
+        <Group title={t("ghPolicy.recoveryTitle")}>
+          <p className="muted">{t("ghPolicy.recoveryIntro")}</p>
+          <div className="gh-fields">
+            {num("recoveryCpu")}
+            {num("recoveryMemory")}
+            {num("recoverySustained")}
+            {num("startupInterval")}
+          </div>
+          {!notNumbers.length && <Margins m={margins} lng={lng} />}
+        </Group>
+        <Group title={t("ghPolicy.diskTitle")}>
+          <div className="gh-fields">{num("disk", { hint: t("ghPolicy.diskHint") })}</div>
+        </Group>
+        <Group title={t("ghPolicy.timingTitle")}>
+          <div className="gh-fields">
+            {num("checkInterval")}
+            {num("cooldown", { hint: t("ghPolicy.cooldownHint") })}
+          </div>
+        </Group>
         <Button
           variant="ghost"
           onClick={() => {
             // The thresholds go back to the defaults; the budget keeps what is typed.
-            const d = toDraft(defaultPolicy(), { cpuMillis: 0, memoryBytes: 0 });
-            setDraft({
-              ...d,
-              num: { ...d.num, budgetCpu: draft.num.budgetCpu, budgetMemory: draft.num.budgetMemory },
-              exact: { ...d.exact, budgetCpu: draft.exact.budgetCpu, budgetMemory: draft.exact.budgetMemory },
-            });
+            const { budgetCpu: _cpu, budgetMemory: _memory, ...thresholds } = STANDARD.num;
+            setEdit((e) => ({ num: { ...e?.num, ...thresholds }, flag: STANDARD.flag }));
           }}
         >
           {t("ghPolicy.resetDefaults")}
         </Button>
-      </FormFooter>
+      </details>
+      {/* In view from anywhere on the page while there is something to save. */}
+      <FormFooter dirty={dirty} saving={save.isPending || saveSchedule.isPending} label={t("ghPolicy.save")} sticky={dirty} />
     </form>
+  );
+}
+
+/** A part of the fine tuning: a region named by its heading, inside the one card. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="gh-group" aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      {children}
+    </section>
   );
 }
 
@@ -377,80 +447,54 @@ function Margins({ m, lng }: { m: ReturnType<typeof recoveryMargins>; lng: strin
   );
 }
 
-/** The server's schedule (none: always on) and what its runners do after the host boots. */
-function ScheduleSection({ nodeId }: { nodeId: string }) {
-  const { t } = useTranslation();
-  const q = useNodeSchedule(nodeId);
-  return (
-    <Card title={t("ghPolicy.scheduleTitle")} className="page-section">
-      {q.isPending ? (
-        <Skeleton lines={4} />
-      ) : q.isError ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-      ) : (
-        <ScheduleForm nodeId={nodeId} current={q.data} />
-      )}
-    </Card>
-  );
-}
-
 const ON_BOOT: OnBoot[] = ["respect_policy", "resume", "stay_off"];
 
-function ScheduleForm({ nodeId, current }: { nodeId: string; current: NodeSchedule }) {
+/** The server's schedule (none: always on) and what its runners do after the host boots. */
+interface Plan {
+  on: boolean;
+  schedule: Schedule;
+  onBoot: OnBoot;
+}
+const toPlan = (s: NodeSchedule): Plan => ({
+  on: !!s.schedule,
+  schedule: s.schedule ?? { timezone: browserTimezone(), windows: [newWindow()] },
+  onBoot: s.onBoot || "respect_policy",
+});
+
+/** The first wrong field of the schedule; a window without days marks none of its boxes. */
+function focusSchedule(form: HTMLFormElement) {
+  const wrong = form.querySelector<HTMLElement>('.gh-schedule [aria-invalid="true"]') ?? form.querySelector(".gh-window .field-error")?.closest(".gh-window")?.querySelector("input");
+  wrong?.focus();
+}
+
+function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (patch: Partial<Plan>) => void; showErrors: boolean }) {
   const { t } = useTranslation();
-  const notify = useNotify();
-  const save = useSetNodeSchedule(nodeId);
-  const initial = useMemo(
-    () => ({ on: !!current.schedule, schedule: current.schedule ?? { timezone: browserTimezone(), windows: [newWindow()] }, onBoot: current.onBoot || "respect_policy" }),
-    [current],
-  );
-  const [draft, setDraft] = useState<{ on: boolean; schedule: Schedule; onBoot: OnBoot }>(initial);
-  const [tried, setTried] = useState(false);
-  const [error, setError] = useState<string>();
-  const issues = draft.on ? scheduleIssues(draft.schedule) : [];
-  const errors = issues.filter((i) => i.level === "error");
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setTried(true);
-    setError(undefined);
-    if (errors.length) return;
-    try {
-      const v = await save.mutateAsync({ schedule: draft.on ? draft.schedule : null, onBoot: draft.onBoot });
-      setDraft({ on: !!v.schedule, schedule: v.schedule ?? draft.schedule, onBoot: v.onBoot || "respect_policy" });
-      setTried(false);
-      notify(t("ghPolicy.scheduleSaved"));
-    } catch (err) {
-      setError(isApiError(err, "validation") ? t("ghSchedule.refused") : errorMessage(t, err));
-    }
-  }
-
+  const issues = value.on ? scheduleIssues(value.schedule) : [];
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate aria-label={t("ghPolicy.scheduleTitle")} className="gh-schedule-form">
-      <FormAlert message={tried && errors.length ? t("form.summary", { count: errors.length }) : error} />
+    <div className="gh-schedule-form">
       <fieldset className="gh-radios">
         <legend>{t("ghPolicy.whenRun")}</legend>
         <label>
-          <input type="radio" name="sched" checked={!draft.on} onChange={() => setDraft({ ...draft, on: false })} />
+          <input type="radio" name="sched" checked={!value.on} onChange={() => onChange({ on: false })} />
           {t("ghPolicy.alwaysOn")}
         </label>
         <label>
-          <input type="radio" name="sched" checked={draft.on} onChange={() => setDraft({ ...draft, on: true })} />
+          <input type="radio" name="sched" checked={value.on} onChange={() => onChange({ on: true })} />
           {t("ghPolicy.onSchedule")}
         </label>
       </fieldset>
-      {draft.on && (
+      {value.on && (
         <>
-          <ScheduleEditor value={draft.schedule} onChange={(s) => setDraft({ ...draft, schedule: s })} issues={issues} showErrors={tried} />
+          <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ schedule })} issues={issues} showErrors={showErrors} />
           {issues.some((i) => i.code === "never") && <p className="warning">{t("ghSchedule.warn_never")}</p>}
+          <ScheduleNotes />
         </>
       )}
       <SelectField
         label={t("ghPolicy.onBoot")}
-        hint={t(`ghPolicy.onBootHint_${draft.onBoot}`)}
-        value={draft.onBoot}
-        onChange={(e) => setDraft({ ...draft, onBoot: e.target.value as OnBoot })}
+        hint={t(`ghPolicy.onBootHint_${value.onBoot}`)}
+        value={value.onBoot}
+        onChange={(e) => onChange({ onBoot: e.target.value as OnBoot })}
       >
         {ON_BOOT.map((o) => (
           <option key={o} value={o}>
@@ -458,8 +502,6 @@ function ScheduleForm({ nodeId, current }: { nodeId: string; current: NodeSchedu
           </option>
         ))}
       </SelectField>
-      <ScheduleNotes />
-      <FormFooter dirty={dirty} saving={save.isPending} label={t("ghPolicy.saveSchedule")} />
-    </form>
+    </div>
   );
 }

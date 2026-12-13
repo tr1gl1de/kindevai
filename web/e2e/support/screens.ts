@@ -301,10 +301,30 @@ export const screens: Screen[] = [
   { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
+  // KIN-276: runners are selected (the bar with the bulk actions) and one of them is opened.
+  {
+    name: "github-runners-selected",
+    path: () => "/github-runners",
+    open: async (page) => {
+      await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+      await page.locator(".details-toggle, .data-list-toggle").nth(3).click();
+      await page.locator(".gh-bulkbar").waitFor();
+    },
+  },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
   { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
+  // KIN-276: the thresholds are open and one of them is changed: the save bar is there.
+  {
+    name: "server-policy-tuning",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    open: async (page) => {
+      await page.locator(".gh-tuning > summary").click();
+      await page.locator(".gh-tuning input").first().fill("80");
+      await page.locator(".form-footer.sticky").waitFor();
+    },
+  },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
   // waits for approval — and a refused return from GitHub.
   { name: "integrations-github-new", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() } },

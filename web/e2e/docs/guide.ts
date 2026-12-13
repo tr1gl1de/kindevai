@@ -386,7 +386,7 @@ export const shots: Shot[] = [
     screen: visual("server-policy"),
     act: async (page, t) => page.getByRole("radio", { name: t("ghPolicy.onSchedule") }).check(),
     crop: region("ghPolicy.scheduleTitle"),
-    marks: [choice("ghPolicy.onSchedule"), button("ghPolicy.saveSchedule")],
+    marks: [choice("ghPolicy.onSchedule"), button("ghPolicy.save")],
   },
 
   // Telegram

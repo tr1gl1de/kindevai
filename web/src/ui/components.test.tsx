@@ -383,6 +383,23 @@ describe("DataTable in a narrow container", () => {
     expect(screen.getByRole("list", { name: "Volumes" })).toBeInTheDocument();
   });
 
+  // KIN-276: what dropped out is one press away, as in a list row.
+  it("opens the columns that dropped out in the row's details", async () => {
+    const user = userEvent.setup();
+    await renderTable({
+      columns: [...columns, { key: "note", header: "Note", render: (r) => `note ${r.id}`, hideBelow: 900 }],
+      listBelow: 600,
+      details: { label: "Details", name: (r) => r.name, render: (r) => `more about ${r.name}` },
+    });
+    await user.click(screen.getByRole("button", { name: /Details: alpha/ }));
+    expect(screen.getByRole("term")).toHaveTextContent("Note");
+    expect(screen.getByText("note b")).toBeInTheDocument();
+    expect(screen.getByText("more about alpha")).toBeInTheDocument();
+    act(() => container.resize(1000)); // the column is back: not said twice
+    expect(screen.getAllByText("note b")).toHaveLength(1);
+    expect(screen.queryByRole("term")).not.toBeInTheDocument();
+  });
+
   it("never drops the first column and does not order by a column it no longer shows", async () => {
     const lowPriority: Column<Row>[] = [
       { ...columns[0]!, hideBelow: 2000 },

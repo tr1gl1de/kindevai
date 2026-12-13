@@ -16,6 +16,8 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import type { GovernorDecision, ManagedRunner, NodeMetricsSample } from "../../api/types";
 import type { TFunction } from "i18next";
+import { useNodeSchedule } from "../ghRunners/api";
+import { cores as cpus } from "../ghRunners/model";
 import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics, useNodePolicy } from "./api";
 import { AgentVersion } from "./AgentVersion";
 import { cores, cpuPercent, dockerVersion, filesystemPercent, memoryPercent, shareOf } from "./model";
@@ -358,6 +360,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const p = v.policy;
+  const plan = usePlanFacts(id, v);
   const pct = (n: number) => percentText(n, lng);
   const dur = (s: number) => formatDuration(s * 1000, lng);
   const onOff = (b: boolean) => (b ? t("servers.on") : t("servers.off"));
@@ -380,6 +383,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
       </p>
       <DescriptionList
         items={[
+          ...plan,
           {
             key: "suspend",
             label: t("servers.suspendWhen"),
@@ -410,6 +414,29 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
       </p>
     </>
   );
+}
+
+/** The CI budget and the schedule (KIN-276): what an Owner sets, before the thresholds that have good defaults. */
+function usePlanFacts(id: string, v: NodePolicy) {
+  const { t, i18n } = useTranslation();
+  const q = useNodeSchedule(id);
+  const { cpuMillis, memoryBytes } = v.budget;
+  const plan = q.data?.schedule;
+  return [
+    {
+      key: "budget",
+      label: t("ghPolicy.budgetTitle"),
+      value:
+        cpuMillis > 0 || memoryBytes > 0
+          ? t("ghPolicy.cpuMemory", { cpu: cpuMillis > 0 ? cpus(cpuMillis, i18n.language) : "—", memory: memoryBytes > 0 ? formatBytes(memoryBytes, i18n.language) : "—" })
+          : t("ghDeploy.ciBudgetNone"),
+    },
+    {
+      key: "schedule",
+      label: t("ghPolicy.scheduleTitle"),
+      value: !q.data ? "—" : plan ? t("ghPolicy.scheduleSummary", { count: plan.windows.length, tz: plan.timezone }) : t("ghPolicy.alwaysOn"),
+    },
+  ];
 }
 
 /** A policy rule: when it applies, then its conditions one per line. */

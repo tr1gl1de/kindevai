@@ -94,10 +94,10 @@
   border-top: 1px solid var(--border);
 }
 @container overview-list (min-width: 680px) {
-  /* The rows share their columns, so the facts and the buttons line up. */
+  /* The rows share their columns, so the facts and the buttons line up; one long fact never squeezes the titles. */
   .waiting-card .overview-list {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(40%, 1fr) fit-content(45%) auto;
     column-gap: var(--space-16);
   }
   .overview-list > .waiting-row {

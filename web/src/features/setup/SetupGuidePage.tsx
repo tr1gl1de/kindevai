@@ -9,16 +9,18 @@ import { Icon } from "../../ui/Icon";
 import { Kibi } from "../../ui/Kibi";
 import { DURATION, play } from "../../ui/motion/motion";
 import { useNotify } from "../../ui/notify";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useMe } from "../identity/api";
 import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings";
+import { useGitHubManifest, useReachableRepositories } from "../integrations/api";
 import { useIntegrations } from "../integrations/queries";
 import { useProjects } from "../projects/api";
 import { useTask } from "../tasks/api";
-import { LIVE_MS, useDismissSetupGuide, useSetupProgress } from "./api";
+import { LIVE_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
 import { CliStep, MachineStep } from "./MachineStep";
 import { Trouble } from "./parts";
 import { ProjectStep } from "./ProjectStep";
-import { complete, doneCount, nextOpen, stepFromQuery, type Machine, type Step, type StepId } from "./steps";
+import { complete, doneCount, githubReady, nextOpen, stepFromQuery, type Machine, type Step, type StepId } from "./steps";
 import { TaskStep } from "./TaskStep";
 import "./setup.css";
 
@@ -30,8 +32,15 @@ export function SetupGuidePage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const progress = useSetupProgress(LIVE_MS);
-  const github = useIntegrations().data?.github ?? null;
+  const integrations = useIntegrations();
+  const github = integrations.data?.github ?? null;
   const { steps, guide } = progress;
+  // What the open step is drawn from arrives with the rest of the page, so the steps under it are not pushed down.
+  const manifest = useGitHubManifest();
+  const projects = useProjects();
+  const choosing = guide !== undefined && !guide.repository && githubReady(github);
+  const repositories = useReachableRepositories({ enabled: choosing });
+  const loading = useFirstLoad(useSetupGuide(), integrations, manifest, projects, ...(choosing ? [repositories] : []));
   const [open, setOpen] = useState<StepId>();
   const [started, setStarted] = useState(false);
   // Resume where the Owner left off, fixed once the state has loaded: a step that gets done shows its result instead of
@@ -51,8 +60,8 @@ export function SetupGuidePage() {
     });
   };
 
-  if (!steps || !guide) {
-    return progress.error ? <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} /> : <Loading />;
+  if (!steps || !guide || loading) {
+    return progress.error && !steps ? <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} /> : <Loading />;
   }
   const finished = complete(steps);
   return (
@@ -138,7 +147,7 @@ function StepRow({ step, number, open, onToggle, fact, children }: {
             </button>
           )}
         </h2>
-        <p className="setup-fact muted">{fact}</p>
+        {(step.done || !open) && <p className="setup-fact muted">{fact}</p>}
         {open && (
           <div id={panel} className="setup-panel">
             {justDone && (

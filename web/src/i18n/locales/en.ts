@@ -1315,7 +1315,7 @@ export const en = {
     troubleDocs: "More in the documentation",
     manageIntegrations: "Manage the GitHub connection",
     cause_invalidApp: "GitHub shows “Invalid GitHub App configuration”: come back here and use “Connect by hand”.",
-    cause_orgOwner: "The repository belongs to an organization: only its owner can create and install the App. Ask them, or choose a repository of your own to try things out.",
+    cause_orgOwner: "The repository belongs to an organisation: only its owner can create and install the App. Ask them, or choose a repository of your own to try things out.",
     cause_closedTab: "You closed the GitHub tab: press the button here once more. Nothing is left half done.",
     cause_install: "The App exists but is not installed: press “Install the App”, choose your repository on GitHub and come back to this tab.",
     githubFirst: "The list of repositories comes from GitHub. Connect it first.",
@@ -2846,7 +2846,6 @@ export const en = {
   },
   github: {
     title: "GitHub",
-    notConfigured: "No GitHub App configured",
     form: "GitHub App",
     connected: "GitHub App {{id}} is configured.",
     appId: "App ID",

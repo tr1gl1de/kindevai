@@ -61,6 +61,10 @@
   color: var(--success);
 }
 .setup-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-12);
   min-width: 0;
 }
 .setup-step > h2 {
@@ -69,6 +73,7 @@
   line-height: var(--leading-body);
 }
 [data-state="open"] > .setup-step > h2 {
+  flex: 1 1 100%;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
@@ -96,10 +101,11 @@
   overflow-wrap: anywhere;
 }
 .setup-panel {
+  flex: 1 1 100%;
   display: grid;
   gap: var(--space-12);
   min-width: 0;
-  margin-top: var(--space-12);
+  margin-top: var(--space-4);
 }
 .setup-panel > * {
   min-width: 0;
@@ -168,6 +174,12 @@
   margin: 0;
   padding: 0;
 }
+.setup-later li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-8);
+}
 .setup-dismiss {
   display: grid;
   gap: var(--space-4);
@@ -176,9 +188,11 @@
 .setup-dismiss p {
   margin: 0;
 }
-/* The reminder in the menu. */
-.setup-menu {
+/* The reminder in the menu; more specific than the menu's own links (styles/shell.css). */
+.sidebar a.setup-menu,
+.nav-sheet a.setup-menu {
   display: grid;
+  align-items: normal;
   gap: var(--space-8);
   margin: var(--space-16) 0;
   padding: var(--space-12);

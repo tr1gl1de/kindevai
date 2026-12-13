@@ -2844,7 +2844,6 @@ export const ru: Messages = {
   },
   github: {
     title: "GitHub",
-    notConfigured: "GitHub App не настроено",
     form: "GitHub App",
     connected: "GitHub App {{id}} настроено.",
     appId: "App ID",

@@ -16,7 +16,7 @@ export function Trouble({ causes, docs }: { causes: ReactNode[]; docs: string })
         ))}
       </ul>
       <p>
-        <a href={docsUrl(i18n.language, docs)} target="_blank" rel="noopener noreferrer">
+        <a className="tap-link" href={docsUrl(i18n.language, docs)} target="_blank" rel="noopener noreferrer">
           {t("setupGuide.troubleDocs")}
         </a>
       </p>

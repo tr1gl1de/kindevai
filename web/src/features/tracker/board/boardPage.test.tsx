@@ -123,6 +123,23 @@ describe("board page", () => {
     await expectAccessible(container);
   });
 
+  it("shows the archive's note together with its cards, so nothing moves while the page loads (KIN-278)", async () => {
+    setup({ board: boardFixture({ provider: "youtrack" }) });
+    let answer = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    let asked = false;
+    server.use(http.get("/api/agent-queues", () => {
+      asked = true;
+      return held.then(() => apiError(500, "internal"));
+    }));
+    await renderApp("/projects/p1/board");
+    await waitFor(() => expect(asked).toBe(true));
+    expect(screen.queryByRole("region", { name: "This board is read-only" })).not.toBeInTheDocument();
+    answer();
+    expect(await screen.findByRole("region", { name: "To do" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "This board is read-only" })).toBeInTheDocument();
+  });
+
   it("explains the archive in Russian, also without a linked YouTrack project", async () => {
     setup({ board: boardFixture({ provider: "youtrack" }) });
     await renderApp("/projects/p1/board", "ru");

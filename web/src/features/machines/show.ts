@@ -19,6 +19,7 @@ export function useKeepFocus(state: string | number, next?: string) {
     if (before.current === state) return;
     before.current = state;
     if (document.activeElement && document.activeElement !== document.body) return;
+    if (document.querySelector("dialog[open]")) return; // the dialog keeps its own focus
     ((next && document.querySelector<HTMLElement>(next)) || document.querySelector<HTMLElement>("h1"))?.focus();
   }, [before, state, next]);
 }

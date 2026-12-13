@@ -90,21 +90,26 @@ describe("agents page (Owner)", () => {
       http.get("/api/agents", () => json(settings)),
     );
     const { container } = await renderApp("/agents");
-    const row = (
-      await screen.findByRole("rowheader", { name: "Codex" })
-    ).closest("tr")!;
-    expect(within(row).getByText("Disabled")).toBeInTheDocument();
-    expect(
-      within(row).getByRole("button", { name: "Enable Codex" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Implementer" }),
-    ).toBeInTheDocument();
+    const enable = await screen.findByRole("button", { name: "Enable Codex" });
+    expect(within(enable.closest("tr")!).getByText("Disabled")).toBeInTheDocument();
+    const roles = screen.getByRole("table", { name: "Who does what" });
+    const implementer = within(roles).getByText("Implementer").closest("tr")!;
+    expect(implementer).toHaveTextContent("Writes the code");
+    expect(implementer).toHaveTextContent("Codex gpt-5");
+    expect(implementer).toHaveTextContent("The Owner");
+    expect(within(roles).getByText("Planner").closest("tr")).toHaveTextContent("Claude Code");
     expect(screen.getByText("usage limit reached")).toBeInTheDocument();
-    expect(
-      screen.getByRole("combobox", { name: "Review strategy" }),
-    ).toHaveValue("different-from-author");
+    // KIN-279: the page shows what is set; no field until "Change".
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    // The emergency stop stands apart from the everyday switches.
+    const emergency = screen.getByRole("region", { name: "Emergency stop" });
+    expect(within(emergency).getByRole("button", { name: "Emergency stop Codex" })).toBeInTheDocument();
+    expect(within(emergency).queryByRole("button", { name: /Disable|Enable/ })).not.toBeInTheDocument();
     await expectAccessible(container);
+    await userEvent.setup().click(within(roles).getByRole("button", { name: /Reviewer/ }));
+    const dialog = screen.getByRole("dialog", { name: "Reviewer: who does it" });
+    expect(within(dialog).getByRole("combobox", { name: "Who reviews" })).toHaveValue("different-from-author");
+    await expectAccessible(dialog);
   });
 
   it("marks a logged-out CLI ready again (KIN-83)", async () => {
@@ -153,7 +158,7 @@ describe("agents page (Owner)", () => {
       }),
     );
     expect(
-      await screen.findByText("No CLI is waiting for a limit"),
+      await screen.findByText("No program is waiting for a limit or a sign-in."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -217,28 +222,26 @@ describe("agents page (Owner)", () => {
     );
     await renderApp("/agents");
     const user = userEvent.setup();
-    const form = (
-      await screen.findByRole("heading", { name: "Implementer" })
-    ).closest("form")!;
-    await user.click(
-      within(form).getByRole("button", { name: "Add fallback" }),
-    );
-    const fb = within(form).getByRole("group", { name: "Fallback 1" });
+    await user.click(await screen.findByRole("button", { name: "Change who does it: Implementer" }));
+    const form = screen.getByRole("dialog", { name: "Implementer: who does it" });
+    await user.click(within(form).getByRole("button", { name: "Add a spare" }));
+    const fb = within(form).getByRole("group", { name: "Spare 1" });
     await user.selectOptions(
-      within(fb).getByRole("combobox", { name: "CLI" }),
+      within(fb).getByRole("combobox", { name: "Program" }),
       "claude",
     );
     await user.type(within(fb).getByRole("textbox", { name: "Model" }), "opus");
     await user.click(
-      within(form).getByRole("button", { name: "Save Implementer binding" }),
+      within(form).getByRole("button", { name: "Save" }),
     );
     expect(
       await within(fb).findByText(/Use letters, digits/),
     ).toBeInTheDocument();
     await user.click(
-      within(form).getByRole("button", { name: "Save Implementer binding" }),
+      within(form).getByRole("button", { name: "Save" }),
     );
-    await expectStatus("Implementer binding saved.");
+    await expectStatus("Implementer: saved.");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(body).toEqual({
       primary: { agent: "codex", model: "gpt-5" },
       fallback: [{ agent: "claude", model: "opus" }],
@@ -259,7 +262,7 @@ describe("agents page (Owner)", () => {
       await screen.findByRole("button", { name: "Аварийно остановить Codex" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Ревьюер" }),
+      screen.getByRole("button", { name: "Изменить, кто выполняет: Ревьюер" }),
     ).toBeInTheDocument();
   });
 });
@@ -329,7 +332,7 @@ describe("project agents panel (Project Admin)", () => {
     );
     const { container } = await renderApp("/projects/p1/agents");
     const row = (
-      await screen.findByRole("cell", { name: "Codex" })
+      await screen.findByText("Only the Owner can enable it")
     ).closest("tr")!;
     expect(
       within(row).getByText("Only the Owner can enable it"),
@@ -342,9 +345,10 @@ describe("project agents panel (Project Admin)", () => {
       }),
     );
     await waitFor(() => expect(calls).toBe(1));
-    expect(
-      screen.getByRole("button", { name: "Use the global binding" }),
-    ).toBeInTheDocument();
     await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Change who does it: Implementer" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Use the common choice" }),
+    ).toBeInTheDocument();
   });
 });

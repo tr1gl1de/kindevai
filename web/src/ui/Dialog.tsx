@@ -27,6 +27,8 @@ export interface DialogProps {
   footer?: ReactNode;
   /** Opens and closes without motion: what confirms who the user is (step-up). */
   still?: boolean;
+  /** onClose only asks (unsaved input): when the browser closes the dialog by itself, it opens again behind the question. */
+  stays?: boolean;
 }
 
 /**
@@ -34,14 +36,14 @@ export interface DialogProps {
  * the focus inside. Escape closes; the focus returns to where it was. On a phone it is a sheet at the bottom edge.
  * Messages (ui/notify) show and are announced inside it, as the page's status region is inert.
  */
-export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer, still }: DialogProps) {
+export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer, still, stays }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // The dialog opens once: a new onClose each render (inline callbacks) must not move the focus out of a field.
-  const latest = useRef({ onClose, initialFocus, returnFocus, still });
+  const latest = useRef({ onClose, initialFocus, returnFocus, still, stays });
   useEffect(() => {
-    latest.current = { onClose, initialFocus, returnFocus, still };
+    latest.current = { onClose, initialFocus, returnFocus, still, stays };
   });
 
   // Layout effects, as their cleanup runs while the dialog is still in the page: close() lets go of the inert page
@@ -61,7 +63,12 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     };
     // The browser may close it without asking (Chrome: a second Escape in a row).
     const onNativeClose = (e: Event) => {
-      if (e.target === dialog && !dialog.open) latest.current.onClose();
+      if (e.target !== dialog || dialog.open) return;
+      if (latest.current.stays) {
+        dialog.showModal();
+        heading.current?.focus();
+      }
+      latest.current.onClose();
     };
     dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("close", onNativeClose);

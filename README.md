@@ -923,6 +923,8 @@ the enforcement mode (`off`, `monitor`, `strict`), DNS policy (runner resolver o
 fail-closed and an allowlist of destinations (host, `*.suffix` or CIDR with ports). The proxy password is stored
 encrypted in the credentials vault and never returned; audit entries record only that it changed.
 
+DNS, fail-closed and the allowlist act only in `strict`; in the other modes they are stored, but AI CLIs do not follow them.
+
 Profiles are assigned along **System → Runner → Project → CLI**. A lower level may switch the proxy but never relaxes
 security: enforcement, DNS and fail-closed only tighten and an allowlist only narrows, so strict egress set for the
 whole installation cannot be lifted below. Allowlists refuse `*`, top-level wildcards, `0.0.0.0/0`, `::/0`, overly
@@ -1238,7 +1240,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 1. Create a dedicated YouTrack user for the platform and a permanent token for it. The user needs to read issues
    and Knowledge Base articles, comment, apply commands (state changes), and update articles if you want KB
    write-back.
-2. **Settings → Integrations** page: enter the YouTrack base URL and the token, then **Test connection**.
+2. **Settings → Integrations** → **YouTrack** → **Set up**: enter the base URL and the token, then **Test connection**.
 3. Per project: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
    to their YouTrack logins: only the account of whoever applied the tag can start a task. Optionally map task
    states to YouTrack states (`PUT /api/projects/{id}/integrations/youtrack/states`) and set up the webhook. Polling

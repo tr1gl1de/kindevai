@@ -372,28 +372,36 @@ describe("plan discussion limits (Owner)", () => {
     const { container } = await renderApp("/agents");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
-    const chars = await within(section).findByLabelText("Characters per message");
-    await waitFor(() => expect(chars).toHaveValue(4000));
+    // KIN-279: the values on the page, the fields on demand.
+    expect(within(section).getByText("4000")).toBeInTheDocument();
+    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
+    const dialog = screen.getByRole("dialog", { name: "Plan discussion limits" });
+    const chars = within(dialog).getByLabelText("Characters per message");
+    expect(chars).toHaveValue(4000);
     expect(chars).toHaveAccessibleDescription(/From 1 to 8000/);
     await expectAccessible(container);
 
     await user.clear(chars);
     await fill(user, chars, "9000");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
     expect(chars).toHaveAccessibleDescription(/between 1 and 8000/);
     expect(chars).toHaveFocus();
     expect(saved).toBeUndefined();
 
     await user.clear(chars);
     await fill(user, chars, "2000");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
     await expectStatus("Plan discussion limits saved.");
     // The timeout field shows whole minutes; untouched, its exact seconds are kept.
     expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
-    const timeout = within(section).getByLabelText("Answer timeout, minutes");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
+    const again = screen.getByRole("dialog", { name: "Plan discussion limits" });
+    const timeout = within(again).getByLabelText("Answer timeout, minutes");
     await user.clear(timeout);
     await fill(user, timeout, "15");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(again).getByRole("button", { name: "Save limits" }));
     await waitFor(() =>
       expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 }));
   });

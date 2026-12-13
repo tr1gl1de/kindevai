@@ -278,3 +278,13 @@ tr:has(+ .details-row-line) > td {
     min-height: var(--tap);
   }
 }
+/* KIN-279: the buttons of a row stand side by side at its end. */
+.cell-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+.cell-actions .row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}

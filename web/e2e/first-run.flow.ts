@@ -147,7 +147,10 @@ for (const lang of ["en", "ru"] as const) {
     await page.getByRole("navigation").getByRole("link", { name: t("setupGuide.menuTitle", { done: 5, total: 6 }) }).click();
     await main.getByRole("link", { name: t("setupGuide.sampleApprove") }).click({ timeout: 90_000 });
     expect(github.pulls).toEqual([]);
-    await page.getByRole("button", { name: t("approvals.approve", { number: 1 }) }).click();
+    const approve = page.getByRole("button", { name: t("approvals.approve", { number: 1 }) });
+    await approve.waitFor();
+    await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
+    await approve.click();
     await expect(page.getByText(t("approvals.approved"))).toBeVisible();
     await page.goto(`${panel.url}/setup`);
     await expect(page.getByRole("heading", { level: 1, name: t("setupGuide.allSetTitle") })).toBeVisible({ timeout: 120_000 });

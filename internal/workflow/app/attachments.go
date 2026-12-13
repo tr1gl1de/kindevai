@@ -504,23 +504,17 @@ func (s *Service) purgeRetained(ctx context.Context, now time.Time) (int, []erro
 		}
 		return nil
 	}
-	for _, g := range []struct {
-		states []domain.TaskState
-		grace  time.Duration
-	}{
-		{[]domain.TaskState{domain.TaskCompleted, domain.TaskCancelled}, lim.TerminalGrace},
-		{[]domain.TaskState{domain.TaskFailed}, lim.FailedTaskGrace()},
-	} {
-		finishedBefore := now.Add(-g.grace)
+	for _, g := range lim.FinishedGraces() {
+		finishedBefore := now.Add(-g.Grace)
 		for {
 			progress = 0
-			tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, g.states, finishedBefore, now, sweepBatch)
+			tasks, err := s.Attachments.FinishedTasksWithFiles(ctx, g.States, finishedBefore, now, sweepBatch)
 			if err != nil {
 				return removed, failed, err
 			}
 			for _, id := range tasks {
 				if err := purge(id, domain.PurgeTaskFinished, func(domain.Attachment) bool { return true }, func(t domain.Task) bool {
-					return slices.Contains(g.states, t.State) && t.UpdatedAt.Before(finishedBefore) // not retried meanwhile
+					return slices.Contains(g.States, t.State) && t.UpdatedAt.Before(finishedBefore) // not retried meanwhile
 				}); err != nil {
 					return removed, failed, err
 				}

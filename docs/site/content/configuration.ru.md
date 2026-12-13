@@ -34,8 +34,8 @@
 | `--runner-event-retention-days` | `KINDEV_RUNNER_EVENT_RETENTION_DAYS` | `30` | сколько дней хранятся остальные события |
 | `--runner-output-limit-mb` | `KINDEV_RUNNER_OUTPUT_LIMIT_MB` | `1024` | общий объём вывода раннеров; первым вытесняется самый старый завершённый |
 | `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | общий объём файлов чата плана и [карточек](card.md#limits); `0` выключает загрузку |
-| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | через сколько удалить файлы задачи в COMPLETED или CANCELLED либо карточки в «Готово»; `0` — при следующей очистке |
-| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | через сколько удалить файлы вложений задачи в FAILED (перезапуск отменяет удаление); `0` — как terminal grace |
+| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | через сколько удалить файлы задачи в COMPLETED или CANCELLED либо карточки в «Готово» и сессии CLI задачи на раннерах; `0` — при следующей очистке |
+| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | через сколько удалить файлы вложений задачи в FAILED и её сессии CLI на раннерах (перезапуск отменяет удаление); `0` — как terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | через сколько дней удалить отправленные файлы ещё открытой задачи; `0` — выключено |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | общий объём файлов агентов; `0` — без квоты |
 | `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | удалять файлы агентов старше N дней (`0` — хранить вместе с задачей) |

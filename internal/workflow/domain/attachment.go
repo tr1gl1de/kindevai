@@ -124,6 +124,19 @@ func (l AttachmentLimits) FailedTaskGrace() time.Duration {
 	return l.TerminalGrace
 }
 
+// FinishedGrace is how long what a task in one of States leaves behind is kept.
+type FinishedGrace struct {
+	States []TaskState
+	Grace  time.Duration
+}
+
+// FinishedGraces are the retention periods of finished tasks: the files (KIN-229) and the runners' CLI sessions
+// (KIN-239) follow the same ones. A FAILED task may be retried, so it has its own.
+func (l AttachmentLimits) FinishedGraces() []FinishedGrace {
+	return []FinishedGrace{{[]TaskState{TaskCompleted, TaskCancelled}, l.TerminalGrace},
+		{[]TaskState{TaskFailed}, l.FailedTaskGrace()}}
+}
+
 // DefaultAttachmentLimits fit the 1 vCPU / 1 GB Control Plane: 20 MiB per file, 50 MiB and 10 files per message,
 // 2 GiB in all; files go 1 h after their task finished (7 days after it failed: it may be retried), or after 30 days.
 func DefaultAttachmentLimits() AttachmentLimits {

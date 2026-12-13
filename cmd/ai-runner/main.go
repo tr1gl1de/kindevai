@@ -569,6 +569,7 @@ func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents,
 	exits *egress.ExitCheck, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
+	x.Sessions = store // KIN-239: a finished task's sessions go when the Control Plane says so
 	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict, exits: exits}
 	x.Address = exits
 }

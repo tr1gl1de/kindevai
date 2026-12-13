@@ -1,350 +1,293 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import type { Project, Runner } from "../../api/types";
-import { Badge, type Tone } from "../../ui/Badge";
-import { CopyButton } from "../../ui/CopyButton";
-import { SelectField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import type { GitHubApp, SetupGuide } from "../../api/types";
+import { Button, buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
+import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { Icon } from "../../ui/Icon";
 import { Kibi } from "../../ui/Kibi";
+import { DURATION, play } from "../../ui/motion/motion";
 import { useNotify } from "../../ui/notify";
-import { useIntegrations, useProjectIntegrations } from "../integrations/api";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useMe } from "../identity/api";
 import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings";
-import { AddRepository, Repositories } from "../integrations/ProjectIntegrationsPanel";
+import { useGitHubManifest, useReachableRepositories } from "../integrations/api";
+import { useIntegrations } from "../integrations/queries";
 import { useProjects } from "../projects/api";
-import { NewProjectForm } from "../projects/ProjectsPage";
-import { InstallSteps, useEnrollment } from "../runners/AddRunner";
-import { useRunnerAction, useRunners } from "../runners/api";
-import { ProjectsForm } from "../runners/ProjectsForm";
-import { useTelegramSettings } from "../telegram/api";
-import { miniAppAddress } from "../telegram/miniAppAddress";
-import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
-import { SettingsForm as TelegramSettingsForm } from "../telegram/TelegramSettingsPage";
-import { RUNNER_POLL_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
-import { doneCount, firstIncomplete, nextAfter, stepFromQuery, stepIds, stepStatus, type Step, type StepId, type StepStatus } from "./steps";
-
-const doneKey = (steps: Step[]) => steps.map((s) => (s.done ? "1" : "0")).join("");
+import { useEnrollment } from "../runners/AddRunner";
+import { useTask } from "../tasks/api";
+import { LIVE_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
+import { CliStep, MachineStep } from "./MachineStep";
+import { Trouble } from "./parts";
+import { ProjectStep } from "./ProjectStep";
+import { complete, doneCount, githubReady, nextOpen, stepFromQuery, type Machine, type Step, type StepId } from "./steps";
+import { TaskStep } from "./TaskStep";
 import "./setup.css";
 
-const statusTone: Record<StepStatus, Tone> = { done: "success", skipped: "warning", current: "info", todo: "neutral" };
-
 /**
- * Owner-only first-run setup guide (KIN-146): project, repository, runner and Telegram bot, each done/skipped from the
- * real state. It resumes at the first open step; every step can be skipped and revisited.
+ * The Owner's way from an empty panel to the first finished task (KIN-282): six steps, each done when the real state says
+ * so, one open at a time. It resumes at the first open step; any step can be opened or left for later.
  */
 export function SetupGuidePage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const [current, setCurrent] = useState<number | null>(null);
-  const [visited, setVisited] = useState<Set<number>>(() => new Set());
-  const [moved, setMoved] = useState(false); // the Owner chose a step: focus follows it (not on page load)
-  // The last derived steps: while a new read is in flight (e.g. the repositories of a just-created project) the
-  // panel keeps showing them instead of unmounting into a spinner.
-  const [kept, setKept] = useState<Step[] | null>(null);
-  const runnerIndex = stepIds.indexOf("runner");
-  const waitingForRunner = current === runnerIndex && kept !== null && !kept[runnerIndex]!.done;
-  const progress = useSetupProgress(waitingForRunner ? RUNNER_POLL_MS : undefined);
-  if (progress.steps && doneKey(progress.steps) !== (kept && doneKey(kept))) setKept(progress.steps);
-  const steps = progress.steps ?? kept;
-
-  // Resume where the Owner left off: the first step that is not done (fixed once the state has loaded, so finishing
-  // a step shows its result instead of jumping away). Setting state while rendering is React's "adjust on change".
-  // A checklist link (/setup?step=<id>, KIN-162) opens that step instead.
-  if (steps && current === null) setCurrent(stepFromQuery(params.get("step")) ?? firstIncomplete(steps));
-
-  if (progress.error && !steps) return <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} />;
-  if (!steps || current === null) return <Loading />;
-
-  const go = (i: number) => {
-    setVisited((v) => new Set(v).add(current));
-    setCurrent(i);
-    setMoved(true);
+  const progress = useSetupProgress(LIVE_MS);
+  const integrations = useIntegrations();
+  const github = integrations.data?.github ?? null;
+  const { steps, guide } = progress;
+  // What the open step is drawn from arrives with the rest of the page, so the steps under it are not pushed down.
+  const manifest = useGitHubManifest();
+  const projects = useProjects();
+  const choosing = guide !== undefined && !guide.repository && githubReady(github);
+  const repositories = useReachableRepositories({ enabled: choosing });
+  const loading = useFirstLoad(useSetupGuide(), integrations, manifest, projects, ...(choosing ? [repositories] : []));
+  const [open, setOpen] = useState<StepId>();
+  const enrollment = useEnrollment();
+  const [started, setStarted] = useState(false);
+  // Resume where the Owner left off, fixed once the state has loaded: a step that gets done shows its result instead of
+  // jumping away. Setting state while rendering is React's "adjust on change".
+  if (steps && !started) {
+    setStarted(true);
+    setOpen(stepFromQuery(params.get("step")) ?? nextOpen(steps));
+  }
+  const list = useRef<HTMLOListElement>(null);
+  // Going on takes the focus to the step that opened: the button that was pressed is gone with the old one.
+  const go = (id: StepId | undefined) => {
+    setOpen(id);
+    requestAnimationFrame(() => {
+      const head = list.current?.querySelector<HTMLElement>(id ? `[data-step="${id}"] button` : "button");
+      head?.focus({ preventScroll: true });
+      head?.scrollIntoView?.({ block: "nearest" });
+    });
   };
-  const allDone = doneCount(steps) === steps.length;
 
+  if (!steps || !guide || loading) {
+    return progress.error && !steps ? <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} /> : <Loading />;
+  }
+  const finished = complete(steps);
   return (
     <div className="setup-guide">
       <div className="setup-welcome">
-        <Kibi mood={allDone ? "success" : "idle"} />
+        <Kibi mood={finished ? "success" : "idle"} />
         <div>
-          <PageHeading>{t("setupGuide.title")}</PageHeading>
-          <p className="setup-tagline">{t("setupGuide.tagline")}</p>
-          <p>{t("setupGuide.intro")}</p>
+          <PageHeading>{t(finished ? "setupGuide.allSetTitle" : "setupGuide.title")}</PageHeading>
+          <p className="muted">{t(finished ? "setupGuide.allSetText" : "setupGuide.intro")}</p>
         </div>
       </div>
-      <p className="setup-count" aria-live="polite">
-        {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
-      </p>
-      <nav aria-label={t("setupGuide.stepsLabel")}>
-        <ol className="setup-steps">
-          {steps.map((s, i) => {
-            const st = stepStatus(steps, i, current, visited);
-            return (
-              <li key={s.id}>
-                <button type="button" className="setup-step" aria-current={i === current ? "step" : undefined} onClick={() => go(i)}>
-                  <span className="setup-step-number" aria-hidden="true">
-                    {i + 1}
-                  </span>
-                  <span className="setup-step-name">{t(`setupGuide.step_${s.name}`)}</span>
-                  <Badge tone={statusTone[st]}>{t(`setupGuide.status_${st}`)}</Badge>
-                </button>
-              </li>
-            );
-          })}
+      {finished && <AllSet guide={guide} />}
+      <section className="card setup-card" aria-labelledby="setup-count">
+        <p id="setup-count" className="setup-count" aria-live="polite">
+          {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
+        </p>
+        <ol ref={list} className="setup-steps">
+          {steps.map((s, i) => (
+            <StepRow
+              key={s.id}
+              step={s}
+              number={i + 1}
+              open={open === s.id}
+              onToggle={() => setOpen(open === s.id ? undefined : s.id)}
+              fact={<Fact step={s} github={github} guide={guide} machine={progress.machine} />}
+            >
+              {!s.done && <p className="muted">{t(`setupGuide.why_${s.id as Exclude<StepId, "owner">}`)}</p>}
+              <StepBody enrollment={enrollment} step={s} steps={steps} github={github} guide={guide} machine={progress.machine} onOpen={go} />
+              <Next steps={steps} step={s} onGo={go} />
+            </StepRow>
+          ))}
         </ol>
-      </nav>
-      {current === -1 ? <AllSet focus={moved} /> : <StepPanel key={steps[current]!.id} steps={steps} index={current} onGo={go} focus={moved} />}
-      <DismissGuide />
+      </section>
+      <Later />
+      {!finished && !guide.dismissed && <DismissGuide />}
     </div>
   );
 }
 
-function StepPanel({ steps, index, onGo, focus }: { steps: Step[]; index: number; onGo: (i: number) => void; focus: boolean }) {
+/** One step: its mark, its name with what is known about it, and its content while it is open. */
+function StepRow({ step, number, open, onToggle, fact, children }: {
+  step: Step;
+  number: number;
+  open: boolean;
+  onToggle: () => void;
+  fact: ReactNode;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
-  const heading = useRef<HTMLHeadingElement>(null);
-  // Moving between steps moves focus to the new step's heading (not on page load: the page heading leads).
-  useEffect(() => {
-    if (focus) heading.current?.focus();
-  }, [focus]);
-  const step = steps[index]!;
-  const next = nextAfter(steps, index);
+  const mark = useRef<HTMLSpanElement>(null);
+  const cheer = useRef<HTMLDivElement>(null);
+  // Only a step that got done in front of the reader is celebrated.
+  const [was, setWas] = useState(step.done);
+  const [justDone, setJustDone] = useState(false);
+  if (was !== step.done) {
+    setWas(step.done);
+    setJustDone(step.done);
+  }
+  useLayoutEffect(() => {
+    if (!justDone) return;
+    for (const el of [mark.current, cheer.current]) if (el) play(el, { opacity: 0, transform: "scale(0.8)" }, DURATION.slow);
+  }, [justDone]);
+  const panel = `setup-panel-${step.id}`;
+  const name = t(step.done ? `setupGuide.done_${step.id}` : `setupGuide.step_${step.id}`);
+  const head = (
+    <>
+      <span className="setup-step-name">{name}</span>
+      <span className="visually-hidden">{t(step.done ? "setupGuide.status_done" : "setupGuide.status_todo")}</span>
+    </>
+  );
   return (
-    <section className="card setup-panel" aria-labelledby="setup-step-title">
-      <h2 id="setup-step-title" ref={heading} tabIndex={-1}>
-        {t("setupGuide.stepTitle", { n: index + 1, name: t(`setupGuide.step_${step.name}`) })}
-      </h2>
-      <p className="muted">{t(`setupGuide.why_${step.id}`)}</p>
-      {step.done && <p className="setup-done">{t(`setupGuide.done_${step.id}`)}</p>}
-      <StepBody id={step.id} done={step.done} onGo={onGo} />
-      <div className="form-actions setup-nav">
-        {next === -1 ? (
-          step.done ? (
-            <button type="button" className="button primary" onClick={() => onGo(-1)}>
-              {t("setupGuide.finish")}
+    <li data-step={step.id} data-state={step.done ? "done" : open ? "open" : "todo"}>
+      <span ref={mark} className="setup-mark" aria-hidden="true">
+        {step.done ? <Icon size={16}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon> : number}
+      </span>
+      <div className="setup-step">
+        <h2>
+          {step.id === "owner" ? (
+            head
+          ) : (
+            <button type="button" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
+              {head}
             </button>
-          ) : null
-        ) : (
-          <button type="button" className={step.done ? "button primary" : "button"} onClick={() => onGo(next)}>
-            {step.done ? t("setupGuide.continue") : t("setupGuide.skip")}
-          </button>
+          )}
+        </h2>
+        {(step.done || !open) && <p className="setup-fact muted">{fact}</p>}
+        {open && (
+          <div id={panel} className="setup-panel">
+            {justDone && (
+              <div ref={cheer} className="setup-cheer">
+                <Kibi mood="success" />
+                <output>{t("setupGuide.stepDone")}</output>
+              </div>
+            )}
+            {children}
+          </div>
         )}
       </div>
-    </section>
+    </li>
   );
 }
 
-function StepBody({ id, done, onGo }: { id: StepId; done: boolean; onGo: (i: number) => void }) {
-  switch (id) {
+type Facts = { step: Step; github: GitHubApp | null; guide: SetupGuide; machine: Machine | undefined };
+
+/** A done step in a few words of its own; an open one says what it is for. */
+function Fact({ step, github, guide, machine }: Facts) {
+  const { t } = useTranslation();
+  const me = useMe(true);
+  const projects = useProjects();
+  if (!step.done) return t(`setupGuide.short_${step.id as Exclude<StepId, "owner">}`);
+  const project = projects.data?.find((p) => p.id === guide.repository?.projectId)?.name ?? "";
+  switch (step.id) {
+    case "owner":
+      return me.data?.login;
+    case "github":
+      return github?.installations?.map((i) => i.account).join(", ");
     case "project":
-      return <ProjectStep done={done} />;
-    case "repository":
-      return <RepositoryStep onGo={onGo} />;
-    case "runner":
-      return <RunnerStep done={done} />;
-    case "telegram":
-      return <TelegramStep />;
+      return t("setupGuide.fact_project", { repo: guide.repository!.fullName, project, branch: guide.repository!.integrationBranch });
+    case "machine":
+      return machine?.runner.hostname;
+    case "cli":
+      return machine?.runner.clis
+        ?.filter((c) => c.installed && c.login === "signed_in")
+        .map((c) => ({ claude: "Claude Code", codex: "Codex" })[c.name as string] ?? c.name)
+        .join(", ");
+    case "task":
+      return t("setupGuide.fact_task");
   }
 }
 
-function ProjectStep({ done }: { done: boolean }) {
+function StepBody({ step, steps, github, guide, machine, enrollment, onOpen }: Facts & { steps: Step[]; enrollment: ReturnType<typeof useEnrollment>; onOpen: (id: StepId) => void }) {
+  switch (step.id) {
+    case "owner":
+      return null;
+    case "github":
+      return <GitHubStep app={github} done={step.done} />;
+    case "project":
+      return <ProjectStep github={github} guide={guide} onOpen={onOpen} />;
+    case "machine":
+      return <MachineStep machine={machine} projectId={guide.repository?.projectId} done={step.done} enrollment={enrollment} />;
+    case "cli":
+      return <CliStep machine={machine} onOpen={onOpen} />;
+    case "task":
+      return step.done ? null : <TaskStep steps={steps} guide={guide} onOpen={onOpen} />;
+  }
+}
+
+/** Step 2: the App of KIN-280 in one click, by hand as the other way; then where it is installed. */
+function GitHubStep({ app, done }: { app: GitHubApp | null; done: boolean }) {
   const { t } = useTranslation();
-  const projects = useProjects();
-  if (!done) return <NewProjectForm onDone={() => undefined} />;
   return (
     <>
+      {app ? <GitHubAppStatus app={app} fold /> : <GitHubSettings />}
+      {!done && (
+        <Trouble
+          docs="troubleshooting/#github"
+          causes={app ? [t("setupGuide.cause_install"), t("setupGuide.cause_orgOwner")] : [t("setupGuide.cause_invalidApp"), t("setupGuide.cause_orgOwner"), t("setupGuide.cause_closedTab")]}
+        />
+      )}
+      {app && (
+        <p>
+          <Link to="/integrations">{t("setupGuide.manageIntegrations")}</Link>
+        </p>
+      )}
+    </>
+  );
+}
+
+/** On to the next open step: the main thing once this one is done, a quiet "later" before. */
+function Next({ steps, step, onGo }: { steps: Step[]; step: Step; onGo: (id: StepId | undefined) => void }) {
+  const { t } = useTranslation();
+  const next = nextOpen(steps, step.id);
+  if (complete(steps) || !next) return null;
+  return (
+    <div className="form-actions setup-next">
+      <Button variant={step.done ? "primary" : "ghost"} onClick={() => onGo(next)}>
+        {t(step.done ? "setupGuide.continue" : "setupGuide.skip")}
+      </Button>
+    </div>
+  );
+}
+
+/** The first task reached its pull request: what is there, and what a person decides next. */
+function AllSet({ guide }: { guide: SetupGuide }) {
+  const { t } = useTranslation();
+  const task = useTask(guide.sampleTaskId, guide.sampleTaskId !== "").data;
+  const request = task?.pullRequests?.find((p) => p.url);
+  return (
+    <div className="form-actions setup-all-set">
+      {task && (
+        <Link className={buttonClass("primary")} to={`/tasks/${encodeURIComponent(task.task.id)}`}>
+          {t("setupGuide.sampleOpen")}
+        </Link>
+      )}
+      {request && (
+        <a className={buttonClass()} href={request.url} target="_blank" rel="noopener noreferrer">
+          {t("setupGuide.openPullRequest")}
+        </a>
+      )}
+      <Link className={buttonClass(task ? "secondary" : "primary")} to="/board">
+        {t("setupGuide.toBoard")}
+      </Link>
+    </div>
+  );
+}
+
+/** What the first task does not need. */
+function Later() {
+  const { t } = useTranslation();
+  return (
+    <section className="setup-later" aria-labelledby="setup-later">
+      <h2 id="setup-later">{t("setupGuide.laterTitle")}</h2>
       <ul>
-        {projects.data?.map((p) => (
-          <li key={p.id}>
-            <Link to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
+        {([["/settings/telegram", "laterTelegram"], ["/integrations", "laterYouTrack"], ["/users", "laterPeople"]] as const).map(([to, key]) => (
+          <li key={to}>
+            <Link to={to}>{t(`setupGuide.${key}`)}</Link> <span className="muted">{t(`setupGuide.${key}Why`)}</span>
           </li>
         ))}
       </ul>
-      <p className="muted">{t("setupGuide.membersLater")}</p>
-    </>
-  );
-}
-
-function RepositoryStep({ onGo }: { onGo: (i: number) => void }) {
-  const { t } = useTranslation();
-  const projects = useProjects();
-  const integrations = useIntegrations();
-  const [chosen, setChosen] = useState<string>();
-  if (projects.isPending || integrations.isPending) return <Loading />;
-  if (projects.isError || integrations.isError) return null; // the page shows the error with a retry
-  if (projects.data.length === 0) {
-    return (
-      <p>
-        {t("setupGuide.projectFirst")}{" "}
-        <button type="button" className="button subtle" onClick={() => onGo(0)}>
-          {t("setupGuide.toProjectStep")}
-        </button>
-      </p>
-    );
-  }
-  const github = integrations.data.github;
-  const project = projects.data.find((p) => p.id === chosen) ?? projects.data[0]!;
-  return (
-    <>
-      <h3>{t("setupGuide.githubApp")}</h3>
-      {github ? (
-        <>
-          <GitHubAppStatus app={github} />
-          <p>
-            <Link to="/integrations">{t("setupGuide.manageIntegrations")}</Link>
-          </p>
-        </>
-      ) : (
-        <GitHubSettings />
-      )}
-      <h3>{t("setupGuide.repository")}</h3>
-      <p className="muted">{t("github.guideRuleset")}</p>
-      {projects.data.length > 1 && (
-        <SelectField label={t("setupGuide.forProject")} value={project.id} onChange={(e) => setChosen(e.target.value)}>
-          {projects.data.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </SelectField>
-      )}
-      <ProjectRepositories key={project.id} project={project} />
-    </>
-  );
-}
-
-function ProjectRepositories({ project }: { project: Project }) {
-  const { t } = useTranslation();
-  const data = useProjectIntegrations(project.id);
-  if (data.isPending) return <Loading />;
-  if (data.isError) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
-  return (
-    <>
-      {data.data.repositories.length > 0 && <Repositories project={project} repositories={data.data.repositories} />}
-      <AddRepository project={project} />
-    </>
-  );
-}
-
-function RunnerStep({ done }: { done: boolean }) {
-  const { t } = useTranslation();
-  const runners = useRunners(); // kept live by the page while this step is open
-  const enrollment = useEnrollment();
-  const list = runners.data ?? [];
-  const approved = list.filter((r) => r.status === "approved");
-  const pending = list.filter((r) => r.status === "pending");
-
-  return (
-    <>
-      {done && (
-        <ul>
-          {approved.map((r) => (
-            <li key={r.id}>
-              <Link to={`/machines/${encodeURIComponent(r.id)}`}>{r.hostname}</Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {pending.map((r) => (
-        <PendingRunner key={r.id} runner={r} />
-      ))}
-      {!done && pending.length === 0 && (
-        <>
-          {enrollment.issued ? (
-            <div className="setup-secret">
-              <InstallSteps enrollment={enrollment} issued={enrollment.issued} />
-              <p className="setup-waiting" aria-live="polite">
-                {t(enrollment.dead ? "addRunner.tokenDead" : "setupGuide.waitingForRunner")}
-              </p>
-            </div>
-          ) : (
-            <>
-              <FormAlert message={enrollment.error} />
-              <button type="button" className="button primary" onClick={() => void enrollment.issue()} disabled={enrollment.issuing}>
-                {enrollment.issuing ? t("form.submitting") : t("setupGuide.createToken")}
-              </button>
-            </>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-/** A machine that enrolled and waits: compare the fingerprint, then approve it for projects. */
-function PendingRunner({ runner }: { runner: Runner }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const action = useRunnerAction(runner.id);
-  return (
-    <div className="setup-runner">
-      <p>
-        <strong>{t("setupGuide.runnerAppeared", { name: runner.hostname })}</strong>
-      </p>
-      <p>
-        {t("setupGuide.compareFingerprint")} <code className="fingerprint">{runner.fingerprint}</code>
-      </p>
-      <ProjectsForm
-        runner={runner}
-        headingLevel={3}
-        busy={action.isPending}
-        onSubmit={async (projectIds) => {
-          await action.mutateAsync({ kind: "approve", projectIds });
-          notify(t("runners.approved", { name: runner.hostname }));
-        }}
-      />
-    </div>
-  );
-}
-
-function TelegramStep() {
-  const { t } = useTranslation();
-  const settings = useTelegramSettings();
-  const guide = useSetupGuide(); // loaded by the page's progress already
-  const miniAppUrl = guide.data ? miniAppAddress(guide.data.publicUrl) : null;
-  return (
-    <>
-      {guide.data && !miniAppUrl && (
-        <p className="warning" role="note">
-          {t("setupGuide.telegramHttps")}
-        </p>
-      )}
-      <h3>{t("setupGuide.botTitle")}</h3>
-      {miniAppUrl && (
-        <>
-          <p>
-            {t("setupGuide.miniAppUrl")} <code>{miniAppUrl}</code>
-          </p>
-          <CopyButton text={miniAppUrl} label={t("setupGuide.copyMiniAppUrl")} failedHint={t("runners.copyFailed")} />
-        </>
-      )}
-      {settings.isPending && <Loading />}
-      {settings.data && <TelegramSettingsForm loaded={settings.data} />}
-      {settings.data?.configured && <TelegramLinkSection />}
-    </>
-  );
-}
-
-function AllSet({ focus }: { focus: boolean }) {
-  const { t } = useTranslation();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (focus) heading.current?.focus();
-  }, [focus]);
-  return (
-    <section className="card setup-panel setup-success" aria-labelledby="setup-all-set">
-      <h2 id="setup-all-set" ref={heading} tabIndex={-1}>
-        {t("setupGuide.allSetTitle")}
-      </h2>
-      <p>{t("setupGuide.allSetText")}</p>
-      <Link className="button primary" to="/tasks">
-        {t("setupGuide.toTasks")}
-      </Link>
     </section>
   );
 }
 
-/** Hides the Overview banner for the whole installation; the guide stays reachable at /setup. */
+/** Hides the reminders in the menu and on the Overview for the whole installation; the guide stays in Settings. */
 function DismissGuide() {
   const { t } = useTranslation();
   const dismiss = useDismissSetupGuide();
@@ -354,23 +297,23 @@ function DismissGuide() {
   return (
     <div className="setup-dismiss">
       <FormAlert message={error} />
-      <button
-        type="button"
-        className="button subtle"
-        disabled={dismiss.isPending}
+      <Button
+        variant="ghost"
+        loading={dismiss.isPending}
+        loadingText={t("form.submitting")}
         onClick={() => {
           setError(undefined);
           dismiss.mutate(undefined, {
             onSuccess: () => {
               notify(t("setupGuide.dismissed"));
-              navigate("/");
+              void navigate("/");
             },
             onError: (err) => setError(errorMessage(t, err)),
           });
         }}
       >
         {t("setupGuide.dismiss")}
-      </button>
+      </Button>
       <p className="muted">{t("setupGuide.hintDismiss")}</p>
     </div>
   );

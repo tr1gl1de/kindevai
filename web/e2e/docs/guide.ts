@@ -129,7 +129,7 @@ export const shots: Shot[] = [
     crop: (page) => page.locator("main"),
     marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.passwordRepeat"), field("setup.platformName"), button("setup.submit")],
   },
-  { key: "setup-guide", screen: { path: () => "/setup" }, crop: (page, t) => page.getByRole("navigation", { name: t("setupGuide.stepsLabel") }) },
+  { key: "setup-guide", screen: visual("setup-cli"), crop: (page) => page.locator(".setup-card") },
   { key: "overview", screen: { path: () => "/" }, height: 820 },
 
   // GitHub
@@ -386,7 +386,7 @@ export const shots: Shot[] = [
     screen: visual("server-policy"),
     act: async (page, t) => page.getByRole("radio", { name: t("ghPolicy.onSchedule") }).check(),
     crop: region("ghPolicy.scheduleTitle"),
-    marks: [choice("ghPolicy.onSchedule"), button("ghPolicy.saveSchedule")],
+    marks: [choice("ghPolicy.onSchedule"), button("ghPolicy.save")],
   },
 
   // Telegram

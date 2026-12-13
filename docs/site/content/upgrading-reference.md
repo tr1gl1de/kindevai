@@ -34,6 +34,9 @@ The archive holds a manifest (format, version, schema, installation id, SHA-256 
 
 ## Upgrade { #upgrade }
 
+!!! warning "From v0.1.0 to v0.2.0: old chat files are deleted at the first start"
+    Make the export below even though it is marked optional, and read [which files are deleted](#old-files) first.
+
 ```mermaid
 flowchart LR
   E["ai-platform export"] --> CP["Upgrade Control Plane<br/>(backup + migrations on start)"] --> R["Upgrade runners<br/>same release"] --> C["Check Overview,<br/>Machines"]
@@ -152,14 +155,25 @@ The copy is only the database, without the files people attached. Files are in a
 ### Files from before the retention rules { #old-files }
 
 v0.1.0 kept the files of a plan chat as long as the task. Newer versions [remove them](configuration.md) some time after
-the task is finished. Files you already have are not removed right after the update: they stay **30 days** from the
-first start of the new version, whatever periods are configured. The **Overview** shows the date and the tasks to the
-Owner and the project admins, and the file in the chat says **Kept until …**. Download the ones you need by then.
+the task is finished. What happens to the files you already have depends on the version you update to:
+
+| You update from v0.1.0 to | Files from before the update |
+|---|---|
+| **v0.2.0** | Deleted **at the first start** if the task was completed or cancelled more than 1 hour ago, if it failed more than 7 days ago, or if the file is older than 30 days. The rest follow when they reach the same age. There is no list and no warning in the panel. |
+| **a version after v0.2.0**, directly | Kept for **30 days** from the first start, whatever periods are configured. The **Overview** shows the date and the tasks to the Owner and the project admins, and the file in the chat says **Kept until …**. |
+
+Files that v0.2.0 has deleted do not come back with a later version.
+
+**Before you update to v0.2.0**, download the files you need from the chats and make an [export](#backup): it contains the
+files, the automatic copy does not. You can also set longer periods before the first start of v0.2.0:
+`KINDEV_ATTACHMENTS_TERMINAL_GRACE=720h`, `KINDEV_ATTACHMENTS_FAILED_GRACE=720h` and `KINDEV_ATTACHMENTS_MAX_AGE_DAYS=0`.
+720 hours (30 days) is the maximum for the first two, so files of tasks that finished earlier than that are deleted anyway.
 
 ### Update agents from the panel { #update-agent }
 
 Once the Control Plane is upgraded, **Machines** marks every runner whose agent is older than the
-Control Plane with **Agent outdated**.
+Control Plane with **Agent outdated**. In v0.2.0 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
+updated from the panel yet: run the `install.sh` command on their machine once.
 
 - **Update agent** on a server's page updates that runner; **Update outdated agents (n)** on the list updates all
   outdated ones. Owner only, after a confirmation and a step-up; `runners.agent_update_requested` and

@@ -167,3 +167,13 @@ func (r *Repository) FailedSince(ctx context.Context, projectIDs []string, since
 	}
 	return out, nil
 }
+
+// AnyPullRequest reports whether any task got as far as a pull request (the setup guide is finished then, KIN-282).
+func (r *Repository) AnyPullRequest(ctx context.Context) (bool, error) {
+	var ok bool
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM change_set_artifacts WHERE state = 'open' AND pr_number > 0)").Scan(&ok); err != nil {
+		return false, fmt.Errorf("looking for a pull request: %w", err)
+	}
+	return ok, nil
+}

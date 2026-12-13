@@ -120,6 +120,39 @@ const connectedSystems = {
   },
 };
 
+// KIN-282: a panel on its way to the first task, step by step: the demo's own setup is finished and its guide hidden.
+const firstRun = (upTo: "github" | "project" | "machine" | "cli" | "task", guide: object = {}): Record<string, unknown> => {
+  const done = (step: string) => ["github", "project", "machine", "cli", "task"].indexOf(step) < ["github", "project", "machine", "cli", "task"].indexOf(upTo);
+  const shop = { id: "shop", name: "Online shop" };
+  const cli = { name: "claude", installed: true, version: "2.1.332 (Claude Code)", path: "", login: done("cli") ? "signed_in" : "signed_out", managed: false, installable: false,
+    signIn: { exact: true, options: [{ method: "setup_token", commands: ["claude setup-token", "ai-runner cli-login claude"] }] } };
+  const machine = { id: "box", status: "approved", availability: "online", fingerprint: "SHA256:8y5pJ0yQm2vGq5K1d7sRr3Xk", publicKey: "", hostname: "maria-laptop", os: "linux", arch: "amd64",
+    version: "1.4.0", enrolledAt: at, approvedAt: at, disabledAt: null, revokedAt: null, lastSeenAt: at, projects: [shop], lastHeartbeatAt: at, capabilities: null, clis: [cli] };
+  return {
+    "/api/setup/guide": {
+      dismissed: false, dismissedAt: null, hasRepository: done("project"), hasPullRequest: false, sampleTaskId: "", usesYouTrack: false, publicUrl: "https://kindevai.example.com",
+      repository: done("project") ? { projectId: "shop", fullName: "acme/online-shop", integrationBranch: "dev", ready: true } : null, ...guide,
+    },
+    "/api/integrations": done("github") ? githubApp([{ account: "acme", url: "https://github.com/settings/installations/7", suspended: false, missing: [], runners: true }]) : { youtrack: null, github: null },
+    "/api/github/repositories": { repositories: ["acme/docs", "acme/online-shop"].map((fullName, id) => ({ id, fullName, private: true, archived: false, syncedAt: at })) },
+    "/api/projects": done("project") ? [{ ...shop, slug: "online-shop", myRole: "owner", createdAt: at }] : [],
+    "/api/runners": done("machine") ? [machine] : [],
+    "/api/runners/box": machine,
+    "/api/network/runner-checks": [{ runnerId: "box", mode: "skip", decidedAt: at, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "", routes: [], checkedAt: null }],
+    ...manifest(),
+  };
+};
+const newToken: Screen["write"] = {
+  method: "POST",
+  path: "/api/runners/enrollment-tokens",
+  status: 201,
+  json: {
+    enrollmentToken: { id: "visual", state: "pending", createdAt: "2026-12-01T09:00:00Z", expiresAt: "2026-12-01T09:10:00Z" },
+    token: "example-one-time-token-shown-by-the-visual-suite",
+    install: { server: "https://kindevai.example.com", version: "v1.4.0", ciWorkloads: true },
+  },
+};
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -145,6 +178,28 @@ export const screens: Screen[] = [
     },
   },
   { name: "settings", path: () => "/settings" },
+  // KIN-282: the guide to the first task, with its reminder in the menu: the first step, choosing a repository, waiting for
+  // a machine, signing in to a CLI, the sample task, finished.
+  { name: "setup-github", path: () => "/setup", answers: firstRun("github") },
+  {
+    name: "setup-project",
+    path: () => "/setup",
+    answers: firstRun("project"),
+    open: async (page) => void (await page.locator(".setup-form select").first().selectOption("acme/online-shop")),
+  },
+  {
+    name: "setup-machine",
+    path: () => "/setup",
+    answers: { ...firstRun("machine"), "/api/runners/enrollment-tokens": [] },
+    write: newToken,
+    open: async (page) => {
+      await page.locator(".setup-panel .button.primary").click();
+      await page.locator(".add-runner-token").waitFor();
+    },
+  },
+  { name: "setup-cli", path: () => "/setup", answers: firstRun("cli") },
+  { name: "setup-task", path: () => "/setup", answers: firstRun("task") },
+  { name: "setup-done", path: () => "/setup", answers: firstRun("task", { hasPullRequest: true }) },
   { name: "projects", path: () => "/projects" },
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
@@ -204,16 +259,7 @@ export const screens: Screen[] = [
   {
     name: "runner-add",
     path: () => "/machines",
-    write: {
-      method: "POST",
-      path: "/api/runners/enrollment-tokens",
-      status: 201,
-      json: {
-        enrollmentToken: { id: "visual", state: "pending", createdAt: "2026-12-01T09:00:00Z", expiresAt: "2026-12-01T09:10:00Z" },
-        token: "example-one-time-token-shown-by-the-visual-suite",
-        install: { server: "https://kindevai.example.com", version: "v1.4.0", ciWorkloads: true },
-      },
-    },
+    write: newToken,
     open: async (page) => {
       await page.locator(".page-head .button.primary").click();
       await page.locator(".add-runner-token").waitFor();
@@ -270,10 +316,30 @@ export const screens: Screen[] = [
   { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
+  // KIN-276: runners are selected (the bar with the bulk actions) and one of them is opened.
+  {
+    name: "github-runners-selected",
+    path: () => "/github-runners",
+    open: async (page) => {
+      await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+      await page.locator(".details-toggle, .data-list-toggle").nth(3).click();
+      await page.locator(".gh-bulkbar").waitFor();
+    },
+  },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
   { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
+  // KIN-276: the thresholds are open and one of them is changed: the save bar is there.
+  {
+    name: "server-policy-tuning",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    open: async (page) => {
+      await page.locator(".gh-tuning > summary").click();
+      await page.locator(".gh-tuning input").first().fill("80");
+      await page.locator(".form-footer.sticky").waitFor();
+    },
+  },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
   // waits for approval — and a refused return from GitHub.
   { name: "integrations-github-new", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() } },

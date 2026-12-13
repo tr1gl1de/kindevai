@@ -1,18 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { GHRunner, GHRunnerOp } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
-import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { DescriptionList } from "../../ui/DescriptionList";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
+import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
 import { useUrlParams } from "../../ui/useUrlParams";
@@ -29,6 +30,9 @@ export function useServerNames(): Map<string, string> {
   const nodes = useRunners();
   return useMemo(() => new Map((nodes.data ?? []).map((n) => [n.id, n.hostname])), [nodes.data]);
 }
+
+/** Below this width (a tablet, the column beside the context panel) the rows are a list: the names keep their one line. */
+const LIST_BELOW = 940;
 
 const FILTER_PARAMS = { node: "server", repo: "repo", state: "state" } as const;
 
@@ -87,10 +91,9 @@ export function GHRunnersPage() {
     {
       key: "name",
       header: t("ghRunners.colName"),
-      // Not the ellipsis "cell-main": a runner name is kdv-<server>-<id>, the id is what tells runners apart.
       className: "gh-col-name",
       sortValue: (r) => r.name,
-      render: (r) => <Link to={`/github-runners/${encodeURIComponent(r.id)}`}>{r.name}</Link>,
+      render: (r) => <RunnerLink r={r} />,
     },
     {
       key: "repo",
@@ -108,63 +111,23 @@ export function GHRunnersPage() {
       key: "server",
       header: t("ghRunners.colServer"),
       sortValue: (r) => names.get(r.nodeId) ?? r.nodeId,
-      hideBelow: 900,
+      hideBelow: 1040,
       render: (r) => <Name>{names.get(r.nodeId) ?? t("ghRunners.unknownServer")}</Name>,
     },
     {
       key: "state",
       inList: "status",
       header: t("ghRunners.colState"),
+      className: "gh-col-state",
       sortValue: (r) => r.actual,
-      render: (r) => (
-        <>
-          <StateBadge state={r.actual} />
-          {/* A warning of the GitHub column, which a narrow table and a phone do not show. */}
-          {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
-          {/* What the Control Plane wants is news only when the runner is not doing it. */}
-          {(r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual)) && (
-            <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>
-          )}
-          {r.operation && (
-            <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
-          )}
-        </>
-      ),
+      render: (r) => <StateCell r={r} />,
     },
-    { key: "reason", inList: "facts", header: t("ghRunners.colReason"), className: "gh-col-reason", render: (r) => <ReasonCell r={r} /> },
-    { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} />, hideBelow: 880 },
-    { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1100, className: "cell-nowrap" },
-    {
-      key: "labels",
-      header: t("ghRunners.colLabels"),
-      hideBelow: 1200,
-      render: (r) =>
-        r.labels.length ? (
-          <ul className="gh-labels">
-            {r.labels.map((l) => (
-              <li key={l}>
-                <code>{l}</code>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="muted">{t("ghRunners.noLabels")}</span>
-        ),
-    },
-    {
-      key: "github",
-      header: t("ghRunners.colGitHub"),
-      hideBelow: 1000,
-      render: (r) => (
-        <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-          {t(`ghRunners.registration_${r.registration}`)}
-        </Badge>
-      ),
-    },
+    { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} /> },
+    { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1240, className: "cell-nowrap" },
     {
       key: "changed",
       header: t("ghRunners.colChanged"),
-      hideBelow: 960,
+      hideBelow: 1400,
       className: "cell-nowrap",
       sortValue: (r) => r.reportedAt ?? r.updatedAt,
       render: (r) => <RelativeTime iso={r.reportedAt ?? r.updatedAt} />,
@@ -179,16 +142,16 @@ export function GHRunnersPage() {
 
   return (
     <>
-      <PageHeading>{t("ghRunners.title")}</PageHeading>
-      <Intro text={t("ghRunners.intro")} more={t("ghRunners.introMore")} />
-      <Section
-        title={t("ghRunners.listTitle")}
-        actions={
+      <PageHeader
+        title={t("ghRunners.title")}
+        action={
           <Link className={buttonClass(all && all.length === 0 ? "secondary" : "primary")} to="/github-runners/new">
             {t("ghRunners.deploy")}
           </Link>
         }
-      >
+      />
+      <Intro text={t("ghRunners.intro")} more={t("ghRunners.introMore")} />
+      <div className="gh-list">
         {all && all.length > 0 && (
           <>
             <FilterBar
@@ -225,7 +188,7 @@ export function GHRunnersPage() {
               <label className="gh-selectall">
                 <input
                   type="checkbox"
-                  className="gh-check"
+                  className="gh-check gh-check-all"
                   checked={allShownPicked}
                   disabled={!shown?.length}
                   onChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
@@ -236,7 +199,6 @@ export function GHRunnersPage() {
                 {t("ghRunners.shown", { count: shown?.length ?? 0, total: all.length })}
               </p>
             </div>
-            <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />
           </>
         )}
         <DataTable
@@ -245,14 +207,15 @@ export function GHRunnersPage() {
           rows={shown}
           rowKey={(r) => r.id}
           initialSort={{ key: "name", dir: "asc" }}
-          listBelow={DENSE_LIST_BELOW}
+          listBelow={LIST_BELOW}
+          details={{ label: t("ui.details"), name: (r) => r.name, render: (r) => <RunnerDetails r={r} />, withDropped: true }}
           className="gh-table"
           error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={
             filtered ? (
-              <EmptyState title={t("ghRunners.noMatch")} mood="none" level={3} />
+              <EmptyState title={t("ghRunners.noMatch")} mood="none" level={2} />
             ) : (
-              <EmptyState title={t("ghRunners.empty")} level={3}>
+              <EmptyState title={t("ghRunners.empty")} level={2}>
                 <p className="muted">{t("ghRunners.emptyHint")}</p>
                 <Link className={buttonClass("primary")} to="/github-runners/new">
                   {t("ghRunners.deployFirst")}
@@ -261,23 +224,94 @@ export function GHRunnersPage() {
             )
           }
         />
-      </Section>
+        <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />
+      </div>
     </>
   );
 }
 
-/** The reason label and, for a runner that is not running, a short line on what brings it back. */
-function ReasonCell({ r }: { r: GHRunner }) {
+/**
+ * KIN-276: the runner's name on one line. It is kdv-<server>-<id>: what has no room is cut from the server's part, as the
+ * id is what tells runners apart; the link keeps the whole name.
+ */
+function RunnerLink({ r }: { r: GHRunner }) {
+  const at = r.name.lastIndexOf("-");
+  return (
+    <Link className="gh-name" to={`/github-runners/${encodeURIComponent(r.id)}`} title={r.name} aria-label={r.name}>
+      {at > 0 && <span className="gh-name-head">{r.name.slice(0, at)}</span>}
+      <span className="gh-name-id">{r.name.slice(Math.max(at, 0))}</span>
+    </Link>
+  );
+}
+
+/**
+ * The state and, under it, what explains it: the running operation, the reason, or what is wanted instead. What to do about
+ * a repository that became public is a matter of safety, so it is not left to the details.
+ */
+function StateCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
-  const texts = reasonTexts(t, i18n.language, r.reason);
-  if (!texts) return <span className="muted">—</span>;
+  const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
-      <span className="gh-reason">
-        <ReasonLabel reason={r.reason} />
-      </span>
-      <span className="muted gh-sub">{texts.resume}</span>
+      <StateBadge state={r.actual} />
+      {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
+      {r.operation && (
+        <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
+      )}
+      {r.reason && (
+        <span className="gh-sub">
+          <ReasonLabel reason={r.reason} />
+        </span>
+      )}
+      {r.reason === "public_repository" && <span className="muted gh-sub">{reasonTexts(t, i18n.language, r.reason)?.resume}</span>}
+      {!r.operation && !r.reason && wanted && (
+        <span className="muted gh-sub">{t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}</span>
+      )}
     </>
+  );
+}
+
+/** What a row has no room for: why the runner stands still and what brings it back, what is wanted, GitHub's side. */
+function RunnerDetails({ r }: { r: GHRunner }) {
+  const { t, i18n } = useTranslation();
+  const texts = reasonTexts(t, i18n.language, r.reason);
+  return (
+    <DescriptionList
+      items={[
+        ...(texts
+          ? [
+              { key: "reason", label: t("ghRunners.colReason"), value: <ReasonLabel reason={r.reason} /> },
+              { key: "resume", label: t("ghRunners.howToResume"), value: texts.resume },
+            ]
+          : []),
+        { key: "wanted", label: t("ghRunners.colWanted"), value: desiredLabel(t, r) },
+        ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) }] : []),
+        {
+          key: "github",
+          label: t("ghRunners.colGitHub"),
+          value: (
+            <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
+              {t(`ghRunners.registration_${r.registration}`)}
+            </Badge>
+          ),
+        },
+        {
+          key: "labels",
+          label: t("ghRunners.colLabels"),
+          value: r.labels.length ? (
+            <ul className="gh-labels">
+              {r.labels.map((l) => (
+                <li key={l}>
+                  <code>{l}</code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="muted">{t("ghRunners.noLabels")}</span>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -290,6 +324,7 @@ const BULK: { op: BulkOp; key: "Start" | "Stop" | "ForceStop" | "Remove"; danger
 ];
 
 /**
+ * The bar at the bottom edge while runners are selected (KIN-276): in reach from any row, and it moves none of them.
  * Start, stop, force-stop or remove the selected runners, after a confirmation that names them; force-stop and remove
  * ask for a step-up first (403 step_up_required), then run once granted. Per-runner refusals are listed.
  */
@@ -302,6 +337,16 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
   const [stepUp, setStepUp] = useState<{ op: BulkOp; targets: GHRunner[]; scope: string; methods: StepUpMethod[] } | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string }[]>([]);
   const [error, setError] = useState<string>();
+  // The pressed button goes away with the bar: the focus goes to "Select all", where the next selection starts.
+  const leaving = useRef(false);
+  const shown = picked.length > 0 || failed.length > 0 || !!error;
+  useEffect(() => {
+    if (shown || !leaving.current) return;
+    leaving.current = false;
+    // Without runners there is nothing to select: then the page's heading.
+    const next = document.querySelector<HTMLElement>(".gh-check-all:enabled") ?? document.querySelector<HTMLElement>("h1");
+    next?.focus({ preventScroll: true });
+  }, [shown]);
   const keyOf = (op: BulkOp) => BULK.find((b) => b.op === op)!.key;
 
   async function run(op: BulkOp, targets: GHRunner[] = picked) {
@@ -321,6 +366,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       );
       if (ok > 0) notify(t("ghRunners.bulkDone", { count: ok }));
       // Only the runners it could not reach stay selected, ready for another try.
+      leaving.current = bad.length === 0;
       onKeep(bad.map((x) => x.id));
     } catch (e) {
       const su = stepUpRequired(e);
@@ -331,31 +377,48 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
     }
   }
 
+  const close = () => {
+    setFailed([]);
+    setError(undefined);
+    leaving.current = true;
+    onClear();
+  };
+
   return (
     <>
-      <FormAlert message={error} />
-      {failed.length > 0 && (
-        <div className="warning gh-bulk-failed" role="alert">
-          <p>{t("ghRunners.bulkFailed")}</p>
-          <ul>
-            {failed.map((f) => (
-              <li key={f.id}>{f.text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {picked.length > 0 && (
-        <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
-          <span className="gh-bulk-count">{t("ghRunners.selected", { count: picked.length })}</span>
-          {BULK.map((b) => (
-            <Button key={b.op} size="sm" variant={b.danger ? "danger" : undefined} disabled={bulk.isPending} onClick={() => setConfirm(b.op)}>
-              {t(`ghRunners.bulk${b.key}`)}
+      {shown && (
+        <div className="gh-bulkbar">
+          <FormAlert message={error} />
+          {failed.length > 0 && (
+            <div className="warning gh-bulk-failed" role="alert">
+              <p>{t("ghRunners.bulkFailed")}</p>
+              <ul>
+                {failed.map((f) => (
+                  <li key={f.id}>{f.text}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {picked.length > 0 ? (
+            <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
+              <span className="gh-bulk-count" aria-live="polite">
+                {t("ghRunners.selected", { count: picked.length })}
+              </span>
+              <Button size="sm" variant="ghost" className="gh-bulk-clear" onClick={close}>
+                {t("ghRunners.clearSelection")}
+              </Button>
+              {BULK.map((b) => (
+                <Button key={b.op} size="sm" variant={b.danger ? "danger" : undefined} disabled={bulk.isPending} onClick={() => setConfirm(b.op)}>
+                  {t(`ghRunners.bulk${b.key}`)}
+                </Button>
+              ))}
+            </Toolbar>
+          ) : (
+            <Button size="sm" onClick={close}>
+              {t("ghRunners.dismiss")}
             </Button>
-          ))}
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            {t("ghRunners.clearSelection")}
-          </Button>
-        </Toolbar>
+          )}
+        </div>
       )}
       {confirm && (
         <ConfirmDialog

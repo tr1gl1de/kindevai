@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { NodeBudget, NodeMetrics, NodePolicy, NodeSchedule, Runner } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { defaultPolicy } from "./policy";
 
@@ -75,7 +75,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.clear(cpu);
     await fill(user, cpu, "90");
     expect(within(form).getByText(/Resuming needs lower CPU use than suspending/)).toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Save policy" }));
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Please fix 2 fields.")).toBeInTheDocument();
     expect(puts).toBe(0);
     await expectAccessible(container);
@@ -103,10 +103,10 @@ describe("server resource policy editor (KIN-220)", () => {
     await fill(user, psi, "0,5");
     await user.click(within(form).getByRole("checkbox", { name: /Resume runners automatically/ }));
     expect(within(form).getByText(/Automatic resume is off/)).toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Save policy" }));
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ policy: { ...defaultPolicy(), autoResume: false, suspend: { ...defaultPolicy().suspend, psiMemorySomeAvg60: 0.5 } }, budget: { cpuMillis: 6500, memoryBytes: 16e9 } });
-    await expectStatus("Policy saved. The server applies it within seconds.");
+    await expectStatus("Saved. The server applies it within seconds.");
   });
 
   it("edits the schedule with a window across midnight and the boot policy", async () => {
@@ -121,7 +121,7 @@ describe("server resource policy editor (KIN-220)", () => {
     );
     const user = userEvent.setup();
     const { container } = await renderApp("/machines/n1/policy");
-    const form = await screen.findByRole("form", { name: "Schedule" });
+    const form = await screen.findByRole("form", { name: "Resource policy" });
     await user.click(within(form).getByRole("radio", { name: "Only on a schedule" }));
     const tz = within(form).getByLabelText("Time zone");
     await user.clear(tz);
@@ -136,7 +136,7 @@ describe("server resource policy editor (KIN-220)", () => {
     await user.selectOptions(within(form).getByLabelText("After the server boots"), "stay_off");
     expect(within(form).getByText(/scheduled start is not instant/)).toBeInTheDocument();
     await expectAccessible(container);
-    await user.click(within(form).getByRole("button", { name: "Save schedule" }));
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(bodies).toEqual([{ schedule: { timezone: "Europe/Berlin", windows: [{ days: ["fri"], start: "22:00", stop: "06:00" }] }, onBoot: "stay_off" }]),
     );
@@ -148,15 +148,164 @@ describe("server resource policy editor (KIN-220)", () => {
     server.use(http.put("/api/runners/n1/schedule", () => (puts++, json({}))));
     const user = userEvent.setup();
     await renderApp("/machines/n1/policy");
-    const form = await screen.findByRole("form", { name: "Schedule" });
+    const form = await screen.findByRole("form", { name: "Resource policy" });
     await user.click(within(within(form).getByRole("group", { name: "Window 1" })).getByRole("checkbox", { name: "Mon" }));
     const tz = within(form).getByLabelText("Time zone");
     await user.clear(tz);
     await fill(user, tz, "Mars/Olympus");
-    await user.click(within(form).getByRole("button", { name: "Save schedule" }));
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await within(form).findByText("Choose at least one day.")).toBeInTheDocument();
     expect(within(form).getByText("Enter a known time zone name, e.g. Europe/Berlin.")).toBeInTheDocument();
     expect(puts).toBe(0);
+  });
+
+  it("puts the budget and the schedule first and keeps the thresholds closed (KIN-276)", async () => {
+    serve();
+    const user = userEvent.setup();
+    const { container } = await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    expect(within(form).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["CI budget", "Schedule", "Automatic management", "Fine tuning"]);
+    const tuning = within(form).getByRole("heading", { level: 2, name: "Fine tuning" }).closest("details")!;
+    expect(tuning).not.toHaveAttribute("open");
+    expect(within(tuning).getByText("Recommended thresholds")).toBeInTheDocument();
+    // Killing running jobs is a choice that stays in view, not a threshold.
+    expect(within(form).getByRole("checkbox", { name: /Force-stop busy runners/ }).closest("details")).toBeNull();
+    const save = within(form).getByRole("button", { name: "Save changes" });
+    expect(save.closest(".form-footer")).not.toHaveClass("sticky");
+    const cpu = within(form).getByLabelText("CPU");
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    expect(save.closest(".form-footer")).toHaveClass("sticky");
+    expect(within(tuning).getByText("Recommended thresholds")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("opens the fine tuning at a threshold that is wrong", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const tuning = within(form).getByRole("heading", { level: 2, name: "Fine tuning" }).closest("details")!;
+    await user.click(within(tuning).getByRole("heading", { level: 2 }));
+    const suspendCpu = within(form).getByLabelText("CPU use above, %");
+    await user.clear(suspendCpu);
+    await fill(user, suspendCpu, "101");
+    expect(within(tuning).getByText("Changed thresholds")).toBeInTheDocument();
+    await user.click(within(tuning).getByRole("heading", { level: 2 }));
+    await waitFor(() => expect(tuning).not.toHaveAttribute("open"));
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(tuning).toHaveAttribute("open"));
+    await waitFor(() => expect(suspendCpu).toHaveFocus());
+  });
+
+  it("saves the policy and the schedule together, and keeps the one that was refused", async () => {
+    serve();
+    const bodies: string[] = [];
+    let refuse = true;
+    server.use(
+      http.put("/api/runners/n1/resource-policy", async ({ request }) => {
+        const b = (await request.json()) as NodePolicy;
+        bodies.push("policy");
+        return json({ policy: b.policy, budget: b.budget, default: false, updatedAt: "2026-12-01T09:00:00Z" });
+      }),
+      http.put("/api/runners/n1/schedule", async ({ request }) => {
+        bodies.push("schedule");
+        return refuse ? apiError(422, "validation") : json((await request.json()) as NodeSchedule);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const cpu = within(form).getByLabelText("CPU");
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    await user.selectOptions(within(form).getByLabelText("After the server boots"), "stay_off");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(await within(form).findByText(/^The schedule is not saved\..* Everything else is saved\.$/)).toBeInTheDocument();
+    expect(within(form).queryByText(/The budget and the rules are not saved/)).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("After the server boots")).toHaveValue("stay_off");
+    expect(within(form).getByLabelText("CPU")).toHaveValue("6");
+    refuse = false;
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await expectStatus("Saved. The server applies it within seconds.");
+    expect(bodies).toEqual(["policy", "schedule", "schedule"]); // what is saved is not sent again
+  });
+
+  it("keeps what is typed while the save is on its way", async () => {
+    serve();
+    let answer = () => {};
+    server.use(
+      http.put("/api/runners/n1/resource-policy", async ({ request }) => {
+        const b = (await request.json()) as NodePolicy;
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json({ policy: b.policy, budget: b.budget, default: false, updatedAt: "2026-12-01T09:00:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const [cpu, memory] = [within(form).getByLabelText("CPU"), within(form).getByLabelText("Memory, GB")];
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await user.clear(memory);
+    await fill(user, memory, "12");
+    answer();
+    await expectStatus("Saved. The server applies it within seconds.");
+    expect(cpu).toHaveValue("6");
+    expect(memory).toHaveValue("12");
+    expect(within(form).getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("does not put old values back over a change made elsewhere", async () => {
+    serve();
+    const bodies: NodePolicy[] = [];
+    server.use(
+      http.put("/api/runners/n1/resource-policy", async ({ request }) => {
+        const b = (await request.json()) as NodePolicy;
+        bodies.push(b);
+        return json({ ...b, default: false, updatedAt: "2026-12-01T09:00:00Z" });
+      }),
+    );
+    const user = userEvent.setup();
+    const { client } = await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const cpu = within(form).getByLabelText("CPU");
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    // Another tab changes the memory budget; this page reads the policy again.
+    server.use(http.get("/api/runners/n1/resource-policy", () => json({ policy: defaultPolicy(), default: false, budget: { cpuMillis: 8000, memoryBytes: 10e9 }, updatedAt: null })));
+    await client.invalidateQueries({ queryKey: ["runners", "n1", "resource-policy"] });
+    await waitFor(() => expect(within(form).getByLabelText("Memory, GB")).toHaveValue("10"));
+    expect(cpu).toHaveValue("6");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(bodies.map((b) => b.budget)).toEqual([{ cpuMillis: 6000, memoryBytes: 10e9 }]));
+  });
+
+  it("resets the thresholds and keeps the typed budget", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const [cpu, suspendCpu] = [within(form).getByLabelText("CPU"), within(form).getByLabelText("CPU use above, %")];
+    await user.clear(cpu);
+    await fill(user, cpu, "6");
+    await user.clear(suspendCpu);
+    await fill(user, suspendCpu, "70");
+    expect(within(form).getByText("Changed thresholds")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Reset thresholds to defaults" }));
+    expect(suspendCpu).toHaveValue("85");
+    expect(cpu).toHaveValue("6");
+    expect(within(form).getByText("Recommended thresholds")).toBeInTheDocument();
+  });
+
+  it("keeps the budget usable when the schedule cannot be read", async () => {
+    serve();
+    server.use(http.get("/api/runners/n1/schedule", () => apiError(403, "forbidden")));
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    expect(within(within(form).getByRole("region", { name: "Schedule" })).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(form).getByLabelText("CPU")).toHaveValue("8");
   });
 
   it("links the editor from the server's policy tab", async () => {
@@ -167,6 +316,11 @@ describe("server resource policy editor (KIN-220)", () => {
     );
     await renderApp("/machines/n1?tab=limits");
     expect(await screen.findByRole("link", { name: "Edit policy, budget and schedule" })).toHaveAttribute("href", "/machines/n1/policy");
+    // KIN-276: what an Owner sets comes before the thresholds.
+    const card = screen.getByRole("region", { name: "Resource policy" });
+    expect(within(card).getAllByRole("term").slice(0, 2).map((x) => x.textContent)).toEqual(["CI budget", "Schedule"]);
+    expect(within(card).getByText("8 CPU · 16 GB")).toBeInTheDocument();
+    expect(within(card).getByText("Always")).toBeInTheDocument();
   });
 
   it("shows the editor in Russian", async () => {

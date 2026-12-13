@@ -73,6 +73,8 @@ Keep the originals somewhere else. Whoever runs the server can [change these tim
 
 **History** lists who changed what, the agent included.
 
+To delete the card, open the **…** menu next to its title.
+
 ## Limits { #limits }
 
 | What | Limit for one card |

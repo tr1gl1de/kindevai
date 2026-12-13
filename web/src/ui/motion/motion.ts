@@ -1,5 +1,5 @@
 /** The motion tokens of styles/tokens.css, for what scripts start (motion.test.tsx keeps them equal). */
-export const DURATION = { fast: 120, base: 180 };
+export const DURATION = { fast: 120, base: 180, slow: 240 };
 export const EASE = { enter: "cubic-bezier(0, 0, 0.2, 1)", move: "cubic-bezier(0.2, 0, 0, 1)" };
 
 /** Where an element comes from. Only what the compositor moves: nothing is laid out again (RFC KIN-A-35, section 6). */

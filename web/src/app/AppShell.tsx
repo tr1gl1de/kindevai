@@ -17,6 +17,7 @@ import { NavGroup, NavItem } from "./NavLinks";
 import { page } from "./page";
 import { ProjectTree } from "./ProjectTree";
 import { Search } from "./Search";
+import { SetupReminder } from "./SetupReminder";
 import { TabBar } from "./TabBar";
 import { UserMenu } from "./UserMenu";
 
@@ -90,6 +91,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
               ))}
             </NavGroup>
           ))}
+          {owner && <SetupReminder />}
           {column && <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />}
         </nav>
       )}

@@ -17,7 +17,7 @@ const unavailable = (s: GHRunnerActual): s is (typeof UNAVAILABLE)[number] => (U
 export const REASONS = [
   "cpu_pressure", "memory_pressure", "disk_pressure", "io_pressure", "network_pressure", "schedule", "manual",
   "host_shutdown", "unknown_metrics", "registration_lost", "connectivity", "image_pull_failed", "repo_unavailable",
-  "job_force_terminated",
+  "public_repository", "job_force_terminated",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 

@@ -25,6 +25,12 @@ export interface SetupGuide {
   dismissedAt: string | null;
   /** Some project, however many there are, has a registered repository (KIN-162). */
   hasRepository: boolean;
+  /** The repository the guide works with, the first one registered; ready: GitHub confirmed it and its branch (KIN-282). */
+  repository: { projectId: string; fullName: string; integrationBranch: string; ready: boolean } | null;
+  /** Some task got as far as a pull request: setup is finished (KIN-282). */
+  hasPullRequest: boolean;
+  /** The guide's latest sample task, "" when none was started (KIN-282). */
+  sampleTaskId: string;
   /** Some project takes its tasks from YouTrack (KIN-268). */
   usesYouTrack: boolean;
   /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
@@ -770,6 +776,8 @@ export interface RepositoryGitHub {
   protection: "unknown" | "protected" | "unprotected";
   /** Existing main/master without a ruleset or branch protection. */
   unprotected: string[];
+  /** The integration branch is not on GitHub, so no work can start from it (KIN-282). */
+  branchMissing?: boolean;
   /** The last read from GitHub; failure codes as in ConnectionCheck plus not_installed. */
   sync: ConnectionCheck;
 }
@@ -2315,7 +2323,7 @@ export interface IssueTask {
   blockReason?: WaitReason;
 }
 
-/** A card on the board (no description). blockedBy = keys of open cards blocking it. */
+/** A card on the board (no description). blockedBy = keys of open cards blocking it; blocks (board only) = of those it blocks. */
 export interface IssueCard {
   id: string;
   key: string;
@@ -2330,6 +2338,7 @@ export interface IssueCard {
   estimateMinutes?: number;
   blockedNote?: string;
   blockedBy?: string[];
+  blocks?: string[];
   task?: IssueTask;
   /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
   blockers?: CardBlocker[];

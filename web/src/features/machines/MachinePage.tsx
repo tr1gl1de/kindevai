@@ -45,7 +45,7 @@ import { useGovernorDecisions, useManagedRunners, useNodeBudget, useNodeMetrics,
 import { AllocationCard, DecisionsCard, InventoryCard, PolicyCard, UsageCard, WorkloadsCard } from "../servers/nodeCards";
 import { MachineStatus } from "./MachineStatus";
 import { Overview } from "./Overview";
-import { show } from "./show";
+import { show, useKeepFocus } from "./show";
 import "./machines.css";
 
 const TABS = ["overview", "work", "github", "limits", "storage", "access"] as const;
@@ -87,6 +87,7 @@ function Machine({ runner: r }: { runner: Runner }) {
   const checks = useRunnerChecks(5_000);
   const managed = useManagedRunners(r.id);
   const ids = tabsOf(r);
+  useKeepFocus(r.status);
   const tab = ids.find((x) => x === params.get("tab")) ?? ids[0]!;
   const [atTerminal, setAtTerminal] = useState(false);
   const open = (next: string, terminal = false) => {

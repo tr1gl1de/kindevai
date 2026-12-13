@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CLIStatus, Me, NodeMetrics, Runner, RunnerCheck } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
 const GiB = 1024 ** 3;
 const at = "2026-12-12T10:00:00Z";
@@ -111,7 +111,7 @@ describe("the list of machines", () => {
     expect(r.querySelectorAll("td .badge, th .badge")).toHaveLength(1);
     expect(within(r).getByText("Online")).toBeInTheDocument();
     expect(within(r).queryByRole("link", { name: /Set up/ })).not.toBeInTheDocument();
-    expect(await within(await row("fresh")).findByText("Public IPv4, AI CLI sign-in")).toBeInTheDocument();
+    expect(await within(await row("fresh")).findByText("Public IPv4, AI CLI")).toBeInTheDocument();
     expect(within(await row("fresh")).getByRole("link", { name: "Set up fresh" })).toHaveAttribute("href", "/machines/r2");
     expect(within(await row("waits")).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(await row("waits")).getByText("Approval")).toBeInTheDocument(); // first things first
@@ -213,6 +213,29 @@ describe("what a machine still needs, on its first tab", () => {
     // It stays within reach, to change or to skip later.
     await user.click(await tab("Access and details"));
     expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+  });
+
+  it("keeps what is typed when the address turns right by itself", async () => {
+    const now = serve([ready], [{ ...passed, state: "failed", code: "egress_ip_mismatch" }]);
+    await renderApp("/machines/r1");
+    expect(within(await setup()).getByText(/AI is paused on it/)).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "Public IPv4 for AI" });
+    const user = userEvent.setup();
+    await user.click(within(card).getByText("Enter addresses"));
+    const field = within(card).getByRole("textbox", { name: /IPv4/ });
+    await user.clear(field);
+    await fill(user, field, "198.51.100.0/28");
+    now.checks = [passed];
+    await waitFor(() => expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument(), { timeout: 10_000 });
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue("198.51.100.0/28");
+  });
+
+  it("offers no install on a disabled machine", async () => {
+    serve([{ ...ready, status: "disabled", clis: [cli("claude", { installed: false })] }]);
+    await renderApp("/machines/r1");
+    await setup();
+    expect(screen.queryByRole("button", { name: /Install/ })).not.toBeInTheDocument();
   });
 
   it("offers installing a CLI when none can work, and only folds the how-to of a second one away", async () => {
@@ -340,6 +363,7 @@ describe("every action of the two former pages", () => {
     await user.click(within(screen.getByRole("alertdialog", { name: "Revoke build-01?" })).getByRole("button", { name: "Revoke" }));
     await expectStatus("build-01 is revoked.");
     expect(screen.getByText(/can never connect again/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "build-01" })).toHaveFocus()); // the button is gone
     expect(screen.getAllByRole("tab").map((x) => x.textContent)).toEqual(["Access and details", "Limits and policy"]);
     expect(screen.queryByRole("button", { name: /Revoke|Disable|Save projects|Open terminal/ })).not.toBeInTheDocument();
     await expectAccessible(container);

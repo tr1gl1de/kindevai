@@ -29,6 +29,7 @@ import { cpuPercent, filesystemPercent, listedServers, mainFilesystem, memoryPer
 import { UsageMeter } from "../servers/NodeMeters";
 import { MachineStatus } from "./MachineStatus";
 import { missing, type Step } from "./readiness";
+import { useKeepFocus } from "./show";
 import "./machines.css";
 
 /** A machine just added comes online without a reload; an agent update or a step of its setup shows sooner. */
@@ -204,6 +205,7 @@ function PendingTokens() {
   const [error, setError] = useState<string>();
   const motion = useListMotion();
   const pending = tokens.data?.filter((tok) => tok.state === "pending") ?? [];
+  useKeepFocus(pending.length);
 
   async function run(tok: EnrollmentToken) {
     setError(undefined);

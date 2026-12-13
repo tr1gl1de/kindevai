@@ -5,7 +5,7 @@ import { missing, stepsOf } from "./readiness";
 const cli = (name: string, x: Partial<CLIStatus>): CLIStatus => ({ name, installed: true, version: "1.0.0", login: "signed_in", reportedAt: null, signIn: null, ...x });
 const machine = (x: Partial<Runner> = {}) =>
   ({ id: "r1", status: "approved", availability: "online", projects: [{ id: "p1", name: "Alpha" }], clis: [cli("claude", {})], ...x }) as Runner;
-const check = (x: Partial<RunnerCheck> = {}) => ({ runnerId: "r1", mode: "check", state: "passed", ...x }) as RunnerCheck;
+const check = (x: Partial<RunnerCheck> = {}) => ({ runnerId: "r1", mode: "check", supported: true, state: "passed", ...x }) as RunnerCheck;
 const states = (r: Runner, c?: RunnerCheck) => Object.fromEntries(stepsOf(r, c).map((s) => [s.step, s.state]));
 
 describe("what a machine still needs before it gets work", () => {
@@ -22,8 +22,13 @@ describe("what a machine still needs before it gets work", () => {
   it("is the IPv4 until it is confirmed or skipped, and again while the address does not match", () => {
     expect(missing(machine(), check({ mode: "undecided", state: "unknown" }))).toEqual(["ipv4"]);
     expect(missing(machine(), check({ state: "failed" }))).toEqual(["ipv4"]);
-    expect(missing(machine(), check({ state: "unknown" }))).toEqual([]); // checked before every start
+    expect(states(machine(), check({ state: "unknown" })).ipv4).toBe("unknown"); // not reported yet: neither ready nor missing
     expect(missing(machine(), check({ mode: "legacy", state: "failed" }))).toEqual([]); // works without the check
+  });
+
+  it("is the IPv4 when the agent is too old for the check that was chosen, but not once it is skipped", () => {
+    expect(missing(machine(), check({ supported: false, state: "unknown" }))).toEqual(["ipv4"]);
+    expect(missing(machine(), check({ mode: "skip", supported: false, state: "unknown" }))).toEqual([]);
   });
 
   it("is a CLI only when the machine said that none of them can work", () => {

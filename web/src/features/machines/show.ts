@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 /** Takes the reader to a card of the page: in view and with the focus. */
 export function show(selector: string) {
   const card = document.querySelector<HTMLElement>(selector);
@@ -5,4 +7,18 @@ export function show(selector: string) {
   card.tabIndex = -1;
   card.focus({ preventScroll: true });
   card.scrollIntoView?.({ block: "start" });
+}
+
+/**
+ * When `state` changes, the control that was pressed may be gone with the old one: then the element `next` finds, or the
+ * page's heading, gets the focus instead of nothing.
+ */
+export function useKeepFocus(state: string | number, next?: string) {
+  const before = useRef(state);
+  useEffect(() => {
+    if (before.current === state) return;
+    before.current = state;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    ((next && document.querySelector<HTMLElement>(next)) || document.querySelector<HTMLElement>("h1"))?.focus();
+  }, [before, state, next]);
 }

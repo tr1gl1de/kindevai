@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { NodeMetrics, Runner } from "../../api/types";
@@ -27,6 +27,7 @@ import { UsageMeter } from "../servers/NodeMeters";
 import type { MachineTab } from "./MachinePage";
 import { missing } from "./readiness";
 import { Approval, Setup } from "./Setup";
+import { useKeepFocus } from "./show";
 
 /**
  * Is the machine all right, and what to do if not (KIN-275): what it still needs before it gets work, with the controls
@@ -43,32 +44,27 @@ export function Overview({ runner: r, metrics, checks, managed, onOpen }: {
   const loading = useFirstLoad(checks, metrics, managed, queues);
   const check = checks.data?.find((c) => c.runnerId === r.id);
   const todo = missing(r, check);
-  const root = useRef<HTMLDivElement>(null);
-  const left = todo.join();
-  const before = useRef(left);
-  useEffect(() => {
-    if (before.current === left) return;
-    before.current = left;
-    // A finished step takes its card away, and with it the control that had the focus.
-    if (!document.activeElement || document.activeElement === document.body) {
-      (root.current?.querySelector<HTMLElement>(".machine-setup") ?? document.querySelector<HTMLElement>("h1"))?.focus();
-    }
-  }, [left, before, root]);
+  // Stays until the Owner decides again: an address that turns right by itself must not take away what is being typed.
+  const [ipv4Since, setIpv4Since] = useState<string | null>();
+  const needsIpv4 = todo.includes("ipv4");
+  if (needsIpv4 && check && ipv4Since !== check.decidedAt) setIpv4Since(check.decidedAt);
+  const showIpv4 = needsIpv4 || (!!check && ipv4Since === check.decidedAt) || (checks.isError && !check);
+  useKeepFocus(todo.join(), ".machine-setup"); // a finished step may take its card away
 
   if (loading) return <Skeleton variant="card" lines={6} />;
   return (
-    <div ref={root} className="machine-stack">
+    <div className="machine-stack">
       <Setup runner={r} check={check} onOpen={onOpen} />
       {r.status === "pending" ? (
         <Approval runner={r} />
       ) : (
         <>
-          {(todo.includes("ipv4") || (checks.isError && !check)) && <EgressCheckSection runner={r} />}
+          {showIpv4 && <EgressCheckSection runner={r} />}
           <AgentUpdateCard runner={r} onlyAttention />
           <Load q={metrics} />
           <div className="machine-columns">
             <Now runner={r} queues={queues} managed={managed} onOpen={onOpen} />
-            <CliSetupCard runner={r} />
+            {r.status === "approved" && <CliSetupCard runner={r} />}
           </div>
         </>
       )}

@@ -213,7 +213,7 @@ describe("the guide to the first task (KIN-282)", () => {
     state.runners = [runner()];
     await waitFor(() => expect(toggle(/AI program signed in/)).toBeInTheDocument(), { timeout: 8000 });
     expect(within(row(/AI program signed in/)).getByText("Claude Code", { selector: ".setup-fact" })).toBeInTheDocument();
-  }, 40_000);
+  });
 
   it("keeps the one-time token on screen when a background poll fails", async () => {
     panel(connected);

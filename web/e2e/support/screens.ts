@@ -73,6 +73,11 @@ async function openDialog(page: Page, button: string) {
   await page.locator("dialog[open]").waitFor();
 }
 
+async function openPalette(page: Page) {
+  await openDialog(page, ".search button");
+  await page.locator(".palette-row").first().waitFor();
+}
+
 /** KIN-279: one profile for everything, a rule for one program, a test that passed and one that failed. */
 const office = {
   id: "office", name: "Office proxy", proxy: { scheme: "http", host: "proxy.example.com", port: 3128, username: "kindevai", url: "http://kindevai@proxy.example.com:3128" },
@@ -160,6 +165,16 @@ export const screens: Screen[] = [
     open: async (page) => {
       await page.locator(".tab-bar button").click();
       await page.locator(".nav-sheet").waitFor();
+    },
+  },
+  // KIN-283: the command palette as it opens, and with something typed
+  { name: "palette", path: () => "/projects", open: openPalette },
+  {
+    name: "palette-results",
+    path: () => "/projects",
+    open: async (page) => {
+      await openPalette(page);
+      await page.locator("dialog[open] input").fill("a");
     },
   },
   { name: "settings", path: () => "/settings" },

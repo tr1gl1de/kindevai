@@ -16,6 +16,7 @@ import { navPageOf, navSections } from "./navigation";
 import { NavGroup, NavItem } from "./NavLinks";
 import { page } from "./page";
 import { ProjectTree } from "./ProjectTree";
+import { Search } from "./Search";
 import { SetupReminder } from "./SetupReminder";
 import { TabBar } from "./TabBar";
 import { UserMenu } from "./UserMenu";
@@ -60,6 +61,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         </span>
         <DemoBadge />
         <div className="user-area">
+          <Search owner={owner} />
           <button
             ref={panel.buttonRef}
             type="button"

@@ -26,6 +26,7 @@
   }
   /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Context panel"). */
   .user-menu-login,
+  .search .button span,
   .panel-toggle-label {
     position: absolute;
     width: 1px;
@@ -56,4 +57,21 @@
     flex: none;
     max-width: none;
   }
+}
+
+/* KIN-283: the shortcut is for a keyboard; a tablet and a phone keep the width. */
+.search kbd {
+  color: var(--muted);
+}
+@media (max-width: 1023.98px) {
+  .search kbd {
+    display: none;
+  }
+}
+/* The palette did not load: the message stands at the bottom like a notice, not in the header. */
+.search .error-state {
+  position: fixed;
+  inset: auto var(--space-16) calc(var(--bottom-bar, 0px) + var(--space-16));
+  z-index: var(--z-toast);
+  background: var(--surface);
 }

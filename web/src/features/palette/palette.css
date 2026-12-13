@@ -1,0 +1,80 @@
+/* KIN-283: the command palette. Its height is fixed, so the field stays where it is while the results change. */
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  height: min(60dvh, 480px);
+}
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--muted);
+}
+.palette-field input {
+  flex: 1;
+  min-width: 0;
+}
+.palette-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.palette-list [cmdk-group-heading] {
+  padding: var(--space-8) var(--space-12) var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+}
+.palette-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--tap);
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.palette-row[aria-selected="true"] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.palette-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.palette-hint,
+.palette-status {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.palette-status {
+  flex: none;
+}
+.palette-note,
+.palette-note > p,
+.palette-failed > p {
+  margin: 0;
+}
+.palette-note {
+  padding: var(--space-8) var(--space-12);
+}
+.palette-failed {
+  margin-bottom: var(--space-12);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+/* A phone: the sheet is tall, so the results stand above the on-screen keyboard. */
+@media (max-width: 767.98px) {
+  .palette {
+    height: 75dvh;
+  }
+}

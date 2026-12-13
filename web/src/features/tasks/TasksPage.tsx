@@ -54,7 +54,10 @@ export function TasksPage() {
   const filtered = projectId !== "" || (state !== "" && state !== ALL);
   const canCreate = manageable.length > 0;
   // KIN-182: New task is the header's primary action; the form opens at the top of the page, not under the list.
-  const [creating, setCreating] = useState(false);
+  // The palette's "New task" (KIN-283) asks for it in the address.
+  const [opened, setCreating] = useState(false);
+  const asked = params.has("new");
+  const creating = opened || (asked && canCreate);
   const empty = !filtered && !finished && list.data?.tasks.length === 0; // the empty state offers New task itself
   const newButton = useRef<HTMLButtonElement>(null); // the header's button, or the empty state's
   // When the form closes (created or cancelled), focus returns to New task: the empty state's button may give way to the
@@ -63,6 +66,7 @@ export function TasksPage() {
   const close = (created: boolean) => {
     returnFocus.current = created ? "created" : "cancelled";
     setCreating(false);
+    if (asked) changeParams((p) => p.delete("new"));
   };
   useEffect(() => {
     if (!returnFocus.current || creating || !newButton.current) return;

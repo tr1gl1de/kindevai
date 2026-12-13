@@ -94,6 +94,7 @@
   grid-column: 1 / -1;
   min-height: 24px;
 }
+.search > .button,
 .panel-toggle {
   display: inline-flex;
   align-items: center;

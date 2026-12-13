@@ -123,4 +123,7 @@ flowchart LR
 | **Agents** | CLI routing, roles, limits. |
 | **Settings** | Setup guide, integrations, Telegram, users, network, storage, maintenance, audit log. |
 
+**Search** in the header (`Ctrl+K`, on a Mac `⌘K`) opens any of these pages, a project, a recent task or a machine by name, and
+starts a new task or adding a machine. You find only what you may see, and nothing is approved or deleted from there.
+
 Next: [Security model](security.md).

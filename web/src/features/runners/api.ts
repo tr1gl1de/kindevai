@@ -181,22 +181,6 @@ export function useRunnerAction(id: string) {
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
 export const useStorageMachine = (id: string, days: 7 | 30) => useQuery(storageMachine(id, days));
 
-/**
- * Loads all machines at once, for useFirstLoad: the page shows them together (KIN-271). Not whose code every
- * first visit would download with the shared library chunk.
- */
-export function useStorageMachines(ids: string[], days: 7 | 30) {
-  const qc = useQueryClient();
-  return useQuery({
-    queryKey: ["storage-machines", ids, days] as const,
-    enabled: ids.length > 0,
-    queryFn: async () => {
-      await Promise.all(ids.map((id) => qc.prefetchQuery(storageMachine(id, days)))); // a failure is the machine's own
-      return true;
-    },
-  });
-}
-
 const storageMachine = (id: string, days: 7 | 30) => ({
   queryKey: ["storage-machine", id, days] as const,
   refetchInterval: 5 * 60_000,

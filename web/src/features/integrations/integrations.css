@@ -74,3 +74,50 @@ textarea.code-value {
 .github-repos li {
   overflow-wrap: anywhere;
 }
+
+/* KIN-279: a card per connected system. */
+.systems {
+  display: grid;
+  gap: var(--space-16);
+}
+.systems > .card {
+  min-width: 0;
+}
+.system-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+}
+.system-address {
+  overflow-wrap: anywhere;
+}
+.system-rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.system-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  padding-block: var(--space-12);
+  border-top: 1px solid var(--border);
+}
+.system-row p,
+.system-row h4 {
+  margin: 0;
+}
+.system-row > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+/* In a dialog the form needs no surface of its own. */
+.dialog .github-connect {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}

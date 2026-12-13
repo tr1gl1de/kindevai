@@ -57,7 +57,7 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
         {t(v.stale ? "storage.stale" : "storage.reported", { date: formatDateTime(v.lastReportedAt, lng) })}
       </p>
       <ForecastTable v={v} />
-      {samples.length === 0 ? (
+      {samples.length < 2 ? ( // one measurement is a dot, not a history
         <p className="muted">{t("storagePage.noHistory")}</p>
       ) : (
         <HistoryChart samples={samples} days={d.days} role={role} />
@@ -69,6 +69,11 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
 function ForecastTable({ v }: { v: StorageVolume }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
+  // KIN-279: without a forecast there is nothing to put into a table.
+  if (v.forecast7d.state !== "ok" && v.forecast30d.state !== "ok") {
+    const unneeded = v.forecast7d.state === "not_needed" || v.forecast30d.state === "not_needed";
+    return <p className="muted">{t(unneeded ? "storage.forecastNotNeeded" : "storagePage.noForecast")}</p>;
+  }
   const when = (n: number | null) => (n === 0 ? t("storage.reached") : t("storage.inDays", { count: n ?? 0 }));
   const row = (label: string, f: StorageForecast) => (
     <tr key={label}>

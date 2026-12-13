@@ -52,6 +52,7 @@ describe("maintenance mode", () => {
     await fill(user, await screen.findByLabelText("Причина (видна всем)"), "Переезд");
     await user.click(screen.getByRole("button", { name: "Включить режим обслуживания" }));
     await expectStatus("Режим обслуживания включён.");
+    expect(await screen.findByText("Включён")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Режим обслуживания" })).toHaveTextContent("Причина: Переезд");
     await user.click(screen.getByRole("button", { name: "Выключить режим обслуживания" }));
     await expectStatus("Режим обслуживания выключен.");

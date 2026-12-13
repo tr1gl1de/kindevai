@@ -71,7 +71,7 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 |---|---|
 | **Member** | Create and move cards, write comments |
 | **Project admin** | The same, and also start the agent and change the project's settings |
-| **Owner** | Everything. The Owner also approves the risky plans |
+| **Owner** | Everything. The Owner also approves the risky plans and decides [what the agent may do alone](autonomy.md) |
 
 ## Next
 

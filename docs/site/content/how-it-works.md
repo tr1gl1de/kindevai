@@ -39,26 +39,16 @@ flowchart TD
 
 ## How much the agent does alone { #autonomy }
 
-By default you approve L2/L3 plans and their merges. On the project's **Autonomy** tab the Owner can change that:
+By default the Owner approves L2/L3 plans and their merges. The project's **Autonomy** tab lifts these questions, for the
+project or for one repository: [What the agent may do alone](autonomy.md) shows the choices, the pause and where to see
+what ran without approval. The exact rules:
 
-| Choice | What happens |
-|---|---|
-| **Ask me at every step** | You approve the plan and the merge into `dev`. Low-risk plans (L0/L1) go on by the risk policy. |
-| **Work alone up to dev** | The agent starts and merges into `dev` by itself. |
-| **Work alone and open a pull request into main** | The same, and one pull request from `dev` into `main` (or `master`) is kept open with the list of tasks. **You merge it**: the platform cannot. |
-| **My own combination** | Each step on its own. |
-
-- A merge always needs **green CI** and an **approving independent review**. A repository without any CI needs its own
-  switch; failing CI is never merged. When the fix rounds run out, the task stops and asks.
-- A repository can differ from the project; for a task that touches several, the strictest one decides.
-- **Pause now** stops automatic starts and merges at once. **Ask me about this task** (task page → Details) does it for
-  one task.
-- Changes apply to running tasks too. Something you were already asked keeps waiting for your answer.
-- The task page lists what ran without your approval, and who allowed it and when.
-
-!!! warning "Public repositories and shared trackers"
-    If other people can write issues, their text reaches the agent, and nobody looks at the work before `dev`. The
-    panel warns you before you turn this on.
+- The setting is read at the moment of each start and merge, so a stricter one applies to running tasks too. A question
+  the Owner was already asked stays the Owner's.
+- Of several repositories in one task the strictest one decides.
+- It never lifts green CI, the approving independent review, the plan's list of files, the sandbox or the address check.
+- Into `main` or `master` the platform can only open a pull request, never merge or push, whatever the setting says.
+- Allowing more needs a step-up; every change goes to the audit log with the old and the new value.
 
 ## Task states
 

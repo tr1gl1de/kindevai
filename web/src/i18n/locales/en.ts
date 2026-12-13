@@ -737,7 +737,6 @@ export const en = {
     alone_startLowRisk: "starts work only if the plan's risk is low (L0 or L1)",
     alone_merge: "merges into dev once CI is green and the independent review has nothing blocking",
     alone_mergeLowRisk: "merges a low-risk task (L0 or L1) into dev once CI is green and the independent review has nothing blocking",
-    alone_withoutCi: "merges without waiting for CI if the repository has none at all",
     alone_releasePr: "opens a pull request from dev into main, which waits for you",
     asks: "It stops and asks you",
     asks_start: "before it starts work on a plan with risk L2 or L3",

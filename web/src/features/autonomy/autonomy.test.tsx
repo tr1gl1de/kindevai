@@ -98,6 +98,27 @@ describe("agent autonomy of a project", () => {
     expect(within(card).getByRole("link", { name: "How to add the rule" })).toHaveAttribute("href", expect.stringMatching(/installation\/#protect-main$/));
   });
 
+  it("keeps loading while a failed request is tried again, then says what failed", async () => {
+    setup(base);
+    let calls = 0;
+    let fail = () => {};
+    const again = new Promise<void>((r) => (fail = r));
+    server.use(
+      http.get("/api/projects/p1/autonomy", async () => {
+        if (++calls > 1) await again;
+        return apiError(500, "internal");
+      }),
+    );
+    const { client } = await renderApp("/projects/p1/members");
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: 1, retryDelay: 0 } });
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "Autonomy" }));
+    await waitFor(() => expect(calls).toBe(2));
+    const section = await screen.findByRole("region", { name: "Agent autonomy" });
+    expect(within(section).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    fail();
+    expect(await within(section).findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
   it("is calm about main once GitHub protects it in every repository", async () => {
     setup(base);
     server.use(http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [{ id: "r1", fullName: "acme/web", github: { protection: "protected", sync: { status: "ok" } } }] })));
@@ -124,6 +145,17 @@ describe("agent autonomy of a project", () => {
       repositories: {},
       acknowledged: ["public_repository", "external_tracker"],
     });
+    // Three dialogs, one on another, are gone: the focus is back on the button that opened the first.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toHaveFocus());
+  });
+
+  it("does not promise a merge without asking when only the missing CI is allowed", async () => {
+    setup({ ...base, project: { ...ask, mergeWithoutCi: true, preset: "custom" } });
+    await renderApp("/projects/p1/autonomy");
+    const now = await screen.findByRole("region", { name: "My own combination" });
+    expect(within(now).getByRole("list", { name: "Without asking you the agent" })).not.toHaveTextContent(/no CI|without waiting/);
+    expect(within(now).getByText("If the repository has no CI at all, the merge does not wait for it.")).toBeInTheDocument();
   });
 
   it("lets a repository differ, and needs no warning to tighten", async () => {

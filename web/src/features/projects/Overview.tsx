@@ -67,10 +67,10 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   const autonomy = useProjectAutonomy(project.id, manages);
   const loading = useFirstLoad(members, integrations, runners, autonomy);
 
-  const row = <T,>(key: string, label: string, q: { data: T | undefined }, value: (data: T) => ReactNode): DescriptionItem => ({
+  const row = <T,>(key: string, label: string, q: { data: T | undefined; isError: boolean }, value: (data: T) => ReactNode): DescriptionItem => ({
     key,
     label,
-    value: q.data === undefined ? <span className="muted">{t("projectPage.notLoaded")}</span> : value(q.data),
+    value: q.data === undefined ? <span className="muted">{q.isError ? t("projectPage.notLoaded") : "—"}</span> : value(q.data),
   });
   const items = [
     ...(owner

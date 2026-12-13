@@ -141,4 +141,37 @@ describe("a confirmation over a dialog", () => {
     expect(screen.getByRole("dialog", { name: "File" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
   });
+
+  it("returns the focus past a dialog that closed together with the one on it (KIN-315)", async () => {
+    function Stack() {
+      const [open, setOpen] = useState(0);
+      return (
+        <>
+          <h1 className="page-heading" tabIndex={-1}>
+            Page
+          </h1>
+          <button type="button" onClick={() => setOpen(1)}>Change</button>
+          {open > 0 && (
+            <Dialog title="Form" onClose={() => setOpen(0)}>
+              <button type="button" onClick={() => setOpen(2)}>Save</button>
+            </Dialog>
+          )}
+          {open > 1 && (
+            <Dialog title="Is it you?" onClose={() => setOpen(1)}>
+              <button type="button" onClick={() => setOpen(0)}>Yes</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    await renderWithI18n(
+      <NotifyProvider>
+        <Stack />
+      </NotifyProvider>,
+    );
+    const user = userEvent.setup();
+    for (const name of ["Change", "Save", "Yes"]) await user.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
+  });
 });

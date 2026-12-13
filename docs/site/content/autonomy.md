@@ -18,7 +18,7 @@ The tab says in three lists what the agent does **without asking you**, when it 
 !!! warning "Protect main and master on GitHub"
     Kindevai itself never writes to `main` or `master`. But the access token GitHub gives the runner covers the whole
     repository, not one branch: technically it could push there too. Only a [branch rule on GitHub](installation.md#protect-main)
-    rules that out. The tab names the repositories that have no such rule.
+    rules that out. The tab names the repositories that have no such rule to the Owner.
 
 ## Change it
 

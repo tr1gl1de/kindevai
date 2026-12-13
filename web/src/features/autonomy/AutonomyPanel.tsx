@@ -46,7 +46,7 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
       }
     >
       <Intro text={t("autonomy.intro")} more={t("autonomy.introMore")} />
-      {loading ? (
+      {loading || q.isPending ? (
         <Loading />
       ) : !a ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
@@ -90,7 +90,6 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
   const alone = [
     s.start ? "alone_start" : "alone_startLowRisk",
     s.merge ? "alone_merge" : "alone_mergeLowRisk",
-    ...(s.mergeWithoutCi ? (["alone_withoutCi"] as const) : []),
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
   ] as const;
   return (
@@ -98,6 +97,8 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
       <Steps title={t("autonomy.alone")} steps={alone.map((k) => t(`autonomy.${k}`))} />
       {asks.length > 0 && <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />}
       <Steps title={t("autonomy.never")} steps={[t("autonomy.never_main")]} />
+      {/* True of every merge, the ones the Owner approves included. */}
+      {s.mergeWithoutCi && <p>{t("autonomy.resultWithoutCi")}</p>}
     </div>
   );
 }

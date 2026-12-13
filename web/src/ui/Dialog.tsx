@@ -31,6 +31,15 @@ export interface DialogProps {
   stays?: boolean;
 }
 
+/** Where a closed dialog gave the focus back to. */
+const openers = new WeakMap<Element, HTMLElement | null>();
+
+/** The opener, or, when it went away with the dialog it was in, that dialog's own opener (a form with a question on it). */
+function backTo(opener: HTMLElement | null): HTMLElement | null {
+  const dialog = opener?.isConnected === false && opener.closest("dialog");
+  return dialog ? backTo(openers.get(dialog) ?? null) : opener;
+}
+
 /**
  * The one modal (KIN-270): a native <dialog> opened with showModal, so the browser keeps the page behind it inert and
  * the focus inside. Escape closes; the focus returns to where it was. On a phone it is a sheet at the bottom edge.
@@ -77,7 +86,8 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
       dialog.removeEventListener("close", onNativeClose);
       if (!latest.current.still) leave(dialog);
       dialog.close();
-      const back = latest.current.returnFocus ?? opener;
+      const back = backTo(latest.current.returnFocus ?? opener);
+      openers.set(dialog, back);
       // The opener may be gone (an empty state that got its first row): then the page's heading.
       (back?.isConnected ? back : document.querySelector<HTMLElement>(".page-heading"))?.focus();
     };

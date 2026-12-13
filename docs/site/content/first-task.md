@@ -6,7 +6,8 @@ text, a button, a fix with a clear result.
 ## Before you start
 
 - [ ] The project has [a repository with a test command](first-project.md).
-- [ ] [A machine](runners.md) is **Online**, approved for this project and [signed in](cli-login.md).
+- [ ] [A machine](runners.md) is **Online**, approved for this project, its [IP address is confirmed](network.md#ipv4) and
+      the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 
 Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
@@ -69,7 +70,8 @@ Then decide:
 Is something unclear? Open the task and write to the AI in the plan chat. Its answer can change the plan. Then you approve
 the new revision.
 
-A risky task asks twice: first **Run the plan**, later **Merge into dev**.
+A risky task asks twice: first **Run the plan**, later **Merge into dev**. Should the agent not ask in this project? The
+Owner can [let it work alone](autonomy.md).
 
 ## 5. Watch or do something else
 

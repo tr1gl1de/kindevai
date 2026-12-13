@@ -81,9 +81,10 @@ plugins:
             Set up: Настройка
             Connect GitHub: Подключить GitHub
             Add a machine: Добавить машину
-            Sign in to Claude Code and Codex: Вход в Claude Code и Codex
+            Claude Code and Codex: Claude Code и Codex
             First project: Первый проект
             Board or YouTrack: Доска или YouTrack
+            What the agent may do alone: Что агент делает сам
             Proxy, VPN and IP address: Прокси, VPN и IP-адрес
             Telegram: Telegram
             Work with tasks: Работа с задачами
@@ -113,8 +114,9 @@ nav:
       - Connect GitHub: github.md
       - First project: first-project.md
       - Add a machine: runners.md
-      - Sign in to Claude Code and Codex: cli-login.md
+      - Claude Code and Codex: cli-login.md
       - Board or YouTrack: tracker.md
+      - What the agent may do alone: autonomy.md
       - Proxy, VPN and IP address: network.md
       - Telegram: telegram.md
   - Work with tasks:

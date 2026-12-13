@@ -25,7 +25,7 @@ only warns: you can still move cards in. Columns and limits are set in [Task tra
 |---|---|
 | Key, e.g. `PAY-3` | The card's permanent ID |
 | Priority | Critical, High or Low; a normal priority is not shown |
-| Blocked strip | The open cards this one waits for, or the reason someone wrote down |
+| Blocked strip | What holds the card, and who can help when a person has to act |
 | Labels, estimate | As set on the card |
 | Agent task | The state of the agent's task, when the card has one |
 | Circle | The person's initials, or a spark for the agent |
@@ -53,7 +53,8 @@ Select a card's title to open [its page](card.md): description, comments, links,
 
 If someone changed the card before you, it goes back to its place, the board reloads and a message tells you.
 
-If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first.
+If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. Only
+the Owner and project admins can do this: they are the ones who may stop the agent.
 
 ## Adding and finding cards
 
@@ -68,3 +69,20 @@ The board updates itself every 5 seconds while its tab is visible.
 ## Who can do what
 
 Every project member can create and move cards. People outside the project do not see its board.
+
+## A read-only board { #archive }
+
+If the project takes its tasks from YouTrack, its board is an **archive**: the page says **This board is read-only**, and
+nobody can change the cards. [Switch the source](tracker.md#switch-the-source) to work on them again.
+
+## Limits { #limits }
+
+| What | Limit |
+|---|---|
+| Cards in a project | 10,000 |
+| Columns | 12 |
+| Labels | 200 in a project, 20 on a card |
+| New cards | About 60 a minute for one person. The board then says "Too many new cards in a minute" |
+| Changes of any kind: moves, edits, comments, links | About 120 a minute for one person |
+
+The limits of a single card are on [its own page](card.md#limits).

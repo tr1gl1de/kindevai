@@ -39,6 +39,9 @@ You approve the risky steps, and nothing ever goes to `main` without you.
 | Connect GitHub | [Connect GitHub](github.md) |
 | Add one more machine | [Add a machine](runners.md) |
 | Work through a proxy or VPN | [Proxy, VPN and IP address](network.md) |
+| Install or update Claude Code or Codex on a machine | [Claude Code and Codex](cli-login.md) |
+| Let the agent work without asking me | [What the agent may do alone](autonomy.md) |
+| Plan the work on a board | [Board](board.md) |
 | Keep using YouTrack | [Board or YouTrack](tracker.md) |
 | Approve from my phone | [Telegram](telegram.md) |
 | Understand why a task stands still | [Blockers and queue](blockers.md) |

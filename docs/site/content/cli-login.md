@@ -1,11 +1,37 @@
-# Sign in to Claude Code and Codex
+# Claude Code and Codex: install and sign in
 
 The agents use **your** subscription or API key. You sign in once on every machine, in its terminal. The panel never sees
-this sign-in.
+this sign-in. One of the two programs is enough. With both, one writes the code and the other reviews it.
 
-Is the program not installed yet? Install [Claude Code](https://code.claude.com/docs/en/setup) or
-[Codex](https://developers.openai.com/codex/cli) on the machine first. One of them is enough. With both, one writes the
-code and the other reviews it.
+## Check and install { #install }
+
+**Where it is:** menu **Machines** → the tab **Runners** → the machine's name → the card **AI CLIs**. The dialog **Add
+runner** shows it too.
+
+![The card AI CLIs: 1 the state of each program, 2 the Install button, 3 the command to install it by hand](shot:runner-clis)
+
+1. Look at the mark next to the program's name:
+
+    | The card says | What to do |
+    |---|---|
+    | **Ready** | Nothing: agents can use it |
+    | **Sign-in needed** | [Sign in](#claude-code) on the machine. The card shows the command |
+    | **Not installed** | Install it, next point |
+    | **Not visible to the runner** | It is on the machine, but the runner's service does not see its folder. [Add the folder](runners-reference.md#cli-path) or click **Install a separate copy** |
+    | **Sign-in unknown** | The machine could not tell. Sign in again if tasks ask for it |
+    | **No data yet** | Wait until the machine is online |
+
+2. Click **Install Claude Code** or **Install Codex**, then **Install**, and confirm that it is you. Only the Owner can do
+   this. The machine downloads the vendor's official package and checks its signature. It takes about a minute.
+3. Would you rather do it yourself? Open **Install … yourself** and run the command on the machine.
+
+**You should see** "Sign-in needed" next to the name.
+
+**If not:** the card says what went wrong. Without a button this machine takes only the command: its runner is older, or
+installing is [switched off there](runners-reference.md#cli-install).
+
+A program installed this way does not update itself: click **Update** in the same card. One you installed yourself is
+never changed.
 
 ## Claude Code
 
@@ -16,6 +42,9 @@ code and the other reviews it.
     ```
 
     The browser opens. Confirm, and the terminal prints a token. It works for about a year.
+
+    Installed from the panel? Then your terminal does not know the word `claude`. Copy the full command from the card
+    **AI CLIs**: `~/.local/share/kindevai-clis/bin/claude setup-token`.
 
 2. On the machine run:
 
@@ -80,7 +109,7 @@ ai-runner cli-login status
 
 The panel learns about a new sign-in within about 15 seconds, without a restart. On a Mac it can take up to 5 minutes.
 
-The panel shows what it found on the machine: **Runners** → the machine's name → **Capabilities**.
+The card **AI CLIs** then says **Ready**. Below it, **Capabilities** lists every program found on the machine.
 
 ![The Capabilities card: versions of claude, codex, git and docker on the machine](shot:runner-tools)
 

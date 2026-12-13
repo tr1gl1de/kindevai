@@ -193,6 +193,44 @@ export const shots: Shot[] = [
     crop: (page, t) => page.locator(".card, section").filter({ has: page.getByRole("heading", { name: t("runners.capabilities") }) }).last(),
   },
 
+  {
+    // A new machine behind a VPN: online, its address measured, nothing chosen yet.
+    key: "runner-ipv4",
+    screen: {
+      path: (ids) => `/runners/${ids.runner}`,
+      answer: {
+        path: /^\/api\/network\/runner-checks$/,
+        json: async (get, path) => ((await get(path)) as { runnerId: string }[]).map((c) => ({
+          ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
+          routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
+        })),
+      },
+    },
+    crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("heading", { name: t("egressCheck.title") }) }).last(),
+    marks: [button("egressCheck.confirm"), at("egressCheck.manual", (s, t) => s.getByText(t("egressCheck.manual"), { exact: true })), choice("egressCheck.skip")],
+  },
+  {
+    // A machine without Claude Code, with Codex ready.
+    key: "runner-clis",
+    screen: {
+      path: (ids) => `/runners/${ids.runner}`,
+      answer: {
+        path: /^\/api\/runners\/[^/]+$/,
+        json: async (get, path) => {
+          const r = (await get(path)) as { clis: { name: string }[] };
+          const missing = { installed: false, version: "", login: "unknown", signIn: null, outsidePath: false, managed: false, installable: true, install: { exact: true, command: "ai-runner cli-install claude" } };
+          return { ...r, cliInstall: null, clis: r.clis.map((c) => (c.name === "claude" ? { ...c, ...missing } : c)) };
+        },
+      },
+    },
+    crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("heading", { name: t("cliSetup.title") }) }).last(),
+    marks: [
+      at("cliSetup.state_missing", (s, t) => s.getByText(t("cliSetup.state_missing"), { exact: true })),
+      button("cliSetup.install"),
+      at("cliSetup.orByHand", (s, t) => s.locator("summary").filter({ hasText: t("cliSetup.orByHand").replace("{{name}}", "Claude Code") })),
+    ],
+  },
+
   // Network
   {
     key: "network-profile",
@@ -273,6 +311,15 @@ export const shots: Shot[] = [
     act: async (page, t) => page.getByLabel(t("integrations.youtrackProject"), { exact: true }).fill("SHOP"),
     crop: (page, t) => page.getByRole("form", { name: t("integrations.youtrackLinkForm") }),
     marks: [field("integrations.youtrackProject"), button("integrations.saveYoutrackProject")],
+  },
+
+  // How far the agent goes alone
+  {
+    key: "project-autonomy",
+    screen: { path: (ids) => `/projects/${ids.project}/autonomy` },
+    act: async (page, t) => page.getByRole("radio", { name: t("autonomy.preset_dev") }).check(),
+    crop: region("autonomy.title"),
+    marks: [choice("autonomy.preset_dev"), button("autonomy.save"), button("autonomy.pause")],
   },
 
   // The first task

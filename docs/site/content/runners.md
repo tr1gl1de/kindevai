@@ -61,17 +61,22 @@ Are the lines different? Do not approve: another machine is trying to connect. C
 The machine gets no work for agents until you say which address they may use. The dialog shows a card called **Public IPv4
 for AI**.
 
-1. Do you use a VPN or a proxy there? Turn it on first.
-2. Click **Confirm** next to the address. From now on agents start only from it.
+![The card Public IPv4 for AI: 1 confirm the current address, 2 enter addresses by hand, 3 skip the check](shot:runner-ipv4)
 
-No matter which address? Tick **Skip the IPv4 check on this runner** and confirm that it is you.
+Do you use a VPN or a proxy there? Turn it on first. Then choose one of the three:
+
+1. Click **Confirm** next to the address. From now on agents start only from it. This is the usual choice.
+2. The address changes? Open **Enter addresses** and type a short list or a range.
+3. No matter which address? Tick **Skip the IPv4 check on this runner** and confirm that it is you.
+
+Later you find the same card under **Machines → Runners** → the machine's name.
 
 **You should see** "Confirmed" or "Check skipped". [More about the check](network.md#ipv4).
 
 ## 5. Install an agent, if there is none
 
-One of the two is enough. The dialog shows a card called **AI CLIs**. It is on the machine's page too. If it says
-**Not installed**:
+One of the two is enough. The dialog shows a card called **AI CLIs**. It is on the machine's page too, see
+[the picture](cli-login.md#install). If it says **Not installed**:
 
 1. Click **Install Claude Code** or **Install Codex**.
 2. Click **Install** and confirm that it is you.
@@ -87,7 +92,7 @@ on the machine.
 ## 6. Sign the agent in
 
 The machine is ready, but Claude Code or Codex still needs its own sign-in there:
-[Sign in to Claude Code and Codex](cli-login.md).
+[sign in to Claude Code and Codex](cli-login.md#claude-code).
 
 !!! tip "The machine goes offline when you log out?"
     Run `sudo loginctl enable-linger "$(id -un)"` once on it. Linux then keeps your services running.

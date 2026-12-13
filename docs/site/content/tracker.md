@@ -86,7 +86,7 @@ the tag is not linked (step 4).
 
 | After switching to | What changes |
 |---|---|
-| **YouTrack** | Tagged issues become tasks. The agent no longer takes cards from the board, and the auto-run column stops working. |
+| **YouTrack** | Tagged issues become tasks. The agent no longer takes cards from the board, and the auto-run column stops working. The board becomes a [read-only archive](board.md#archive). |
 | **Built-in board** | Tagged issues no longer start tasks, and nothing is written to YouTrack. The link is kept: issues tagged meanwhile become tasks if you switch back. |
 
 Linking a YouTrack project ([how](#connect-youtrack)) makes YouTrack the

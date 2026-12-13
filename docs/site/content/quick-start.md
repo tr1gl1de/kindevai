@@ -19,8 +19,7 @@ git --version
 claude --version   # or: codex --version
 ```
 
-No version of Claude Code or Codex? Install one first: [Claude Code](https://code.claude.com/docs/en/setup) or
-[Codex](https://developers.openai.com/codex/cli).
+No version of Claude Code or Codex? Go on: the panel [installs one for you](cli-login.md#install) after step 4.
 
 ## 1. Start the panel
 
@@ -105,8 +104,10 @@ In the setup guide, step 1, type a name and click **Create project**. A project 
    installer printed. Both lines must be the same. `command not found`? Write `~/.local/bin/ai-runner` instead of
    `ai-runner`, here and in step 5.
 5. Tick your project and click **Approve runner**.
+6. Open **Machines → Runners** and click your computer's name. In the card **Public IPv4 for AI** click **Confirm**. Until
+   then the agents get no work. [More about this check](network.md#ipv4).
 
-**You should see** your computer marked **Online** under **Runners**.
+**You should see** your computer marked **Online** and **Confirmed** in the card.
 
 **If not:** [The machine does not appear](troubleshooting.md#machine). Pictures of every step: [Add a machine](runners.md).
 
@@ -127,7 +128,9 @@ The agent program needs its own sign-in on this computer:
     ai-runner cli-login codex -- --device-auth   # shows a link and a code
     ```
 
-**Check it:** `ai-runner cli-login status` shows a token with its end date or `logged in`, not `not logged in`. More: [Sign in to Claude Code and Codex](cli-login.md).
+Installed from the panel? Copy the commands from the card **AI CLIs** on the machine's page: `claude` alone is not found then.
+
+**Check it:** `ai-runner cli-login status` shows a token with its end date or `logged in`, not `not logged in`. More: [Claude Code and Codex](cli-login.md).
 
 ## Next: GitHub and the first task
 

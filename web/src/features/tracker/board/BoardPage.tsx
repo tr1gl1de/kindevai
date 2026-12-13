@@ -1,21 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
-import type { Me, Project } from "../../../api/types";
-import { Breadcrumb, EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
+import type { AgentQueues, Me, Project } from "../../../api/types";
+import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
 import { errorMessage } from "../../../ui/errors";
 import { Button, buttonClass } from "../../../ui/Button";
+import { PageHeader } from "../../../ui/PageHeader";
 import { Skeleton } from "../../../ui/Skeleton";
+import { useFirstLoad } from "../../../ui/useFirstLoad";
 import { useUrlParams } from "../../../ui/useUrlParams";
 import { NotFoundPage } from "../../projects/NotFoundPage";
+import { useAgentQueues } from "../../queues/api";
 import { useMembers, useProject, useProjects } from "../../projects/api";
 import { ArchiveNotice } from "../ArchiveNotice";
-import { useBoard } from "./api";
+import { BOARD_POLL_MS, useBoard } from "./api";
 import { BoardFilterBar } from "./BoardFilters";
 import { BoardView } from "./BoardView";
 import { lastBoard, rememberBoard } from "./lastBoard";
 import { activeFilterCount, NO_FILTERS, readFilters, writeFilters, type BoardFilters } from "./model";
+import { hasAgentWork, workByTask } from "./work";
 import "../styles";
 
 // KIN-245: the kanban board of a project, /projects/:id/board (RFC KB KIN-A-34 §6).
@@ -53,20 +57,23 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   );
   const [holding, setHolding] = useState(false);
   const board = useBoard(project.id, filters, holding);
+  // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
+  const queue = useAgentQueues(BOARD_POLL_MS, hasAgentWork(board.data));
+  const loading = useFirstLoad(board, queue);
 
   return (
     <div className="board-page">
-      <Breadcrumb back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: t("board.back", { project: project.name }), className: "tap-link" }} />
-      <div className="page-head">
-        <PageHeading>{t("board.pageTitle", { project: project.name })}</PageHeading>
-      </div>
-      {board.data?.provider === "youtrack" ? (
+      <PageHeader
+        back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: t("board.back", { project: project.name }), className: "tap-link" }}
+        title={t("board.pageTitle", { project: project.name })}
+      />
+      {!loading && board.data?.provider === "youtrack" ? (
         <ArchiveNotice what="board" projectId={project.id} youtrack={board.data.youtrackProject} />
       ) : (
-        <p className="muted board-intro">{editable ? t("board.intro") : t("board.readOnly")}</p>
+        !editable && <p className="muted board-intro">{t("board.readOnly")}</p>
       )}
       <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={board.data?.labels ?? []} />
-      <BoardData project={project} board={board} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
+      <BoardData project={project} board={board} queue={queue.data} loading={loading} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );
 }
@@ -74,6 +81,8 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
 function BoardData({
   project,
   board,
+  queue,
+  loading,
   filters,
   editable,
   onHold,
@@ -81,13 +90,16 @@ function BoardData({
 }: {
   project: Project;
   board: ReturnType<typeof useBoard>;
+  queue: AgentQueues | undefined;
+  loading: boolean;
   filters: BoardFilters;
   editable: boolean;
   onHold: (holding: boolean) => void;
   onClear: () => void;
 }) {
   const { t } = useTranslation();
-  if (board.isPending) {
+  const work = useMemo(() => workByTask(queue), [queue]);
+  if (board.isPending || (loading && board.isSuccess)) {
     return (
       <div className="board-loading" aria-busy="true" aria-label={t("app.loading")}>
         <Skeleton variant="card" lines={3} />
@@ -112,7 +124,7 @@ function BoardData({
           <p>{t("board.noMatchText")}</p>
         </EmptyState>
       ) : (
-        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable && board.data.provider === "local"} filtered={filtered} onHold={onHold} />
+        <BoardView projectId={project.id} board={board.data} filters={filters} editable={editable && board.data.provider === "local"} filtered={filtered} settled={!board.isPlaceholderData} work={work} onHold={onHold} />
       )}
     </>
   );

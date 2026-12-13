@@ -198,6 +198,7 @@ const samples = {
       },
       {
         ...card,
+        blocks: ["DEMO-5"],
         blockers: [
           {
             kind: "runner_offline",

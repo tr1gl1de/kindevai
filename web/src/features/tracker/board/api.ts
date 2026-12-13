@@ -82,7 +82,16 @@ export interface MoveVars {
  * the board reloads. The server answers with the card's new version and rank. Moves run one after another (scope),
  * each with the version the previous one returned, so a quick second move of a card is not a conflict with itself.
  */
-export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
+export function useMoveIssue(
+  projectId: string,
+  queryKey: readonly unknown[],
+  on?: {
+    /** Right before a refused card goes back. */
+    beforeReturn: () => void;
+    /** The moved card as the server has it now, right before the board shows it. */
+    beforeSaved: (card: IssueDetail) => void;
+  },
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: moveKey(projectId),
@@ -100,9 +109,12 @@ export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
     // Only this card goes back: moves queued after it stay as shown, and cards keep the versions they have now.
     onError: (_e, v, ctx) => {
       const from = ctx?.from;
-      if (from) qc.setQueryData<Board>(queryKey, (b) => b && moveTo(b, v.cardId, from.columnId, from.index));
+      if (!from) return;
+      on?.beforeReturn();
+      qc.setQueryData<Board>(queryKey, (b) => b && moveTo(b, v.cardId, from.columnId, from.index));
     },
     onSuccess: (d) => {
+      on?.beforeSaved(d);
       qc.setQueryData<Board>(queryKey, (b) =>
         b && { ...b, issues: b.issues.map((c) => (c.id === d.id ? { ...c, version: d.version, rank: d.rank, task: d.task } : c)) },
       );
@@ -115,10 +127,13 @@ export function useMoveIssue(projectId: string, queryKey: readonly unknown[]) {
 }
 
 /** Quick create: POST /api/projects/{id}/issues into a column; 201 with the new card. */
-export function useCreateIssue(projectId: string) {
+export function useCreateIssue(projectId: string, beforeShown: (card: IssueDetail) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: CreateIssueRequest) => api<IssueDetail>("POST", `/api/projects/${encodeURIComponent(projectId)}/issues`, req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: boardKey(projectId) }),
+    onSuccess: (card) => {
+      beforeShown(card);
+      return qc.invalidateQueries({ queryKey: boardKey(projectId) });
+    },
   });
 }

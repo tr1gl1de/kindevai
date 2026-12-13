@@ -2,11 +2,12 @@ import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Board, BoardColumn, IssueCard, IssuePriority } from "../../../api/types";
+import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
 import { formatDuration } from "../../../ui/format";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { hasDefaultName } from "./model";
+import { workLine } from "./work";
 import { Icon } from "../../../ui/Icon";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
@@ -25,24 +26,30 @@ function initials(name: string): string {
 }
 
 /**
- * What a card shows on the board: key, priority (not "normal"), title, blocker strip, labels, the agent task's state,
+ * What a card shows on the board: key, priority (not "normal"), title, blocker strip, what waits for it, labels, the
+ * agent task's state with the agent and its place in the queue,
  * estimate and assignee. Text only — card fields are untrusted input. Everything coloured also has text.
  */
-export function BoardCardBody({ card, board, link, actions }: {
+export function BoardCardBody({ card, boardLabels, work, refused, link, actions }: {
   card: IssueCard;
-  board: Board;
+  boardLabels: Board["labels"];
+  /** The queue's items of the card's task (KIN-278). */
+  work?: QueueItem[];
+  /** Why the server refused the card's last move (KIN-278). */
+  refused?: string;
   /** The title opens the card's page (not on the drag overlay). */
   link?: boolean;
   actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const labels = card.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => l !== undefined);
+  const labels = card.labelIds.map((id) => boardLabels.find((l) => l.id === id)).filter((l) => l !== undefined);
   // KIN-247: what holds the card and who unblocks it; the links and the note alone when the API names no blocker.
   const blocked = cardBlockerLine(t, card.blockers, card.blockedNote) || (card.blockedBy?.length
     ? t("board.blockedBy", { keys: card.blockedBy.join(", ") })
     : card.blockedNote
       ? t("board.blockedNote", { note: card.blockedNote })
       : "");
+  const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
   return (
     <>
       <div className="board-card-top">
@@ -62,12 +69,14 @@ export function BoardCardBody({ card, board, link, actions }: {
           card.title
         )}
       </h3>
+      {refused && <p className="board-card-refused">{refused}</p>}
       {blocked && (
         <p className="board-card-blocked">
           <BlockIcon />
           <span>{blocked}</span>
         </p>
       )}
+      {card.blocks && <p className="board-card-blocks">{blocksLine(t, card.blocks)}</p>}
       {labels.length > 0 && (
         <ul className="board-card-labels" aria-label={t("board.labels")}>
           {labels.map((l) => (
@@ -85,6 +94,7 @@ export function BoardCardBody({ card, board, link, actions }: {
               <span className="visually-hidden">{t("board.agentTask")}: </span>
               <TaskStateBadge state={card.task.state} />
               {card.task.blockReason && <span className="muted small">{t(`tasks.block_${card.task.blockReason}`)}</span>}
+              {agentWork && <span>{agentWork}</span>}
             </span>
           )}
           {card.estimateMinutes !== undefined && (
@@ -95,6 +105,15 @@ export function BoardCardBody({ card, board, link, actions }: {
       )}
     </>
   );
+}
+
+const MAX_KEYS = 3;
+
+/** The cards that wait for this one; the first few by name. */
+function blocksLine(t: TFunction, keys: string[]): string {
+  const rest = keys.length - MAX_KEYS;
+  const named = keys.slice(0, MAX_KEYS).join(", ");
+  return rest > 0 ? t("board.blocksMore", { keys: named, count: rest }) : t("board.blocks", { keys: named });
 }
 
 function Priority({ priority }: { priority: IssuePriority }) {

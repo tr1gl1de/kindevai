@@ -27,7 +27,7 @@ const ForcedPasswordChange = page(() => import("../features/identity/ForcedPassw
 const boundaryKey = (path: string) => {
   const item = navPageOf(path);
   if (item === "settings" && path !== navPath.settings) return "settings";
-  if (/^\/(inbox|approvals|blockers|alerts|servers|runners)$/.test(path)) return item;
+  if (/^\/(inbox|approvals|blockers|alerts)$/.test(path)) return item;
   return path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
 };
 
@@ -40,7 +40,6 @@ const SecurityPage = page(() => import("../features/identity/SecurityPage"), "Se
 const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
 const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
 const ReviewPage = page(() => import("../features/audit/ReviewPage"), "ReviewPage"); // KIN-199
-const RunnerPage = page(() => import("../features/runners/RunnerPage"), "RunnerPage");
 const ApprovalPage = page(() => import("../features/approvals/ApprovalPage"), "ApprovalPage");
 const ApprovalsPage = page(() => import("../features/approvals/ApprovalsPage"), "ApprovalsPage");
 const TaskPage = page(() => import("../features/tasks/TaskPage"), "TaskPage");
@@ -52,9 +51,9 @@ const QueuesPage = page(() => import("../features/queues/QueuesPage"), "QueuesPa
 const IssuePage = page(() => import("../features/tracker/issue/IssuePage"), "IssuePage"); // KIN-246
 const TasksPage = page(() => import("../features/tasks/TasksPage"), "TasksPage");
 const AlertsPage = page(() => import("../features/alerts/AlertsPage"), "AlertsPage");
-const RunnersPage = page(() => import("../features/runners/RunnersPage"), "RunnersPage");
-const ServersPage = page(() => import("../features/servers/ServersPage"), "ServersPage"); // KIN-218
-const ServerPage = page(() => import("../features/servers/ServerPage"), "ServerPage");
+const MachinesPage = page(() => import("../features/machines/MachinesPage"), "MachinesPage"); // KIN-275
+const MachinePage = page(() => import("../features/machines/MachinePage"), "MachinePage");
+const OldMachineAddress = page(() => import("../features/machines/OldMachineAddress"), "OldMachineAddress");
 const AddServerPage = page(() => import("../features/servers/AddServerPage"), "AddServerPage");
 const GHRunnersPage = page(() => import("../features/ghRunners/GHRunnersPage"), "GHRunnersPage"); // KIN-219
 const GHRunnerPage = page(() => import("../features/ghRunners/GHRunnerPage"), "GHRunnerPage");
@@ -68,7 +67,6 @@ const MaintenancePage = page(() => import("../features/maintenance/MaintenancePa
 const SetupGuidePage = page(() => import("../features/setup/SetupGuidePage"), "SetupGuidePage");
 const InboxLayout = page(() => import("../features/inbox/InboxLayout"), "InboxLayout"); // KIN-274
 const InboxPage = page(() => import("../features/inbox/InboxPage"), "InboxPage");
-const MachineTabs = page(() => import("./SectionTabs"), "MachineTabs");
 const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
@@ -168,14 +166,12 @@ function Gate() {
               <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
               {me.data.role === "owner" && (
                 <>
-                  <Route element={<MachineTabs />}>
-                    <Route path="/servers" element={<ServersPage />} />
-                    <Route path="/runners" element={<RunnersPage />} />
-                  </Route>
-                  <Route path="/servers/add" element={<AddServerPage />} />
-                  <Route path="/servers/:id" element={<ServerPage />} />
-                  <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />
-                  <Route path="/runners/:id" element={<RunnerPage />} />
+                  <Route path="/machines" element={<MachinesPage />} />
+                  <Route path="/machines/add" element={<AddServerPage />} />
+                  <Route path="/machines/:id" element={<MachinePage />} />
+                  <Route path="/machines/:id/policy" element={<ServerPolicyPage />} />
+                  <Route path="/servers/*" element={<OldMachineAddress />} />
+                  <Route path="/runners/*" element={<OldMachineAddress />} />
                   <Route path="/github-runners" element={<GHRunnersPage />} />
                   <Route path="/github-runners/new" element={<GHDeployPage />} />
                   <Route path="/github-runners/:id" element={<GHRunnerPage />} />

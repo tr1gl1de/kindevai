@@ -1,93 +1,128 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { ApiError } from "../../api/client";
 import type { AgentCli, AgentSettings } from "../../api/types";
+import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
+import { Card, Section } from "../../ui/Card";
+import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import {
-  EmptyState,
-  ErrorState,
-  FormAlert,
-  Loading,
-  PageHeading,
-} from "../../ui/feedback";
+import { DataTable, type Column } from "../../ui/DataTable";
+import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
+import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
-import {
-  useAgentSettings,
-  useEmergencyStop,
-  useMarkCLIReady,
-  useSetAgentSwitch,
-} from "./api";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useDiscussionLimits } from "../planDiscussion/api";
 import { LimitsSection } from "../planDiscussion/LimitsSection";
+import { useRunners } from "../runners/api";
+import { useAgentSettings, useEmergencyStop, useMarkCLIReady, useSetAgentSwitch } from "./api";
 import { BindingsEditor } from "./BindingsEditor";
 import "./agents.css";
-import { Intro } from "../../ui/Intro";
 
-/** Agent Management (Owner): global CLI switches, emergency stop, global role bindings and CLI cool-downs. */
+/**
+ * Agents (Owner): who does each part of a task, which programs may run and, apart from the everyday switches, the
+ * emergency stop (KIN-279). What waits for the Owner stands first.
+ */
 export function AgentsPage() {
   const { t } = useTranslation();
   const settings = useAgentSettings();
+  const loading = useFirstLoad(settings, useRunners(), useDiscussionLimits());
   return (
     <>
       <PageHeading>{t("agents.title")}</PageHeading>
       <p className="muted">{t("agents.intro")}</p>
-      {settings.isPending ? (
+      {settings.isError ? (
+        <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
+      ) : settings.isPending || loading ? (
         <Loading />
-      ) : settings.isError ? (
-        <ErrorState
-          message={errorMessage(t, settings.error)}
-          onRetry={() => void settings.refetch()}
-        />
       ) : (
         <>
-          <Switches settings={settings.data} />
-          <section aria-labelledby="bindings-title" className="page-section">
-            <h2 id="bindings-title">{t("agents.bindingsTitle")}</h2>
-            <p className="muted">{t("agents.bindingsIntro")}</p>
+          {settings.data.cooldowns.length > 0 && <Cooldowns settings={settings.data} />}
+          <Section title={t("agents.bindingsTitle")} description={t("agents.bindingsIntro")}>
             <BindingsEditor scope={{}} bindings={settings.data.bindings} />
-          </section>
-          <Cooldowns settings={settings.data} />
+          </Section>
+          <Switches settings={settings.data} />
           <LimitsSection />
+          <EmergencyStop settings={settings.data} />
         </>
       )}
     </>
   );
 }
 
+type Switch = AgentSettings["switches"][number];
+
 function Switches({ settings }: { settings: AgentSettings }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const toggle = useSetAgentSwitch({});
-  const stop = useEmergencyStop();
-  const [confirm, setConfirm] = useState<AgentCli>();
   const [error, setError] = useState<string>();
 
   async function flip(agent: AgentCli, enabled: boolean) {
     setError(undefined);
     try {
       await toggle.mutateAsync({ agent, enabled });
-      notify(
-        t(enabled ? "agents.enabledNotice" : "agents.disabledNotice", {
-          cli: t(`agents.cli_${agent}`),
-        }),
-      );
+      notify(t(enabled ? "agents.enabledNotice" : "agents.disabledNotice", { cli: t(`agents.cli_${agent}`) }));
     } catch (err) {
       setError(errorMessage(t, err));
     }
   }
 
+  const changed: Column<Switch> = {
+    key: "changed",
+    inList: "below",
+    header: t("agents.changedColumn"),
+    render: (s) => s.set && s.updatedAt && <span className="muted small">{t("agents.changedBy", { by: s.updatedBy, at: formatDateTime(s.updatedAt, i18n.language) })}</span>,
+  };
+  const columns: Column<Switch>[] = [
+    { key: "cli", header: t("agents.cliColumn"), render: (s) => <strong>{t(`agents.cli_${s.agent}`)}</strong> },
+    {
+      key: "status",
+      inList: "status",
+      header: t("agents.statusColumn"),
+      render: (s) => <Badge tone={s.enabled ? "success" : "neutral"}>{t(s.enabled ? "agents.enabled" : "agents.disabled")}</Badge>,
+    },
+    ...(settings.switches.some((s) => s.set) ? [changed] : []),
+    {
+      key: "actions",
+      inList: "actions",
+      hideHeader: true,
+      className: "cell-actions",
+      header: t("agents.actionsColumn"),
+      render: (s) => (
+        <Button size="sm" disabled={toggle.isPending} onClick={() => void flip(s.agent, !s.enabled)}>
+          {t(s.enabled ? "agents.disable" : "agents.enable", { cli: t(`agents.cli_${s.agent}`) })}
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <Section title={t("agents.clisTitle")} description={t("agents.clisIntro")}>
+      <FormAlert message={error} />
+      <DataTable caption={t("agents.clisTitle")} columns={columns} rows={settings.switches} rowKey={(s) => s.agent} listBelow={520} />
+      {settings.cooldowns.length === 0 && <p className="muted small">{t("agents.noCooldowns")}</p>}
+    </Section>
+  );
+}
+
+function EmergencyStop({ settings }: { settings: AgentSettings }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const stop = useEmergencyStop();
+  const [confirm, setConfirm] = useState<AgentCli>();
+  const [error, setError] = useState<string>();
+  const name = (a: AgentCli) => t(`agents.cli_${a}`);
+
   async function emergency(agent: AgentCli) {
     setError(undefined);
     try {
       const r = await stop.mutateAsync(agent);
-      notify(
-        t("agents.stoppedNotice", {
-          cli: t(`agents.cli_${agent}`),
-          count: r.stopped,
-        }),
-      );
+      notify(t("agents.stoppedNotice", { cli: name(agent), count: r.stopped }));
     } catch (err) {
       setError(errorMessage(t, err));
     } finally {
@@ -96,67 +131,22 @@ function Switches({ settings }: { settings: AgentSettings }) {
   }
 
   return (
-    <section aria-labelledby="clis-title" className="page-section">
-      <h2 id="clis-title">{t("agents.clisTitle")}</h2>
-      <p className="muted">{t("agents.clisIntro")}</p>
-      <FormAlert message={error} />
-      <div className="table-wrap">
-        <table className="agents-table">
-          <thead>
-            <tr>
-              <th scope="col">{t("agents.cliColumn")}</th>
-              <th scope="col">{t("agents.statusColumn")}</th>
-              <th scope="col">{t("agents.actionsColumn")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {settings.switches.map((s) => {
-              const cli = t(`agents.cli_${s.agent}`);
-              return (
-                <tr key={s.agent}>
-                  <th scope="row">{cli}</th>
-                  <td>
-                    <span className="badge">
-                      {t(s.enabled ? "agents.enabled" : "agents.disabled")}
-                    </span>
-                    {s.set && s.updatedAt && (
-                      <div className="muted">
-                        {t("agents.changedBy", {
-                          by: s.updatedBy,
-                          at: formatDateTime(s.updatedAt, i18n.language),
-                        })}
-                      </div>
-                    )}
-                  </td>
-                  <td className="row-actions">
-                    <button
-                      type="button"
-                      className="button subtle"
-                      disabled={toggle.isPending}
-                      onClick={() => void flip(s.agent, !s.enabled)}
-                    >
-                      {t(s.enabled ? "agents.disable" : "agents.enable", {
-                        cli,
-                      })}
-                    </button>
-                    <button
-                      type="button"
-                      className="button danger"
-                      onClick={() => setConfirm(s.agent)}
-                    >
-                      {t("agents.emergencyStop", { cli })}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div className="page-section emergency">
+      <Card title={t("agents.emergencyTitle")}>
+        <p>{t("agents.emergencyText")}</p>
+        <FormAlert message={error} />
+        <div className="form-actions">
+          {settings.switches.map((s) => (
+            <Button key={s.agent} variant="danger" onClick={() => setConfirm(s.agent)}>
+              {t("agents.emergencyStop", { cli: name(s.agent) })}
+            </Button>
+          ))}
+        </div>
+      </Card>
       {confirm && (
         <ConfirmDialog
-          title={t("agents.stopTitle", { cli: t(`agents.cli_${confirm}`) })}
-          text={t("agents.stopText", { cli: t(`agents.cli_${confirm}`) })}
+          title={t("agents.stopTitle", { cli: name(confirm) })}
+          text={t("agents.stopText", { cli: name(confirm) })}
           confirmLabel={t("agents.stopConfirm")}
           cancelLabel={t("agents.cancel")}
           busy={stop.isPending}
@@ -164,99 +154,72 @@ function Switches({ settings }: { settings: AgentSettings }) {
           onCancel={() => setConfirm(undefined)}
         />
       )}
-    </section>
+    </div>
   );
 }
+
+type Hold = AgentSettings["cooldowns"][number];
 
 function Cooldowns({ settings }: { settings: AgentSettings }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const ready = useMarkCLIReady();
+  const runners = useRunners();
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["agents"] });
   const [error, setError] = useState<string>();
+  const machine = (id: string) => runners.data?.find((r) => r.id === id)?.hostname || id;
 
-  async function markReady(runnerId: string, agent: AgentCli) {
+  async function markReady({ runnerId, agent }: Hold) {
     setError(undefined);
     try {
       await ready.mutateAsync({ runnerId, agent });
-      notify(
-        t("agents.readyNotice", {
-          cli: t(`agents.cli_${agent}`),
-          runner: runnerId,
-        }),
-      );
+      notify(t("agents.readyNotice", { cli: t(`agents.cli_${agent}`), runner: machine(runnerId) }));
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        // Already lifted (the CLI worked again or another click won): the list refreshes.
-        await invalidate();
-        return;
-      }
-      setError(errorMessage(t, err));
+      // Already lifted (the CLI worked again or another click won): the list refreshes.
+      if (err instanceof ApiError && err.status === 404) await qc.invalidateQueries({ queryKey: ["agents"] });
+      else setError(errorMessage(t, err));
     }
   }
+
+  const columns: Column<Hold>[] = [
+    { key: "cli", header: t("agents.cliColumn"), render: (c) => <strong>{t(`agents.cli_${c.agent}`)}</strong> },
+    {
+      key: "runner",
+      inList: "facts",
+      header: t("agents.runnerColumn"),
+      render: (c) => (
+        <Link to={`/machines/${encodeURIComponent(c.runnerId)}`}>
+          <Name>{machine(c.runnerId)}</Name>
+        </Link>
+      ),
+    },
+    { key: "cause", inList: "status", header: t("agents.causeColumn"), render: (c) => <Badge tone="warning">{t(`agents.cause_${c.cause}`)}</Badge> },
+    {
+      key: "until",
+      inList: "below",
+      header: t("agents.untilColumn"),
+      render: (c) => (c.parked ? t("agents.waitingForYou", { count: c.strikes }) : formatDateTime(c.until, i18n.language)),
+    },
+    { key: "reason", header: t("agents.reasonColumn"), render: (c) => c.reason },
+    {
+      key: "actions",
+      inList: "below",
+      hideHeader: true,
+      header: t("agents.actionsColumn"),
+      render: (c) => (
+        <Button size="sm" disabled={ready.isPending} onClick={() => void markReady(c)}>
+          {t("agents.markReady", { cli: t(`agents.cli_${c.agent}`), runner: machine(c.runnerId) })}
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <section aria-labelledby="cooldowns-title" className="page-section">
       <h2 id="cooldowns-title">{t("agents.cooldownsTitle")}</h2>
+      <Intro text={t("agents.cooldownsIntro")} more={t("agents.cooldownsIntroMore")} />
       <FormAlert message={error} />
-      {settings.cooldowns.length === 0 ? (
-        <EmptyState title={t("agents.noCooldowns")} mood="none">
-          {t("agents.noCooldownsText")}
-        </EmptyState>
-      ) : (
-        <>
-          <Intro text={t("agents.cooldownsIntro")} more={t("agents.cooldownsIntroMore")} />
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t("agents.runnerColumn")}</th>
-                  <th scope="col">{t("agents.cliColumn")}</th>
-                  <th scope="col">{t("agents.causeColumn")}</th>
-                  <th scope="col">{t("agents.untilColumn")}</th>
-                  <th scope="col">{t("agents.reasonColumn")}</th>
-                  <th scope="col">{t("agents.actionsColumn")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {settings.cooldowns.map((c) => {
-                  const cli = t(`agents.cli_${c.agent}`);
-                  return (
-                    <tr key={`${c.runnerId}/${c.agent}`}>
-                      <td>
-                        <code>{c.runnerId}</code>
-                      </td>
-                      <td>{cli}</td>
-                      <td>
-                        <span className="badge">
-                          {t(`agents.cause_${c.cause}`)}
-                        </span>
-                      </td>
-                      <td>
-                        {c.parked
-                          ? t("agents.waitingForYou", { count: c.strikes })
-                          : formatDateTime(c.until, i18n.language)}
-                      </td>
-                      <td>{c.reason}</td>
-                      <td className="row-actions">
-                        <button
-                          type="button"
-                          className="button subtle"
-                          disabled={ready.isPending}
-                          onClick={() => void markReady(c.runnerId, c.agent)}
-                        >
-                          {t("agents.markReady", { cli, runner: c.runnerId })}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+      <DataTable caption={t("agents.cooldownsTitle")} columns={columns} rows={settings.cooldowns} rowKey={(c) => `${c.runnerId}/${c.agent}`} />
     </section>
   );
 }

@@ -44,7 +44,7 @@ export const heroes: Hero[] = [
   },
   {
     key: "runner-limits",
-    path: (ids) => `/runners/${ids.runner}`,
+    path: (ids) => `/machines/${ids.runner}?tab=limits`,
     scrollTo: { en: "CLI limits", ru: "Лимиты CLI" },
     caption: {
       en: "Your machines run the AI CLIs on your own subscriptions, limits in view",

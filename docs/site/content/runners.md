@@ -14,14 +14,14 @@ itself, so you open no ports on it. One machine is enough to start.
 
 ## 1. Open the dialog
 
-1. In the menu open **Machines → Runners**.
-2. Click **Add runner**.
+1. In the menu open **Machines**.
+2. Click **Add machine**.
 
-![The Runners page: 1 the menu item, 2 the Add runner button](shot:runners-list)
+![The Machines page: 1 the menu item, 2 the Add machine button](shot:runners-list)
 
 ## 2. Run the command on the machine
 
-![The Add runner dialog: 1 copy the command, 2 copy the one-time token](shot:runner-add)
+![The Add machine dialog: 1 copy the command, 2 copy the one-time token](shot:runner-add)
 
 1. Click **Copy command**. The panel's address is already in it.
 2. Paste the command into a terminal on the machine and run it.
@@ -49,8 +49,8 @@ Open **Other system or options** when one of these is true:
 
 1. **Fingerprint**: run the fingerprint command the installer printed, for example `ai-runner fingerprint`. Compare the line
    with the one in the dialog. They must be the same from the first to the last character.
-2. **Projects this runner may work on**: tick at least one.
-3. Click **Approve runner**.
+2. **Projects this machine may work on**: tick at least one.
+3. Click **Approve machine**.
 
 Are the lines different? Do not approve: another machine is trying to connect. Close the dialog and start again.
 
@@ -69,7 +69,8 @@ Do you use a VPN or a proxy there? Turn it on first. Then choose one of the thre
 2. The address changes? Open **Enter addresses** and type a short list or a range.
 3. No matter which address? Tick **Skip the IPv4 check on this runner** and confirm that it is you.
 
-Later you find the same card under **Machines → Runners** → the machine's name.
+Closed the dialog too early? Open **Machines** and click the machine's name: its first tab lists what is still missing, with the
+same card under it. Once you have chosen, the card is on the tab **Access and details**.
 
 **You should see** "Confirmed" or "Check skipped". [More about the check](network.md#ipv4).
 
@@ -99,14 +100,14 @@ The machine is ready, but Claude Code or Codex still needs its own sign-in there
 
 ## Change or remove a machine
 
-Open **Machines → Runners** and click the machine's name.
+Open **Machines** and click the machine's name.
 
 | You want to | What to do |
 |---|---|
-| Give it other projects | Tick them and click **Save projects** |
-| Stop it for a while | **Disable**. **Enable** brings it back |
-| Remove it for good | **Revoke**. Its key never works again |
-| Limit how much it does at once | **Owner's limit**, from 1 to 64 steps. Empty means the machine's own setting |
+| Give it other projects | **Access and details**: tick them and click **Save projects** |
+| Stop it for a while | **Access and details** → **Disable**. **Enable** brings it back |
+| Remove it for good | **Access and details** → **Revoke**. Its key never works again |
+| Limit how much it does at once | **Limits and policy** → **Owner's limit**, from 1 to 64 steps. Empty means the machine's own setting |
 
 ??? info "Other ways and exact details"
     Prepare a server over SSH without signing in to it, install by hand, all the flags, the network sandbox:

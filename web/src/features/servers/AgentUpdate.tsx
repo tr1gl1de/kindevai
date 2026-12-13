@@ -41,8 +41,11 @@ function LastUpdate({ u }: { u: AgentUpdateResult }) {
   );
 }
 
-/** The agent card of a server page: shown when the agent is outdated or reported an update. */
-export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
+/**
+ * The agent card of a machine's page: shown when the agent is outdated or reported an update. `onlyAttention` leaves out
+ * an agent that is up to date, unless its update was started from this card (KIN-275: the first tab).
+ */
+export function AgentUpdateCard({ runner: r, onlyAttention = false }: { runner: Runner; onlyAttention?: boolean }) {
   const { t } = useTranslation();
   const update = useUpdateAgent(r.id);
   const qc = useQueryClient();
@@ -71,6 +74,7 @@ export function AgentUpdateCard({ runner: r }: { runner: Runner }) {
   }, [pending, done, runningId, qc, r.id]);
 
   if (!outdated && !last && !pending && !running) return null;
+  if (onlyAttention && !outdated && !pending && !running && last?.status === "updated") return null;
 
   async function run() {
     setError(undefined);

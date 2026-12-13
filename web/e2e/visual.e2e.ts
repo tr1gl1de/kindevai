@@ -54,6 +54,18 @@ for (const s of screens) {
         if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
+      if (s.name === "machine" && variant.viewport.width >= 1440) {
+        // KIN-275: whether the machine is all right and what it does now, without scrolling.
+        const bottom = await page.locator(".tab-panel").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));
+        expect.soft(bottom, "the machine's first tab (px)").toBeLessThanOrEqual(900);
+      }
+
+      if (s.name === "agents" && variant.viewport.width >= 1440) {
+        // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1400);
+      }
+
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
       await page.evaluate(() => {
         document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");

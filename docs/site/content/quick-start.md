@@ -103,8 +103,8 @@ In the setup guide, step 1, type a name and click **Create project**. A project 
 4. The panel shows your computer and a **fingerprint** that starts with `SHA256:`. Run the fingerprint command the
    installer printed. Both lines must be the same. `command not found`? Write `~/.local/bin/ai-runner` instead of
    `ai-runner`, here and in step 5.
-5. Tick your project and click **Approve runner**.
-6. Open **Machines → Runners** and click your computer's name. In the card **Public IPv4 for AI** click **Confirm**. Until
+5. Tick your project and click **Approve machine**.
+6. Open **Machines** and click your computer's name. In the card **Public IPv4 for AI** click **Confirm**. Until
    then the agents get no work. [More about this check](network.md#ipv4).
 
 **You should see** your computer marked **Online** and **Confirmed** in the card.

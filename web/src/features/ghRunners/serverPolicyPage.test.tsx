@@ -39,7 +39,7 @@ const policyForm = () => screen.findByRole("form", { name: "Resource policy" });
 describe("server resource policy editor (KIN-220)", () => {
   it("shows the budget, what stays protected and the real recovery margins", async () => {
     serve();
-    const { container } = await renderApp("/servers/n1/policy");
+    const { container } = await renderApp("/machines/n1/policy");
     expect(await screen.findByRole("heading", { level: 1, name: "Resource policy of build-01" })).toBeInTheDocument();
     const form = await policyForm();
     expect(within(form).getByLabelText("CPU")).toHaveValue("8");
@@ -58,7 +58,7 @@ describe("server resource policy editor (KIN-220)", () => {
     let puts = 0;
     server.use(http.put("/api/runners/n1/resource-policy", () => (puts++, json({}))));
     const user = userEvent.setup();
-    const { container } = await renderApp("/servers/n1/policy");
+    const { container } = await renderApp("/machines/n1/policy");
     const form = await policyForm();
     const recovery = within(form).getByRole("region", { name: "Resume runners when" });
     const recoveryMemory = within(recovery).getByLabelText("Available memory above, %");
@@ -92,7 +92,7 @@ describe("server resource policy editor (KIN-220)", () => {
       }),
     );
     const user = userEvent.setup();
-    await renderApp("/servers/n1/policy");
+    await renderApp("/machines/n1/policy");
     const form = await policyForm();
     const cpu = within(form).getByLabelText("CPU");
     await user.clear(cpu);
@@ -120,7 +120,7 @@ describe("server resource policy editor (KIN-220)", () => {
       }),
     );
     const user = userEvent.setup();
-    const { container } = await renderApp("/servers/n1/policy");
+    const { container } = await renderApp("/machines/n1/policy");
     const form = await screen.findByRole("form", { name: "Schedule" });
     await user.click(within(form).getByRole("radio", { name: "Only on a schedule" }));
     const tz = within(form).getByLabelText("Time zone");
@@ -147,7 +147,7 @@ describe("server resource policy editor (KIN-220)", () => {
     let puts = 0;
     server.use(http.put("/api/runners/n1/schedule", () => (puts++, json({}))));
     const user = userEvent.setup();
-    await renderApp("/servers/n1/policy");
+    await renderApp("/machines/n1/policy");
     const form = await screen.findByRole("form", { name: "Schedule" });
     await user.click(within(within(form).getByRole("group", { name: "Window 1" })).getByRole("checkbox", { name: "Mon" }));
     const tz = within(form).getByLabelText("Time zone");
@@ -165,13 +165,13 @@ describe("server resource policy editor (KIN-220)", () => {
       http.get("/api/runners/n1/governor-decisions", () => json({ decisions: [] })),
       http.get("/api/ghrunners", () => json({ runners: [] })),
     );
-    await renderApp("/servers/n1?tab=policies");
-    expect(await screen.findByRole("link", { name: "Edit policy, budget and schedule" })).toHaveAttribute("href", "/servers/n1/policy");
+    await renderApp("/machines/n1?tab=limits");
+    expect(await screen.findByRole("link", { name: "Edit policy, budget and schedule" })).toHaveAttribute("href", "/machines/n1/policy");
   });
 
   it("shows the editor in Russian", async () => {
     serve();
-    const { container } = await renderApp("/servers/n1/policy", "ru");
+    const { container } = await renderApp("/machines/n1/policy", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Политика ресурсов build-01" })).toBeInTheDocument();
     await expectAccessible(container);
   });

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Meter, meterTone } from "../../ui/Meter";
+import "./servers.css";
 
 /** Percent text of a meter, "—" when unknown. */
 export function percentText(v: number | null, lng: string): string {

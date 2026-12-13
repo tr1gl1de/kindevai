@@ -100,7 +100,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
 
   const name = (cli: string) => NAMES[cli] ?? cli;
   return (
-    <Card title={t("cliSetup.title")} headingLevel={headingLevel} className="page-section cli-setup">
+    <Card title={t("cliSetup.title")} headingLevel={headingLevel} id="machine-clis" className="page-section cli-setup">
       <p className="muted">{t("cliSetup.intro")}</p>
       <FormAlert message={error} />
       {/* One region for the whole card: the steps of an install are announced, its percentage is not. */}
@@ -121,7 +121,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
       <ul className="cli-setup-list">
         {clis.map((c) => (
           <li key={c.name}>
-            <Cli cli={c} name={name(c.name)} level={headingLevel} online={r.availability === "online"} busy={busy || install.isPending}
+            <Cli cli={c} name={name(c.name)} level={headingLevel} folded={states.includes("ready")} online={r.availability === "online"} busy={busy || install.isPending}
               failed={i?.phase === "failed" && i.cli === c.name ? i : undefined} onInstall={() => setAsk(c.name)} />
           </li>
         ))}
@@ -154,10 +154,12 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
   );
 }
 
-function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
+function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
   cli: CLIStatus;
   name: string;
   level: 2 | 3;
+  /** Another CLI is ready, and one is enough: the commands for this one wait behind its name (KIN-275). */
+  folded: boolean;
   online: boolean;
   busy: boolean;
   failed?: CLIInstall;
@@ -174,6 +176,20 @@ function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
       {shell(c.install.command)}
       {!c.install.exact && <p className="field-hint">{t("cliSetup.notExact")}</p>}
     </div>
+  );
+  const signIn = c.signIn && (state === "sign_in" || state === "login_unknown") && (
+    <>
+      <p>{t(`cliSetup.next_${state}`, { name })}</p>
+      {c.signIn.options.map((o) => (
+        <div key={o.method} className="cli-setup-option">
+          <p className="muted">{t(`cliSetup.method_${o.method}`)}</p>
+          {o.commands.map((cmd) => (
+            <div key={cmd}>{shell(cmd)}</div>
+          ))}
+        </div>
+      ))}
+      {!c.signIn.exact && <p className="field-hint">{t("cliSetup.notExact")}</p>}
+    </>
   );
   return (
     <>
@@ -217,20 +233,15 @@ function Cli({ cli: c, name, level, online, busy, failed, onInstall }: {
           {byHand}
         </>
       ))}
-      {c.signIn && (state === "sign_in" || state === "login_unknown") && (
-        <>
-          <p>{t(`cliSetup.next_${state}`, { name })}</p>
-          {c.signIn.options.map((o) => (
-            <div key={o.method} className="cli-setup-option">
-              <p className="muted">{t(`cliSetup.method_${o.method}`)}</p>
-              {o.commands.map((cmd) => (
-                <div key={cmd}>{shell(cmd)}</div>
-              ))}
-            </div>
-          ))}
-          {!c.signIn.exact && <p className="field-hint">{t("cliSetup.notExact")}</p>}
-        </>
-      )}
+      {signIn &&
+        (folded ? (
+          <details className="learn-more">
+            <summary>{t("cliSetup.howToSignIn", { name })}</summary>
+            <div className="cli-setup-option">{signIn}</div>
+          </details>
+        ) : (
+          signIn
+        ))}
       {c.managed && (
         <div className="form-actions">
           <Button disabled={busy || !online || !c.installable} aria-describedby={hintId} onClick={onInstall}>

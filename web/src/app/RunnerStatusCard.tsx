@@ -88,7 +88,7 @@ function OwnerRunner({ id }: { id: string }) {
   if (!r) return <code>{id}</code>;
   return (
     <span className="runner-name">
-      <Link to={`/runners/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link> <AvailabilityBadge availability={r.availability} />
+      <Link to={`/machines/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link> <AvailabilityBadge availability={r.availability} />
     </span>
   );
 }
@@ -136,7 +136,7 @@ function RunnersOverview() {
         {list.map((r) => (
           // KIN-179: name and status on one line, CLI limits under them, aligned from row to row.
           <li key={r.id}>
-            <Link className="runner-name" to={`/runners/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link>
+            <Link className="runner-name" to={`/machines/${encodeURIComponent(r.id)}`}><Name>{r.hostname || r.id}</Name></Link>
             <AvailabilityBadge availability={r.availability} />
             <span className="runner-usage">
               <Suspense fallback={null}>

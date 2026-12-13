@@ -70,3 +70,15 @@
 .field-long {
   max-width: var(--width-form);
 }
+
+/* KIN-279: a page that is one form and what explains it. */
+.narrow-form {
+  max-width: var(--width-form);
+}
+/* KIN-279: the part of a card or a form that few need. */
+.fold > summary {
+  width: fit-content;
+  padding-block: var(--space-12);
+  color: var(--link);
+  cursor: pointer;
+}

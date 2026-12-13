@@ -67,6 +67,54 @@ const archive: Screen["answer"] = {
   },
 };
 
+/** Opens a dialog with the first button of a selector and waits for it. */
+async function openDialog(page: Page, button: string) {
+  await page.locator(button).first().click();
+  await page.locator("dialog[open]").waitFor();
+}
+
+/** KIN-279: one profile for everything, a rule for one program, a test that passed and one that failed. */
+const office = {
+  id: "office", name: "Office proxy", proxy: { scheme: "http", host: "proxy.example.com", port: 3128, username: "kindevai", url: "http://kindevai@proxy.example.com:3128" },
+  passwordSet: true, enforcement: "monitor", dns: "system", failClosed: false, expectedIpv4: "203.0.113.10", expectedIpv6: "", allow: [], diagnosticUrl: "",
+  assigned: [{ level: "system", target: "" }], createdAt: at, updatedAt: at,
+};
+const strict = {
+  ...office, id: "strict", name: "Codex through the datacentre", enforcement: "strict", dns: "proxy", failClosed: true, passwordSet: false, expectedIpv4: "198.51.100.4",
+  proxy: { scheme: "socks5", host: "10.0.0.5", port: 1080, username: "", url: "socks5://10.0.0.5:1080" }, allow: [{ host: "api.openai.com", ports: [443] }],
+  assigned: [{ level: "role", target: "codex" }],
+};
+const network: Pick<Screen, "answers" | "answer"> = {
+  answers: {
+    "/api/network/profiles": [office, strict],
+    "/api/network/assignments": [{ level: "system", target: "", profileId: "office" }, { level: "role", target: "codex", profileId: "strict" }],
+  },
+  answer: {
+    path: /^\/api\/network\/tests$/,
+    json: async (get) => {
+      const runnerId = ((await get("/api/runners")) as { id: string; hostname: string }[]).find((r) => r.hostname === "build-01")!.id;
+      const passed = {
+        id: "t2", runnerId, profileId: "office", status: "ok", code: "", detail: "", expectedIpv4: "203.0.113.10", expectedIpv6: "", observedIpv4: "203.0.113.10",
+        observedIpv6: "", checks: [{ name: "github", host: "github.com", ok: true, code: "", latencyMs: 47 }], durationMs: 640, requestedAt: at, completedAt: at,
+      };
+      return [passed, { ...passed, id: "t1", profileId: "strict", status: "failed", code: "proxy_unreachable", observedIpv4: "", expectedIpv4: "198.51.100.4", checks: [] }];
+    },
+  },
+};
+
+/** KIN-279: everything connected, YouTrack with its intake. */
+const connectedSystems = {
+  "/api/integrations": {
+    youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", detail: "kindevai-bot", requestedAt: at, checkedAt: at } },
+    github: githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: true }]).github,
+  },
+  ...manifest(),
+  "/api/integrations/youtrack/intake": {
+    pollIntervalSeconds: 60, webhookSecret: { set: false, updatedAt: null }, webhookPath: "/api/webhooks/youtrack", webhookHeader: "X-Kindevai-Webhook-Secret",
+    health: { state: "ok", lastError: "" }, links: [{ userId: "u1", login: "maria", youtrackLogin: "maria.k", updatedAt: at }],
+  },
+};
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -122,11 +170,12 @@ export const screens: Screen[] = [
   { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
   { name: "alerts", path: () => "/alerts" },
-  { name: "runners", path: () => "/runners" },
+  // KIN-275: one list and one page for what used to be a server and a runner.
+  { name: "machines", path: () => "/machines" },
   // KIN-266: the Add runner dialog with the install command of a release behind a public HTTPS address.
   {
     name: "runner-add",
-    path: () => "/runners",
+    path: () => "/machines",
     write: {
       method: "POST",
       path: "/api/runners/enrollment-tokens",
@@ -142,19 +191,61 @@ export const screens: Screen[] = [
       await page.locator(".add-runner-token").waitFor();
     },
   },
-  { name: "runner", path: (ids) => `/runners/${ids.runner}` },
-  // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
-  { name: "servers", path: () => "/servers" },
-  { name: "server", path: (ids) => `/servers/${ids.runner}` },
-  { name: "server-add", path: () => "/servers/add" },
+  { name: "machine", path: (ids) => `/machines/${ids.runner}` },
+  // Online and approved, but nothing decided about its IPv4 and no CLI signed in: the steps that are left.
+  {
+    name: "machine-setup",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        if (!Array.isArray(now)) {
+          const r = now as { clis?: object[] };
+          return { ...r, clis: r.clis?.map((c) => ({ ...c, installed: false, version: "", login: "unknown", signIn: null, installable: true, install: { exact: true, command: "ai-runner cli-install" } })) };
+        }
+        return now.map((c: object) => ({
+          ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
+          routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
+        }));
+      },
+    },
+  },
+  { name: "machine-work", path: (ids) => `/machines/${ids.runner}?tab=work` },
+  { name: "machine-github", path: (ids) => `/machines/${ids.runner}?tab=github` },
+  { name: "machine-limits", path: (ids) => `/machines/${ids.runner}?tab=limits` },
+  { name: "machine-storage", path: (ids) => `/machines/${ids.runner}?tab=storage` },
+  { name: "machine-access", path: (ids) => `/machines/${ids.runner}?tab=access` },
+  // KIN-218: the SSH wizard's first step.
+  { name: "server-add", path: () => "/machines/add" },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
+  // KIN-279: the settings pages: what is set on the page, the forms in dialogs; a machine's history opens under its row.
+  {
+    name: "storage-history",
+    path: () => "/infrastructure/storage",
+    open: async (page) => {
+      await page.locator(".details-toggle, .data-list-toggle").nth(1).click();
+      await page.locator(".volume-detail").first().waitFor();
+      await page.mouse.move(0, 0);
+    },
+  },
+  { name: "agents", path: () => "/agents" },
+  { name: "agents-role", path: () => "/agents", open: (page) => openDialog(page, "main .data-table button, main .data-list button") },
+  { name: "network", path: () => "/network", ...network },
+  { name: "network-profile", path: () => "/network", ...network, open: (page) => openDialog(page, "main .row-actions button") },
+  { name: "integrations", path: () => "/integrations", answers: connectedSystems },
+  { name: "integrations-github-connect", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() }, open: (page) => openDialog(page, "#github-title .button.primary") },
+  { name: "users", path: () => "/users" },
+  { name: "users-invite", path: () => "/users", open: (page) => openDialog(page, ".page-head .button.primary") },
+  { name: "telegram-settings", path: () => "/settings/telegram" },
+  { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
-  { name: "server-policy", path: (ids) => `/servers/${ids.runner}/policy` },
+  { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
   // waits for approval — and a refused return from GitHub.
   { name: "integrations-github-new", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() } },
@@ -172,7 +263,7 @@ export const screens: Screen[] = [
   },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
-  { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
+  { name: "state-error-runner", path: (ids) => `/machines/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
   { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },

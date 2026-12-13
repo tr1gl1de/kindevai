@@ -16,8 +16,8 @@ test.describe("runner terminal", () => {
       w.kindevaiCsp = [];
       document.addEventListener("securitypolicyviolation", (e) => w.kindevaiCsp.push(`${e.effectiveDirective} ${e.blockedURI}`));
     });
-    await prepare(page, info.project.metadata as Variant, { name: "runner", path: (i) => `/runners/${i.runner}` });
-    await page.goto(`/runners/${ids().runner}`);
+    await prepare(page, info.project.metadata as Variant, { name: "machine-access", path: (i) => `/machines/${i.runner}?tab=access` });
+    await page.goto(`/machines/${ids().runner}?tab=access`);
     await settle(page);
 
     await page.getByRole("button", { name: "Open terminal" }).click();

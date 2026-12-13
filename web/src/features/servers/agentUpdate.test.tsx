@@ -61,9 +61,9 @@ describe("updating agents from the panel (KIN-232)", () => {
       http.post("/api/runners/r1/agent-update", post.handler),
       http.post("/api/auth/step-up", () => json({ status: "granted", scope: "agent_update:r1", method: "password", expiresAt: "2026-12-11T10:05:00Z" })),
     );
-    const { container } = await renderApp("/servers/r1");
+    const { container } = await renderApp("/machines/r1");
     const card = await screen.findByRole("region", { name: "Agent" });
-    expect(within(card).getByText("This server runs agent 1.4.0; the Control Plane runs 1.5.0.")).toBeInTheDocument();
+    expect(within(card).getByText("This machine runs agent 1.4.0; the Control Plane runs 1.5.0.")).toBeInTheDocument();
     const button = within(card).getByRole("button", { name: "Update agent" });
     expect(button).toHaveAccessibleDescription(/checks its SHA-256/);
     await expectAccessible(container);
@@ -78,7 +78,7 @@ describe("updating agents from the panel (KIN-232)", () => {
 
   it("shows the upgrade command for an agent that cannot update itself", async () => {
     serve(legacy);
-    await renderApp("/servers/r2");
+    await renderApp("/machines/r2");
     const card = await screen.findByRole("region", { name: "Agent" });
     expect(within(card).queryByRole("button", { name: "Update agent" })).not.toBeInTheDocument();
     expect(within(card).getByText(/install\.sh \| sudo sh -s -- runner --upgrade/)).toBeInTheDocument();
@@ -88,18 +88,18 @@ describe("updating agents from the panel (KIN-232)", () => {
     const rolled: Runner = { ...base, capabilities: { ...base.capabilities!, update: { requestId: "q1", version: "1.5.0", from: "1.4.0",
       status: "rolled_back", error: "the new agent did not connect within 2m0s", at: "2026-12-11T10:00:00Z" } } };
     serve(rolled);
-    await renderApp("/servers/r1");
+    await renderApp("/machines/r1");
     const card = await screen.findByRole("region", { name: "Agent" });
     expect(within(card).getByText(/The update to 1.5.0 was rolled back/)).toHaveTextContent("Reason: the new agent did not connect within 2m0s");
     serve(rolled);
-    await renderApp("/servers/r1", "ru");
+    await renderApp("/machines/r1", "ru");
     expect(await screen.findByText(/Обновление до 1.5.0 откачено/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Обновить агент" })).toBeInTheDocument();
   });
 
   it("shows no agent card for a current agent without an update", async () => {
     serve(current);
-    await renderApp("/servers/r3");
+    await renderApp("/machines/r3");
     await screen.findByRole("heading", { level: 1, name: "fresh" });
     expect(screen.queryByRole("region", { name: "Agent" })).not.toBeInTheDocument();
   });
@@ -116,7 +116,7 @@ describe("updating agents from the panel (KIN-232)", () => {
       }),
       http.post("/api/auth/step-up", () => json({ status: "granted", scope: "agent_update:all", method: "password", expiresAt: "2026-12-11T10:05:00Z" })),
     );
-    const { container } = await renderApp("/servers");
+    const { container } = await renderApp("/machines");
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Update outdated agent (1)" });
     await expectAccessible(container);
@@ -133,7 +133,7 @@ describe("updating agents from the panel (KIN-232)", () => {
 
   it("offers no bulk update when no agent can take it", async () => {
     serve(legacy, current);
-    await renderApp("/servers");
+    await renderApp("/machines");
     await screen.findByRole("link", { name: "fresh" });
     expect(screen.queryByRole("button", { name: /Update outdated/ })).not.toBeInTheDocument();
   });
@@ -141,17 +141,17 @@ describe("updating agents from the panel (KIN-232)", () => {
   it("shows an update in progress and refuses a second one (KIN-257)", async () => {
     const running: Runner = { ...base, agentUpdatePending: { requestId: "q1", to: "1.5.0", requestedAt: "2026-12-11T10:00:00Z" } };
     serve(running, legacy);
-    const { container } = await renderApp("/servers/r1");
+    const { container } = await renderApp("/machines/r1");
     const card = await screen.findByRole("region", { name: "Agent" });
     expect(within(card).getByText(/Updating to 1.5.0/)).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Update agent" })).toBeDisabled();
     await expectAccessible(container);
     serve(running, legacy);
-    await renderApp("/servers");
+    await renderApp("/machines");
     await screen.findByRole("link", { name: "build-01" });
     expect(screen.queryByRole("button", { name: /Update outdated/ })).not.toBeInTheDocument();
     serve(running);
-    await renderApp("/servers/r1", "ru");
+    await renderApp("/machines/r1", "ru");
     expect(await screen.findByText(/Обновление до 1.5.0/)).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe("updating agents from the panel (KIN-232)", () => {
     serve(base);
     server.use(http.post("/api/runners/r1/agent-update", () =>
       json({ error: "agent_update_running", message: "an agent update of this runner is still running" }, 409)));
-    await renderApp("/servers/r1");
+    await renderApp("/machines/r1");
     const card = await screen.findByRole("region", { name: "Agent" });
     const user = userEvent.setup();
     await user.click(within(card).getByRole("button", { name: "Update agent" }));

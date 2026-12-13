@@ -1,8 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { ConnectionCheck, GitHubApp } from "../../api/types";
-import { Badge, type Tone } from "../../ui/Badge";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { coreErrorMessage } from "../../ui/coreErrors";
@@ -10,21 +9,10 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useDemo } from "../demo/api"; // already in the shell (DemoBadge)
 import { useIntegrations } from "../integrations/queries";
+import { CHECKED, githubStatus, INTEGRATION_TONE, type IntegrationStatus } from "../integrations/status";
 import { useSetupGuide } from "../setup/api"; // already on the Overview (SetupBanner)
 import { useTelegramSettings } from "../telegram/queries";
 import { useSettled } from "./api";
-
-const TONE = {
-  connected: "success", configured: "neutral", pending: "info", unchecked: "neutral", incomplete: "warning", failed: "danger", missing: "warning", unused: "neutral",
-  unknown: "warning",
-} as const satisfies Record<string, Tone>;
-type Status = keyof typeof TONE;
-
-/** What the last connection test said: saved settings alone are not a connection (KIN-273). */
-const CHECKED: Record<ConnectionCheck["status"], Status> = { ok: "connected", pending: "pending", none: "unchecked", failed: "failed" };
-
-/** A GitHub App that nobody installed, that an account suspended or that lacks a permission cannot do its work. */
-const incomplete = (a: GitHubApp) => a.installations != null && (a.installations.length === 0 || a.installations.some((i) => i.suspended || i.missing.length > 0));
 
 /**
  * The real state of YouTrack, GitHub and the Telegram bot (Owner), each on its own: one that could not be read does not
@@ -43,21 +31,20 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
   const yt = integrations.data?.youtrack;
   const gh = integrations.data?.github;
   const bot = telegram.data;
-  const of = (q: Pick<UseQueryResult, "data" | "isError">, status: () => Status): Status | null => (q.data ? status() : q.isError ? "unknown" : null);
-  const github = (): Status => (!gh ? "missing" : gh.check.status === "ok" && incomplete(gh) ? "incomplete" : CHECKED[gh.check.status]);
-  const rows: { name: string; about?: string; status: Status | null }[] = [
+  const of = (q: Pick<UseQueryResult, "data" | "isError">, status: () => IntegrationStatus): IntegrationStatus | null => (q.data ? status() : q.isError ? "unknown" : null);
+  const rows: { name: string; about?: string; status: IntegrationStatus | null }[] = [
     {
       name: "YouTrack", about: yt?.baseUrl.replace(/^https?:\/\//, ""),
       status: guide.isPending ? null : of(integrations, () => (yt ? CHECKED[yt.check.status] : !guide.data ? "unknown" : guide.data.usesYouTrack ? "missing" : "unused")),
     },
-    { name: "GitHub", about: gh?.slug, status: of(integrations, github) },
+    { name: "GitHub", about: gh?.slug, status: of(integrations, () => githubStatus(gh)) },
     {
       // Nothing tests the bot's token, so its settings are not called a connection.
       name: t("overview.telegramBot"), about: bot?.configured && bot.botUsername ? `@${bot.botUsername}` : undefined,
       status: of(telegram, () => (bot?.configured ? "configured" : "missing")),
     },
   ];
-  const is = (...s: Status[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
+  const is = (...s: IntegrationStatus[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
   const failed = [integrations, telegram, guide].filter((q) => q.isError);
   const error = coreErrorMessage(t, failed[0]?.error);
   // The guide sets up GitHub and the bot; YouTrack and a failed check are fixed on the Integrations page.
@@ -76,7 +63,7 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
               {r.name}
               {r.about && !demo && <span className="muted"> {r.about}</span>}
             </span>
-            {r.status === null ? <Skeleton lines={1} /> : demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={TONE[r.status]}>{t(`overview.integration_${r.status}`)}</Badge>}
+            {r.status === null ? <Skeleton lines={1} /> : demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={INTEGRATION_TONE[r.status]}>{t(`overview.integration_${r.status}`)}</Badge>}
           </li>
         ))}
       </ul>

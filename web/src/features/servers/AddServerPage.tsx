@@ -53,7 +53,7 @@ export function AddServerPage() {
   const job = params.get("job");
   return (
     <>
-      <PageHeader back={{ to: "/servers", label: t("servers.back") }} title={t("provision.title")} />
+      <PageHeader back={{ to: "/machines", label: t("machines.back") }} title={t("provision.title")} />
       <Intro text={t("provision.intro")} more={t("provision.introMore")} />
       {job ? <JobWizard key={job} id={job} /> : <NewWizard />}
     </>
@@ -661,7 +661,7 @@ function InstallStep({ job: j }: { job: ProvisioningJob }) {
       <JobLog job={j} />
       {(j.status === "failed" || j.status === "cancelled") && (
         <div className="form-actions">
-          <Link to="/servers/add" className={buttonClass("primary")}>
+          <Link to="/machines/add" className={buttonClass("primary")}>
             {t("provision.again")}
           </Link>
         </div>
@@ -682,11 +682,8 @@ function Succeeded({ job: j }: { job: ProvisioningJob }) {
       <p>{t("provision.succeededText", { host: j.host })}</p>
       {runnerId ? (
         <div className="form-actions">
-          <Link to={`/runners/${encodeURIComponent(runnerId)}`} className={buttonClass("primary")}>
+          <Link to={`/machines/${encodeURIComponent(runnerId)}`} className={buttonClass("primary")}>
             {t("provision.approve")}
-          </Link>
-          <Link to={`/servers/${encodeURIComponent(runnerId)}`} className={buttonClass("secondary")}>
-            {t("provision.openServer")}
           </Link>
         </div>
       ) : !j.enrollmentTokenId ? null : token.waiting ? (

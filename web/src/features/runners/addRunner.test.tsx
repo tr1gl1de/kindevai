@@ -1,4 +1,4 @@
-// KIN-266: "Add runner" — the ready install command, the one-time token beside it, the live status and the approval.
+// KIN-266: "Add machine" — the ready install command, the one-time token beside it, the live status and the approval.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
@@ -43,11 +43,11 @@ function controlPlane(install: RunnerInstall) {
   return state;
 }
 
-async function open(route = "/runners") {
+async function open(route = "/machines") {
   const view = await renderApp(route);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Add runner" }));
-  const dialog = await screen.findByRole("dialog", { name: "Add runner" });
+  await user.click(await screen.findByRole("button", { name: "Add machine" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add machine" });
   await within(dialog).findByText("secret-token-1");
   return { ...view, user, dialog };
 }
@@ -55,7 +55,7 @@ async function open(route = "/runners") {
 const command = (dialog: HTMLElement) => within(dialog).getByText(/^curl /).textContent;
 const poll = { timeout: 8000 };
 
-describe("add runner", () => {
+describe("add machine", () => {
   it("shows one ready command with the panel's address and pinned release, and the token apart from it", async () => {
     const cp = controlPlane(release);
     const { dialog, user, client } = await open();
@@ -65,7 +65,7 @@ describe("add runner", () => {
     expect(within(dialog).getByText(/Paste it when the installer asks/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/development build/)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("note")).not.toBeInTheDocument(); // a public HTTPS address needs no notice
-    expect(within(dialog).getByRole("link", { name: "Connect over SSH" })).toHaveAttribute("href", "/servers/add");
+    expect(within(dialog).getByRole("link", { name: "Connect over SSH" })).toHaveAttribute("href", "/machines/add");
     expect(within(dialog).getByText("Waiting for the runner…")).toBeInTheDocument();
     expect(cp.tokens).toHaveLength(1); // one token per opening
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain("secret-token");
@@ -130,13 +130,13 @@ describe("add runner", () => {
     await expectAccessible(document.body);
 
     await user.click(await within(dialog).findByRole("checkbox", { name: "Alpha" }));
-    await user.click(within(dialog).getByRole("button", { name: "Approve runner" }));
+    await user.click(within(dialog).getByRole("button", { name: "Approve machine" }));
     expect(await within(dialog).findByText("build-box is approved. Waiting for it to come online…")).toBeInTheDocument();
     expect(cp.approved).toEqual({ projectIds: ["p1"] });
 
     cp.runner = { ...cp.runner!, availability: "online" };
     expect(await within(dialog).findByText("build-box is online and ready for work.", undefined, poll)).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Open runner" })).toHaveAttribute("href", "/runners/r1");
+    expect(within(dialog).getByRole("link", { name: "Open machine" })).toHaveAttribute("href", "/machines/r1");
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(screen.getByRole("main")).getByRole("link", { name: "build-box" })).toBeInTheDocument(); // the list behind it is fresh
@@ -158,27 +158,27 @@ describe("add runner", () => {
   it("says why no token could be made and tries again", async () => {
     controlPlane(release);
     server.use(http.post("/api/runners/enrollment-tokens", () => apiError(500, "internal"), { once: true }));
-    await renderApp("/runners");
+    await renderApp("/machines");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Add runner" }));
+    await user.click(await screen.findByRole("button", { name: "Add machine" }));
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByText("secret-token-1")).toBeInTheDocument();
   });
 
-  it("opens from the Servers empty state, starts on its title and closes with Escape", async () => {
+  it("opens from the empty state, starts on its title and closes with Escape", async () => {
     controlPlane(release);
-    const { dialog, user } = await open("/servers");
-    expect(within(dialog).getByRole("heading", { level: 2, name: "Add runner" })).toHaveFocus();
+    const { dialog, user } = await open("/machines");
+    expect(within(dialog).getByRole("heading", { level: 2, name: "Add machine" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add runner" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Add machine" })).toHaveFocus();
   });
 
   it("works in Russian", async () => {
     controlPlane(dev);
-    await renderApp("/runners", "ru");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Добавить раннер" }));
-    const dialog = await screen.findByRole("dialog", { name: "Добавить раннер" });
+    await renderApp("/machines", "ru");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Добавить машину" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить машину" });
     expect(await within(dialog).findByText(/Вставьте его, когда установщик попросит/)).toBeInTheDocument();
     expect(within(within(dialog).getByRole("note")).getByRole("link")).toHaveAttribute("href", expect.stringContaining("/kindevai/ru/"));
     await expectAccessible(document.body);

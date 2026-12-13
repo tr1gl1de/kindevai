@@ -11,7 +11,7 @@ const only = (name: string, where: string[]) => test.skip(!where.includes(name),
 
 /** The page with motion on and every animation nearly stopped, so a check never races it; the durations stay the real ones. */
 async function open(page: Page, v: Variant, path: string, { reduced = false, rate = 0.001 } = {}) {
-  // Opening "Add runner" asks for a token: the suite answers, or the other screens' demo data would change.
+  // Opening "Add machine" asks for a token: the suite answers, or the other screens' demo data would change.
   await prepare(page, v, screens.find((s) => s.name === "runner-add")!);
   await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
   await page.goto(path);
@@ -89,11 +89,11 @@ test("a tab's panel comes from the side of its tab", async ({ page, errors }, in
 test("a dialog opens in 180 ms and leaves in 120 ms, with the page usable at once", async ({ page, errors }, info) => {
   only(info.project.name, ["desktop-light-en", "mobile-dark-en"]);
   const phone = info.project.name === "mobile-dark-en";
-  const speed = await open(page, info.project.metadata as Variant, "/runners");
-  const opener = page.getByRole("button", { name: "Add runner" });
+  const speed = await open(page, info.project.metadata as Variant, "/machines");
+  const opener = page.getByRole("button", { name: "Add machine" });
   await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Add runner" });
-  await expect(dialog.getByRole("heading", { name: "Add runner" })).toBeFocused();
+  const dialog = page.getByRole("dialog", { name: "Add machine" });
+  await expect(dialog.getByRole("heading", { name: "Add machine" })).toBeFocused();
   const moves = phone ? ["transform"] : ["opacity", "transform"];
   expect(await running(page)).toEqual([{ el: "dialog.dialog", ms: 180, props: moves }, { el: "dialog.dialog::backdrop", ms: 180, props: ["opacity"] }]);
   await speed(1);
@@ -161,9 +161,9 @@ test("nothing moves with reduced motion, view transitions included", async ({ pa
   await page.getByRole("navigation", { name: "Main" }).last().getByRole("link", { name: "Tasks" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeFocused();
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
-  await page.goto("/runners");
+  await page.goto("/machines");
   await settle(page);
-  await page.getByRole("button", { name: "Add runner" }).click();
+  await page.getByRole("button", { name: "Add machine" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.keyboard.press("Escape");
@@ -187,12 +187,12 @@ test("a browser without the newer APIs changes pages at once", async ({ page, er
       delete (proto as unknown as Record<string, unknown>)[name];
   });
   await open(page, info.project.metadata as Variant, "/projects");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Runners", exact: true }).or(page.getByRole("link", { name: "Machines" })).first().click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Machines" }).click();
   await expect(page.locator("h1")).toBeFocused();
   expect(await running(page)).toEqual([]);
-  await page.goto("/runners");
+  await page.goto("/machines");
   await settle(page);
-  await page.getByRole("button", { name: "Add runner" }).click();
+  await page.getByRole("button", { name: "Add machine" }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(errors).toEqual([]);

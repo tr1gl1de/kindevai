@@ -218,10 +218,10 @@ describe("capacity", () => {
     );
     const { container } = await renderApp("/");
     const card = await region("Capacity");
-    expect(await within(card).findByRole("link", { name: "Machines online: 3 of 5" })).toHaveAttribute("href", "/runners");
+    expect(await within(card).findByRole("link", { name: "Machines online: 3 of 5" })).toHaveAttribute("href", "/machines");
     expect(within(card).getByRole("link", { name: "Disks" })).toHaveAttribute("href", "/infrastructure/storage");
-    await waitFor(() => expect(line(card, "wsl-box")).toHaveTextContent("CriticalWorkspaces: 96% usedDisk-heavy steps are paused on this runner"));
-    expect(line(card, "wsl-box").querySelector("a")).toHaveAttribute("href", "/runners/wsl-box");
+    await waitFor(() => expect(line(card, "wsl-box")).toHaveTextContent("CriticalWorkspaces: 96% usedDisk-heavy steps are paused on this machine"));
+    expect(line(card, "wsl-box").querySelector("a")).toHaveAttribute("href", "/machines/wsl-box");
     expect(line(card, "mac-mini")).toHaveTextContent("Unreachable");
     expect(line(card, "new-box")).toHaveTextContent(/never/i);
     expect(line(card, "quiet")).toHaveTextContent(/Stale: last report/);
@@ -244,12 +244,12 @@ describe("capacity", () => {
     const first = await renderApp("/");
     let card = await region("Capacity");
     await waitFor(() => expect(line(card, "Kindevai server")).toHaveTextContent("Data directory: 90% used"));
-    expect(line(card, "Runner output (server database)")).toHaveTextContent(/^Runner output \(server database\)Full1\.1 GB of 1\.1 GB used \(100%\).*Output storage is full/);
+    expect(line(card, "Output of agents and checks")).toHaveTextContent(/^Output of agents and checksFull1\.1 GB of 1\.1 GB used \(100%\).*Output storage is full/);
     first.unmount();
     infrastructure([], storage({ runnerOutput: { ...output, state: "ok" } }));
     await renderApp("/");
     card = await region("Capacity");
-    await waitFor(() => expect(line(card, "Runner output (server database)")).toHaveTextContent(/3 output events were dropped in the last 24 h/));
+    await waitFor(() => expect(line(card, "Output of agents and checks")).toHaveTextContent(/3 output events were dropped in the last 24 h/));
   });
 
   it("shows each CLI's fullest current limit and where it is near its end (KIN-172)", async () => {
@@ -306,7 +306,7 @@ describe("capacity", () => {
     await renderApp("/");
     const card = await region("Capacity");
     expect(await within(card).findByText(/No machine is connected yet/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Add a machine" })).toHaveAttribute("href", "/runners");
+    expect(within(card).getByRole("link", { name: "Add a machine" })).toHaveAttribute("href", "/machines");
   });
 
   it("shows what loaded and says that a part did not", async () => {

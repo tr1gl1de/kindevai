@@ -19,12 +19,12 @@ describe("one primary action per section", () => {
   it.each([
     ["/", "Overview", null],
     ["/tasks", "Tasks", "New task"],
-    ["/runners", "Runners", "Add runner"],
-    ["/runners/r1", "wsl-box", "Approve runner"],
+    ["/machines", "Machines", "Add machine"],
+    ["/machines/r1", "wsl-box", "Approve machine"],
     ["/inbox", "Waiting for you", null],
     ["/approvals", "Waiting for you", null],
     ["/alerts", "Waiting for you", null],
-    ["/users", "Users", "Create user"],
+    ["/users", "Users", "Invite a person"],
   ])("%s", async (route, heading, primary) => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

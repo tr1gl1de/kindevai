@@ -1,23 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 import { NavLink, useLocation } from "react-router";
 import { useTabRow } from "../ui/useTabRow";
 import { SectionPages } from "./SectionPages";
 
 /**
- * The lists behind one menu item (KIN-271), as tabs over their pages. They are links, not ARIA tabs: each one is a page
- * with its own address and filters. "Waiting for you" uses the row as its filter (features/inbox/InboxLayout.tsx).
+ * Pages of one menu item as a row of tabs (KIN-271). They are links, not ARIA tabs: each one is a page with its own
+ * address. "Waiting for you" uses the row as its filter (features/inbox/InboxLayout.tsx).
  */
-export function MachineTabs() {
-  const { t } = useTranslation();
-  return (
-    <Tabs label={t("nav.machines")}>
-      <Tab to="/servers">{t("servers.title")}</Tab>
-      <Tab to="/runners">{t("runners.title")}</Tab>
-    </Tabs>
-  );
-}
-
 export function Tabs({ label, children }: { label: string; children: ReactNode }) {
   const [row, setRow] = useState<HTMLElement | null>(null);
   const { pathname } = useLocation();

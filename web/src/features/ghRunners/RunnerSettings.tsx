@@ -75,7 +75,7 @@ export function RunnerSettings({ r }: { r: GHRunner }) {
     <Card title={t("ghRunners.settingsTitle")} className="page-section" id="settings">
       <p className="muted">
         {t("ghRunners.settingsIntro")}{" "}
-        <Link to={`/servers/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
+        <Link to={`/machines/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
       </p>
       {/* Each form starts over only when its own values change on the server: saving one keeps the other's edits. */}
       <LimitsForm key={JSON.stringify([r.resources, r.priority, r.drainTimeoutSec])} r={r} />

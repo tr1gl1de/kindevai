@@ -1,17 +1,17 @@
 import type { TFunction } from "i18next";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck, GitHubApp } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { FormDialog } from "../../ui/FormDialog";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { useCheckGitHub, useDisconnectGitHub, useGitHubManifest, useSaveGitHub } from "./api";
+import { useGitHubManifest, useSaveGitHub } from "./api";
 import { fieldError } from "./fieldError";
 import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
 import "./integrations.css";
@@ -107,8 +107,8 @@ function SetupGuide() {
 
 const ghFields = ["appId", "privateKey", "webhookSecret"] as const;
 
-/** The connected App: the last test, the last webhook, where it is installed and which repositories it reaches. */
-export function GitHubAppStatus({ app }: { app: GitHubApp }) {
+/** The connected App: the last test, the last webhook, where it is installed and which repositories it reaches (`fold`: behind a toggle while nothing is left to do there). */
+export function GitHubAppStatus({ app, fold }: { app: GitHubApp; fold?: boolean }) {
   const { t, i18n } = useTranslation();
   return (
     <>
@@ -121,104 +121,47 @@ export function GitHubAppStatus({ app }: { app: GitHubApp }) {
             ? t("github.noDelivery")
             : t("githubConnect.withoutWebhook")}
       </p>
-      <AppInstallations app={app} />
-    </>
-  );
-}
-
-/** Tests and disconnects the connected App. */
-function AppActions({ app }: { app: GitHubApp }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const check = useCheckGitHub();
-  const disconnect = useDisconnectGitHub();
-  const [confirm, setConfirm] = useState(false);
-  const failed = check.error ?? disconnect.error;
-
-  function doDisconnect() {
-    disconnect.mutate(undefined, { onSuccess: () => notify(t("github.disconnected")), onSettled: () => setConfirm(false) });
-  }
-
-  return (
-    <>
-      <FormAlert message={failed ? errorMessage(t, failed) : undefined} />
-      <div className="form-actions github-actions">
-        <Button onClick={() => check.mutate()} disabled={check.isPending || app.check.status === "pending"}>
-          {t("github.check")}
-        </Button>
-        <Button variant="ghost" onClick={() => setConfirm(true)}>
-          {t("integrations.disconnect")}
-        </Button>
-      </div>
-      {confirm && (
-        <ConfirmDialog
-          title={t("github.disconnectTitle")}
-          text={t("github.disconnectText")}
-          confirmLabel={t("integrations.disconnect")}
-          cancelLabel={t("users.cancel")}
-          busy={disconnect.isPending}
-          onConfirm={doDisconnect}
-          onCancel={() => setConfirm(false)}
-        />
-      )}
+      <AppInstallations app={app} fold={fold} />
     </>
   );
 }
 
 /**
- * Owner-only: the installation's GitHub App. One click creates it on GitHub (KIN-280); by hand (always possible) takes
- * the App ID, private key and webhook secret (write-only credentials).
+ * The setup guide's way to connect an App (KIN-146): one click creates it on GitHub (KIN-280), by hand (always possible)
+ * takes its three values. The Integrations page opens the same two from GitHubCard.
  */
-export function GitHubSettings({ app }: { app: GitHubApp | null }) {
+export function GitHubSettings() {
   const { t } = useTranslation();
   const manifest = useGitHubManifest();
   const m = manifest.data;
-  const oneClick = !!m?.available && m.flow?.status !== "exchanging";
+  const manual = (
+    <>
+      <SetupGuide />
+      <ManualForm app={null} />
+    </>
+  );
   return (
     <>
-      {app ? (
-        <>
-          <GitHubAppStatus app={app} />
-          <AppActions app={app} />
-        </>
-      ) : (
-        <p>
-          <strong>{t("github.notConfigured")}</strong>
-        </p>
-      )}
+      <p>
+        <strong>{t("github.notConfigured")}</strong>
+      </p>
       {m && <FlowNotice flow={m.flow} />}
       {m?.reason && <p className="muted">{t(`githubConnect.unavailable_${m.reason}`)}</p>}
-      {oneClick && !app && <CreateApp manifest={m} app={null} />}
-      <ManualApp app={app} open={!app && (manifest.isError || (!!m && !m.available))} />
-      {oneClick && app && (
+      {m?.available && m.flow?.status !== "exchanging" && <CreateApp manifest={m} app={null} />}
+      {manifest.isError || (m && !m.available) ? (
+        manual
+      ) : (
         <details className="github-way">
-          <summary>{t("githubConnect.replaceSummary")}</summary>
-          <CreateApp manifest={m} app={app} />
+          <summary>{t("githubConnect.manualSummary")}</summary>
+          {manual}
         </details>
       )}
     </>
   );
 }
 
-/** The manual way: the step-by-step guide and the form for the App's three values. */
-function ManualApp({ app, open }: { app: GitHubApp | null; open: boolean }) {
-  const { t } = useTranslation();
-  const body = (
-    <>
-      <SetupGuide />
-      <ManualForm app={app} />
-    </>
-  );
-  if (open) return body;
-  return (
-    <details className="github-way">
-      <summary>{app ? t("githubConnect.credentialsSummary") : t("githubConnect.manualSummary")}</summary>
-      {body}
-    </details>
-  );
-}
-
-function ManualForm({ app }: { app: GitHubApp | null }) {
+/** The App's three values, write-only; with `onDone` in a dialog, after the steps that say where to find them. */
+export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: () => void }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSaveGitHub();
@@ -228,8 +171,7 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
   const [webhookSecret, setWebhookSecret] = useState("");
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<(typeof ghFields)[number], string>> = {};
     if (!appId.trim()) missing.appId = t("form.required");
@@ -245,6 +187,7 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
       setWebhookSecret("");
       save.reset(); // drop the request (with the key) from the mutation cache
       notify(t("github.saved"));
+      onDone?.();
     } catch (err) {
       save.reset();
       const f = isApiError(err) ? err.field : undefined;
@@ -256,71 +199,99 @@ function ManualForm({ app }: { app: GitHubApp | null }) {
   const setHint = (meta: GitHubApp["privateKey"] | undefined, unset: string) =>
     meta?.set ? t("github.secretSet", { date: meta.updatedAt ? formatDateTime(meta.updatedAt, i18n.language) : "" }) : unset;
 
-  return (
+  const error = count ? t("form.summary", { count }) : formError;
+  const fields = (
     <>
-      <form noValidate onSubmit={onSubmit} aria-label={t("github.form")} className="card form-card">
-        <FormAlert message={count ? t("form.summary", { count }) : formError} />
-        <TextField
-          ref={register("appId")}
-          label={t("github.appId")}
-          hint={t("github.appIdHint")}
-          error={errors.appId}
-          inputMode="numeric"
-          autoComplete="off"
-          value={appId}
-          onChange={(e) => {
-            setAppId(e.target.value);
-            clear("appId");
-          }}
-        />
-        <TextAreaField
-          ref={register("privateKey")}
-          label={t("github.privateKey")}
-          className="code-value"
-          hint={
-            <>
-              {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
-              {t("github.privateKeyHint")}{" "}
-              <a href="https://github.com/settings/apps" target="_blank" rel="noopener noreferrer">
-                {t("github.privateKeyLink")}
-              </a>
-              . {t("github.privateKeyOrg")}
-            </>
-          }
-          keepHint
-          error={errors.privateKey}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          rows={4}
-          value={privateKey}
-          onChange={(e) => {
-            setPrivateKey(e.target.value);
-            clear("privateKey");
-          }}
-        />
-        <TextField
-          ref={register("webhookSecret")}
-          label={t("github.webhookSecret")}
-          hint={setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
-          keepHint
-          error={errors.webhookSecret}
-          type="password"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={webhookSecret}
-          onChange={(e) => {
-            setWebhookSecret(e.target.value);
-            clear("webhookSecret");
-          }}
-        />
-        <div className="form-actions">
-          <button type="submit" className="button primary" disabled={save.isPending}>
-            {save.isPending ? t("form.submitting") : t("github.save")}
-          </button>
-        </div>
-      </form>
+      <TextField
+        ref={register("appId")}
+        label={t("github.appId")}
+        hint={t("github.appIdHint")}
+        error={errors.appId}
+        inputMode="numeric"
+        autoComplete="off"
+        value={appId}
+        onChange={(e) => {
+          setAppId(e.target.value);
+          clear("appId");
+        }}
+      />
+      <TextAreaField
+        ref={register("privateKey")}
+        label={t("github.privateKey")}
+        className="code-value"
+        hint={
+          <>
+            {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
+            {t("github.privateKeyHint")}{" "}
+            <a href="https://github.com/settings/apps" target="_blank" rel="noopener noreferrer">
+              {t("github.privateKeyLink")}
+            </a>
+            . {t("github.privateKeyOrg")}
+          </>
+        }
+        keepHint
+        error={errors.privateKey}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        rows={4}
+        value={privateKey}
+        onChange={(e) => {
+          setPrivateKey(e.target.value);
+          clear("privateKey");
+        }}
+      />
+      <TextField
+        ref={register("webhookSecret")}
+        label={t("github.webhookSecret")}
+        hint={setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
+        keepHint
+        error={errors.webhookSecret}
+        type="password"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={webhookSecret}
+        onChange={(e) => {
+          setWebhookSecret(e.target.value);
+          clear("webhookSecret");
+        }}
+      />
     </>
+  );
+  if (onDone) {
+    return (
+      <FormDialog
+        title={app ? t("githubConnect.credentialsSummary") : t("githubConnect.manualSummary")}
+        saveLabel={t("github.save")}
+        dirty={appId !== (app ? String(app.appId) : "") || privateKey !== "" || webhookSecret !== ""}
+        saving={save.isPending}
+        error={error}
+        onSubmit={() => void submit()}
+        onClose={onDone}
+      >
+        <SetupGuide />
+        {fields}
+      </FormDialog>
+    );
+  }
+  return (
+    <form
+      noValidate
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        void submit();
+      }}
+      aria-label={t("github.form")}
+      className="card form-card"
+    >
+      <FormAlert message={error} />
+      {fields}
+      <div className="form-actions">
+        <Button type="submit" variant="primary" loading={save.isPending} loadingText={t("form.submitting")}>
+          {t("github.save")}
+        </Button>
+      </div>
+    </form>
   );
 }

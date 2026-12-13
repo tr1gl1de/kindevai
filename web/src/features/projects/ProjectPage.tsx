@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, FormAlert, Loading, PageError, PageSkeleton } f
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { UnsavedChangesGuard, useConfirmLeave } from "../../ui/unsaved";
 import { useMembers, useProject, useRemoveMember, useSetMember } from "./api";
@@ -246,11 +247,14 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
   const [confirm, setConfirm] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const motion = useListMotion();
 
   async function doRemove(login: string) {
     setRemoveError(undefined);
     try {
-      await remove.mutateAsync(login);
+      const removal = remove.mutateAsync(login);
+      motion.expectChange(removal);
+      await removal;
       notify(t("members.removed", { login, project: project.name }));
     } catch (err) {
       if (isApiError(err, "membership_not_found")) {
@@ -298,10 +302,11 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
         columns={columns}
         rows={members.data}
         rowKey={(m) => m.userId}
+        motion={motion}
         error={members.isError ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
         empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
       />
-      {canManage && <AddMember project={project} />}
+      {canManage && <AddMember project={project} onAdd={motion.expectChange} />}
       {confirm && (
         <ConfirmDialog
           title={t("members.confirmTitle", { login: confirm, project: project.name })}
@@ -319,7 +324,7 @@ function Members({ project, canManage }: { project: Project; canManage: boolean 
 
 const fields = ["login", "role"] as const;
 
-function AddMember({ project }: { project: Project }) {
+function AddMember({ project, onAdd }: { project: Project; /** The list is about to change. */ onAdd: (request: Promise<unknown>) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const setMember = useSetMember(project.id);
@@ -336,7 +341,9 @@ function AddMember({ project }: { project: Project }) {
       return;
     }
     try {
-      const m = await setMember.mutateAsync({ login: login.trim().toLowerCase(), role });
+      const adding = setMember.mutateAsync({ login: login.trim().toLowerCase(), role });
+      onAdd(adding);
+      const m = await adding;
       notify(t("members.added", { login: m.login, project: project.name, role: t(`projects.role_${m.role}`) }));
       setLogin("");
     } catch (err) {

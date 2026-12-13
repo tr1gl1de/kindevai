@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DescriptionList } from "./DescriptionList";
 import type { Column, RowDetails } from "./DataTable";
 import { Icon } from "./Icon";
+import type { ListMotion } from "./motion/useListMotion";
 
 /** A value worth a place in the line of facts: not what a column renders for "nothing". */
 const present = (x: ReactNode) => x !== null && x !== undefined && x !== false && x !== "";
@@ -13,7 +14,7 @@ const present = (x: ReactNode) => x !== null && x !== undefined && x !== false &
  * the row's actions at its end (Column.inList says what goes where). The other columns are on the record's own page;
  * for rows without one they open under the row, with the table's `details`.
  */
-export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, details, open, onToggle }: {
+export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, details, open, onToggle, motion }: {
   caption: string;
   columns: Column<T>[];
   rows: T[];
@@ -23,6 +24,7 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
   details?: RowDetails<T>;
   open: ReadonlySet<string>;
   onToggle: (key: string) => void;
+  motion?: ListMotion;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -35,7 +37,7 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
   return (
     // The stylesheet takes the bullets away, and with them the list for VoiceOver: the role keeps it.
     // oxlint-disable-next-line jsx-a11y/no-redundant-roles
-    <ul role="list" className="data-list" aria-label={caption}>
+    <ul ref={motion?.ref} role="list" className="data-list" aria-label={caption}>
       {rows.map((row) => {
         const key = rowKey(row);
         const expanded = open.has(key);

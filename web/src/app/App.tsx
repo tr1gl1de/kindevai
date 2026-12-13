@@ -5,6 +5,7 @@ import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
 import { NotifyProvider } from "../ui/notify";
+import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
 import { navPageOf, navPath } from "./navigation";
@@ -136,64 +137,67 @@ function Gate() {
   if (me.data.mustChangePassword) return <ForcedPasswordChange />;
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
+  const pageId = boundaryKey(location.pathname);
   return (
     <AppShell me={me.data}>
-      <ChunkErrorBoundary key={boundaryKey(location.pathname)}>
-        <Suspense fallback={<Skeleton variant="page" />}>
-          <Routes>
-            <Route path="/" element={<OverviewPage />} />
-            <Route path="/projects" element={<ProjectsPage me={me.data} />} />
-            <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
-            <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
-            <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
-            <Route path="/board" element={<BoardRedirectPage />} />
-            <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
-            <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
-            <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
-            <Route element={<InboxTabs />}>
-              <Route path="/approvals" element={<ApprovalsPage />} />
-              <Route path="/blockers" element={<BlockersPage />} />
-              <Route path="/queues" element={<QueuesPage />} />
-              <Route path="/alerts" element={<AlertsPage />} />
-            </Route>
-            <Route path="/approvals/:id" element={<ApprovalPage />} />
-            <Route path="/account/security" element={<SecurityPage />} />
-            <Route path="/account/notifications" element={<AccountPage />} />
-            <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
-            {me.data.role === "owner" && (
-              <>
-                <Route element={<MachineTabs />}>
-                  <Route path="/servers" element={<ServersPage />} />
-                  <Route path="/runners" element={<RunnersPage />} />
-                </Route>
-                <Route path="/servers/add" element={<AddServerPage />} />
-                <Route path="/servers/:id" element={<ServerPage />} />
-                <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />
-                <Route path="/runners/:id" element={<RunnerPage />} />
-                <Route path="/github-runners" element={<GHRunnersPage />} />
-                <Route path="/github-runners/new" element={<GHDeployPage />} />
-                <Route path="/github-runners/:id" element={<GHRunnerPage />} />
-                <Route path="/agents" element={<AgentsPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                {/* The sections keep the addresses they had before the hub: bookmarks, the docs and GitHub's return. */}
-                <Route element={<SettingsLayout />}>
-                  <Route path="/setup" element={<SetupGuidePage />} />
-                  <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />
-                  <Route path="/settings/telegram" element={<TelegramSettingsPage />} />
-                  <Route path="/users" element={<UsersPage />} />
-                  <Route path="/network" element={<NetworkPage />} />
-                  <Route path="/infrastructure/storage" element={<StoragePage />} />
-                  <Route path="/settings/maintenance" element={<MaintenancePage />} />
-                  <Route path="/audit" element={<AuditPage />} />
-                  <Route path="/audit/review" element={<ReviewPage />} />
-                </Route>
-              </>
-            )}
-            <Route path="*" element={<PageNotFound />} />
-          </Routes>
-        </Suspense>
-      </ChunkErrorBoundary>
+      <PageMotion id={pageId}>
+        <ChunkErrorBoundary key={pageId}>
+          <Suspense fallback={<Skeleton variant="page" />}>
+            <Routes>
+              <Route path="/" element={<OverviewPage />} />
+              <Route path="/projects" element={<ProjectsPage me={me.data} />} />
+              <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
+              <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
+              <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
+              <Route path="/board" element={<BoardRedirectPage />} />
+              <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
+              <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
+              <Route element={<InboxTabs />}>
+                <Route path="/approvals" element={<ApprovalsPage />} />
+                <Route path="/blockers" element={<BlockersPage />} />
+                <Route path="/queues" element={<QueuesPage />} />
+                <Route path="/alerts" element={<AlertsPage />} />
+              </Route>
+              <Route path="/approvals/:id" element={<ApprovalPage />} />
+              <Route path="/account/security" element={<SecurityPage />} />
+              <Route path="/account/notifications" element={<AccountPage />} />
+              <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
+              {me.data.role === "owner" && (
+                <>
+                  <Route element={<MachineTabs />}>
+                    <Route path="/servers" element={<ServersPage />} />
+                    <Route path="/runners" element={<RunnersPage />} />
+                  </Route>
+                  <Route path="/servers/add" element={<AddServerPage />} />
+                  <Route path="/servers/:id" element={<ServerPage />} />
+                  <Route path="/servers/:id/policy" element={<ServerPolicyPage />} />
+                  <Route path="/runners/:id" element={<RunnerPage />} />
+                  <Route path="/github-runners" element={<GHRunnersPage />} />
+                  <Route path="/github-runners/new" element={<GHDeployPage />} />
+                  <Route path="/github-runners/:id" element={<GHRunnerPage />} />
+                  <Route path="/agents" element={<AgentsPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  {/* The sections keep the addresses they had before the hub: bookmarks, the docs and GitHub's return. */}
+                  <Route element={<SettingsLayout />}>
+                    <Route path="/setup" element={<SetupGuidePage />} />
+                    <Route path="/integrations/github?/callback?" element={<IntegrationsPage />} />
+                    <Route path="/settings/telegram" element={<TelegramSettingsPage />} />
+                    <Route path="/users" element={<UsersPage />} />
+                    <Route path="/network" element={<NetworkPage />} />
+                    <Route path="/infrastructure/storage" element={<StoragePage />} />
+                    <Route path="/settings/maintenance" element={<MaintenancePage />} />
+                    <Route path="/audit" element={<AuditPage />} />
+                    <Route path="/audit/review" element={<ReviewPage />} />
+                  </Route>
+                </>
+              )}
+              <Route path="*" element={<PageNotFound />} />
+            </Routes>
+          </Suspense>
+        </ChunkErrorBoundary>
+      </PageMotion>
     </AppShell>
   );
 }

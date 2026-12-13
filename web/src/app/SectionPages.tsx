@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Outlet, useLocation } from "react-router";
+import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 
@@ -7,10 +8,12 @@ import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 export function SectionPages() {
   const { pathname } = useLocation();
   return (
-    <ChunkErrorBoundary key={pathname}>
-      <Suspense fallback={<Skeleton variant="page" />}>
-        <Outlet />
-      </Suspense>
-    </ChunkErrorBoundary>
+    <PageMotion id={pathname}>
+      <ChunkErrorBoundary key={pathname}>
+        <Suspense fallback={<Skeleton variant="page" />}>
+          <Outlet />
+        </Suspense>
+      </ChunkErrorBoundary>
+    </PageMotion>
   );
 }

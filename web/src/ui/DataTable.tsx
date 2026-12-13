@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { DataList } from "./DataList";
 import { Icon } from "./Icon";
 import { Skeleton } from "./Skeleton";
+import type { ListMotion } from "./motion/useListMotion";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** Without a measured width (no ResizeObserver) the viewport decides: below 768 px the rows are a list. */
@@ -74,6 +75,8 @@ interface Props<T> {
   listBelow?: number;
   /** KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row. */
   details?: RowDetails<T>;
+  /** KIN-272: rows slide to their places after the user's own change (ui/motion/useListMotion). */
+  motion?: ListMotion;
 }
 
 /** The element's content width, following resizes; undefined until measured or without ResizeObserver (jsdom). */
@@ -125,6 +128,7 @@ export function DataTable<T>({
   className,
   listBelow = DEFAULT_LIST_BELOW,
   details,
+  motion,
 }: Props<T>) {
   const { t } = useTranslation();
   const [chosenSort, setSort] = useState(initialSort);
@@ -184,7 +188,7 @@ export function DataTable<T>({
     return (
       <div ref={setWrap} className="table-wrap">
         {sortSelect}
-        <DataList {...{ caption, columns, rowKey, rowHref, rowId, details, open }} rows={sorted} onToggle={toggleDetails} />
+        <DataList {...{ caption, columns, rowKey, rowHref, rowId, details, open, motion }} rows={sorted} onToggle={toggleDetails} />
       </div>
     );
   }
@@ -226,7 +230,7 @@ export function DataTable<T>({
             )}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={motion?.ref}>
           {sorted.map((row) => {
             const key = rowKey(row);
             const expanded = open.has(key);

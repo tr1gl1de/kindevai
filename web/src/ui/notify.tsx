@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { DURATION } from "./motion/motion";
 
 /** What the user can do about the message: "Undo", "Open". It must be reachable elsewhere too: a notice goes away. */
 interface NoticeAction {
@@ -24,8 +25,6 @@ const NoticesContext = createContext({
 const MAX = 3;
 const VISIBLE_MS = 6000;
 const ACTION_MS = 10_000;
-/** --motion-slow: a notice fades out with its message still in it (KIN-161). */
-const LEAVE_MS = 240;
 
 /**
  * How much of what the user needs next lies under the notices: the focused control weighs most, then every button a
@@ -159,7 +158,8 @@ function NoticeItem({ notice, paused, onAction, onFocus, onBlur, onGone }: {
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     if (leaving) {
-      const timer = setTimeout(() => onGone(id), LEAVE_MS);
+      // It fades out with its message still in it (KIN-161).
+      const timer = setTimeout(() => onGone(id), DURATION.base);
       return () => clearTimeout(timer);
     }
     if (paused) return;

@@ -54,7 +54,7 @@
 .meter-track::-webkit-progress-value {
   border-radius: var(--radius-full);
   background: var(--meter-fill);
-  transition: width var(--motion-base) var(--ease-enter);
+  transition: width var(--motion-base) var(--ease-move);
 }
 .meter-track::-moz-progress-bar {
   border-radius: var(--radius-full);

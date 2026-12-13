@@ -22,22 +22,25 @@ const stop = (page: Page) =>
   page.evaluate((): Stop | null => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return null;
-    // The thing the user sees focused: a hidden checkbox or file field draws its focus on the label around it.
-    const shows = (x: Element) => {
-      const s = getComputedStyle(x);
+    const shows = (x: Element, pseudo?: string) => {
+      const s = getComputedStyle(x, pseudo);
       return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 1) || s.boxShadow !== "none";
     };
-    const box = el.getBoundingClientRect();
+    // What the user looks at: the button that stands for a hidden file field.
+    const seen = (el.classList.contains("visually-hidden") && el.nextElementSibling) || el;
+    const box = seen.getBoundingClientRect();
     const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
     const y = Math.min(Math.max(box.top + Math.min(box.height / 2, 20), 0), innerHeight - 1);
     const top = document.elementFromPoint(x, y);
     const label = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])].map((l) => l.textContent).join(" ") : "";
     const by = (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    const related = !!top && (el.contains(top) || top.contains(el) || (el as HTMLInputElement).labels?.[0]?.contains(top));
+    const related = !!top && (seen.contains(top) || top.contains(seen) || (el as HTMLInputElement).labels?.[0]?.contains(top));
     return {
       what: `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 40)}"`,
       name: (el.getAttribute("aria-label") || by || label || el.textContent || el.title).trim(),
-      focusShown: shows(el) || !!(el.parentElement && shows(el.parentElement)) || !!(el.nextElementSibling && shows(el.nextElementSibling)),
+      // On itself, or where it is drawn instead: the whole row of a list (::after), a tree item's row (its first child), the
+      // button next to a hidden file field.
+      focusShown: shows(el) || shows(el, "::after") || [el.firstElementChild, el.nextElementSibling].some((near) => !!near && shows(near)),
       inView: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
       covered: related ? "" : top ? `${top.tagName.toLowerCase()}.${top.className}` : "nothing",
     };
@@ -50,8 +53,8 @@ for (const name of walks) {
     await prepare(page, info.project.metadata as Variant, s);
     await page.goto(s.path(ids()));
     await settle(page);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press("Tab");
+    // The page puts the focus on its heading; the walk starts above it, at the first thing a keyboard meets.
+    await page.locator(".skip-link").focus();
     expect((await stop(page))?.what, "the first stop").toContain("skip-link");
     const bad: string[] = [];
     let stops = 1;

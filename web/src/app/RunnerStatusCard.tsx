@@ -50,7 +50,7 @@ function TaskRunner({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
   return (
     <dl className="runner-facts">
       <dt>{t("workspace.runner")}</dt>
-      <dd>{isOwner ? <OwnerRunner id={run.runnerId} /> : run.runnerId.slice(0, 6)}</dd>
+      <dd>{isOwner ? <OwnerRunner id={run.runnerId} /> : <code title={run.runnerId}>{run.runnerId.slice(0, 6)}</code>}</dd>
       <dt>{t("workspace.attempt")}</dt>
       <dd>{t(run.live ? "workspace.attemptLive" : "workspace.attemptN", { n: run.attempt })}</dd>
       {run.step && (

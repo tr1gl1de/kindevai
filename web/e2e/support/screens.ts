@@ -226,7 +226,7 @@ export const screens: Screen[] = [
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
-  { name: "project-repositories", path: (ids) => `/projects/${ids.project}/integrations` },
+  { name: "project-repositories", path: (ids) => `/projects/${ids.project}/repositories` },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {
     name: "project-tracker-import",

@@ -48,7 +48,7 @@ const kb = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} kB` : `${n} B`)
  * KIN-284: a lazy page names the chunks to preload with it, and Vite names those too that the entry has loaded already:
  * some 4 kB of the first visit that do nothing. Give `resolveDependencies` to build.modulePreload and the plugin to plugins.
  */
-export function preloadOnlyNew(): { plugin: Plugin; resolveDependencies: (file: string, deps: string[]) => string[] } {
+export function preloadOnlyNew(): { plugin: Plugin; resolveDependencies: (file: string, deps: string[], host: { hostId: string; hostType: "html" | "js" }) => string[] } {
   let loaded = new Set<string>();
   return {
     plugin: {
@@ -57,7 +57,8 @@ export function preloadOnlyNew(): { plugin: Plugin; resolveDependencies: (file: 
       enforce: "pre", // before Vite writes the lists
       generateBundle: { order: "pre", handler: (_options, bundle) => void (loaded = new Set(initialJs(bundle as unknown as Bundle, []).files)) },
     },
-    resolveDependencies: (_file, deps) => deps.filter((d) => !loaded.has(d)),
+    // index.html keeps its links: they fetch React next to the entry, not after it.
+    resolveDependencies: (_file, deps, { hostType }) => (hostType === "html" ? deps : deps.filter((d) => !loaded.has(d))),
   };
 }
 

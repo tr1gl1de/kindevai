@@ -71,6 +71,9 @@ describe("preloadOnlyNew (KIN-284)", () => {
     const b = bundle(chunk("index.js", 1, { isEntry: true, imports: ["react.js"] }), chunk("react.js", 1), chunk("Table.js", 1), chunk("Overview.js", 1));
     const hook = plugin.generateBundle as { handler: (o: object, b: object) => void };
     hook.handler({}, b);
-    expect(resolveDependencies("Tasks.js", ["react.js", "Table.js", "Overview.js", "assets/Tasks.css"])).toEqual(["Table.js", "Overview.js", "assets/Tasks.css"]);
+    const js = { hostId: "index.js", hostType: "js" } as const;
+    expect(resolveDependencies("Tasks.js", ["react.js", "Table.js", "Overview.js", "assets/Tasks.css"], js)).toEqual(["Table.js", "Overview.js", "assets/Tasks.css"]);
+    // The page itself: without its links the browser finds React only after it has read the entry.
+    expect(resolveDependencies("index.js", ["react.js"], { hostId: "index.html", hostType: "html" })).toEqual(["react.js"]);
   });
 });

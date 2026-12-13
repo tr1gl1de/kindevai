@@ -16,6 +16,7 @@ import type {
 } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { lookAtThePage } from "../../test/time";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
@@ -326,6 +327,7 @@ describe("plan discussion in the approval center", () => {
     expect(screen.getByRole("button", { name: "Reject revision 1" })).toBeInTheDocument();
     await expectAccessible(container);
 
+    lookAtThePage();
     await user.click(screen.getByRole("button", { name: "Approve revision 1" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Revision 1 is no longer current");
@@ -346,7 +348,9 @@ describe("stale decision without a pending current revision", () => {
     );
     await renderApp("/approvals/a1");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Approve revision 1" }));
+    const approve = await screen.findByRole("button", { name: "Approve revision 1" });
+    lookAtThePage();
+    await user.click(approve);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("link", { name: "Open the task's current plan" })).toHaveAttribute("href", "/tasks/t1");
   });

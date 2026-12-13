@@ -10,6 +10,10 @@ export interface Ids {
   project: string;
   /** A task with a plan discussion (chat) and an attachment. */
   chatTask: string;
+  /** A task that stopped on CI and waits for a person. */
+  blockedTask: string;
+  /** The pending request to run chatTask's plan. */
+  approval: string;
   /** An approved runner that is online (kept online by the demo's own heartbeats). */
   runner: string;
 }
@@ -24,13 +28,16 @@ function pick<T extends Named>(list: T[], what: string, ok: (x: T) => boolean): 
   return hit.id;
 }
 
-export function findIds(data: { projects: unknown; tasks: unknown; runners: unknown }): Ids {
+export function findIds(data: { projects: unknown; tasks: unknown; runners: unknown; approvals: unknown }): Ids {
   const projects = data.projects as (Named & { name: string })[];
   const tasks = (data.tasks as { tasks: (Named & { title: string })[] }).tasks;
   const runners = data.runners as (Named & { hostname: string })[];
+  const approvals = data.approvals as (Named & { taskTitle: string; scope: string })[];
   return {
     project: pick(projects, "project Acme Payments", (p) => p.name === "Acme Payments"),
     chatTask: pick(tasks, "task with a plan discussion", (t) => t.title === "Encrypt card fingerprints at rest"),
+    blockedTask: pick(tasks, "task stopped on CI", (t) => t.title === "Settle payouts in the merchant's currency"),
+    approval: pick(approvals, "plan waiting for approval", (a) => a.taskTitle === "Encrypt card fingerprints at rest" && a.scope === "execute"),
     runner: pick(runners, "runner build-01", (r) => r.hostname === "build-01"),
   };
 }

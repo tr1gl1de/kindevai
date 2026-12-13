@@ -202,7 +202,7 @@ function Overview({ project }: { project: Project }) {
     { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
     { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
-  const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}`;
+  const allTasks = `/tasks?projectId=${encodeURIComponent(project.id)}&state=all`;
   return (
     <Section title={t("projectPage.tab_overview")}>
       <div className="project-kpis">

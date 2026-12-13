@@ -91,7 +91,7 @@ describe("pinLiveValues on storage", () => {
 
 describe("findIds", () => {
   it("names the seed record that is missing", () => {
-    expect(() => findIds({ projects: [], tasks: { tasks: [] }, runners: [] })).toThrow(/Acme Payments/);
+    expect(() => findIds({ projects: [], tasks: { tasks: [] }, runners: [], approvals: [] })).toThrow(/Acme Payments/);
   });
 });
 

@@ -117,7 +117,7 @@ flowchart LR
 | Page | Purpose |
 |---|---|
 | **Overview** | What waits for you, what the agents work on now, the capacity of your machines, metrics, integrations, recent activity. |
-| **Tasks** | Every task, its plan revisions, steps, attempts, output, files and agent time. |
+| **Tasks** | The active tasks (choose **All states** for the finished ones), their plan revisions, steps, attempts, output, files and agent time. |
 | **Waiting for you** | Plans and merges waiting for the Owner, what blocks tasks, the agents' queue, alerts. |
 | **Machines**, **GitHub runners** | The machines that do the work, what each still needs, its load and limits; GitHub Actions runners. |
 | **Agents** | CLI routing, roles, limits. |

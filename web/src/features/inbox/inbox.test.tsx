@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Alert, Approval, ApprovalDetail, Blocker, BlockerList, Me } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { lookAtThePage } from "../../test/time";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 const HASH = "2".repeat(64);
@@ -212,13 +213,14 @@ describe("deciding stays on the request's page", () => {
     const user = userEvent.setup();
     await renderApp("/inbox");
     await user.dblClick(await screen.findByRole("link", { name: /^Review and decide \(Run the plan/ }));
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
-    const details = within(screen.getByRole("region", { name: "Details" }));
-    expect(details.getByText("Run the plan")).toBeInTheDocument();
-    expect(details.getByText(`2 · ${HASH.slice(0, 12)}`)).toBeInTheDocument();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const request = within(screen.getByRole("region", { name: "Run plan revision 2" }));
+    expect(request.getByText("Files the plan may change")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Details" })).getByText(HASH)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
     expect(document.activeElement).not.toHaveAccessibleName(/approve/i); // Enter pressed again decides nothing
     await user.keyboard("{Enter}");
+    await user.click(approve); // KIN-277: the last tap of a burst, where the button has just appeared
     expect(writes).toEqual([]);
   });
 
@@ -256,6 +258,7 @@ describe("deciding stays on the request's page", () => {
     await renderApp("/approvals/a1");
     await screen.findByRole("button", { name: "Approve revision 2" });
     expect(await within(menu()).findByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
+    lookAtThePage();
     await userEvent.setup().click(screen.getByRole("button", { name: "Approve revision 2" }));
     expect(await within(menu()).findByRole("link", { name: "Waiting" })).toBeInTheDocument();
   });

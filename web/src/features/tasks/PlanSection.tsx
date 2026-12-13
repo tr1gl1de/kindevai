@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import type { PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
@@ -7,8 +7,8 @@ import { RiskBadge } from "../approvals/badges";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { taskChatHash } from "../telegram/webapp";
 import { revisionPath, useTaskApprovals } from "./api";
-import { AttemptLog } from "./AttemptLog";
-import { AttemptWorkspace } from "./AttemptWorkspace";
+import { AttemptDisclosure } from "./AttemptRow";
+import { PlanningBadge } from "./workBadges";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel, authorLabel } from "../../ui/labels";
 
@@ -151,7 +151,7 @@ function PlannerRun({ taskId, run }: { taskId: string; run: PlanningRun }) {
       <dl className="details">
         <dt>{t("tasks.plannerState")}</dt>
         <dd>
-          <span className="badge">{t(`tasks.planning_${run.state}`)}</span>
+          <PlanningBadge state={run.state} />
           {activePlanning(run.state) && run.state !== "RUNNING" && run.waitDetail && <div className="muted">{run.waitDetail}</div>}
           {run.notBefore && run.state === "QUEUED" && (
             <div className="muted">{t("tasks.plannerNotBefore", { at: formatDateTime(run.notBefore, i18n.language) })}</div>
@@ -191,26 +191,10 @@ function PlannerRun({ taskId, run }: { taskId: string; run: PlanningRun }) {
         )}
       </dl>
       {run.hasSession && <p className="muted">{t("tasks.plannerSession")}</p>}
-      {run.attempt > 0 && <PlannerAttempt taskId={taskId} run={run} />}
+      {run.attempt > 0 && (
+        <AttemptDisclosure line={t("tasks.plannerAttempt", { n: run.attempt })}
+          of={{ taskId, stepId: run.stepId, fence: run.attempt, number: run.attempt, live: run.state === "RUNNING" }} />
+      )}
     </section>
-  );
-}
-
-function PlannerAttempt({ taskId, run }: { taskId: string; run: PlanningRun }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [wsOpen, setWsOpen] = useState(false);
-  const live = run.state === "RUNNING";
-  return (
-    <>
-      <details className="attempt-details" onToggle={(e) => setWsOpen(e.currentTarget.open)}>
-        <summary>{t("tasks.plannerWorkspace", { n: run.attempt })}</summary>
-        {wsOpen && <AttemptWorkspace taskId={taskId} stepId={run.stepId} fence={run.attempt} number={run.attempt} live={live} />}
-      </details>
-      <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary>{t("tasks.plannerLog", { n: run.attempt })}</summary>
-        {open && <AttemptLog taskId={taskId} stepId={run.stepId} fence={run.attempt} number={run.attempt} live={live} />}
-      </details>
-    </>
   );
 }

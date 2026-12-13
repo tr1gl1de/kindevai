@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import type { Approval, DiscussionThread, TaskDetail } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -15,11 +14,10 @@ import { MessageItem, retryableId, ThreadFooter, useRefreshOnNews } from "../pla
 import { useMe } from "../identity/api";
 import { taskChatHash } from "../telegram/webapp";
 import { revisionPath } from "./api";
-import { AttemptLog } from "./AttemptLog";
-import { AttemptWorkspace } from "./AttemptWorkspace";
-import { AttemptStateBadge, TaskStateBadge } from "./badges";
+import { AttemptRow } from "./AttemptRow";
+import { TaskStateBadge } from "./badges";
 import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
-import { PrBadges } from "./TaskHeader";
+import { PlanningBadge, PrBadges } from "./workBadges";
 import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
 
 /**
@@ -27,7 +25,7 @@ import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
  * diff, approvals, attempts with their live state and collapsed log, the execution's end and the pull requests — and
  * the chat composer after it. The chat exists once the task has a plan.
  */
-export function Timeline({ d, approvals }: { d: TaskDetail; approvals: Approval[] }) {
+export function Timeline({ d, approvals, isOwner }: { d: TaskDetail; approvals: Approval[]; isOwner: boolean }) {
   const { t } = useTranslation();
   // One tree whether or not the plan exists yet, so a plan arriving keeps open logs and focus.
   const q = useDiscussion(d.task.id, !!d.revision);
@@ -35,12 +33,13 @@ export function Timeline({ d, approvals }: { d: TaskDetail; approvals: Approval[
   const chatState = !d.revision ? undefined
     : q.isError && !q.data ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
     : q.data ? undefined : <Skeleton variant="text" />;
-  return <TimelineView d={d} approvals={approvals} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data} chatState={chatState} />;
+  return <TimelineView d={d} approvals={approvals} isOwner={isOwner} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data} chatState={chatState} />;
 }
 
-function TimelineView({ d, approvals, th, stale, chatState }: {
+function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
   d: TaskDetail;
   approvals: Approval[];
+  isOwner: boolean;
   th?: DiscussionThread;
   stale?: boolean;
   /** Loading or error of the chat thread, shown where the composer goes. */
@@ -82,7 +81,7 @@ function TimelineView({ d, approvals, th, stale, chatState }: {
                 retryable={r.message.id === retryable} currentRevision={d.task.planRevision} approvals={approvals} timeOnly
                 canDeleteFiles={th?.canDeleteAttachments} />
             ) : (
-              <EventItem key={r.id} d={d} ev={r} />
+              <EventItem key={r.id} d={d} ev={r} isOwner={isOwner} />
             ),
           )}
         </ol>
@@ -127,7 +126,7 @@ function useFocusChat(list: RefObject<HTMLOListElement | null>, heading: RefObje
   }, [toChat, ready, list, heading]);
 }
 
-function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind: "message" }> }) {
+function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind: "message" }>; isOwner: boolean }) {
   const { t } = useTranslation();
   const taskId = d.task.id;
   let body;
@@ -138,7 +137,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
     case "planning":
       body = (
         <p>
-          {t("taskPage.ev_planning")} <Badge>{t(`tasks.planning_${d.planning!.state}`)}</Badge>
+          {t("taskPage.ev_planning")} <PlanningBadge state={d.planning!.state} />
           {d.planning!.agent && <span className="muted"> · {agentLabel(t, d.planning!.agent)}</span>}
         </p>
       );
@@ -178,7 +177,10 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
       break;
     }
     case "attempt":
-      body = <AttemptEvent taskId={taskId} ev={ev} />;
+      body = (
+        <AttemptRow taskId={taskId} stepId={ev.step.id} a={ev.attempt} step={ev.step.title} isOwner={isOwner} inLog
+          verdict={ev.step.review?.verdict?.attempt === ev.attempt.number ? ev.step.review.verdict : undefined} />
+      );
       break;
     case "execution":
       body = (
@@ -194,7 +196,7 @@ function EventItem({ d, ev }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind
         <p>
           {t("taskPage.ev_pr", { repo: p.repository })}{" "}
           {p.url && p.number ? <a href={p.url} target="_blank" rel="noreferrer">#{p.number}</a> : p.number ? `#${p.number}` : null}{" "}
-          {p.state === "failed" ? <Badge tone="danger">{t("taskPage.prNotOpened")}</Badge> : <PrBadges p={p} />}
+          <PrBadges p={p} />
         </p>
       );
       break;
@@ -214,44 +216,4 @@ function decidedText(t: TFunction, a: Approval): string {
   if (a.approver === "policy") return t(a.state === "approved" ? "taskPage.ev_approvedByPolicy" : "taskPage.ev_rejectedByPolicy");
   const who = a.approver ? approverLabel(t, a.approver) : "—";
   return t(a.state === "approved" ? "taskPage.ev_approved" : "taskPage.ev_rejected", { who });
-}
-
-function AttemptEvent({ taskId, ev }: { taskId: string; ev: Extract<TimelineEvent, { kind: "attempt" }> }) {
-  const { t } = useTranslation();
-  const { step: s, attempt: a } = ev;
-  const [logOpen, setLogOpen] = useState(false);
-  const [wsOpen, setWsOpen] = useState(false);
-  const live = a.state === "RUNNING" || a.state === "UNKNOWN";
-  const verdict = s.review?.verdict?.attempt === a.number ? s.review.verdict : null;
-  const role = a.role === "reviewer"
-    ? t("taskPage.reviewRound", { n: (a.round ?? 0) + 1 })
-    : a.role === "publisher" ? t("tasks.rolePublisher") : null;
-  return (
-    <>
-      <p>
-        {t("taskPage.ev_attempt", { step: s.title, n: a.number })}
-        {role && <span className="muted"> · {role}</span>}
-        {/* The publisher's agent is its own git push: the role already says it (KIN-202). */}
-        {a.agent && a.role !== "publisher" && <span className="muted"> · {agentLabel(t, a.agent)}</span>}{" "}
-        <AttemptStateBadge state={a.state} />
-        {verdict && (
-          <>
-            {" "}
-            <Badge tone={verdict.verdict === "approve" ? "success" : "warning"}>
-              {verdict.verdict === "approve" ? t("taskPage.reviewApproved") : t("taskPage.reviewChanges")}
-            </Badge>
-          </>
-        )}
-      </p>
-      {a.error && <p className="field-error">{a.error}</p>}
-      <details className="attempt-details" onToggle={(e) => setLogOpen(e.currentTarget.open)}>
-        <summary>{t("taskPage.logOf", { n: a.number })}</summary>
-        {logOpen && <AttemptLog taskId={taskId} stepId={s.id} fence={a.fence} number={a.number} live={live} />}
-      </details>
-      <details className="attempt-details" onToggle={(e) => setWsOpen(e.currentTarget.open)}>
-        <summary>{t("tasks.wsShow", { n: a.number })}</summary>
-        {wsOpen && <AttemptWorkspace taskId={taskId} stepId={s.id} fence={a.fence} number={a.number} live={live} />}
-      </details>
-    </>
-  );
 }

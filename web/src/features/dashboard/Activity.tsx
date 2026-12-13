@@ -17,7 +17,7 @@ export function TasksByState({ o }: { o: Overview }) {
   const { t, i18n } = useTranslation();
   const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
   return (
-    <Card title={t("overview.tasksByState")} actions={<Link to="/tasks">{t("overview.openTasks")}</Link>}>
+    <Card title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
       {o.tasksByState.length === 0 ? (
         <p className="muted">{t("overview.noTasks")}</p>
       ) : (

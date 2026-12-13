@@ -137,7 +137,7 @@ describe("project page (KIN-160)", () => {
     expect(within(overview).getByText("Awaiting approval", { selector: "dt" })).toBeInTheDocument();
     expect(within(overview).getByText("Failed", { selector: "dt" })).toBeInTheDocument();
     expect(within(overview).getByText("1 hr 30 min")).toBeInTheDocument();
-    expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1");
+    expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
     await expectAccessible(container);
   });
 

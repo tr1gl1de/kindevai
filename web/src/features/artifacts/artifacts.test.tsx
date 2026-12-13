@@ -123,10 +123,12 @@ describe("artifacts panel", () => {
     expect(within(p).getByText(/1 byte\b/)).toBeInTheDocument();
   });
 
-  it("shows Kibi's empty state when the task has no files and an error with retry when the list fails", async () => {
+  it("says in one line that there are no files, without a large empty state (KIN-277)", async () => {
     page({ groups: [], canDelete: false });
     await renderApp("/tasks/t1");
-    expect(await within(await panel()).findByText("No files yet")).toBeInTheDocument();
+    const p = await panel();
+    expect(await within(p).findByText("Files the AI returns with an answer or a step show up here.")).toBeInTheDocument();
+    expect(p.querySelector("svg, .empty-state")).toBeNull();
   });
 
   it("shows an error with retry when the list fails", async () => {

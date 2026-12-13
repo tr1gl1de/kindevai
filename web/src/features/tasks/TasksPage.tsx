@@ -8,6 +8,7 @@ import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { FilterBar } from "../../ui/FilterBar";
+import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -25,25 +26,36 @@ import { RelativeTime } from "../../ui/RelativeTime";
 export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITING_APPROVAL", "RUNNING", "VERIFYING",
   "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"];
 
-/** Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). */
+/** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
+const ACTIVE = taskStates.filter((s) => s !== "COMPLETED" && s !== "CANCELLED").join(",");
+const ALL = "all";
+
+/**
+ * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
+ * the address the list shows the active ones.
+ */
 export function TasksPage() {
   const { t } = useTranslation();
   const [params, changeParams] = useUrlParams();
   const projectId = params.get("projectId") ?? "";
   const rawState = params.get("state") ?? "";
-  const state = (taskStates as string[]).includes(rawState) ? (rawState as TaskState) : "";
+  const state = rawState === ALL || (taskStates as string[]).includes(rawState) ? (rawState as TaskState | typeof ALL) : "";
   const projects = useProjects();
-  const list = useTasks({ projectId, state });
+  const list = useTasks({ projectId, state: state === ALL ? "" : state || ACTIVE });
+  // No active task: is this the very first one, or are the others finished?
+  const noActive = state === "" && list.data?.tasks.length === 0;
+  const every = useTasks({ projectId, state: "" }, false, noActive);
+  const finished = noActive && (every.data?.tasks.length ?? 0) > 0;
   const names = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
   const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
   const manageable = (projects.data ?? []).filter((p) => p.myRole === "owner" || p.myRole === "project_admin");
 
   const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
-  const filtered = projectId !== "" || state !== "";
+  const filtered = projectId !== "" || (state !== "" && state !== ALL);
   const canCreate = manageable.length > 0;
   // KIN-182: New task is the header's primary action; the form opens at the top of the page, not under the list.
   const [creating, setCreating] = useState(false);
-  const empty = !filtered && list.data?.tasks.length === 0; // the empty state offers New task itself
+  const empty = !filtered && !finished && list.data?.tasks.length === 0; // the empty state offers New task itself
   const newButton = useRef<HTMLButtonElement>(null); // the header's button, or the empty state's
   // When the form closes (created or cancelled), focus returns to New task: the empty state's button may give way to the
   // header's once the first task arrives, so it waits for whichever is there.
@@ -70,7 +82,7 @@ export function TasksPage() {
           )
         }
       />
-      <p className="muted">{t("tasks.intro")}</p>
+      <Intro text={t("tasks.intro")} more={t("tasks.totalHint")} />
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
       <FilterBar
         label={t("tasks.filters")}
@@ -86,7 +98,8 @@ export function TasksPage() {
           ))}
         </SelectField>
         <SelectField label={t("tasks.filterState")} value={state} onChange={(e) => setFilter("state", e.target.value)}>
-          <option value="">{t("tasks.allStates")}</option>
+          <option value="">{t("tasks.activeStates")}</option>
+          <option value={ALL}>{t("tasks.allStates")}</option>
           {taskStates.map((s) => (
             <option key={s} value={s}>
               {t(`tasks.state_${s}`)}
@@ -94,7 +107,7 @@ export function TasksPage() {
           ))}
         </SelectField>
       </FilterBar>
-      {list.isPending ? (
+      {list.isPending || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
@@ -102,16 +115,22 @@ export function TasksPage() {
         <>
           <AgentTimeSummary total={list.data.total} />
           {list.data.tasks.length === 0 ? (
-            <EmptyState
-              title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
-              action={
-                !filtered && (
-                  <NoTasksActions canCreate={canCreate && !creating} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
-                )
-              }
-            >
-              <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
-            </EmptyState>
+            finished ? (
+              <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
+                <p>{t("tasks.emptyActiveText")}</p>
+              </EmptyState>
+            ) : (
+              <EmptyState
+                title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
+                action={
+                  !filtered && (
+                    <NoTasksActions canCreate={canCreate && !creating} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
+                  )
+                }
+              >
+                <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
+              </EmptyState>
+            )
           ) : (
             <TaskTable items={list.data.tasks} names={names} />
           )}
@@ -135,7 +154,6 @@ function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
           <AgentTimeValue ms={total.ms} status={total.status} />
         </span>
       </p>
-      <p className="muted small">{t("tasks.totalHint")}</p>
       {total.status === "incomplete" && <p className="small">{t("tasks.incompleteHint")}</p>}
     </section>
   );

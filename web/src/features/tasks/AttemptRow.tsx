@@ -1,0 +1,135 @@
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import type { AgentUsage, Attempt, Verdict } from "../../api/types";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { agentLabel } from "../../ui/labels";
+import { AttemptLog } from "./AttemptLog";
+import { AttemptWorkspace } from "./AttemptWorkspace";
+import { AgentTimeValue, AttemptStateBadge } from "./badges";
+import { VerdictBadge } from "./workBadges";
+
+/** Where an attempt's log and workspace are read from. */
+export interface AttemptRef {
+  taskId: string;
+  stepId: string;
+  fence: number;
+  number: number;
+  live: boolean;
+}
+
+/**
+ * One attempt is one line that opens (KIN-277): the line says what ran and how it went, the facts, the log and the
+ * workspace are inside. They load only when opened, so a long page does not poll every attempt.
+ */
+export function AttemptDisclosure({ line, facts, of }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span className="attempt-line">{line}</span>
+      </summary>
+      {open && (
+        <div className="attempt-body">
+          {facts}
+          <p className="attempt-part">{t("tasks.logTitle")}</p>
+          <AttemptLog {...of} />
+          <p className="attempt-part">{t("tasks.wsTitle")}</p>
+          <AttemptWorkspace {...of} />
+        </div>
+      )}
+    </details>
+  );
+}
+
+/** An attempt of a plan step. An error stays in view under the line: nobody should have to open it to learn what failed. */
+export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }: {
+  taskId: string;
+  stepId: string;
+  a: Attempt;
+  /** The step's title, where the line does not stand under its step. */
+  step?: string;
+  /** The review this attempt gave. */
+  verdict?: Verdict;
+  isOwner: boolean;
+  /** Inside the activity's live region: a running time would be read out on every refresh, so it waits for the end. */
+  inLog?: boolean;
+}) {
+  const { t } = useTranslation();
+  const live = a.state === "RUNNING" || a.state === "UNKNOWN";
+  const role = a.role === "reviewer" ? t("taskPage.reviewRound", { n: (a.round ?? 0) + 1 })
+    : a.role === "publisher" ? t("tasks.rolePublisher")
+    : a.role && a.round ? t("taskPage.fixRound", { n: a.round }) : null;
+  return (
+    <>
+      <AttemptDisclosure
+        of={{ taskId, stepId, fence: a.fence, number: a.number, live }}
+        line={
+          <>
+            <span>
+              {step ? t("taskPage.ev_attempt", { step, n: a.number }) : t("tasks.attemptN", { n: a.number })}
+              {role && <span className="muted"> · {role}</span>}
+              {/* The publisher's agent is its own git push: the role already says it (KIN-202). */}
+              {a.agent && a.role !== "publisher" && <span className="muted"> · {agentLabel(t, a.agent)}</span>}
+            </span>
+            {a.workStatus !== "none" && !(inLog && a.workStatus === "running") && <AgentTimeValue ms={a.workMs} status={a.workStatus} />}
+            <AttemptStateBadge state={a.state} />
+            {verdict && <VerdictBadge verdict={verdict.verdict} />}
+          </>
+        }
+        facts={
+          <dl className="details">
+            <dt>{t("tasks.runner")}</dt>
+            <dd><RunnerRef id={a.runnerId} isOwner={isOwner} /></dd>
+            <dt>{t("tasks.colStarted")}</dt>
+            <dd><RelativeTime iso={a.workStartedAt ?? a.startedAt} /></dd>
+            {a.usage && (
+              <>
+                <dt>{t("tasks.usage")}</dt>
+                <dd><UsageValue u={a.usage} /></dd>
+              </>
+            )}
+            {(a.session || a.cliVersion || a.model) && (
+              <>
+                <dt>{t("tasks.colAgent")}</dt>
+                <dd>
+                  {[a.model, a.session && t("tasks.usageSession", { session: a.session }), a.cliVersion && t("tasks.usageVersion", { version: a.cliVersion })]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </dd>
+              </>
+            )}
+          </dl>
+        }
+      />
+      {a.error && <p className="field-error attempt-error">{a.error}</p>}
+    </>
+  );
+}
+
+/** Machine pages are the Owner's only. */
+function RunnerRef({ id, isOwner }: { id: string; isOwner: boolean }) {
+  const short = id.slice(0, 10);
+  return isOwner ? <Link to={`/machines/${encodeURIComponent(id)}`} className="tap-link">{short}</Link> : <code>{short}</code>;
+}
+
+/** AI CLI usage (KIN-79): total tokens, cost and turns; the token breakdown in the title. */
+export function UsageValue({ u }: { u: AgentUsage }) {
+  const { t, i18n } = useTranslation();
+  const n = new Intl.NumberFormat(i18n.language);
+  const cost = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+  const tokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+  return (
+    <span
+      title={t("tasks.usageTitle", {
+        input: n.format(u.inputTokens),
+        output: n.format(u.outputTokens),
+        cacheRead: n.format(u.cacheReadTokens),
+        cacheWrite: n.format(u.cacheWriteTokens),
+      })}
+    >
+      {t("tasks.usageValue", { tokens: n.format(tokens), cost: cost.format(u.costUsd), turns: n.format(u.turns) })}
+    </span>
+  );
+}

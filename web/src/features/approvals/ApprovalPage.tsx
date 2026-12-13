@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
@@ -18,6 +18,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Card } from "../../ui/Card";
 import { TaskStateBadge } from "../tasks/badges";
 import { approverLabel } from "../../ui/labels";
+import "./approvals.css";
 
 /** One approval: why it is needed, the plan revision it binds to, what changed, and the Owner's decision. */
 export function ApprovalPage() {
@@ -36,119 +37,33 @@ export function ApprovalPage() {
       </>
     );
   }
-  if (q.isError) {
+  // A failed refresh keeps the request on screen: after a decision that says it is recorded (KIN-277).
+  if (!q.data) {
     return <PageError title={t("approvals.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   }
-  return <ApprovalCard d={q.data} />;
+  // A new request starts afresh: no comment, error or half-made decision of the last one (KIN-277).
+  return <ApprovalCard key={q.data.approval.id} d={q.data} />;
 }
 
-const shortHash = (h: string) => h.slice(0, 12);
-
+/**
+ * A security boundary (KIN-277): the first card says what exactly is decided — the plan revision, the files it may
+ * change, the risk and why it is asked — and only then offers the decision. The changes, the plan and the discussion
+ * follow; hashes and patterns are in the details at the end.
+ */
 function ApprovalCard({ d }: { d: ApprovalDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const a = d.approval;
   const others = d.related.filter((r) => r.id !== a.id);
-  const raised = a.proposedRisk && a.proposedRisk !== a.risk;
-  const waitsForVerification = a.scope === "integrate_dev" && a.state === "pending" && d.task.state !== "VERIFYING";
 
   return (
     <>
       <PageHeader back={{ to: "/approvals", label: t("approvals.back") }} title={a.taskTitle} status={<StateBadge state={a.state} />} />
-
-      <Card title={t("approvals.details")} className="page-section">
-        <dl className="details">
-          <dt>{t("approvals.project")}</dt>
-          <dd>{a.projectName}</dd>
-          <dt>{t("approvals.request")}</dt>
-          <dd>{t(`approvals.scope_${a.scope}`)}</dd>
-          <dt>{t("approvals.reason")}</dt>
-          <dd>{t(`approvals.reason_${a.reason}`)}</dd>
-          <dt>{t("approvals.taskState")}</dt>
-          <dd>
-            <TaskStateBadge state={d.task.state} />
-          </dd>
-          <dt>{t("approvals.revision")}</dt>
-          <dd>
-            <code>{t("approvals.revisionValue", { number: a.planRevision, hash: shortHash(a.planHash) })}</code>
-          </dd>
-          <dt>{t("approvals.risk")}</dt>
-          <dd>
-            <RiskBadge risk={a.risk} />{" "}
-            {raised ? t("approvals.riskRaised", { from: a.proposedRisk ?? "", to: a.risk }) : t("approvals.riskAsProposed")}
-          </dd>
-          <dt>{t("approvals.requested")}</dt>
-          <dd><RelativeTime iso={a.requestedAt} /></dd>
-          {a.state !== "pending" && a.decidedAt && (
-            <>
-              <dt>{t("approvals.decision")}</dt>
-              <dd>
-                {a.approver
-                  ? t("approvals.decidedBy", {
-                      state: t(`approvals.state_${a.state}`),
-                      approver: approverLabel(t, a.approver),
-                      at: formatDateTime(a.decidedAt, i18n.language),
-                    })
-                  : `${t(`approvals.state_${a.state}`)} · ${formatDateTime(a.decidedAt, i18n.language)}`}
-              </dd>
-            </>
-          )}
-          {a.comment && (
-            <>
-              <dt>{t("approvals.comment")}</dt>
-              <dd>{a.comment}</dd>
-            </>
-          )}
-        </dl>
-      </Card>
-
-      {a.reason === "scope_exceeded" && (
-        <section aria-labelledby="approval-scope" className="card warn page-section">
-          <h2 id="approval-scope">{t("approvals.scopeTitle")}</h2>
-          <p>{t("approvals.scopeText", { step: a.stepKey ?? "" })}</p>
-          <ul className="paths">
-            {a.paths.map((p) => (
-              <li key={p}>
-                <code>{p}</code>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {a.findings.length > 0 && (
-        <Card title={t("approvals.findingsTitle")} className="page-section">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t("approvals.colRule")}</th>
-                  <th scope="col">{t("approvals.colRisk")}</th>
-                  <th scope="col">{t("approvals.colPattern")}</th>
-                  <th scope="col">{t("approvals.colPath")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {a.findings.map((f) => (
-                  <tr key={`${f.category}|${f.repository}|${f.path}`}>
-                    <td>{t(`approvals.category_${f.category}`)}</td>
-                    <td>
-                      <RiskBadge risk={f.risk} />
-                    </td>
-                    <td>
-                      <code>{f.pattern}</code>
-                    </td>
-                    <td>
-                      <code>{`${f.repository}:${f.path}`}</code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
-      <Decision d={d} waitsForVerification={waitsForVerification} />
+      <section aria-labelledby="approval-subject" className="card approval-decision">
+        <h2 id="approval-subject">{t(`approvals.subject_${subject(a)}`, { number: a.planRevision })}</h2>
+        <Outcome a={a} />
+        <Facts d={d} />
+        <Decision d={d} />
+      </section>
 
       {d.previous && <Diff previous={d.previous} changes={d.changes} />}
       <Plan revision={d.revision} />
@@ -166,7 +81,146 @@ function ApprovalCard({ d }: { d: ApprovalDetail }) {
           </ul>
         </Card>
       )}
+      <Details d={d} />
     </>
+  );
+}
+
+/** What is asked: to run a plan, to accept files beyond it, or to merge its result. */
+const subject = (a: Approval) => (a.reason === "scope_exceeded" ? "scope" : a.scope === "execute" ? "plan" : "merge");
+
+/** A decided request leads with the decision. */
+function Outcome({ a }: { a: Approval }) {
+  const { t, i18n } = useTranslation();
+  if (a.state === "pending") return null;
+  const at = a.decidedAt ? formatDateTime(a.decidedAt, i18n.language) : "";
+  return (
+    <div className="approval-outcome">
+      <p>
+        <strong>
+          {a.approver && a.decidedAt
+            ? t("approvals.decidedBy", { state: t(`approvals.state_${a.state}`), approver: approverLabel(t, a.approver), at })
+            : [t(`approvals.state_${a.state}`), at].filter(Boolean).join(" · ")}
+        </strong>
+      </p>
+      {a.comment && (
+        <p>
+          {t("approvals.comment")}: {a.comment}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Facts({ d }: { d: ApprovalDetail }) {
+  const { t } = useTranslation();
+  const a = d.approval;
+  const raised = a.proposedRisk && a.proposedRisk !== a.risk;
+  return (
+    <>
+      <p className="approval-summary">{d.revision.plan.summary}</p>
+      <dl className="details approval-facts">
+        <dt>{t("approvals.why")}</dt>
+        <dd>{t(`approvals.why_${subject(a)}`, { step: a.stepKey ?? "" })}</dd>
+        <dt>{t("approvals.risk")}</dt>
+        <dd>
+          <RiskBadge risk={a.risk} /> {raised ? t("approvals.riskRaised", { from: a.proposedRisk ?? "", to: a.risk }) : t("approvals.riskAsProposed")}
+          {a.findings.length > 0 && (
+            <ul className="paths" aria-label={t("approvals.findingsTitle")}>
+              {a.findings.map((f) => (
+                <li key={`${f.category}|${f.repository}|${f.path}`}>
+                  {t(`approvals.category_${f.category}`)} ({f.risk}): <code>{`${f.repository}:${f.path}`}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+        {subject(a) === "scope" && (
+          <>
+            <dt>{t("approvals.scopeTitle")}</dt>
+            <dd><Paths paths={a.paths} label={t("approvals.scopeTitle")} /></dd>
+          </>
+        )}
+        <dt>{t("approvals.mayChange")}</dt>
+        <dd><PlanScope revision={d.revision} /></dd>
+        <dt>{t("approvals.project")}</dt>
+        <dd>
+          {a.projectName && `${a.projectName} · `}
+          <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("approvals.openTask")}</Link>
+        </dd>
+      </dl>
+    </>
+  );
+}
+
+/** Every file the plan may change, by repository. Never shortened: this is what the approval allows. */
+function PlanScope({ revision }: { revision: PlanRevision }) {
+  const { t } = useTranslation();
+  const byRepository = new Map<string, Set<string>>();
+  for (const s of revision.plan.steps) {
+    const paths = byRepository.get(s.repository) ?? new Set<string>();
+    s.scope.forEach((p) => paths.add(p));
+    byRepository.set(s.repository, paths);
+  }
+  const changed = [...byRepository].filter(([, paths]) => paths.size > 0);
+  if (changed.length === 0) return <>{t("tasks.scopeNone")}</>;
+  return (
+    <>
+      {changed.map(([repository, paths]) => (
+        <div key={repository} className="approval-scope">
+          <strong>{repository}</strong>
+          <Paths paths={[...paths]} label={t("approvals.mayChangeIn", { repository })} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Paths({ paths, label }: { paths: string[]; label?: string }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="paths" aria-label={label}>
+      {paths.map((p) => (
+        // "." is the whole repository, which a dot does not tell anyone.
+        <li key={p}>{p === "." ? <strong>{t("approvals.wholeRepository")}</strong> : <code>{p}</code>}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** For checking against the audit log or the API: hashes, times and the risk rules' patterns. */
+function Details({ d }: { d: ApprovalDetail }) {
+  const { t } = useTranslation();
+  const a = d.approval;
+  return (
+    <Card title={t("approvals.details")} className="page-section">
+      <dl className="details">
+        <dt>{t("approvals.request")}</dt>
+        <dd>{t(`approvals.scope_${a.scope}`)} · {t(`approvals.reason_${a.reason}`)}</dd>
+        <dt>{t("approvals.taskState")}</dt>
+        <dd>
+          <TaskStateBadge state={d.task.state} />
+        </dd>
+        <dt>{t("approvals.requested")}</dt>
+        <dd><RelativeTime iso={a.requestedAt} /></dd>
+        <dt>{t("approvals.planHash")}</dt>
+        <dd className="mono-value">{a.planHash}</dd>
+        {a.findings.length > 0 && (
+          <>
+            <dt>{t("approvals.patterns")}</dt>
+            <dd>
+              <ul className="paths">
+                {a.findings.map((f) => (
+                  <li key={`${f.category}|${f.repository}|${f.path}`}>
+                    {t(`approvals.category_${f.category}`)}: <code>{f.pattern}</code>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+      </dl>
+    </Card>
   );
 }
 
@@ -175,15 +229,32 @@ function Related({ a }: { a: Approval }) {
   return (
     <li>
       <Link className="project-link" to={`/approvals/${encodeURIComponent(a.id)}`}>
-        {t(`approvals.scope_${a.scope}`)}
+        {t("tasks.approvalRow", { scope: t(`approvals.scope_${a.scope}`), revision: a.planRevision })}
       </Link>
-      <span>{t("approvals.revisionValue", { number: a.planRevision, hash: shortHash(a.planHash) })}</span>
       <StateBadge state={a.state} />
     </li>
   );
 }
 
-function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVerification: boolean }) {
+/** Who can decide now, and the form only for them. */
+function Decision({ d }: { d: ApprovalDetail }) {
+  const { t } = useTranslation();
+  const a = d.approval;
+  const [stale, setStale] = useState(false);
+  if (a.state !== "pending") return stale ? <StaleRevision d={d} /> : null;
+  // Merging into dev is decided after verification: until then there is nothing to approve.
+  if (a.scope === "integrate_dev" && d.task.state !== "VERIFYING") return <p className="warning">{t("approvals.integrateWait")}</p>;
+  if (!d.canDecide) return <p className="muted">{t("approvals.ownerOnly")}</p>;
+  return <DecisionForm d={d} stale={stale} onStale={setStale} />;
+}
+
+/**
+ * A tap that arrives this soon after the buttons appeared was not meant for them: it is the second tap of a double tap
+ * on the link that led here, or one aimed at what stood in this place before.
+ */
+const SETTLE_MS = 600;
+
+function DecisionForm({ d, stale, onStale }: { d: ApprovalDetail; stale: boolean; onStale: (stale: boolean) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const a = d.approval;
@@ -191,29 +262,27 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
   const [comment, setComment] = useState("");
   const [fieldError, setFieldError] = useState<string>();
   const [error, setError] = useState<string>();
-  const [stale, setStale] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
+  const shownAt = useRef(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, []);
   // In the Mini App approving is Telegram's Main button too (KIN-163); the form's button stays the web fallback.
   useTelegramMainButton({
     text: t("approvals.approve", { number: a.planRevision }),
     onClick: () => void submit(true),
     busy: decide.isPending,
-    hidden: stale || a.state !== "pending" || waitsForVerification || !d.canDecide,
+    hidden: stale || recorded,
   });
-
-  if (stale && a.state !== "pending") return <StaleRevision d={d} />;
-  if (a.state !== "pending") return null;
-  // Merging into dev is decided after verification: until then there is nothing to approve.
-  if (waitsForVerification) return <p className="warning page-section">{t("approvals.integrateWait")}</p>;
-  if (!d.canDecide) return <p className="muted page-section">{t("approvals.ownerOnly")}</p>;
 
   async function submit(approve: boolean, ev?: FormEvent) {
     ev?.preventDefault();
     // A second press of Telegram's Main button can arrive before the re-render that disables it (KIN-163).
-    if (sending.current) return;
+    if (sending.current || performance.now() - shownAt.current < SETTLE_MS) return;
     setError(undefined);
-    setStale(false);
+    onStale(false);
     if (!approve && comment.trim() === "") {
       setFieldError(t("validation.comment_required"));
       setError(t("form.summary", { count: 1 }));
@@ -224,10 +293,13 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
     sending.current = true;
     try {
       await decide.mutateAsync({ approve, planRevision: a.planRevision, planHash: a.planHash, comment });
+      setRecorded(true); // one decision per request, also when the page could not be read again after it
       notify(t(approve ? "approvals.approved" : "approvals.rejected"));
+      return;
     } catch (err) {
+      sending.current = false;
       if (isApiError(err, "stale_revision")) {
-        setStale(true);
+        onStale(true);
         return;
       }
       if (isApiError(err, "validation") && err.field === "comment") {
@@ -237,21 +309,22 @@ function Decision({ d, waitsForVerification }: { d: ApprovalDetail; waitsForVeri
         return;
       }
       setError(errorMessage(t, err));
-    } finally {
-      sending.current = false;
     }
   }
 
+  if (recorded) return <p className="muted">{t("approvals.recorded")}</p>;
+
   return (
-    <form noValidate className="card form-card page-section" aria-labelledby="decide-title" onSubmit={(e) => void submit(true, e)}>
-      <h2 id="decide-title">{t("approvals.decideTitle")}</h2>
+    <form noValidate className="approval-form" aria-labelledby="decide-title" onSubmit={(e) => void submit(true, e)}>
+      <h3 id="decide-title">{t("approvals.decideTitle")}</h3>
+      <p>{t(`approvals.effect_${subject(a)}`)}</p>
       {stale ? <StaleRevision d={d} /> : <FormAlert message={error} />}
       <TextAreaField
         ref={ref}
         label={t("approvals.comment")}
         hint={t("approvals.commentHint")}
         error={fieldError}
-        rows={3}
+        rows={2}
         maxLength={2000}
         value={comment}
         onChange={(e) => {
@@ -333,49 +406,43 @@ function Diff({ previous, changes }: { previous: PlanRevision; changes: PlanChan
   );
 }
 
+/** The plan step by step; what each may change is in the first card too, all steps together. */
 function Plan({ revision: r }: { revision: PlanRevision }) {
   const { t } = useTranslation();
+  const impact = (["contracts", "migrations", "tests", "docs"] as const).filter((k) => r.plan[k].length > 0);
   return (
     <Card title={t("approvals.planTitle", { number: r.number })} className="page-section">
-      <p>{r.plan.summary}</p>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t("approvals.colStep")}</th>
-              <th scope="col">{t("approvals.colRepository")}</th>
-              <th scope="col">{t("approvals.colScope")}</th>
-              <th scope="col">{t("approvals.colDepends")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {r.plan.steps.map((s) => (
-              <tr key={s.key}>
-                <td>
-                  {s.title} <code>{s.key}</code>
-                </td>
-                <td>
-                  <code>{s.repository}</code>
-                </td>
-                <td>
-                  {s.scope.length ? (
-                    <ul className="paths">
-                      {s.scope.map((p) => (
-                        <li key={p}>
-                          <code>{p}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td>{s.dependsOn.join(", ") || "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ol className="approval-steps">
+        {r.plan.steps.map((s) => (
+          <li key={s.key}>
+            <h3>
+              {s.title} <code className="muted">{s.key}</code>
+            </h3>
+            <p className="muted">
+              {s.repository}
+              {s.role && ` · ${t(s.role === "reviewer" ? "tasks.role_reviewer" : "tasks.role_implementer")}`}
+              {s.dependsOn.length > 0 && ` · ${t("tasks.dependsOn", { keys: s.dependsOn.join(", ") })}`}
+            </p>
+            {s.scope.length > 0 ? <Paths paths={s.scope} label={t("approvals.stepScope", { step: s.key })} /> : <p className="muted">{t("tasks.scopeNone")}</p>}
+          </li>
+        ))}
+      </ol>
+      {impact.length > 0 && (
+        <dl className="details">
+          {impact.map((k) => (
+            <Fragment key={k}>
+              <dt>{t(`tasks.impact_${k}`)}</dt>
+              <dd>
+                <ul className="paths">
+                  {r.plan[k].map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
     </Card>
   );
 }

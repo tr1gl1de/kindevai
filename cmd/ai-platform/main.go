@@ -25,6 +25,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/web"
 )
 
@@ -265,6 +266,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireDemoWriteBack(demo, apv.Workflow) // KIN-195: the write-back goes to the demo's YouTrack, a no-op
 	// KIN-242: write-back and planner context routed by the issue's provider; Run with agent, auto-run column.
 	modules = append(modules, wireTrackerWorkflow(trk, apv.Workflow, logger))
+	wireSampleTask(identity.SetupGuide, trk, workflowdb.New(inst.DB), apv.Workflow, apv.Approvals) // KIN-282 the setup guide's first task
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)

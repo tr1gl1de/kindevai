@@ -126,8 +126,9 @@ type Repository struct {
 type RepoGitHub struct {
 	Installed     bool     `json:"installed"`
 	DefaultBranch string   `json:"defaultBranch"`
-	Protection    string   `json:"protection"`  // unknown | protected | unprotected
-	Unprotected   []string `json:"unprotected"` // existing main/master without a ruleset or branch protection
+	Protection    string   `json:"protection"`    // unknown | protected | unprotected
+	Unprotected   []string `json:"unprotected"`   // existing main/master without a ruleset or branch protection
+	BranchMissing bool     `json:"branchMissing"` // the integration branch is not on GitHub (KIN-282)
 	Sync          Check    `json:"sync"`
 }
 
@@ -251,7 +252,7 @@ func repoView(r domain.Repository) Repository {
 	return Repository{ID: r.ID, Owner: r.Owner, Name: r.Name, FullName: r.FullName(), IntegrationBranch: r.IntegrationBranch,
 		TestCommand: r.TestCommand, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		GitHub: RepoGitHub{Installed: g.InstallationID != 0, DefaultBranch: g.DefaultBranch, Protection: string(protection),
-			Unprotected: unprotected, Sync: checkView(g.Sync)}}
+			Unprotected: unprotected, BranchMissing: g.BranchMissing, Sync: checkView(g.Sync)}}
 }
 
 func githubView(v app.GitHubView) GitHub {

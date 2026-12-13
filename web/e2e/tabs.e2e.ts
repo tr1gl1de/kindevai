@@ -56,3 +56,43 @@ test("a row the user scrolled away stays where it is, and its fade follows", asy
   await settle(page);
   expect(await row(page)).toMatchObject({ fade: "end", left: 0 });
 });
+
+test("the row ends up in the same place whether the font and the counter come early or late", async ({ page }, info) => {
+  phones(info.project.name);
+  await prepare(page, info.project.metadata as Variant, screens.find((s) => s.name === "machine-storage")!);
+  const url = `/machines/${ids().runner}?tab=storage`;
+  const late: (() => void)[] = [];
+  let hold = true;
+  await page.route(/\.woff2|\/api\/ghrunners\?/, async (route) => {
+    if (hold) await new Promise<void>((done) => late.push(done));
+    await route.fallback();
+  });
+  await page.goto(url);
+  await expect.poll(async () => (await row(page)).left).toBeGreaterThan(0);
+  const before = await row(page);
+  hold = false;
+  late.forEach((release) => release());
+  await expect.poll(async () => (await row(page)).width).not.toBe(before.width);
+  await settle(page);
+  const slow = await row(page);
+  // Again with the font in the cache: it is there before the row is.
+  await page.goto("/machines");
+  await settle(page);
+  await page.goto(url);
+  await settle(page);
+  expect(slow).toEqual(await row(page));
+  expect(slow.hidden).toBe(0);
+});
+
+test("the row returns to its place after the window was narrower for a while", async ({ page }, info) => {
+  phones(info.project.name);
+  const { viewport } = info.project.metadata as Variant;
+  await prepare(page, info.project.metadata as Variant, screens.find((s) => s.name === "machine-storage")!);
+  await page.goto(`/machines/${ids().runner}?tab=storage`);
+  await settle(page);
+  const before = await row(page);
+  await page.setViewportSize({ width: 320, height: viewport.height });
+  await expect.poll(async () => (await row(page)).left).toBeGreaterThan(before.left);
+  await page.setViewportSize(viewport);
+  await expect.poll(() => row(page)).toEqual(before);
+});

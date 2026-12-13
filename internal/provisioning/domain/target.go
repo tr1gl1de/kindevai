@@ -22,6 +22,7 @@ var (
 	ErrNotFound           = errors.New("not found")
 	ErrJobState           = errors.New("the provisioning job is not in a state that allows this")
 	ErrDangerousNotOK     = errors.New("the plan has steps that change the system; confirm them separately")
+	ErrDockerAccessNotOK  = errors.New("the plan gives the runner access to Docker, which is equivalent to root on the server; confirm it separately")
 	ErrUnsupportedHost    = errors.New("the server is not supported")
 	ErrBusy               = errors.New("too many provisioning jobs are running")
 	ErrAuth               = errors.New("the SSH login was refused")

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link, useSearchParams } from "react-router";
@@ -467,19 +467,39 @@ function JobWizard({ id }: { id: string }) {
   );
 }
 
+/** One thing the Owner has to allow before the install. */
+function Consent({ ref, label, checked, onChange, error }: { ref: Ref<HTMLInputElement>; label: string; checked: boolean; onChange: (v: boolean) => void; error?: string }) {
+  const id = useId();
+  return (
+    <div className="field server-allow">
+      <label className="server-radio">
+        <input ref={ref} type="checkbox" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} onChange={(e) => onChange(e.target.checked)} />
+        {label}
+      </label>
+      {error && (
+        <p id={`${id}-error`} className="field-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ReviewStep({ job: j }: { job: ProvisioningJob }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const qc = useQueryClient();
   const [allow, setAllow] = useState(false);
-  const [allowError, setAllowError] = useState<string>();
+  const [allowDocker, setAllowDocker] = useState(false);
+  const [asked, setAsked] = useState(false); // "Install" was pressed: a missing consent is an error now
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const allowRef = useRef<HTMLInputElement>(null);
-  const allowId = useId();
+  const dockerRef = useRef<HTMLInputElement>(null);
   const plan = j.plan;
   const dangerous = plan?.steps.some((s) => s.run && s.dangerous) ?? false;
+  const dockerAccess = plan?.steps.find((s) => s.run && s.dockerAccess)?.dockerAccess;
   const blocked = (plan?.blockers.length ?? 0) > 0;
   const p = j.preflight;
   const kib = (v: number) => formatBytes(v * 1024, lng);
@@ -487,15 +507,13 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
   const update = (next: ProvisioningJob) => qc.setQueryData(["provisioning-jobs", j.id], next);
 
   async function install() {
-    if (dangerous && !allow) {
-      setAllowError(t("provision.allowRequired"));
-      allowRef.current?.focus();
-      return;
-    }
+    setAsked(true);
+    if (dangerous && !allow) return allowRef.current?.focus();
+    if (dockerAccess && !allowDocker) return dockerRef.current?.focus();
     setError(undefined);
     setBusy(true);
     try {
-      update(await confirmProvisioning(j.id, dangerous && allow));
+      update(await confirmProvisioning(j.id, { confirmDangerous: dangerous && allow, confirmDockerAccess: !!dockerAccess && allowDocker }));
     } catch (err) {
       const su = stepUpRequired(err);
       if (su) setStepUp(su);
@@ -584,28 +602,21 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
           </li>
         ))}
       </ol>
-      {dangerous && !blocked && (
-        <div className="field server-allow">
-          <label className="server-radio">
-            <input
-              ref={allowRef}
-              type="checkbox"
-              checked={allow}
-              aria-invalid={allowError ? true : undefined}
-              aria-describedby={allowError ? `${allowId}-error` : undefined}
-              onChange={(e) => {
-                setAllow(e.target.checked);
-                setAllowError(undefined);
-              }}
-            />
-            {t("provision.allow")}
-          </label>
-          {allowError && (
-            <p id={`${allowId}-error`} className="field-error">
-              {allowError}
-            </p>
-          )}
+      {dockerAccess && (
+        <div className="card warn" role="note" aria-label={t("provision.dockerTitle")}>
+          <p>
+            <strong>{t("provision.dockerTitle")}</strong>
+          </p>
+          <p>{t(`provision.docker_${dockerAccess}`, { host: j.host })}</p>
+          <p>{t("provision.dockerRoot", { host: j.host })}</p>
         </div>
+      )}
+      {dangerous && !blocked && (
+        <Consent ref={allowRef} label={t("provision.allow")} checked={allow} onChange={setAllow} error={asked && !allow ? t("provision.allowRequired") : undefined} />
+      )}
+      {dockerAccess && !blocked && (
+        <Consent ref={dockerRef} label={t("provision.allowDocker", { host: j.host })} checked={allowDocker} onChange={setAllowDocker}
+          error={asked && !allowDocker ? t("provision.allowDockerRequired") : undefined} />
       )}
       <div className="form-actions">
         <Button variant="primary" disabled={blocked} loading={busy} loadingText={t("form.submitting")} onClick={() => void install()}>

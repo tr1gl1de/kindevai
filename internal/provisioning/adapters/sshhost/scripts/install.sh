@@ -1,12 +1,18 @@
 # Kindevai provisioning install (KIN-210, KB KIN-A-30 §4.3). Runs as root through `sh -c` after the Owner confirmed
 # the plan. Arguments (validated by the Control Plane): $1 server URL, $2 release version or "", $3 system packages
-# to install or "", $4 "yes" to enroll. stdin: the one-time enrollment token line, then the runner installer.
+# to install or "", $4 "yes" to enroll, $5 "yes" when the Owner allowed the runner access to Docker. stdin: the one-time enrollment token line, then the runner installer.
 # Never: Docker daemon restarts or daemon.json, other containers, firewall, SSH configuration, OS upgrades, reboots.
 set -eu
 exec 2>&1 # one stream for the job log
 umask 077
-server=$1 version=$2 packages=$3 enroll=$4
+server=$1 version=$2 packages=$3 enroll=$4 docker_access=$5
 IFS= read -r token || token=''
+# The installer gives the runner's service access to Docker, which is equivalent to root. The plan said it has that already
+# unless the Owner was asked; if the service changed since the check, stop before anything does (KIN-317).
+if [ "$docker_access" != yes ] && ! { runner_has_ci_workloads && runner_has_docker; }; then
+  echo "kindevai: the runner's service changed since the check and would get access to Docker; check the machine again"
+  exit 1
+fi
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cat >"$dir/installer.sh"
@@ -38,19 +44,10 @@ fi
 token=''
 echo "kindevai: installing the runner"
 sh "$dir/installer.sh" "$@"
-# The installer merges --ci-workloads into an existing unit (KIN-255). Check the ExecStart systemd uses: the last one of
-# the unit and its drop-ins (an override there hides the merged one), without comments, continued lines joined.
-unit=/etc/systemd/system/kindevai-runner.service
-if [ -e "$unit" ]; then
-  start=$(cat "$unit" "$unit.d"/*.conf 2>/dev/null | sed -e '/^[[:space:]]*[#;]/d' | sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/[[:space:]]*\\\n[[:space:]]*/ /' -e 'ta' -e 's/[[:space:]]*\\$//' -e '}' |
-    grep '^ExecStart=.' | tail -n 1 | tr '\t' ' ') || start=''
-  case " $start " in
-    *' --ci-workloads '* | *' --ci-workloads=true '*) ;;
-    *)
-      echo "kindevai: the runner is installed, but its service starts without --ci-workloads."
-      echo "kindevai: add the flag to ExecStart in $unit.d/ (or remove the override there), then run this again"
-      exit 1
-      ;;
-  esac
+# The installer merges --ci-workloads into an existing unit (KIN-255); an ExecStart in a drop-in can still hide it.
+if [ -e "$unit" ] && ! runner_has_ci_workloads; then
+  echo "kindevai: the runner is installed, but its service starts without --ci-workloads."
+  echo "kindevai: add the flag to ExecStart in $unit.d/ (or remove the override there), then run this again"
+  exit 1
 fi
 echo "kindevai: provisioning finished"

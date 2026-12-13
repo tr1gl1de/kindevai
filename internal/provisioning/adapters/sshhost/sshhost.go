@@ -25,10 +25,15 @@ import (
 // The scripts are constants compiled into the binary; user values reach them only as validated, quoted arguments
 // or on stdin, never spliced into the script text.
 var (
+	//go:embed scripts/access.sh
+	accessScript string
 	//go:embed scripts/preflight.sh
-	PreflightScript string
+	preflightScript string
 	//go:embed scripts/install.sh
-	InstallScript string
+	installScript string
+
+	PreflightScript = accessScript + preflightScript
+	InstallScript   = accessScript + installScript
 )
 
 // hostKeyAlgorithms are offered in this order when reading a server's key: the same choice every time, so the key
@@ -314,7 +319,11 @@ func (h *Host) Install(ctx context.Context, in app.InstallInput, line func(strin
 	if in.Token != nil {
 		enroll = "yes"
 	}
-	cmd, prefix := h.asRoot(ctx, InstallScript, in.Server, in.Version, in.Packages, enroll)
+	dockerAccess := "no"
+	if in.DockerAccess {
+		dockerAccess = "yes"
+	}
+	cmd, prefix := h.asRoot(ctx, InstallScript, in.Server, in.Version, in.Packages, enroll, dockerAccess)
 	stdin := make([]byte, 0, len(prefix)+len(in.Token)+1+len(in.Installer))
 	stdin = append(append(append(append(stdin, prefix...), in.Token...), '\n'), in.Installer...)
 	defer clear(stdin)

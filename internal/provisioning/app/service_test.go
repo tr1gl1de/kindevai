@@ -341,6 +341,9 @@ func waitFinal(t *testing.T, svc *app.Service, id string) domain.Job {
 	}
 }
 
+// all is the Owner's consent to everything a plan may ask for.
+var all = domain.Consent{Dangerous: true, DockerAccess: true}
+
 // Acceptance 3 (app level): credentials and the enrollment token never reach the store, the logs or the audit
 // log, even when the server echoes them back.
 func TestProvisioningKeepsSecretsOutOfStoreAndLogs(t *testing.T) {
@@ -355,10 +358,13 @@ func TestProvisioningKeepsSecretsOutOfStoreAndLogs(t *testing.T) {
 	if j.Preflight == nil || j.Plan == nil || !j.Plan.Dangerous() || j.Privilege != domain.PrivSudoPassword {
 		t.Fatalf("awaiting job = %+v", j)
 	}
-	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, false); !errors.Is(err, domain.ErrDangerousNotOK) {
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{DockerAccess: true}); !errors.Is(err, domain.ErrDangerousNotOK) {
 		t.Fatalf("confirm without dangerous: %v", err)
 	}
-	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, true); err != nil {
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{Dangerous: true}); !errors.Is(err, domain.ErrDockerAccessNotOK) {
+		t.Fatalf("confirm without the access to Docker: %v", err)
+	}
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, all); err != nil {
 		t.Fatal(err)
 	}
 	j = waitFinal(t, f.svc, j.ID)
@@ -367,7 +373,7 @@ func TestProvisioningKeepsSecretsOutOfStoreAndLogs(t *testing.T) {
 		t.Fatalf("job = %s %s %q", j.Status, j.Error, j.Log)
 	}
 	in := f.net.installs[0]
-	if in.Packages != "git docker.io" || in.Version != "v1.4.0" || in.Server != "https://cp.example.com" || string(in.Token) != "enroll-token-secret-1" {
+	if !in.DockerAccess || in.Packages != "git docker.io" || in.Version != "v1.4.0" || in.Server != "https://cp.example.com" || string(in.Token) != "enroll-token-secret-1" {
 		t.Fatalf("install input = %+v", in)
 	}
 	f.net.mu.Lock()
@@ -394,7 +400,7 @@ func TestFailedInstallIsScrubbedToo(t *testing.T) {
 	f.net.installErr = errors.New("apt failed")
 	j, _ := f.svc.Start(t.Context(), owner, target(t), creds(t))
 	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
-	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, true); err != nil {
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, all); err != nil {
 		t.Fatal(err)
 	}
 	j = waitFinal(t, f.svc, j.ID)
@@ -413,11 +419,11 @@ func TestReprovisioningDoesNotEnrollAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.confirmKey(t)
-	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_ci_workloads=yes\nagent_enrolled=yes", 1)
+	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_ci_workloads=yes\nagent_docker_access=yes\nagent_enrolled=yes", 1)
 	f.net.preflight = strings.Replace(f.net.preflight, "missing=git\n", "", 1)
 	j, _ := f.svc.Start(t.Context(), owner, target(t), creds(t))
 	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
-	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, false); err != nil {
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{}); err != nil {
 		t.Fatal(err) // nothing dangerous left to confirm
 	}
 	j = waitFinal(t, f.svc, j.ID)
@@ -425,7 +431,7 @@ func TestReprovisioningDoesNotEnrollAgain(t *testing.T) {
 	if j.Status != domain.StatusSucceeded || j.TokenID != "" || f.tokens.n != 0 {
 		t.Fatalf("job = %s token %q issued %d", j.Status, j.TokenID, f.tokens.n)
 	}
-	if in := f.net.installs[0]; in.Token != nil || in.Packages != "" {
+	if in := f.net.installs[0]; in.DockerAccess || in.Token != nil || in.Packages != "" {
 		t.Fatalf("install input = %+v", in)
 	}
 }
@@ -461,7 +467,7 @@ func TestCancelExpireBusyAndRecover(t *testing.T) {
 	if j, err = f.svc.Cancel(t.Context(), owner, j.ID); err != nil || j.Status != domain.StatusCancelled {
 		t.Fatalf("cancel: %v %s", err, j.Status)
 	}
-	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, true); !errors.Is(err, domain.ErrJobState) {
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, all); !errors.Is(err, domain.ErrJobState) {
 		t.Fatalf("confirm after cancel: %v", err)
 	}
 

@@ -309,7 +309,8 @@ func TestIntegrationReprovisioningIsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 		j = waitJob(t, svc, owner, j.ID, domain.StatusAwaiting)
-		if _, err := svc.Confirm(t.Context(), owner, j.ID, j.Plan.Dangerous()); err != nil {
+		if _, err := svc.Confirm(t.Context(), owner, j.ID,
+			domain.Consent{Dangerous: j.Plan.Dangerous(), DockerAccess: j.Plan.GrantsDocker()}); err != nil {
 			t.Fatal(err)
 		}
 		return waitJob(t, svc, owner, j.ID, domain.StatusSucceeded)
@@ -378,11 +379,57 @@ func TestIntegrationInstallChecksCIWorkloads(t *testing.T) {
 				installer += "printf '%b\\n' '[Service]\\n" + strings.ReplaceAll(tc.dropIn, "\n", `\n`) + "' >" + unit + ".d/override.conf\n"
 			}
 			cmd := exec.CommandContext(t.Context(), "docker", "exec", "-i", s.name, "sh", "-c", sshhost.InstallScript, "sh",
-				"https://cp.example.com", "", "", "no")
+				"https://cp.example.com", "", "", "no", "yes")
 			cmd.Stdin = strings.NewReader("\n" + installer)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok || strings.Contains(string(out), "starts without --ci-workloads") == tc.ok {
 				t.Fatalf("err %v\n%s\n%s", err, out, s.exec(t, "cat "+unit))
+			}
+		})
+	}
+}
+
+// AC (KIN-317): the check says whether the installed runner can use Docker by what systemd uses, not by any mention in
+// the file; and an install the Owner did not allow to grant access stops before the installer when it would.
+func TestIntegrationDockerAccess(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	s.exec(t, "groupadd -f docker; groupadd -f video; useradd -r -G docker indocker; useradd -r plain")
+	const unit, flag = "/etc/systemd/system/kindevai-runner.service", "ExecStart=/usr/local/bin/ai-runner run --ci-workloads"
+	for name, tc := range map[string]struct {
+		unit, dropIn string
+		ci, docker   string
+	}{
+		"not yet":                      {"User=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no"},
+		"only comments mention them":   {"# --ci-workloads\n# SupplementaryGroups=docker\nUser=plain\nExecStart=/usr/local/bin/ai-runner run", "", "no", "no"},
+		"the flag without the group":   {"User=plain\n" + flag, "", "yes", "no"},
+		"both":                         {"User=plain\nSupplementaryGroups=video docker\n" + flag, "", "yes", "yes"},
+		"spaces around the equals":     {"User = plain\n" + flag, "", "yes", "no"},
+		"the user is in the group":     {"User=indocker\n" + flag, "", "yes", "yes"},
+		"root":                         {flag, "", "yes", "yes"},
+		"the group reset by a drop-in": {"User=plain\nSupplementaryGroups=docker\n" + flag, "SupplementaryGroups=", "yes", "no"},
+		"another user in a drop-in":    {"User=indocker\n" + flag, "User=plain", "yes", "no"},
+	} {
+		t.Run(name, func(t *testing.T) { //nolint:paralleltest // the cases share the server's one unit file
+			s.exec(t, "mkdir -p "+unit+".d; rm -f "+unit+".d/* /tmp/ran; printf '[Service]\n"+tc.unit+"\n' >"+unit)
+			if tc.dropIn != "" {
+				s.exec(t, "printf '[Service]\n"+tc.dropIn+"\n' >"+unit+".d/o.conf")
+			}
+			run := func(stdin, script string, args ...string) (string, error) {
+				cmd := exec.CommandContext(t.Context(), "docker", append([]string{"exec", "-i", s.name, "sh", "-c", script, "sh"}, args...)...)
+				cmd.Stdin = strings.NewReader(stdin)
+				out, err := cmd.CombinedOutput()
+				return string(out), err
+			}
+			out, err := run("", sshhost.PreflightScript)
+			if err != nil || !strings.Contains(out, "\nagent_ci_workloads="+tc.ci+"\n") || !strings.Contains(out, "\nagent_docker_access="+tc.docker+"\n") {
+				t.Fatalf("preflight %v\n%s", err, out)
+			}
+			has := tc.ci == "yes" && tc.docker == "yes"
+			out, err = run("\ntouch /tmp/ran\n", sshhost.InstallScript, "https://cp.example.com", "", "", "no", "no")
+			ran := s.exec(t, "[ -e /tmp/ran ] && echo yes || echo no") == "yes"
+			if ran != has || (err == nil) != has {
+				t.Fatalf("install without consent: ran %v, err %v\n%s", ran, err, out)
 			}
 		})
 	}

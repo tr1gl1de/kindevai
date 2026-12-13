@@ -78,8 +78,9 @@ export const forgetHostKey = (host: string, port: number) => api<void>("POST", `
 /** Starts a job; the request carries the credentials once, the job never does. */
 export const startProvisioning = (req: StartProvisioningRequest) => api<ProvisioningJob>("POST", `${prov}/jobs`, req);
 
-export const confirmProvisioning = (id: string, confirmDangerous: boolean) =>
-  api<ProvisioningJob>("POST", `${prov}/jobs/${encodeURIComponent(id)}/confirm`, { confirmDangerous });
+/** Starts the install; each kind of risk in the plan needs the Owner's own consent. */
+export const confirmProvisioning = (id: string, consent: { confirmDangerous: boolean; confirmDockerAccess: boolean }) =>
+  api<ProvisioningJob>("POST", `${prov}/jobs/${encodeURIComponent(id)}/confirm`, consent);
 
 export const cancelProvisioning = (id: string) => api<ProvisioningJob>("POST", `${prov}/jobs/${encodeURIComponent(id)}/cancel`);
 

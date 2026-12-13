@@ -52,9 +52,10 @@ else
   kv docker ''
   kv compose ''
 fi
-if [ -f /etc/systemd/system/kindevai-runner.service ]; then
+if [ -f "$unit" ]; then
   kv agent_installed yes
-  if grep -q -- '--ci-workloads' /etc/systemd/system/kindevai-runner.service; then kv agent_ci_workloads yes; else kv agent_ci_workloads no; fi
+  if runner_has_ci_workloads; then kv agent_ci_workloads yes; else kv agent_ci_workloads no; fi
+  if runner_has_docker; then kv agent_docker_access yes; else kv agent_docker_access no; fi
 else
   kv agent_installed no
 fi

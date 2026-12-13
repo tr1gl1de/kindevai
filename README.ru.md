@@ -319,8 +319,11 @@ aarch64, systemd, apt, доступен github.com): **Машины → Доба
    меняется. Затем задание ждёт в `awaiting_confirmation` с результатами и планом: недостающие утилиты (`curl`, `git`,
    `tar`, `ca-certificates`), `docker.io` из репозитория дистрибутива, если Docker нет, раннер и его регистрация. Шаги,
    меняющие систему (пакеты, Docker), помечены как опасные.
-4. **Установка.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous}` требует step-up (scope
-   `provision:<id задания>`) и, если есть опасные шаги, `confirmDangerous: true`. Control Plane выпускает одноразовый
+4. **Установка.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous, confirmDockerAccess}` требует
+   step-up (scope `provision:<id задания>`) и, если есть опасные шаги, `confirmDangerous: true`. Когда раннер получает
+   доступ к Docker — новый или уже установленный без него, — у шага `runner` в плане есть `dockerAccess`, и без
+   `confirmDockerAccess: true` сервер отказывает (409 `confirm_docker_access`, KIN-317): такой доступ равносилен root.
+   Если сервис изменился после проверки, установка останавливается, ничего не выдав. Control Plane выпускает одноразовый
    токен регистрации и запускает свой `install.sh runner --ci-workloads --token-file <файл 0600>`; затем раннер
    появляется на странице «Машины» для обычной сверки отпечатка и одобрения. Ход работы: `GET
    /api/provisioning/jobs/{id}` или server-sent events `GET /api/provisioning/jobs/{id}/events`; `POST

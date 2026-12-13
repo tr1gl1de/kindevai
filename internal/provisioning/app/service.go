@@ -316,7 +316,8 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 	installCtx, stopInstall := context.WithTimeout(ctx, s.InstallTimeout)
 	defer stopInstall()
 	plan := *s.snapshot(l).Plan
-	in := InstallInput{Server: s.Server, Version: releaseVersion(s.Version), Packages: plan.Packages(), Installer: s.Installer}
+	in := InstallInput{Server: s.Server, Version: releaseVersion(s.Version), Packages: plan.Packages(), Installer: s.Installer,
+		DockerAccess: plan.GrantsDocker()} // Confirm had the Owner's consent to it
 	if plan.Runs(domain.StepEnroll) {
 		if s.Tokens == nil {
 			fail(domain.FailEnrollment, errors.New("enrollment tokens are not available"))
@@ -411,9 +412,9 @@ func (s *Service) update(ctx context.Context, l *live, fn func(*domain.Job) erro
 	return true
 }
 
-// Confirm starts the install of an awaiting job; dangerousOK is the separate confirmation of the steps that change
-// the system (packages, Docker).
-func (s *Service) Confirm(ctx context.Context, actor auth.Principal, id string, dangerousOK bool) (domain.Job, error) {
+// Confirm starts the install of an awaiting job; c is the Owner's separate consent to what changes the system and to the
+// runner's access to Docker.
+func (s *Service) Confirm(ctx context.Context, actor auth.Principal, id string, c domain.Consent) (domain.Job, error) {
 	s.init()
 	if err := ownerOnly(actor); err != nil {
 		return domain.Job{}, err
@@ -423,20 +424,21 @@ func (s *Service) Confirm(ctx context.Context, actor auth.Principal, id string, 
 		return domain.Job{}, err
 	}
 	var cerr error
-	ok := s.update(ctx, l, func(j *domain.Job) error { cerr = j.Confirm(dangerousOK, s.Now()); return cerr })
+	ok := s.update(ctx, l, func(j *domain.Job) error { cerr = j.Confirm(c, s.Now()); return cerr })
 	if cerr != nil {
 		return domain.Job{}, cerr
 	}
 	if !ok {
 		return domain.Job{}, fmt.Errorf("saving provisioning job %s", id)
 	}
-	s.audit(ctx, actor, KindConfirmed, "provisioning_job:"+id, map[string]string{"dangerous": fmt.Sprint(dangerousOK)})
+	s.audit(ctx, actor, KindConfirmed, "provisioning_job:"+id, map[string]string{"dangerous": fmt.Sprint(c.Dangerous),
+		"dockerAccess": fmt.Sprint(c.DockerAccess)})
 	l.confirm <- struct{}{}
 	return s.snapshot(l), nil
 }
 
 // CheckConfirm reports whether Confirm could run now, so a refusal does not use up a step-up grant.
-func (s *Service) CheckConfirm(ctx context.Context, actor auth.Principal, id string, dangerousOK bool) error {
+func (s *Service) CheckConfirm(ctx context.Context, actor auth.Principal, id string, c domain.Consent) error {
 	s.init()
 	if err := ownerOnly(actor); err != nil {
 		return err
@@ -446,7 +448,7 @@ func (s *Service) CheckConfirm(ctx context.Context, actor auth.Principal, id str
 		return err
 	}
 	j := s.snapshot(l)
-	return j.Confirm(dangerousOK, s.Now())
+	return j.Confirm(c, s.Now())
 }
 
 // Cancel ends a job that has not started installing and drops its credentials.

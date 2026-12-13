@@ -273,7 +273,7 @@ const awaiting: ProvisioningJob = {
     steps: [
       { id: "packages", run: false, reason: "present", dangerous: false },
       { id: "docker", run: true, dangerous: true, packages: ["docker.io"] },
-      { id: "runner", run: true, dangerous: false },
+      { id: "runner", run: true, dangerous: false, dockerAccess: "new" },
       { id: "enroll", run: true, dangerous: false },
     ],
     blockers: [],
@@ -366,6 +366,10 @@ describe("add server via SSH", () => {
     expect(confirms).toBe(0);
     await user.click(within(review).getByRole("checkbox", { name: /I allow the system changes/ }));
     await user.click(within(review).getByRole("button", { name: "Install" }));
+    expect(within(review).getByRole("checkbox", { name: /equivalent to root there/ })).toHaveFocus(); // a consent of its own (KIN-317)
+    expect(confirms).toBe(0);
+    await user.click(within(review).getByRole("checkbox", { name: /equivalent to root there/ }));
+    await user.click(within(review).getByRole("button", { name: "Install" }));
 
     // Step-up for provision:j1, then the install goes on.
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
@@ -373,7 +377,7 @@ describe("add server via SSH", () => {
     await fill(user, within(stepUp).getByLabelText("Your password"), "owner-pass");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(confirms).toBe(2));
-    expect(confirmBody).toEqual({ confirmDangerous: true });
+    expect(confirmBody).toEqual({ confirmDangerous: true, confirmDockerAccess: true });
 
     // Step 5: the log and the new server.
     const done = await screen.findByRole("region", { name: "Installation" });
@@ -412,16 +416,35 @@ describe("add server via SSH", () => {
     expect(await within(key).findByRole("button", { name: "The fingerprint matches — trust this key" })).toBeInTheDocument();
   });
 
-  it("says that an installed runner gets CI workloads, and does not block (KIN-255)", async () => {
-    const steps = awaiting.plan!.steps.map((s) => (s.id === "runner" ? { ...s, reason: "upgrade_merge" } : s));
+  it.each([
+    ["en", "added", /A runner already works on 203\.0\.113\.10, without access to Docker/, /equivalent to root: whoever controls the runner can do anything/, "Install", /I allow the runner on 203\.0\.113\.10 to use Docker/],
+    ["ru", "added", /уже работает раннер, доступа к Docker у него нет/, /равносилен правам «root»/, "Установить", /Разрешаю раннеру на 203\.0\.113\.10 пользоваться Docker/],
+    ["en", "ci", /already has access to Docker/, /equivalent to root/, "Install", /I allow the runner on/],
+  ] as const)("asks before an existing runner gets access to Docker (KIN-317): %s, %s", async (lang, dockerAccess, what, root, install, consent) => {
+    const steps = awaiting.plan!.steps.map((s) =>
+      s.id === "runner" ? { ...s, reason: "upgrade_merge", dockerAccess } : { ...s, run: false, dangerous: false, reason: "present", packages: undefined });
+    const confirmed: unknown[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/provisioning/jobs/j1", () => json({ ...awaiting, preflight: { ...awaiting.preflight!, agentInstalled: true }, plan: { steps, blockers: [] } })),
+      http.get("/api/provisioning/jobs/j1", () => json({ ...awaiting, plan: { steps, blockers: [] } })),
+      http.post("/api/provisioning/jobs/j1/confirm", async ({ request }) => {
+        confirmed.push(await request.json());
+        return json({ ...awaiting, status: "installing" }, 202);
+      }),
     );
-    await renderApp("/machines/add?job=j1");
-    const review = await screen.findByRole("region", { name: "Review the plan" });
-    expect(await within(review).findByText("Upgrade, keeps its settings, adds CI workloads and access to Docker")).toBeInTheDocument();
-    expect(within(review).getByRole("button", { name: "Install" })).toBeEnabled();
+    const { container } = await renderApp("/machines/add?job=j1", lang);
+    const note = await screen.findByRole("note", { name: lang === "en" ? "Access to Docker" : "Доступ к Docker" });
+    expect(note).toHaveTextContent(what);
+    expect(note).toHaveTextContent(root);
+    await expectAccessible(container);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: install }));
+    expect(screen.getByRole("checkbox", { name: consent })).toHaveFocus();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1); // nothing else changes the system
+    expect(confirmed).toEqual([]);
+    await user.click(screen.getByRole("checkbox", { name: consent }));
+    await user.click(screen.getByRole("button", { name: install }));
+    await waitFor(() => expect(confirmed).toEqual([{ confirmDangerous: false, confirmDockerAccess: true }]));
   });
 
   it("blocks the install while the checks found a blocker, and can cancel", async () => {

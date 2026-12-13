@@ -166,7 +166,7 @@ func TestPreflightAndInstallKeepSecretsOffArgv(t *testing.T) {
 	}
 	var lines []string
 	in := app.InstallInput{Server: "https://cp.example.com", Version: "v1.4.0", Packages: "git docker.io",
-		Token: []byte("enroll-token-xyz"), Installer: []byte("#!/bin/sh\necho installer\n")}
+		DockerAccess: true, Token: []byte("enroll-token-xyz"), Installer: []byte("#!/bin/sh\necho installer\n")}
 	if err := h.Install(t.Context(), in, func(l string) { lines = append(lines, l) }); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestPreflightAndInstallKeepSecretsOffArgv(t *testing.T) {
 	if want := "sudo-pw\nenroll-token-xyz\n#!/bin/sh\necho installer\n"; string(last.Stdin) != want {
 		t.Fatalf("install stdin = %q, want %q", last.Stdin, want)
 	}
-	if !strings.Contains(last.Cmd, "'https://cp.example.com' 'v1.4.0' 'git docker.io' 'yes'") {
+	if !strings.Contains(last.Cmd, "'https://cp.example.com' 'v1.4.0' 'git docker.io' 'yes' 'yes'") {
 		t.Fatalf("install command = %q", last.Cmd)
 	}
 	for _, e := range s.Execs() {

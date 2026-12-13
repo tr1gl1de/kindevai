@@ -56,6 +56,10 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
     if (s.fail?.test(path)) {
       return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
     }
+    // The event stream of something the screen answers itself: open, with nothing to say.
+    if (s.answers && path.endsWith("/events") && path.slice(0, -"/events".length) in s.answers) {
+      return route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" });
+    }
     const answer = route.request().method() === "GET" ? s.answers?.[path] : undefined;
     if (answer !== undefined) return route.fulfill({ json: answer });
     if (s.write && s.write.path === path && s.write.method === route.request().method()) {

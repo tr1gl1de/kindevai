@@ -32,7 +32,12 @@ type fakeRepos struct {
 	err error
 }
 
-func (f *fakeRepos) AnyRepository(context.Context) (bool, error) { return f.any, f.err }
+func (f *fakeRepos) GuideRepository(context.Context) (*app.GuideRepository, error) {
+	if !f.any || f.err != nil {
+		return nil, f.err
+	}
+	return &app.GuideRepository{ProjectID: "p1", FullName: "acme/web", Branch: "dev", Ready: true}, nil
+}
 
 // fakeTrackers answers the setup guide's "any project on YouTrack" question.
 type fakeTrackers struct{ any bool }
@@ -142,7 +147,9 @@ func TestSetupGuideReportsRepositoriesAndPublicURL(t *testing.T) {
 	}
 	repos.any = true
 	rec = doCall(t, h, call{method: "GET", target: "/api/setup/guide", cookie: owner})
-	if decode(t, rec)["hasRepository"] != true {
+	body := decode(t, rec)
+	repo, _ := body["repository"].(map[string]any)
+	if body["hasRepository"] != true || repo["projectId"] != "p1" || repo["fullName"] != "acme/web" || repo["integrationBranch"] != "dev" || repo["ready"] != true {
 		t.Fatalf("with repository = %s", rec.Body)
 	}
 	// Dismissing answers with the same view, so the client cache keeps the facts.

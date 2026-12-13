@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -604,6 +605,49 @@ func TestLinksAndCycles(t *testing.T) {
 	e.ok(e.do("alice", "DELETE", "/api/issues/DEMO-3/links", AddLinkRequest{Kind: "blocked_by", IssueKey: "DEMO-2"}), http.StatusNoContent, nil)
 	if !hasEvent(e.history("DEMO-3"), "link") {
 		t.Fatal("no link event")
+	}
+}
+
+// KIN-278: the board also says which open cards a card holds up, whatever the filter hides.
+func TestBoardNamesTheCardsACardBlocks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, title := range []string{"A", "B", "C"} {
+		e.create("alice", "p1", CreateIssueRequest{Title: title})
+	}
+	for _, key := range []string{"DEMO-3", "DEMO-2"} {
+		e.ok(e.do("alice", "POST", "/api/issues/DEMO-1/links", AddLinkRequest{Kind: "blocks", IssueKey: key}), http.StatusNoContent, nil)
+	}
+	blocks := func(query string) map[string][]string {
+		t.Helper()
+		var b BoardView
+		e.ok(e.do("alice", "GET", "/api/projects/p1/board"+query, nil), http.StatusOK, &b)
+		out := map[string][]string{}
+		for _, c := range b.Issues {
+			out[c.Key] = c.Blocks
+		}
+		return out
+	}
+	done := func(key string) {
+		t.Helper()
+		var v IssueView
+		e.ok(e.do("alice", "GET", "/api/issues/"+key, nil), http.StatusOK, &v)
+		e.ok(e.do("alice", "POST", "/api/issues/"+key+"/move", MoveIssueRequest{ColumnID: e.column("p1", domain.CategoryDone),
+			Version: v.Version}), http.StatusOK, nil)
+	}
+	if got := blocks(""); !slices.Equal(got["DEMO-1"], []string{"DEMO-2", "DEMO-3"}) || got["DEMO-2"] != nil || got["DEMO-3"] != nil {
+		t.Fatalf("blocks = %v", got)
+	}
+	if got := blocks("?q=DEMO-1"); len(got) != 1 || len(got["DEMO-1"]) != 2 {
+		t.Fatalf("blocks on a filtered board = %v", got)
+	}
+	done("DEMO-2") // what is done waits for nothing
+	if got := blocks(""); !slices.Equal(got["DEMO-1"], []string{"DEMO-3"}) {
+		t.Fatalf("blocks after DEMO-2 is done = %v", got)
+	}
+	done("DEMO-1") // and holds nothing up
+	if got := blocks(""); got["DEMO-1"] != nil {
+		t.Fatalf("blocks of a done card = %v", got)
 	}
 }
 

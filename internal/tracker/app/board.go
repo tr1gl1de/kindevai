@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -29,6 +30,7 @@ type Board struct {
 	Counts        map[string]int
 	Issues        []domain.Issue
 	BlockedBy     map[string][]string // card id -> keys of open cards blocking it
+	Blocks        map[string][]string // card id -> keys of the open cards it blocks while it is open (KIN-278)
 	Tasks         map[string]TaskSummary
 	Labels        []domain.Label
 	Names         map[string]string
@@ -138,6 +140,9 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 	if b.BlockedBy, err = s.blockerKeys(ctx, p.settings.Key, ids); err != nil {
 		return Board{}, err
 	}
+	if b.Blocks, err = s.blockedKeys(ctx, p.settings, b.Columns, b.Issues); err != nil {
+		return Board{}, err
+	}
 	if b.Tasks, err = s.tasks(ctx, ids); err != nil {
 		return Board{}, err
 	}
@@ -176,6 +181,55 @@ func (s *Service) blockerKeys(ctx context.Context, key domain.Key, ids []string)
 	for id, bs := range open {
 		for _, b := range bs {
 			out[id] = append(out[id], keys[b])
+		}
+	}
+	return out, nil
+}
+
+// blockedKeys maps the open cards among issues onto the keys of the open cards they block, in number order. The other
+// end may be a card the filter hides (two queries whatever the number of cards).
+func (s *Service) blockedKeys(ctx context.Context, set domain.Settings, cols []domain.Column, issues []domain.Issue) (map[string][]string, error) {
+	out := map[string][]string{}
+	graph, err := s.Repo.BlocksGraph(ctx, set.ProjectID)
+	if err != nil || len(graph) == 0 {
+		return out, err
+	}
+	done := map[string]bool{}
+	for _, c := range cols {
+		done[c.ID] = c.Category == domain.CategoryDone
+	}
+	var ids []string
+	for _, i := range issues {
+		if !done[i.ColumnID] {
+			ids = append(ids, graph[i.ID]...)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ends, err := s.Repo.IssuesByIDs(ctx, uniq(ids))
+	if err != nil {
+		return nil, err
+	}
+	open := make(map[string]domain.Issue, len(ends))
+	for _, e := range ends {
+		if !done[e.ColumnID] {
+			open[e.ID] = e
+		}
+	}
+	for _, i := range issues {
+		if done[i.ColumnID] {
+			continue
+		}
+		var blocked []domain.Issue
+		for _, id := range graph[i.ID] {
+			if e, ok := open[id]; ok {
+				blocked = append(blocked, e)
+			}
+		}
+		slices.SortFunc(blocked, func(a, b domain.Issue) int { return a.Number - b.Number })
+		for _, e := range blocked {
+			out[i.ID] = append(out[i.ID], e.Key(set.Key).String())
 		}
 	}
 	return out, nil

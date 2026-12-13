@@ -33,6 +33,7 @@ type trackerModule struct {
 	API      *trackerhttp.Handler
 	HTTP     server.Module
 	Projects trackerProjects
+	Runs     *trackerapp.Runs // set by wireTrackerWorkflow
 }
 
 // A user creates at most 60 cards a minute (RFC KB KIN-A-34 §11) and makes 120 changes of any kind (KIN-253).

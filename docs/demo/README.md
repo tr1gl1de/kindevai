@@ -86,8 +86,8 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 - **Telegram built in.** Notifications about merges, pull requests, approvals and returned files; each button opens
   the right page in the Mini App.
 - **Sign-in without passwords.** Passkeys and Telegram sign-in; the password is optional.
-- **Guided setup.** A first-run wizard creates the Owner; a four-step guide connects a project, GitHub, a runner and
-  Telegram.
+- **Guided setup.** Six checked steps lead from an empty panel to the first finished task: GitHub, a repository, a
+  machine, the sign-in of Claude Code or Codex, and a safe sample task.
 - **Self-hosted and small.** One Go process with SQLite and the web app built in, designed for a 1 vCPU / 1 GB
   server.
 

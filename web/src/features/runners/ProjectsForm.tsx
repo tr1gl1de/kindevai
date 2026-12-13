@@ -10,17 +10,19 @@ import { useProjects } from "../projects/api";
 import "./runners.css";
 
 /** Explicit project list: approval of a pending runner, or a change of an approved/disabled one. */
-export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2 }: {
+export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, preselect }: {
   runner: Runner;
   busy: boolean;
   onSubmit: (ids: string[]) => Promise<void>;
   /** KIN-186: the card heading's level (h2 on the machine's page, h3 inside a setup step). */
   headingLevel?: 2 | 3;
+  /** A project ticked from the start, besides the runner's own (the setup guide, KIN-282). */
+  preselect?: string;
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const { t } = useTranslation();
   const projects = useProjects();
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set(runner.projects.map((p) => p.id)));
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set([...runner.projects.map((p) => p.id), ...(preselect ? [preselect] : [])]));
   const [error, setError] = useState<string>();
   const first = useRef<HTMLInputElement>(null);
   const pending = runner.status === "pending";

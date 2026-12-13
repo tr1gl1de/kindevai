@@ -7,7 +7,7 @@ import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
-import { useSetupGuide } from "../setup/api";
+import { useSetupGuide } from "../setup/guide";
 import { useTelegramSettings } from "../telegram/queries";
 import { useGitHubManifest, useIntegrations } from "./api";
 import { GitHubCallbackPage } from "./GitHubCallbackPage";

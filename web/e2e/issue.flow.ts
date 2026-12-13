@@ -99,7 +99,8 @@ test("the agent runs from a card, a blocked card needs the Owner's word, earlier
   await expect(region(page, "History").getByText("Started the agent despite open blocking cards")).toBeVisible();
 
   await page.goto("/issues/PAY-1");
-  await page.getByRole("button", { name: "Delete card" }).click();
+  await page.getByRole("button", { name: "More actions for PAY-1" }).click();
+  await page.getByRole("menuitem", { name: "Delete card" }).click();
   await page.getByRole("alertdialog", { name: "Delete PAY-1?" }).getByRole("button", { name: "Delete card" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Acme Payments board" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Support instant SEPA payouts" })).toHaveCount(0);

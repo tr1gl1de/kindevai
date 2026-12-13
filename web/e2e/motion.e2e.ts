@@ -11,7 +11,8 @@ const only = (name: string, where: string[]) => test.skip(!where.includes(name),
 
 /** The page with motion on and every animation nearly stopped, so a check never races it; the durations stay the real ones. */
 async function open(page: Page, v: Variant, path: string, { reduced = false, rate = 0.001 } = {}) {
-  await prepare(page, v, screens.find((s) => s.name === "projects")!);
+  // Opening "Add runner" asks for a token: the suite answers, or the other screens' demo data would change.
+  await prepare(page, v, screens.find((s) => s.name === "runner-add")!);
   await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
   await page.goto(path);
   await settle(page);

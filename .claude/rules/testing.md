@@ -65,11 +65,15 @@ paths:
   4 CPUs each (`VISUAL_WORKERS`, `VISUAL_CPUS`).
 - **Baselines are refreshed after the merge, never in the feature PR** (parallel PRs would invalidate each other's
   PNGs). Whoever merged the UI change owns it:
-  1. The `Visual` run on dev goes red, uploads `visual-report` (expected / actual / diff) and the re-recorded set
-     `visual-baselines`. Look at the diffs: `gh run download <run> -n visual-report`, open `index.html`.
+  1. The `Visual` run on dev goes red and uploads the re-recorded set `visual-baselines` and `visual-report` (expected /
+     actual / diff; the first 150 screens). Look at the diffs: `gh run download <run> -n visual-report`, open
+     `index.html`. Console/axe/scroll/layout failures are in `visual-checks-report`: bugs to fix, not baselines to take.
   2. From a fresh branch off dev: `make test-visual-pull` (newest finished dev run; `RUN=<id>` for another one). It
      refuses a set older than the branch's baselines.
   3. Commit the PNGs as one small PR (`KIN-<n>: update visual baselines`); its merge turns dev green. One refresh covers
      every merge up to that run.
   - New screen: add it to `screens.ts`; the dev run records it the same way (a missing baseline fails the run once).
+  - No `visual-baselines` in a red run: the screenshots passed and only the page checks failed (`visual-checks-report`),
+    or the suite never ran or was cancelled (read the log, then `gh workflow run visual.yml --ref dev`). If CI cannot
+    give them, `make test-visual-update` on a fresh branch off dev draws the same pixels (KIN-313).
   - `make test-visual-update` re-records locally with the same container, e.g. after a Playwright bump.

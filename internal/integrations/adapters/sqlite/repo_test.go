@@ -224,22 +224,33 @@ func TestTokenEncryptedAtRestWithAuditInSameTx(t *testing.T) {
 	}
 }
 
-// KIN-162: the setup guide asks whether any repository is registered, whatever the number of projects.
-func TestAnyRepository(t *testing.T) {
+// KIN-282: the setup guide works with the repository registered first, in whatever project (KIN-162).
+func TestFirstRepository(t *testing.T) {
 	t.Parallel()
 	r := sqlite.New(testDB(t))
 	ctx := t.Context()
-	if ok, err := r.AnyRepository(ctx); err != nil || ok {
-		t.Fatalf("empty = %v %v", ok, err)
+	if _, err := r.FirstRepository(ctx); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("empty = %v", err)
 	}
-	repo, err := domain.NewRepository("r1", "p2", "acme", "web", "", t0)
-	if err != nil {
+	for id, at := range map[string]time.Time{"r1": t0.Add(time.Hour), "r2": t0} {
+		repo, err := domain.NewRepository(id, "p2", "acme", "web-"+id, "", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo.GitHub.BranchMissing = id == "r2"
+		if err := r.CreateRepository(ctx, repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.FirstRepository(ctx)
+	if err != nil || got.ID != "r2" || !got.GitHub.BranchMissing {
+		t.Fatalf("first = %+v %v", got, err)
+	}
+	got.GitHub.BranchMissing = false
+	if err := r.SaveRepository(ctx, got); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.CreateRepository(ctx, repo); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := r.AnyRepository(ctx); err != nil || !ok {
-		t.Fatalf("with one = %v %v", ok, err)
+	if got, err = r.FirstRepository(ctx); err != nil || got.GitHub.BranchMissing {
+		t.Fatalf("saved = %+v %v", got, err)
 	}
 }

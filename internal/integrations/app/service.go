@@ -532,6 +532,7 @@ func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, pr
 		if r, err = s.Store.Repository(ctx, p.ID, id); err != nil {
 			return err
 		}
+		was := r.IntegrationBranch
 		if err := r.SetIntegrationBranch(branch, s.Now()); err != nil {
 			return err
 		}
@@ -542,6 +543,14 @@ func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, pr
 		}
 		if err := s.Store.SaveRepository(ctx, r); err != nil {
 			return fmt.Errorf("saving repository: %w", err)
+		}
+		if r.IntegrationBranch != was && s.RepositoryAdded != nil { // whether the new branch exists is not known yet
+			if err := s.RepositoryAdded(ctx, r); err != nil {
+				return err
+			}
+			if r, err = s.Store.Repository(ctx, p.ID, id); err != nil {
+				return fmt.Errorf("reloading repository: %w", err)
+			}
 		}
 		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryUpdated, p.ID, repoSubject(r.ID), repoDetails(r))
 	})

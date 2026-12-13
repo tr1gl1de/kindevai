@@ -167,8 +167,8 @@ func TestReadRepository(t *testing.T) {
 	t.Parallel()
 	f := &fakeGitHub{installed: true, branches: map[string]bool{"main": true, "master": true}, rules: map[string]bool{"master": true}}
 	c, _ := newClient(t, f)
-	res := c.ReadRepository(t.Context(), creds(t), "acme", "api")
-	if !res.OK || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
+	res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev")
+	if !res.OK || !res.State.BranchMissing || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
 		t.Fatalf("read: %+v", res)
 	}
 	st, open := res.State.Protection()
@@ -179,14 +179,14 @@ func TestReadRepository(t *testing.T) {
 		t.Fatal("token in result")
 	}
 
-	f.rules["main"] = true
+	f.rules["main"], f.branches["dev"] = true, true
 	c2, _ := newClient(t, f)
-	if res := c2.ReadRepository(t.Context(), creds(t), "acme", "api"); !res.OK || res.Detail != "protected" {
+	if res := c2.ReadRepository(t.Context(), creds(t), "acme", "api", "dev"); !res.OK || res.State.BranchMissing || res.Detail != "protected" {
 		t.Fatalf("protected: %+v", res)
 	}
 
 	none, _ := newClient(t, &fakeGitHub{})
-	if res := none.ReadRepository(t.Context(), creds(t), "acme", "api"); res.OK || res.Code != "not_installed" {
+	if res := none.ReadRepository(t.Context(), creds(t), "acme", "api", "dev"); res.OK || res.Code != "not_installed" {
 		t.Fatalf("not installed: %+v", res)
 	}
 }

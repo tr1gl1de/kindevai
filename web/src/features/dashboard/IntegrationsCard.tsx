@@ -10,13 +10,13 @@ import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useDemo } from "../demo/api"; // already in the shell (DemoBadge)
 import { useIntegrations } from "../integrations/queries";
 import { CHECKED, githubStatus, INTEGRATION_TONE, type IntegrationStatus } from "../integrations/status";
-import { useSetupGuide } from "../setup/api"; // already on the Overview (SetupBanner)
+import { useSetupGuide } from "../setup/guide"; // already on the Overview (SetupBanner)
 import { useTelegramSettings } from "../telegram/queries";
 import { useSettled } from "./api";
 
 /**
  * The real state of YouTrack, GitHub and the Telegram bot (Owner), each on its own: one that could not be read does not
- * hide the others. A missing GitHub or bot links to the setup guide. A missing YouTrack is fine while every project uses
+ * hide the others. A missing GitHub links to the setup guide. A missing YouTrack is fine while every project uses
  * the built-in board (KIN-268). In demo mode (KIN-183) the demo answers for every integration itself, so each reads
  * "Demo" and nothing asks for setup.
  */
@@ -47,8 +47,8 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
   const is = (...s: IntegrationStatus[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
   const failed = [integrations, telegram, guide].filter((q) => q.isError);
   const error = coreErrorMessage(t, failed[0]?.error);
-  // The guide sets up GitHub and the bot; YouTrack and a failed check are fixed on the Integrations page.
-  const inGuide = !demo && rows.slice(1).some((r) => r.status === "missing");
+  // The guide sets up GitHub; the rest is optional (KIN-282) and, like a failed check, starts on the Integrations page.
+  const inGuide = !demo && rows[1]!.status === "missing";
   return (
     <Card
       title={t("overview.integrationsTitle")}

@@ -685,3 +685,22 @@ func (s *Service) SetAskMe(ctx context.Context, p auth.Principal, taskID string,
 	}
 	return s.TaskAutonomy(ctx, p, taskID)
 }
+
+// CarryAskMe gives task to the "ask me on this one" of task from, when it has one: a card that runs again keeps asking
+// (KIN-282). It only ever tightens, so whoever may start the card may cause it. Call it in the transaction that creates
+// the task.
+func (s *Service) CarryAskMe(ctx context.Context, from, to string) error {
+	hold, err := s.Autonomy.AskMe(ctx, from)
+	if err != nil || hold == nil {
+		return err
+	}
+	t, err := s.Workflow.Task(ctx, to)
+	if err != nil {
+		return err
+	}
+	if err := s.Autonomy.SetAskMe(ctx, to, hold); err != nil {
+		return fmt.Errorf("saving the task's autonomy: %w", err)
+	}
+	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindAutonomyAskOn, ProjectID: t.ProjectID,
+		Subject: "task:" + to, Details: map[string]string{"from": from}})
+}

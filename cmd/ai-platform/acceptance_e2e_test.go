@@ -250,6 +250,7 @@ type acceptanceEnv struct {
 	msg      *messagingModule
 	start    func()         // starts the outbox and inbox dispatchers
 	api      *http.ServeMux // the tracker's routes: boards, cards, runs, blockers (KIN-253)
+	trk      *trackerModule
 }
 
 func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
@@ -313,7 +314,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 		t.Fatal(err)
 	}
 	start := func() { t.Cleanup(msg.start(ctx)) } // stops before inst.Close (cleanups are last in, first out)
-	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api}
+	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api, trk: trk}
 }
 
 // enrollRunner enrolls one more runner on a seeded Control Plane and approves it for projects.

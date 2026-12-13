@@ -610,8 +610,9 @@ func (c *Client) prune(now time.Time) {
 }
 
 // ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
-// reads the default branch and whether main/master exist and are protected by a ruleset or branch protection.
-func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name string) domain.SyncResult {
+// reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
+// the integration branch exists.
+func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name, branch string) domain.SyncResult {
 	jwt, err := AppJWT(creds, c.now())
 	if err != nil {
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "bad_key"}}
@@ -648,6 +649,14 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 			return domain.SyncResult{CheckResult: result(err)}
 		}
 		state.Branches = append(state.Branches, bp)
+	}
+	if branch != "" {
+		code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), tok.Reveal(), nil, nil,
+			http.StatusOK, http.StatusNotFound)
+		if err != nil {
+			return domain.SyncResult{CheckResult: result(err)}
+		}
+		state.BranchMissing = code == http.StatusNotFound
 	}
 	st, _ := state.Protection()
 	return domain.SyncResult{CheckResult: domain.CheckResult{OK: true, Detail: string(st)}, State: state}

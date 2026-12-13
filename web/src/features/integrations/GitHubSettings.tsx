@@ -142,9 +142,6 @@ export function GitHubSettings() {
   );
   return (
     <>
-      <p>
-        <strong>{t("github.notConfigured")}</strong>
-      </p>
       {m && <FlowNotice flow={m.flow} />}
       {m?.reason && <p className="muted">{t(`githubConnect.unavailable_${m.reason}`)}</p>}
       {m?.available && m.flow?.status !== "exchanging" && <CreateApp manifest={m} app={null} />}

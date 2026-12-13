@@ -10,6 +10,7 @@ import type {
 } from "../../../api/types";
 import { apiError, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
+import { stubViewport } from "../../../test/viewport";
 import { issueFixture, settingsFixture } from "./fixtures";
 
 const member: Me = { id: "u2", login: "anna.k", role: "user", mustChangePassword: false };
@@ -377,7 +378,28 @@ describe("comments", () => {
     await waitFor(() => expect(mine).toHaveTextContent("Mine, better"));
     expect(sent.comments).toEqual([["m1", "Mine, better"]]);
     expect(within(screen.getByRole("listitem", { name: "Comment by ivan.p" })).queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete card" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^More actions/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the head of the card (KIN-278)", () => {
+  it("shows the agent task's state and that other cards hold it", async () => {
+    setup({ issue: { task: { id: "t3", state: "RUNNING" }, links: [blocker], blockedBy: ["DEMO-9"] } });
+    await open();
+    const head = within(document.querySelector<HTMLElement>(".issue-page .page-head")!);
+    expect(head.getByText("Running")).toBeInTheDocument();
+    expect(head.getByText("Blocked")).toBeInTheDocument();
+  });
+
+  it("leaves the context panel closed: what it would show is beside the description already", async () => {
+    const restore = stubViewport(1440);
+    try {
+      setup();
+      await open();
+      expect(screen.getByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -602,7 +624,9 @@ describe("deleting", () => {
     const { sent } = setup();
     server.use(http.delete("/api/issues/DEMO-5", () => apiError(409, "active_task"), { once: true }));
     await open();
-    await user.click(screen.getByRole("button", { name: "Delete card" }));
+    const more = screen.getByRole("button", { name: "More actions for DEMO-5" });
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Delete card" }));
     const dialog = screen.getByRole("alertdialog", { name: "Delete DEMO-5?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete card" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("The agent is still working on this card.");

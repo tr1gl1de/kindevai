@@ -3,6 +3,10 @@
 .board-page {
   min-width: 0;
 }
+/* KIN-278: a board is as wide as its columns need. */
+.content:has(.board-page) {
+  max-width: none;
+}
 .board-intro {
   max-width: var(--width-form);
   margin-top: 0;
@@ -27,7 +31,7 @@
   position: relative; /* contains the visually-hidden labels, which would otherwise widen the page */
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(272px, 1fr);
+  grid-auto-columns: minmax(240px, 1fr); /* KIN-278: four at 1440 px, and the edge of the fifth says there are more */
   gap: var(--space-12);
   align-items: start;
   max-width: 100%;
@@ -111,6 +115,10 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+.board-more {
+  display: grid;
+  gap: var(--space-4);
+}
 .board-column-empty,
 .board-column-note {
   margin: 0;
@@ -141,7 +149,17 @@
   border-radius: var(--radius);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
   touch-action: manipulation;
+  -webkit-touch-callout: none; /* a long press drags the card: no preview of its link */
   cursor: grab;
+}
+/* KIN-278: changed by someone else. From the highlight to the card's own colour. */
+.board-card[data-fresh="true"] {
+  animation-name: fresh-card;
+}
+@keyframes fresh-card {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 30%, var(--bg));
+  }
 }
 /* Priority as a stripe on the left edge; the card also says it in words. */
 .board-card[data-priority="critical"] {
@@ -261,6 +279,23 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
+}
+/* KIN-278: the server refused the card's last move. */
+.board-card-refused {
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+  border-inline-start: 3px solid var(--danger);
+  color: var(--danger);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.board-card-blocks {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 .board-card-blocked svg {
   flex: none;
@@ -384,11 +419,11 @@
   container: issue / inline-size;
   min-width: 0;
 }
-.issue-head h1 {
+.issue-page .page-heading {
   margin-bottom: var(--space-4);
   overflow-wrap: anywhere;
 }
-.issue-head p {
+.issue-meta {
   margin: 0 0 var(--space-16);
 }
 .issue-key {
@@ -543,6 +578,15 @@
   width: fit-content;
   margin-top: var(--space-8);
 }
+/* KIN-278: two short lists share a line where both fit. */
+@container issue (min-width: 340px) and (max-width: 719.98px) {
+  .issue-details > .card-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .issue-details > .card-body > :not(:has(> select)) {
+    grid-column: 1 / -1;
+  }
+}
 .issue-field-label {
   margin: 0 0 var(--space-4);
   font-weight: 600;
@@ -676,9 +720,6 @@
 }
 .issue-history li p {
   margin: 0;
-}
-.issue-delete {
-  margin-top: var(--space-8);
 }
 /* 44 px links where the pointer is coarse or the screen narrow (WCAG 2.5.8, ux.md) */
 @media (pointer: coarse), (max-width: 767.98px) {

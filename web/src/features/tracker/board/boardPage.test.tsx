@@ -3,10 +3,11 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
-import type { Board, Me, Member, MoveIssueRequest, Project } from "../../../api/types";
+import { describe, expect, it, vi } from "vitest";
+import type { Board, Me, Member, MoveIssueRequest, Project, QueueItem } from "../../../api/types";
 import { apiError, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
+import { stubMotion } from "../../../test/motion";
 import { stubViewport } from "../../../test/viewport";
 import { fetchBoard } from "./api";
 import { boardFixture, card } from "./fixtures";
@@ -114,6 +115,7 @@ describe("board page", () => {
     const note = await screen.findByRole("region", { name: "This board is read-only" });
     expect(within(note).getByRole("link", { name: "Open SHOP in YouTrack" })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
     expect(within(note).getByRole("link", { name: "Tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
+    await screen.findByRole("region", { name: "To do" });
     expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]);
     expect(screen.getByRole("link", { name: "Set up CI" })).toHaveAttribute("href", "/issues/DEMO-1");
     expect(within(boardEl()).queryByRole("button")).not.toBeInTheDocument();
@@ -363,6 +365,230 @@ describe("board page", () => {
     expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Tasks" })).not.toHaveAttribute("aria-current");
   });
+});
+
+/** KIN-278: the agents' queue as GET /api/agent-queues lists it. */
+const work = (over: Partial<QueueItem> & { taskId: string }): QueueItem => ({
+  id: over.taskId, kind: "step", taskTitle: "", projectId: "p1", status: "waiting", position: 1, eligibleRunners: [],
+  since: "2026-12-01T09:00:00Z", elapsedMs: 0, eta: null, ...over,
+});
+const queue = (running: QueueItem[], queued: QueueItem[]) =>
+  server.use(http.get("/api/agent-queues", () =>
+    json({ generatedAt: "2026-12-01T09:00:00Z", paused: false, runners: [], agents: [], running, queue: queued, truncated: false })));
+
+describe("what a card says about agents and blockers (KIN-278)", () => {
+  const busy = () => {
+    const b = boardFixture();
+    b.issues[0] = { ...b.issues[0]!, task: { id: "t1", state: "READY" } };
+    b.issues[1] = { ...b.issues[1]!, task: { id: "t2", state: "READY" } };
+    b.issues[2] = { ...b.issues[2]!, blockedBy: undefined, task: { id: "t3", state: "AWAITING_APPROVAL" } };
+    b.issues[3] = { ...b.issues[3]!, blocks: ["DEMO-3", "DEMO-7", "DEMO-8", "DEMO-9"] };
+    return b;
+  };
+  const queued = [
+    work({ taskId: "t1", position: 1, agent: "codex" }),
+    work({ taskId: "t2", position: 4 }),
+    work({ taskId: "t3", position: 0, agent: "claude", waitReason: "approval" }),
+  ];
+
+  it("names the agent that works on a card and the card's place in the queue", async () => {
+    setup({ board: busy() });
+    queue([work({ taskId: "t9", status: "running", position: 0, agent: "claude", phase: "implement" })], queued);
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "To do" });
+    expect(within(cardsOf("In progress")[0]!).getByText("Claude Code · Coding")).toBeInTheDocument();
+    const [first, second, third] = cardsOf("To do");
+    expect(within(first!).getByText("Codex · Next in the queue")).toBeInTheDocument();
+    expect(within(second!).getByText("No. 4 in the queue")).toBeInTheDocument();
+    expect(within(third!).getByText("Claude Code · Waits for an approval")).toBeInTheDocument();
+  });
+
+  it("says it in Russian, and what the card holds up", async () => {
+    setup({ board: busy() });
+    queue([], queued);
+    await renderApp("/projects/p1/board", "ru");
+    await screen.findByRole("region", { name: "К выполнению" });
+    expect(within(cardsOf("К выполнению")[1]!).getByText("№ 4 в очереди")).toBeInTheDocument();
+    expect(within(cardsOf("В работе")[0]!).getByText("Держит DEMO-3, DEMO-7, DEMO-8 и ещё 1")).toBeInTheDocument();
+  });
+
+  it("names the cards that wait for this one", async () => {
+    setup({ board: busy() });
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "In progress" });
+    expect(within(cardsOf("In progress")[0]!).getByText("Blocks DEMO-3, DEMO-7, DEMO-8 and 1 more")).toBeInTheDocument();
+  });
+
+  it("shows the board with the task's state alone when the queue cannot be read", async () => {
+    setup({ board: busy() });
+    server.use(http.get("/api/agent-queues", () => apiError(500, "internal")));
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "In progress" });
+    expect(within(cardsOf("In progress")[0]!).getByText("Running")).toBeInTheDocument();
+  });
+
+  it("does not ask for the queue when no card has an agent at work", async () => {
+    const b = boardFixture();
+    delete b.issues[3]!.task;
+    setup({ board: b });
+    let asked = 0;
+    server.use(http.get("/api/agent-queues", () => {
+      asked++;
+      return apiError(500, "internal");
+    }));
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "In progress" });
+    expect(asked).toBe(0);
+  });
+});
+
+describe("a refused move (KIN-278)", () => {
+  it("says on the card itself why it is back, until the next move", async () => {
+    setup();
+    server.use(http.post("/api/issues/:key/move", () => apiError(409, "conflict"), { once: true }));
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/board");
+    const move = async (key: string) => {
+      await user.click(await screen.findByRole("button", { name: `Actions for ${key}` }));
+      await user.click(screen.getByRole("menuitem", { name: "Move to Backlog" }));
+    };
+    await move("DEMO-1");
+    expect(await within(column("To do")).findByText("Not moved: someone else changed the card first.")).toBeInTheDocument();
+    expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]);
+    await expectAccessible(container);
+    await move("DEMO-2");
+    expect(screen.queryByText(/^Not moved/)).not.toBeInTheDocument();
+  });
+
+  it("brings a phone back to the column the card returned to, with the focus on it", async () => {
+    const restore = stubViewport(390);
+    try {
+      setup();
+      let refuse = () => {};
+      const answer = new Promise<void>((r) => (refuse = r));
+      server.use(http.post("/api/issues/:key/move", () => answer.then(() => apiError(500, "internal"))));
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await user.click(await screen.findByRole("radio", { name: /To do/ }));
+      screen.getByRole("button", { name: "Move DEMO-1" }).focus();
+      await user.keyboard(" {ArrowRight} ");
+      expect(columnNames()).toEqual(["In progress"]);
+      refuse();
+      await waitFor(() => expect(columnNames()).toEqual(["To do"]));
+      expect(screen.getByText(/^Not moved/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Move DEMO-1" })).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("a column with many cards (KIN-278)", () => {
+  const long = (n: number) =>
+    boardFixture({
+      columns: boardFixture().columns.map((c) => (c.id === "todo" ? { ...c, count: n } : c)),
+      issues: [
+        ...Array.from({ length: n }, (_, i) => card({ id: `x${i + 1}`, columnId: "todo", rank: String(i).padStart(4, "0") })),
+        card({ id: "c900", columnId: "doing" }),
+      ],
+    });
+
+  it("shows 50 cards and the next 50 on request, with the focus on the first new one", async () => {
+    setup({ board: long(120) });
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "To do" });
+    expect(cardsOf("To do")).toHaveLength(50);
+    expect(within(column("To do")).getByText("Showing 50 of 120 cards.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show 50 more cards in To do" }));
+    expect(cardsOf("To do")).toHaveLength(100);
+    expect(screen.getByRole("link", { name: "Card x51" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Show 20 more cards in To do" }));
+    expect(cardsOf("To do")).toHaveLength(120);
+    expect(screen.queryByRole("button", { name: /more cards/ })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("keeps a card moved with the keyboard in view past the last one shown, with its real neighbours", async () => {
+    const { moves } = setup({ board: long(60) });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    (await screen.findByRole("button", { name: "Move DEMO-50" })).focus();
+    await user.keyboard(" {ArrowDown} ");
+    await waitFor(() => expect(moves).toEqual([{ key: "DEMO-50", body: { columnId: "todo", afterId: "x51", beforeId: "x52", version: 1 } }]));
+    expect(keysOf("To do").slice(-2)).toEqual(["DEMO-51", "DEMO-50"]);
+    expect(screen.getByRole("button", { name: "Move DEMO-50" })).toHaveFocus();
+  });
+});
+
+describe("motion on the board (KIN-278)", () => {
+  /** jsdom lays nothing out: a card's place is its column and its index there. */
+  const layOut = () =>
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const col = this.closest(".board-column");
+      const x = col ? [...col.parentElement!.children].indexOf(col) * 100 : 0;
+      const y = this.matches("li.board-card") ? [...this.parentElement!.children].indexOf(this) * 10 : 0;
+      return new DOMRect(x, y, 90, 9);
+    });
+  const run = async (reduced: boolean, body: (motion: ReturnType<typeof stubMotion>) => Promise<void>) => {
+    const motion = stubMotion({ reduced });
+    const rects = layOut();
+    try {
+      await body(motion);
+    } finally {
+      rects.mockRestore();
+      motion.restore();
+    }
+  };
+  const slides = (m: ReturnType<typeof stubMotion>) =>
+    m.played.filter((p) => p.el.matches(".board-card")).map((p) => [p.el.querySelector(".board-card-key")?.textContent, p.from.transform]);
+  const toBacklog = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Actions for DEMO-1" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move to Backlog" }));
+  };
+
+  it("slides a card the user moved to its place, and back when the server refuses", () =>
+    run(false, async (motion) => {
+      setup();
+      server.use(http.post("/api/issues/:key/move", () => apiError(409, "conflict")));
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await toBacklog(user);
+      await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]));
+      await waitFor(() => expect(slides(motion).filter(([key]) => key === "DEMO-1")).toEqual([
+        ["DEMO-1", "translate(100px, 0px)"],
+        ["DEMO-1", "translate(-100px, 0px)"],
+      ]));
+    }));
+
+  it("moves nothing with reduced motion", () =>
+    run(true, async (motion) => {
+      setup();
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await toBacklog(user);
+      await expectStatus("DEMO-1 moved to Backlog.");
+      expect(slides(motion)).toEqual([]);
+    }));
+
+  it("only highlights what someone else changed: nothing slides, and the user's own move is not highlighted", () =>
+    run(false, async (motion) => {
+      setup();
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await toBacklog(user);
+      await expectStatus("DEMO-1 moved to Backlog.");
+      const played = motion.played.length;
+      let b = boardFixture();
+      b = moveTo(b, "c1", "backlog", 0);
+      b = moveTo(b, "c4", "todo", 0);
+      b = { ...b, version: 9, issues: b.issues.map((c) => (c.id === "c1" || c.id === "c4" ? { ...c, version: 2 } : c)) };
+      server.use(http.get("/api/projects/p1/board", () => json(b)));
+      await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-4", "DEMO-2", "DEMO-3"]), { timeout: 12_000 });
+      const fresh = [...document.querySelectorAll('.board-card[data-fresh="true"]')].map((li) => li.querySelector(".board-card-key")?.textContent);
+      expect(fresh).toEqual(["DEMO-4"]);
+      expect(motion.played.slice(played).filter((p) => p.el.matches(".board-card"))).toEqual([]);
+    }));
 });
 
 describe("fetchBoard", () => {

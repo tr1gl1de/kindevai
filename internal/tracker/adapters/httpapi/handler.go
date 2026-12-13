@@ -181,6 +181,7 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 			t = &ts
 		}
 		v := cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names)
+		v.Blocks = b.Blocks[i.ID]
 		v.Blockers = cardBlockers(b.Blockers[i.ID])
 		out.Issues = append(out.Issues, v)
 	}

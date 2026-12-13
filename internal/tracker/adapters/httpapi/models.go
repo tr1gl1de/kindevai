@@ -53,6 +53,7 @@ type IssueCardView struct {
 	EstimateMinutes *int           `json:"estimateMinutes,omitempty"`
 	BlockedNote     string         `json:"blockedNote,omitempty"`
 	BlockedBy       []string       `json:"blockedBy,omitempty"` // keys of open (not done) cards blocking this one
+	Blocks          []string       `json:"blocks,omitempty"`    // keys of open cards this open one blocks, on the board only (KIN-278)
 	Task            *IssueTaskView `json:"task,omitempty"`
 	// Blockers is what holds the card now, on the board only (KIN-244; GET /api/blockers has the details).
 	Blockers  []CardBlockerView `json:"blockers,omitempty"`

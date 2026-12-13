@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
 // KIN-247: the Blockers & queue pages clicked through on a fresh `make demo` seed (playwright.demo.config.ts): from the
-// Overview tile to what waits for the Owner, to the pull request's CI, the filters kept in the URL over a reload, the
+// Overview to what waits for the Owner, to the pull request's CI, the filters kept in the URL over a reload, the
 // chain of blocked cards, then the agent queue in start order and per runner. It changes nothing in the demo.
 test.use({ actionTimeout: 15_000 });
 
@@ -15,8 +15,8 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.getByLabel("Password").fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  // The Overview tile opens what waits for me.
-  await page.getByRole("link", { name: /^\d+ for you$/ }).click();
+  // The Overview's count of blockers opens what waits for me.
+  await page.getByRole("link", { name: /^Blockers: \d+ of \d+$/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Blockers" })).toBeVisible();
   await expect(page).toHaveURL(/mine=1/);
   await expect(page.getByRole("heading", { level: 2, name: /^Waiting for you/ })).toBeVisible();

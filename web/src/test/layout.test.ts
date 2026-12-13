@@ -115,8 +115,6 @@ describe("phones and the Telegram Mini App", () => {
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
     expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
-    expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
-    expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
     // KIN-155: found by the rendered touch-target check of the visual suite.
     for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
     // Not every link in a list item: one inside running text must not turn into a 44 px block.

@@ -168,96 +168,11 @@
   }
 }
 
-/* Overview tile (KIN-219): six state counts in one row, then the reasons capacity is unavailable as chips; the
-   limits total shares the footer with the link — the Overview stays short (KIN-185). */
-.gh-tile {
-  grid-column: 1 / -1;
-}
-.gh-tile-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gh-tile-counts li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  padding: var(--hairline) var(--space-12);
-  border: 1px solid var(--border);
-  border-left-width: 4px;
-  border-radius: var(--radius);
-}
-.gh-tile-counts li[data-tone="success"] {
-  border-left-color: var(--success);
-}
-.gh-tile-counts li[data-tone="warning"] {
-  border-left-color: var(--warn-border);
-}
-.gh-tile-counts li[data-tone="danger"] {
-  border-left-color: var(--danger);
-}
-.gh-tile-value {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.gh-tile-label {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-.gh-tile-why {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-4) var(--space-12);
-  margin: var(--space-8) 0 0;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-.gh-tile-why-label {
-  font-weight: 600;
-}
-.gh-tile-reasons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gh-tile-reasons li {
-  padding: 0 var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.gh-tile-reason-count {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.gh-tile-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4) var(--space-16);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-/* Links alone on a line are touch targets too (WCAG 2.5.8, KIN-163); the Overview tile's link only where people tap. */
+/* Links alone on a line are touch targets too (WCAG 2.5.8, KIN-163). */
 .gh-tap {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
-}
-@media (min-width: 1024px) {
-  .gh-tile-head .gh-tap {
-    min-height: 0;
-  }
 }
 .gh-check-target {
   display: inline-flex;

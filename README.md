@@ -743,11 +743,13 @@ ai-runner fingerprint                                    # compare with the runn
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
   Control Plane never sends a path, and the runner page lists only the seeded repository names.
-- Overview (KIN-158, `GET /api/overview?period=7d|30d`): what the agents delivered in the last 7 or 30 days against
-  the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
-  runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
-  and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
-- Storage (Owner): the Overview shows each machine's fullest disk; **Settings → Storage** (`/infrastructure/storage`)
+- Overview (KIN-158, KIN-273): what waits for the user (approvals, blocked tasks and open alerts, each task once), what
+  the agents work on now, and for the Owner the capacity: machines online, CLI limits, disks, GitHub runners and what
+  needs attention there. Then what the agents delivered in the last 7 or 30 days against the period before
+  (`GET /api/overview?period=7d|30d`): tasks completed, pull requests merged, agent hours, median time from task to
+  merge; agent hours per day (with a data table), tasks by state, the state of each integration (Owner) and recent
+  activity. Read-only and scoped to the projects the user belongs to.
+- Storage (Owner): the Overview shows the fullest disk and names every machine that runs short; **Settings → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to

@@ -1,9 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { Overview, OverviewTrend } from "../../api/types";
+import type { Overview, OverviewPeriod, OverviewTrend } from "../../api/types";
+import { Card } from "../../ui/Card";
+import { Segmented } from "../../ui/Segmented";
 import { formatDuration } from "../../ui/format";
-import { useBlockerSummary } from "./api";
 import { formatCount, formatHours, signed } from "./format";
 
 /** good: up is better; bad: up is worse; neutral: the direction carries no judgement. */
@@ -13,18 +13,16 @@ type Polarity = "good" | "bad" | "neutral";
  * A stat tile (dataviz: label, value, delta vs a named period). The delta is always text with its sign or words, so
  * the colour only repeats what the text says; text keeps the text inks, the arrow alone wears the status colour.
  */
-function StatTile({ label, value, none, delta, tone, footer }: {
+function StatTile({ label, value, none, delta }: {
   label: string;
   value: string;
   /** The value is words for "no data yet", not a figure: they wrap at the text size instead of being cut (KIN-268). */
   none?: boolean;
   delta?: Delta;
-  tone?: "warn";
-  footer?: ReactNode;
 }) {
   const id = useId();
   return (
-    <li className={["stat-tile", tone].filter(Boolean).join(" ")}>
+    <li className="stat-tile">
       <article aria-labelledby={id}>
         <p id={id} className="stat-label">{label}</p>
         <p className={none ? "stat-value stat-none" : "stat-value"}>{value}</p>
@@ -38,7 +36,6 @@ function StatTile({ label, value, none, delta, tone, footer }: {
             </span>
           </p>
         )}
-        {footer && <p className="stat-footer">{footer}</p>}
       </article>
     </li>
   );
@@ -66,13 +63,38 @@ function useDelta(days: number) {
 /** A lead-time change in whole minutes once it is a minute or more ("+57 min", not "+56 min 30 s"). */
 const roundedSeconds = (s: number) => (s >= 60 ? Math.round(s / 60) * 60 : s);
 
-/** The KPI row: what was delivered in the period, and what needs attention now. */
+const PERIODS: { id: OverviewPeriod; days: number }[] = [
+  { id: "7d", days: 7 },
+  { id: "30d", days: 30 },
+];
+
+/** The metrics' title with the period they are for, in sight while the figures load or fail (KIN-273). */
+export function KpiCard({ period, onPeriod, busy, children }: { period: OverviewPeriod; onPeriod: (p: OverviewPeriod) => void; busy?: boolean; children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <Card
+      title={t("overview.kpiTitle")}
+      className="kpi-section"
+      actions={
+        <>
+          {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}
+          <p className="trend-note muted">{t("overview.trendNote", { days: PERIODS.find((p) => p.id === period)!.days })}</p>
+          <Segmented label={t("overview.period")} value={period} onChange={onPeriod}
+            options={PERIODS.map((p) => ({ value: p.id, label: t("overview.days", { count: p.days }) }))} />
+        </>
+      }
+    >
+      <div aria-busy={busy} className="overview-body">{children}</div>
+    </Card>
+  );
+}
+
+/** What was delivered in the period against the one before. */
 export function KpiRow({ o }: { o: Overview }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const days = o.agentSecondsByDay.length;
   const delta = useDelta(days);
-  const blockers = useBlockerSummary().data;
   const count = (n: number) => formatCount(n, lng);
   const hours = (s: number) => formatHours(s, lng);
   const duration = (s: number) => formatDuration(s * 1000, lng);
@@ -88,9 +110,7 @@ export function KpiRow({ o }: { o: Overview }) {
     };
   }
   return (
-    <section className="kpi-section" aria-labelledby="kpi-title">
-      <h2 id="kpi-title" className="visually-hidden">{t("overview.kpiTitle")}</h2>
-      <ul className="kpi-row" data-tiles={o.runners ? 8 : 7}>
+      <ul className="kpi-row">
         <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
         <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
         <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />
@@ -100,58 +120,6 @@ export function KpiRow({ o }: { o: Overview }) {
           none={lead.current === null}
           delta={leadDelta}
         />
-        {o.runners && (
-          <StatTile
-            label={t("overview.runnersOnline")}
-            value={`${o.runners.online} / ${o.runners.total}`}
-            tone={o.runners.online === 0 ? "warn" : undefined}
-            footer={<Link to="/runners">{t("overview.openRunners")}</Link>}
-          />
-        )}
-        <StatTile
-          label={t("overview.blockers")}
-          value={blockers ? count(blockers.total) : "—"}
-          tone={blockers && blockers.mine > 0 ? "warn" : undefined}
-          footer={
-            <Link to={blockers && blockers.mine > 0 ? "/blockers?mine=1" : "/blockers"}>
-              {blockers && blockers.mine > 0 ? t("overview.blockersMine", { count: blockers.mine }) : t("overview.openBlockers")}
-            </Link>
-          }
-        />
-        <StatTile
-          label={t("overview.approvalsWaiting")}
-          value={count(o.approvalsWaiting)}
-          tone={o.approvalsWaiting > 0 ? "warn" : undefined}
-          footer={<Link to="/approvals">{t("overview.reviewApprovals")}</Link>}
-        />
-        <StatTile
-          label={t("overview.openAlerts")}
-          value={count(o.openAlerts)}
-          tone={o.openAlerts > 0 ? "warn" : undefined}
-          footer={<Link to="/alerts">{t("overview.openAlertsLink")}</Link>}
-        />
       </ul>
-    </section>
-  );
-}
-
-/**
- * Placeholder tiles while the first response is on its way, in the real row's container and tile count (8 for the
- * Owner, who also sees runners), so the container queries give the same columns and nothing moves when data arrives.
- */
-export function KpiSkeleton({ tiles }: { tiles: 7 | 8 }) {
-  const { t } = useTranslation();
-  return (
-    <div className="kpi-section">
-      <ul className="kpi-row" data-tiles={tiles} aria-busy="true" aria-label={t("overview.loadingMetrics")}>
-        {Array.from({ length: tiles }, (_, i) => (
-          <li key={i} className="stat-tile skeleton-tile" aria-hidden="true">
-            <span className="skeleton-block skeleton-line short" />
-            <span className="skeleton-block skeleton-figure" />
-            <span className="skeleton-block skeleton-line" />
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

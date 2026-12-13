@@ -7,6 +7,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/youtrack"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/nettest"
 )
 
 const tok = "perm:cm9ib3Q=.s3cr3tT0ken.Xy12AbCd"
@@ -35,9 +36,6 @@ func TestProbe(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
 
 	secret, _ := domain.NewYouTrackToken(tok)
 	p := &youtrack.Probe{Client: srv.Client()}
@@ -58,10 +56,9 @@ func TestProbe(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", c.base, got, c.want)
 		}
 	}
-	// Network failures are named with fixed phrases, never the raw dial error with internal addresses. (Behind a
-	// sandbox proxy the refusal may surface as a generic failure.)
-	got := p.Probe(t.Context(), deadURL, secret)
-	if got.OK || got.Code != "unreachable" || (got.Detail != "connection refused" && got.Detail != "connection failed") {
-		t.Errorf("unreachable: %+v", got)
+	// Network failures are named with fixed phrases, never the raw dial error with internal addresses.
+	want := domain.CheckResult{Code: "unreachable", Detail: "connection refused"}
+	if got := p.Probe(t.Context(), "http://"+nettest.HoldAddr(t), secret); got != want {
+		t.Errorf("unreachable: got %+v, want %+v", got, want)
 	}
 }

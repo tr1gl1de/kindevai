@@ -15,6 +15,12 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
       ([details](runners-reference.md#ssh)).
 - [ ] The repository is private.
 
+!!! warning "The runner gets access to Docker"
+    To run checks, the Kindevai runner on that server uses Docker. Access to Docker is equivalent to root: whoever
+    controls the runner can do anything on the server. The SSH wizard also turns this on for a runner that already works
+    there without it. Before it installs anything, it says so and asks for your separate permission and your sign-in
+    again. Use a server where that is acceptable.
+
 ## 1. Keep something for the server's own work
 
 Skip this when the server does nothing else. Otherwise set a budget: the most that all checks together may take.

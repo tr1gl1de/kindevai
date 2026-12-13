@@ -2093,6 +2093,8 @@ export interface Preflight {
   managedWorkloads: number;
   agentInstalled: boolean;
   agentCiWorkloads: boolean;
+  /** The runner's service can already use Docker (KIN-317). */
+  agentDockerAccess?: boolean;
   agentEnrolled: boolean;
   agentState: string;
   github: "yes" | "no" | "unknown";
@@ -2103,7 +2105,8 @@ export interface Preflight {
 export type ProvisioningStepId = "packages" | "docker" | "runner" | "enroll";
 
 export interface ProvisioningPlan {
-  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[] }[];
+  /** `dockerAccess`: the step gives a new or an existing runner access to Docker, or lets CI workloads use what it has. */
+  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[]; dockerAccess?: "new" | "added" | "ci" }[];
   blockers: string[];
 }
 

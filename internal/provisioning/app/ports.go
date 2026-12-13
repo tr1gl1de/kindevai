@@ -56,6 +56,8 @@ type InstallInput struct {
 	Packages  string // system packages to install, validated names
 	Token     []byte // one-time enrollment token; nil when the runner is already enrolled
 	Installer []byte // the runner installer script (install.sh)
+	// DockerAccess: the Owner allowed the runner access to Docker. Without it the install refuses to grant any (KIN-317).
+	DockerAccess bool
 }
 
 // TokenIssuer issues one-time runner enrollment tokens (the runners context).

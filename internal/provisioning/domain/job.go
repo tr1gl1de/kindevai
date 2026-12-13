@@ -93,16 +93,26 @@ func (j *Job) Checked(p Preflight, priv Privilege, now time.Time) error {
 	return nil
 }
 
-// Confirm starts the install. A blocked plan cannot be confirmed; a plan with dangerous steps needs dangerousOK.
-func (j *Job) Confirm(dangerousOK bool, now time.Time) error {
+// Consent is what the Owner allowed besides the plan itself.
+type Consent struct {
+	Dangerous    bool // the steps that change the system (packages, Docker)
+	DockerAccess bool // the runner's access to Docker, equivalent to root on the server (KIN-317)
+}
+
+// Confirm starts the install. A blocked plan cannot be confirmed; what the plan does beyond Kindevai's own files needs
+// the Owner's consent to each kind.
+func (j *Job) Confirm(c Consent, now time.Time) error {
 	if err := j.need(StatusAwaiting); err != nil {
 		return err
 	}
 	if len(j.Plan.Blockers) > 0 {
 		return fmt.Errorf("%w: %v", ErrUnsupportedHost, j.Plan.Blockers)
 	}
-	if j.Plan.Dangerous() && !dangerousOK {
+	if j.Plan.Dangerous() && !c.Dangerous {
 		return ErrDangerousNotOK
+	}
+	if j.Plan.GrantsDocker() && !c.DockerAccess {
+		return ErrDockerAccessNotOK
 	}
 	j.Status, j.UpdatedAt = StatusInstalling, now.UTC()
 	return nil

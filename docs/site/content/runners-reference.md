@@ -61,7 +61,9 @@ systemd, apt) without you logging in. Needs `--public-url`.
 2. **Sign in** — root, a user with passwordless sudo, or with a sudo password; password or private key. The
    credentials live **only in the job's memory**: never stored, logged or put on a command line.
 3. **Preflight and plan** — a read-only check (OS, CPU, memory, disk, Docker, cgroup v2, GitHub reachability…).
-   Steps that change the system (packages, Docker) are marked dangerous.
+   Steps that change the system (packages, Docker) are marked and need your permission. If the runner gets **access to
+   Docker**, the plan says so and asks separately, also when a runner already works there without it: that access is
+   equivalent to root on the server.
 4. **Install** — confirmed with a step-up. The Control Plane runs `install.sh runner --ci-workloads` there; the runner
    then appears on the Machines page for the usual fingerprint check.
 

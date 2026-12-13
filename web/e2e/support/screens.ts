@@ -315,6 +315,31 @@ export const screens: Screen[] = [
   { name: "machine-access", path: (ids) => `/machines/${ids.runner}?tab=access` },
   // KIN-218: the SSH wizard's first step.
   { name: "server-add", path: () => "/machines/add" },
+  // KIN-317: an existing runner is about to get access to Docker, which needs a consent of its own
+  {
+    name: "server-add-plan",
+    path: () => "/machines/add?job=j1",
+    answers: {
+      "/api/provisioning/jobs/j1": {
+        id: "j1", host: "203.0.113.10", port: 22, user: "root", auth: "key", privilege: "root", status: "awaiting_confirmation", log: [], createdAt: at, updatedAt: at,
+        preflight: {
+          hostname: "ci-node-3", osId: "ubuntu", osVersion: "24.04", osName: "Ubuntu 24.04.1 LTS", kernel: "6.8.0", arch: "x86_64", cpuModel: "Intel Xeon", cpuCores: 4, cpuThreads: 8,
+          memTotalKiB: 16777216, memAvailableKiB: 12582912, swapTotalKiB: 0, swapFreeKiB: 0, diskTotalKiB: 209715200, diskFreeKiB: 157286400, cpuBusyPercent: 3, diskBusyPercent: 1,
+          load1: "0.10", load5: "0.20", load15: "0.15", networks: [], systemd: true, apt: true, dockerVersion: "27.5.1", composeVersion: "2.32.1", cgroupV2: true, containersRunning: 0,
+          managedWorkloads: 0, agentInstalled: true, agentCiWorkloads: false, agentDockerAccess: false, agentEnrolled: true, agentState: "active", github: "yes", registry: "yes", missingTools: [],
+        },
+        plan: {
+          steps: [
+            { id: "packages", run: false, reason: "present", dangerous: false },
+            { id: "docker", run: false, reason: "present", dangerous: false },
+            { id: "runner", run: true, reason: "upgrade_merge", dangerous: false, dockerAccess: "added" },
+            { id: "enroll", run: false, reason: "enrolled", dangerous: false },
+          ],
+          blockers: [],
+        },
+      },
+    },
+  },
   // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
   { name: "storage", path: () => "/infrastructure/storage" },
   // KIN-279: the settings pages: what is set on the page, the forms in dialogs; a machine's history opens under its row.

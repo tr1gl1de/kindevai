@@ -54,7 +54,7 @@ func TestJobsRoundTrip(t *testing.T) {
 	pf := domain.Preflight{OSID: "debian", Arch: "aarch64", Systemd: true, PackageManager: true, GitHub: "yes",
 		Networks: []domain.Net{{Name: "eth0", RxBps: 1}}}
 	_ = j.Checked(pf, domain.PrivSudo, now)
-	_ = j.Confirm(true, now)
+	_ = j.Confirm(domain.Consent{Dangerous: true, DockerAccess: true}, now)
 	j.TokenID = "tok1"
 	j.AddLog("kindevai: installing the runner")
 	_ = j.Succeed(now.Add(time.Minute))

@@ -315,8 +315,11 @@ below, which are also available over the API. It needs `--public-url`, because t
    `awaiting_confirmation` with the preflight and the plan: missing tools (`curl`, `git`, `tar`, `ca-certificates`),
    `docker.io` from the distribution's repository if Docker is missing, the runner, and its registration. Steps that
    change the system (packages, Docker) are marked dangerous.
-4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous}` needs a step-up (scope
-   `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. The Control Plane issues a
+4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous, confirmDockerAccess}` needs a
+   step-up (scope `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. When the runner
+   gets access to Docker, new or already installed without it, the plan's `runner` step has `dockerAccess` and the
+   server refuses without `confirmDockerAccess: true` (409 `confirm_docker_access`, KIN-317): that access is
+   root-equivalent. If the service changed since the check, the install stops before it grants anything. The Control Plane issues a
    one-time enrollment token and runs its own `install.sh runner --ci-workloads --token-file <0600 file>`; the runner
    then appears on the Machines page for the usual fingerprint check and approval. Progress: `GET
    /api/provisioning/jobs/{id}` or the server-sent events of `GET /api/provisioning/jobs/{id}/events`; `POST

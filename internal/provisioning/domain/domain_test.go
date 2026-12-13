@@ -204,6 +204,9 @@ func TestParsePreflight(t *testing.T) {
 	}
 }
 
+// all is the Owner's consent to everything a plan may ask for.
+var all = domain.Consent{Dangerous: true, DockerAccess: true}
+
 func TestPlan(t *testing.T) {
 	t.Parallel()
 	p, _ := domain.ParsePreflight(goodPreflight)
@@ -227,17 +230,20 @@ func TestJobLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	tg, _ := domain.NewTarget("example.com", 22, "root")
 	j := domain.NewJob("j1", tg, domain.AuthKey, "u1", now)
-	if err := j.Confirm(true, now); !errors.Is(err, domain.ErrJobState) {
+	if err := j.Confirm(all, now); !errors.Is(err, domain.ErrJobState) {
 		t.Fatalf("confirm before preflight: %v", err)
 	}
 	p, _ := domain.ParsePreflight(goodPreflight)
 	if err := j.Checked(p, domain.PrivRoot, now); err != nil || j.Status != domain.StatusAwaiting {
 		t.Fatalf("Checked: %v %s", err, j.Status)
 	}
-	if err := j.Confirm(false, now); !errors.Is(err, domain.ErrDangerousNotOK) {
+	if err := j.Confirm(domain.Consent{DockerAccess: true}, now); !errors.Is(err, domain.ErrDangerousNotOK) {
 		t.Fatalf("confirm without the dangerous steps: %v", err)
 	}
-	if err := j.Confirm(true, now); err != nil || j.Status != domain.StatusInstalling {
+	if err := j.Confirm(domain.Consent{Dangerous: true}, now); !errors.Is(err, domain.ErrDockerAccessNotOK) {
+		t.Fatalf("confirm without the access to Docker: %v", err)
+	}
+	if err := j.Confirm(all, now); err != nil || j.Status != domain.StatusInstalling {
 		t.Fatalf("Confirm: %v %s", err, j.Status)
 	}
 	if err := j.Cancel(now); !errors.Is(err, domain.ErrJobState) {
@@ -253,7 +259,7 @@ func TestJobLifecycle(t *testing.T) {
 	blocked := domain.NewJob("j2", tg, domain.AuthKey, "u1", now)
 	p.OSID = "fedora"
 	_ = blocked.Checked(p, domain.PrivRoot, now)
-	if err := blocked.Confirm(true, now); !errors.Is(err, domain.ErrUnsupportedHost) {
+	if err := blocked.Confirm(all, now); !errors.Is(err, domain.ErrUnsupportedHost) {
 		t.Fatalf("blocked confirm: %v", err)
 	}
 	for i := range domain.MaxLogLines + 5 {
@@ -280,27 +286,57 @@ func TestScrubbableSecrets(t *testing.T) {
 	}
 }
 
-// AC (KIN-255): an installed runner without --ci-workloads no longer blocks the plan: the installer merges the flag
-// into its service, and the plan says that it will.
-func TestInstalledRunnerGetsCIWorkloads(t *testing.T) {
+// AC (KIN-255): an installed runner without --ci-workloads does not block the plan: the installer merges the flag. AC
+// (KIN-317): whenever the runner gets access to Docker, root-equivalent on the server, the plan says to whom, and the
+// install does not start without the Owner's consent to exactly that, also when nothing else needs one.
+func TestRunnerStepGrantsDocker(t *testing.T) {
 	t.Parallel()
-	p, err := domain.ParsePreflight(goodPreflight)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		installed, ci bool
-		reason        string
-	}{{false, false, ""}, {true, false, "upgrade_merge"}, {true, true, "upgrade"}} {
-		p.AgentInstalled, p.AgentCIWorkloads = tc.installed, tc.ci
-		pl := domain.NewPlan(p)
-		if len(pl.Blockers) != 0 {
-			t.Fatalf("%+v: blockers = %v", tc, pl.Blockers)
-		}
-		for _, s := range pl.Steps {
-			if s.ID == domain.StepRunner && (!s.Run || s.Reason != tc.reason) {
-				t.Fatalf("%+v: runner step %+v", tc, s)
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	tg, _ := domain.NewTarget("example.com", 22, "root")
+	// Docker and the tools are there: no step changes the system.
+	ready := strings.Replace(strings.Replace(goodPreflight, "docker=\n", "docker=27.5.1\n", 1), "missing=git\n", "", 1)
+	for name, tc := range map[string]struct {
+		agent, reason string
+		grant         domain.DockerAccess
+	}{
+		"new runner":                    {"agent_installed=no", "", domain.DockerAccessNew},
+		"existing, neither":             {"agent_installed=yes\nagent_ci_workloads=no\nagent_docker_access=no", "upgrade_merge", domain.DockerAccessAdded},
+		"existing, the flag only":       {"agent_installed=yes\nagent_ci_workloads=yes\nagent_docker_access=no", "upgrade", domain.DockerAccessAdded},
+		"existing, Docker only":         {"agent_installed=yes\nagent_ci_workloads=no\nagent_docker_access=yes", "upgrade_merge", domain.DockerAccessCI},
+		"existing, both":                {"agent_installed=yes\nagent_ci_workloads=yes\nagent_docker_access=yes", "upgrade", ""},
+		"existing, the check said less": {"agent_installed=yes", "upgrade_merge", domain.DockerAccessAdded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, err := domain.ParsePreflight(strings.Replace(ready, "agent_installed=no", tc.agent, 1))
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			j := domain.NewJob("j1", tg, domain.AuthKey, "u1", now)
+			if err := j.Checked(p, domain.PrivRoot, now); err != nil {
+				t.Fatal(err)
+			}
+			if len(j.Plan.Blockers) != 0 || j.Plan.Dangerous() {
+				t.Fatalf("plan %+v", j.Plan)
+			}
+			for _, s := range j.Plan.Steps {
+				if s.ID == domain.StepRunner && (!s.Run || s.Reason != tc.reason || s.DockerAccess != tc.grant) {
+					t.Fatalf("runner step %+v", s)
+				}
+			}
+			err = j.Confirm(domain.Consent{Dangerous: true}, now)
+			if tc.grant == "" {
+				if err != nil {
+					t.Fatalf("nothing is granted, but: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, domain.ErrDockerAccessNotOK) || j.Status != domain.StatusAwaiting {
+				t.Fatalf("started without the consent: %v %s", err, j.Status)
+			}
+			if err := j.Confirm(domain.Consent{DockerAccess: true}, now); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

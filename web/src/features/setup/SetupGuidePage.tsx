@@ -15,6 +15,7 @@ import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings"
 import { useGitHubManifest, useReachableRepositories } from "../integrations/api";
 import { useIntegrations } from "../integrations/queries";
 import { useProjects } from "../projects/api";
+import { useEnrollment } from "../runners/AddRunner";
 import { useTask } from "../tasks/api";
 import { LIVE_MS, useDismissSetupGuide, useSetupGuide, useSetupProgress } from "./api";
 import { CliStep, MachineStep } from "./MachineStep";
@@ -42,6 +43,7 @@ export function SetupGuidePage() {
   const repositories = useReachableRepositories({ enabled: choosing });
   const loading = useFirstLoad(useSetupGuide(), integrations, manifest, projects, ...(choosing ? [repositories] : []));
   const [open, setOpen] = useState<StepId>();
+  const enrollment = useEnrollment();
   const [started, setStarted] = useState(false);
   // Resume where the Owner left off, fixed once the state has loaded: a step that gets done shows its result instead of
   // jumping away. Setting state while rendering is React's "adjust on change".
@@ -89,7 +91,7 @@ export function SetupGuidePage() {
               fact={<Fact step={s} github={github} guide={guide} machine={progress.machine} />}
             >
               {!s.done && <p className="muted">{t(`setupGuide.why_${s.id as Exclude<StepId, "owner">}`)}</p>}
-              <StepBody step={s} steps={steps} github={github} guide={guide} machine={progress.machine} onOpen={go} />
+              <StepBody enrollment={enrollment} step={s} steps={steps} github={github} guide={guide} machine={progress.machine} onOpen={go} />
               <Next steps={steps} step={s} onGo={go} />
             </StepRow>
           ))}
@@ -192,7 +194,7 @@ function Fact({ step, github, guide, machine }: Facts) {
   }
 }
 
-function StepBody({ step, steps, github, guide, machine, onOpen }: Facts & { steps: Step[]; onOpen: (id: StepId) => void }) {
+function StepBody({ step, steps, github, guide, machine, enrollment, onOpen }: Facts & { steps: Step[]; enrollment: ReturnType<typeof useEnrollment>; onOpen: (id: StepId) => void }) {
   switch (step.id) {
     case "owner":
       return null;
@@ -201,7 +203,7 @@ function StepBody({ step, steps, github, guide, machine, onOpen }: Facts & { ste
     case "project":
       return <ProjectStep github={github} guide={guide} onOpen={onOpen} />;
     case "machine":
-      return <MachineStep machine={machine} projectId={guide.repository?.projectId} done={step.done} />;
+      return <MachineStep machine={machine} projectId={guide.repository?.projectId} done={step.done} enrollment={enrollment} />;
     case "cli":
       return <CliStep machine={machine} onOpen={onOpen} />;
     case "task":

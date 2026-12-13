@@ -5,7 +5,7 @@ import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { useNotify } from "../../ui/notify";
 import { stepsOf } from "../machines/readiness";
-import { Approval, InstallSteps, useEnrollment } from "../runners/AddRunner";
+import { Approval, InstallSteps, type useEnrollment } from "../runners/AddRunner";
 import { useRunner, useRunnerAction } from "../runners/api";
 import { CliSetupCard } from "../runners/CliSetup";
 import { EgressCheckSection } from "../runners/EgressCheck";
@@ -20,9 +20,14 @@ const machinePath = (id: string) => `/machines/${encodeURIComponent(id)}`;
  * Step 4: the machine of KIN-266 inside the guide. What it lacks comes from the machines' own rule (readiness.ts); the
  * first thing missing is the one shown.
  */
-export function MachineStep({ machine, projectId, done }: { machine: Machine | undefined; projectId: string | undefined; done: boolean }) {
+export function MachineStep({ machine, projectId, done, enrollment }: {
+  machine: Machine | undefined;
+  projectId: string | undefined;
+  done: boolean;
+  /** Held by the page: the one-time token is shown only once, so closing the step must not lose it. */
+  enrollment: ReturnType<typeof useEnrollment>;
+}) {
   const { t } = useTranslation();
-  const enrollment = useEnrollment();
   if (!machine) {
     const waits = enrollment.issued && !enrollment.dead;
     return (
@@ -60,6 +65,11 @@ export function MachineStep({ machine, projectId, done }: { machine: Machine | u
       <Link to={machinePath(runner.id)}>{t("setupGuide.openMachine", { name })}</Link>
     </p>
   );
+  const another = (
+    <p>
+      <Link to="/machines">{t("setupGuide.anotherMachine")}</Link>
+    </p>
+  );
   if (done) return open;
   const first = stepsOf(runner, check).find((s) => s.step !== "cli" && s.state !== "done")?.step;
   switch (first) {
@@ -77,6 +87,7 @@ export function MachineStep({ machine, projectId, done }: { machine: Machine | u
         <>
           <p className="warning">{t("setupGuide.machineDisabled", { name })}</p>
           {open}
+          {another}
         </>
       );
     case "online":
@@ -84,6 +95,8 @@ export function MachineStep({ machine, projectId, done }: { machine: Machine | u
         <>
           <Waiting>{t("addRunner.state_approved", { name })}</Waiting>
           <Trouble docs="troubleshooting/#machine" causes={[t("setupGuide.cause_service"), t("setupGuide.cause_asleep"), t("setupGuide.cause_linger")]} />
+          {open}
+          {another}
         </>
       );
     case "ipv4":

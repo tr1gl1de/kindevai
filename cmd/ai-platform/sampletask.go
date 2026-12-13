@@ -43,6 +43,7 @@ type sampleTasks struct {
 func wireSampleTask(guide *identityapp.SetupGuideService, trk *trackerModule, tasks *workflowdb.Repository, wf *workflowapp.Service,
 	apv *approvalsapp.Service) {
 	guide.Tasks = tasks
+	trk.Runs.CarryHold = apv.CarryAskMe // also for cards whose task the Owner holds on the task's page
 	guide.Samples = sampleTasks{wf: wf, samples: &trackerapp.Samples{Cards: trk.Service, Runs: trk.Runs, Tx: trk.Service.Tx,
 		Hold: func(ctx context.Context, a projects.Actor, taskID string) error {
 			_, err := apv.SetAskMe(ctx, auth.Principal{UserID: a.UserID, Login: a.Login, Owner: a.Owner}, taskID, true)

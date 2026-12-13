@@ -15,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -155,5 +156,19 @@ func TestSampleTaskIsRefusedWhereItCouldNotWork(t *testing.T) {
 	e.call(t, ownerP, "POST", "/api/setup/sample-task", body, 200, &second)
 	if second.TaskID == first.TaskID {
 		t.Fatal("a cancelled sample blocks the next one")
+	}
+	// The sample's card can also run again from the board: its new task asks the Owner like the first one did.
+	if _, err := e.cp.wf.CancelTaskAs(ctx, ownerP, second.TaskID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	last, err := e.cp.wf.Task(ctx, second.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rerun trackerhttp.RunIssueResponse
+	e.call(t, ownerP, "POST", "/api/issues/"+last.LocalIssueKey+"/run", nil, 200, &rerun)
+	v, err := e.cp.approvals.TaskAutonomy(ctx, ownerP, rerun.TaskID)
+	if err != nil || rerun.TaskID == second.TaskID || v.AskMe == nil {
+		t.Fatalf("the card's second run %s is not held: %+v %v", rerun.TaskID, v.AskMe, err)
 	}
 }

@@ -187,6 +187,11 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("secret-token")).toBeInTheDocument();
     expect(screen.getByText(/install\.sh \| sh -s -- runner --server http:\/\/localhost/).textContent).not.toContain("secret-token");
     expect(screen.getByText("Waiting for the machine… This page notices it by itself.")).toBeInTheDocument();
+    // The token is shown once: a look at another step does not lose it.
+    await user.click(toggle(/Sign in to Claude Code/));
+    expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
+    await user.click(toggle(/^Add a machine/));
+    expect(screen.getByText("secret-token")).toBeInTheDocument();
 
     expect(await screen.findByText("build-box has connected and waits for your approval.", undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByText("SHA256:abc")).toBeInTheDocument();
@@ -225,6 +230,13 @@ describe("the guide to the first task (KIN-282)", () => {
     await waitFor(() => expect(polls).toBeGreaterThan(1), { timeout: 8000 });
     expect(screen.getByText("secret-token")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("offers another machine while the known one is away", async () => {
+    panel({ ...ready, runners: [runner({ availability: "unreachable" })] });
+    await renderApp("/setup");
+    expect(await screen.findByRole("link", { name: "Open build-box" })).toHaveAttribute("href", "/machines/m1");
+    expect(screen.getByRole("link", { name: "Connect another machine instead" })).toHaveAttribute("href", "/machines");
   });
 
   it("gives the project to a machine that works for another one", async () => {

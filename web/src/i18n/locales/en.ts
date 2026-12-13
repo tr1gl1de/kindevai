@@ -1354,6 +1354,7 @@ export const en = {
     machineOtherProject: "{{name}} is ready but does not work for this project yet. Tick the project and save.",
     ipv4Why: "One choice is left: from which internet address the AI programs may work. The address below is what the machine uses now. Confirm it, or skip the check if the address changes often.",
     openMachine: "Open {{name}}",
+    anotherMachine: "Connect another machine instead",
     cause_address: "The machine cannot open the address in the command. Open that address in a browser or with curl on the machine itself.",
     cause_token: "The token is used up or expired: it works once, for ten minutes. Get a new one here.",
     cause_paste: "Nothing appears while you paste the token. That is intended: press Enter.",

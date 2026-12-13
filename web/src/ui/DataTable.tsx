@@ -47,6 +47,8 @@ export interface RowDetails<T> {
   /** Completes the toggle's accessible name ("Details: Signed in"). */
   name: (row: T) => string;
   render: (row: T) => ReactNode;
+  /** KIN-276: columns that dropped out of the table (Column.hideBelow) open here first; for a `render` that does not tell them itself. */
+  withDropped?: boolean;
 }
 
 export type SortDir = "asc" | "desc";
@@ -75,8 +77,7 @@ interface Props<T> {
    */
   listBelow?: number;
   /**
-   * KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row. Columns that dropped
-   * out (Column.hideBelow) come first there (KIN-276), as they do in a list row.
+   * KIN-268: secondary facts of a row, behind a toggle at its end: a full-width line under the row.
    */
   details?: RowDetails<T>;
   /** KIN-272: rows slide to their places after the user's own change (ui/motion/useListMotion). */
@@ -146,7 +147,7 @@ export function DataTable<T>({
   // The first column (the row's link) never drops out.
   const shown =
     list || width === undefined ? columns : columns.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
-  const dropped = columns.filter((c) => !shown.includes(c) && !c.hideHeader);
+  const dropped = details?.withDropped ? columns.filter((c) => !shown.includes(c) && !c.hideHeader) : [];
   // A sort by a column that dropped out is not applied: the table would be ordered by something it does not show.
   const sort = chosenSort && shown.some((c) => c.key === chosenSort.key) ? chosenSort : undefined;
   const sorted = useMemo(() => {

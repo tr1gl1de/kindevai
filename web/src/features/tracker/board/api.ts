@@ -127,10 +127,13 @@ export function useMoveIssue(
 }
 
 /** Quick create: POST /api/projects/{id}/issues into a column; 201 with the new card. */
-export function useCreateIssue(projectId: string) {
+export function useCreateIssue(projectId: string, beforeShown: (card: IssueDetail) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: CreateIssueRequest) => api<IssueDetail>("POST", `/api/projects/${encodeURIComponent(projectId)}/issues`, req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: boardKey(projectId) }),
+    onSuccess: (card) => {
+      beforeShown(card);
+      return qc.invalidateQueries({ queryKey: boardKey(projectId) });
+    },
   });
 }

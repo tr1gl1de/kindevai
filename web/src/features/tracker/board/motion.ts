@@ -39,11 +39,16 @@ export function useCardMotion(board: RefObject<HTMLElement | null>) {
     const moved = cardsIn(board.current).flatMap((li) => {
       const was = before.get(li.dataset.card!);
       const is = now.get(li.dataset.card!)!;
-      return was && (was.x !== is.x || was.y !== is.y) ? [{ li, by: `translate(${was.x - is.x}px, ${was.y - is.y}px)` }] : [];
+      if (!was) return [{ li, by: "" }]; // created, or not shown before
+      return was.x !== is.x || was.y !== is.y ? [{ li, by: `translate(${was.x - is.x}px, ${was.y - is.y}px)` }] : [];
     });
     if (moved.length === 0) return;
     expected.current = null;
     for (const { li, by } of moved) {
+      if (!by) {
+        play(li, { opacity: 0 }, DURATION.base);
+        continue;
+      }
       const { top, bottom } = li.getBoundingClientRect();
       const was = before.get(li.dataset.card!)!.y - now.get(li.dataset.card!)!.y;
       // A card that is off the screen before and after is not worth an animation.
@@ -60,7 +65,7 @@ const signature = (c: IssueCard) => `${c.version} ${c.task?.id ?? ""} ${c.task?.
 /**
  * Highlights the cards that are new or changed since the board was last read. view names what is shown (the filters;
  * null while the board of other filters is still up): another view is a fresh start, not a change. Returns ownChange:
- * call it with the card the server returned for the user's own move.
+ * call it with the card the server returned for what the user did.
  */
 export function useChangedCards(el: RefObject<HTMLElement | null>, board: Board, view: string | null) {
   const seen = useRef<{ view: string | null; cards: Map<string, string> }>({ view: null, cards: new Map() });

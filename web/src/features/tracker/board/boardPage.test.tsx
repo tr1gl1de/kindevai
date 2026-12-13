@@ -277,6 +277,7 @@ describe("board page", () => {
     expect(keysOf("Backlog")).toEqual(["DEMO-2"]);
     releaseSecond();
     await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]));
+    await waitFor(() => expect(screen.getAllByText(/^Not moved/)).toHaveLength(2)); // each says so (KIN-278)
   });
 
   it("picks a card up when assistive technology activates the move button as a click", async () => {
@@ -521,6 +522,47 @@ describe("a column with many cards (KIN-278)", () => {
   });
 });
 
+describe("the focus after a move from the menu (KIN-278)", () => {
+  const choose = async (user: ReturnType<typeof userEvent.setup>, key: string, item: string) => {
+    await user.click(await screen.findByRole("button", { name: `Actions for ${key}` }));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+  };
+
+  it("goes with the card to its new column", async () => {
+    setup();
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await choose(user, "DEMO-1", "Move to Backlog");
+    expect(keysOf("Backlog")).toEqual(["DEMO-1"]);
+    expect(screen.getByRole("button", { name: "Actions for DEMO-1" })).toHaveFocus();
+  });
+
+  it("goes to the button that shows the rest when the card is past the cards shown", async () => {
+    const cards = Array.from({ length: 60 }, (_, i) => card({ id: `x${i + 1}`, columnId: "todo", rank: String(i).padStart(4, "0") }));
+    setup({ board: boardFixture({ issues: cards }) });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await choose(user, "DEMO-1", "Move to bottom");
+    expect(keysOf("To do")).not.toContain("DEMO-1");
+    expect(screen.getByRole("button", { name: "Show 10 more cards in To do" })).toHaveFocus();
+  });
+
+  it("goes to the column switcher on a phone", async () => {
+    const restore = stubViewport(390);
+    try {
+      setup();
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await user.click(await screen.findByRole("radio", { name: /To do/ }));
+      await choose(user, "DEMO-1", "Move to Backlog");
+      expect(keysOf("To do")).toEqual(["DEMO-2", "DEMO-3"]);
+      expect(screen.getByRole("radio", { name: /To do/ })).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe("motion on the board (KIN-278)", () => {
   /** jsdom lays nothing out: a card's place is its column and its index there. */
   const layOut = () =>
@@ -569,6 +611,22 @@ describe("motion on the board (KIN-278)", () => {
       await toBacklog(user);
       await expectStatus("DEMO-1 moved to Backlog.");
       expect(slides(motion)).toEqual([]);
+    }));
+
+  it("lets a card the user created appear, without the highlight of other people's changes", () =>
+    run(false, async (motion) => {
+      setup();
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await user.click(await screen.findByRole("button", { name: "Add card to To do" }));
+      const b = boardFixture();
+      server.use(http.get("/api/projects/p1/board", () => json({ ...b, version: 8, issues: [...b.issues, card({ id: "c5", columnId: "todo", title: "New one" })] })));
+      await fill(user, screen.getByLabelText("Card title"), "New one");
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3", "DEMO-5"]));
+      const li = cardsOf("To do").at(-1)!;
+      expect(motion.played.filter((p) => p.el.matches(".board-card")).map((p) => [p.el, p.from.opacity])).toEqual([[li, 0]]);
+      expect(li).not.toHaveAttribute("data-fresh");
     }));
 
   it("only highlights what someone else changed: nothing slides, and the user's own move is not highlighted", () =>

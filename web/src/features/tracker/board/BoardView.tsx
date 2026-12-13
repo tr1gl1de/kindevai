@@ -92,6 +92,7 @@ export function BoardView({
   const instructionsId = useId();
   const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
   const boardRef = useRef<HTMLDivElement>(null);
+  const switcherRef = useRef<HTMLFieldSetElement>(null);
   const expectMove = useCardMotion(boardRef);
   const ownChange = useChangedCards(boardRef, board, settled ? boardPath(projectId, filters) : null);
   const move = useMoveIssue(projectId, boardViewKey(projectId, filters), { beforeReturn: expectMove, beforeSaved: ownChange });
@@ -103,13 +104,14 @@ export function BoardView({
   const [placed, setPlaced] = useState<{ cardId: string; spot: Spot; on: Board } | null>(null);
   const [confirm, setConfirm] = useState<MoveVars | null>(null);
   const [shownColumn, setShownColumn] = useState<string | null>(null);
-  const [refused, setRefused] = useState<{ cardId: string; text: string } | null>(null);
+  // Why cards are back, by card: several moves may be refused one after another.
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const [pages, setPages] = useState<Record<string, number>>({});
   // The card moved last by hand: it stays in view when it goes just past the cards its column shows.
   const [near, setNear] = useState<string | null>(null);
 
-  // The card the keyboard moves: the focus follows it.
-  const keyboardCard = useRef<string | null>(null);
+  // The card moved last and the button it was moved with: the focus follows it.
+  const focusCard = useRef<{ id: string; with: "handle" | "menu" } | null>(null);
 
   const columnIds = useMemo(() => board.columns.map((c) => c.id), [board.columns]);
   const colById = (id: string) => board.columns.find((c) => c.id === id);
@@ -153,7 +155,7 @@ export function BoardView({
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
     if (!card || !req) return;
-    setRefused(null);
+    setRefused({});
     setPlaced({ cardId, spot: { columnId, index }, on: board });
     void send({ key: card.key, cardId, index, req });
   };
@@ -163,8 +165,8 @@ export function BoardView({
     const column = name(vars.req.columnId);
     const from = cardById(vars.cardId)?.columnId;
     const back = (text: string) => {
-      setRefused({ cardId: vars.cardId, text });
-      if (from && keyboardCard.current === vars.cardId) setShownColumn(from); // on a phone the focus goes back with it
+      setRefused((r) => ({ ...r, [vars.cardId]: text }));
+      if (from && focusCard.current?.id === vars.cardId) setShownColumn(from); // on a phone the focus goes back with it
     };
     try {
       await move.mutateAsync(vars);
@@ -187,13 +189,21 @@ export function BoardView({
   // A moved card's element is re-created in another column (also when a move is cancelled or refused): the focus,
   // dropped to the page then, goes back to its move button. Not after a pointer press: the user went elsewhere.
   useLayoutEffect(() => {
-    const id = keyboardCard.current;
-    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
-    [...(boardRef.current?.querySelectorAll<HTMLElement>("[data-move-handle]") ?? [])].find((h) => h.dataset.moveHandle === id)?.focus();
+    const moved = focusCard.current;
+    if (!moved || (document.activeElement && document.activeElement !== document.body)) return;
+    const card = [...(boardRef.current?.querySelectorAll<HTMLElement>("li[data-card]") ?? [])].find((li) => li.dataset.card === moved.id);
+    if (moved.with === "handle") {
+      card?.querySelector<HTMLElement>("[data-move-handle]")?.focus();
+      return;
+    }
+    // The menu may send a card where it is not shown: past the cards of a long column, or to a phone's other column.
+    const column = view.issues.find((c) => c.id === moved.id)?.columnId;
+    const more = [...(boardRef.current?.children ?? [])].find((c) => (c as HTMLElement).dataset.column === column)?.querySelector<HTMLElement>(".board-more button");
+    (card?.querySelector<HTMLElement>(".menu-wrap button") ?? more ?? switcherRef.current?.querySelector<HTMLElement>("input:checked"))?.focus({ preventScroll: true });
   }); // after every render: any of them may have re-created the card
   useEffect(() => {
     const forget = () => {
-      keyboardCard.current = null;
+      focusCard.current = null;
     };
     document.addEventListener("pointerdown", forget);
     return () => document.removeEventListener("pointerdown", forget);
@@ -202,7 +212,7 @@ export function BoardView({
   const pickUp = (card: IssueCard) => {
     const origin = spotOf(board, card.id);
     if (!origin || !editable) return;
-    keyboardCard.current = card.id;
+    focusCard.current = { id: card.id, with: "handle" };
     setNear(card.id);
     setPicked({ cardId: card.id, spot: origin });
     setShownColumn(origin.columnId);
@@ -346,6 +356,7 @@ export function BoardView({
   const menuMove = (card: IssueCard, columnId: string, where: "top" | "bottom") => {
     const others = columnCards(board, columnId).filter((c) => c.id !== card.id);
     setNear(null);
+    focusCard.current = { id: card.id, with: "menu" };
     expectMove();
     commit(card.id, columnId, where === "top" ? 0 : others.length);
   };
@@ -362,6 +373,13 @@ export function BoardView({
     }),
     [],
   );
+  const created = useCallback(
+    (card: IssueCard) => {
+      ownChange(card);
+      expectMove();
+    },
+    [ownChange, expectMove],
+  );
   const showMore = useCallback((columnId: string) => setPages((p) => ({ ...p, [columnId]: (p[columnId] ?? 1) + 1 })), []);
 
   const shown = oneColumn ? (shownColumn && colById(shownColumn) ? shownColumn : columnIds[0]) : null;
@@ -376,7 +394,7 @@ export function BoardView({
         {announcement}
       </div>
       {oneColumn && (
-        <fieldset className="segmented board-switcher">
+        <fieldset ref={switcherRef} className="segmented board-switcher">
           <legend>{t("board.switcher")}</legend>
           {board.columns.map((c) => (
             <label key={c.id}>
@@ -421,6 +439,7 @@ export function BoardView({
                 instructionsId={instructionsId}
                 events={events}
                 onShowMore={showMore}
+                onCreated={created}
               />
             );
           })}
@@ -469,6 +488,7 @@ function BoardColumnView({
   instructionsId,
   events,
   onShowMore,
+  onCreated,
 }: {
   column: BoardColumn;
   /** The shown ones, the first of total. */
@@ -477,7 +497,7 @@ function BoardColumnView({
   lastId: string | undefined;
   board: Board;
   work: Map<string, QueueItem[]>;
-  refused: { cardId: string; text: string } | null;
+  refused: Record<string, string>;
   editable: boolean;
   filtered: boolean;
   doneTruncated: boolean;
@@ -487,6 +507,7 @@ function BoardColumnView({
   instructionsId: string;
   events: CardEvents;
   onShowMore: (columnId: string) => void;
+  onCreated: (card: IssueCard) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -504,7 +525,7 @@ function BoardColumnView({
     list.current?.children[from]?.querySelector<HTMLElement>(".board-card-open")?.focus({ preventScroll: true });
   }, [cards.length]);
   return (
-    <section className="board-column" aria-labelledby={headingId} data-wip={wip} data-over={isOver || undefined}>
+    <section className="board-column" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || undefined}>
       <header className="board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
@@ -540,7 +561,7 @@ function BoardColumnView({
               columns={board.columns}
               labels={board.labels}
               work={c.task && work.get(c.task.id)}
-              refused={refused?.cardId === c.id ? refused.text : undefined}
+              refused={refused[c.id]}
               first={i === 0}
               last={c.id === lastId}
               editable={editable}
@@ -570,7 +591,7 @@ function BoardColumnView({
         </div>
       )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} />}
+      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
     </section>
   );
 }
@@ -628,7 +649,7 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
       <button
         type="button"
         className="board-move-handle"
-        data-move-handle={card.id}
+        data-move-handle
         aria-label={t("board.moveHandle", { key: card.key })}
         aria-describedby={instructionsId}
         aria-pressed={picked}

@@ -245,6 +245,8 @@ function Decision({ d }: { d: ApprovalDetail }) {
   // Merging into dev is decided after verification: until then there is nothing to approve.
   if (a.scope === "integrate_dev" && d.task.state !== "VERIFYING") return <p className="warning">{t("approvals.integrateWait")}</p>;
   if (!d.canDecide) return <p className="muted">{t("approvals.ownerOnly")}</p>;
+  // Nobody approves a plan other than the one on this page, whatever the answer held.
+  if (d.revision.hash !== a.planHash || d.revision.number !== a.planRevision) return <StaleRevision d={d} />;
   return <DecisionForm d={d} stale={stale} onStale={setStale} />;
 }
 

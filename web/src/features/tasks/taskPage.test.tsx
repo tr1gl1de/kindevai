@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   Approval, BlockerList, DiscussionMessage, DiscussionThread, Health, Me, Project, PullRequest, Step, TaskDetail,
 } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import { formatTime } from "../../ui/format";
 import { devBuild } from "../demo/build";
@@ -250,6 +250,25 @@ describe("task header (KIN-159)", () => {
     expect(within(h).getByRole("button", { name: button })).toHaveClass("primary");
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
     await expectAccessible(container);
+  });
+
+  it("says when it could not load what the task waits for, instead of showing nothing to do", async () => {
+    let fail = true;
+    page(awaiting());
+    server.use(http.get("/api/approvals", () => (fail ? apiError(500, "internal") : json([approval]))));
+    await renderApp("/tasks/t1");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("What this task waits for could not be loaded");
+    fail = false;
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await within(await header()).findByRole("link", { name: "Review and approve" })).toBeInTheDocument();
+  });
+
+  it("leads back to a list that has the task in it", async () => {
+    page(base({ task: { ...base().task, state: "COMPLETED", planRevision: 1 }, revision }));
+    const { container } = await renderApp("/tasks/t1");
+    await header();
+    expect(container.querySelector(".breadcrumbs a")).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
   });
 
   it("says that the agent is fixing red CI by itself, and when it would ask for help", async () => {

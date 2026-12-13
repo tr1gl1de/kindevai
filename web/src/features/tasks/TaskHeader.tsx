@@ -17,7 +17,7 @@ import { blockerDetail, destination } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
 import {
-  useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
+  tasksPath, useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { decidable, taskActions, type TaskActionId } from "./taskActivity";
@@ -65,7 +65,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
       <ul className="task-chips" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>
-          <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{projectName}</Link>
+          <Link to={tasksPath(task)}>{projectName}</Link>
         </li>
         {task.youtrackIssue && (
           <li className="task-chip">

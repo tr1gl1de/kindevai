@@ -21,7 +21,7 @@ import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { TaskHeader } from "./TaskHeader";
 import { Timeline } from "./Timeline";
-import { useTask, useTaskApprovals } from "./api";
+import { tasksPath, useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -94,15 +94,20 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state));
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
-    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
+    return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
+  // Without them the header would show neither the decision that waits nor the reason why the task stands still.
+  const unknown = [...(d.canManage ? [approvals] : []), blockers].filter((q) => q.isError && !q.data);
   return (
     <>
       <p className="breadcrumbs">
-        <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{t("tasks.back")}</Link>
+        <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
       <TaskHeader d={d} projectName={projectName} approvals={approvals.data} blockers={blockers.data?.blockers} isOwner={isOwner} />
+      {unknown.length > 0 && (
+        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
+      )}
       <TaskAutonomy taskId={task.id} state={task.state} />
       <Tabs
         label={t("taskPage.sections")}

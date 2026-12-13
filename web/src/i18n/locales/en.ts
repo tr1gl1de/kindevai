@@ -1135,6 +1135,7 @@ export const en = {
     status_BLOCKED: "The task is paused and needs attention.",
     status_FAILED: "The task stopped with an error. See the activity below.",
     status_CANCELLED: "The task was cancelled.",
+    waitUnknown: "What this task waits for could not be loaded",
     ciFixing: "CI failed on {{repo}} #{{n}}. The agent is fixing it.",
     ciFixingText: "Fix round {{round}} of {{max}}: nothing is needed from you. If CI is still red after the last round, the task stops and asks for help.",
     sections: "Task sections",

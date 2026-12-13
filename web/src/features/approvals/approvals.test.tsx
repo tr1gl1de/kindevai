@@ -284,6 +284,14 @@ describe("approval center (owner)", () => {
     expect(writes).toEqual(["approve"]);
   });
 
+  it("offers no decision when the plan shown is not the one the request is about", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json({ ...detail(exec, true), revision: rev(2, H1, "Another plan", ["."]) })));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no longer current/);
+    expect(screen.queryByRole("button", { name: /revision 2/ })).not.toBeInTheDocument();
+  });
+
   it("starts afresh on another request: no comment or tap of the last one", async () => {
     const writes: string[] = [];
     const next: Approval = { ...integ, planRevision: 2 };

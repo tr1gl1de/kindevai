@@ -44,7 +44,7 @@ export function taskActions(d: TaskDetail, approvals: Approval[] | undefined): T
 
   const order: TaskActionId[] = ["approve", "resumeCI", "retry", "planAI"];
   // CI is fine and only the merge was refused: the merge is the next step, not another look at CI.
-  if (!prs.some((p) => p.ci === "failed")) order.unshift("retryMerge");
+  if (!prs.some((p) => p.ci === "failed")) order.splice(1, 0, "retryMerge");
   if (task.state === "FAILED") order.push("replanAI");
   const primary = order.find((a) => possible.has(a));
   const more = (["replanAI", "resumeCI", "retryMerge", "mergeWithoutCI", "cancel"] as const).filter((a) => a !== primary && possible.has(a));

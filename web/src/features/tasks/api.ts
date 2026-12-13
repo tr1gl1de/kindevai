@@ -54,6 +54,10 @@ export function useTask(id: string, enabled = true) {
   });
 }
 
+/** The list of the task's project, with the task in it: the list leaves out what is over unless asked (KIN-277). */
+export const tasksPath = (t: { projectId: string; state: TaskState }) =>
+  `/tasks?projectId=${encodeURIComponent(t.projectId)}${t.state === "COMPLETED" || t.state === "CANCELLED" ? "&state=all" : ""}`;
+
 /** The page of plan revision n of a task and its diff (KIN-97). */
 export const revisionPath = (taskId: string, n: number) => `/tasks/${encodeURIComponent(taskId)}/plan/revisions/${n}`;
 

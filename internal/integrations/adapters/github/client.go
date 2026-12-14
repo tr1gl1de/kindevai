@@ -64,6 +64,9 @@ const (
 // least-privilege even if the App is later granted more (GitHub refuses the mint if the App has less).
 var TokenPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
 
+// ReadTokenPermissions are requested for a repository an agent may only read (KIN-329).
+var ReadTokenPermissions = map[string]string{"contents": "read", "metadata": "read"}
+
 // RunnerTokenPermissions are requested only for self-hosted runner calls (KIN-211, KIN-A-31 §9.1): registration and
 // remove tokens, runners and their labels need Administration: write. They are a separate set on purpose: adding
 // administration to TokenPermissions would make GitHub refuse every token until the Owner approves it.
@@ -101,7 +104,7 @@ type tokenKey struct {
 	inst   int64
 	repo   string
 	repoID int64
-	kind   string // "" shared set, "runner", "list"
+	kind   string // "" shared set, "read", "runner", "list"
 }
 
 type cachedToken struct {
@@ -545,6 +548,13 @@ func repoPath(owner, name string) string {
 func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
 	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo},
 		map[string]any{"repositories": []string{repo}, "permissions": TokenPermissions})
+}
+
+// ReadToken returns a token of the installation that can read the contents of the one repository and nothing else
+// (KIN-329). It is never the cached token of InstallationToken, which can write.
+func (c *Client) ReadToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
+	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "read"},
+		map[string]any{"repositories": []string{repo}, "permissions": ReadTokenPermissions})
 }
 
 // RunnerToken returns an installation token for self-hosted runner calls on one repository (by its stable id) with

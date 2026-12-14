@@ -546,6 +546,29 @@ func (s *Service) StrictFor(ctx context.Context, projectID string) (func(runnerI
 	}, nil
 }
 
+// AlwaysStrict returns, for steps of projectID, whether a runner's effective profile is strict with every CLI role
+// (KIN-329): only then may the platform say that its AI CLIs run in the strict sandbox. Internal, no principal.
+func (s *Service) AlwaysStrict(ctx context.Context, projectID string) (func(runnerID string) bool, error) {
+	st, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	roles := []string{""}
+	for sc := range st.assigned {
+		if sc.Level == domain.LevelRole {
+			roles = append(roles, sc.Target)
+		}
+	}
+	return func(runnerID string) bool {
+		for _, role := range roles {
+			if st.resolve(runnerID, projectID, role).Enforcement != domain.EnforcementStrict {
+				return false
+			}
+		}
+		return true
+	}, nil
+}
+
 func (s *Service) endpoints(ctx context.Context) []protocol.NetworkEndpoint {
 	yt := ""
 	if s.YouTrackURL != nil {

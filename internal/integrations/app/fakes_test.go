@@ -31,6 +31,23 @@ type store struct {
 	gh       *domain.GitHubApp
 	ytList   domain.YouTrackProjectList
 	ytProj   []domain.YouTrackProject
+	reads    map[string]domain.ReadAccess
+}
+
+func (s *store) ReadAccess(_ context.Context, projectID string) (domain.ReadAccess, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reads[projectID], nil
+}
+
+func (s *store) SaveReadAccess(_ context.Context, projectID string, a domain.ReadAccess) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reads == nil {
+		s.reads = map[string]domain.ReadAccess{}
+	}
+	s.reads[projectID] = a
+	return nil
 }
 
 func (s *store) YouTrackProjectList(context.Context) (domain.YouTrackProjectList, error) {

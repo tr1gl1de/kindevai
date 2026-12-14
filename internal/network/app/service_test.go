@@ -608,6 +608,10 @@ func TestStrictFor(t *testing.T) {
 	if !isStrict("r1") || !isStrict("r2") {
 		t.Fatalf("r1 %v r2 %v", isStrict("r1"), isStrict("r2"))
 	}
+	always, err := e.svc.AlwaysStrict(t.Context(), "p1") // KIN-329: r2 is strict for codex only
+	if err != nil || !always("r1") || always("r2") {
+		t.Fatalf("always strict: r1 %v r2 %v, %v", always("r1"), always("r2"), err)
+	}
 	e2 := newEnv(t)
 	none, err := e2.svc.StrictFor(t.Context(), "p1")
 	if err != nil || none("r1") {

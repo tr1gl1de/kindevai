@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -186,5 +187,29 @@ func TestRunStopsWithContext(t *testing.T) {
 	<-done
 	if len(api.queries) != 0 {
 		t.Fatalf("polled Telegram without a pending challenge: %v", api.queries)
+	}
+}
+
+// KIN-347: a full batch of callbacks on the longest messages Telegram allows (escaped, each a reply to another one) is read
+// whole; a cut answer would never move the offset.
+func TestPollOnceReadsAFullBatchOfLongMessages(t *testing.T) {
+	t.Parallel()
+	text := strings.Repeat(`ж`, 4096)
+	var batch []string
+	for i := range 20 {
+		batch = append(batch, fmt.Sprintf(`{"update_id":%d,"callback_query":{"id":"cb%d","from":{"id":501},"message":{"text":"%s","reply_to_message":{"text":"%s"}},"data":"%s"}}`,
+			i+10, i, text, text, domain.StepUpCallbackData(strings.Repeat("ab", 16), true)))
+	}
+	answer := "[" + strings.Join(batch, ",") + "]"
+	api, in := &botAPI{batches: []string{answer}}, &inbox{}
+	if err := newPoller(t, api, in).PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.events) != 20 || !strings.Contains(api.queries[0], "limit=20") {
+		t.Fatalf("%d events of %d bytes, query %s", len(in.events), len(answer), api.queries[0])
+	}
+	api.batches = []string{`["` + strings.Repeat("x", 4<<20) + `"]`}
+	if err := newPoller(t, api, in).PollOnce(t.Context()); err == nil || !strings.Contains(err.Error(), "Kindevai's limit") {
+		t.Fatalf("over the limit: %v", err)
 	}
 }

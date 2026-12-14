@@ -3075,6 +3075,7 @@ export const en = {
     code_unprocessable: "GitHub refused the request as invalid.",
     code_permission_missing: "The GitHub App lacks a permission. Add it in the App settings (Permissions & events) and approve it on the installation.",
     code_bad_response: "GitHub's answer was not understood. Try again later.",
+    code_too_large: "GitHub answered, but the answer is longer than Kindevai reads. This is a limit in Kindevai, not a GitHub outage: please report it.",
     code_bad_key: "The stored private key cannot sign. Paste the key again.",
     code_timeout: "No result within 2 minutes. Try again.",
     code_not_configured: "The GitHub App is not configured.",

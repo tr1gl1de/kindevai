@@ -641,7 +641,7 @@ func TestSyncGoesOnPastOneRepositorysFailure(t *testing.T) {
 	for _, c := range []struct {
 		err   error
 		retry bool
-	}{{ErrGitHubPermission, false}, {ErrGitHubRateLimited, true}} {
+	}{{ErrGitHubPermission, false}, {ErrGitHubAnswerTooLarge, false}, {ErrGitHubRateLimited, true}} {
 		f.svc.GitHub = failingRunners{f.gh, 1, c.err}
 		err := f.svc.HandleSync(t.Context(), messaging.Delivery{Topic: TopicSync})
 		if (err != nil) != c.retry {

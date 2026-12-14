@@ -387,4 +387,11 @@ func TestAppTestReadsInstallations(t *testing.T) {
 	if a := test(); a.Check.Status != domain.CheckFailed || a.Check.Code != "unavailable" || len(a.Installations) != 1 || refreshed != 2 {
 		t.Fatalf("a failed read keeps the last state: %+v", a)
 	}
+	e.api.installErr = domain.ErrGitHubAnswerTooLarge // our limit, not an outage (KIN-347)
+	if _, err := e.gh.CheckGitHub(t.Context(), owner); err != nil {
+		t.Fatal(err)
+	}
+	if a := test(); a.Check.Code != "too_large" {
+		t.Fatalf("an answer over our limit: %+v", a.Check)
+	}
 }

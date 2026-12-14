@@ -37,15 +37,14 @@ import (
 const DefaultBaseURL = "https://api.github.com"
 
 const (
-	maxResponseBytes = 256 << 10
 	// tokenMargin: a cached token is used only while it has at least this long left, so a caller never starts
 	// work with a token about to expire.
 	tokenMargin = 5 * time.Minute
 	// maxTokenTTL caps how long a token is cached, whatever GitHub says (installation tokens live one hour).
 	maxTokenTTL     = 50 * time.Minute
 	maxCachedTokens = 1000
-	// maxErrorBody bounds what is read of an error answer to classify it.
-	maxErrorBody = 4 << 10
+	// maxErrorBody bounds what is read of an error answer to classify it (a cut one could not be classified).
+	maxErrorBody = 64 << 10
 	// maxRateWait: a rate-limit wait up to this long is waited out; a longer one fails the call (and, until it
 	// passes, every call) with ErrGitHubRateLimited and the time left.
 	maxRateWait = time.Minute
@@ -198,6 +197,7 @@ var codeErrors = map[string]error{
 	"rate_limited":       domain.ErrGitHubRateLimited,
 	"unavailable":        domain.ErrGitHubUnavailable,
 	"unreachable":        domain.ErrGitHubUnavailable,
+	"too_large":          errAnswerTooLarge,
 }
 
 func result(err error) domain.CheckResult {
@@ -228,13 +228,6 @@ func networkDetail(err error) string {
 	default:
 		return "connection failed"
 	}
-}
-
-type responseLimitKey struct{}
-
-// withResponseLimit lets one call read a larger answer than maxResponseBytes (check runs with their output).
-func withResponseLimit(ctx context.Context, n int64) context.Context {
-	return context.WithValue(ctx, responseLimitKey{}, n)
 }
 
 // call sends one request with the given bearer credential and decodes a JSON answer into out (when non-nil). It
@@ -318,19 +311,14 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 		return 0, -1, &failure{"unreachable", networkDetail(err)}
 	}
 	defer resp.Body.Close()
-	limit := int64(maxResponseBytes)
-	if n, ok := ctx.Value(responseLimitKey{}).(int64); ok {
-		limit = n
-	}
-	limited := io.LimitReader(resp.Body, limit)
 	for _, w := range want {
 		if resp.StatusCode == w {
 			if resp.Header.Get("X-RateLimit-Remaining") == "0" { // used up: block this credential until the reset
 				c.block(scope, c.resetWait(resp.Header))
 			}
 			if out != nil && resp.StatusCode != http.StatusNotFound {
-				if err := json.NewDecoder(limited).Decode(out); err != nil {
-					return resp.StatusCode, -1, &failure{"bad_response", ""}
+				if err := decodeAnswer(resp.Body, out); err != nil {
+					return resp.StatusCode, -1, err
 				}
 			}
 			return resp.StatusCode, -1, nil
@@ -340,8 +328,9 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 	var msg struct {
 		Message string `json:"message"`
 	}
-	_ = json.NewDecoder(io.LimitReader(limited, maxErrorBody)).Decode(&msg)
-	_, _ = io.Copy(io.Discard, limited)
+	errBody := io.LimitReader(resp.Body, maxErrorBody)
+	_ = json.NewDecoder(errBody).Decode(&msg)
+	_, _ = io.Copy(io.Discard, errBody)
 	code := resp.StatusCode
 	status := "HTTP " + strconv.Itoa(code)
 	if wait, primary, ok := c.rateLimited(code, resp.Header, msg.Message); ok {
@@ -697,7 +686,7 @@ func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner,
 		return bp, true, err
 	}
 	bp.Exists, bp.Protected = code == http.StatusOK, br.Protected
-	var rules []json.RawMessage
+	var rules list[struct{}]
 	code, err = c.call(ctx, http.MethodGet, repoPath(owner, name)+"/rules/branches/"+url.PathEscape(branch), tok.Reveal(), nil, &rules,
 		http.StatusOK, http.StatusNotFound)
 	var f *failure
@@ -707,7 +696,7 @@ func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner,
 	if err != nil {
 		return bp, true, err
 	}
-	if code == http.StatusOK && len(rules) > 0 {
+	if code == http.StatusOK && len(rules.Items) > 0 {
 		bp.Protected = true
 	}
 	return bp, true, nil

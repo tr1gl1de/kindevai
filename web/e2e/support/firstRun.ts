@@ -41,6 +41,19 @@ export interface Pull {
   base: { ref: string };
 }
 
+/** What GitHub adds to every repository it lists, about 5 KiB each: a fake with tiny objects hid that a real page was cut (KIN-347). */
+function realSize(full: string) {
+  const urls = ("archive assignees blobs branches collaborators comments commits compare contents contributors deployments downloads events forks git_commits git_refs git_tags hooks " +
+    "issue_comment issue_events issues keys labels languages merges milestones notifications pulls releases stargazers statuses subscribers subscription tags teams trees").split(" ");
+  return {
+    ...Object.fromEntries(urls.map((u) => [`${u}_url`, `https://api.github.com/repos/${full}/${u}{/parameter}`])),
+    topics: ["payments", "typescript", "microservice", "event-driven", "postgresql", "kubernetes"],
+    permissions: { admin: false, maintain: false, push: false, triage: false, pull: false },
+    license: { key: "apache-2.0", name: "Apache License 2.0", spdx_id: "Apache-2.0", url: "https://api.github.com/licenses/apache-2.0" },
+    custom_properties: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`property-${i}`, "a value of the organisation"])),
+  };
+}
+
 export class FakeGitHub {
   /** The App is created on GitHub; it is installed on the repository once the Owner does so. */
   installed = false;
@@ -162,7 +175,7 @@ export class FakeGitHub {
     const at = url.pathname;
     const route = `${req.method} ${at}`;
     const listed = this.repositories.map(({ name, description = "" }, i) => ({
-      id: i + 1, name: name.split("/")[1]!, full_name: name, description, owner: { login: name.split("/")[0]! }, private: true, archived: false, default_branch: "main",
+      ...realSize(name), id: i + 1, name: name.split("/")[1]!, full_name: name, description, owner: { login: name.split("/")[0]! }, private: true, archived: false, default_branch: "main",
     }));
     // The repository the request is about.
     const repository = listed.find((r) => at === `/repos/${r.full_name}` || at.startsWith(`/repos/${r.full_name}/`) || at === `/repositories/${r.id}`);

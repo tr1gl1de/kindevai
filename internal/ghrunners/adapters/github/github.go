@@ -54,6 +54,8 @@ func mapErr(err error) error {
 		return fmt.Errorf("%w: %w", app.ErrGitHubNotFound, err)
 	case errors.Is(err, idomain.ErrGitHubRateLimited):
 		return fmt.Errorf("%w: %w", app.ErrGitHubRateLimited, err)
+	case errors.Is(err, idomain.ErrGitHubAnswerTooLarge):
+		return fmt.Errorf("%w: %w", app.ErrGitHubAnswerTooLarge, err)
 	}
 	return fmt.Errorf("%w: %w", app.ErrGitHubUnavailable, err)
 }

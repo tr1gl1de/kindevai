@@ -396,7 +396,7 @@ function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel
   const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
   return (
-    <ul className="board-card-labels">
+    <ul className="plain-list board-card-labels">
       {shown.map((l) => (
         <li key={l.id}>
           <Tag color={safeColor(l.color)}>{l.name}</Tag>

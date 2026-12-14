@@ -110,13 +110,12 @@ describe("phones and the Telegram Mini App", () => {
   });
 
   it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
-    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".machine-head a", ".setup-checklist a"];
+    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".touch-link", ".touch-links a"];
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
     expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
-    // KIN-155: found by the rendered touch-target check of the visual suite.
-    for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
+    // Which links say so (KIN-339) is checked on the rendered screens: e2e/support/touch.ts.
     // Not every link in a list item: one inside running text must not turn into a 44 px block.
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });

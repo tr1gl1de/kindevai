@@ -279,7 +279,7 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
       {s.attempts.length === 0 ? (
         <p className="muted">{t("tasks.noAttempts")}</p>
       ) : (
-        <ul className="attempt-list" aria-label={t("tasks.attemptsCaption", { step: s.key })}>
+        <ul className="plain-list attempt-list" aria-label={t("tasks.attemptsCaption", { step: s.key })}>
           {s.attempts.map((a) => (
             <li key={a.number}>
               <AttemptRow taskId={taskId} stepId={s.id} a={a} isOwner={isOwner}

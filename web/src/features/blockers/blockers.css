@@ -76,9 +76,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .blocker-path li + li::before {
   content: "→ " / "";
@@ -100,13 +97,6 @@
 }
 /* Phones and tablets: standalone links are full touch targets (ux.md, 44 px). */
 @media (max-width: 1023.98px) {
-  .blocker-title a,
-  .blocker-path a {
-    display: inline-flex;
-    align-items: center;
-    min-width: var(--tap);
-    min-height: var(--tap);
-  }
   .blocker-path li {
     display: flex;
     align-items: center;

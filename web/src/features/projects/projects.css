@@ -20,6 +20,10 @@
 .project-overview > .project-kpis {
   grid-column: 1 / -1;
 }
+/* "2 days 6 hr (running)": the words after the figure go to a line of their own instead of being cut. */
+.project-kpis .stat-value {
+  white-space: normal;
+}
 .project-setup .details {
   align-items: center;
 }
@@ -31,34 +35,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-16);
-}
-.project-kpis .details {
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: var(--space-12);
-  margin: 0;
-}
-.project-kpis .details-row {
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: var(--hairline);
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-.project-kpis dt {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-.project-kpis dd {
-  margin: 0;
-  font-weight: 700;
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-  font-variant-numeric: tabular-nums;
 }
 .project-tabs {
   margin-top: var(--space-16);

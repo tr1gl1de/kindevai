@@ -72,7 +72,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
       </h2>
       {stale && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
       <div role="log" aria-label={t("taskPage.activityLog")} className="timeline-log">
-        <ol ref={list} className="timeline">
+        <ol ref={list} className="plain-list timeline">
           {rows.map((r) =>
             "day" in r ? (
               <li key={`day-${r.day}`} data-kind="day" className="timeline-day">
@@ -165,7 +165,7 @@ function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEven
         </p>
       ) : (
         <p>
-          <Link to={`/approvals/${encodeURIComponent(a.id)}`}>
+          <Link className={a.state === "pending" ? undefined : "touch-link"} to={`/approvals/${encodeURIComponent(a.id)}`}>
             {t("taskPage.ev_approvalAsked", { scope: t(`approvals.scope_${a.scope}`), n: a.planRevision })}
           </Link>
           {a.state === "pending" && (

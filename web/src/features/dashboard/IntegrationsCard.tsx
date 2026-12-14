@@ -56,7 +56,7 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
       tone={is("missing", "failed", "incomplete") ? "warn" : undefined}
       actions={inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>}
     >
-      <ul className="integration-status" aria-label={t("overview.integrationStatus")}>
+      <ul className="plain-list integration-status" aria-label={t("overview.integrationStatus")}>
         {rows.map((r) => (
           <li key={r.name}>
             <span className="integration-name">

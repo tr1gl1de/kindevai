@@ -86,6 +86,8 @@ const en = {
   removed: "Project removed.",
   undo: "Undo",
   withAction: "With an action",
+  vs: "vs the previous 7 days",
+  same: "No change",
 };
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends string ? string : { [N in keyof (typeof en)[K]]: string } };
 
@@ -176,6 +178,8 @@ const ru: Strings = {
   removed: "Проект удалён.",
   undo: "Вернуть",
   withAction: "С действием",
+  vs: "по сравнению с предыдущими 7 днями",
+  same: "Без изменений",
 };
 
 export const strings: Record<"en" | "ru", Strings> = { en, ru };

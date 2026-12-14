@@ -63,7 +63,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
-      <ul className="task-chips" aria-label={t("taskPage.facts")}>
+      <ul className="plain-list task-chips touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>
           <Link to={tasksPath(task)}>{projectName}</Link>

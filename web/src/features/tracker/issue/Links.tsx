@@ -48,7 +48,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
           return (
             <section key={kind} aria-label={t(`issue.link_${kind}`)}>
               <h3>{t(`issue.link_${kind}`)}</h3>
-              <ul>
+              <ul className="plain-list touch-links">
                 {links.map(({ issue: o }) => (
                   <li key={o.id}>
                     <Link to={`/issues/${encodeURIComponent(o.key)}`}>

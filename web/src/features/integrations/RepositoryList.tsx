@@ -177,7 +177,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
       </div>
       {problems.length > 0 && (
         <div className="card warn repo-problems">
-          <ul>
+          <ul className="plain-list">
             {problems.map(({ r, text }) => (
               <li key={r.id}>
                 {text}

@@ -259,7 +259,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
           <p>{t("setupGuide.branchByHand")}</p>
           <ol>
             <li>
-              <ExternalLink href={`${web}/branches`}>
+              <ExternalLink className="touch-link" href={`${web}/branches`}>
                 {t("setupGuide.branchOpen")}
               </ExternalLink>
             </li>

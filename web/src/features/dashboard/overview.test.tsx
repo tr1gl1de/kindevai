@@ -210,7 +210,7 @@ describe("overview dashboard", () => {
     const feed = await screen.findByRole("region", { name: "Recent activity" });
     expect(within(feed).getByText(/Nothing happened in the last 7 days yet/)).toBeInTheDocument();
     const none = within(await tile("Median lead time")).getByText("No merges yet");
-    expect(none).toHaveClass("stat-none"); // KIN-268: words wrap, a figure's one-line ellipsis would cut them
+    expect(none).toHaveClass("stat-words"); // KIN-268: words wrap, a figure's one-line ellipsis would cut them
   });
 
   it("shows loading skeletons, then an error with retry", async () => {

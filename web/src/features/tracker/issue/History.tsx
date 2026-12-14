@@ -79,7 +79,7 @@ export function History({ issue, columns }: { issue: IssueDetail; columns: reado
     <Card title={t("issue.history")} className="issue-history">
       {history.isPending && <Skeleton variant="text" />}
       {history.isError && <ErrorState message={errorMessage(t, history.error)} onRetry={() => void history.refetch()} />}
-      <ol>
+      <ol className="plain-list touch-links">
         {(all ? events : events.slice(0, SHOWN)).map((ev, i) => (
           <li key={events.length - i} data-author={ev.actor === "agent" ? "agent" : undefined}>
             <p>{eventText(t, i18n.language, ev, columns)}</p>

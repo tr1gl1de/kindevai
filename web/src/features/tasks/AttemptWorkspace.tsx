@@ -96,7 +96,7 @@ function Reads({ reads, number }: { reads: RepositoryRead[]; number: number }) {
     <>
       <h5>{t("tasks.wsReadsTitle")}</h5>
       <p className="muted">{t("tasks.wsReadsHint")}</p>
-      <ul className="ws-files" aria-label={t("tasks.wsReadsCaption", { n: number })}>
+      <ul className="plain-list ws-files" aria-label={t("tasks.wsReadsCaption", { n: number })}>
         {reads.map((r) => (
           <li key={r.repository}>
             <code className="ws-path">{r.repository}</code> {what(r)}
@@ -199,7 +199,7 @@ function Changes({ changes, number, live }: { changes: WorkspaceChanges | null; 
       ) : (
         <>
           <p>{counts}</p>
-          <ul className="ws-files" aria-label={t("tasks.wsChangesCaption", { n: number })}>
+          <ul className="plain-list ws-files" aria-label={t("tasks.wsChangesCaption", { n: number })}>
             {changes.files.map((f, i) => (
               <li key={`${i}:${f.path}`}>
                 <Badge tone={f.status === "D" ? "danger" : "neutral"}>{known(f.status) ? t(`tasks.wsStatus_${f.status}`) : f.status}</Badge>{" "}

@@ -292,7 +292,7 @@ function RunnerDetails({ r }: { r: GHRunner }) {
           key: "labels",
           label: t("ghRunners.colLabels"),
           value: r.labels.length ? (
-            <ul className="gh-labels">
+            <ul className="plain-list gh-labels">
               {r.labels.map((l) => (
                 <li key={l}>
                   <code>{l}</code>
@@ -393,7 +393,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
             </div>
           )}
           {picked.length > 0 ? (
-            <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
+            <Toolbar label={t("ghRunners.bulkLabel")} hideLegend className="gh-bulk">
               <span className="gh-bulk-count" aria-live="polite">
                 {t("ghRunners.selected", { count: picked.length })}
               </span>

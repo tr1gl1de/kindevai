@@ -48,7 +48,7 @@ export function CapabilitiesSection({ runner }: { runner: Runner }) {
                 key: "seededRepos",
                 label: t("runners.seededRepos"),
                 value: c.seededRepos?.length ? (
-                  <ul aria-label={t("runners.seededRepos")} className="seed-list">
+                  <ul aria-label={t("runners.seededRepos")} className="plain-list seed-list">
                     {c.seededRepos.map((r) => (
                       <li key={r}>
                         <code>{r}</code>

@@ -95,13 +95,13 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
       <LoadProblem queries={queries} />
       {queries.some((q) => q.isPending) && <Skeleton lines={2} />}
       {runners.data && approved.length === 0 && (
-        <p className="capacity-line">
+        <p className="capacity-line touch-links">
           {t("overview.machinesNone")} <Link to="/machines">{t("overview.addMachine")}</Link>
         </p>
       )}
       {stale && <p className="capacity-line muted">{t("overview.limitsStale")}</p>}
       {(limits.length > 0 || disk) && (
-        <ul className="capacity-meters">
+        <ul className="plain-list capacity-meters">
           {limits.map((r) => (
             <li key={r.cli}>
               <Meter label={cliName(r.cli)} value={Math.round(r.percent)} valueText={formatPercent(t, Math.round(r.percent), lng)}
@@ -118,7 +118,7 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
       )}
       {summary && <GHLine s={summary} />}
       {problems.length > 0 && (
-        <ul className="capacity-problems" aria-label={t("overview.attention")}>
+        <ul className="plain-list capacity-problems touch-links" aria-label={t("overview.attention")}>
           {problems.map((p) => (
             <li key={p.key}>
               <Link to={p.href}><Name>{p.name}</Name></Link>
@@ -209,14 +209,14 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
 function GHLine({ s }: { s: Summary }) {
   const { t } = useTranslation();
   return (
-    <div className="capacity-gh">
+    <div className="capacity-gh touch-links">
       <p>
         <Link to="/github-runners">{t("ghRunners.tile")}</Link>: {t("overview.ghOnline", { online: s.online, total: s.total, busy: s.busy })}
       </p>
       {s.unavailable.length > 0 && (
         <>
           <span id="capacity-gh-why">{t("ghRunners.tileUnavailable")}:</span>
-          <ul aria-labelledby="capacity-gh-why">
+          <ul className="plain-list" aria-labelledby="capacity-gh-why">
             {s.unavailable.map((u) => (
               <li key={u.key}>
                 {t(`ghRunners.reason_${u.key}`)} <span aria-hidden="true">({u.count})</span>

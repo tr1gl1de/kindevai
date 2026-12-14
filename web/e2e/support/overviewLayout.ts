@@ -26,7 +26,7 @@ export function measureOverview(page: Page): Promise<OverviewLayout> {
       if (h > line + 1 || size < 14) deltas.push(`${d.textContent} (${Math.round(h)} px, ${size} px)`);
     }
     const rows: string[] = [];
-    const grid = document.querySelector<HTMLElement>(".kpi-row");
+    const grid = document.querySelector<HTMLElement>(".stat-tiles");
     if (grid) {
       const g = grid.getBoundingClientRect();
       const byTop = new Map<number, DOMRect[]>();

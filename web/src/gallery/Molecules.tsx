@@ -14,6 +14,7 @@ import { Menu } from "../ui/Menu";
 import { Meter } from "../ui/Meter";
 import { useNotify } from "../ui/notify";
 import { Segmented } from "../ui/Segmented";
+import { StatTile, StatTiles } from "../ui/StatTile";
 import { Tabs } from "../ui/Tabs";
 import { Toolbar } from "../ui/Toolbar";
 import { StepPanel, Steps } from "../ui/Wizard";
@@ -180,6 +181,16 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen label="primary">
             <CopyButton text={COMMAND} label={s.copy} failedHint={s.copyFailed} variant="primary" />
+          </Specimen>
+        </Part>
+        <Part name="StatTile">
+          <Specimen wide label={s.filled}>
+            <StatTiles>
+              <StatTile label={s.done} value="12" delta={{ text: "+3", vs: s.vs, dir: 1, tone: "good" }} />
+              <StatTile label={s.states.danger} value="4" delta={{ text: "+1", vs: s.vs, dir: 1, tone: "bad" }} />
+              <StatTile label={s.states.info} value="2" delta={{ text: s.same, vs: s.vs, dir: 0, tone: "neutral" }} />
+              <StatTile label={s.time} value={s.nothingYet} words />
+            </StatTiles>
           </Specimen>
         </Part>
         <Part name="Intro">

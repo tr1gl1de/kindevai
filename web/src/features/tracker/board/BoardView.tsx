@@ -559,7 +559,7 @@ function BoardColumnView({
             setNodeRef(el);
             list.current = el;
           }}
-          className="board-cards"
+          className="plain-list board-cards"
           aria-label={title}
         >
           {cards.map((c, i) => (

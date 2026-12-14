@@ -35,6 +35,7 @@ export const LAYERS = {
     "Menu",
     "Meter",
     "Segmented",
+    "StatTile",
     "Tabs",
     "Toolbar",
     "Wizard",

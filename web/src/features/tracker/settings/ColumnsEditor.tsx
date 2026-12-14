@@ -86,7 +86,7 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
 
   return (
     <FieldGroup legend={t("trackerSettings.columnsTitle")} hint={t("trackerSettings.columnsHint")} error={error}>
-      <ol className="tracker-columns" ref={list}>
+      <ol className="plain-list tracker-columns" ref={list}>
         {columns.map((c, i) => {
           const name = shown(c);
           const count = c.id ? (counts[c.id] ?? 0) : 0;

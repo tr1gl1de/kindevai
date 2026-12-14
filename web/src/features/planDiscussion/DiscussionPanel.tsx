@@ -132,7 +132,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
         th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <div role="log" aria-label={logLabel} className="discussion-log">
-          <ol ref={listRef} className="discussion-list">
+          <ol ref={listRef} className="plain-list discussion-list">
             {th.messages.map((m) => (
               <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
                 currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
@@ -277,7 +277,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
         </p>
       ) : null}
       <p className="discussion-meta">
-        <Link to={revisionPath(taskId, revision)}>
+        <Link className="tap-link" to={revisionPath(taskId, revision)}>
           {revision > 1 ? t("planDiscussion.diffLink", { n: revision - 1 }) : t("planDiscussion.planLink", { n: revision })}
         </Link>
         <RelativeTime iso={at} className="muted" timeOnly={timeOnly} />

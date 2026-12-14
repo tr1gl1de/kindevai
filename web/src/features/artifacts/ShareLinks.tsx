@@ -67,7 +67,7 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
       {q.isPending ? (
         <Loading />
       ) : live.length > 0 ? (
-        <ul className="share-list" aria-label={t("artifacts.shares.live")}>
+        <ul className="plain-list share-list" aria-label={t("artifacts.shares.live")}>
           {live.map((s) => (
             <li key={s.id}>
               <span>

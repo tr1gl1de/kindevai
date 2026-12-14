@@ -8,9 +8,7 @@
 }
 .passkey-list,
 .session-list {
-  list-style: none;
   margin: var(--space-16) 0 0;
-  padding: 0;
   display: grid;
   gap: var(--space-12);
 }

@@ -236,7 +236,7 @@ export function MessageAttachments({ taskId, files, canDelete }: { taskId: strin
           return (
             <li key={a.id} className="attachment-item">
               {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
-              <a href={url} download={a.name} className="attachment-name">{a.name}</a>
+              <a href={url} download={a.name} className="attachment-name touch-link">{a.name}</a>
               <span className="muted">{meta}</span>
               {a.keepUntil && (
                 <span className="muted">{t("planDiscussion.attachments.keptUntil", { date: formatDay(a.keepUntil, i18n.language) })}</span>

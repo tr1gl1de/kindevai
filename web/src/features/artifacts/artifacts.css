@@ -1,8 +1,5 @@
 /* Agent artifacts (KIN-135): file cards, the panel in the context column and the preview dialog. Tokens only. */
 .file-cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   gap: var(--space-8);
   min-width: 0;
@@ -192,9 +189,7 @@
   font-family: var(--font-mono);
 }
 .share-list {
-  list-style: none;
   margin: var(--space-12) 0 0;
-  padding: 0;
   display: grid;
   gap: var(--space-8);
 }

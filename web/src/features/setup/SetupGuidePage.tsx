@@ -82,7 +82,7 @@ export function SetupGuidePage() {
         <p id="setup-count" className="setup-count" aria-live="polite">
           {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
         </p>
-        <ol ref={list} className="setup-steps">
+        <ol ref={list} className="plain-list setup-steps">
           {steps.map((s, i) => (
             <StepRow
               key={s.id}
@@ -284,7 +284,7 @@ function Later({ guide, youtrack }: { guide: SetupGuide; youtrack: boolean }) {
   return (
     <section className="setup-later" aria-labelledby="setup-later">
       <h2 id="setup-later">{t("setupGuide.laterTitle")}</h2>
-      <ul>
+      <ul className="plain-list touch-links">
         {([["/settings/telegram", "laterTelegram"], ["/integrations", "laterYouTrack"], ["/users", "laterPeople"]] as const).map(([to, key]) => (
           <li key={to}>
             <Link to={to}>{t(`setupGuide.${key}`)}</Link> <span className="muted">{t(`setupGuide.${key}Why`)}</span>

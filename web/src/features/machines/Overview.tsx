@@ -92,7 +92,7 @@ function Load({ q }: { q: MetricsQuery }) {
         <p className="muted">{t("machines.noMetrics")}</p>
       ) : (
         <>
-          <ul className="machine-tiles">
+          <ul className="plain-list machine-tiles">
             <li className="card">
               <UsageMeter label={t("servers.cpu")} percent={cpuPercent(m)} detail={m.cpu ? t("servers.coresCount", { count: m.cpu.cores }) : undefined} stale={d.stale} />
             </li>
@@ -147,7 +147,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
     >
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {running.length + jobs.length > 0 ? (
-        <ul className="machine-now">
+        <ul className="plain-list machine-now">
           {running.slice(0, SHOWN).map((it) => (
             <li key={it.id}>
               <div>

@@ -23,11 +23,6 @@
 .tracker-blocked {
   margin: var(--space-16) 0;
 }
-.tracker-blocked-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .tracker-blocked-list li {
   display: flex;
   flex-wrap: wrap;
@@ -46,9 +41,6 @@
   justify-items: start;
 }
 .tracker-columns {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   gap: var(--space-12);
   container-type: inline-size;

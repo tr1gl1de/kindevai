@@ -7,6 +7,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
+import { doneIcon } from "../../ui/icons";
 import { Kibi } from "../../ui/Kibi";
 import { DURATION, play } from "../../ui/motion/motion";
 import { useNotify } from "../../ui/notify";
@@ -139,7 +140,7 @@ function StepRow({ step, number, open, onToggle, fact, children }: {
   return (
     <li data-step={step.id} data-state={step.done ? "done" : open ? "open" : "todo"}>
       <span ref={mark} className="setup-mark" aria-hidden="true">
-        {step.done ? <Icon size={16}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon> : number}
+        {step.done ? <Icon of={doneIcon} size={16} /> : number}
       </span>
       <div className="setup-step">
         <h2 className="heading-text">

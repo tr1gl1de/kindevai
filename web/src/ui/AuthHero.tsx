@@ -20,7 +20,7 @@ export function AuthHero({ title, mark = "kibi" }: { title: string; mark?: AuthM
       {mark === "kibi" && <Kibi mood="idle" />}
       {mark === "error" && (
         <span className="auth-mark-error">
-          <ToneIcon tone="danger" className="auth-mark-icon" />
+          <ToneIcon tone="danger" className="auth-mark-icon" size={32} />
         </span>
       )}
       <PageHeading>{title}</PageHeading>

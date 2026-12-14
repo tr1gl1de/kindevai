@@ -5,6 +5,7 @@ import { Checkbox } from "./Choice";
 import { Dialog } from "./Dialog";
 import { TextField } from "./Field";
 import { Icon } from "./Icon";
+import { filterIcon } from "./icons";
 import { useMediaQuery } from "./useMediaQuery";
 
 /**
@@ -53,7 +54,7 @@ export function FilterBar({ label, lead, active = 0, onClear, children }: {
         </>
       )}
       {children && phone && (
-        <Button icon={<Icon name="filter" />} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Button icon={<Icon of={filterIcon} />} aria-haspopup="dialog" onClick={() => setOpen(true)}>
           {active > 0 ? t("ui.filtersSet", { count: active }) : t("ui.filters")}
         </Button>
       )}

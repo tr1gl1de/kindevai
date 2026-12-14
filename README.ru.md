@@ -1694,7 +1694,8 @@ Kindevai Brand System v1.0: в тексте пишем **Kindevai** (строч�
 `#F9F6EC` (фон), Sage `#899680` (вспомогательная графика). На светлом фоне — `docs/brand/lockup-light.svg`, на тёмном —
 `lockup-dark.svg`; не растягивать, не перекрашивать и не набирать wordmark шрифтом. Веб-интерфейс использует Nunito
 Sans и JetBrains Mono из пакетов Fontsource (SIL Open Font License 1.1) внутри сборки — браузер не загружает шрифты со
-сторонних CDN.
+сторонних CDN. Иконки —
+[Lucide](https://lucide.dev) (ISC), текст лицензии поставляется с приложением: `/third-party-licenses.txt`.
 
 ## Лицензия
 

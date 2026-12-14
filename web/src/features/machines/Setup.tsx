@@ -6,6 +6,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
+import { doneIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { useRunnerAction } from "../runners/api";
 import { machineDocsUrl } from "../runners/install";
@@ -40,7 +41,7 @@ export function Setup({ runner: r, check, onOpen }: { runner: Runner; check: Run
         {steps.map((s) => (
           <li key={s.step} data-state={s.state}>
             <span className="machine-step-mark" aria-hidden="true">
-              {s.state === "done" && <Icon size={16}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon>}
+              {s.state === "done" && <Icon of={doneIcon} size={16} />}
             </span>
             <div>
               <p>

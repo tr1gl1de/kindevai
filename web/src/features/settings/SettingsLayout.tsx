@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
-import { Glyph } from "../../app/NavIcon";
+import { Icon } from "../../ui/Icon";
 import { SectionPages } from "../../app/SectionPages";
 import { sections } from "./sections";
 import "./settingsHub.css";
@@ -21,7 +21,7 @@ export function SettingsLayout() {
           {sections.map(({ name, to, icon }) => (
             <li key={name}>
               <NavLink to={to}>
-                <Glyph>{icon}</Glyph>
+                <Icon of={icon} className="nav-icon" />
                 {t(`settings.${name}`)}
               </NavLink>
             </li>

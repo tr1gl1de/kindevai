@@ -10,6 +10,7 @@ import { BrandLogo } from "../ui/BrandLogo";
 import { Button } from "../ui/Button";
 import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { Icon } from "../ui/Icon";
+import { sidePanelIcon } from "../ui/icons";
 import { Skeleton } from "../ui/Skeleton";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
@@ -71,7 +72,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
             aria-controls="context-panel"
             onClick={panel.toggle}
           >
-            <Icon name="panel" className="menu-icon" />
+            <Icon of={sidePanelIcon} className="menu-icon" />
             <span className="panel-toggle-label">{t("workspace.panelToggle")}</span>
           </Button>
           <UserMenu me={me} themeChoice={!telegram} />

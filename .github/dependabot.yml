@@ -13,7 +13,7 @@ updates:
       web:
         patterns: ["*"]
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/go]
     target-branch: dev
     schedule: { interval: weekly }
   - package-ecosystem: docker

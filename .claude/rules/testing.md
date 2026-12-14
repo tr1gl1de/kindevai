@@ -39,6 +39,10 @@ paths:
 - Integration tests needing Docker use the worktree's `COMPOSE_PROJECT_NAME` and are torn down with
   `docker compose down -v --remove-orphans` even on failure (`make test-integration` does this).
 - A test for every acceptance criterion; a regression test for every bug fix.
+- CI (KIN-355): the check `test` is green only when every part of `go-tests` and `web-tests` is. `make test-integration`
+  runs the packages that have `//go:build integration` test files. A test that reads files outside its own half of the
+  repo (a Go test reading `web/`, any test reading `docs/`) needs those paths in `scripts/ci-changes.sh`, or a PR that
+  changes only them skips it.
 
 ## Visual regression suite (KIN-155) — `make test-visual`
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo

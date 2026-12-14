@@ -1,0 +1,23 @@
+// KIN-333: the development gallery's entry (gallery.html). The same base styles and fonts as main.tsx, and no server.
+import "../styles.css";
+import "@fontsource-variable/nunito-sans/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
+import { createInstance } from "i18next";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { readLaunch } from "../features/telegram/webapp";
+import { resources } from "../i18n/resources";
+import { Gallery } from "./Gallery";
+import { drawStates } from "./states";
+
+const LOCALE_KEY = "kindevai.locale"; // i18n LOCALE_STORAGE_KEY: that module loads the catalogues the app's way
+readLaunch(); // Telegram's colours when the address carries them, as in the Mini App
+const i18n = createInstance();
+i18n.on("languageChanged", (lng) => void (document.documentElement.lang = lng));
+await i18n.use(initReactI18next).init({ resources, lng: (localStorage.getItem(LOCALE_KEY) ?? navigator.language).startsWith("ru") ? "ru" : "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+drawStates();
+createRoot(document.getElementById("root")!).render(
+  <I18nextProvider i18n={i18n}>
+    <Gallery />
+  </I18nextProvider>,
+);

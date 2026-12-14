@@ -15,7 +15,7 @@ const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
 /** The modules a file names, as paths under src without the extension; packages are left out. */
 function imports(file: string): string[] {
   return [...read(file).matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\.[^"'?]+)/g)]
-    .map((m) => posix.normalize(posix.join(dirname(file), m[1]!)).replace(/\.tsx?$/, ""))
+    .map((m) => posix.normalize(posix.join(dirname(file), m[1]!)).replace(/\.[jt]sx?$/, ""))
     .filter((m) => !m.endsWith(".css"));
 }
 
@@ -27,6 +27,12 @@ describe("layers of the interface", () => {
   it("puts every module of ui/ into one layer, or among the helpers", () => {
     const modules = sources.filter((f) => f.startsWith("ui/")).map((f) => f.replace(/\.tsx?$/, ""));
     expect([...listed].sort()).toEqual(modules.sort());
+  });
+
+  it("imports only modules of ui/ that have a layer, so none slips past the next rule", () => {
+    const known = new Set<string>(listed);
+    const offenders = sources.flatMap((f) => imports(f).filter((m) => /^ui(\/|$)/.test(m) && !known.has(m)).map((m) => `${f} -> ${m}`));
+    expect(offenders).toEqual([]);
   });
 
   it("never imports a higher layer from a lower one", () => {
@@ -42,7 +48,7 @@ describe("layers of the interface", () => {
   it("keeps ui/ free of features and of the shell", () => {
     const offenders = sources
       .filter((f) => f.startsWith("ui/"))
-      .flatMap((f) => imports(f).filter((m) => /^(features|app|gallery)\//.test(m)).map((m) => `${f} -> ${m}`));
+      .flatMap((f) => imports(f).filter((m) => /^(features|app|gallery)(\/|$)/.test(m)).map((m) => `${f} -> ${m}`));
     expect(offenders).toEqual([]);
   });
 });
@@ -50,13 +56,13 @@ describe("layers of the interface", () => {
 describe("controls written by hand", () => {
   const kinds = [
     /<button[\s>]/g,
-    /type="(?:checkbox|radio)"/g,
+    /type=\{?["'`](?:checkbox|radio)["'`]/g,
     /<select[\s>]/g,
     /<progress[\s>]/g,
-    /className="spinner[ "]/g,
-    /className=(?:"|\{`)badge[ "`]/g,
+    /className=\{?["`](?:[\w-]+ )*spinner[ "`]/g,
+    /className=\{?["`](?:[\w-]+ )*badge[ "`]/g,
   ];
-  const folder = (f: string) => /^(features\/[^/]+|app|i18n)\//.exec(f)?.[1];
+  const folder = (f: string) => /^(features\/[^/]+|(?!ui\/|gallery\/)[^/]+)\//.exec(f)?.[1];
   const counts = new Map<string, number[]>();
   for (const f of sources) {
     const at = folder(f);

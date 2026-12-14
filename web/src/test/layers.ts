@@ -5,19 +5,68 @@
  */
 export const LAYERS = {
   /** One element with its states; knows nothing of what surrounds it. */
-  atom: ["Badge", "BrandLogo", "Button", "Card", "CliText", "Icon", "Kibi", "RelativeTime", "Skeleton"],
+  atom: [
+    "Badge",
+    "BrandLogo",
+    "Button",
+    "Card",
+    "CliText",
+    "Icon",
+    "Kibi",
+    "RelativeTime",
+    "Skeleton",
+  ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
-  molecule: ["Command", "CopyButton", "DescriptionList", "Field", "Intro", "Menu", "Meter", "Segmented", "Tabs", "Toolbar", "feedback", "notify"],
+  molecule: [
+    "Command",
+    "CopyButton",
+    "DescriptionList",
+    "Field",
+    "Intro",
+    "Menu",
+    "Meter",
+    "Segmented",
+    "Tabs",
+    "Toolbar",
+    "feedback",
+    "notify",
+  ],
   /** A part of a screen with its own behaviour: a list, a dialog, a chart. */
   organism: [
-    "AuthHero", "ConfirmDialog", "ContextPanelSlot", "DataList", "DataTable", "Dialog", "FilterBar", "FormDialog", "FormFooter", "PageHeader", "unsaved",
-    "chart/ChartFrame", "chart/ColumnChart", "chart/LineChart",
+    "AuthHero",
+    "ConfirmDialog",
+    "ContextPanelSlot",
+    "DataList",
+    "DataTable",
+    "Dialog",
+    "FilterBar",
+    "FormDialog",
+    "FormFooter",
+    "PageHeader",
+    "unsaved",
+    "chart/ChartFrame",
+    "chart/ColumnChart",
+    "chart/LineChart",
   ],
 } as const;
 
 export const HELPERS = [
-  "coreErrors", "errors", "form", "format", "intl", "labels", "theme", "useFirstLoad", "useHighlightNew", "useMediaQuery", "useTabRow", "useUrlParams",
-  "motion/PageMotion", "motion/motion", "motion/useEnterMotion", "motion/useListMotion",
+  "coreErrors",
+  "errors",
+  "form",
+  "format",
+  "intl",
+  "labels",
+  "theme",
+  "useFirstLoad",
+  "useHighlightNew",
+  "useMediaQuery",
+  "useTabRow",
+  "useUrlParams",
+  "motion/PageMotion",
+  "motion/motion",
+  "motion/useEnterMotion",
+  "motion/useListMotion",
 ] as const;
 
 /**

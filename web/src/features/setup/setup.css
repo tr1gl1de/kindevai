@@ -62,11 +62,6 @@
   column-gap: var(--space-12);
   min-width: 0;
 }
-.setup-step > h2 {
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
 [data-state="open"] > .setup-step > h2 {
   flex: 1 1 100%;
   font-size: var(--size-h3);
@@ -123,13 +118,6 @@
 .setup-first > p {
   margin: 0;
 }
-.setup-waiting,
-.setup-task {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .setup-waiting > span:last-child {
   flex: 1 1 12rem;
 }
@@ -154,8 +142,6 @@
 }
 .setup-later h2 {
   margin: 0 0 var(--space-8);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .setup-later li {
   display: flex;

@@ -30,7 +30,7 @@ export function StatTile({ label, value, words, delta }: {
   return (
     <li className="stat-tile">
       <article aria-labelledby={id}>
-        <p id={id} className="stat-label">{label}</p>
+        <p id={id} className="muted small">{label}</p>
         <p className={words ? "stat-value stat-words" : "stat-value"}>{value}</p>
         {delta && (
           <p className={`stat-delta delta-${delta.tone}`}>

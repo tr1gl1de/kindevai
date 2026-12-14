@@ -6,29 +6,6 @@
   font-weight: 400;
 }
 .blocker article {
-  display: grid;
-  gap: var(--space-8);
-  min-width: 0;
-}
-.blocker article > * {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.blocker-task {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-12);
-}
-.blocker-key {
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
-}
-.blocker-kind {
-  display: flex;
-  align-items: center;
   gap: var(--space-8);
 }
 .blocker-icon {

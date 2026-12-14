@@ -1,11 +1,6 @@
 .narrow {
   max-width: 480px;
 }
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
 .secret h2:focus,
 .secret h3:focus {
   outline: none;
@@ -216,6 +211,11 @@ legend {
 textarea {
   resize: vertical;
 }
+/* What needs attention, as a surface of its own: the text, the muted text and the links on it follow. */
+.warn-surface,
+.card.warn,
+.level-badge.level-warning,
+.level-badge.level-high,
 .risk-L2,
 .risk-L3,
 .approval-pending {
@@ -233,15 +233,6 @@ textarea {
   margin: 0;
   padding-left: var(--space-16);
   overflow-wrap: anywhere;
-}
-.level-badge.level-warning,
-.level-badge.level-high {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-  border-color: var(--warn-border);
 }
 .level-badge.level-critical {
   background: var(--danger);
@@ -263,11 +254,6 @@ textarea {
   margin-top: 0;
 }
 /* Alert Center (KIN-40) */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 .nav-count {
   flex: none;
   justify-content: center;
@@ -284,8 +270,4 @@ textarea {
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   text-align: center;
-}
-.small {
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
 }

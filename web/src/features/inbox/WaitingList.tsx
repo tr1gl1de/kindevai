@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { Alert, Approval, Blocker } from "../../api/types";
 import { LevelBadge, ToneIcon, type Tone } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { NameText } from "../../ui/CliText";
 import { FormAlert } from "../../ui/feedback";
 import { useListMotion } from "../../ui/motion/useListMotion";
@@ -78,13 +79,12 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
   const lone = item.entries.find((e) => e.type === "alert")?.alert;
   return (
     <li id={itemId(item.key)} tabIndex={-1} className="card inbox-item">
-      <article aria-labelledby={id}>
-        <p className="inbox-about muted small">
-          {blocker?.issue && <span className="inbox-key">{blocker.issue.key}</span>}
+      <article className="item" aria-labelledby={id}>
+        <ItemAbout itemKey={blocker?.issue?.key}>
           <span>{(task ? task.project : lone?.projectName) ?? t("alerts.platform")}</span>
           {!task && lone && <Severity a={lone} />}
           {blocker?.taskState && <TaskStateBadge state={blocker.taskState} />}
-        </p>
+        </ItemAbout>
         <Heading id={id} className="inbox-title touch-links">
           {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
         </Heading>
@@ -198,8 +198,8 @@ function Row({ tone, what, note, facts, action }: {
   return (
     <div className="inbox-row">
       <div className="inbox-icon">{tone && <ToneIcon tone={tone} className="inbox-tone" />}</div>
-      <div className="inbox-text">
-        {what && <p className="inbox-what">{what}</p>}
+      <div className="item">
+        {what && <p className="row inbox-what">{what}</p>}
         {note && <p>{note}</p>}
         <p className="muted small">
           {facts.map((f, i) => (

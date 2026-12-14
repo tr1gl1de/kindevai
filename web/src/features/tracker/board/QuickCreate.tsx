@@ -108,7 +108,7 @@ export function QuickCreate({ projectId, column, onCreated }: {
           {error}
         </p>
       )}
-      <div className="board-create-actions">
+      <div className="actions">
         <Button type="submit" variant="primary" size="sm" loading={create.isPending} loadingText={t("board.creating")}>
           {t("board.create")}
         </Button>

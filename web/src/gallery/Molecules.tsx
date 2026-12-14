@@ -10,6 +10,7 @@ import { FieldGroup } from "../ui/FieldGroup";
 import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
 import { Intro } from "../ui/Intro";
+import { ItemAbout } from "../ui/ItemAbout";
 import { Menu } from "../ui/Menu";
 import { Meter } from "../ui/Meter";
 import { useNotify } from "../ui/notify";
@@ -191,6 +192,14 @@ export function Molecules({ s }: { s: Strings }) {
               <StatTile label={s.states.info} value="2" delta={{ text: s.same, vs: s.vs, dir: 0, tone: "neutral" }} />
               <StatTile label={s.time} value={s.nothingYet} words />
             </StatTiles>
+          </Specimen>
+        </Part>
+        <Part name="ItemAbout">
+          <Specimen wide label={s.filled}>
+            <ItemAbout itemKey="SHOP-12">
+              <span>{s.value}</span>
+              <Badge tone="info">{s.states.info}</Badge>
+            </ItemAbout>
           </Specimen>
         </Part>
         <Part name="Intro">

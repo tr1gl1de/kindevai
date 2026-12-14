@@ -16,13 +16,14 @@ afterEach(() => {
 });
 
 describe("gallery", () => {
-  it.each([["atom", "Atoms"], ["molecule", "Molecules"]] as const)("shows every %s", (layer, page) => {
+  it.each([["atom", "Atoms"], ["molecule", "Molecules"], ["organism", "Organisms"]] as const)("shows every %s", (layer, page) => {
     const code = readFileSync(`src/gallery/${page}.tsx`, "utf8");
     expect(LAYERS[layer].filter((a) => !code.includes(`from "../ui/${a}"`))).toEqual([]);
   });
 
   it.each([
     ["en", "atoms", "Atoms"], ["ru", "atoms", "Атомы"], ["en", "molecules", "Molecules"], ["ru", "molecules", "Молекулы"],
+    ["en", "organisms", "Organisms"], ["ru", "organisms", "Организмы"],
   ] as const)("reads well in %s: %s", async (lang, layer, title) => {
     history.replaceState(null, "", `?layer=${layer}`);
     const { container } = await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>, lang);

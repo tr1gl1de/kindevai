@@ -115,7 +115,7 @@ function Running({ id }: { id: string }) {
   const says = asks ? "approve" : state === "BLOCKED" ? "blocked" : state === "CREATED" || state === "ANALYZING" ? "planning" : "working";
   return (
     <>
-      <output className="setup-task">
+      <output className="row setup-task">
         <TaskStateBadge state={state} /> <span>{t(`setupGuide.sampleState_${says}`)}</span>
       </output>
       <div className="form-actions">

@@ -76,14 +76,14 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
     body = (
       <>
         <p>{t("trackerImport.intro", { source })}</p>
-        <div className="tracker-import-actions">{preview(t("trackerImport.check"))}</div>
+        <div className="actions">{preview(t("trackerImport.check"))}</div>
       </>
     );
   } else if (imp.state === "previewing") {
     body = (
       <>
         <Loading label={t("trackerImport.reading", { count: imp.counts.found })} />
-        <div className="tracker-import-actions">{cancel}</div>
+        <div className="actions">{cancel}</div>
       </>
     );
   } else if (imp.state === "ready") {
@@ -110,7 +110,7 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
           tone="ok"
         />
         <p className="muted">{t("trackerImport.leave")}</p>
-        <div className="tracker-import-actions">{cancel}</div>
+        <div className="actions">{cancel}</div>
       </>
     );
   } else {
@@ -118,7 +118,7 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
       <>
         {imp.state === "failed" && <p>{t(`trackerImport.error_${imp.error ?? "internal"}`)}</p>}
         <Result imp={imp} />
-        <div className="tracker-import-actions">
+        <div className="actions">
           {imp.canContinue && (
             <Button variant="primary" onClick={() => run.mutate({ action: "start", body: { importId: imp.id } })}
               loading={run.isPending && run.variables.action === "start"} disabled={run.isPending || !available}>
@@ -205,7 +205,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
         </ul>
       </div>
       <Skipped imp={imp} />
-      <div className="tracker-import-actions">
+      <div className="actions">
         {n > 0 && (
           <Button variant="primary" onClick={() => onStart(columns)} loading={busy} disabled={disabled}>
             {t("trackerImport.start", { count: n })}

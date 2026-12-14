@@ -31,7 +31,7 @@ export function UsageMeter({
     // A table cell: the column header names it, so only the bar (named for assistive tech) and its figure show.
     const figure = percent === null ? "—" : percentText(percent, i18n.language);
     return (
-      <div className="server-cell-meter">
+      <div className="line server-cell-meter">
         <Meter label={label} value={percent} valueText={detail && percent !== null ? `${figure} · ${detail}` : figure} tone={stale ? "muted" : meterTone(percent)} size="mini" />
         <span aria-hidden="true">{figure}</span>
       </div>

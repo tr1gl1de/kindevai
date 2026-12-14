@@ -37,13 +37,6 @@
 .session-main {
   min-width: 0;
 }
-.passkey-title,
-.session-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .passkey-name,
 .session-name {
   font-weight: 700;
@@ -99,11 +92,6 @@
 .session-only,
 .session-hint {
   margin: var(--space-12) 0 0;
-}
-.session-hint {
-  color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
 }
 .session-actions {
   display: flex;

@@ -33,7 +33,7 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
   const canDelete = useCanDelete(taskId);
   return (
     <>
-      <ul className="plain-list file-cards" aria-label={t("artifacts.answerFiles")}>
+      <ul className="plain-list stack file-cards" aria-label={t("artifacts.answerFiles")}>
         {files.map((a) => (
           <li key={a.id}>
             <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
@@ -103,7 +103,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
         {shown.map((g) => (
           <section key={`${g.stepId}/${g.fence}`} className="artifact-group" aria-label={groupLabel(t, g, stepTitles)}>
             <h3 className="artifact-group-title">{groupLabel(t, g, stepTitles)}</h3>
-            <ul className="plain-list file-cards">
+            <ul className="plain-list stack file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
                   <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />

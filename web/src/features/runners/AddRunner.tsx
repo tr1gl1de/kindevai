@@ -183,7 +183,7 @@ export function InstallSteps({ enrollment, issued }: { enrollment: ReturnType<ty
       ) : (
         <>
           <p>{t("addRunner.tokenText", { date: formatDateTime(issued.expiresAt, i18n.language) })}</p>
-          <div className="add-runner-token">
+          <div className="row add-runner-token">
             <code className="secret-value link">{issued.token}</code>
             <CopyButton text={issued.token} label={t("runners.copyToken")} failedHint={t("runners.copyFailed")} />
           </div>

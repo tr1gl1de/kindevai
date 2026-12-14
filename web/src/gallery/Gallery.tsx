@@ -3,12 +3,13 @@ import { useTranslation } from "react-i18next";
 import { Segmented } from "../ui/Segmented";
 import { Atoms } from "./Atoms";
 import { Molecules } from "./Molecules";
+import { Organisms } from "./Organisms";
 import { strings } from "./strings";
 import { showTheme, THEMES, type GalleryTheme } from "./theme";
 import "./gallery.css";
 
 /** One page per layer of the interface (test/layers.ts); the address keeps it: gallery.html?layer=molecules. */
-const PAGES = { atoms: Atoms, molecules: Molecules } as const;
+const PAGES = { atoms: Atoms, molecules: Molecules, organisms: Organisms } as const;
 type Layer = keyof typeof PAGES;
 const fromAddress = (): Layer => {
   const layer = new URLSearchParams(location.search).get("layer");

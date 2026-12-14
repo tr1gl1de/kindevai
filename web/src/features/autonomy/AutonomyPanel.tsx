@@ -389,7 +389,7 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
           )}
         </Card>
       ) : (
-        <div className="autonomy-pause">
+        <div className="row autonomy-pause">
           <Button onClick={() => void set(true)} loading={pause.isPending} loadingText={t("form.submitting")}>
             {t("autonomy.pause")}
           </Button>

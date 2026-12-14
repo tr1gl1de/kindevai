@@ -309,7 +309,7 @@ function TextProperty({
         onChange={(e) => setDraft(e.target.value === text ? undefined : { text: e.target.value, base: draft?.base ?? issue })}
       />
       {dirty && (
-        <div className="issue-form-actions">
+        <div className="actions issue-form-actions">
           <Button type="submit" size="sm" loading={!!save.pending} loadingText={t("issue.saving")}>
             {t("issue.save")}
           </Button>
@@ -396,7 +396,7 @@ function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel
   const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
   return (
-    <ul className="plain-list board-card-labels">
+    <ul className="plain-list tags board-card-labels">
       {shown.map((l) => (
         <li key={l.id}>
           <Tag color={safeColor(l.color)}>{l.name}</Tag>
@@ -495,7 +495,7 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
           {t("issue.addLabel")}
         </Button>
       </form>
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         <Button type="submit" form={formId} variant="primary" size="sm" loading={!!save.pending} loadingText={t("issue.saving")}>
           {t("issue.save")}
         </Button>

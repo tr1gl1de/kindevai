@@ -195,7 +195,7 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
   );
   return (
     <>
-      <div className="cli-setup-head">
+      <div className="row cli-setup-head">
         <Heading>{name}</Heading>
         {c.installed && c.version && <span className="muted">{versionOf(c.version)}</span>}
         <Badge tone={TONES[state]}>{t(`cliSetup.state_${state}`)}</Badge>

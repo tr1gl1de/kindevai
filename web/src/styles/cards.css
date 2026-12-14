@@ -56,11 +56,6 @@
 .stat-tile p {
   margin: 0;
 }
-.stat-label {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 /* KIN-179: a value stays on one line ("2 hr 11 min"): h2, or h3 in a narrow tile. */
 .stat-value {
   font-size: var(--size-h2);
@@ -133,14 +128,6 @@
 .segmented label:has(.visually-hidden:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-.card.warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-  border-color: var(--warn-border);
 }
 .project-list {
   list-style: none;

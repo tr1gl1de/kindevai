@@ -105,7 +105,8 @@ func (s *IssueSync) maxAttempts() int {
 	return messaging.Config{}.WithDefaults().MaxAttempts
 }
 
-// MoveOutcomes hears what became of a card's move. Both run after the delivery's own outcome is stored.
+// MoveOutcomes hears what became of a card's move. Both run after the delivery's own outcome is stored. MoveRefused with
+// DeadCode runs in the transaction that buries the message, so it may not call YouTrack.
 type MoveOutcomes interface {
 	// MoveTaken: YouTrack set the state (and may have changed more: a workflow has the last word).
 	MoveTaken(ctx context.Context, projectID, issueID, key string) error
@@ -222,6 +223,9 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	if reject == "" && len(b) > messaging.MaxPayloadBytes {
 		reject = "too_large"
 	}
+	if reject != "" && p.Move {
+		return &domain.ValidationError{Field: "state", Code: reject} // the person is there to be told
+	}
 	now := s.now()
 	target, order := "", IssueOrderingKey(p.Issue)
 	if p.Kind == domain.WriteArticle {
@@ -257,14 +261,14 @@ func (s *IssueSync) HandleDead(ctx context.Context, d messaging.Delivery, _ erro
 		p = writePayload{} // undecodable: fail the write without an alert (its project is unknown)
 	}
 	moved, err := s.Store.MoveIssueWrite(ctx, d.Key, domain.WritePending, domain.WriteFailed, DeadCode, d.Attempt, s.now())
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && !moved) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
-	if p.Move {
+	if p.Move { // also when it was sent and only its end could not be stored: no card waits for ever
 		return s.moveRefused(ctx, p, d.Key, DeadCode, nil)
+	}
+	if err != nil || !moved {
+		return nil
 	}
 	return s.alertFailed(ctx, d.Key, p, DeadCode)
 }
@@ -302,7 +306,17 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		return nil
+		return s.moveTaken(ctx, p, d.Key) // a newer change of the state decides: the card shows what YouTrack has
+	}
+	if p.Move {
+		// Sent already, only its end could not be stored: sending it again might undo what came after it.
+		sent, err := s.Store.MoveIssueWrite(ctx, d.Key, domain.WritePublished, domain.WritePublished, "", d.Attempt, s.now())
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if sent {
+			return s.moveTaken(ctx, p, d.Key)
+		}
 	}
 	if overtaken && p.Kind == domain.WriteComment {
 		p.Text = delayedNote(p.At) + p.Text // YouTrack cannot reorder comments: say this one is late
@@ -331,10 +345,7 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 		if err := s.Store.MarkIssueWrite(ctx, d.Key, domain.WritePublished, "", d.Attempt, s.now()); err != nil {
 			return err
 		}
-		if s.Moves == nil {
-			return nil
-		}
-		return s.Moves.MoveTaken(ctx, p.ProjectID, p.Issue, d.Key)
+		return s.moveTaken(ctx, p, d.Key)
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.Store.MarkIssueWrite(ctx, d.Key, domain.WritePublished, "", d.Attempt, s.now()); err != nil {
@@ -460,6 +471,13 @@ func (s *IssueSync) fail(ctx context.Context, d messaging.Delivery, p writePaylo
 		return fmt.Errorf("recording failure %s: %w", code, err)
 	}
 	return messaging.Permanent(cause)
+}
+
+func (s *IssueSync) moveTaken(ctx context.Context, p writePayload, key string) error {
+	if s.Moves == nil || !p.Move {
+		return nil
+	}
+	return s.Moves.MoveTaken(ctx, p.ProjectID, p.Issue, key)
 }
 
 func (s *IssueSync) moveRefused(ctx context.Context, p writePayload, key, code string, cause error) error {

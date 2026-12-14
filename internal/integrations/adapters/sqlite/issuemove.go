@@ -46,8 +46,11 @@ func (r *Repository) showMoves(ctx context.Context, projectID string) error {
 func (r *Repository) EndMove(ctx context.Context, projectID, issueID, key string, i *domain.BoardIssue, refused, detail string) error {
 	query, args := "DELETE FROM youtrack_moves WHERE project_id = ? AND issue_id = ? AND key = ?", []any{projectID, issueID, key}
 	if refused != "" {
-		query, args = "UPDATE youtrack_moves SET refused = ?, detail = ? WHERE project_id = ? AND issue_id = ? AND key = ?",
-			[]any{refused, detail, projectID, issueID, key}
+		query, args = "UPDATE youtrack_moves SET refused = ?, detail = ?, from_state = coalesce(?, from_state) WHERE project_id = ? AND issue_id = ? AND key = ?",
+			[]any{refused, detail, nil, projectID, issueID, key}
+		if i != nil { // where the card is back: the refusal stays until the issue leaves this state
+			args[2] = i.State
+		}
 	}
 	n, err := rowsOf(r.conn(ctx).ExecContext(ctx, query, args...))
 	if err != nil {

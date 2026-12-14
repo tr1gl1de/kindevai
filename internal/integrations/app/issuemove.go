@@ -119,9 +119,10 @@ func (m *IssueMoves) end(ctx context.Context, projectID, issueID, key, refused, 
 	if err != nil {
 		return err
 	}
-	// Only to show what YouTrack has now. Without an answer the next reading brings it.
+	// Only to show what YouTrack has now. Without an answer the next reading brings it. Not for a dead message: that is
+	// told inside the outbox's transaction.
 	var fresh *domain.BoardIssue
-	if s, err := b.Integrations.YouTrackSettings(ctx); err == nil {
+	if s, err := b.Integrations.YouTrackSettings(ctx); err == nil && refused != DeadCode {
 		if i, err := m.Source.BoardIssue(ctx, s.BaseURL, s.Token, issueID, st.Schema.Field); err == nil {
 			if own, ok := i.Of(st.ShortName); ok && own.ID == issueID {
 				fresh = &own

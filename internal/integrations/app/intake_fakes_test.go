@@ -259,6 +259,14 @@ func (a access) CanManageAI(_ context.Context, projectID, userID string) (bool, 
 	return slices.Contains(a[userID], projectID+":admin"), nil
 }
 
+// CanStartByTag: everybody who may start AI, but for "<project>:off".
+func (a access) CanStartByTag(ctx context.Context, projectID, userID string) (bool, error) {
+	if slices.Contains(a[userID], projectID+":off") {
+		return false, nil
+	}
+	return a.CanRunAI(ctx, projectID, userID)
+}
+
 type users map[string]app.UserRef // by id
 
 func (u users) ByLogin(_ context.Context, login string) (app.UserRef, error) {

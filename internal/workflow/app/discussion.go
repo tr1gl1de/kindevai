@@ -80,7 +80,7 @@ func (s *Service) record(ctx context.Context, e auditapp.Entry) error {
 }
 
 // PostMessage stores the user's message about the task's current plan revision and queues the AI's answer. Only
-// the Owner and the project's admins write (ErrForbidden; domain.ErrNotFound for a project p does not see). A
+// the managers and the member who created the task write (ErrForbidden; domain.ErrNotFound for a project p does not see). A
 // limit refuses the message with a *domain.LimitError, recorded in the audit log.
 func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, text string, attachments ...string) (domain.DiscussionMessage, error) {
 	if err := s.discussionOn(); err != nil {
@@ -122,6 +122,9 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err := lim.Check(inFlight, n, recent, now); errors.As(err, &le) {
 			refused = le
 			return s.limitHit(ctx, p, t, le)
+		}
+		if err := s.startedBy(ctx, t, p.UserID); err != nil {
+			return err
 		}
 		run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
 		m.RunID = run.ID
@@ -204,6 +207,9 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 			refused = le
 			return s.limitHit(ctx, p, t, le)
 		}
+		if err := s.startedBy(ctx, t, p.UserID); err != nil {
+			return err
+		}
 		run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
 		if err := m.Resend(run.ID, now); err != nil {
 			return err
@@ -234,7 +240,7 @@ func (s *Service) discussionTask(ctx context.Context, p auth.Principal, taskID s
 	if err != nil {
 		return t, domain.DiscussionLimits{}, err
 	}
-	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+	if err := s.mayWork(ctx, p, t); err != nil {
 		return t, domain.DiscussionLimits{}, err
 	}
 	if err := discussable(t); err != nil {
@@ -310,7 +316,11 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 		return out, err
 	}
 	out.InFlight, out.Session = inFlight, prev.Session != ""
-	out.CanWrite = (p.Owner || role == RoleOwner || role == RoleProjectAdmin) && discussable(t) == nil
+	why, err := s.workRefusal(ctx, p, role, t)
+	if err != nil {
+		return out, err
+	}
+	out.CanWrite = why == "" && discussable(t) == nil
 	if s.attachmentsOn() == nil {
 		if out.Attachments, err = s.Attachments.MessageAttachments(ctx, t.ID); err != nil {
 			return out, err

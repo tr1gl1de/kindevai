@@ -198,6 +198,9 @@ type StartGate interface {
 	// RequestStart makes sure the Owner is asked.
 	RequestStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) error
 	AuthorizeStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) (StartDecision, error)
+	// TaskStarted is told who starts, re-plans or retries the task or writes in its plan chat, before that has any effect
+	// (KIN-384): the Owner decides the start and the merge of a member's task.
+	TaskStarted(ctx context.Context, t domain.Task, userID string) error
 }
 
 // ErrStartHeld: the task did not start; it waits for the Owner's approval or for the project's pause to end.
@@ -375,13 +378,18 @@ func (s *Service) TaskForIssue(ctx context.Context, projectID, youtrackIssue str
 	return s.Repo.TaskByIssue(ctx, projectID, youtrackIssue)
 }
 
-// RetitleTask follows a changed YouTrack summary; it reports whether the title changed (finished tasks keep theirs).
+// RetitleTask follows a changed YouTrack summary; it reports whether the title changed. A finished task keeps its title,
+// and so does one with a plan (KIN-384): the title is part of what every attempt is told, so the plan's approval must not
+// cover a title written afterwards.
 func (s *Service) RetitleTask(ctx context.Context, taskID, title string) (bool, error) {
 	var changed bool
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, err := s.Repo.Task(ctx, taskID)
 		if err != nil {
 			return err
+		}
+		if t.PlanRevision > 0 {
+			return nil
 		}
 		if changed, err = t.Retitle(title, s.now()); err != nil || !changed {
 			return err

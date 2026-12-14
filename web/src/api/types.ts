@@ -100,6 +100,8 @@ export interface Project {
   name: string;
   /** "owner" for the platform Owner, otherwise the caller's project role. */
   myRole: "owner" | ProjectRole;
+  /** The caller may start agents in the project (KIN-384). */
+  canStartAgent?: boolean;
   createdAt: string;
 }
 
@@ -861,6 +863,8 @@ export interface Approval {
   projectName?: string;
   taskId: string;
   taskTitle: string;
+  /** The login of the member who started the task: the Owner is asked whatever its risk (KIN-384). */
+  startedByMember?: string;
   planRevision: number;
   planHash: string;
   scope: ApprovalScope;
@@ -1003,12 +1007,28 @@ export interface ProjectAutonomy {
   repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
   pause: AutonomyHold | null;
   exposures: { code: AutonomyExposure; repositories: string[] }[];
+  /** Who let members' tasks follow this setting; null: the Owner decides the start and the merge of each (KIN-384). */
+  memberTasks?: AutonomyHold | null;
   canEdit: boolean;
 }
 export interface AutonomyRequest {
   project: AutonomySwitches;
   repositories: Record<string, AutonomySwitches>;
   acknowledged: AutonomyExposure[];
+  /** Left out: unchanged. */
+  memberTasks?: boolean;
+}
+/** GET/PUT /api/projects/{id}/member-starts (KIN-384); decided is false in a project from before the setting. */
+export interface MemberStarts {
+  enabled: boolean;
+  decided: boolean;
+  setBy: string;
+  setAt: string | null;
+  canEdit: boolean;
+}
+/** GET/POST /api/member-starts/notice: the projects whose members cannot start agents and the Owner has not decided. */
+export interface MemberStartsNotice {
+  projects: { id: string; name: string }[];
 }
 export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
 /** GET/PUT /api/tasks/{id}/autonomy. */
@@ -1016,6 +1036,9 @@ export interface TaskAutonomy {
   inForce: AutonomySetting;
   askMe: AutonomyHold | null;
   pause: AutonomyHold | null;
+  /** The member who started the task; memberHeld: the Owner therefore decides its start and its merge (KIN-384). */
+  member?: AutonomyHold | null;
+  memberHeld?: boolean;
   actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
   canEdit: boolean;
 }
@@ -1447,6 +1470,12 @@ export interface TaskDetail {
   planning: PlanningRun | null;
   execution: Execution | null;
   canManage: boolean;
+  /** The caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384). */
+  canWork?: boolean;
+  /** Why a member may not. */
+  whyNot?: "member_starts_off" | "not_your_task";
+  /** The login of whoever started the agent last, or created the task before any start. */
+  startedBy?: string;
   /** The caller may merge pull requests without CI checks (KIN-113: the Owner only). */
   canMergeWithoutCI?: boolean;
   time: TaskTime;

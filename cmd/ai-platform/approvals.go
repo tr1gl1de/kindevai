@@ -10,9 +10,11 @@ import (
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	approvalswf "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
+	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	projectshttp "github.com/tr1gl1de/kindevai/internal/projects/adapters/httpapi"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -38,11 +40,12 @@ type approvalsModule struct {
 func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *auditModule, integ *integrationsModule,
 	logger *slog.Logger) *approvalsModule {
 	tx := db.Transactor{DB: inst.DB}
-	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB)}
+	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(inst.DB), Users: userDirectory{identitydb.NewUserRepository(inst.DB)}}
 	apv := &approvalsapp.Service{
 		Repo:     approvalsdb.New(inst.DB),
 		Projects: approvalProjects{projectsSvc},
-		Autonomy: approvalsdb.New(inst.DB), // KIN-291
+		Autonomy: approvalsdb.New(inst.DB),      // KIN-291
+		Starters: approvalProjects{projectsSvc}, // KIN-384
 		Facts:    autonomyFacts{repos: integ.Service, tracker: trackerdb.New(inst.DB)},
 		Tx:       tx,
 		Audit:    audit.Service,
@@ -89,6 +92,18 @@ func (c taskAccess) Visible(ctx context.Context, p auth.Principal) (map[string]s
 	return out, nil
 }
 
+// Starter is the projects context's one rule for starting agents (KIN-384).
+func (c taskAccess) Starter(ctx context.Context, projectID, userID string) (workflowapp.Starter, error) {
+	who, err := c.svc.Starter(ctx, projectID, userID)
+	return workflowapp.Starter(who), err
+}
+
+// Starter is taskAccess.Starter for the approvals context.
+func (c approvalProjects) Starter(ctx context.Context, projectID, userID string) (approvalsapp.StarterRef, error) {
+	who, err := c.svc.Starter(ctx, projectID, userID)
+	return approvalsapp.StarterRef(who), err
+}
+
 // approvalProjects gives the approvals context the projects visible to a user, with their role.
 type approvalProjects struct{ svc *projectsapp.Service }
 
@@ -102,4 +117,13 @@ func (c approvalProjects) Visible(ctx context.Context, p auth.Principal) ([]appr
 		out = append(out, approvalsapp.ProjectRef{ID: v.Project.ID, Name: string(v.Project.Name), Role: v.MyRole})
 	}
 	return out, nil
+}
+
+// wireProjectStepUp guards letting members start agents (KIN-384).
+func wireProjectStepUp(modules []server.Module, stepUp projectshttp.StepUpFunc) {
+	for _, m := range modules {
+		if h, ok := m.(*projectshttp.Handler); ok {
+			h.StepUp = stepUp
+		}
+	}
 }

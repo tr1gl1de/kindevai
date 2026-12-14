@@ -139,6 +139,23 @@ func (r *Repository) PlanningRunsHeldBy(ctx context.Context, runnerID string) ([
 		ORDER BY created_at, rowid`, runnerID)
 }
 
+// StartsSince counts the planner runs and the retries (a person's plan revision) userID started in the project.
+func (r *Repository) StartsSince(ctx context.Context, projectID, userID string, since time.Time) (time.Time, int, error) {
+	var first sql.NullString
+	var n int
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT min(at), count(*) FROM (
+		SELECT p.created_at AS at FROM planning_runs p JOIN tasks t ON t.id = p.task_id
+		WHERE t.project_id = ?1 AND p.created_by = ?2 AND p.kind = 'plan' AND p.created_at >= ?3
+		UNION ALL
+		SELECT v.created_at FROM task_plan_revisions v JOIN tasks t ON t.id = v.task_id
+		WHERE t.project_id = ?1 AND v.created_by = ?2 AND v.created_at >= ?3)`, projectID, userID, ts(since)).Scan(&first, &n)
+	if err != nil || n == 0 {
+		return time.Time{}, 0, err
+	}
+	at, err := time.Parse(tsFormat, first.String)
+	return at, n, err
+}
+
 // PlanningRunsSince counts the project's runs created at or after since.
 func (r *Repository) PlanningRunsSince(ctx context.Context, projectID string, since time.Time) (int, error) {
 	var n int

@@ -226,6 +226,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
 	apv.HTTP.StepUp = stepUp.HTTP.RequireStepUp                                                     // KIN-291 loosening the agents' autonomy
+	wireProjectStepUp(modules, stepUp.HTTP.RequireStepUp)                                           // KIN-384 letting members start agents
 	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App
 	// KIN-199: the Owner's post-recovery review of what was created, revoked through each context.
 	modules = append(modules, newSecurityReview(audit, identity, modules, apv.Workflow, stepUp.HTTP.RequireStepUp, logger))

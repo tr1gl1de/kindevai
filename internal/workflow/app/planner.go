@@ -35,6 +35,9 @@ type PlanningRepository interface {
 	// PlanningRunsHeldBy lists the RUNNING runs whose current attempt is the runner's.
 	PlanningRunsHeldBy(ctx context.Context, runnerID string) ([]string, error)
 	// PlanningRunsSince counts the project's runs created at or after since (KIN-85 auto-start cap).
+	// StartsSince counts the planner runs and the retries userID started in the project at or after since, with the time of
+	// the first one.
+	StartsSince(ctx context.Context, projectID, userID string, since time.Time) (first time.Time, n int, err error)
 	PlanningRunsSince(ctx context.Context, projectID string, since time.Time) (int, error)
 }
 
@@ -75,23 +78,23 @@ type contextPayload struct {
 	RunID string `json:"runId"`
 }
 
-// StartPlanning asks the planner for a plan (Owner or the project's admin): a CREATED or FAILED task, or one with a
+// StartPlanning asks the planner for a plan (the managers, or the member who created the task): a CREATED or FAILED task, or one with a
 // plan not yet running (READY, AWAITING_APPROVAL: replanning creates a new revision), goes to ANALYZING with a new
 // planning run. A task linked to a YouTrack issue first has its context read through the outbox. A replan continues
 // the previous planner session when it runs on the same runner and CLI.
 func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
-	if s.DemoPlanner {
-		return s.RunMock(ctx, p, taskID, MockScenarios[0])
-	}
-	if s.Planning == nil {
+	if s.Planning == nil && !s.DemoPlanner {
 		return domain.Task{}, ErrPlannerUnavailable
 	}
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+	if err := s.mayWork(ctx, p, t); err != nil {
 		return domain.Task{}, err
+	}
+	if s.DemoPlanner {
+		return s.runMock(ctx, p, t, MockScenarios[0])
 	}
 	return s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
 		prev, err := s.Planning.LatestPlanningRun(ctx, t.ID)
@@ -111,7 +114,10 @@ func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID st
 		default:
 			return fmt.Errorf("task %s: plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 		}
-		return s.createPlanningRun(ctx, t, p.UserID, prev, now)
+		if err := s.createPlanningRun(ctx, t, p.UserID, prev, now); err != nil {
+			return err
+		}
+		return s.recordStart(ctx, p, *t, "plan")
 	})
 }
 
@@ -119,6 +125,9 @@ func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID st
 // a task linked to a YouTrack issue first has its context read through the outbox, a local card's context is read
 // at once in the transaction (KIN-242).
 func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, requestedBy string, prev domain.PlanningRun, now time.Time) error {
+	if err := s.starting(ctx, *t, requestedBy); err != nil {
+		return err
+	}
 	issue := t.Issue()
 	youtrack := issue.Provider == domain.IssueProviderYouTrack
 	prepare := youtrack && s.IssueContext != nil && s.Outbox != nil
@@ -211,7 +220,11 @@ func (s *Service) AutoStartPlanning(ctx context.Context, taskID, requestedBy str
 			}
 			return s.createPlanningRun(ctx, t, requestedBy, domain.PlanningRun{}, now)
 		})
-		if err == nil {
+		var limit *domain.LimitError
+		switch {
+		case errors.As(err, &limit): // refused before anything was written
+			out, err = AutoPlanRateLimited, nil
+		case err == nil:
 			out = AutoPlanStarted
 		}
 		return err
@@ -369,7 +382,7 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
 			return err
 		}
-		files, err := s.cardFiles(ctx, t) // the card's files (KIN-250), delivered like the plan chat's
+		files, err := s.filesAtStart(ctx, t, run) // the card's files (KIN-250), delivered like the plan chat's
 		if err != nil {
 			return err
 		}

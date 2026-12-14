@@ -63,6 +63,15 @@ func (s *Service) RunMock(ctx context.Context, p auth.Principal, taskID, scenari
 	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
 		return domain.Task{}, err
 	}
+	return s.runMock(ctx, p, t, scenario)
+}
+
+// runMock is RunMock for a caller that checked p's rights.
+func (s *Service) runMock(ctx context.Context, p auth.Principal, t domain.Task, scenario string) (domain.Task, error) {
+	taskID := t.ID
+	if err := s.Tx.InTx(ctx, func(ctx context.Context) error { return s.starting(ctx, t, p.UserID) }); err != nil {
+		return domain.Task{}, err
+	}
 	repos, err := s.Projects.Repositories(ctx, t.ProjectID)
 	if err != nil {
 		return domain.Task{}, err

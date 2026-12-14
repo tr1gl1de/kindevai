@@ -125,6 +125,11 @@ func (h Hooks) PlanAccepted(ctx context.Context, t wf.Task, rev wf.PlanRevision)
 	return h.Svc.PlanAccepted(ctx, planEvent(t, rev))
 }
 
+// TaskStarted remembers a member who starts the task: the Owner then decides its start and merge (KIN-384).
+func (h Hooks) TaskStarted(ctx context.Context, t wf.Task, userID string) error {
+	return h.Svc.TaskStarted(ctx, t.ProjectID, t.ID, userID)
+}
+
 // PlanNeedsOwner, RequestStart and AuthorizeStart implement the workflow's StartGate (KIN-291).
 func (h Hooks) PlanNeedsOwner(ctx context.Context, t wf.Task, rev wf.PlanRevision) (bool, error) {
 	return h.Svc.PlanNeedsOwner(ctx, planEvent(t, rev))

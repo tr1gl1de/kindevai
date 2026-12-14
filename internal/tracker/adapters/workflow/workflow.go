@@ -44,7 +44,12 @@ func (a Adapter) StartForIssue(ctx context.Context, r trackerapp.RunRequest) (st
 	id, err := a.WF.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID,
 		IssueKey: r.IssueKey, Title: r.Title, Repository: r.Repository, Principal: principal(r.Actor)})
 	var ve *workflow.ValidationError
+	var limit *workflow.LimitError
 	switch {
+	case errors.As(err, &limit):
+		return "", &trackerapp.StartLimitError{Limit: limit.Limit, RetryAfter: limit.RetryAfter}
+	case errors.Is(err, workflowapp.ErrForbidden):
+		return "", fmt.Errorf("%w: %w", trackerapp.ErrRunForbidden, err)
 	case errors.Is(err, workflowapp.ErrIssueTaskActive):
 		return "", trackerapp.ErrRunActive
 	case errors.Is(err, workflowapp.ErrPlannerUnavailable):
@@ -108,7 +113,7 @@ func (a Adapter) CancelForIssue(ctx context.Context, issueID string, actor proje
 		return nil
 	}
 	err = a.Cancel(ctx, principal(actor), t.TaskID, "the card was moved out of the agent's columns")
-	if errors.Is(err, workflowapp.ErrForbidden) { // only the Owner and the project's admins stop the agent
+	if errors.Is(err, workflowapp.ErrForbidden) { // a member stops only the tasks they created
 		return fmt.Errorf("%w: %w", tracker.ErrForbidden, err)
 	}
 	return err

@@ -13,10 +13,12 @@ type memRepo struct {
 	mu       sync.Mutex
 	projects map[string]domain.Project
 	members  map[[2]string]domain.Membership
+	starts   map[string]domain.MemberStarts
 }
 
 func newMemRepo() *memRepo {
-	return &memRepo{projects: map[string]domain.Project{}, members: map[[2]string]domain.Membership{}}
+	return &memRepo{projects: map[string]domain.Project{}, members: map[[2]string]domain.Membership{},
+		starts: map[string]domain.MemberStarts{}}
 }
 
 func (r *memRepo) Create(_ context.Context, p domain.Project) error {
@@ -68,6 +70,7 @@ func (r *memRepo) Membership(_ context.Context, pid, uid string) (domain.Members
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m, ok := r.members[[2]string{pid, uid}]
+	m.Starts = r.starts[pid]
 	return m, ok, nil
 }
 
@@ -139,4 +142,30 @@ func (m *memAudit) Record(_ context.Context, e auditapp.Entry) error {
 	defer m.mu.Unlock()
 	m.entries = append(m.entries, e)
 	return nil
+}
+
+func (r *memRepo) MemberStarts(_ context.Context, pid string) (domain.MemberStarts, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.starts[pid], nil
+}
+
+func (r *memRepo) SaveMemberStarts(_ context.Context, pid string, m domain.MemberStarts) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.starts[pid] = m
+	return nil
+}
+
+func (r *memRepo) UndecidedMemberStarts(context.Context) ([]domain.Project, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sorted(func(p domain.Project) bool {
+		for k, m := range r.members {
+			if k[0] == p.ID && m.Role == domain.RoleMember {
+				return !r.starts[p.ID].Decided && !r.starts[p.ID].NoticeDismissed
+			}
+		}
+		return false
+	}), nil
 }

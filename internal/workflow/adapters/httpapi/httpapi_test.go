@@ -463,3 +463,10 @@ func TestChooseARepositoryForATask(t *testing.T) {
 		t.Fatalf("a repository of another project = %d %+v", c, e)
 	}
 }
+
+// Starter: the role "starter" is a member of a project that lets its members start agents.
+func (a access) Starter(_ context.Context, projectID, userID string) (app.Starter, error) {
+	role := a[userID][projectID]
+	manager := role == app.RoleOwner || role == app.RoleProjectAdmin
+	return app.Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter"}, nil
+}

@@ -200,9 +200,9 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
                       {r.icon}
                       <span className="palette-name">
                         {r.label}
-                        {r.hint && <span className="palette-hint"> {r.hint}</span>}
+                        {r.hint && <span className="palette-hint muted small"> {r.hint}</span>}
                       </span>
-                      {r.status && <span className="palette-status">{r.status}</span>}
+                      {r.status && <span className="palette-status muted small">{r.status}</span>}
                     </Link>
                   </CommandItem>
                 ))}

@@ -123,7 +123,7 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
           {formatBytes(a.size, i18n.language)} · {kindName(t, a)} ·{" "}
           <RelativeTime iso={a.createdAt} />
         </p>
-        <div className="file-card-actions">
+        <div className="row file-card-actions">
           <DownloadLink taskId={taskId} a={a} variant="secondary" />
           {items.length > 0 && <Menu label={t("artifacts.moreActions", { name: a.name })} items={items} />}
         </div>

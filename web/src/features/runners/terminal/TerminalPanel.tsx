@@ -251,7 +251,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
   }
 
   return (
-    <section className="terminal-panel" aria-labelledby={headingId} ref={panelRef}>
+    <section className="stack terminal-panel" aria-labelledby={headingId} ref={panelRef}>
       <div className="terminal-head">
         <h3 id={headingId}>{t("screenLabel", { name: runnerName })}</h3>
         <p className="terminal-state" aria-live="polite">

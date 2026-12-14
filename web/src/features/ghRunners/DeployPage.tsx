@@ -153,7 +153,7 @@ function StepList({ current }: { current: Step }) {
 function Nav({ onBack, onNext }: { onBack?: () => void; onNext: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="form-actions gh-nav">
+    <div className="form-actions">
       <Button variant="primary" onClick={onNext}>
         {t("ghDeploy.next")}
       </Button>
@@ -192,7 +192,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
   const chosen = list.find((r) => r.id === form.nodeId);
   return (
     <>
-      <div className="gh-row">
+      <div className="row gh-row">
         <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
           <option value="">{t("ghDeploy.chooseServer")}</option>
           {list.map((r) => (
@@ -677,7 +677,7 @@ function ReviewStep({
         <CopyButton text={runsOn} label={t("ghDeploy.copyRunsOn")} failedHint={t("ghDeploy.copyFailed")} />
       </div>
       <FormAlert message={error} />
-      <div className="form-actions gh-nav">
+      <div className="form-actions">
         <Button variant="primary" loading={busy} loadingText={t("ghDeploy.deploying")} disabled={checking} onClick={() => start({ oversubscription: false, criticalApps: false })}>
           {t("ghDeploy.deploy", { count: req.count })}
         </Button>

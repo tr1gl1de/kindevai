@@ -98,7 +98,7 @@ function WindowRow({
             </Checkbox>
           ))}
         </FieldGroup>
-        <div className="gh-times">
+        <div className="row gh-times">
           <TextField
             type="time"
             measure="short"

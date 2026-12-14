@@ -50,6 +50,12 @@ export default defineConfig({
               // KIN-284: what one page uses of them (the audit log's endless list) stays with that page.
               test: /^(?!.*\/(useInfiniteQuery|infiniteQueryObserver|useMutationState)\.js$).*\/node_modules\/(react|react-dom|scheduler|react-router|@tanstack\/query-core|@tanstack\/react-query|i18next|react-i18next|use-sync-external-store|cookie|set-cookie-parser)\//,
             },
+            {
+              // KIN-340: the parts every first visit loads anyway, in one file: 26 small files fewer, and 4.7 kB less of the
+              // glue between them (484.1 -> 479.4 kB). Add only what the sign-in page, the shell or the Overview uses.
+              name: "ui",
+              test: /\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|motion\/(PageMotion|motion|useEnterMotion))\.tsx?$/,
+            },
           ],
         },
       },

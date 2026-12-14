@@ -1,0 +1,70 @@
+/* KIN-340: how things stand and the small kinds of text, one rule each. A feature adds its own class where its place needs
+   another gap or margin; it comes later in the cascade, so it wins. */
+
+/* Side by side, wrapping, on one middle line: an icon, a name, a badge, a button. */
+.row,
+.card-actions,
+.data-list-actions,
+.cli-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+/* An icon or a spinner with its text: the text may take more lines, never a line under the icon. */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+/* Buttons of one thing. */
+.actions,
+.form-actions,
+.error-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+/* Small things of one kind: labels, the buttons of a table row. */
+.tags,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+/* Under each other; long text may not widen the place. */
+.stack {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+/* An item of a list of work (Waiting for you, Blockers, the queues): its lines bring no margins of their own. */
+.item {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.item > * {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.item-about {
+  gap: var(--space-4) var(--space-8);
+}
+/* A heading no larger than the text it stands over. */
+.heading-text {
+  margin: 0;
+}
+.heading-text.heading-text {
+  font-size: var(--size-body); /* also in a card, whose headings are larger */
+  line-height: var(--leading-body);
+}
+.small {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tiny {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}

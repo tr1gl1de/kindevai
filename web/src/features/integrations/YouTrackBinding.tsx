@@ -99,7 +99,7 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
       {!current && <p className="muted">{t("integrations.youtrackLinkHint")}</p>}
       {unconnected && <p className="muted">{t("integrations.youtrackNotConnected")}</p>}
       {!unconnected && (
-        <div className="choice-state">
+        <div className="row choice-state">
           <div className="muted">
             <output aria-busy={reading}>{reading && t("integrations.youtrackReading")}</output>
             {!reading && data?.readAt && <>{t("integrations.youtrackReadAt")} <RelativeTime iso={data.readAt} /></>}

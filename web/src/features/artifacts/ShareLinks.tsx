@@ -35,7 +35,7 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
   const live = q.data?.shares ?? [];
   return (
     <section className="share-links" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="share-links-title">
+      <h3 id={`${id}-title`} className="heading-text share-links-title">
         {t("artifacts.shares.title")}
       </h3>
       <p className="muted small">{t("artifacts.shares.intro")}</p>
@@ -58,7 +58,7 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
       {url && (
         <div className="share-created" aria-live="polite">
           <label htmlFor={`${id}-url`}>{t("artifacts.shares.created")}</label>
-          <div className="share-url">
+          <div className="actions share-url">
             <Input id={`${id}-url`} className="share-url-input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
             <CopyButton text={url} failedHint={t("artifacts.shares.copyFailed")} />
           </div>

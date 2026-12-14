@@ -143,7 +143,7 @@ function Needs({ runner: r, check }: { runner: Runner; check: RunnerCheck | unde
     return null;
   }
   return (
-    <div className="machine-needs">
+    <div className="row machine-needs">
       <span>{shown.map((s) => t(`machines.need_${s}`)).join(", ")}</span>
       <Link className={buttonClass("secondary", "sm")} to={`/machines/${encodeURIComponent(r.id)}`} aria-label={t("machines.setUpNamed", { name: r.hostname })}>
         {t("machines.setUp")}

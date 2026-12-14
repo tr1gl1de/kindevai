@@ -40,7 +40,7 @@ export function First({ step, children, onOpen }: { step: StepId; children: Reac
 /** A wait, announced, with a spinner. */
 export function Waiting({ children }: { children: ReactNode }) {
   return (
-    <output className="setup-waiting">
+    <output className="row setup-waiting">
       <Spinner />
       <span>{children}</span>
     </output>

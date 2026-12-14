@@ -95,12 +95,7 @@
   color: var(--text);
 }
 .board-column-count[data-wip="over"] {
-  background: var(--warn-bg);
   border-color: var(--warn-border);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
 }
 .board-wip-warning {
   margin: 0;
@@ -301,11 +296,6 @@
   flex: none;
   margin-top: var(--hairline);
 }
-.board-card-labels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
 .board-card-labels li {
   display: flex; /* no line of text around the tag, so the row is as tall as the tag */
   min-width: 0;
@@ -347,11 +337,6 @@
 }
 .board-create input {
   width: 100%;
-}
-.board-create-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 
 /* ---- phones and the Mini App: one column, chosen with the switcher */
@@ -434,11 +419,6 @@
 .issue-page .card ol {
   overflow-wrap: anywhere;
 }
-.issue-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 
 /* description editor */
 .issue-editor {
@@ -483,12 +463,6 @@
 }
 
 /* agent */
-.issue-task {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .issue-blocked {
   margin-bottom: var(--space-12);
   padding: var(--space-8) var(--space-12);
@@ -614,9 +588,6 @@
   background: var(--bg);
 }
 .issue-comment-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-4) var(--space-12);
 }
 .issue-comment-head > .menu-wrap {

@@ -155,7 +155,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
     <>
       {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
       {th.inFlight && (
-        <p className="discussion-busy" aria-live="polite">
+        <p className="line" aria-live="polite">
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
@@ -387,7 +387,7 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
         <AttachmentPicker items={att.items} onAdd={att.add} onRemove={att.remove} limits={th.attachmentLimits}
           disabled={post.isPending} />
       )}
-      <div className="discussion-actions">
+      <div className="row discussion-actions">
         <span className={`discussion-counter${count > max ? " over" : ""}`}>
           {t("planDiscussion.counter", { n: count, max })}
         </span>

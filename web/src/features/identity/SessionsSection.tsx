@@ -91,7 +91,7 @@ export function SessionsSection() {
           ))}
         </ul>
         {others.length === 0 && <p className="muted session-only">{t("security.sessions.onlyThis")}</p>}
-        <p className="session-hint">{t("security.sessions.networkHint")}</p>
+        <p className="session-hint muted tiny">{t("security.sessions.networkHint")}</p>
       </>
     );
   }
@@ -155,7 +155,7 @@ function SessionRow({ session: s, onSignOut }: { session: AccountSession; onSign
         {MOBILE.has(s.os) ? <PhoneIcon /> : <ComputerIcon />}
       </span>
       <div className="session-main">
-        <div className="session-title">
+        <div className="row session-title">
           <span className="session-name">{name}</span>
           {s.current && <Badge tone="success">{t("security.sessions.current")}</Badge>}
           <Badge>{t(`security.sessions.via_${s.via}`)}</Badge>

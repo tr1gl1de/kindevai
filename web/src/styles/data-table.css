@@ -254,12 +254,6 @@ tr:has(+ .details-row-line) > td {
   position: relative;
   margin-top: var(--space-4);
 }
-.data-list-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .data-list-row > .row-details {
   flex-basis: 100%;
   min-width: 0;

@@ -31,12 +31,6 @@
   height: 32px;
 }
 /* A command to run, as code on its own line with its copy button under it; the code wraps only between words. */
-.cli-command {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .cli-command code {
   flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
   min-width: 0;

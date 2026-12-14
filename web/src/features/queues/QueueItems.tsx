@@ -6,6 +6,7 @@ import { Badge } from "../../ui/Badge";
 import { CliText, Name } from "../../ui/CliText";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { coarse, isHeld, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
@@ -44,19 +45,18 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
             <span className="visually-hidden">{t("queues.position", { n: it.position })}</span>
           </span>
         )}
-        <div className="queue-item-body">
-          <p className="queue-item-head">
+        <div className="item">
+          <p className="row item-about">
             <Link id={title} className="queue-item-title touch-link" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
             <PriorityBadge priority={it.priority} />
           </p>
-          <p className="muted small queue-item-meta">
-            {it.issue && <span className="queue-item-key">{it.issue.key}</span>}
+          <ItemAbout itemKey={it.issue?.key}>
             {project && <span>{project}</span>}
             {it.phase && <span>{t(`queues.phase_${it.phase}`)}{it.stepTitle ? `: ${it.stepTitle}` : ""}</span>}
             {it.agent && <span>{agentLabel(t, it.agent)}</span>}
             {showRunner && runner && <Name>{names.runner(runner)}</Name>}
-          </p>
-          <p className="queue-item-state">
+          </ItemAbout>
+          <p className="row item-about">
             <State it={it} duration={duration} />
           </p>
           {detail && <p className="muted small queue-item-detail" lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
@@ -131,9 +131,9 @@ export function GroupWork({ running, queued, names, showRunner }: {
   const { t } = useTranslation();
   return (
     <>
-      <h3 className="queue-sub">{t("queues.running")}</h3>
+      <h3 className="heading-text queue-sub">{t("queues.running")}</h3>
       {running.length > 0 ? <QueueItems items={running} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.idle")}</p>}
-      <h3 className="queue-sub">{t("queues.waiting")}</h3>
+      <h3 className="heading-text queue-sub">{t("queues.waiting")}</h3>
       {queued.length > 0 ? <QueueItems items={queued} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.noQueue")}</p>}
     </>
   );

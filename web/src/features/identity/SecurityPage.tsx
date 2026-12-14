@@ -307,7 +307,7 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
         <PasskeyIcon />
       </span>
       <div className="passkey-main">
-        <div className="passkey-title">
+        <div className="row passkey-title">
           <span className="passkey-name">{pk.name}</span>
           <Badge tone={pk.backedUp ? "info" : "neutral"}>{pk.backedUp ? t("security.passkeys.synced") : t("security.passkeys.deviceBound")}</Badge>
           {pk.suspectedClone && <Badge tone="danger">{t("security.passkeys.clone")}</Badge>}

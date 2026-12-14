@@ -377,7 +377,7 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
               rows={6}
               spellCheck={false}
               autoComplete="off"
-              className="server-key"
+              className="mono"
               value={privateKey}
               onChange={(e) => {
                 setPrivateKey(e.target.value);
@@ -501,7 +501,7 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
       <FormAlert message={error} />
       {p && (
         <>
-          <h3 className="server-subhead">{t("provision.preflightTitle")}</h3>
+          <h3 className="heading-text server-subhead">{t("provision.preflightTitle")}</h3>
           <DescriptionList
             items={[
               { key: "host", label: t("provision.hostname"), value: p.hostname || "—" },
@@ -530,7 +530,7 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
           </ul>
         </div>
       )}
-      <h3 className="server-subhead">{t("provision.planTitle")}</h3>
+      <h3 className="heading-text server-subhead">{t("provision.planTitle")}</h3>
       <ol className="server-plan">
         {plan.steps.map((s) => (
           <li key={s.id} data-run={s.run || undefined}>

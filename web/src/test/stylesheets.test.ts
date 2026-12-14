@@ -118,6 +118,21 @@ describe("stylesheets", () => {
     expect(unused).toEqual([]);
   });
 
+  // KIN-340: 144 rules repeated another one when the atomic build began. What two places need has a shared class
+  // (styles/arrange.css, the sheets of ui/); lower the number when more of them go.
+  it("repeats no more rules of three and more declarations than it did", () => {
+    const seen = new Map<string, string[]>();
+    for (const sheet of all.filter((f) => f.endsWith(".css"))) {
+      for (const [, selector, body] of readFileSync(join(src, sheet), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const declared = body!.split(";").map((d) => d.trim()).filter(Boolean).sort();
+        if (declared.length >= 3) seen.set(declared.join(";"), [...(seen.get(declared.join(";")) ?? []), `${sheet} ${selector!.trim()}`]);
+      }
+    }
+    const copies = [...seen.values()].filter((where) => where.length > 1);
+    const extra = copies.reduce((n, where) => n + where.length - 1, 0);
+    expect(extra > 31 ? copies.map((where) => where.join(" = ")) : []).toEqual([]);
+  });
+
   // KIN-122: an unclosed `{` turns the rules after it into nested rules of that selector, so they silently apply only
   // inside it. Native nesting is not a style used here; list a deliberate nested rule as "<sheet> <parent> <child>".
   it("has no style rule nested inside another style rule", () => {

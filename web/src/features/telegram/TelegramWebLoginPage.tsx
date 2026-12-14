@@ -3,10 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
-import { TextField } from "../../ui/Field";
+import { PasswordField } from "../../ui/Field";
 import { FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { AccountName } from "../identity/accountPassword";
 import { AuthLayout } from "../identity/AuthLayout";
 import { useMe } from "../identity/api";
 import { StepUpDialog } from "../identity/StepUpDialog";
@@ -143,12 +144,14 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
           <p>{passwordless ? t("telegramWeb.linkTextStepUp") : t("telegramWeb.linkText")}</p>
           <FormAlert message={formError} />
           <form noValidate onSubmit={onSubmit} aria-label={t("telegramWeb.linkTitle")}>
+            {!passwordless && <AccountName />}
             {!passwordless && (
-              <TextField
+              <PasswordField
                 ref={register("password")}
+                id="current-password"
+                name="password"
                 label={t("login.password")}
                 error={errors.password}
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => {

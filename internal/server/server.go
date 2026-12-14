@@ -51,6 +51,12 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown API endpoint")
 	})
+	// Password managers open change-password, and probe a name that must not exist before they trust it (KIN-383,
+	// https://w3c.github.io/webappsec-change-password-url/). A signed-out person signs in there first.
+	mux.Handle("/.well-known/change-password", httpx.Allow([]string{http.MethodGet, http.MethodHead}, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/account/security", http.StatusFound)
+	}))
+	mux.Handle("/.well-known/", http.NotFoundHandler())
 	mux.Handle("/", spa(opts.Assets))
 	var h http.Handler = mux
 	if opts.Middleware != nil {

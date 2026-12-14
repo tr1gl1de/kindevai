@@ -1,11 +1,14 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
+import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderWithI18n } from "../../test/render";
 import { StepUpDialog } from "./StepUpDialog";
+import { keys } from "./api";
 import { stepUpRequired } from "./stepUp";
 
 const action = "Open a terminal on machine build-01";
@@ -37,8 +40,12 @@ function fakeAssertion(o: CredentialRequestOptions) {
 function renderDialog(methods?: string[], locale: "en" | "ru" = "en") {
   const onGranted = vi.fn<() => void>();
   const onCancel = vi.fn<() => void>();
+  const client = createQueryClient();
+  client.setQueryData(keys.me, { id: "u1", login: "alice", role: "owner", mustChangePassword: false });
   const r = renderWithI18n(
-    <StepUpDialog scope="terminal:r1" action={action} methods={methods} onGranted={onGranted} onCancel={onCancel} pollMs={20} />,
+    <QueryClientProvider client={client}>
+      <StepUpDialog scope="terminal:r1" action={action} methods={methods} onGranted={onGranted} onCancel={onCancel} pollMs={20} />
+    </QueryClientProvider>,
     locale,
   );
   return { onGranted, onCancel, r };

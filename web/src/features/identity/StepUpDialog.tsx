@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { TextField } from "../../ui/Field";
+import { PasswordField } from "../../ui/Field";
+import { AccountName } from "./accountPassword";
 import {
   confirmWithPassword,
   fetchStepUp,
@@ -193,10 +194,12 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       )}
       {hasPassword && (
         <form onSubmit={submitPassword} noValidate>
+          <AccountName />
           {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
-          <TextField
+          <PasswordField
+            id="step-up-password"
+            name="password"
             label={t("stepUp.password")}
-            type="password"
             autoComplete="current-password"
             value={password}
             error={passwordError}

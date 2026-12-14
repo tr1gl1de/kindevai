@@ -12,6 +12,11 @@ export const en = {
     clearFilters: "Clear filters",
     showResults: "Show results",
     learnMore: "Learn more",
+    // KIN-383: the button of a hidden value (ui/SecretField)
+    show: "Show",
+    hide: "Hide",
+    showNamed: "Show: {{name}}",
+    hideNamed: "Hide: {{name}}",
     // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
     timeAgo: "{{duration}} ago",
     timeIn: "in {{duration}}",

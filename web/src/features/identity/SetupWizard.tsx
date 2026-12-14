@@ -4,13 +4,15 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
-import { TextField } from "../../ui/Field";
+import { PasswordField, TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { Command } from "../../ui/Command";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { keys, useCompleteSetup, useLogin } from "./api";
+import { newPassword } from "./accountPassword";
 import { AuthLayout } from "./AuthLayout";
 
 const fields = ["token", "login", "password", "passwordRepeat", "platformName"] as const;
@@ -110,20 +112,19 @@ export function SetupWizard() {
       </div>
       <FormAlert message={formError} />
       <form noValidate onSubmit={onSubmit} aria-label={t("setup.title")}>
-        <TextField
+        <SecretField
           ref={register("token")}
           label={t("setup.token")}
           hint={t("setup.tokenHint")}
           keepHint
           error={errors.token}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
           value={values.token}
           onChange={set("token")}
         />
         <TextField
           ref={register("login")}
+          id="username"
+          name="username"
           label={t("setup.login")}
           hint={t("setup.loginHint")}
           error={errors.login}
@@ -133,22 +134,24 @@ export function SetupWizard() {
           value={values.login}
           onChange={set("login")}
         />
-        <TextField
+        <PasswordField
           ref={register("password")}
+          id="new-password"
+          name="new-password"
           label={t("setup.password")}
           hint={t("setup.passwordHint")}
           error={errors.password}
-          type="password"
-          autoComplete="new-password"
+          {...newPassword}
           value={values.password}
           onChange={set("password")}
         />
-        <TextField
+        <PasswordField
           ref={register("passwordRepeat")}
+          id="new-password-repeat"
+          name="new-password-repeat"
           label={t("setup.passwordRepeat")}
           error={errors.passwordRepeat}
-          type="password"
-          autoComplete="new-password"
+          {...newPassword}
           value={values.passwordRepeat}
           onChange={set("passwordRepeat")}
         />

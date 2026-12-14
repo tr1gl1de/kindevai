@@ -51,7 +51,7 @@ describe("sign-in page (KIN-151)", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const login = screen.getByLabelText("Login");
     expect(login).toHaveFocus();
-    expect(login).toHaveAttribute("autocomplete", "username webauthn"); // passkey autofill on the login field
+    expect(login).toHaveAttribute("autocomplete", "username"); // "webauthn" beside it stops Chrome from filling the password (KIN-383)
     // One Honey button per view: the password submit stays secondary while a passkey is offered.
     expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveClass("primary");
     await expectAccessible(container);

@@ -14,7 +14,7 @@ interface Common {
 export type Measure = "short" | "medium" | "long" | "full";
 
 /** The label above a control, its hint and inline error under it, wired to aria-describedby / aria-invalid. */
-function Field({ label, hint: rawHint, error, keepHint, measure = "medium", id, children }: Omit<Common, "hint"> & {
+export function Field({ label, hint: rawHint, error, keepHint, measure = "medium", id, children }: Omit<Common, "hint"> & {
   hint?: ReactNode;
   id?: string;
   children: (control: { id: string; invalid: boolean; "aria-describedby"?: string }) => ReactNode;
@@ -45,10 +45,27 @@ function Field({ label, hint: rawHint, error, keepHint, measure = "medium", id, 
   );
 }
 
-/** Labelled input. */
-export function TextField({ label, hint, error, keepHint, measure, id, ...input }: Common & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
+/** What a text field may hold; never a password. */
+export type TextType = "text" | "search" | "url" | "email" | "tel" | "number" | "date" | "time" | "datetime-local" | "month" | "color";
+type InputProps = Common & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> };
+
+function AnyField({ label, hint, error, keepHint, measure, id, ...input }: InputProps) {
   return <Field {...{ label, hint, error, keepHint, measure, id }}>{(c) => <Input {...c} {...input} />}</Field>;
 }
+
+/**
+ * Labelled input. A secret is never type="password" here: browsers fill the saved password into every field of that
+ * type, whatever its autocomplete says. Use PasswordField for the account's password, ui/SecretField for the rest.
+ */
+export const TextField: (p: Omit<InputProps, "type"> & { type?: TextType }) => ReactNode = AnyField;
+
+/**
+ * The password of a Kindevai account, and nothing else (KIN-383). Its form names the account too. `id` and `name` stay
+ * the same between visits, so that password managers recognise the field.
+ */
+export const PasswordField = (p: Omit<InputProps, "type"> & { id: string; name: string; autoComplete: "current-password" | "new-password" }) => (
+  <AnyField {...p} type="password" />
+);
 
 /** Labelled select; its hint stays beside an error. */
 export function SelectField({ label, hint, error, measure, id, ...select }: Common & SelectHTMLAttributes<HTMLSelectElement> & { children: ReactNode; ref?: Ref<HTMLSelectElement> }) {

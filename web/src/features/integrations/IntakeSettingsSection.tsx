@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
@@ -226,16 +227,13 @@ function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () =>
     >
       <p>{t("intake.webhookAbout")}</p>
       <p className="muted small webhook-call">{t("intake.webhookHint", { path: `${window.location.origin}${settings.webhookPath}`, header: settings.webhookHeader })}</p>
-      <TextField
+      <SecretField
         ref={register("webhookSecret")}
         label={t("intake.webhookSecret")}
         hint={generated ? t("intake.generatedSecret") : t("intake.webhookSecretHint")}
         keepHint
         error={errors.webhookSecret}
-        type={generated ? "text" : "password"}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
+        revealed={generated}
         value={secret}
         onChange={(e) => {
           setSecret(e.target.value);

@@ -60,7 +60,7 @@ describe("a new task", () => {
     const { form, user } = await open();
     expect(within(form).getByLabelText("Title")).toHaveFocus();
     expect(within(form).getByText(/The agent starts only when you press “Plan with AI”/)).toBeInTheDocument();
-    expect(within(form).getByText(/Files are deleted after the task is finished \(in 1 hr\) or has failed \(in 7 days\)/)).toBeInTheDocument();
+    expect(within(form).getByText(/They are deleted 1 hr after the task is finished or 7 days after it failed, and after 30 days at the latest\./)).toBeInTheDocument();
     await expectAccessible(form);
     await fill(user, within(form).getByLabelText("Title"), "Receipt link");
     await fill(user, within(form).getByLabelText("What should be done"), "Show the **link**.");
@@ -133,7 +133,7 @@ describe("a new task", () => {
     panel();
     const { form, user } = await open();
     await fill(user, within(form).getByLabelText("What should be done"), "Show the **link**.<script>x</script>");
-    await user.click(within(form).getByRole("radio", { name: "Preview" }));
+    await user.click(within(form).getByRole("button", { name: "Preview" }));
     const preview = within(form).getByRole("region", { name: "What should be done" });
     expect(within(preview).getByText("link").tagName).toBe("STRONG");
     expect(preview.querySelector("script")).toBeNull();

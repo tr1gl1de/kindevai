@@ -6,7 +6,6 @@ import { FormAlert, Loading } from "../../ui/feedback";
 import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { formatBytes, formatDuration } from "../../ui/format";
-import { Segmented } from "../../ui/Segmented";
 import { MarkdownView } from "../artifacts/markdown";
 import { limitBytes } from "../planDiscussion/Attachments";
 import { RepositoryField } from "../tasks/RepositoryField";
@@ -80,7 +79,7 @@ export function RequestFields({ form, id }: { form: RequestForm; id: string }) {
           register("title")(el);
         }}
         label={t("tasks.taskTitle")}
-        hint={t("tasks.taskTitleHint")}
+        placeholder={t("request.titleExample")}
         error={errors.title}
         measure="full"
         value={values.title}
@@ -91,18 +90,20 @@ export function RequestFields({ form, id }: { form: RequestForm; id: string }) {
         onChange={(e) => set({ title: e.target.value })}
       />
       <What form={form} fixed={fixed} />
+      <div className="request-where">
+        {target.kind === "task" && target.projects.length > 1 && (
+          // Another project has other repositories.
+          <SelectField label={t("tasks.project")} value={values.projectId} disabled={fixed} onChange={(e) => set({ projectId: e.target.value, repository: "" })}>
+            {target.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
+        {!fixed && <RepositoryField projectId={values.projectId} value={values.repository} onChange={(repository) => set({ repository })} />}
+      </div>
       <Files form={form} fixed={fixed} />
-      {target.kind === "task" && target.projects.length > 1 && (
-        // Another project has other repositories.
-        <SelectField label={t("tasks.project")} value={values.projectId} disabled={fixed} onChange={(e) => set({ projectId: e.target.value, repository: "" })}>
-          {target.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </SelectField>
-      )}
-      {!fixed && <RepositoryField projectId={values.projectId} value={values.repository} onChange={(repository) => set({ repository })} />}
       <p className="request-next">
         <strong>{t("request.nextTitle")}</strong>{" "}
         {target.kind === "card" ? t("request.nextCard", { column: target.column.title }) : t("request.nextTask", { button: t("tasks.planAI") })}
@@ -132,14 +133,16 @@ function What({ form: { values, set, errors, register }, fixed }: { form: Reques
           error={errors.text}
           keepHint
           measure="full"
-          rows={9}
+          rows={6}
           value={values.text}
           disabled={fixed}
           onChange={(e) => set({ text: e.target.value })}
         />
       )}
-      <Segmented label={t("issue.view")} value={shown} onChange={setPreview}
-        options={[false, true].map((p) => ({ value: p, label: t(p ? "issue.preview" : "issue.write") }))} />
+      {/* After the field for the keyboard, beside its label for the eye. */}
+      <Button size="sm" variant="ghost" className="request-view" onClick={() => setPreview(!shown)}>
+        {t(shown ? "request.toText" : "issue.preview")}
+      </Button>
     </div>
   );
 }
@@ -195,8 +198,8 @@ function Files({ form: { items, add, remove, limits }, fixed }: { form: RequestF
       </FilePicker>
       <p className="muted small request-limits">
         {t("request.limits", { files: l.maxFiles, file: size(l.maxFileBytes), total: size(l.maxTotalBytes) })}{" "}
-        {t("request.kept", { finished: formatDuration(l.finishedGraceSec * 1000, i18n.language), failed: formatDuration(l.failedGraceSec * 1000, i18n.language) })}{" "}
-        {l.maxAgeDays > 0 && t("request.keptAtMost", { count: l.maxAgeDays })}
+        {t("request.kept", { finished: formatDuration(l.finishedGraceSec * 1000, i18n.language), failed: formatDuration(l.failedGraceSec * 1000, i18n.language) })}
+        {l.maxAgeDays > 0 ? `, ${t("request.keptAtMost", { count: l.maxAgeDays })}` : "."}
       </p>
     </div>
   );

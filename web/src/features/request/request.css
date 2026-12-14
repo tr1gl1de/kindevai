@@ -17,24 +17,28 @@
 }
 .request-what {
   position: relative;
-  display: grid;
-  gap: var(--space-8);
 }
 .request-what textarea {
-  min-height: 12rem;
   resize: vertical;
 }
-/* Beside the label where there is room. */
+.request-view {
+  position: absolute;
+  top: calc((var(--leading-body) - var(--tap)) / 2);
+  right: 0;
+  min-height: var(--tap);
+  border-color: transparent;
+}
+.request-where {
+  display: grid;
+  align-items: start;
+  gap: var(--space-16);
+}
+.request-where:empty {
+  display: none;
+}
 @container request (min-width: 440px) {
-  .request-what .segmented {
-    position: absolute;
-    top: 0;
-    right: 0;
-  }
-  .request-what .field > label,
-  .request-preview > .request-label {
-    min-height: var(--tap);
-    align-content: center;
+  .request-where {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   }
 }
 .request-label {
@@ -42,7 +46,7 @@
   font-weight: 600;
 }
 .request-preview {
-  min-height: 12rem;
+  min-height: 13rem;
   overflow-wrap: anywhere;
 }
 .request-limits {

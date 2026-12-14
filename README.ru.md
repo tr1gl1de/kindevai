@@ -1634,7 +1634,7 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 
 | Событие | Что выполняется |
 |---|---|
-| PR или push в `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), тесты с покрытием, `make vuln` (govulncheck, npm audit), `make build`, проверка конфига GoReleaser, actionlint, сборка Docker-образа и смоук-тест |
+| PR или push в `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), тесты с покрытием, `make vuln` (govulncheck, npm audit), `make build`, проверка конфига GoReleaser, actionlint, сборка Docker-образа и смоук-тест. Тесты идут частями на нескольких машинах, проверка `test` ждёт их все. PR в `dev` пропускает то, чего его файлы не могут затронуть (только документация, только веб: `scripts/ci-changes.sh`); push и PR в `main` проверяются полностью |
 | Pull request `dev` → `main` | Ничего не повторяется: push в `dev` уже выполнил эти проверки на том же коммите, и pull request их показывает. Сам релиз перед тегом снова прогоняет lint, `make vuln` и тесты |
 | Push в `dev`, затронувший интерфейс, демо-данные или код на Go; метка `visual` на PR; ручной запуск **Visual** | **Visual**: сравнение скриншотов с эталонами, проверки доступности, путь демо для инвестора. Слияние не блокирует; красный прогон на `dev` значит, что экраны изменились (`make test-visual-pull` забирает перезаписанные эталоны) |
 | Зелёный push в `dev` | **Dev-сборка**: бинарники Control Plane и раннера linux/darwin × amd64/arm64 + `SHA256SUMS` как артефакт прогона CI `ai-platform-dev-<sha>` (хранится 14 дней); образ `ghcr.io/tr1gl1de/kindevai-dev:latest` (отдельный dev-пакет) |

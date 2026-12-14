@@ -240,7 +240,7 @@ describe("deciding stays on the request's page", () => {
     const writes = serve({ me: alice, holds: [{ ...held, actionable: false }], alerts: [] });
     const first = await renderApp("/approvals");
     const task = await entry("Add billing tables");
-    expect(screen.getByText("Only the Owner can approve or reject.")).toBeInTheDocument();
+    expect(screen.getByText("The Owner decides: only the Owner can approve or reject.")).toBeInTheDocument();
     expect(within(task).queryByRole("link", { name: /decide/ })).not.toBeInTheDocument();
     expect(within(task).getByRole("link", { name: "Open (Run the plan: Add billing tables)" })).toBeInTheDocument();
     expect(within(menu()).getByRole("link", { name: "Waiting" })).toBeInTheDocument(); // it waits for the Owner, not for them

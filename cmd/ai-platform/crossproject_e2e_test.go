@@ -129,7 +129,7 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 	})
 	snapshot := func() map[string]string {
 		out := map[string]string{}
-		for _, path := range []string{p, approval, "/api/approvals?state=all", p + "/members", p + "/integrations", p + "/youtrack", p + "/risk-policy", p + "/agents",
+		for _, path := range []string{p, approval, "/api/approvals?state=all", p + "/members", p + "/integrations", p + "/read-access", p + "/youtrack", p + "/risk-policy", p + "/agents",
 			tk + "/revisions/1", tk + "/discussion"} {
 			_, out[path] = owner.do("GET", path, "")
 		}
@@ -155,7 +155,7 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 	carol.must(200, "GET", "/api/projects/"+alpha, "")
 	carol.must(201, "POST", "/api/tasks", `{"projectId":"`+alpha+`","title":"Alpha task"}`)
 
-	ownerOnly := map[string]bool{p + "/integrations": true} // refused to every non-Owner (403) whatever the project
+	ownerOnly := map[string]bool{p + "/integrations": true, p + "/read-access": true} // refused to every non-Owner (403) whatever the project
 	// No attempt exists without a runner: the attempt reads are checked for the refusal only.
 	// Nor an agent artifact (KIN-131): the download is checked for the refusal only.
 	noControl := map[string]bool{tk + "/steps/" + step + "/attempts/1/events": true, tk + "/steps/" + step + "/attempts/1/workspace": true,
@@ -185,6 +185,8 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 		{"DELETE", r, ""},
 		{"POST", r + "/sync", ""},
 		{"POST", r + "/branch", `{"branch":"dev"}`},
+		{"GET", p + "/read-access", ""}, // KIN-329
+		{"PUT", p + "/read-access", `{"enabled":true}`},
 		{"GET", p + "/risk-policy", ""},
 		{"PUT", p + "/risk-policy", `{"rules":[]}`},
 		{"GET", p + "/agents", ""},

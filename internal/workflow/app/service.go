@@ -100,6 +100,24 @@ type RepositoryCatalog interface {
 	RepositoryInfo(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error)
 }
 
+// ReadAccess is the Owner's switch that lets the project's agents read its other repositories (KIN-329).
+type ReadAccess interface {
+	ReadAccessOf(ctx context.Context, projectID string) (bool, error)
+}
+
+// mayRead reports whether an attempt on runner c gets copies of the project's other repositories: the switch is on and the
+// runner's agent can make them. The switch is checked again when the credentials are issued.
+func (s *Service) mayRead(ctx context.Context, projectID string, c Candidate) (bool, error) {
+	if s.ReadAccess == nil || !c.ReadsOthers {
+		return false, nil
+	}
+	on, err := s.ReadAccess.ReadAccessOf(ctx, projectID)
+	if err != nil {
+		return false, fmt.Errorf("reading access of project %s: %w", projectID, err)
+	}
+	return on, nil
+}
+
 // repositories are the project's repositories with what is known of them: their names alone without a catalog.
 func (s *Service) repositories(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error) {
 	if s.Catalog != nil {
@@ -237,6 +255,8 @@ type Service struct {
 	PullSections PullRequestSections
 	// Catalog describes the project's repositories for the planner and the task form; nil: names only.
 	Catalog RepositoryCatalog
+	// ReadAccess says whether a project's agents may read its other repositories (KIN-329); nil: never.
+	ReadAccess ReadAccess
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository

@@ -96,6 +96,8 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
   type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
   await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  // The address may be measured before the runner has said what it can do, and the check needs both.
+  await until("the runner says what it can do", () => call<{ runners: { supported: boolean }[] }>("GET", `/api/projects/${project}/read-access`), (a) => !!a.runners[0]?.supported);
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   // The task is planned in the main repository; the planner knows the other one by its description.

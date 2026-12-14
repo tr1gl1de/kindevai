@@ -81,6 +81,8 @@ export const handlers = [
     json({ project: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, repositories: [],
       pause: null, exposures: [], canEdit: true }),
   ),
+  // KIN-329: agents read no other repositories unless a test says otherwise.
+  http.get("/api/projects/:id/read-access", () => json({ enabled: false, setBy: "", setAt: null, repositories: 0, public: [], runners: [] })),
   http.get("/api/tasks/:id/autonomy", () =>
     json({ inForce: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, askMe: null,
       pause: null, actions: [], canEdit: true }),

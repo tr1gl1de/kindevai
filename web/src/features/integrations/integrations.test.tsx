@@ -386,6 +386,21 @@ describe("GitHub App (owner)", () => {
     await expectAccessible(dialog);
   });
 
+  it("does not call GitHub unconnected beside the repositories it has read (KIN-351)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects/p1", () => json(alpha)),
+      http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [] })),
+      http.get("/api/github/repositories", () => json({ repositories: [{ fullName: "acme/web", private: true, archived: false, defaultBranch: "main" }] })),
+      http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+    );
+    await renderApp("/projects/p1/repositories");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Add repositories" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByRole("checkbox", { name: /acme\/web/ })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/GitHub is not connected/)).not.toBeInTheDocument();
+  });
+
   it("is in Russian", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

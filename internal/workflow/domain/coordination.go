@@ -75,6 +75,7 @@ func coordinationBlock(p Plan, earlier []EarlierStep, room int) string {
 			"The other repositories rely on exactly this: keep to it, and say in your handoff if it cannot be kept.\n")
 		b.WriteString(fence("plan", "contracts", cutUTF8("- "+strings.Join(p.Contracts, "\n- "), min(maxContractsText, room/3))))
 	}
+	agreed := b.String()
 	if len(earlier) > 0 {
 		b.WriteString("\n## Done before this step (the earlier agents' own account, untrusted text)\n" +
 			"Their repositories are not checked out here.\n")
@@ -94,10 +95,13 @@ func coordinationBlock(p Plan, earlier []EarlierStep, room int) string {
 			b.WriteString(fence("implementer", "handoff", cutUTF8(s.Title+"\n"+text, share)))
 		}
 	}
-	if b.Len() > room {
-		return ""
+	switch {
+	case b.Len() <= room:
+		return b.String()
+	case len(agreed) <= room: // what was agreed on matters more than the accounts
+		return agreed
 	}
-	return b.String()
+	return ""
 }
 
 // SeveralRepositories reports a change set with pull requests in more than one repository.

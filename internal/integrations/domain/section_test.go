@@ -17,7 +17,7 @@ func TestWithSection(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("got %q\nwant %q", got, tc.want)
 			}
-			if tc.body != "Before\n<!-- kindevai:task -->\none" && WithSection(got, "two") != got {
+			if WithSection(got, "two") != got {
 				t.Fatal("writing the same section again changes the body")
 			}
 		})

@@ -107,6 +107,18 @@ func TestCoordinationIsFencedAndBounded(t *testing.T) {
 	}
 }
 
+func TestContractsOutliveTheAccountsInATightPrompt(t *testing.T) {
+	t.Parallel()
+	p := twoRepoPlan()
+	var earlier []EarlierStep
+	for range 50 {
+		earlier = append(earlier, EarlierStep{Key: "k", Repository: "api", Handoff: Handoff{Summary: "did it"}})
+	}
+	if got := coordinationBlock(p, earlier, 900); !strings.Contains(got, "POST /login returns {token}") || strings.Contains(got, "did it") || len(got) > 900 {
+		t.Fatalf("%d bytes: %s", len(got), got)
+	}
+}
+
 func TestMergeOrderFollowsTheDependencies(t *testing.T) {
 	t.Parallel()
 	p := twoRepoPlan()

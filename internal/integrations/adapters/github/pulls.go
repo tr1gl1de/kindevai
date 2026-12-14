@@ -67,7 +67,8 @@ func (c *Client) openPullRequest(ctx context.Context, tok domain.Secret, owner, 
 }
 
 // SetPullRequestSection puts text between the platform's marks in the body of pull request number and leaves the rest of the
-// body as it is (KIN-326). Nothing is sent when the section already says so; base and state are never part of the request.
+// body as it is (KIN-326). Nothing is sent when the section already says so; base and state are never part of the request. GitHub
+// has no conditional update: an edit saved between the read and the write, a moment apart, would be lost.
 func (c *Client) SetPullRequestSection(ctx context.Context, tok domain.Secret, owner, name string, number int, text string) error {
 	var cur struct {
 		Body string `json:"body"`

@@ -1,3 +1,6 @@
+---
+icon: kindevai/telegram
+---
 # Telegram
 
 Connect a bot, and Kindevai writes to you when a plan waits, a task is done or something breaks. You can also open the whole

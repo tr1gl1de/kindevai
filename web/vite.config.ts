@@ -54,7 +54,14 @@ export default defineConfig({
               // KIN-340: the parts every first visit loads anyway, in one file: 26 small files fewer, and 4.7 kB less of the
               // glue between them (484.1 -> 479.4 kB). Add only what the sign-in page, the shell or the Overview uses.
               name: "ui",
-              test: /\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|motion\/(PageMotion|motion|useEnterMotion))\.tsx?$/,
+              // KIN-375: with the menu, its icons and those of the states: 1.4 kB less than a file for each (482.5 -> 481.1 kB).
+              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
+            },
+            {
+              // KIN-375: the icons of the sections and tabs, 5 kB for the pages that name them: a file for each would cost the
+              // first visit more in lists of files to preload.
+              name: "places",
+              test: /\/lucide\/dist\/esm\/icons\/(flag|plug|send|users|globe|database|wrench|clipboard-list|hourglass|stamp|construction|book-bookmark|ticket|sliders-horizontal|scale|activity|gauge|key-round|map|list-tree)\.mjs$/,
             },
           ],
         },

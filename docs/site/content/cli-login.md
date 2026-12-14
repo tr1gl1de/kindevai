@@ -1,3 +1,6 @@
+---
+icon: kindevai/agent
+---
 # Claude Code and Codex: install and sign in
 
 The agents use **your** subscription or API key. You sign in once on every machine, in its terminal. The panel never sees

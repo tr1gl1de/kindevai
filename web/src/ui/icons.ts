@@ -3,14 +3,14 @@
 // what it shows. A new icon is added here and shows up in the gallery (`make gallery`); icons.test.ts refuses one shape
 // for two meanings and any shape drawn by hand. Why Lucide: KB KIN-A-35, section 31.
 
-// Places: the menu, Settings
+// Places: the menu, Settings, the account. The address of a page decides its icon (app/NavIcon.tsx placeIcon)
 export { default as overviewIcon } from "lucide/dist/esm/icons/layout-dashboard.mjs";
 export { default as inboxIcon } from "lucide/dist/esm/icons/inbox.mjs";
 export { default as boardIcon } from "lucide/dist/esm/icons/square-kanban.mjs";
 export { default as tasksIcon } from "lucide/dist/esm/icons/list-checks.mjs";
 export { default as projectsIcon } from "lucide/dist/esm/icons/folder.mjs";
 export { default as machinesIcon } from "lucide/dist/esm/icons/server.mjs";
-export { default as ghRunnersIcon } from "lucide/dist/esm/icons/square-play.mjs";
+export { default as ghRunnersIcon } from "lucide/dist/esm/icons/workflow.mjs";
 export { default as agentIcon } from "lucide/dist/esm/icons/bot.mjs";
 export { default as settingsIcon } from "lucide/dist/esm/icons/settings.mjs";
 export { default as setupIcon } from "lucide/dist/esm/icons/flag.mjs";
@@ -18,11 +18,25 @@ export { default as integrationsIcon } from "lucide/dist/esm/icons/plug.mjs";
 export { default as telegramIcon } from "lucide/dist/esm/icons/send.mjs";
 export { default as usersIcon } from "lucide/dist/esm/icons/users.mjs";
 export { default as networkIcon } from "lucide/dist/esm/icons/globe.mjs";
-export { default as storageIcon } from "lucide/dist/esm/icons/hard-drive.mjs";
+export { default as storageIcon } from "lucide/dist/esm/icons/database.mjs";
 export { default as maintenanceIcon } from "lucide/dist/esm/icons/wrench.mjs";
 export { default as auditIcon } from "lucide/dist/esm/icons/clipboard-list.mjs";
-export { default as alertsIcon } from "lucide/dist/esm/icons/bell.mjs";
+export { default as notificationsIcon } from "lucide/dist/esm/icons/bell.mjs";
 export { default as securityIcon } from "lucide/dist/esm/icons/shield-check.mjs";
+
+// Parts of a place: the tabs of a project, a machine, a task and "Waiting for you"
+export { default as queuesIcon } from "lucide/dist/esm/icons/hourglass.mjs";
+export { default as decisionsIcon } from "lucide/dist/esm/icons/stamp.mjs";
+export { default as blockedIcon } from "lucide/dist/esm/icons/construction.mjs";
+export { default as repositoriesIcon } from "lucide/dist/esm/icons/book-bookmark.mjs";
+export { default as trackerIcon } from "lucide/dist/esm/icons/ticket.mjs";
+export { default as autonomyIcon } from "lucide/dist/esm/icons/sliders-horizontal.mjs";
+export { default as riskPolicyIcon } from "lucide/dist/esm/icons/scale.mjs";
+export { default as activityIcon } from "lucide/dist/esm/icons/activity.mjs";
+export { default as limitsIcon } from "lucide/dist/esm/icons/gauge.mjs";
+export { default as accessIcon } from "lucide/dist/esm/icons/key-round.mjs";
+export { default as planIcon } from "lucide/dist/esm/icons/map.mjs";
+export { default as stepsIcon } from "lucide/dist/esm/icons/list-tree.mjs";
 
 // Actions
 export { default as searchIcon } from "lucide/dist/esm/icons/search.mjs";
@@ -47,7 +61,6 @@ export { default as infoIcon } from "lucide/dist/esm/icons/info.mjs";
 export { default as successIcon } from "lucide/dist/esm/icons/circle-check.mjs";
 export { default as warningIcon } from "lucide/dist/esm/icons/triangle-exclamation-point.mjs";
 export { default as errorIcon } from "lucide/dist/esm/icons/circle-x.mjs";
-export { default as blockedIcon } from "lucide/dist/esm/icons/ban.mjs";
 export { default as priorityCriticalIcon } from "lucide/dist/esm/icons/chevrons-up.mjs";
 export { default as priorityHighIcon } from "lucide/dist/esm/icons/chevron-up.mjs";
 export { default as priorityLowIcon } from "lucide/dist/esm/icons/chevrons-down.mjs";

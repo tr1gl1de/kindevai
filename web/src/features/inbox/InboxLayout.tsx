@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { NavCount } from "../../app/NavLinks";
 import { Tab, Tabs } from "../../app/SectionTabs";
 import { buttonClass } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { blockedIcon, decisionsIcon, errorIcon, inboxIcon, queuesIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
 import { useWaiting } from "./useWaiting";
 import { groupApprovals, isOpenFor } from "./waiting";
@@ -25,25 +27,26 @@ export function InboxLayout() {
           title={t("nav.inbox")}
           secondary={
             <Link to="/queues" className={buttonClass("ghost")}>
+              <Icon of={queuesIcon} />
               {t("queues.title")}
             </Link>
           }
         />
       </div>
       <Tabs label={t("inbox.filters")}>
-        <Tab to="/inbox">
+        <Tab to="/inbox" icon={inboxIcon}>
           {t("inbox.all")}
           <NavCount count={items.length} />
         </Tab>
-        <Tab to="/approvals">
+        <Tab to="/approvals" icon={decisionsIcon}>
           {t("inbox.decisions")}
           <NavCount count={decisions} />
         </Tab>
-        <Tab to="/blockers">
+        <Tab to="/blockers" icon={blockedIcon}>
           {t("inbox.blockers")}
           <NavCount count={held?.filter((b) => b.actionable).length ?? 0} />
         </Tab>
-        <Tab to="/alerts">
+        <Tab to="/alerts" icon={errorIcon}>
           {t("inbox.failures")}
           <NavCount count={alerts.data?.filter(isOpenFor).length ?? 0} />
         </Tab>

@@ -1,3 +1,6 @@
+---
+icon: kindevai/gh-runners
+---
 # GitHub Actions runners
 
 GitHub runs your automatic checks on its own computers and may charge for the minutes. With this page the checks run on

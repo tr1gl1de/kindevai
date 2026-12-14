@@ -1,3 +1,6 @@
+---
+icon: kindevai/blocked
+---
 # Blockers and queue
 
 **Why does a task stand still, and what can I do?** This page answers both.

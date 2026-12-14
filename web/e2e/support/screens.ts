@@ -1,3 +1,4 @@
+import { beyondThePlan, secondRevision } from "./approvals";
 import type { Page } from "@playwright/test";
 import type { Ids } from "./demo";
 
@@ -356,6 +357,10 @@ export const screens: Screen[] = [
     },
   },
   { name: "approval", path: (ids) => `/approvals/${ids.approval}` },
+  // KIN-370: the other requests: a long plan that changed since the last look, files beyond the plan, the merge.
+  { name: "approval-revision", path: (ids) => `/approvals/${ids.approval}`, answer: secondRevision },
+  { name: "approval-scope", path: (ids) => `/approvals/${ids.approval}`, answer: beyondThePlan },
+  { name: "approval-merge", path: (ids) => `/approvals/${ids.mergeApproval}` },
   // KIN-274: "Waiting for you": everything at once, then its filters (blockers, approvals, alerts).
   { name: "inbox", path: () => "/inbox" },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
@@ -520,6 +525,7 @@ export const screens: Screen[] = [
   // KIN-333, KIN-339: every component of web/src/ui in every state; `make gallery` shows the same pages.
   { name: "gallery-navigation", path: () => "/gallery/gallery.html?layer=navigation", gallery: true, signedOut: true },
   { name: "gallery", path: () => "/gallery/gallery.html", gallery: true, signedOut: true },
+  { name: "gallery-icons", path: () => "/gallery/gallery.html?layer=icons", gallery: true, signedOut: true },
   { name: "gallery-molecules", path: () => "/gallery/gallery.html?layer=molecules", gallery: true, signedOut: true },
   { name: "gallery-organisms", path: () => "/gallery/gallery.html?layer=organisms", gallery: true, signedOut: true },
   // KIN-268: the log on one page width, an event's facts open under its row. The newest events only: the suite's own

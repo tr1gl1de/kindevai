@@ -1,13 +1,15 @@
-// KIN-375: the icons of web/src/ui/icons.ts as SVG files, for places that cannot import them: the documentation site.
+// KIN-375, KIN-374: the icons of web/src/ui/icons.ts and ownIcons.ts as SVG files, for places that cannot import them: the
+// documentation site, a design program, a presentation (docs/brand/icons/svg).
 // `node tooling/exportIcons.ts` (from web/) writes them; exportIcons.test.ts fails when a file is out of date.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IconNode } from "../src/ui/Icon.tsx";
 import * as icons from "../src/ui/icons.ts";
+import * as own from "../src/ui/ownIcons.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const all: Record<string, IconNode> = { ...icons };
+const all: Record<string, IconNode> = { ...icons, ...own };
 
 /**
  * One icon as a file. The paint stands on the group: the documentation's theme sets `fill` on the <svg> itself, which would
@@ -26,7 +28,8 @@ const DOCS = ["agentIcon", "autonomyIcon", "blockedIcon", "boardIcon", "ghRunner
 
 /** Every file this script owns, by its path from the root of the repository. */
 export function iconFiles(): Map<string, string> {
-  return new Map(DOCS.map((name) => [`docs/site/overrides/.icons/kindevai/${fileName(name)}`, svgFile(all[name]!)]));
+  const at = (folder: string, names: string[]) => names.map((name) => [`${folder}/${fileName(name)}`, svgFile(all[name]!)] as const);
+  return new Map([...at("docs/site/overrides/.icons/kindevai", DOCS), ...at("docs/brand/icons/svg", Object.keys(all))]);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -18,6 +18,8 @@ const i18n = createInstance();
 i18n.on("languageChanged", (lng) => void (document.documentElement.lang = lng));
 await i18n.use(initReactI18next).init({ resources, lng: (localStorage.getItem(LOCALE_KEY) ?? navigator.language).startsWith("ru") ? "ru" : "en", fallbackLng: "en", interpolation: { escapeValue: false } });
 drawStates();
+// The fonts first: rows of choices wrap otherwise before and after they arrive, and the page would jump.
+await Promise.all(["Nunito Sans Variable", "JetBrains Mono Variable"].map((family) => document.fonts.load(`1em "${family}"`, "aя")));
 createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={i18n}>
     <MemoryRouter>

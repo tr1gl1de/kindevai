@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Avatar } from "../ui/Avatar";
 import { Badge, LevelBadge } from "../ui/Badge";
 import { BrandLogo } from "../ui/BrandLogo";
-import { Button, IconButton, type ButtonVariant } from "../ui/Button";
+import { BareButton, Button, IconButton, type ButtonVariant } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { Checkbox, Radio, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
@@ -116,6 +116,13 @@ export function Gallery() {
             <Specimen label={s.busy}>
               <IconButton label={s.refresh} icon={<Refresh />} loading />
             </Specimen>
+          </Atom>
+          <Atom name="BareButton">
+            {SHOWN.map(([label, show]) => (
+              <Specimen key={label} label={s[label]}>
+                <BareButton className="user-menu-button" data-show={show}>{s.agent}</BareButton>
+              </Specimen>
+            ))}
           </Atom>
           <Atom name="a, ExternalLink">
             <Specimen label={s.rest}>
@@ -233,6 +240,9 @@ export function Gallery() {
                 <Badge tone={tone}>{s.states[tone]}</Badge>
               </Specimen>
             ))}
+            <Specimen label="accent">
+              <Badge accent>{s.agent}</Badge>
+            </Specimen>
           </Atom>
           <Atom name="LevelBadge">
             {(["info", "ok", "warning", "high", "critical"] as const).map((level) => (

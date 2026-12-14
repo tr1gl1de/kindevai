@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -113,9 +114,9 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
           onChange={set("repeat")}
         />
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={change.isPending}>
-            {change.isPending ? t("form.submitting") : t("account.submit")}
-          </button>
+          <Button type="submit" variant="primary" loading={change.isPending} loadingText={t("form.submitting")}>
+            {t("account.submit")}
+          </Button>
         </div>
       </form>
       {stepUp && (

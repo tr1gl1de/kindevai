@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -157,13 +158,9 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
               />
             )}
             <div className="form-actions">
-              <button type="submit" className="button primary" disabled={link.isPending}>
-                {link.isPending
-                  ? t("form.submitting")
-                  : passwordless
-                    ? t("telegramWeb.linkConfirm")
-                    : t("telegramWeb.linkSubmit")}
-              </button>
+              <Button type="submit" variant="primary" loading={link.isPending} loadingText={t("form.submitting")}>
+                {passwordless ? t("telegramWeb.linkConfirm") : t("telegramWeb.linkSubmit")}
+              </Button>
               <Link className="button" to="/account/password" replace>
                 {t("telegramWeb.cancel")}
               </Link>

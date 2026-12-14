@@ -1,16 +1,3 @@
-/* Demo mode (KIN-154): a Honey pill in the header, Charcoal text on it (never white on Honey, Brand System v1.0). */
-.demo-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--hairline) var(--space-12);
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--primary-text);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
 /* KIN-284: on the narrowest phones it takes less room, so that the header stays one line; what does not fit ends in "…" (the
    whole name stays for screen readers). */
 @media (max-width: 359.98px) {

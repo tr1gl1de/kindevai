@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 import { Icon } from "./Icon";
 
 /** Visual tone of a state (Brand System components.md): neutral, info, success, warning or danger. */
@@ -37,11 +37,12 @@ export function ToneIcon({ tone, className }: { tone: Exclude<Tone, "neutral">; 
 
 /**
  * A state label: always text; a non-neutral tone adds a decorative icon and a colour, so the state never rests on
- * colour alone (KIN-120). `className` keeps a feature's own emphasis classes.
+ * colour alone (KIN-120). `className` keeps a feature's own emphasis classes. `accent`: the brand's fill, for the one
+ * thing that is true of the whole page (the demo data).
  */
-export function Badge({ tone = "neutral", className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
+export function Badge({ tone = "neutral", accent, className, children, ...rest }: Omit<HTMLAttributes<HTMLSpanElement>, "children" | "className"> & { tone?: Tone; accent?: boolean; className?: string; children: ReactNode }) {
   return (
-    <span className={`badge tone-${tone}${className ? ` ${className}` : ""}`}>
+    <span className={`badge tone-${tone}${accent ? " badge-accent" : ""}${className ? ` ${className}` : ""}`} {...rest}>
       {tone !== "neutral" && <ToneIcon tone={tone} className="badge-icon" />}
       {children}
     </span>

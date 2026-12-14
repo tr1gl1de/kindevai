@@ -76,7 +76,7 @@ export function LoginPage() {
       )}
       {passwordEnabled && others && (
         <>
-          <p className="login-divider">{t("login.or")}</p>
+          <p className="or-divider">{t("login.or")}</p>
           <Button
             variant="ghost"
             className="login-password-toggle"

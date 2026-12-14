@@ -1,14 +1,15 @@
 import { Component, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/Button";
 
 function Failed({ reload }: { reload: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="error-state">
       <p role="alert">{t("app.loadFailed")}</p>
-      <button type="button" className="button" onClick={reload}>
+      <Button onClick={reload}>
         {t("app.reload")}
-      </button>
+      </Button>
     </div>
   );
 }

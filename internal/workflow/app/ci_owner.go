@@ -74,7 +74,7 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 				if err := s.ChangeSets.SaveArtifact(ctx, a); err != nil {
 					return nil, err
 				}
-				waived = append(waived, a.Repository+" "+a.Branch+" "+a.HeadSHA)
+				waived = append(waived, a.Repository+" "+a.HeadSHA)
 			}
 			executions[a.ExecutionID] = true
 		}

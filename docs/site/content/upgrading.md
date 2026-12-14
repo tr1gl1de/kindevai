@@ -90,7 +90,13 @@ Several machines? The button **Update outdated runners** in the list updates all
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
 ```
 
-## 4. After the update from v0.2 { #from-v0-2 }
+## 4. After the update from v0.3 { #from-v0-3 }
+
+Nothing starts to act by itself, and there is nothing you must do. If agents should
+[read the other repositories of a project](security.md#read-access), first update its machines, then allow it on the project's tab
+**Repositories & YouTrack**. It stays off until you do.
+
+## 5. After the update from v0.2 { #from-v0-2 }
 
 Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
 

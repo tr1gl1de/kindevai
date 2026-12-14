@@ -67,18 +67,22 @@ A plan that waits shows up under **Waiting for you → Decisions**, and in [Tele
 1. Open **Waiting for you → Decisions**.
 2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
 
-The top of the page says what you approve: the plan revision, the risk and why, and every file the plan may change.
-If the plan changes several repositories, the list above the files says why it touches each.
+The first card says what you decide: what will be done, every file the plan may change, by repository, the risk and why, and
+what happens after you approve. Beside it (on a phone, below it) stand what you asked for, the plan step by step and the plan
+chat. If the plan is a new revision, its changes come first, and files that were not in the last one are marked **new**.
 
-![Your decision under what it applies to: 1 approve, 2 reject](shot:approval)
+![Your decision under what it applies to: 1 approve, 2 ask for changes, 3 reject](shot:approval)
 
-Then decide:
+Then answer:
 
 1. **Approve revision**: the agent starts to work.
-2. **Reject revision**: write in the comment why. Nothing is changed in the code.
+2. **Ask for changes**: write in the comment what to change. The planner answers in the plan chat and may propose a new
+   revision; it comes back to you for a new decision.
+3. **Reject**: write in the comment why. Nothing runs. A new plan has to be requested on the task page.
 
-Is something unclear? Open the task and write to the AI in the plan chat. Its answer can change the plan. Then you approve
-the new revision.
+The same page decides the other requests. **Merge into dev** shows the pull requests, their checks and what the second agent
+said. When a step stops because it changed files its plan does not name, the page lists these files; rejecting them cancels
+the task. Only the Owner decides; a project admin can read the request and write in the plan chat.
 
 A risky task asks twice: first **Run the plan**, later **Merge into dev**. Both are under the task; the second can be decided once CI and the review have passed. Should the agent not ask in this project? The
 Owner can [let it work alone](autonomy.md).

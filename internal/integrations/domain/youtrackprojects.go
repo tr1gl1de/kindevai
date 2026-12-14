@@ -32,20 +32,20 @@ type YouTrackProject struct {
 	Archived  bool
 }
 
-// YouTrackProjects keeps the listed projects that can be linked: a valid short name, once, with a name that is one line
+// YouTrackProjects keeps the listed projects that can be linked: a valid short name, each once, with a name that is one line
 // of printable text. At most MaxYouTrackProjects.
 func YouTrackProjects(listed []YouTrackProject) []YouTrackProject {
 	out := make([]YouTrackProject, 0, min(len(listed), MaxYouTrackProjects))
-	seen := make(map[string]bool, len(listed))
+	names, ids := make(map[string]bool, len(listed)), make(map[string]bool, len(listed))
 	for _, p := range listed {
 		sn, err := NewShortName(p.ShortName)
-		if err != nil || p.ID == "" || seen[sn] {
+		if err != nil || p.ID == "" || names[sn] || ids[p.ID] {
 			continue
 		}
 		if len(out) == MaxYouTrackProjects {
 			break
 		}
-		seen[sn] = true
+		names[sn], ids[p.ID] = true, true
 		p.ShortName, p.Name = sn, truncate(OneLine(p.Name), MaxYouTrackProjectName)
 		if p.Name == "" {
 			p.Name = sn

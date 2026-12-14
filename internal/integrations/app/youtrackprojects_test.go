@@ -17,10 +17,15 @@ type lister struct {
 	ps    []domain.YouTrackProject
 	more  bool
 	err   error
+	// during runs while the listing is "on the wire".
+	during func()
 }
 
 func (l *lister) Projects(_ context.Context, _ string, _ domain.Secret, limit int) ([]domain.YouTrackProject, bool, error) {
 	l.calls++
+	if l.during != nil {
+		l.during()
+	}
 	if limit != domain.MaxYouTrackProjects {
 		return nil, false, fmt.Errorf("unbounded listing: %d", limit)
 	}
@@ -201,5 +206,21 @@ func TestProjectListingFailuresAreNamedWithoutSecrets(t *testing.T) {
 			}
 			noLeak(t, "detail", v.List.Check.Detail)
 		})
+	}
+}
+
+// The token changes while the projects are being listed with the old one: its answer is dropped.
+func TestProjectsListedWithAReplacedTokenAreDropped(t *testing.T) {
+	t.Parallel()
+	e, l := listingEnv(t)
+	_, _ = e.svc.RefreshYouTrackProjects(t.Context(), owner)
+	l.during = func() {
+		if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, "https://acme.youtrack.cloud", token); err != nil {
+			t.Error(err)
+		}
+	}
+	e.deliver(t)
+	if v, err := e.svc.YouTrackProjects(t.Context(), owner, ""); err != nil || l.calls != 1 || v.Total != 0 || v.List.ReadAt != nil || v.List.Check.Status == domain.CheckOK {
+		t.Fatalf("%+v %v, %d listings", v, err, l.calls)
 	}
 }

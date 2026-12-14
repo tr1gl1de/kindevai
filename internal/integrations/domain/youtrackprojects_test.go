@@ -16,6 +16,7 @@ func TestYouTrackProjectsKeepsWhatCanBeLinked(t *testing.T) {
 		{ID: "", ShortName: "NOID", Name: "x"},
 		{ID: "0-4", ShortName: "LONG", Name: strings.Repeat("я", MaxYouTrackProjectName)},
 		{ID: "0-5", ShortName: "BARE"},
+		{ID: "0-5", ShortName: "SAMEID"},
 	})
 	if len(got) != 3 || got[0] != (YouTrackProject{ID: "0-1", ShortName: "SHOP", Name: "Web shop", Archived: true}) {
 		t.Fatalf("projects = %+v", got)

@@ -229,6 +229,7 @@ func TestTaskFilesFollowTheRetentionRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids = append(ids, f.ID)
+		e.clk.Add(time.Second) // the list is in the order of time
 	}
 	stored := func() (out []string) {
 		t.Helper()

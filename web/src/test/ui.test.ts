@@ -62,6 +62,13 @@ describe("shared components", () => {
     expect(base).toMatch(/\n\.dialog-actions \.button\.danger \{[^}]*background: var\(--danger\);/);
   });
 
+  // KIN-333: what the gallery showed: a disabled field looked like a filled one, an icon button on a card had no hover.
+  it("shows a disabled field and the hover of an icon button", () => {
+    const base = strip(baseCss());
+    expect(base).toMatch(/\ninput:not\(\[type="checkbox"\], \[type="radio"\]\):disabled,\nselect:disabled,\ntextarea:disabled \{[^}]*opacity: 0\.6;/);
+    expect(base).toMatch(/\n\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
+  });
+
   // KIN-270: one icon module; brand art and charts draw their own.
   it("draws every icon with ui/Icon", () => {
     const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);

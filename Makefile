@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -88,6 +88,7 @@ export SCREENS VARIANTS
 
 visual-build: web-deps ## web assets + the static Linux binary the visual container runs
 	npm --prefix web run build
+	npm --prefix web run build:gallery
 	CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=$(VERSION)" -o bin/visual/ai-platform ./cmd/ai-platform
 
 test-visual: visual-build ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, same result as CI
@@ -177,6 +178,10 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
 	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
+gallery: web-deps ## the UI's atoms in every state (development only, needs no server): http://localhost:5173/gallery.html
+	@echo "Open the address below with /gallery.html at its end, e.g. http://localhost:5173/gallery.html"
+	npm --prefix web run dev
+
 docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt
 	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs build --strict -f docs/site/mkdocs.yml
 
@@ -184,7 +189,7 @@ docs-serve: ## live preview of the documentation site on this worktree's port + 
 	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs serve -f docs/site/mkdocs.yml -a 127.0.0.1:$$(( $${KINDEV_PORT:-8080} + 1 ))
 
 clean: ## remove build/test leftovers of this worktree (keeps data/ and .env)
-	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report docs/site/build
+	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report web/build docs/site/build
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) down -v --remove-orphans 2>/dev/null || true
 endif

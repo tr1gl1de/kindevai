@@ -5,9 +5,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:gallery": "vite build --config vite.gallery.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
-    "lint": "oxlint -c .oxlintrc.json --deny-warnings src e2e playwright.config.ts playwright.demo.config.ts playwright.capture.config.ts playwright.docs.config.ts && stylelint --max-warnings 0 \"src/**/*.css\""
+    "lint": "oxlint -c .oxlintrc.json --deny-warnings src e2e playwright.config.ts playwright.demo.config.ts playwright.capture.config.ts playwright.docs.config.ts vite.gallery.config.ts && stylelint --max-warnings 0 \"src/**/*.css\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

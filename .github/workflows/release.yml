@@ -48,10 +48,11 @@ permissions:
   contents: read
 
 # Releases run one at a time, so two pushes to main never compute the same version; a newer pending release run
-# replaces an older pending one (it releases the newer main, which contains the older commits). Dry runs never wait.
+# replaces an older pending one (it releases the newer main, which contains the older commits). Dry runs never wait; a new push to a
+# pull request cancels that pull request's older dry run, and only that.
 concurrency:
-  group: ${{ (github.event_name == 'push' || inputs.release) && 'release-main' || format('release-dry-run-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ${{ (github.event_name == 'push' || inputs.release) && 'release-main' || format('release-dry-run-{0}', github.event.pull_request.number || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:

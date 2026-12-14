@@ -12,8 +12,9 @@ permissions:
 
 # One at a time, so an older commit never overwrites the `latest` image; a newer waiting run replaces an older one.
 # The conclusion is part of the group: the run after a cancelled CI only skips and must not replace a waiting build.
+# The same for CI run again on a commit that is no longer dev's newest (github.sha here): it gets only its own tag.
 concurrency:
-  group: dev-build-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.conclusion }}
+  group: dev-build-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.conclusion }}${{ github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.head_sha != github.sha && '-old' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,6 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }} # the checked commit; github.sha is dev's newest
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -68,6 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -82,7 +85,7 @@ jobs:
           build-args: VERSION=dev-${{ github.event.workflow_run.head_sha }}
           # A separate package from production images: dev workflows never write ghcr.io/<repo>.
           tags: |
-            ghcr.io/${{ github.repository }}-dev:latest
+            ${{ !(github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.head_sha != github.sha) && format('ghcr.io/{0}-dev:latest', github.repository) || '' }}
             ghcr.io/${{ github.repository }}-dev:${{ github.event.workflow_run.head_sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

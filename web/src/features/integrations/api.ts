@@ -51,7 +51,7 @@ export function useDisconnectYouTrack() {
   });
 }
 
-const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+export const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
 function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>) {
   const qc = useQueryClient();
@@ -196,7 +196,7 @@ export function useBindYouTrackProject(id: string) {
 }
 
 /** A project's repositories changed: its registry and the setup guide's "any repository" answer (KIN-162). */
-function invalidateRepositories(qc: QueryClient, id: string) {
+export function invalidateRepositories(qc: QueryClient, id: string) {
   return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 

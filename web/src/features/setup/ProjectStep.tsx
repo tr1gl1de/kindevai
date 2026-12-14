@@ -13,6 +13,7 @@ import { useCheckGitHub, useCreateBranch, useProjectIntegrations, useReachableRe
 import { installURL } from "../integrations/GitHubConnect";
 import { fieldError } from "../integrations/fieldError";
 import { githubFailure } from "../integrations/GitHubSettings";
+import { newNameOf, RenamedRepository } from "../integrations/RenamedRepository";
 import { slugify, useCreateProject, useProjects } from "../projects/api";
 import { docsUrl } from "../runners/install";
 import { First, Trouble, Waiting } from "./parts";
@@ -244,6 +245,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
     <>
       <FormAlert message={sync.isError ? errorMessage(t, sync.error) : undefined} />
       {gh.sync.status === "failed" && <p className="warning">{githubFailure(t, gh.sync)}</p>}
+      <RenamedRepository projectId={projectId} repo={repo} primary />
       {gh.sync.status === "none" && <p>{t("github.repoNotRead")}</p>}
       {gh.sync.status === "ok" && gh.branchMissing && (
         <>
@@ -270,7 +272,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {stuck && (
         <>
           <div className="form-actions">
-            <Button variant={gh.sync.status === "ok" ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
+            <Button variant={gh.sync.status === "ok" || newNameOf(repo) ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
               {t("githubConnect.checkAgain")}
             </Button>
           </div>

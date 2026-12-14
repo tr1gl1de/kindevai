@@ -96,7 +96,8 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
   type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
   await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
-  await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
+  // The address may be measured before the runner has said what it can do; until then the panel answers 409.
+  await expect.poll(async () => (await page.request.put(`${panel.url}/api/network/runner-checks/${runner!.id}`, { data: { mode: "check", ipv4: MACHINE_IP }, headers: { Origin: panel.url } })).status(), { timeout: 30_000 }).toBe(200);
 
   // The task is planned in the main repository; the planner knows the other one by its description.
   const { task } = await call<Detail>("POST", "/api/tasks", { projectId: project, title: "Show the delivery date on the order page" });

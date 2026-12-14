@@ -17,7 +17,7 @@ import { taskChatHash } from "../telegram/webapp";
 import { revisionPath } from "./api";
 import { AttemptRow } from "./AttemptRow";
 import { TaskStateBadge } from "./badges";
-import { buildTimeline, dayKey, type TimelineEvent } from "./taskActivity";
+import { buildTimeline, canWork, dayKey, type TimelineEvent } from "./taskActivity";
 import { PlanningBadge, PrBadges } from "./workBadges";
 import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
 import { dateFormat } from "../../ui/intl";
@@ -91,7 +91,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
       {th ? (
         <div className="timeline-composer">
           {th.messages.length === 0 && th.canWrite && <p className="muted">{t("planDiscussion.empty")}</p>}
-          <ThreadFooter taskId={d.task.id} th={th} canManage={d.canManage} />
+          <ThreadFooter taskId={d.task.id} th={th} canManage={canWork(d)} />
         </div>
       ) : (
         (chatState ?? <p className="muted">{t("taskPage.chatAfterPlan")}</p>)

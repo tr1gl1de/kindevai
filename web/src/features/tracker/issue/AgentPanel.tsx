@@ -34,6 +34,10 @@ export function runErrorMessage(t: TFunction, e: unknown): string {
         return t("issue.err_youtrack");
       case "planner_unavailable":
         return t("issue.err_planner");
+      case "member_starts_off":
+        return t("issue.runNoRight");
+      case "daily_start_limit":
+        return t("errors.daily_start_limit");
       case "forbidden":
         return t("issue.err_forbidden");
       case "not_found":

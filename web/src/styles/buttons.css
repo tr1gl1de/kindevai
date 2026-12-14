@@ -84,14 +84,19 @@
   width: 18px;
   height: 18px;
 }
+/* KIN-332: the tick of an action that has just succeeded, in the place of the button's icon (ui/Button `done`). */
+.button-done {
+  animation: button-done var(--motion-base) var(--ease-enter);
+}
+@keyframes button-done {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
 .icon-button {
   padding: var(--space-8);
 }
 .button.ghost.icon-button {
   border-color: transparent;
-}
-.button-spinner {
-  width: 16px;
-  height: 16px;
-  border-width: 2px;
 }

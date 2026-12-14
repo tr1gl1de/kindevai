@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
+import { Checkbox } from "./Choice";
 import { Dialog } from "./Dialog";
 import { TextField } from "./Field";
 import { Icon } from "./Icon";
@@ -131,9 +132,8 @@ export function FilterText({ value, onChange, ...field }: {
 /** A yes/no filter. */
 export function FilterCheck({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="filter-check">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <Checkbox checked={checked} onChange={(e) => onChange(e.target.checked)}>
       {label}
-    </label>
+    </Checkbox>
   );
 }

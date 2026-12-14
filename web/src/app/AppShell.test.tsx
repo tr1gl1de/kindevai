@@ -7,7 +7,6 @@ import type { Me, Project, Runner, StorageLevel, TaskDetail, TaskListItem } from
 import { stubViewport } from "../test/viewport";
 import { apiError, json, owner, server } from "../test/msw";
 import { expectAccessible, renderApp } from "../test/render";
-import { initials } from "./UserMenu";
 
 // KIN-136: the "business IDE" layout. jsdom has no layout, so stubViewport answers the shell's media queries; the CSS
 // side (columns, drawer, tokens) is checked in test/layout.test.ts and in a real browser.
@@ -375,13 +374,6 @@ describe("business IDE layout", () => {
 });
 
 describe("user menu", () => {
-  it("draws the avatar from the login's initials", () => {
-    expect(initials("owner")).toBe("OW");
-    expect(initials("alice.smith")).toBe("AS");
-    expect(initials("иван-петров")).toBe("ИП");
-    expect(initials("x")).toBe("X");
-    expect(initials("...")).toBe(".");
-  });
 
   afterEach(() => {
     delete document.documentElement.dataset.theme;

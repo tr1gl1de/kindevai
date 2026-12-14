@@ -10,5 +10,5 @@ const TONE: Record<Level, MeterTone> = { info: "ok", ok: "ok", warning: "warning
  */
 export function StorageMeter({ label, percent, level, stale }: { label: string; percent: number; level: Level; stale?: boolean }) {
   const { t } = useTranslation();
-  return <Meter size="mini" className="storage-meter" label={label} value={percent} valueText={t("storage.used", { percent })} tone={stale ? "muted" : TONE[level]} />;
+  return <Meter size="bar" className="storage-meter" label={label} value={percent} valueText={t("storage.used", { percent })} tone={stale ? "muted" : TONE[level]} />;
 }

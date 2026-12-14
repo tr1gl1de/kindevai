@@ -353,25 +353,6 @@
 .board-assignee {
   margin-inline-start: auto;
 }
-.board-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.board-avatar[data-agent] {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-text);
-}
 
 /* ---- quick create */
 .board-add {

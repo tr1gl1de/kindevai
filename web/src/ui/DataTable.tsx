@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { DataList } from "./DataList";
 import { DescriptionList } from "./DescriptionList";
 import { Icon } from "./Icon";
+import { Select } from "./Input";
 import { Skeleton } from "./Skeleton";
 import type { ListMotion } from "./motion/useListMotion";
 import { useMediaQuery } from "./useMediaQuery";
@@ -295,7 +296,7 @@ function SortSelect<T>({
   return (
     <div className="table-sort">
       <label htmlFor={id}>{t("ui.sortBy")}</label>
-      <select
+      <Select
         id={id}
         value={value}
         onChange={(e) => {
@@ -312,7 +313,7 @@ function SortSelect<T>({
             </option>
           )),
         )}
-      </select>
+      </Select>
     </div>
   );
 }

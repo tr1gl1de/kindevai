@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { Progress } from "./Progress";
 
 /** Fill colour of a meter: ok (success), warning, danger, or muted (unknown or stale data) — the Badge tones. */
 export type MeterTone = "ok" | "warning" | "danger" | "muted";
@@ -20,13 +21,14 @@ export function meterTone(percent: number | null, { warning = METER_WARNING, dan
  * on one row, the bar under them so a narrow column keeps its width. The bar is a native `progress` (role
  * progressbar) named by the label with the figure as its value text — unknown is an empty bar whose value text says so; the fill carries the tone over a lighter track of the same colour. Colour is
  * never the only signal — pair a warning or danger tone with a Badge or text. "mini" draws only the bar (still named), for
- * table cells. `children` is a detail line under the bar (e.g. when the window resets).
+ * table cells; "bar" does the same across the width of its place. `children` is a detail line under the bar (e.g. when the window resets).
  */
 export function Meter({
   label,
   value,
   valueText,
   tone,
+  active,
   size = "default",
   className,
   children,
@@ -36,16 +38,19 @@ export function Meter({
   value: number | null;
   valueText: string;
   tone: MeterTone;
-  size?: "default" | "compact" | "mini";
+  /** The work it measures goes on right now (ui/Progress). */
+  active?: boolean;
+  size?: "default" | "compact" | "mini" | "bar";
   className?: string;
   children?: ReactNode;
 }) {
   const id = useId();
-  const width = value === null ? 0 : Math.min(100, Math.max(0, value));
+  const width = value === null ? null : Math.min(100, Math.max(0, value));
+  const bare = size === "mini" || size === "bar";
   const classes = ["meter", `meter-${tone}`, size !== "default" && `meter-${size}`, className].filter(Boolean).join(" ");
   return (
     <div className={classes}>
-      {size !== "mini" && (
+      {!bare && (
         <div className="meter-head">
           <span id={id} className="meter-label">
             {label}
@@ -55,15 +60,7 @@ export function Meter({
           </span>
         </div>
       )}
-      <progress
-        className="meter-track"
-        aria-labelledby={size !== "mini" ? id : undefined}
-        aria-label={size === "mini" ? label : undefined}
-        max={100}
-        // Unknown is an empty determinate bar (an indeterminate one would be announced as busy); the text says so.
-        value={value === null ? 0 : width}
-        aria-valuetext={valueText}
-      />
+      <Progress {...(bare ? { "aria-label": label } : { "aria-labelledby": id })} max={100} value={width} aria-valuetext={valueText} active={active} />
       {children && <div className="meter-detail">{children}</div>}
     </div>
   );

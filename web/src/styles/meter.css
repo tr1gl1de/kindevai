@@ -37,7 +37,8 @@
   white-space: nowrap;
 }
 .meter-track {
-  --meter-track: color-mix(in srgb, var(--meter-fill) 22%, var(--surface));
+  --fill: var(--meter-fill, var(--control)); /* a bar outside a Meter (an upload) has the control colour */
+  --meter-track: color-mix(in srgb, var(--fill) 22%, var(--surface));
   appearance: none;
   display: block;
   width: 100%;
@@ -46,19 +47,19 @@
   border-radius: var(--radius-full);
   overflow: hidden;
   background: var(--meter-track);
-  color: var(--meter-fill);
+  color: var(--fill);
 }
 .meter-track::-webkit-progress-bar {
   background: var(--meter-track);
 }
 .meter-track::-webkit-progress-value {
   border-radius: var(--radius-full);
-  background: var(--meter-fill);
+  background: var(--fill);
   transition: width var(--motion-base) var(--ease-move);
 }
 .meter-track::-moz-progress-bar {
   border-radius: var(--radius-full);
-  background: var(--meter-fill);
+  background: var(--fill);
 }
 /* Unknown value: the empty track only, no indeterminate animation. */
 .meter-track:indeterminate::-moz-progress-bar {
@@ -74,6 +75,9 @@
 }
 .meter-compact + .meter-compact {
   margin-block-start: var(--space-8);
+}
+.meter-bar {
+  width: 100%;
 }
 .meter-mini {
   width: 48px;

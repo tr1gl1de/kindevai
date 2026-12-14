@@ -21,7 +21,10 @@ const featureSheets = readdirSync(join(src, "features"), { withFileTypes: true }
 const rules = (css: string) =>
   [...strip(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
 
-const SHARED = /\.(btn|button|card)(?![\w-])/;
+// KIN-332: every atom, not only buttons and cards.
+const SHARED = /\.(btn|button|button-icon|card|badge|badge-icon|spinner|avatar|check|switch|meter-track|progress-active|skeleton-block|external-icon)(?![\w-])/;
+/** Restyling that waits for its folder to move to the atoms. */
+const KNOWN = /^\.server-allocated \.meter-track/; // KIN-336: the planned share is striped
 const LAYOUT = /^(margin(-[a-z-]+)?|justify-self|align-self|place-self|grid-(column|row|area)|order|flex(-[a-z]+)?|width|max-width|min-width)$/;
 
 describe("shared components", () => {
@@ -32,14 +35,14 @@ describe("shared components", () => {
     expect(files.filter((f) => /className: "row-actions/.test(readFileSync(join(src, f), "utf8")))).toEqual([]);
   });
 
-  it.each(featureSheets)("%s does not restyle .btn, .button or .card", (sheet) => {
+  it.each(featureSheets)("%s places the atoms but does not restyle them", (sheet) => {
     const offenders = rules(readFileSync(join(src, sheet), "utf8")).flatMap(({ selector, body }) =>
       selector
         .split(",")
         .filter((sel) => {
           // The subject of the selector (its last compound) is the element being styled.
           const subject = sel.trim().split(/\s*[\s>+~]\s*/).at(-1) ?? "";
-          return SHARED.test(subject);
+          return SHARED.test(subject) && !KNOWN.test(sel.trim());
         })
         .flatMap((sel) =>
           body

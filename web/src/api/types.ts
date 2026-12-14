@@ -2470,6 +2470,9 @@ export interface BoardColumn {
   category: ColumnCategory;
   wipLimit?: number;
   count: number;
+  /** A YouTrack project's column: its name is never translated; `shown` of its cards are in the answer (KIN-380). */
+  foreign?: true;
+  shown?: number;
 }
 
 export interface IssueLabel {
@@ -2493,6 +2496,8 @@ export interface IssueCard {
   rank: string;
   title: string;
   priority: IssuePriority;
+  /** YouTrack's own word for the priority, shown instead of ours (KIN-380). */
+  priorityName?: string;
   assignee?: IssueAssignee;
   assigneeName?: string;
   labelIds: string[];
@@ -2519,6 +2524,120 @@ export interface Board {
   labels: IssueLabel[];
   doneTruncated: boolean;
   youtrackProject?: LinkedYouTrackProject;
+}
+
+// ---- the issues of a project's YouTrack (KIN-376)
+
+export type BoardAccess = "owner" | "members";
+export type YouTrackProblem = "project_missing" | "unauthorized" | "rate_limited" | "unreachable" | "bad_response" | "issue_missing";
+
+/** Where the issues come from and how old they are. */
+export interface YouTrackBoardStatus {
+  shortName: string;
+  href: string;
+  access: BoardAccess;
+  /** The first reading is not over; `read` issues are here so far. */
+  reading: boolean;
+  read: number;
+  syncedAt: string | null;
+  problem?: Exclude<YouTrackProblem, "issue_missing">;
+  retryAt?: string;
+  /** Only the most recently changed issues are here. */
+  truncated: boolean;
+  /** What the columns are: the agile board's, the state field's values, or (neither may be read) the issues' own states. */
+  columns: "" | "agile" | "field" | "issues";
+  agile?: string;
+}
+
+export interface YouTrackColumn {
+  /** "other": the states no column has. */
+  id: string;
+  name: string;
+  states: string[];
+  resolved: boolean;
+  wipLimit?: number;
+  /** Issues under the filter, and how many of them are in the answer. */
+  count: number;
+  shown: number;
+}
+
+export interface YouTrackIssue {
+  id: string;
+  columnId?: string;
+  summary: string;
+  state: string;
+  priority: string;
+  assigneeLogin?: string;
+  assigneeName?: string;
+  tags: string[];
+  updatedAt: string;
+  resolved: boolean;
+  /** Only some people see it in YouTrack; the Owner alone gets it. */
+  restricted?: boolean;
+  task?: IssueTask;
+  blockers?: CardBlocker[];
+}
+
+export interface YouTrackFacets {
+  assignees: { login: string; name: string }[];
+  priorities: string[];
+  tags: string[];
+  states: string[];
+}
+
+/** GET /api/projects/{id}/youtrack/board (ETag, 304). */
+export interface YouTrackBoard {
+  status: YouTrackBoardStatus;
+  columns: YouTrackColumn[];
+  issues: YouTrackIssue[];
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues?offset=. */
+export interface YouTrackIssueList {
+  status: YouTrackBoardStatus;
+  issues: YouTrackIssue[];
+  total: number;
+  pageSize: number;
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues/{issue}: detail is null until YouTrack has answered. Every text is untrusted. */
+export interface YouTrackIssuePage {
+  status: YouTrackBoardStatus;
+  issue: YouTrackIssue;
+  href: string;
+  detail: YouTrackIssueDetail | null;
+  readAt: string | null;
+  loading: boolean;
+  problem?: YouTrackProblem;
+}
+
+export interface YouTrackIssueDetail {
+  description: string;
+  descriptionCut: boolean;
+  reporter?: string;
+  createdAt: string | null;
+  comments: { author: string; at: string; text: string; cut: boolean; restricted?: boolean }[];
+  olderComments: boolean;
+  attachments: { name: string; mime?: string; size: number }[];
+  links: { relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
+}
+
+/** GET /api/projects/{id}/youtrack/run-choices. */
+export interface YouTrackRunChoices {
+  agents: { agent: string; available: boolean; reason?: "not_allowed" | "no_machine" | "not_installed" | "signed_out" | "limit" | "address_check" }[];
+  /** A run starts planning; otherwise a project admin has to. */
+  plans: boolean;
+}
+
+/** POST /api/projects/{id}/youtrack/issues/{issue}/run. */
+export interface YouTrackRunResult {
+  taskId: string;
+  created: boolean;
+  planned: boolean;
+  active: boolean;
+  waits: boolean;
 }
 
 /** KIN-261: the YouTrack project a read-only board (provider youtrack) points to; absent while none is linked. */

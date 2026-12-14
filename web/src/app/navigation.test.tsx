@@ -189,6 +189,7 @@ describe("old addresses", () => {
     // The account pages are in the user menu.
     expect(paths.filter((p) => !p.startsWith("/account/") && !navPageOf(p))).toEqual([]);
     expect(navPageOf("/projects/p1/board")).toBe("board");
+    expect(navPageOf("/projects/p1/youtrack/SHOP-7")).toBe("board");
     expect(navPageOf("/projects/p1/autonomy")).toBe("projects");
     expect(navPageOf("/issues/PAY-5")).toBe("board");
     expect(navPageOf("/no-such-page")).toBeUndefined();

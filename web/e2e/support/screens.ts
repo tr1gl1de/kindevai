@@ -110,6 +110,48 @@ const archive: Screen["answer"] = {
   },
 };
 
+/** KIN-380: the demo's project as if its tasks came from YouTrack. The demo has no YouTrack, so the suite answers. */
+const youtrackStatus = { shortName: "PAY", href: "https://youtrack.example.com/issues/PAY", access: "members", reading: false, read: 0, syncedAt: "2026-12-01T08:58:00Z", truncated: false, columns: "agile", agile: "Payments" };
+const owns = { kind: "owner" };
+const youtrackIssues = (
+  [
+    [61, "c0", "Let people pay with a saved card", "Major", "anna", ["checkout", "mobile"]],
+    [58, "c0", "Show why a card was declined", "Critical", "", ["checkout"]],
+    [57, "c0", "Round refunds the way the bank does", "Normal", "", []],
+    [49, "c0", "Remove the old receipt template", "Minor", "igor", ["debt"]],
+    [60, "c1", "Retry failed payments", "Major", "anna", ["checkout"], { id: "demo", state: "RUNNING" }],
+    [55, "c1", "Export the daily settlement", "Normal", "", ["reports"], { id: "demo", state: "AWAITING_APPROVAL" }, [{ kind: "approval_plan", since: "2026-12-01T07:40:00Z", who: owns, action: "approve_plan" }]],
+    [52, "c2", "Warn before a subscription ends", "Normal", "igor", []],
+    [44, "c3", "Send receipts by e-mail", "Normal", "anna", ["mail"], { id: "demo", state: "COMPLETED" }],
+  ] as const
+).map(([n, columnId, summary, priority, who, tags, task, blockers]) => ({
+  id: `PAY-${n}`, columnId, summary, priority, tags, task, blockers, state: ["To do", "In progress", "Review", "Done"][Number(columnId[1])], resolved: columnId === "c3",
+  assigneeLogin: who || undefined, assigneeName: { anna: "Anna Kovalenko", igor: "Igor Petrov", "": undefined }[who], updatedAt: "2026-12-01T08:10:00Z", restricted: n === 49 || undefined,
+}));
+const youtrackFacets = { assignees: [{ login: "anna", name: "Anna Kovalenko" }, { login: "igor", name: "Igor Petrov" }], priorities: ["Critical", "Major", "Normal", "Minor"], tags: ["checkout", "mobile"], states: ["To do", "In progress", "Review", "Done"] };
+const youtrackDetail = {
+  description: "People type the card number for every order. Offer the card they used last.\n\n**Done when**\n\n- the last card is offered first;\n- another card can be added;\n- the number is never stored, only the provider's token.",
+  descriptionCut: false, reporter: "Maria Sokolova", createdAt: "2026-11-28T10:00:00Z", olderComments: false,
+  comments: [{ author: "Anna Kovalenko", at: "2026-11-30T09:20:00Z", text: "The provider already returns a token. We need `customer_id` in the request.", cut: false }],
+  attachments: [{ name: "saved-card.png", mime: "image/png", size: 184_320 }],
+  links: [{ relation: "depends on", issueId: "PAY-44", summary: "Send receipts by e-mail", resolved: true, href: "https://youtrack.example.com/issue/PAY-44", here: true }],
+};
+const youtrack = (status: object = {}): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/(board|youtrack\/(board|issues|run-choices|issues\/PAY-\d+))$/,
+  json: async (get, path) => {
+    if (path.endsWith("/youtrack/board")) {
+      const column = (id: string, name: string, count: number, resolved = false, wipLimit?: number) => ({ id, name, states: [name], resolved, wipLimit, count, shown: youtrackIssues.filter((i) => i.columnId === id).length });
+      return { status: { ...youtrackStatus, ...status }, issues: youtrackIssues, facets: youtrackFacets,
+        columns: [column("c0", "To do", 4), column("c1", "In progress", 2, false, 3), column("c2", "Review", 1), column("c3", "Done", 214, true)] };
+    }
+    if (path.endsWith("/issues")) return { status: youtrackStatus, issues: youtrackIssues, total: 221, pageSize: 50, facets: youtrackFacets };
+    if (path.endsWith("/run-choices")) return { plans: true, agents: [{ agent: "claude", available: true }, { agent: "codex", available: false, reason: "signed_out" }] };
+    const n = path.match(/PAY-(\d+)$/)?.[1];
+    if (n) return { status: youtrackStatus, issue: youtrackIssues.find((i) => i.id === `PAY-${n}`), href: `https://youtrack.example.com/issue/PAY-${n}`, detail: youtrackDetail, readAt: "2026-12-01T08:59:00Z", loading: false };
+    return { ...((await get(path)) as object), provider: "youtrack" };
+  },
+});
+
 /** Opens a dialog with the first button of a selector and waits for it. */
 async function openDialog(page: Page, button: string) {
   await page.locator(button).first().click();
@@ -260,7 +302,20 @@ export const screens: Screen[] = [
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
-  { name: "board-archive", path: (ids) => `/projects/${ids.project}/board`, answer: archive },
+  { name: "board-archive", path: (ids) => `/projects/${ids.project}/board?archive=1`, answer: archive },
+  { name: "youtrack-board", path: (ids) => `/projects/${ids.project}/board`, answer: youtrack() },
+  { name: "youtrack-board-closed", path: (ids) => `/projects/${ids.project}/board`, answer: youtrack({ access: "owner", problem: "unauthorized" }) },
+  { name: "youtrack-list", path: (ids) => `/projects/${ids.project}/board?view=list`, answer: youtrack() },
+  { name: "youtrack-issue", path: (ids) => `/projects/${ids.project}/youtrack/PAY-61`, answer: youtrack() },
+  {
+    name: "youtrack-run",
+    path: (ids) => `/projects/${ids.project}/youtrack/PAY-61`,
+    answer: youtrack(),
+    open: async (page) => {
+      await openDialog(page, ".issue-agent .button.primary");
+      await page.getByRole("dialog").getByRole("radio").nth(1).check();
+    },
+  },
   { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
   // KIN-291: how far the project's agents go without asking; one repository differs and has no CI.
   {
@@ -308,7 +363,7 @@ export const screens: Screen[] = [
     write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
     open: async (page) => {
       await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
-      await page.getByRole("dialog").getByRole("radio").first().check();
+      await page.locator("dialog .choice-list-items input").first().check();
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },

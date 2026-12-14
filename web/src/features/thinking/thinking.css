@@ -1,0 +1,56 @@
+/* KIN-371: what the agent thinks. It asks its container for room, never the page: a task page, a chat, a side panel. */
+.thinking {
+  container: thinking / inline-size;
+  margin-block: var(--space-8) var(--space-16);
+}
+.thinking summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: fit-content;
+  min-height: var(--tap);
+  color: var(--link);
+  cursor: pointer;
+  list-style: none;
+}
+.thinking details > summary::before,
+.thinking details > summary::-webkit-details-marker {
+  content: none; /* the icon says it; inside an attempt its own chevron would stand here too */
+  display: none;
+}
+.thinking-now {
+  margin-left: var(--space-8);
+  white-space: nowrap;
+}
+.thinking-now::before {
+  content: "";
+  display: inline-block;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin-right: var(--space-4);
+  border-radius: var(--radius-full);
+  background: currentcolor;
+  animation: thinking-now calc(var(--motion-slow) * 8) var(--ease-move) infinite alternate;
+}
+@keyframes thinking-now {
+  to {
+    opacity: 0.3;
+  }
+}
+.thinking-text {
+  max-width: var(--width-text);
+  max-height: 14rem;
+  overflow: auto;
+  overscroll-behavior: contain; /* at the end of the text the page stays where it is */
+  padding: var(--space-8) var(--space-12);
+  border-left: var(--space-4) solid var(--border);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@container thinking (min-width: 600px) {
+  .thinking-text {
+    max-height: 20rem;
+  }
+}

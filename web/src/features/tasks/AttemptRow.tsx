@@ -6,6 +6,7 @@ import { Name } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel } from "../../ui/labels";
 import { useMachineName } from "../runners/queries";
+import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { AgentTimeValue, AttemptStateBadge } from "./badges";
@@ -19,13 +20,15 @@ export interface AttemptRef {
   fence: number;
   number: number;
   live: boolean;
+  /** The AI CLI that runs it, to follow its thinking (KIN-371). */
+  agent?: string;
 }
 
 /**
  * One attempt is one line that opens (KIN-277): the line says what ran and how it went, the facts, the log and the
  * workspace are inside. They load only when opened, so a long page does not poll every attempt.
  */
-export function AttemptDisclosure({ line, facts, of }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
+export function AttemptDisclosure({ line, facts, of: { agent, ...of } }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -36,6 +39,7 @@ export function AttemptDisclosure({ line, facts, of }: { line: ReactNode; facts?
       {open && (
         <div className="attempt-body">
           {facts}
+          <AttemptThinking taskId={of.taskId} stepId={of.stepId} fence={of.fence} live={of.live} agent={agent} />
           <p className="attempt-part">{t("tasks.logTitle")}</p>
           <AttemptLog {...of} />
           <p className="attempt-part">{t("tasks.wsTitle")}</p>
@@ -67,7 +71,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   return (
     <>
       <AttemptDisclosure
-        of={{ taskId, stepId, fence: a.fence, number: a.number, live }}
+        of={{ taskId, stepId, fence: a.fence, number: a.number, live, agent: a.agent }}
         line={
           <>
             <span>

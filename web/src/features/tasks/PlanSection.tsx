@@ -203,7 +203,7 @@ function PlannerRun({ taskId, run, isOwner }: { taskId: string; run: PlanningRun
       {run.hasSession && <p className="muted">{t("tasks.plannerSession")}</p>}
       {run.attempt > 0 && (
         <AttemptDisclosure line={t("tasks.plannerAttempt", { n: run.attempt })}
-          of={{ taskId, stepId: run.stepId, fence: run.attempt, number: run.attempt, live: run.state === "RUNNING" }} />
+          of={{ taskId, stepId: run.stepId, fence: run.attempt, number: run.attempt, live: run.state === "RUNNING", agent: run.agent }} />
       )}
     </section>
   );

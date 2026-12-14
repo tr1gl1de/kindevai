@@ -497,6 +497,10 @@ describe("task timeline (KIN-159)", () => {
     expect(logToggle).toHaveFocus();
     await user.click(logToggle);
     await waitFor(() => expect(attempt.querySelector("pre.log")?.textContent).toMatch(/▸/));
+    // KIN-371: among its actions, what the agent thinks: folded, and apart from what the live region announces.
+    const thinking = within(attempt).getByText("Thinking");
+    expect(thinking.closest("details")).not.toHaveAttribute("open");
+    expect(thinking.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
 
     const prItem = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "pr") as HTMLElement;
     expect(within(prItem).getByRole("link", { name: "#7" })).toBeInTheDocument();

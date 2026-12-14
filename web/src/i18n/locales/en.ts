@@ -1124,7 +1124,7 @@ export const en = {
     role_reviewer: "Reviewer",
     startRepository: "Start in repository",
     startRepositoryHint: "The agent reads this repository when it plans. The plan may still change the others.",
-    startRepositoryDefault: "Project default ({{repository}})",
+    startRepositoryDefault: "Default: {{repository}}",
     startRepositoryNone: "Project default",
     planRepositories_one: "Repositories it changes: {{count}}",
     planRepositories_few: "Repositories it changes: {{count}}",

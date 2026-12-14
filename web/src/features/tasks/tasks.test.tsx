@@ -199,7 +199,7 @@ describe("task list", () => {
     await user.click(await screen.findByRole("button", { name: "New task" }));
     const form = screen.getByRole("region", { name: "New task" });
     const field = await within(form).findByLabelText("Start in repository");
-    expect(field).toHaveDisplayValue("Project default (acme/web)");
+    expect(field).toHaveDisplayValue("Default: acme/web");
     await fill(user, within(form).getByLabelText("Title"), "Fix the footer");
     await user.selectOptions(field, "acme/api · Backend");
     await user.click(within(form).getByRole("button", { name: "Create task" }));

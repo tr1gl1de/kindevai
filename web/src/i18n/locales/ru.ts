@@ -1122,7 +1122,7 @@ export const ru: Messages = {
     role_reviewer: "Ревьюер",
     startRepository: "Начать с репозитория",
     startRepositoryHint: "Этот репозиторий агент читает, когда составляет план. План может менять и остальные.",
-    startRepositoryDefault: "Как в проекте ({{repository}})",
+    startRepositoryDefault: "По умолчанию: {{repository}}",
     startRepositoryNone: "Как в проекте",
     planRepositories_one: "Меняет репозитории: {{count}}",
     planRepositories_few: "Меняет репозитории: {{count}}",

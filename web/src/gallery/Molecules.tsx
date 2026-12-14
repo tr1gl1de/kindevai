@@ -17,6 +17,7 @@ import { useNotify } from "../ui/notify";
 import { Segmented } from "../ui/Segmented";
 import { StatTile, StatTiles } from "../ui/StatTile";
 import { Tabs } from "../ui/Tabs";
+import { TechnicalDetails } from "../ui/TechnicalDetails";
 import { Toolbar } from "../ui/Toolbar";
 import { StepPanel, Steps } from "../ui/Wizard";
 import { Group, nothing, Part, Specimen } from "./parts";
@@ -206,6 +207,13 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen wide label={s.rest}>
             <div>
               <Intro text={s.body} more={s.muted} />
+            </div>
+          </Specimen>
+        </Part>
+        <Part name="TechnicalDetails">
+          <Specimen wide label={s.rest}>
+            <div>
+              <TechnicalDetails>waiting for a runner: no online runner of this project has a permitted CLI</TechnicalDetails>
             </div>
           </Specimen>
         </Part>

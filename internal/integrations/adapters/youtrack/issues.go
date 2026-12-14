@@ -287,7 +287,10 @@ func errorDetail(resp *http.Response, token domain.Secret) string {
 	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e) != nil {
 		return ""
 	}
-	text := strings.ReplaceAll(cmp.Or(e.Description, e.Error), token.Reveal(), "[redacted]")
+	text := cmp.Or(e.Description, e.Error)
+	if t := token.Reveal(); t != "" {
+		text = strings.ReplaceAll(text, t, "[redacted]")
+	}
 	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " ")
 	text = redact.Text(text)
 	if r := []rune(text); len(r) > maxDetail {

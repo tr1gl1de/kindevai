@@ -186,9 +186,10 @@ type Intake struct {
 	FetchAttempts int
 	Tick          time.Duration // how often Run checks whether a poll is due (default 5s)
 
-	mu     sync.Mutex
-	resume map[string]int          // binding/cursor -> issues already read when a poll stopped at the page cap
-	checks map[string]bindingCheck // project -> what YouTrack last said about its binding (KIN-348)
+	mu      sync.Mutex
+	resume  map[string]int          // binding/cursor -> issues already read when a poll stopped at the page cap
+	checks  map[string]bindingCheck // project -> what YouTrack last said about its binding (KIN-348)
+	hurried map[string]string       // project -> the binding an early poll was made for
 }
 
 func (in *Intake) now() time.Time { return in.Integrations.Now().UTC() }

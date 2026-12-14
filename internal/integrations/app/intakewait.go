@@ -59,18 +59,27 @@ func (in *Intake) due(all []domain.Binding) []domain.Binding {
 	return out
 }
 
-// unchecked reports a binding YouTrack was never asked about, so a new link or tag does not wait for the next poll.
+// unchecked reports a binding YouTrack was never asked about, so a new link or tag does not wait for the next poll. It
+// does so once per binding: while YouTrack is not connected or its circuit is open, the usual interval applies.
 func (in *Intake) unchecked(ctx context.Context) bool {
 	bindings, err := in.activeBindings(ctx)
 	if err != nil {
 		return false // the poll reports it
 	}
+	found := false
 	for _, b := range bindings {
-		if _, ok := in.check(b); !ok {
-			return true
+		if _, ok := in.check(b); ok {
+			continue
 		}
+		in.mu.Lock()
+		if in.hurried == nil {
+			in.hurried = map[string]string{}
+		}
+		found = found || in.hurried[b.ProjectID] != bindingTarget(b)
+		in.hurried[b.ProjectID] = bindingTarget(b)
+		in.mu.Unlock()
 	}
-	return false
+	return found
 }
 
 // settle records the outcome of a binding's poll and returns the error that is left: none when the binding only waits.

@@ -27,6 +27,6 @@ describe("the icons as files", () => {
     const pages = readdirSync(content).filter((f) => f.endsWith(".md") && !f.endsWith(".ru.md"));
     expect(pages.map((f) => [f, icon(f.replace(".md", ".ru.md"))])).toEqual(pages.map((f) => [f, icon(f)]));
     const used = pages.flatMap((f) => icon(f) ?? []).map((name) => `docs/site/overrides/.icons/kindevai/${name}.svg`);
-    expect(used.sort()).toEqual([...files.keys()].sort());
+    expect(used.sort()).toEqual([...files.keys()].filter((f) => f.startsWith("docs/site/")).sort());
   });
 });

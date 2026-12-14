@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import type { IconNode } from "./Icon";
 import * as icons from "./icons";
+import * as own from "./ownIcons";
 
 const src = fileURLToPath(new URL("../", import.meta.url));
 const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
@@ -28,16 +29,17 @@ const product = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + v * 
 /** 1: the same picture; 0: nothing in common. */
 const likeness = (a: number[], b: number[]) => product(a, b) / Math.sqrt(product(a, a) * product(b, b));
 
-const all: Record<string, IconNode> = { ...icons };
+const all: Record<string, IconNode> = { ...icons, ...own };
 
 /** Icons that stand next to each other. Two of them above 0.7 take reading to tell apart: the old ban and circle-x had 0.84. */
-const neighbours: Record<string, (keyof typeof icons)[]> = {
+const neighbours: Record<string, (keyof typeof icons | keyof typeof own)[]> = {
   menu: ["overviewIcon", "inboxIcon", "boardIcon", "tasksIcon", "projectsIcon", "machinesIcon", "ghRunnersIcon", "agentIcon", "settingsIcon"],
   settings: ["setupIcon", "integrationsIcon", "telegramIcon", "usersIcon", "networkIcon", "storageIcon", "maintenanceIcon", "auditIcon"],
   "waiting for you": ["inboxIcon", "decisionsIcon", "blockedIcon", "errorIcon", "queuesIcon"],
   project: ["overviewIcon", "usersIcon", "repositoriesIcon", "trackerIcon", "autonomyIcon", "riskPolicyIcon"],
   machine: ["overviewIcon", "activityIcon", "ghRunnersIcon", "limitsIcon", "storageIcon", "accessIcon"],
   task: ["activityIcon", "planIcon", "stepsIcon", "infoIcon"],
+  risk: ["riskNoneIcon", "riskHighIcon", "warningIcon", "priorityHighIcon"],
 };
 
 describe("icons", () => {
@@ -50,13 +52,31 @@ describe("icons", () => {
 
   it("gives every meaning a shape of its own", () => {
     const seen = new Map<string, string>();
-    const shared = Object.entries(icons).flatMap(([name, node]) => {
+    const shared = Object.entries(all).flatMap(([name, node]) => {
       const shape = JSON.stringify(node);
       const other = seen.get(shape);
       seen.set(shape, name);
       return other ? [`${other} = ${name}`] : [];
     });
     expect(shared).toEqual([]);
+  });
+
+  // KIN-374: ours and Lucide's read as one set.
+  it("draws our own shapes on Lucide's grid: inside its 24 px, with no paint of their own", () => {
+    for (const [name, node] of Object.entries<IconNode>(own)) {
+      const attributes = node.flatMap(([, a]) => Object.keys(a));
+      expect(attributes.filter((a) => /fill|stroke|style|class/.test(a)), name).toEqual([]);
+    }
+  });
+
+  it("keeps our own shapes whole: no line is cut at the edge", async () => {
+    for (const [name, node] of Object.entries<IconNode>(own)) {
+      // The same drawing in a wider frame: nothing of its ink lies outside 24 px.
+      const wide = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="280" viewBox="-2 -2 28 28" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg(node, 24).replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg>`;
+      const { data, info } = await sharp(Buffer.from(wide)).flatten({ background: "#fff" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+      const outside = [...data].filter((v, i) => v < 128 && (i % info.width < 20 || i % info.width >= 260 || i < 20 * info.width || i >= 260 * info.width));
+      expect(outside.length, name).toBe(0);
+    }
   });
 
   it("takes shapes from Lucide in one place only", () => {

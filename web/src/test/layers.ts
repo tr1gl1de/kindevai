@@ -69,6 +69,7 @@ export const HELPERS = [
   "errors",
   "form",
   "format",
+  "icons",
   "intl",
   "labels",
   "theme",

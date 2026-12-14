@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { DataList } from "./DataList";
 import { DescriptionList } from "./DescriptionList";
 import { Icon } from "./Icon";
+import { openIcon } from "./icons";
 import { Select } from "./Input";
 import { Skeleton } from "./Skeleton";
 import type { ListMotion } from "./motion/useListMotion";
@@ -256,7 +257,7 @@ export function DataTable<T>({
                       <button type="button" className="details-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined} onClick={() => toggleDetails(key)}>
                         {details.label}
                         <span className="visually-hidden">: {details.name(row)}</span>
-                        <Icon name="chevronDown" className="details-chevron" />
+                        <Icon of={openIcon} className="details-chevron" size={16} />
                       </button>
                     </td>
                   )}

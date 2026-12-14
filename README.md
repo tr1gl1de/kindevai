@@ -1254,8 +1254,8 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
    private key** at the bottom of **General**.
 7. Copy the **App ID** from the App's **General** page (not the Client ID).
 8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
-   **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
+9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
+   App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
     `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
     on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
@@ -1596,7 +1596,7 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 
 | Trigger | What runs |
 |---|---|
-| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
+| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test. The tests run in parts on several machines and the check `test` waits for all of them. A PR into `dev` skips what its files cannot affect (documentation only, web only: `scripts/ci-changes.sh`); pushes and PRs into `main` check everything |
 | Pull request `dev` → `main` | Nothing twice: the push to `dev` has already run these checks on the same commit, and the pull request shows them. The release itself runs lint, `make vuln` and the tests again before the tag |
 | Push to `dev` that touches the UI, the demo data or Go code; label `visual` on a PR; manual run of **Visual** | **Visual**: screenshots against the baselines, accessibility checks, the investor demo path. Not a merge condition; red on `dev` means the screens changed (`make test-visual-pull` takes the re-recorded baselines) |
 | Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
@@ -1656,7 +1656,8 @@ logo artwork; identifiers such as `kindevai-runner` keep their spelling). Palett
 Charcoal `#242420` (text), Cream `#F9F6EC` (background), Sage `#899680` (supporting graphics). Use
 `docs/brand/lockup-light.svg` on light backgrounds and `lockup-dark.svg` on dark ones; do not stretch, recolour or
 set the wordmark in a font. The web UI uses Nunito Sans and JetBrains Mono, bundled from Fontsource (SIL Open Font
-License 1.1) — the browser never loads fonts from a third-party CDN.
+License 1.1) — the browser never loads fonts from a third-party CDN. Icons are
+[Lucide](https://lucide.dev) (ISC); its notice ships with the app as `/third-party-licenses.txt`.
 
 ## License
 

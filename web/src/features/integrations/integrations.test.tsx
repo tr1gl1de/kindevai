@@ -66,6 +66,7 @@ describe("integrations page (owner)", () => {
     await fill(user, tokenInput, TOKEN);
     await user.click(screen.getByRole("button", { name: "Save connection" }));
     await expectStatus("YouTrack connection saved.");
+    expect(await screen.findByText("Connected as robot.")).toBeInTheDocument(); // KIN-351: saving tests it
     expect(bodies).toEqual([{ baseUrl: "https://acme.youtrack.cloud", token: TOKEN }]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(TOKEN);
@@ -320,7 +321,7 @@ describe("GitHub App (owner)", () => {
     await user.clear(within(dialog).getByLabelText("App ID"));
     await fill(user, within(dialog).getByLabelText("App ID"), "42");
     await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
-    await expectStatus("GitHub App saved. Registered repositories are being read from GitHub.");
+    await expectStatus("GitHub App saved. Testing the connection.");
     expect(bodies.at(-1)).toEqual({ appId: "42", privateKey: PEM, webhookSecret: HOOK });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
@@ -330,9 +331,59 @@ describe("GitHub App (owner)", () => {
     const connected = screen.getByRole("region", { name: "GitHub" });
     expect(within(connected).getByText("No webhook received yet.")).toBeInTheDocument();
 
-    await user.click(within(connected).getByRole("button", { name: "Test App" }));
+    // KIN-351: saving tests the connection; nobody has to find the button.
     expect(await within(connected).findByText("Authenticated as kindev-bot.")).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("makes the webhook secret and shows it once, to copy to GitHub (KIN-351)", async () => {
+    const bodies: { webhookSecret: string }[] = [];
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+      http.put("/api/integrations/github", async ({ request }) => {
+        bodies.push((await request.json()) as { webhookSecret: string });
+        return json(githubApp());
+      }),
+      // The test could not start: the saved App stands.
+      http.post("/api/integrations/github/check", () => json({ error: "internal", message: "x" }, 500)),
+    );
+    await renderApp("/integrations");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Connect by hand" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Generate secret" }));
+    const field = within(dialog).getByLabelText("Webhook secret");
+    expect(field).toHaveAttribute("type", "text");
+    const made = (field as HTMLInputElement).value;
+    expect(made).toMatch(/^[\w-]{48}$/);
+    expect(within(dialog).getAllByRole("button", { name: "Copy" })).toHaveLength(2); // the webhook address and the secret
+    await expectAccessible(dialog);
+    await fill(user, within(dialog).getByLabelText("App ID"), "42");
+    await fill(user, within(dialog).getByLabelText("Private key"), PEM);
+    await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
+    await expectStatus("Saved, but the test did not start. Click Test App.");
+    expect(bodies[0]?.webhookSecret).toBe(made);
+    expect(document.body.innerHTML).not.toContain(made);
+  });
+
+  it.each([
+    ["nothing connected", null, /GitHub is not connected yet/],
+    ["a failed test", githubApp({ check: { status: "failed", code: "unauthorized", requestedAt: null, checkedAt: null } }), /has not passed its test/],
+  ])("says before a repository is typed that GitHub cannot read it: %s (KIN-351)", async (_, app, text) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects/p1", () => json(alpha)),
+      http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [] })),
+      http.get("/api/github/repositories", () => json({ repositories: [] })),
+      http.get("/api/integrations", () => json({ youtrack: null, github: app })),
+    );
+    await renderApp("/projects/p1/repositories");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Add repositories" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Open the GitHub connection" })).toHaveAttribute("href", "/integrations#github-title");
+    await expectAccessible(dialog);
   });
 
   it("is in Russian", async () => {
@@ -351,14 +402,14 @@ describe("GitHub App (owner)", () => {
   it.each([
     {
       lang: "en" as const, key: "Private key", guide: "How to set up the GitHub App", link: "Open your GitHub Apps",
-      path: /Credentials → Key pairs tab \(not Client secrets.*New key.*bottom of General.*Generate a private key/, appId: /General page.*not the Client ID/,
-      steps: [/GitHub App name.*Homepage URL/, /Enable the webhook/, /^Repository permissions/, /^Subscribe to events/, /Only on this account.*Create GitHub App/, /Credentials → Key pairs → New key/, /App ID.*General/, /Install App in the App's menu/, /Save GitHub App.*Test App/, /register the repository/],
+      path: /The whole \.pem file from Credentials → Key pairs; a client secret does not work\.$/, appId: /General page.*not the Client ID/,
+      steps: [/GitHub App name.*Homepage URL/, /Enable the webhook/, /^Repository permissions/, /^Subscribe to events/, /Only on this account.*Create GitHub App/, /Credentials → Key pairs → New key \(not the Client secrets tab.*bottom of General → Generate a private key/, /App ID.*General/, /Install App in the App's menu/, /Save GitHub App\. Kindevai tests the connection at once/, /register the repository/],
       notes: [/existing App: Permissions & events/, /Installed GitHub Apps, or in an organisation/], error: /not a GitHub App private key.*client secret/i,
     },
     {
       lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить GitHub App", link: "Открыть ваши приложения GitHub",
-      path: /«Credentials → Key pairs» \(не вкладку «Client secrets».*«New key».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, appId: /«General → About».*не «Client ID»/,
-      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App».*«Проверить App»/, /зарегистрируйте репозиторий/],
+      path: /PEM-файл из «Credentials → Key pairs» целиком; «client secret» не подойдёт\.$/, appId: /«General → About».*не «Client ID»/,
+      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key» \(не вкладка «Client secrets».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App»\. Kindevai сразу проверит подключение/, /зарегистрируйте репозиторий/],
       notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ GitHub App.*client secret/i,
     },
   ])("says where GitHub keeps the App's private key, also when replacing it ($lang)", async ({ lang, key, guide, link, path, appId, steps, notes, error }) => {
@@ -493,7 +544,7 @@ describe("GitHub App (owner)", () => {
       ),
     );
     await renderApp("/projects/p1/repositories");
-    expect(await screen.findByText(/^acme\/web: GitHub refused access\./)).toHaveTextContent(text);
+    expect(await screen.findByText(/^acme\/web: GitHub did not let the App in\. Open the App's installation/)).toHaveTextContent(text);
   });
 
   it("explains a repository the App is not installed on", async () => {
@@ -528,6 +579,6 @@ describe("GitHub App (owner)", () => {
       ),
     );
     await renderApp("/projects/p1/repositories", "ru");
-    expect(await screen.findByText("acme/web: Приложение не установлено на этот репозиторий. Установите его в GitHub и обновите.")).toBeInTheDocument();
+    expect(await screen.findByText("acme/web: У приложения нет доступа к этому репозиторию. Добавьте репозиторий в установку приложения на GitHub, затем обновите его здесь.")).toBeInTheDocument();
   });
 });

@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { Icon } from "./Icon";
+import { doneIcon } from "./icons";
 import { Spinner } from "./Spinner";
 
 /**
@@ -44,11 +45,7 @@ export function Button({ variant, size, type = "button", loading, loadingText, i
       ) : (
         icon && (
           <span className="button-icon" aria-hidden="true">
-            {done ? (
-              <Icon className="button-done" strokeWidth={3}>
-                <path d="m5 12.5 4.5 4.5L19 7.5" />
-              </Icon>
-            ) : (
+            {done ? <Icon of={doneIcon} className="button-done" /> : (
               icon
             )}
           </span>

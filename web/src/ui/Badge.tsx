@@ -1,38 +1,15 @@
 import type { HTMLAttributes, ReactNode } from "react";
-import { Icon } from "./Icon";
+import { Icon, type IconNode, type IconSize } from "./Icon";
+import { errorIcon, infoIcon, successIcon, warningIcon } from "./icons";
 
 /** Visual tone of a state (Brand System components.md): neutral, info, success, warning or danger. */
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
-const ICONS: Record<Exclude<Tone, "neutral">, ReactNode> = {
-  info: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v5M12 8h.01" />
-    </>
-  ),
-  success: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8 12 3 3 5-6" />
-    </>
-  ),
-  warning: <path d="M12 4 21 20H3ZM12 10v4M12 17h.01" />,
-  danger: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m9 9 6 6M15 9l-6 6" />
-    </>
-  ),
-};
+const ICONS: Record<Exclude<Tone, "neutral">, IconNode> = { info: infoIcon, success: successIcon, warning: warningIcon, danger: errorIcon };
 
 /** The decorative icon of a tone (badges, the error card of KIN-187); the text next to it carries the meaning. */
-export function ToneIcon({ tone, className }: { tone: Exclude<Tone, "neutral">; className: string }) {
-  return (
-    <Icon className={className} tone={tone} strokeWidth={2.25}>
-      {ICONS[tone]}
-    </Icon>
-  );
+export function ToneIcon({ tone, className, size = 20 }: { tone: Exclude<Tone, "neutral">; className: string; size?: IconSize }) {
+  return <Icon of={ICONS[tone]} className={className} tone={tone} size={size} />;
 }
 
 /**
@@ -43,7 +20,7 @@ export function ToneIcon({ tone, className }: { tone: Exclude<Tone, "neutral">; 
 export function Badge({ tone = "neutral", accent, className, children, ...rest }: Omit<HTMLAttributes<HTMLSpanElement>, "children" | "className"> & { tone?: Tone; accent?: boolean; className?: string; children: ReactNode }) {
   return (
     <span className={`badge tone-${tone}${accent ? " badge-accent" : ""}${className ? ` ${className}` : ""}`} {...rest}>
-      {tone !== "neutral" && <ToneIcon tone={tone} className="badge-icon" />}
+      {tone !== "neutral" && <ToneIcon tone={tone} className="badge-icon" size={14} />}
       {children}
     </span>
   );

@@ -1,0 +1,44 @@
+name: Go with a build cache
+description: >-
+  Installs Go and restores the job's own module, build and golangci-lint caches (KIN-355). setup-go's cache has one
+  key for every job and is written once per go.mod, so a -race job got the objects of whichever job saved first.
+inputs:
+  cache:
+    description: Cache name, one per job (jobs compile with different flags)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: key
+      shell: bash
+      env:
+        PREFIX: go-${{ inputs.cache }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      run: echo "prefix=$PREFIX" >>"$GITHUB_OUTPUT"; echo "key=$PREFIX$(date -u +%F)" >>"$GITHUB_OUTPUT"
+    # Pull requests only read: the caches of dev are visible to every branch, and the 10 GB limit is shared.
+    - id: restore
+      if: github.ref != 'refs/heads/dev'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          ${{ steps.key.outputs.prefix }}
+          go-${{ inputs.cache }}-
+    # Saved by the first green dev run of the day (and where there was nothing to restore). New dependencies start
+    # an empty cache here, so old module versions do not pile up.
+    - if: github.ref == 'refs/heads/dev' || steps.restore.outputs.cache-matched-key == ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}

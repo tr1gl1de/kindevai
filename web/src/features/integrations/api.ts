@@ -35,8 +35,14 @@ function useYouTrackMutation<V>(fn: (v: V) => Promise<YouTrackConnection>) {
   });
 }
 
+/** Saves a connection and starts its test at once: nobody has to find the button. The saved one stands if the test cannot start. */
+async function saveAndTest<T>(path: string, req: unknown): Promise<T> {
+  const saved = await api<T>("PUT", path, req);
+  return api<T>("POST", `${path}/check`).catch(() => saved);
+}
+
 export function useSaveYouTrack() {
-  return useYouTrackMutation((req: YouTrackRequest) => api<YouTrackConnection>("PUT", "/api/integrations/youtrack", req));
+  return useYouTrackMutation((req: YouTrackRequest) => saveAndTest<YouTrackConnection>("/api/integrations/youtrack", req));
 }
 
 export function useCheckYouTrack() {
@@ -68,7 +74,7 @@ function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>) {
 }
 
 export function useSaveGitHub() {
-  return useGitHubMutation((req: GitHubRequest) => api<GitHubApp>("PUT", "/api/integrations/github", req));
+  return useGitHubMutation((req: GitHubRequest) => saveAndTest<GitHubApp>("/api/integrations/github", req));
 }
 
 export function useCheckGitHub() {

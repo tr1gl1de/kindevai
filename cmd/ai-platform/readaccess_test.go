@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
+	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
@@ -122,5 +124,40 @@ func TestAssignBodyNamesRepositoriesToRead(t *testing.T) {
 	a.Agent = workflowapp.AgentMock
 	if b := assignBody(a); b.Reads != nil {
 		t.Fatalf("mock: %+v", b.Reads)
+	}
+}
+
+// KIN-345: every runner that may keep copies is told to delete them, whatever projects it works for now; a runner that does
+// not know the command keeps none, and does not stop the Owner's change.
+func TestRunnersAreToldToForgetCopies(t *testing.T) {
+	t.Parallel()
+	cp, runnerID, _, _ := chatCP(t, t.TempDir())
+	repo := runnersdb.New(cp.inst.DB)
+	forget := forgetReads(repo, cp.channel)
+	cp.channel.Agents = repo
+	queued := func() []string {
+		t.Helper()
+		cmds, err := repo.CommandsAfter(t.Context(), runnerID, 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range cmds {
+			if c.Kind == protocol.CommandReadsForget {
+				out = append(out, string(c.Body))
+			}
+		}
+		return out
+	}
+	advertise(t, cp, runnerID, protocol.CommandAssign, protocol.CapabilityReads)
+	if err := forget(t.Context(), "p2", ""); err != nil || len(queued()) != 0 {
+		t.Fatalf("a runner that keeps nothing: %v %v", queued(), err)
+	}
+	advertise(t, cp, runnerID, protocol.CommandAssign, protocol.CapabilityReads, protocol.CommandReadsForget)
+	if err := errors.Join(forget(t.Context(), "p2", ""), forget(t.Context(), "p2", "acme/lib")); err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(); !slices.Equal(got, []string{`{"project":"p2"}`, `{"project":"p2","repository":"acme/lib"}`}) {
+		t.Fatalf("%q", got)
 	}
 }

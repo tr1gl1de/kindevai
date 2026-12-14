@@ -5,6 +5,17 @@ package protocol
 // it is never sent any.
 const CapabilityReads = "execution.assign.reads"
 
+// CommandReadsForget tells a runner that keeps what it downloaded for reading (KIN-345) to delete it: the Owner turned the
+// project's switch off, or removed the repository from the project. Body: ReadsForget. It is housekeeping only: what an attempt
+// may read is decided whenever an assignment is sent.
+const CommandReadsForget = "reads.forget"
+
+// ReadsForget is the body of reads.forget; Repository ("owner/name") empty means all of the project's.
+type ReadsForget struct {
+	Project    string `json:"project"`
+	Repository string `json:"repository,omitempty"`
+}
+
 // MaxReads bounds Assign.Reads.
 const MaxReads = 20
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -16,14 +17,18 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
+	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
 
 // wireReadAccess tells the Owner's switch for reading a project's other repositories (KIN-329) which of the project's
 // runners can do it and which of them run the AI CLIs in the strict sandbox.
-func wireReadAccess(inst *bootstrap.Installation, integ *integrationsModule, net *networkapp.Service, wf *workflowapp.Service) {
+func wireReadAccess(inst *bootstrap.Installation, integ *integrationsModule, net *networkapp.Service, wf *workflowapp.Service,
+	ch *runnersapp.Channel) {
 	repo := runnersdb.New(inst.DB)
 	wf.ReadAccess = integ.Service
+	integ.Service.ForgetReads = forgetReads(repo, ch)
 	integ.Service.ReadRunners = func(ctx context.Context, projectID string) ([]integrationsapp.ReadAccessRunner, error) {
 		rs, err := repo.Runners(ctx)
 		if err != nil {
@@ -47,6 +52,28 @@ func wireReadAccess(inst *bootstrap.Installation, integ *integrationsModule, net
 		}
 		slices.SortFunc(out, func(a, b integrationsapp.ReadAccessRunner) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 		return out, nil
+	}
+}
+
+// forgetReads queues reads.forget for every runner that keeps copies (KIN-345), also one that no longer works for the project.
+// Runners that do not know the command keep nothing.
+func forgetReads(repo *runnersdb.Repository, ch *runnersapp.Channel) func(ctx context.Context, projectID, repository string) error {
+	return func(ctx context.Context, projectID, repository string) error {
+		rs, err := repo.Runners(ctx)
+		if err != nil {
+			return err
+		}
+		for _, r := range rs {
+			if r.Status == runners.StatusRevoked {
+				continue
+			}
+			err := ch.Send(ctx, r.ID, "reads-forget/"+strings.ToLower(rand.Text()), protocol.CommandReadsForget,
+				protocol.ReadsForget{Project: projectID, Repository: repository})
+			if err != nil && !errors.Is(err, protocol.ErrAgentUpdateRequired) {
+				return err
+			}
+		}
+		return nil
 	}
 }
 

@@ -121,6 +121,10 @@ legend {
   display: grid;
   gap: var(--space-8);
 }
+/* A group that is a grid itself: its gap alone keeps the hint apart. */
+:is(.field-group-spaced, .fold-fields) > :is(.field-error, .field-hint) {
+  margin-bottom: 0;
+}
 
 /* KIN-339 (ui/Wizard): the numbered steps, then the current step's card. */
 .wizard-steps {

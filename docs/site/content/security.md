@@ -64,6 +64,9 @@ without root:
 
 ## Reading a project's other repositories { #read-access }
 
+!!! info "Newer than v0.3.0"
+    v0.3.0 and older do not have this: an agent sees only the repository it works in.
+
 Off by default. Only the Owner turns it on, per project, with a step-up; both directions are in the audit log. While it is on,
 the agent of one repository gets copies of others: the planner and the plan chat those of the project (up to 20), a step only
 those its approved plan names for it or changes in other steps. **The AI provider (Claude or Codex) therefore sees their code.**

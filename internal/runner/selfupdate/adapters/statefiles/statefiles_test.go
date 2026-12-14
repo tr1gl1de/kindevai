@@ -135,3 +135,33 @@ func TestPendingMarker(t *testing.T) {
 		t.Fatal("no state dir: no marker")
 	}
 }
+
+// KIN-344: systemd before 254 keeps a user unit's state below ~/.config, so the result is there; the daemon finds it. A
+// result in the state directory of newer versions wins.
+func TestResultWhereOlderSystemdKeepsIt(t *testing.T) {
+	t.Parallel()
+	old, now := t.TempDir(), t.TempDir()
+	write := func(dir, request string) {
+		t.Helper()
+		res := protocol.AgentUpdateResult{RequestID: request, Version: "1.5.0", From: "1.4.0", Status: protocol.UpdateUpdated, At: "2026-12-14T10:00:00Z"}
+		f := Files{StateDir: dir}
+		if err := errors.Join(f.SaveResult(res), f.SavePending(res)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	daemon := Files{StateDir: filepath.Join(now, "missing"), OldStateDir: old}
+	if r, err := daemon.Result(); r != nil || err != nil {
+		t.Fatalf("no result yet: %+v %v", r, err)
+	}
+	write(old, "r1")
+	for name, read := range map[string]func() (*protocol.AgentUpdateResult, error){"result": daemon.Result, "pending": daemon.Pending} {
+		if r, err := read(); err != nil || r == nil || r.RequestID != "r1" {
+			t.Fatalf("%s: %+v %v", name, r, err)
+		}
+	}
+	write(now, "r2")
+	daemon.StateDir = now
+	if r, err := daemon.Result(); err != nil || r == nil || r.RequestID != "r2" {
+		t.Fatalf("the newer place: %+v %v", r, err)
+	}
+}

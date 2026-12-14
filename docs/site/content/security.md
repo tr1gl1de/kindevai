@@ -88,7 +88,7 @@ On every machine:
   changed. Keeping it gives nobody access: each time the server decides first, then GitHub names the current commit for that
   attempt's key. If either refuses, there is no copy and what was kept is deleted. The files are rebuilt each time and checked
   against that commit, so a changed cache leads to a new download, not to other files.
-- Every project has its own cache. It takes up to 2 GB per machine, counts as **Workspaces** in **Storage**, and goes after 14 days
+- Every project has its own cache. It takes up to 2 GB per machine, counts as **Workspaces and working copies** in **Storage**, and goes after 14 days
   without use, the longest unused first; a workspace that needs the disk space comes before it.
 - A repository that cannot be copied does not stop the task. The agent is told; the attempt's **Workspace** says why.
 

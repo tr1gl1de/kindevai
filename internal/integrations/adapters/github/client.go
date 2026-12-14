@@ -202,6 +202,8 @@ var codeErrors = map[string]error{
 	"unavailable":        domain.ErrGitHubUnavailable,
 	"unreachable":        domain.ErrGitHubUnavailable,
 	"too_large":          errAnswerTooLarge,
+	"suspended":          domain.ErrGitHubForbidden,
+	"not_installed":      domain.ErrNotInstalled,
 	"renamed":            domain.ErrGitHubRepositoryRenamed,
 }
 
@@ -358,6 +360,11 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			detail = status + ": " + domain.RunnerPermissionHint
 		}
 		return code, -1, &failure{"permission_missing", detail}
+	case code == http.StatusForbidden && strings.Contains(strings.ToLower(msg.Message), "installation has been suspended"):
+		return code, -1, &failure{"suspended", status}
+	case code == http.StatusUnprocessableEntity && strings.Contains(msg.Message, "not accessible to the parent installation"):
+		// A token for a repository the installation does not have (any more) under this name.
+		return code, -1, &failure{"not_installed", "the App has no access to the repository under this name (" + status + ")"}
 	case code == http.StatusForbidden && planLimit(msg.Message):
 		return code, -1, &failure{"plan_limit", status}
 	case code == http.StatusForbidden:
@@ -665,6 +672,8 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 		return c.refusedAt(ctx, creds, "token", err)
 	}
 	var repo struct {
+		ID            int64  `json:"id"`
+		Archived      bool   `json:"archived"`
 		DefaultBranch string `json:"default_branch"`
 		Description   string `json:"description"`
 		Private       *bool  `json:"private"`
@@ -672,7 +681,10 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name), tok.Reveal(), nil, &repo, http.StatusOK); err != nil {
 		return c.refusedAt(ctx, creds, "repository", err)
 	}
-	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
+	if repo.Archived { // GitHub refuses every write there
+		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "archived"}}
+	}
+	state := domain.RepoState{RepositoryID: repo.ID, InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
 	if repo.Private != nil {
 		public := !*repo.Private
 		state.Public = &public

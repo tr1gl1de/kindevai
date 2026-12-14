@@ -213,6 +213,7 @@ type BranchProtection struct {
 
 // RepoState is a repository as read from GitHub with the App's credentials.
 type RepoState struct {
+	RepositoryID   int64 // GitHub's own id, which a rename keeps
 	InstallationID int64
 	DefaultBranch  string
 	Description    string
@@ -245,6 +246,7 @@ type SyncResult struct {
 
 // GitHubState is the part of a registered repository that is read from GitHub.
 type GitHubState struct {
+	RepositoryID   int64 // GitHub's own id of the repository; 0: not read yet (KIN-362)
 	InstallationID int64
 	DefaultBranch  string
 	Description    string
@@ -298,13 +300,20 @@ func (r *Repository) FinishBranchCreation(id string, made BranchCreation, read S
 func (r *Repository) StartSync(id string, now time.Time) { r.GitHub.Sync.Start(id, now) }
 
 // FinishSync applies the result of read id; a superseded or finished read is ignored (false). A failed read keeps
-// the last known state, except "not_installed", which forgets the installation.
+// the last known state, except "not_installed" and "replaced", which forget the installation. Another repository that took the name of
+// the one read before is a failure, "replaced": nothing of it is taken over (KIN-362).
 func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
+	if was := r.GitHub.RepositoryID; res.OK && was != 0 && res.State.RepositoryID != 0 && res.State.RepositoryID != was {
+		res = SyncResult{CheckResult: CheckResult{Code: "replaced"}}
+	}
 	if !r.GitHub.Sync.Finish(id, res.CheckResult, now) {
 		return false
 	}
 	switch {
 	case res.OK:
+		if res.State.RepositoryID != 0 {
+			r.GitHub.RepositoryID = res.State.RepositoryID
+		}
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
 		r.GitHub.Description = cutRunes(OneLine(res.State.Description), MaxRepositoryDescription)
@@ -312,7 +321,7 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 		r.GitHub.BranchMissing, r.GitHub.BranchError = res.State.BranchMissing, ""
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()
 		r.GitHub.NoBranchRules = res.State.NoBranchRules
-	case res.Code == "not_installed":
+	case res.Code == "not_installed", res.Code == "replaced": // without an installation nothing writes there
 		r.GitHub.InstallationID, r.GitHub.Protection, r.GitHub.Unprotected = 0, ProtectionUnknown, nil
 		r.GitHub.NoBranchRules = false
 	}

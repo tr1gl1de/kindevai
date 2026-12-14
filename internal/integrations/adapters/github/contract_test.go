@@ -260,7 +260,7 @@ func TestARenamedBranchLendsNoProtection(t *testing.T) {
 	_, c := contractClient(t, renamed, rules("main", `[]`), rules("master", `[{"type":"deletion"}]`))
 	res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev")
 	want := []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master", Protected: true}}
-	if !res.OK || !slices.Equal(res.State.Branches, want) {
+	if !res.OK || res.State.RepositoryID != 4711 || !slices.Equal(res.State.Branches, want) {
 		t.Fatalf("%+v, want %+v", res, want)
 	}
 	if st, open := res.State.Protection(); st != domain.ProtectionUnprotected || !slices.Equal(open, []string{"main"}) {

@@ -86,7 +86,7 @@ describe("blockers page", () => {
     expect(within(card).getByText("Read the plan, then approve or reject it.")).toBeInTheDocument();
     expect(within(card).getByText("You")).toBeInTheDocument();
     expect(within(card).getByText("2 hr ago")).toBeInTheDocument();
-    expect(within(card).getByText("1 task")).toBeInTheDocument();
+    expect(within(card).queryByText("1 task")).not.toBeInTheDocument(); // KIN-351: it holds up only itself
     expect(within(card).getByRole("link", { name: "Review and decide for Encrypt card fingerprints" })).toHaveAttribute("href", "/approvals/ap1");
     expect(within(card).getByRole("link", { name: "Encrypt card fingerprints" })).toHaveAttribute("href", "/tasks/t1");
 

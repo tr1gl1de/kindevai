@@ -213,7 +213,7 @@ describe("task header (KIN-159)", () => {
     expect(await within(await header()).findByRole("button", { name: "Demo" })).toBeInTheDocument();
   });
 
-  it("makes Review and approve the next action while the plan waits, with replan and cancel in the menu", async () => {
+  it("makes Review and approve the next action while the plan waits, with cancel beside it and replan in the menu", async () => {
     let cancelled = false;
     page(awaiting(), { approvals: [approval] });
     server.use(http.post("/api/tasks/t1/cancel", () => {
@@ -227,8 +227,9 @@ describe("task header (KIN-159)", () => {
     expect(approve).toHaveAttribute("href", "/approvals/ap1");
     expect(approve).toHaveClass("primary");
     await user.click(within(h).getByRole("button", { name: "More actions" }));
-    expect(screen.getByRole("menuitem", { name: "Replan with AI" })).toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: "Cancel task" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Replan with AI"]);
+    await user.keyboard("{Escape}");
+    await user.click(within(h).getByRole("button", { name: "Cancel task" })); // KIN-351: the way out is always in view
     const dialog = await screen.findByRole("alertdialog", { name: "Cancel “Add login”?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel task" }));
     await expectStatus("Task cancelled.");
@@ -363,7 +364,50 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(within(h).getByText("The agent is working on the plan. This page updates by itself.")).toBeInTheDocument();
     expect(h.querySelector(".button.primary")).toBeNull();
-    expect(within(h).getByRole("button", { name: "More actions" })).toBeInTheDocument(); // cancel stays reachable
+    expect(within(h).getByRole("button", { name: "Cancel task" })).toBeInTheDocument(); // KIN-351: in view, no menu for one action
+    expect(within(h).queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Owner", { ...owner }, "owner" as const],
+    ["project admin", { ...owner, role: "user" as const }, "project_admin" as const],
+  ])("offers the missing repository instead of a plan that can only fail: %s (KIN-351)", async (_, me, myRole) => {
+    page(base({ task: { ...base().task, state: "CREATED", planRevision: 0 }, revision: null, execution: null }));
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.get("/api/projects", () => json([{ ...alpha, myRole }])),
+      http.get("/api/projects/:id/repositories", () => json({ repositories: [] })),
+    );
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(await within(h).findByText(/the project has no repository yet/)).toBeInTheDocument();
+    expect(within(h).queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    const add = within(h).queryByRole("link", { name: "Add a repository" });
+    if (myRole === "owner") expect(add).toHaveAttribute("href", "/projects/p1/repositories");
+    else {
+      expect(add).not.toBeInTheDocument(); // only the Owner may add one
+      expect(within(h).getByText(/Ask the Owner/)).toBeInTheDocument();
+    }
+  });
+
+  it("folds the scheduler's own words away, and keeps an answer the next step speaks of (KIN-351)", async () => {
+    const blocker = { id: "b1", taskId: "t1", projectId: "p1", projectName: "Alpha", title: "Add login", since: "2026-11-25T09:00:00Z", impact: 1, actionable: true, mine: true, who: { kind: "owner" } };
+    const held = (b: object) => {
+      page(base({ task: { ...base().task, state: "BLOCKED" } }));
+      server.use(http.get("/api/blockers", () => json({ blockers: [{ ...blocker, ...b }], summary: { total: 1, mine: 1 } })));
+    };
+    held({ kind: "no_runner", action: "add_runner", where: { href: "/runners" }, detail: "waiting for a runner: none" });
+    const first = await renderApp("/tasks/t1", "ru");
+    const words = await screen.findByText("waiting for a runner: none");
+    expect(words.closest("details")).not.toHaveAttribute("open");
+    expect(words.closest("[lang]")).toHaveAttribute("lang", "en");
+    expect(screen.getByText("Технические подробности")).toBeInTheDocument();
+    first.unmount();
+
+    held({ kind: "merge_failed", action: "retry_merge", where: { href: "/tasks/t1#ci" }, detail: "dev has conflicting changes" });
+    await renderApp("/tasks/t1");
+    expect((await screen.findByText("dev has conflicting changes")).closest("details")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the task's pull request" })).toHaveAttribute("href", "/tasks/t1#ci");
   });
 
   // KIN-164: a state change is announced politely by one status line that stays in place (a live region inserted

@@ -506,8 +506,7 @@ describe("task detail", () => {
     await expectStatus("Merge retried.");
     expect(calls).toEqual(["resume", "retry-merge"]);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry merge" })).not.toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "More actions" }));
-    expect(screen.queryByRole("menuitem", { name: "Retry merge" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument(); // Cancel stands on its own
     await expectAccessible(container);
   });
 
@@ -552,7 +551,7 @@ describe("task detail", () => {
     ci = "failed";
     await renderApp("/tasks/t1");
     await screen.findByRole("button", { name: "Resume" });
-    await openMenu();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Merge without CI" })).not.toBeInTheDocument();
   });
 
@@ -569,8 +568,7 @@ describe("task detail", () => {
     );
     await renderApp("/tasks/t1");
     await screen.findByRole("button", { name: "Resume" });
-    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-    expect(screen.queryByRole("menuitem", { name: "Merge without CI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
   });
 
   it("shows a head without CI check runs, in English and Russian (KIN-105)", async () => {
@@ -701,8 +699,7 @@ describe("task detail", () => {
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
     expect(screen.queryByRole("button", { name: "Retry task" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "More actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Cancel task" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel task" }));
     const dialog = screen.getByRole("alertdialog", { name: "Cancel “Add login”?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel task" }));
     await expectStatus("Task cancelled.");

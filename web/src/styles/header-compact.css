@@ -24,7 +24,7 @@
   .demo-badge {
     white-space: nowrap;
   }
-  /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Context panel").
+  /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Side panel").
      The language keeps its label for screen readers on the sign-in page; the user menu has room for it. */
   .user-menu-login,
   .search .button span,

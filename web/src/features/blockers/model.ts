@@ -85,6 +85,10 @@ const WITHOUT_DETAIL: readonly BlockerKind[] = ["runner_offline", "runner_disabl
   "runner_lost", "runners_at_limit", "planning_queued"];
 export const blockerDetail = (b: Pick<Blocker, "kind" | "detail">) => (WITHOUT_DETAIL.includes(b.kind) ? undefined : b.detail);
 
+/** The detail is the answer the action speaks of ("fix what GitHub says", "read the findings"): it stays in view. Elsewhere it is for whoever looks deeper. */
+const ANSWER_IN_DETAIL: readonly BlockerKind[] = ["merge_failed", "pr_failed", "ci_failing", "review_findings", "failed", "manual"];
+export const detailIsAnswer = (b: Pick<Blocker, "kind">) => ANSWER_IN_DETAIL.includes(b.kind);
+
 /** What the action link opens, for its text; the API decides the address. */
 export type Destination = "ci" | "task" | "approval" | "issue" | "runner" | "runners" | "agents" | "network" | "page";
 

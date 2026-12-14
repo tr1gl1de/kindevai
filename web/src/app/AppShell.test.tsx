@@ -112,7 +112,7 @@ describe("business IDE layout", () => {
     const first = await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const user = userEvent.setup();
-    const toggle = within(screen.getByRole("banner")).getByRole("button", { name: "Context panel" });
+    const toggle = within(screen.getByRole("banner")).getByRole("button", { name: "Side panel" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "context-panel");
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
@@ -127,7 +127,7 @@ describe("business IDE layout", () => {
     const second = await renderApp("/projects");
     await screen.findByRole("heading", { level: 1, name: "Projects" });
     expect(screen.getByRole("complementary", { name: "Context" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Context panel" }));
+    await user.click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
     second.unmount();
     expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
@@ -137,7 +137,7 @@ describe("business IDE layout", () => {
     restore = stubViewport(1440);
     ideServer();
     const first = await renderApp("/tasks/t1");
-    const toggle = await screen.findByRole("button", { name: "Context panel" });
+    const toggle = await screen.findByRole("button", { name: "Side panel" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.setup().click(toggle);
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
@@ -145,7 +145,7 @@ describe("business IDE layout", () => {
     // The key and value the panel had before KIN-271: a panel closed then stays closed on tasks.
     expect(localStorage.getItem("kindevai.context-panel.u1")).toBe("collapsed");
     await renderApp("/tasks/t1");
-    expect(await screen.findByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByRole("button", { name: "Side panel" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("between 1024 and 1439 px opens the panel as a drawer that Escape closes", async () => {
@@ -155,7 +155,7 @@ describe("business IDE layout", () => {
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     expect(screen.queryByRole("tree")).not.toBeInTheDocument();
     const user = userEvent.setup();
-    const toggle = screen.getByRole("button", { name: "Context panel" });
+    const toggle = screen.getByRole("button", { name: "Side panel" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
     await user.click(toggle);
@@ -182,7 +182,7 @@ describe("business IDE layout", () => {
     ideServer();
     await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Context panel" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.getByRole("complementary", { name: "Context" })).toBeInTheDocument();
     act(() => viewport.resize(1440));
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
@@ -203,7 +203,7 @@ describe("business IDE layout", () => {
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
     const files = within(screen.getByRole("main")).getByRole("region", { name: "Files" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Context panel" }));
+    await user.click(screen.getByRole("button", { name: "Side panel" }));
     const panel = screen.getByRole("complementary", { name: "Context" });
     expect(panel).toHaveFocus();
     expect(await within(panel).findByRole("link", { name: "wsl-box" })).toBeInTheDocument();
@@ -227,7 +227,7 @@ describe("business IDE layout", () => {
     await renderApp("/");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const user = userEvent.setup();
-    const toggle = screen.getByRole("button", { name: "Context panel" });
+    const toggle = screen.getByRole("button", { name: "Side panel" });
     await user.click(toggle);
     const panel = screen.getByRole("complementary", { name: "Context" });
     await user.click(await within(panel).findByRole("link", { name: "wsl-box" }));
@@ -348,7 +348,7 @@ describe("business IDE layout", () => {
     const card = await within(panel).findByRole("region", { name: "Статус машины" });
     expect(await within(card).findByText("r1")).toBeInTheDocument();
     expect(within(card).getByText(/Попытка 2/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Контекстная панель" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Боковая панель" })).toBeInTheDocument();
     expect(runnerCalls).toBe(0);
     // CLI limits are Owner-only (KIN-143): a member sees none.
     expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
@@ -419,7 +419,7 @@ describe("user menu", () => {
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     const user = userEvent.setup();
     const button = screen.getByRole("button", { name: "User menu: owner" });
-    const drawer = screen.getByRole("button", { name: "Context panel" });
+    const drawer = screen.getByRole("button", { name: "Side panel" });
     await user.click(drawer);
     button.focus(); // a click would press outside the drawer and close it
     await user.keyboard("{Enter}");

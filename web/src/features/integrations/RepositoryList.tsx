@@ -172,7 +172,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
         <FormAlert message={error} />
         {/* A badge in a row changes silently: how the reading goes is said here. */}
         <output className="visually-hidden">
-          {reading > 0 ? t("repositories.readingCount", { count: reading }) : problems.length > 0 ? t("repositories.problemCount", { count: problems.length }) : t("repositories.noProblems")}
+          {reading > 0 ? t("repositories.readingCount", { count: reading }) : problems.length > 0 ? t("repositories.problemCount", { count: problems.length }) : repositories.length > 0 && t("repositories.noProblems")}
         </output>
       </div>
       {problems.length > 0 && (

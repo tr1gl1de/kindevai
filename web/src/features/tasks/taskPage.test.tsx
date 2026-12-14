@@ -417,7 +417,7 @@ describe("task header (KIN-159)", () => {
     const { client } = await renderApp("/tasks/t1");
     const h = await header();
     const status = within(h).getByRole("status");
-    expect(status).toHaveTextContent("Nothing has happened yet. Start with a plan.");
+    expect(status).toHaveTextContent("Work has not started yet.");
     server.use(http.get("/api/tasks/t1", () => json(base({ task: { ...base().task, state: "BLOCKED", blockReason: "runner" } }))));
     await client.invalidateQueries();
     await waitFor(() => expect(status).toHaveTextContent("Waiting for a machine"));

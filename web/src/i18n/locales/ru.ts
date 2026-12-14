@@ -1257,7 +1257,7 @@ export const ru: Messages = {
     confirm_mergeWithoutCI: "Слить без CI?",
     demoRun: "Запустить демо",
     demoClose: "Закрыть",
-    status_CREATED: "Пока ничего не происходило. Начните с плана.",
+    status_CREATED: "Работа ещё не начата.",
     status_ANALYZING: "ИИ читает репозиторий и задачу, чтобы предложить план.",
     status_READY: "План готов и ждёт свободную машину.",
     status_AWAITING_APPROVAL: "План ждёт одобрения; до этого код не меняется.",

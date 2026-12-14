@@ -1259,7 +1259,7 @@ export const en = {
     confirm_mergeWithoutCI: "Merge without CI?",
     demoRun: "Run the demo",
     demoClose: "Close",
-    status_CREATED: "Nothing has happened yet. Start with a plan.",
+    status_CREATED: "Work has not started yet.",
     status_ANALYZING: "The AI is reading the repository and the issue to propose a plan.",
     status_READY: "The plan is ready and waits for a free machine.",
     status_AWAITING_APPROVAL: "The plan waits for approval; no code changes until then.",

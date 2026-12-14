@@ -532,8 +532,8 @@ describe("GitHub App (owner)", () => {
   });
 
   it.each([
-    ["HTTP 403, step: rules", /\(HTTP 403; while reading main and master and their rules\)$/],
-    ["HTTP 403", /\(HTTP 403\)$/],
+    ["HTTP 403, step: rules", /\(HTTP 403; while reading main and master and their rules\)/],
+    ["HTTP 403", /\(HTTP 403\)/],
   ])("says at which step GitHub refused access: %s", async (detail, text) => {
     const github = { installed: false, defaultBranch: "", protection: "unknown", unprotected: [], sync: { status: "failed", code: "forbidden", detail, requestedAt: null, checkedAt: "2026-11-24T10:00:01Z" } };
     server.use(
@@ -579,6 +579,7 @@ describe("GitHub App (owner)", () => {
       ),
     );
     await renderApp("/projects/p1/repositories", "ru");
-    expect(await screen.findByText("acme/web: У приложения нет доступа к этому репозиторию. Добавьте репозиторий в установку приложения на GitHub, затем обновите его здесь.")).toBeInTheDocument();
+    const problem = await screen.findByText(/^acme\/web: У приложения нет доступа к этому репозиторию\. Добавьте репозиторий в установку приложения на GitHub, затем обновите его здесь\./);
+    expect(within(problem).getByRole("link", { name: "Открыть подключение GitHub" })).toHaveAttribute("href", "/integrations#github-title"); // KIN-351
   });
 });

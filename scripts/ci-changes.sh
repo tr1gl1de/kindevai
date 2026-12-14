@@ -13,7 +13,7 @@ while IFS= read -r f; do
     *.go | web/dist/*) go=true ;;
     web/*) web=true code=true ;;
     README.md | README.ru.md | docs/demo/* | docs/brand/* | docs/site/*) web=true ;;
-    docs/* | .claude/*.md | CLAUDE.md | LICENSE) ;;
+    docs/* | .claude/*.md | CLAUDE.md) ;;
     *) go=true ;;
   esac
 done

@@ -12,7 +12,7 @@ changes() {
   got=$(printf '%s\n' "$@" | "$here/ci-changes.sh" | paste -sd' ')
   [ "$got" = "$want" ] || bad "$* -> $got, want $want"
 }
-changes false false false docs/architecture.md .claude/rules/go.md CLAUDE.md docs/releases/v1.0.0.md LICENSE
+changes false false false docs/architecture.md .claude/rules/go.md CLAUDE.md docs/releases/v1.0.0.md
 changes false true  false README.md                       # web tests read both READMEs
 changes false true  false docs/demo/README.ru.md docs/brand/telegram/bot-profile.json docs/site/content/index.md
 changes false true  true  web/src/app/App.tsx web/package-lock.json
@@ -22,7 +22,7 @@ changes true  true  true  web/embed.go
 changes true  true  true  web/dist/placeholder.html       # embedded into the Go binary
 changes true  true  true  web/src/app/App.tsx go.mod
 changes true  true  true  internal/runner/testdata/README.md
-for f in Makefile .github/workflows/ci.yml .github/actions/go/action.yml scripts/ci-changes.sh Dockerfile install.sh deploy/runner/x.service \
+for f in Makefile .github/workflows/ci.yml .github/actions/go/action.yml scripts/ci-changes.sh Dockerfile LICENSE install.sh deploy/runner/x.service \
   docs.go something-new 'web/src/a b.go' '"docs/\321\204.md"'; do
   changes true true true "$f"
 done

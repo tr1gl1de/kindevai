@@ -110,9 +110,10 @@ jobs:
       - name: Web tests
         run: npm --prefix web test -- --run --shard=${{ matrix.part }}/2
 
-  # The one check that stands for all Go and web tests: red unless every part passed or the PR cannot affect it.
+  # The one check that stands for all tests (time budgets are in build, hook and script tests in workflows): red unless
+  # every part passed or the PR cannot affect it.
   test:
-    needs: [changes, go-tests, web-tests]
+    needs: [changes, go-tests, web-tests, build, workflows]
     if: ${{ !cancelled() && github.event.pull_request.head.label != format('{0}:dev', github.repository_owner) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -122,10 +123,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           GO: ${{ needs.changes.outputs.go }} ${{ needs.go-tests.result }}
           WEB: ${{ needs.changes.outputs.web }} ${{ needs.web-tests.result }}
+          BUILD: ${{ needs.changes.outputs.code }} ${{ needs.build.result }}
+          SCRIPTS: true ${{ needs.workflows.result }}
         run: |
-          echo "changes: $CHANGES; Go: $GO; web: $WEB"
+          echo "changes: $CHANGES; Go: $GO; web: $WEB; build: $BUILD; scripts: $SCRIPTS"
           [ "$CHANGES" = success ]
-          for r in "$GO" "$WEB"; do
+          for r in "$GO" "$WEB" "$BUILD" "$SCRIPTS"; do
             case "$r" in "true success" | "false skipped") ;; *) exit 1 ;; esac
           done
       - if: needs.changes.outputs.go == 'true'

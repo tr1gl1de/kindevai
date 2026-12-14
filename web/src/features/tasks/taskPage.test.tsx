@@ -89,10 +89,10 @@ beforeEach(() => vi.mocked(devBuild).mockReturnValue(false));
 
 describe("task header (KIN-159)", () => {
   it("shows the repositories the plan changes with their reasons (KIN-325)", async () => {
-    const step = { capabilities: [], dependsOn: [], scope: ["src"], role: "implementer" as const };
+    const common = { capabilities: [], dependsOn: [], scope: ["src"], role: "implementer" as const };
     page(base({ task: { ...base().task, state: "AWAITING_APPROVAL", planRevision: 1 }, revision: {
       ...revision,
-      steps: [{ ...step, key: "api", title: "Endpoint", repository: "acme/api" }, { ...step, key: "web", title: "Form", repository: "acme/web" }],
+      steps: [{ ...common, key: "api", title: "Endpoint", repository: "acme/api" }, { ...common, key: "web", title: "Form", repository: "acme/web" }],
       repositories: [{ repository: "acme/api", why: "Checks the password" }, { repository: "acme/web", why: "The login form" }],
     } }));
     await renderApp("/tasks/t1?tab=plan");

@@ -181,11 +181,11 @@ describe("task list", () => {
   });
 
   it("offers the repository to start in only when the project has several, and sends the chosen one (KIN-325)", async () => {
-    const beta: Project = { ...alpha, id: "p2", slug: "beta", name: "Beta" };
+    const second: Project = { ...alpha, id: "p2", slug: "beta", name: "Beta" };
     const sent: unknown[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/projects", () => json([alpha, beta])),
+      http.get("/api/projects", () => json([alpha, second])),
       http.get("/api/tasks", () => json<TaskList>({ tasks: [], total: { ms: 0, status: "none" } })),
       http.get("/api/projects/:id/repositories", ({ params }) =>
         json({ repositories: params.id === "p1" ? [{ name: "acme/api", role: "backend" }, { name: "acme/web", role: "frontend", main: true }] : [{ name: "acme/one" }] })),

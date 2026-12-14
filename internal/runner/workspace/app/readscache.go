@@ -37,10 +37,26 @@ func (m *Manager) ForgetReads(project, repository string) {
 	if err != nil {
 		m.logger().Warn("deleting what was kept of other repositories", "project", project, "repository", repository, "err", err)
 	}
-	go m.emptyTrash(c) // the runner's other commands do not wait; what a crash leaves goes at the next start
+	// The runner's other commands do not wait; what a crash leaves goes when TrimReads starts. Who waits already will see
+	// what was just taken out.
+	if !m.trashAsked.Swap(true) {
+		go func() {
+			m.trashing.Lock()
+			defer m.trashing.Unlock()
+			m.trashAsked.Store(false) // before the trash is read: what comes from now on needs another run
+			m.emptyTrashLocked(c)
+		}()
+	}
 }
 
+// emptyTrash runs one at a time.
 func (m *Manager) emptyTrash(c ReadCache) {
+	m.trashing.Lock()
+	defer m.trashing.Unlock()
+	m.emptyTrashLocked(c)
+}
+
+func (m *Manager) emptyTrashLocked(c ReadCache) {
 	if err := c.EmptyTrash(); err != nil {
 		m.logger().Warn("freeing the space of what was kept of other repositories", "err", err)
 	}
@@ -101,8 +117,10 @@ func (m *Manager) dropPack(project, repository string) {
 // TrimReadsEvery is how often the runner looks for packs that are too old, also when no attempt reads other repositories.
 const TrimReadsEvery = time.Hour
 
-// TrimReads deletes what is too old or too much on every tick, until ctx ends.
+// TrimReads deletes what is too old or too much, and what a crash left in the trash, at once and on every tick, until ctx
+// ends.
 func (m *Manager) TrimReads(ctx context.Context, tick <-chan time.Time) {
+	m.trimPacks(0)
 	for {
 		select {
 		case <-ctx.Done():
@@ -127,7 +145,10 @@ func (m *Manager) trimPacks(need uint64) {
 		return
 	}
 	remove := func(p domain.KeptPack) {
-		if err := c.RemovePack(p.Path); err != nil {
+		m.packs.Lock()
+		err := c.RemovePack(p)
+		m.packs.Unlock()
+		if err != nil {
 			m.logger().Warn("deleting what was kept of another repository", "path", p.Path, "err", err)
 		}
 	}

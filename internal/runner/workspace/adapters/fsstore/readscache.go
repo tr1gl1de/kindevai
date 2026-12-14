@@ -264,7 +264,7 @@ func (s Store) ForgetPacks(project, repository string) error {
 	if err != nil {
 		return err
 	}
-	return s.RemovePack(dir)
+	return s.RemovePack(domain.KeptPack{Path: dir})
 }
 
 // KeptPacks implements app.ReadCache.
@@ -312,8 +312,10 @@ func (s Store) KeptPacks() ([]domain.KeptPack, error) {
 }
 
 // RemovePack implements app.ReadCache.
-func (s Store) RemovePack(p string) error {
-	if p = path.Clean(p); p != keptDir && !strings.HasPrefix(p, keptDir+"/") {
+// The directories that are empty then go too.
+func (s Store) RemovePack(k domain.KeptPack) error {
+	p := path.Clean(k.Path)
+	if p != keptDir && !strings.HasPrefix(p, keptDir+"/") {
 		return fmt.Errorf("%s is not kept for reading", p)
 	}
 	root, err := os.OpenRoot(s.workspaces())
@@ -324,6 +326,11 @@ func (s Store) RemovePack(p string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	if !k.Used.IsZero() {
+		if fi, err := root.Lstat(p); err == nil && !fi.ModTime().Equal(k.Used) {
+			return nil
+		}
+	}
 	if err := removeKept(root, p); err != nil {
 		return err
 	}

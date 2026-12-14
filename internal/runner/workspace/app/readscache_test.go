@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,16 +15,23 @@ import (
 // cacheStore frees a pack's size when it is removed.
 type cacheStore struct {
 	*readStore
-	packs []domain.KeptPack
+	packs   []domain.KeptPack
+	emptied func() // when set, called by EmptyTrash
 }
 
 func (s *cacheStore) OpenPack(string, string) (Kept, error)         { return Kept{}, fs.ErrNotExist }
 func (s *cacheStore) KeepPack(string, string, string, string) error { return nil }
 func (s *cacheStore) ForgetPacks(string, string) error              { return nil }
 func (s *cacheStore) KeptPacks() ([]domain.KeptPack, error)         { return slices.Clone(s.packs), nil }
-func (s *cacheStore) EmptyTrash() error                             { return nil }
-func (s *cacheStore) RemovePack(path string) error {
-	i := slices.IndexFunc(s.packs, func(p domain.KeptPack) bool { return p.Path == path })
+func (s *cacheStore) EmptyTrash() error {
+	if s.emptied != nil {
+		s.emptied()
+	}
+	return nil
+}
+
+func (s *cacheStore) RemovePack(gone domain.KeptPack) error {
+	i := slices.IndexFunc(s.packs, func(p domain.KeptPack) bool { return p.Path == gone.Path })
 	s.free += uint64(s.packs[i].Size) //nolint:gosec // G115: not negative
 	s.packs = slices.Delete(s.packs, i, i+1)
 	return nil
@@ -90,5 +98,58 @@ func TestOldPacksGoWithoutAnyAttempt(t *testing.T) {
 	<-done
 	if !slices.Equal(st.left(), []string{"new", "oldest"}) {
 		t.Fatalf("left %v", st.left())
+	}
+}
+
+// KIN-345 review: what a crash left in the trash goes when the runner starts, not an hour later, and the start itself does not
+// wait for it.
+func TestTheTrashIsEmptiedAtStart(t *testing.T) {
+	t.Parallel()
+	m, _, rst := readManager(exported)
+	st := newCacheStore(rst)
+	m.Store = st
+	emptied := make(chan struct{}, 10)
+	st.emptied = func() { emptied <- struct{}{} }
+	m.SweepReads()
+	if len(emptied) != 0 {
+		t.Error("the start waited for the trash")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.TrimReads(ctx, nil) }() // it never ticks
+	<-emptied
+	cancel()
+	<-done
+}
+
+// KIN-345 review: however often access is taken away, the trash is emptied by one at a time, and once more after a request
+// that came meanwhile.
+func TestForgettingOftenEmptiesTheTrashOneAtATime(t *testing.T) {
+	t.Parallel()
+	m, _, rst := readManager(exported)
+	st := newCacheStore(rst)
+	m.Store = st
+	started, goOn := make(chan struct{}, 100), make(chan struct{})
+	var running, most atomic.Int32
+	st.emptied = func() {
+		if n := running.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		started <- struct{}{}
+		<-goOn
+		running.Add(-1)
+	}
+	m.ForgetReads("p1", "")
+	<-started
+	for range 50 {
+		m.ForgetReads("p1", "")
+	}
+	goOn <- struct{}{}
+	<-started // for the 50
+	goOn <- struct{}{}
+	m.trashing.Lock() // both are done
+	defer m.trashing.Unlock()
+	if len(started) != 0 || most.Load() != 1 || m.trashAsked.Load() {
+		t.Fatalf("%d more runs, %d at a time", len(started), most.Load())
 	}
 }

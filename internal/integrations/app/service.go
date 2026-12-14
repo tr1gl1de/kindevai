@@ -54,6 +54,8 @@ type Store interface {
 	CreateRepository(ctx context.Context, r domain.Repository) error                 // domain.ErrRepositoryExists
 	SaveRepository(ctx context.Context, r domain.Repository) error
 	DeleteRepository(ctx context.Context, projectID, id string) error // domain.ErrNotFound
+
+	YouTrackProjectStore
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
@@ -106,9 +108,11 @@ type Service struct {
 	Audit    AuditLog
 	Outbox   Outbox
 	Probe    YouTrackProbe
-	Now      func() time.Time
-	NewID    func() string
-	Logger   *slog.Logger
+	// YouTrackLister reads the projects the token can see (KIN-321).
+	YouTrackLister YouTrackProjectSource
+	Now            func() time.Time
+	NewID          func() string
+	Logger         *slog.Logger
 	// RepositoryAdded runs inside the transaction that registers a repository (GitHubService.RepositoryAdded reads
 	// it from GitHub); nil does nothing.
 	RepositoryAdded func(ctx context.Context, r domain.Repository) error
@@ -140,7 +144,9 @@ type YouTrackSettings struct {
 type ProjectIntegrations struct {
 	Project         ProjectRef
 	YouTrackProject string // "" when unbound
-	Repositories    []domain.Repository
+	// YouTrackLink is what the list of YouTrack's projects says about it; "" when unbound.
+	YouTrackLink domain.LinkVerdict
+	Repositories []domain.Repository
 }
 
 // RepositoryInput registers a repository; an empty IntegrationBranch means "dev".
@@ -239,6 +245,9 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 			}
 			if c.BaseURL != u || !tok.IsZero() {
 				c.ResetCheck()
+				if err := s.Store.ClearYouTrackProjects(ctx); err != nil { // another server or user: other projects
+					return err
+				}
 			}
 			c.BaseURL, c.UpdatedAt = u, now
 		}
@@ -274,6 +283,9 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 		}
 		if err := s.Store.DeleteYouTrack(ctx); err != nil {
 			return fmt.Errorf("deleting youtrack connection: %w", err)
+		}
+		if err := s.Store.ClearYouTrackProjects(ctx); err != nil {
+			return err
 		}
 		if err := s.Vault.Delete(ctx, domain.SecretYouTrackToken); err != nil {
 			return fmt.Errorf("deleting youtrack token: %w", err)
@@ -374,6 +386,11 @@ func (s *Service) HandleYouTrackCheck(ctx context.Context, d messaging.Delivery)
 		if err := s.Store.SaveYouTrack(ctx, c); err != nil {
 			return fmt.Errorf("saving youtrack connection: %w", err)
 		}
+		if res.OK { // the Owner links projects next: have them ready to choose from
+			if err := s.readYouTrackProjects(ctx); err != nil {
+				return err
+			}
+		}
 		return s.record(ctx, auditapp.System(), KindYouTrackChecked, "", youtrackSubject,
 			map[string]string{"checkId": p.CheckID, "status": string(c.Check.Status), "code": c.Check.Code})
 	})
@@ -429,7 +446,13 @@ func (s *Service) projectIntegrations(ctx context.Context, p ProjectRef) (Projec
 	for i := range rs {
 		rs[i].GitHub.Sync = rs[i].GitHub.Sync.At(s.Now())
 	}
-	return ProjectIntegrations{Project: p, YouTrackProject: sn, Repositories: rs}, nil
+	out := ProjectIntegrations{Project: p, YouTrackProject: sn, Repositories: rs}
+	if sn != "" {
+		if out.YouTrackLink, err = s.youtrackLink(ctx, sn); err != nil {
+			return ProjectIntegrations{}, err
+		}
+	}
+	return out, nil
 }
 
 // ProjectIntegrations returns a project's integration settings (Owner only).
@@ -443,7 +466,8 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack
 // project is bound to at most one project. A new link makes YouTrack the project's tracker (KIN-248), so it needs a
-// project without active agent tasks (domain.ErrActiveTasks).
+// project without active agent tasks (domain.ErrActiveTasks). A name that a complete list of YouTrack's projects does not
+// have is refused (domain.ErrYouTrackProjectUnknown, KIN-321); a list that cannot tell does not stand in the way.
 func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName string) (ProjectIntegrations, error) {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
@@ -462,6 +486,16 @@ func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal,
 			return fmt.Errorf("loading youtrack binding: %w", err)
 		}
 		if old != sn {
+			if sn != "" {
+				switch link, err := s.youtrackLink(ctx, sn); {
+				case err != nil:
+					return err
+				case link == domain.LinkMissing:
+					return domain.ErrYouTrackProjectUnknown
+				case link == domain.LinkPending:
+					return domain.ErrYouTrackProjectsPending
+				}
+			}
 			if sn != "" && s.Trackers != nil {
 				if err := s.Trackers.UseYouTrack(ctx, actor, p.ID); err != nil {
 					return err

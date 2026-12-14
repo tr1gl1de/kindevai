@@ -137,9 +137,11 @@ type RepoGitHub struct {
 
 // ProjectIntegrations is a project's integration settings; YouTrackProject is "" when unbound.
 type ProjectIntegrations struct {
-	ProjectID       string       `json:"projectId"`
-	YouTrackProject string       `json:"youtrackProject"`
-	Repositories    []Repository `json:"repositories"`
+	ProjectID       string `json:"projectId"`
+	YouTrackProject string `json:"youtrackProject"`
+	// YouTrackLink is whether YouTrack has that project (KIN-321): found | missing | pending | unverified; "" when unbound.
+	YouTrackLink string       `json:"youtrackLink"`
+	Repositories []Repository `json:"repositories"`
 }
 
 // ShortNameRequest binds (or with "" unbinds) a YouTrack project.
@@ -166,6 +168,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/integrations/youtrack", h.putYouTrack)
 	mux.HandleFunc("DELETE /api/integrations/youtrack", h.deleteYouTrack)
 	mux.HandleFunc("POST /api/integrations/youtrack/check", h.checkYouTrack)
+	mux.HandleFunc("GET /api/integrations/youtrack/projects", h.youtrackProjects)
+	mux.HandleFunc("POST /api/integrations/youtrack/projects/refresh", h.refreshYouTrackProjects)
 	mux.HandleFunc("GET /api/projects/{id}/integrations", h.project)
 	mux.HandleFunc("PUT /api/projects/{id}/integrations/youtrack", h.bind)
 	mux.HandleFunc("POST /api/projects/{id}/repositories", h.addRepo)
@@ -212,6 +216,10 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "repository_exists", Message: "repository already registered", Field: "name"})
 	case errors.Is(err, domain.ErrShortNameTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "short_name_taken", Message: "YouTrack project already bound", Field: "shortName"})
+	case errors.Is(err, domain.ErrYouTrackProjectUnknown):
+		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "youtrack_project_unknown", Message: "the YouTrack token sees no such project", Field: "shortName"})
+	case errors.Is(err, domain.ErrYouTrackProjectsPending):
+		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "youtrack_projects_pending", Message: "the YouTrack projects are being read; try again in a moment", Field: "shortName"})
 	case errors.Is(err, domain.ErrBranchChanged):
 		httpx.WriteError(w, http.StatusConflict, "branch_changed", "the integration branch is not known to be missing; read the repository again")
 	case errors.Is(err, domain.ErrProtectedBranch):
@@ -285,7 +293,8 @@ func githubView(v app.GitHubView) GitHub {
 }
 
 func projectView(p app.ProjectIntegrations) ProjectIntegrations {
-	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject, Repositories: make([]Repository, 0, len(p.Repositories))}
+	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject,
+		YouTrackLink: string(p.YouTrackLink), Repositories: make([]Repository, 0, len(p.Repositories))}
 	for _, r := range p.Repositories {
 		out.Repositories = append(out.Repositories, repoView(r))
 	}

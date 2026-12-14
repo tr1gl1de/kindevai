@@ -423,7 +423,7 @@ func TestPlanAPI(t *testing.T) {
 
 type fullBoard struct{}
 
-func (fullBoard) CardForTask(context.Context, auth.Principal, string, string, string) (string, string, error) {
+func (fullBoard) CardForTask(context.Context, auth.Principal, app.ManualTask) (string, string, error) {
 	return "", "", app.ErrBoardFull
 }
 

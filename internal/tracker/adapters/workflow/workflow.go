@@ -125,9 +125,9 @@ type Cards struct{ Tracker *trackerapp.Service }
 var _ workflowapp.TaskCards = Cards{}
 
 // CardForTask adds the card; "" when the project's tasks come from another tracker.
-func (c Cards) CardForTask(ctx context.Context, p auth.Principal, projectID, title, repository string) (id, key string, err error) {
+func (c Cards) CardForTask(ctx context.Context, p auth.Principal, t workflowapp.ManualTask) (id, key string, err error) {
 	id, key, err = c.Tracker.CardForTask(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner},
-		projectID, title, repository)
+		t.ProjectID, tracker.IssueInput{Title: t.Title, Description: t.Description, Repository: t.Repository})
 	return id, key, cardError(err)
 }
 

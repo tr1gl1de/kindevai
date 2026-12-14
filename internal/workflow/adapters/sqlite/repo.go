@@ -105,11 +105,11 @@ func blockedAt(t time.Time) any {
 
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
-	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`, description)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
 		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
-		blockedAt(t.BlockedAt), t.Repository)
+		blockedAt(t.BlockedAt), t.Repository, t.Description)
 	switch {
 	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
 		strings.Contains(err.Error(), "local_issue_id")):
@@ -141,6 +141,19 @@ func (r *Repository) UnlinkLocalIssue(ctx context.Context, taskID string) error 
 		return err
 	}
 	return nil
+}
+
+// TaskDescription reads what the person asked for (KIN-368): apart from the task, because lists do not show it.
+func (r *Repository) TaskDescription(ctx context.Context, id string) (string, error) {
+	var s string
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT description FROM tasks WHERE id = ?", id).Scan(&s)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the description of task %s: %w", id, err)
+	}
+	return s, nil
 }
 
 // Task loads a task.

@@ -17,15 +17,15 @@ var _ app.PlanningRepository = (*Repository)(nil)
 
 const planningCols = `id, task_id, state, fence, used, runner_id, agent, model, session, session_runner, session_agent,
 	feedback, result, context_json, wait_reason, wait_detail, not_before, lease_expires, reason, revision, created_by,
-	created_at, updated_at, version, kind, message_id, usage_json, repository`
+	created_at, updated_at, version, kind, message_id, usage_json, repository, files_json`
 
 func scanPlanningRun(row scanner) (domain.PlanningRun, error) {
 	var r domain.PlanningRun
-	var ctxJSON, created, updated, usage string
+	var ctxJSON, created, updated, usage, files string
 	var notBefore, lease sql.NullString
 	err := row.Scan(&r.ID, &r.TaskID, &r.State, &r.Fence, &r.Used, &r.RunnerID, &r.Agent, &r.Model, &r.Session,
 		&r.SessionRunner, &r.SessionAgent, &r.Feedback, &r.Result, &ctxJSON, &r.WaitReason, &r.WaitDetail, &notBefore,
-		&lease, &r.Reason, &r.Revision, &r.CreatedBy, &created, &updated, &r.Version, &r.Kind, &r.MessageID, &usage, &r.Repository)
+		&lease, &r.Reason, &r.Revision, &r.CreatedBy, &created, &updated, &r.Version, &r.Kind, &r.MessageID, &usage, &r.Repository, &files)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, domain.ErrNotFound
 	}
@@ -37,6 +37,9 @@ func scanPlanningRun(row scanner) (domain.PlanningRun, error) {
 	}
 	if err := json.Unmarshal([]byte(usage), &r.Usage); err != nil {
 		return r, fmt.Errorf("planning run %s usage: %w", r.ID, err)
+	}
+	if err := json.Unmarshal([]byte(files), &r.Files); err != nil {
+		return r, fmt.Errorf("planning run %s files: %w", r.ID, err)
 	}
 	if r.NotBefore, err = parseNullTS(notBefore); err == nil {
 		if r.LeaseExpires, err = parseNullTS(lease); err == nil {
@@ -65,6 +68,14 @@ func planningArgs(r *domain.PlanningRun) ([]any, error) {
 		r.Reason, r.Revision}, nil
 }
 
+func filesJSON(ids []string) string {
+	if len(ids) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(ids) // strings: cannot fail
+	return string(b)
+}
+
 // CreatePlanningRun inserts a run at version 1; domain.ErrConflict when the task already has an active run.
 func (r *Repository) CreatePlanningRun(ctx context.Context, p *domain.PlanningRun) error {
 	args, err := planningArgs(p)
@@ -77,9 +88,9 @@ func (r *Repository) CreatePlanningRun(ctx context.Context, p *domain.PlanningRu
 	}
 	usage := args[0]
 	args = append([]any{p.ID, p.TaskID}, args[1:]...)
-	args = append(args, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), kind, p.MessageID, usage, p.Repository)
+	args = append(args, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), kind, p.MessageID, usage, p.Repository, filesJSON(p.Files))
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO planning_runs(`+planningCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, args...)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`, args...)
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -109,17 +120,24 @@ func (r *Repository) LatestPlanRun(ctx context.Context, taskID string) (domain.P
 		" FROM planning_runs WHERE task_id = ? AND kind = 'plan' ORDER BY created_at DESC, rowid DESC LIMIT 1", taskID))
 }
 
+// LatestPlannedRun loads the newest run of kind plan that made a plan.
+func (r *Repository) LatestPlannedRun(ctx context.Context, taskID string) (domain.PlanningRun, error) {
+	return scanPlanningRun(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+planningCols+
+		" FROM planning_runs WHERE task_id = ? AND kind = 'plan' AND state = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+		taskID, string(domain.PlanningSucceeded)))
+}
+
 // SavePlanningRun writes the run's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SavePlanningRun(ctx context.Context, p *domain.PlanningRun) error {
 	args, err := planningArgs(p)
 	if err != nil {
 		return err
 	}
-	args = append(args, p.Repository, ts(p.UpdatedAt), p.ID, p.Version)
+	args = append(args, p.Repository, filesJSON(p.Files), ts(p.UpdatedAt), p.ID, p.Version)
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE planning_runs SET usage_json = ?, state = ?, fence = ?, used = ?,
 		runner_id = ?, agent = ?, model = ?, session = ?, session_runner = ?, session_agent = ?, feedback = ?, result = ?,
 		context_json = ?, wait_reason = ?, wait_detail = ?, not_before = ?, lease_expires = ?, reason = ?, revision = ?,
-		repository = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`, args...)
+		repository = ?, files_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`, args...)
 	if err := oneRow(res, err, "saving planning run"); err != nil {
 		return err
 	}

@@ -155,10 +155,10 @@ func (s *Service) recordStart(ctx context.Context, p auth.Principal, t domain.Ta
 		Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"how": how}})
 }
 
-// filesAtStart are the card's files the planner run gets. A file a member adds to a card after somebody else started the
+// filesAtStart are the request's files the planner run gets. A file a member adds to a card after somebody else started the
 // agent on it is not part of what was started: it waits for the next planning.
 func (s *Service) filesAtStart(ctx context.Context, t domain.Task, run domain.PlanningRun) ([]domain.Attachment, error) {
-	files, err := s.cardFiles(ctx, t)
+	files, err := s.requestFiles(ctx, t)
 	if err != nil || s.Access == nil {
 		return files, err
 	}

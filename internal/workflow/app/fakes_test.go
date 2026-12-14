@@ -84,6 +84,16 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 	return domain.Task{}, domain.ErrNotFound
 }
 
+func (r *memRepo) TaskDescription(_ context.Context, id string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	return t.Description, nil
+}
+
 func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -597,4 +607,15 @@ func (m *memPlanning) StartsSince(ctx context.Context, projectID, userID string,
 		}
 	}
 	return first, n, nil
+}
+
+func (m *memPlanning) LatestPlannedRun(_ context.Context, taskID string) (domain.PlanningRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.ord) - 1; i >= 0; i-- {
+		if r := m.runs[m.ord[i]]; r.TaskID == taskID && r.Kind != domain.PlanningKindDiscussion && r.State == domain.PlanningSucceeded {
+			return r, nil
+		}
+	}
+	return domain.PlanningRun{}, domain.ErrNotFound
 }

@@ -412,6 +412,12 @@ export class Machine {
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : undefined;
   }
 
+  /** What the fake CLI left in its home as lines of JSON. */
+  lines<T>(name: string): T[] {
+    const file = path.join(this.dir, name);
+    return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l) as T) : [];
+  }
+
   /** Copies of other repositories the runner has on its disk now, one directory per attempt. */
   copies(): string[] {
     const dir = path.join(this.dir, "data", "workspaces", ".reads");

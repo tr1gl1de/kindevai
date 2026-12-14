@@ -25,6 +25,8 @@ type AttachmentRepository interface {
 	CreateAttachment(ctx context.Context, a *domain.Attachment) error
 	Attachment(ctx context.Context, id string) (domain.Attachment, error) // domain.ErrNotFound
 	DraftAttachments(ctx context.Context, taskID, userID string) ([]domain.Attachment, error)
+	// TaskFiles are the files of the task itself, removed ones too, oldest first (KIN-368).
+	TaskFiles(ctx context.Context, taskID string) ([]domain.Attachment, error)
 	// MessageAttachments returns the task's sent attachments by message id.
 	MessageAttachments(ctx context.Context, taskID string) (map[string][]domain.Attachment, error)
 	AttachmentsOf(ctx context.Context, messageID string) ([]domain.Attachment, error)
@@ -79,6 +81,9 @@ const (
 	// the maximum age. KindDiscussionAttachmentDeleted: a manager deleted a sent file.
 	KindDiscussionAttachmentsPurged = "plan_discussion.attachments_purged"
 	KindDiscussionAttachmentDeleted = "plan_discussion.attachment_deleted"
+	// The files of the task itself (KIN-368).
+	KindTaskFileAdded   = "workflow.task_file_added"
+	KindTaskFileDeleted = "workflow.task_file_deleted"
 )
 
 // Attachment housekeeping.
@@ -258,21 +263,26 @@ func (s *Service) RemoveAttachment(ctx context.Context, p auth.Principal, taskID
 		if a, err = s.Attachments.Attachment(ctx, id); err != nil {
 			return err
 		}
-		if manage != nil && (a.TaskID != t.ID || a.MessageID != "" || a.UploadedBy != p.UserID) { // a member: their own drafts
+		// A member: their own drafts, and their own files of a task that was not planned yet.
+		if manage != nil && (a.TaskID != t.ID || a.UploadedBy != p.UserID || !a.Draft() && (!a.TaskFile || t.State != domain.TaskCreated)) {
 			return manage
 		}
 		switch {
-		case a.TaskID != t.ID || a.MessageID == "" && a.UploadedBy != p.UserID:
+		case a.TaskID != t.ID || a.Draft() && a.UploadedBy != p.UserID:
 			return domain.ErrNotFound
 		case a.Purged():
 			return nil
-		case a.MessageID != "":
+		case !a.Draft():
+			kind := KindDiscussionAttachmentDeleted
+			if a.TaskFile {
+				kind = KindTaskFileDeleted
+			}
 			n, err := s.Attachments.PurgeAttachments(ctx, []string{a.ID}, domain.PurgeDeleted, s.now())
 			if err != nil || n == 0 {
 				return err
 			}
 			removed = true
-			return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionAttachmentDeleted,
+			return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind,
 				ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"attachment": a.ID, "name": a.Name,
 					"size": strconv.FormatInt(a.Size, 10), "sha256": a.SHA256}})
 		}
@@ -311,7 +321,7 @@ func (s *Service) OpenAttachment(ctx context.Context, p auth.Principal, taskID, 
 	if err != nil {
 		return domain.Attachment{}, nil, err
 	}
-	if a.TaskID != t.ID || a.MessageID == "" && a.UploadedBy != p.UserID {
+	if a.TaskID != t.ID || a.Draft() && a.UploadedBy != p.UserID {
 		return domain.Attachment{}, nil, domain.ErrNotFound
 	}
 	if a.Purged() {
@@ -340,7 +350,7 @@ func (s *Service) draftsToSend(ctx context.Context, p auth.Principal, t domain.T
 		}
 		seen[id] = true
 		a, err := s.Attachments.Attachment(ctx, id)
-		if errors.Is(err, domain.ErrNotFound) || err == nil && (a.TaskID != t.ID || a.UploadedBy != p.UserID || a.MessageID != "") {
+		if errors.Is(err, domain.ErrNotFound) || err == nil && (a.TaskID != t.ID || a.UploadedBy != p.UserID || !a.Draft()) {
 			return nil, &domain.ValidationError{Field: "attachments", Code: "unknown_attachment"}
 		}
 		if err != nil {
@@ -446,18 +456,11 @@ func (s *Service) MessageAttachments(ctx context.Context, messageID string) ([]d
 	return slices.DeleteFunc(list, domain.Attachment.Purged), nil
 }
 
-// CurrentPlanningAttempt reports whether runner still holds the planning attempt (step, fence), reading only: the
-// attachment download endpoint asks it per request and must not queue on the database's single writer.
-func (s *Service) CurrentPlanningAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
-	id, ok := domain.PlanningRunID(stepID)
-	if !ok || s.Planning == nil {
-		return domain.ErrNotFound
-	}
-	run, err := s.Planning.PlanningRun(ctx, id)
-	if err != nil {
-		return err
-	}
-	return run.Check(runnerID, fence)
+// CurrentAttempt reports whether runner still holds the attempt (step, fence) of a planning run or of a plan step
+// (KIN-368), reading only: the attachment download endpoint asks it per request and must not queue on the database's
+// single writer.
+func (s *Service) CurrentAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
+	return s.CheckArtifactAttempt(ctx, ArtifactAttempt{Runner: runnerID, Step: stepID, Fence: fence})
 }
 
 // RunnerAttachment opens a sent attachment for delivery to a runner (KIN-124; the caller checked the runner's token
@@ -473,7 +476,7 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 	if err != nil {
 		return domain.Attachment{}, nil, err
 	}
-	if a.MessageID == "" || a.Purged() {
+	if a.Draft() || a.Purged() {
 		return domain.Attachment{}, nil, domain.ErrNotFound
 	}
 	f, err := s.AttachmentFiles.Open(a.TaskID, a.ID)
@@ -574,6 +577,11 @@ func (s *Service) purgeTask(ctx context.Context, taskID string, reason domain.Pu
 		if err != nil {
 			return err
 		}
+		own, err := s.Attachments.TaskFiles(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		byMessage[""] = own // the files of the task itself (KIN-368) follow the same rules
 		var ids, names []string
 		var size int64
 		for _, list := range byMessage {

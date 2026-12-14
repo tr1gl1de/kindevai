@@ -230,27 +230,27 @@ func TestProjectYouTrackBinding(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
-	if _, err := e.svc.BindYouTrackProject(ctx, bob, "p1", "KIN"); !errors.Is(err, domain.ErrForbidden) {
+	if _, err := e.svc.BindYouTrackProject(ctx, bob, "p1", "KIN", ""); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("non-owner: %v", err)
 	}
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "nope", "KIN"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "nope", "KIN", ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown project: %v", err)
 	}
-	pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", " kin ")
+	pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", " kin ", "")
 	if err != nil || pi.YouTrackProject != "KIN" {
 		t.Fatalf("bind: %+v %v", pi, err)
 	}
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "KIN"); !errors.Is(err, domain.ErrShortNameTaken) {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "KIN", ""); !errors.Is(err, domain.ErrShortNameTaken) {
 		t.Fatalf("taken: %v", err)
 	}
 	var ve *domain.ValidationError
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "1X"); !errors.As(err, &ve) {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "1X", ""); !errors.As(err, &ve) {
 		t.Fatalf("invalid: %v", err)
 	}
 	if sn, _ := e.svc.YouTrackProjectOf(ctx, "p1"); sn != "KIN" {
 		t.Fatalf("port: %q", sn)
 	}
-	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", ""); err != nil || pi.YouTrackProject != "" {
+	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "", ""); err != nil || pi.YouTrackProject != "" {
 		t.Fatalf("unbind: %+v %v", pi, err)
 	}
 	if k := e.audit.kinds(); !slices.Equal(k, []string{app.KindYouTrackProjectBound, app.KindYouTrackProjectUnbound}) {

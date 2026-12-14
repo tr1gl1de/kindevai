@@ -223,7 +223,7 @@ func TestATaggedIssueOfAMemberAsksTheOwner(t *testing.T) {
 	t.Parallel()
 	e := autonomousWithMembers(t, false)
 	ctx := t.Context()
-	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN"); err != nil {
+	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
 	tasks := intakeTasks{wf: e.cp.wf, planner: e.cp.wf}

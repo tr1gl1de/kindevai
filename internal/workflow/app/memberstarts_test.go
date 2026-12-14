@@ -47,10 +47,10 @@ func TestWhoWorksOnATask(t *testing.T) {
 		t.Run(c.who.UserID, func(t *testing.T) {
 			t.Parallel()
 			e, _ := newMemberEnv()
-			if _, err := e.svc.CreateTaskAs(t.Context(), c.who, "p1", "Mine", ""); !errors.Is(err, c.create) {
+			if _, err := e.svc.CreateTaskAs(t.Context(), c.who, ManualTask{ProjectID: "p1", Title: "Mine"}); !errors.Is(err, c.create) {
 				t.Errorf("create: %v, want %v", err, c.create)
 			}
-			task, err := e.svc.CreateTaskAs(t.Context(), ivan, "p1", "Ivan's", "")
+			task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Ivan's"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +72,7 @@ func TestWhoWorksOnATask(t *testing.T) {
 func TestOnlyManagersChooseTheMockAgentsBehaviour(t *testing.T) {
 	t.Parallel()
 	e, _ := newMemberEnv()
-	task, err := e.svc.CreateTaskAs(t.Context(), ivan, "p1", "Mine", "")
+	task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Mine"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestOnlyManagersChooseTheMockAgentsBehaviour(t *testing.T) {
 func TestAMemberStopsTheirTaskAfterTheRightIsGone(t *testing.T) {
 	t.Parallel()
 	e, _ := newMemberEnv()
-	task, err := e.svc.CreateTaskAs(t.Context(), ivan, "p1", "Mine", "")
+	task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Mine"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAMemberStopsTheirTaskAfterTheRightIsGone(t *testing.T) {
 func TestEveryStartNamesThePerson(t *testing.T) {
 	t.Parallel()
 	e, st := newMemberEnv()
-	task, err := e.svc.CreateTaskAs(t.Context(), ivan, "p1", "Mine", "")
+	task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Mine"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestAMembersStartsAreLimitedPerDay(t *testing.T) {
 	t.Parallel()
 	e, _ := newMemberEnv()
 	start := func(p auth.Principal) error {
-		task, err := e.svc.CreateTaskAs(t.Context(), p, "p1", "T", "")
+		task, err := e.svc.CreateTaskAs(t.Context(), p, ManualTask{ProjectID: "p1", Title: "T"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,5 +279,30 @@ func TestAMemberResumesTheirOwnTaskOnly(t *testing.T) {
 	}
 	if a := e.artifact(t, task.ID); a.Merge != domain.MergeWaiting || len(e.ci.merged()) != 1 {
 		t.Fatalf("the member's retry passed the gate: %+v", a)
+	}
+}
+
+// What the Owner approved is carried out as it was asked for: the text a failed replan was given, changed after the
+// approval, never reaches the steps of the approved plan.
+func TestAFailedReplanDoesNotChangeWhatTheApprovedPlanIsMadeFrom(t *testing.T) {
+	t.Parallel()
+	e, _ := newMemberEnv()
+	src := &fakeIssueContext{ctx: domain.PlanningContext{IssueText: "approved text"}}
+	e.svc.IssueContext = src
+	id, err := e.svc.StartForLocalIssue(t.Context(), LocalIssueRun{ProjectID: "p1", IssueID: "i1", IssueKey: "DEMO-3", Title: "T", Principal: ivan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.answer(t, e.assigned(t), "r1", "s1", goodPlan); err != nil {
+		t.Fatal(err)
+	}
+	src.ctx = domain.PlanningContext{IssueText: "changed afterwards"}
+	if _, err := e.svc.StartPlanning(t.Context(), ivan, id); err != nil {
+		t.Fatal(err)
+	}
+	e.finish(t, id, domain.TaskReady) // the replan failed: the task is back on its plan
+	req, err := e.svc.planRequest(t.Context(), e.task(t, id))
+	if err != nil || req.Context.IssueText != "approved text" {
+		t.Fatalf("the steps are told %q %v", req.Context.IssueText, err)
 	}
 }

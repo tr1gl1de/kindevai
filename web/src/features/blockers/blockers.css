@@ -6,29 +6,6 @@
   font-weight: 400;
 }
 .blocker article {
-  display: grid;
-  gap: var(--space-8);
-  min-width: 0;
-}
-.blocker article > * {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.blocker-task {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-12);
-}
-.blocker-key {
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
-}
-.blocker-kind {
-  display: flex;
-  align-items: center;
   gap: var(--space-8);
 }
 .blocker-icon {
@@ -76,9 +53,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .blocker-path li + li::before {
   content: "→ " / "";
@@ -98,14 +72,10 @@
     align-self: center;
   }
 }
-/* Phones and tablets: standalone links are full touch targets (ux.md, 44 px). */
-@media (max-width: 1023.98px) {
-  .blocker-title a,
+/* A card's key is short: its link is as wide as a finger too. */
+@media (pointer: coarse), (max-width: 767.98px) {
   .blocker-path a {
-    display: inline-flex;
-    align-items: center;
     min-width: var(--tap);
-    min-height: var(--tap);
   }
   .blocker-path li {
     display: flex;

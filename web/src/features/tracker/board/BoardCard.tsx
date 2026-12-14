@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
+import { Tag } from "../../../ui/Tag";
 import { formatDuration } from "../../../ui/format";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
@@ -10,6 +11,7 @@ import { hasDefaultName } from "./model";
 import { workLine } from "./work";
 import { Avatar } from "../../../ui/Avatar";
 import { Icon } from "../../../ui/Icon";
+import { agentIcon, blockedIcon, priorityCriticalIcon, priorityHighIcon, priorityLowIcon } from "../../../ui/icons";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
 export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category">): string {
@@ -66,17 +68,16 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, actions 
       {refused && <p className="board-card-refused">{refused}</p>}
       {blocked && (
         <p className="board-card-blocked">
-          <BlockIcon />
+          <Icon of={blockedIcon} size={14} />
           <span>{blocked}</span>
         </p>
       )}
       {card.blocks && <p className="board-card-blocks">{blocksLine(t, card.blocks)}</p>}
       {labels.length > 0 && (
-        <ul className="board-card-labels" aria-label={t("board.labels")}>
+        <ul className="plain-list tags board-card-labels" aria-label={t("board.labels")}>
           {labels.map((l) => (
             <li key={l.id}>
-              <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-              {l.name}
+              <Tag color={safeColor(l.color)}>{l.name}</Tag>
             </li>
           ))}
         </ul>
@@ -110,17 +111,13 @@ function blocksLine(t: TFunction, keys: string[]): string {
   return rest > 0 ? t("board.blocksMore", { keys: named, count: rest }) : t("board.blocks", { keys: named });
 }
 
+const PRIORITY_ICON = { critical: priorityCriticalIcon, high: priorityHighIcon, low: priorityLowIcon };
+
 function Priority({ priority }: { priority: IssuePriority }) {
   const { t } = useTranslation();
   return (
     <span className="board-priority" data-priority={priority}>
-      {priority === "critical" ? (
-        <Icon size={14} strokeWidth={3}>
-          <path d="m6 13 6-6 6 6M6 19l6-6 6 6" />
-        </Icon>
-      ) : (
-        <Icon name={priority === "low" ? "chevronDown" : "chevronUp"} size={14} strokeWidth={3} />
-      )}
+      {priority !== "normal" && <Icon of={PRIORITY_ICON[priority]} size={14} />}
       {t(`board.priority_${priority}`)}
     </span>
   );
@@ -134,22 +131,9 @@ function Assignee({ card }: { card: IssueCard }) {
   return (
     <span className="board-assignee" title={text}>
       <Avatar name={name} size="sm" accent={agent}>
-        {agent && <AgentIcon />}
+        {agent && <Icon of={agentIcon} size={16} />}
       </Avatar>
       <span className="visually-hidden">{text}</span>
     </span>
   );
 }
-
-const AgentIcon = () => (
-  <Icon size={16} strokeWidth={1}>
-    <path fill="currentColor" d="m12 3 1.9 5.9 5.9 1.9-5.9 1.9L12 18.6l-1.9-5.9-5.9-1.9 5.9-1.9ZM18.6 17.3a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z" />
-  </Icon>
-);
-
-const BlockIcon = () => (
-  <Icon size={14} strokeWidth={2.6}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="m5.7 18.3 12.6-12.6" />
-  </Icon>
-);

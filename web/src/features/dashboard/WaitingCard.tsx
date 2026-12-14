@@ -9,6 +9,7 @@ import { NameText } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { useMediaQuery } from "../../ui/useMediaQuery";
+import { Counted } from "./Counted";
 import { Facts } from "./Facts";
 import { LoadProblem } from "./LoadProblem";
 import { isOpenFor } from "../inbox/waiting";
@@ -42,7 +43,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
   const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
   const shown = items.slice(0, useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
   const list = useRef<HTMLUListElement>(null);
-  useHighlightNew(list, shown.map((i) => i.key));
+  useHighlightNew(list, items.map((i) => i.key)); // all of them: one that moves up into view is no news
   // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
   const queries = owner ? [approvals, blockers, alerts, integrations] : [approvals, blockers, alerts];
   // The numbers of the menu and of the filters behind the links; a broken connection is in neither.
@@ -51,7 +52,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
   const held = blockers.data?.summary;
   return (
     <Card
-      title={inbox.length > 0 ? `${t("nav.inbox")} · ${inbox.length}` : t("nav.inbox")}
+      title={<Counted n={inbox.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
       actions={
         <>
@@ -67,7 +68,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
       {items.length === 0 ? (
         !queries.some((q) => q.isError) && <p className="muted">{t("overview.waitingNone")}</p>
       ) : (
-        <ul className="overview-list" aria-label={t("nav.inbox")} ref={list}>
+        <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
           {shown.map((i, n) => (
             <Row key={i.key} i={i} alertText={alertText} primary={primary && n === 0} />
           ))}

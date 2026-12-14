@@ -1,11 +1,11 @@
 // KIN-332: the atoms of the interface (RFC KIN-A-35, section 28): their names, states and what they never do.
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Avatar, initials } from "./Avatar";
-import { Button, IconButton } from "./Button";
+import { BareButton, Button, IconButton } from "./Button";
 import { Checkbox, Radio, Switch } from "./Choice";
 import { CopyButton } from "./CopyButton";
 import { ExternalLink } from "./ExternalLink";
@@ -14,6 +14,26 @@ import { Meter } from "./Meter";
 import { NotifyProvider } from "./notify";
 import { Progress } from "./Progress";
 import { Spinner } from "./Spinner";
+
+describe("BareButton", () => {
+  it("keeps the look of its class and never submits the form around it", async () => {
+    const onSubmit = vi.fn<() => void>();
+    const onClick = vi.fn<() => void>();
+    await renderWithI18n(
+      <form onSubmit={onSubmit}>
+        <BareButton className="tab-link" onClick={onClick}>
+          More
+        </BareButton>
+      </form>,
+    );
+    const button = screen.getByRole("button", { name: "More" });
+    expect(button).toHaveClass("tab-link");
+    expect(button).not.toHaveClass("button");
+    await userEvent.setup().click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
 
 describe("Checkbox, Radio and Switch", () => {
   it.each([
@@ -46,6 +66,20 @@ describe("Checkbox, Radio and Switch", () => {
     await expectAccessible(container.querySelector(".check-block")!);
   });
 
+  it("takes a press on its note, which is the description and not a part of the name", async () => {
+    const onChange = vi.fn<(on: boolean) => void>();
+    const { container } = await renderWithI18n(
+      <Radio checked={false} onChange={(e) => onChange(e.target.checked)} note="You confirm every step.">
+        <strong>Ask me</strong>
+      </Radio>,
+    );
+    const radio = screen.getByRole("radio", { name: "Ask me" });
+    expect(radio).toHaveAccessibleDescription("You confirm every step.");
+    await userEvent.setup().click(screen.getByText("You confirm every step."));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(true);
+    await expectAccessible(container);
+  });
+
   it("says what is wrong next to the box", async () => {
     await renderWithI18n(
       <Checkbox defaultChecked={false} error="Confirm to go on.">
@@ -55,6 +89,32 @@ describe("Checkbox, Radio and Switch", () => {
     const box = screen.getByRole("checkbox", { name: "I trust this repository" });
     expect(box).toBeInvalid();
     expect(box).toHaveAccessibleDescription("Confirm to go on.");
+  });
+
+  it("is the same box when its error appears, so the focus a form gives it stays", async () => {
+    function Form() {
+      const [asked, setAsked] = useState(false);
+      const box = useRef<HTMLInputElement>(null);
+      return (
+        <>
+          <Checkbox ref={box} defaultChecked={false} error={asked ? "Confirm to go on." : undefined}>
+            I trust this repository
+          </Checkbox>
+          <Button
+            onClick={() => {
+              setAsked(true);
+              box.current?.focus();
+            }}
+          >
+            Go on
+          </Button>
+        </>
+      );
+    }
+    await renderWithI18n(<Form />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Go on" }));
+    expect(screen.getByRole("checkbox")).toHaveAccessibleDescription("Confirm to go on.");
+    expect(screen.getByRole("checkbox")).toHaveFocus();
   });
 
   it("is only the box when it is named by aria-label", async () => {

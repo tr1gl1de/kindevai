@@ -3,12 +3,15 @@ import { useTranslation } from "react-i18next";
 import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { FormDialog } from "../../ui/FormDialog";
 import { Intro } from "../../ui/Intro";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -139,9 +142,9 @@ function MainProtection({ repositories }: { repositories?: ProjectRepository[] }
       {noRules && <p>{t("autonomy.mainNoRules", { repositories: noRules })}</p>}
       {unknown && <p>{t("autonomy.mainUnknown", { repositories: unknown })}</p>}
       {!safe && (
-        <a className="tap-link" href={docsUrl(i18n.language, "installation/#protect-main")} target="_blank" rel="noopener noreferrer">
+        <ExternalLink className="tap-link" href={docsUrl(i18n.language, "installation/#protect-main")}>
           {t(onlyNoRules ? "autonomy.mainNoRulesHow" : "autonomy.mainHow")}
-        </a>
+        </ExternalLink>
       )}
     </Card>
   );
@@ -258,16 +261,10 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   }
 
   const choice = (mode: AutonomyPreset | "", label: string, hint: string) => (
-    <label key={mode} className="autonomy-choice">
-      <input type="radio" name={`${id}-mode`} checked={(d?.mode ?? "") === mode} aria-describedby={`${id}-${mode}`} aria-label={label}
-        onChange={() => setD(mode ? { ...(d ?? toDraft(a.project)), mode } : null)} />
-      <span>
-        <strong>{label}</strong>
-        <span className="muted small" id={`${id}-${mode}`}>
-          {hint}
-        </span>
-      </span>
-    </label>
+    <Radio key={mode} className="autonomy-choice" name={`${id}-mode`} checked={(d?.mode ?? "") === mode} note={hint}
+      onChange={() => setD(mode ? { ...(d ?? toDraft(a.project)), mode } : null)}>
+      <strong>{label}</strong>
+    </Radio>
   );
 
   return (
@@ -282,11 +279,10 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onSubmit={submit}
         onClose={onDone}
       >
-        <fieldset className="autonomy-presets">
-          <legend className="visually-hidden">{t("autonomy.title")}</legend>
+        <FieldGroup layout="spaced" legend={t("autonomy.title")} hideLegend>
           {repository !== null && choice("", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
-        </fieldset>
+        </FieldGroup>
         {d && <Switches d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
@@ -342,28 +338,17 @@ function SetBy({ s }: { s: AutonomySetting }) {
 /** The steps of a custom setting, and the separate "no CI" switch of anything that does not ask at every step. */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
-  const id = useId();
   if (d.mode === "ask") return null;
   const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
   return (
-    <fieldset className="autonomy-switches">
-      <legend className="visually-hidden">{t("autonomy.steps")}</legend>
+    <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
       {keys.map((k) => (
-        <label key={k} className="autonomy-choice">
-          <input type="checkbox" checked={d[k]} aria-label={t(`autonomy.switch_${k}`)}
-            aria-describedby={k === "mergeWithoutCi" ? `${id}-ci` : undefined}
-            onChange={(e) => onChange({ ...d, [k]: e.target.checked })} />
-          <span>
-            {t(`autonomy.switch_${k}`)}
-            {k === "mergeWithoutCi" && (
-              <span className="muted small" id={`${id}-ci`}>
-                {t("autonomy.switchHint_mergeWithoutCi")}
-              </span>
-            )}
-          </span>
-        </label>
+        <Checkbox key={k} checked={d[k]} note={k === "mergeWithoutCi" && t("autonomy.switchHint_mergeWithoutCi")}
+          onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
+          {t(`autonomy.switch_${k}`)}
+        </Checkbox>
       ))}
-    </fieldset>
+    </FieldGroup>
   );
 }
 
@@ -404,7 +389,7 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
           )}
         </Card>
       ) : (
-        <div className="autonomy-pause">
+        <div className="row autonomy-pause">
           <Button onClick={() => void set(true)} loading={pause.isPending} loadingText={t("form.submitting")}>
             {t("autonomy.pause")}
           </Button>

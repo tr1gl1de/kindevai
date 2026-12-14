@@ -1,32 +1,5 @@
 /* Agent autonomy (KIN-291): big, labelled choices in one column, comfortable to tap on a phone. */
-.autonomy-presets,
-.autonomy-switches {
-  display: grid;
-  gap: var(--space-8);
-  margin: var(--space-16) 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
 .autonomy-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-12);
-  min-height: var(--tap);
-  padding: var(--space-8) 0;
-  cursor: pointer;
-}
-.autonomy-choice input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  margin: var(--hairline) 0 0;
-}
-.autonomy-choice .muted {
-  display: block;
-}
-.autonomy-presets .autonomy-choice {
   padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -66,9 +39,6 @@
   margin: 0 0 var(--space-12);
 }
 .autonomy-pause {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-8) var(--space-12);
 }
 .autonomy-done {

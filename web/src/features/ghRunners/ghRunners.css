@@ -12,17 +12,6 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-.gh-selectall {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-}
-.gh-check {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--control);
-}
 /* The checkbox cell keeps a 44 px target around its box. */
 .gh-table .cell-select {
   width: var(--tap);
@@ -46,13 +35,6 @@
 }
 .gh-bulk {
   justify-self: stretch;
-}
-.gh-bulk legend {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 .gh-bulk-count {
   font-weight: 600;
@@ -139,14 +121,6 @@
   align-items: center;
   gap: var(--space-8);
 }
-.gh-labels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .gh-labels code {
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
@@ -172,8 +146,6 @@
 }
 .gh-resume-title {
   margin: var(--space-16) 0 var(--space-4);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .gh-op {
   display: block;
@@ -185,15 +157,8 @@
 .gh-op p {
   margin: 0;
 }
-.gh-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 .gh-hints {
   margin: var(--space-8) 0 0;
-  padding: 0;
-  list-style: none;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -220,9 +185,6 @@
 .gh-timeline {
   display: grid;
   gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .gh-event {
   display: grid;
@@ -231,121 +193,21 @@
   padding-top: var(--space-8);
   border-top: 1px solid var(--border);
 }
-.gh-event-time {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 @media (max-width: 480px) {
   .gh-event {
     grid-template-columns: 1fr;
   }
 }
 
-/* Links alone on a line are touch targets too (WCAG 2.5.8, KIN-163). */
-.gh-tap {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-}
 .gh-check-target {
   display: inline-flex;
-  align-items: center;
   justify-content: center;
+  gap: 0;
   min-width: var(--tap);
-  min-height: var(--tap);
 }
 
 /* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
-/* The wizard's step list (the same look as the Add server wizard's, KIN-218). */
-.gh-steps {
-  list-style: none;
-  margin: 0 0 var(--space-16);
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-.gh-steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--muted);
-}
-.gh-steps li[aria-current="step"] {
-  border: 2px solid var(--accent);
-  color: var(--text);
-  font-weight: 700;
-}
-.gh-steps li[data-done] {
-  color: var(--text);
-}
-.gh-step-number {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 800;
-}
-.gh-steps li[aria-current="step"] .gh-step-number,
-.gh-steps li[data-done] .gh-step-number {
-  background: var(--primary);
-  color: var(--primary-text);
-}
-/* On a phone the steps stay one row: numbers, and the name of the current one. */
-@media (max-width: 767.98px) {
-  .gh-steps {
-    flex-wrap: nowrap;
-    gap: var(--space-4);
-  }
-  .gh-steps li:not([aria-current]) {
-    padding: var(--space-4);
-  }
-  .gh-steps li:not([aria-current]) > span:not(.gh-step-number) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .gh-steps li[aria-current] {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-}
-.gh-step {
-  display: grid;
-  gap: var(--space-16);
-  min-width: 0;
-}
-.gh-step h2 {
-  margin: 0;
-}
-.gh-step h2:focus {
-  outline: none;
-}
-.gh-step h2:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-.gh-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 .gh-row {
-  display: flex;
-  flex-wrap: wrap;
   align-items: end;
   gap: var(--space-8) var(--space-16);
 }
@@ -389,46 +251,9 @@
 .gh-block {
   display: block;
 }
-.gh-repos,
-.gh-modes,
-.gh-radios,
-.gh-window fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.gh-repos legend,
-.gh-modes legend,
-.gh-radios legend,
-.gh-window legend {
-  padding: 0;
-  margin-bottom: var(--space-4);
-  font-weight: 600;
-}
-.gh-repos ul,
-.gh-windows,
-.gh-progress-list,
-.gh-checks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.gh-repos ul {
+.gh-repos {
   display: grid;
   gap: var(--space-4);
-}
-.gh-repo,
-.gh-radios label,
-.gh-mode,
-.gh-flag,
-.gh-day {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .gh-repo {
   padding: var(--space-4) var(--space-12);
@@ -436,24 +261,13 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+.gh-repo > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
 .gh-repo:has(input:checked) {
   border: 2px solid var(--accent);
-}
-.gh-mode,
-.gh-flag {
-  align-items: flex-start;
-  padding: var(--space-8) 0;
-}
-.gh-mode input,
-.gh-flag input,
-.gh-repo input,
-.gh-radios input,
-.gh-day input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: var(--hairline) 0 0;
-  accent-color: var(--control);
 }
 .gh-mode .badge {
   margin-left: var(--space-8);
@@ -552,18 +366,21 @@
   border-left-color: var(--success);
   font-weight: 600;
 }
-.gh-progress-list {
+.gh-progress-list,
+.gh-windows {
   display: grid;
   gap: var(--space-8);
 }
-.gh-progress-item {
+.gh-progress-item,
+.gh-window {
   padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   min-width: 0;
 }
-.gh-progress-item p {
+.gh-progress-item p,
+.gh-window p {
   margin: var(--space-4) 0 0;
 }
 .gh-progress-head {
@@ -608,28 +425,7 @@
 .gh-windows {
   width: 100%;
 }
-.gh-windows {
-  display: grid;
-  gap: var(--space-8);
-}
-.gh-window {
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  min-width: 0;
-}
-.gh-window p {
-  margin: var(--space-4) 0 0;
-}
-.gh-days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-12);
-}
 .gh-times {
-  display: flex;
-  flex-wrap: wrap;
   align-items: end;
   gap: var(--space-8) var(--space-16);
 }
@@ -691,11 +487,6 @@
   padding: var(--space-8) var(--space-12);
   border-left: 4px solid var(--border-strong);
   background: var(--bg);
-}
-.gh-or a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
 }
 /* A narrow card's facts: the label above its value, so long labels never squeeze the value into a sliver. */
 .gh-facts.details {

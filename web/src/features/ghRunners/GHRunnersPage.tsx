@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { GHRunner, GHRunnerOp } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
@@ -77,15 +78,9 @@ export function GHRunnersPage() {
       hideHeader: true,
       className: "cell-select",
       render: (r) => (
-        <label className="gh-check-target">
-          <input
-            type="checkbox"
-            className="gh-check"
-            checked={selected.has(r.id)}
-            onChange={() => toggle(r.id)}
-            aria-label={t("ghRunners.select", { name: r.name })}
-          />
-        </label>
+        <Checkbox className="gh-check-target" checked={selected.has(r.id)} onChange={() => toggle(r.id)}>
+          <span className="visually-hidden">{t("ghRunners.select", { name: r.name })}</span>
+        </Checkbox>
       ),
     },
     {
@@ -185,16 +180,14 @@ export function GHRunnersPage() {
               </SelectField>
             </FilterBar>
             <div className="gh-listbar">
-              <label className="gh-selectall">
-                <input
-                  type="checkbox"
-                  className="gh-check gh-check-all"
-                  checked={allShownPicked}
-                  disabled={!shown?.length}
-                  onChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
-                />
+              <Checkbox
+                id="gh-select-all"
+                checked={allShownPicked}
+                disabled={!shown?.length}
+                onChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
+              >
                 {t("ghRunners.selectAll")}
-              </label>
+              </Checkbox>
               <p className="muted" aria-live="polite">
                 {t("ghRunners.shown", { count: shown?.length ?? 0, total: all.length })}
               </p>
@@ -299,7 +292,7 @@ function RunnerDetails({ r }: { r: GHRunner }) {
           key: "labels",
           label: t("ghRunners.colLabels"),
           value: r.labels.length ? (
-            <ul className="gh-labels">
+            <ul className="plain-list tags gh-labels">
               {r.labels.map((l) => (
                 <li key={l}>
                   <code>{l}</code>
@@ -344,7 +337,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
     if (shown || !leaving.current) return;
     leaving.current = false;
     // Without runners there is nothing to select: then the page's heading.
-    const next = document.querySelector<HTMLElement>(".gh-check-all:enabled") ?? document.querySelector<HTMLElement>("h1");
+    const next = document.querySelector<HTMLElement>("#gh-select-all:enabled") ?? document.querySelector<HTMLElement>("h1");
     next?.focus({ preventScroll: true });
   }, [shown]);
   const keyOf = (op: BulkOp) => BULK.find((b) => b.op === op)!.key;
@@ -400,7 +393,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
             </div>
           )}
           {picked.length > 0 ? (
-            <Toolbar label={t("ghRunners.bulkLabel")} className="gh-bulk">
+            <Toolbar label={t("ghRunners.bulkLabel")} hideLegend className="gh-bulk">
               <span className="gh-bulk-count" aria-live="polite">
                 {t("ghRunners.selected", { count: picked.length })}
               </span>

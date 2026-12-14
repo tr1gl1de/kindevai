@@ -83,11 +83,11 @@ describe("layout", () => {
     expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
   });
 
-  it("keeps the content within 1600 px and long text within 72ch", () => {
+  it("keeps the content within 1600 px and long text within 75 letters a line", () => {
     expect(decl(".content", "max-width")).toBe("var(--width-list)");
     expect(decl(".content p", "max-width")).toBe("var(--width-text)");
     expect(decl(":root", "--width-list")).toBe("1600px");
-    expect(decl(":root", "--width-text")).toBe("72ch");
+    expect(decl(":root", "--width-text")).toBe("55ch");
   });
 });
 
@@ -110,13 +110,12 @@ describe("phones and the Telegram Mini App", () => {
   });
 
   it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
-    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".machine-head a", ".setup-checklist a"];
+    const targets = [".skip-link", ".breadcrumbs a", ".card-footer a", ".card-actions a", ".runner-list a", ".touch-link", ".touch-links a"];
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
     expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
-    // KIN-155: found by the rendered touch-target check of the visual suite.
-    for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
+    // Which links say so (KIN-339) is checked on the rendered screens: e2e/support/touch.ts.
     // Not every link in a list item: one inside running text must not turn into a 44 px block.
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
@@ -206,6 +205,14 @@ describe("type scale", () => {
     expect(decl(":root", `--leading-${step}`)).toBe(leading);
   });
 
+  // KIN-353: WCAG 1.4.8 (line height) and HIG (no text under 11 pt); headings are short and sit tighter.
+  it("keeps running text at 1.5 and nothing under 12 px", () => {
+    const px = (v: string) => Number.parseInt(v, 10);
+    for (const step of ["body", "caption", "code"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
+    for (const sentence of ["p.small", "p.field-hint", "p.field-error"]) expect(decl(sentence, "line-height")).toBe("1.5"); // the compact step
+    expect(Math.min(...Object.values(SCALE).map(([size]) => px(size)))).toBe(12);
+  });
+
   it.each([
     ["h1", "h1"],
     [".page-heading", "h1"],
@@ -266,7 +273,9 @@ describe("motion", () => {
     expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
     expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
-    expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
+    expect(decl('[data-fresh="true"]', "animation")).not.toMatch(/arrive/); // a chat scrolls to it
+    expect(decl('.arrivals > [data-fresh="true"]', "animation")).toMatch(/fresh-item.*\barrive var\(--motion-slow\)/s);
+    expect(decl(".comb path", "animation")).toMatch(/comb-cell .* backwards$/); // once, then it stands still (KIN-341)
   });
 
   it("turns motion off when the user prefers reduced motion", () => {

@@ -42,7 +42,7 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
   const samples = d.history[v.role] ?? [];
   return (
     <section className={`volume-detail level-${v.level}${v.stale ? " stale" : ""}`} aria-label={role}>
-      <h3>
+      <h3 className="heading-text">
         {role} <code className="muted"><Name>{v.mountOrVolumeId}</Name></code>
       </h3>
       <StorageMeter label={role} percent={used} level={v.level} stale={v.stale} />
@@ -117,7 +117,7 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
   if (!c) {
     return (
       <div className="consumers">
-        <h3>{t("storagePage.consumersTitle")}</h3>
+        <h3 className="heading-text">{t("storagePage.consumersTitle")}</h3>
         <p className="muted">
           {t("storagePage.consumersNone")} <code>ai-runner run --measure-space</code>
         </p>
@@ -133,7 +133,7 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
       <div className="table-wrap">
         <table className="compact">
           <caption>
-            <h3>{t("storagePage.consumersTitle")}</h3>
+            <h3 className="heading-text">{t("storagePage.consumersTitle")}</h3>
             <span className="muted small">{t("storagePage.consumersMeasured", { date: formatDateTime(c.measuredAt, lng) })}</span>
           </caption>
           <thead>
@@ -160,7 +160,7 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
           mirrors={c.mirrors}
           caption={
             <>
-              <h3>{t("mirrors.title")}</h3>
+              <h3 className="heading-text">{t("mirrors.title")}</h3>
               <span className="muted small">{t("mirrors.storageHint")}</span>
             </>
           }

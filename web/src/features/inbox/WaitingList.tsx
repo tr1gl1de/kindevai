@@ -1,15 +1,17 @@
-import { Fragment, useId, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Alert, Approval, Blocker } from "../../api/types";
 import { LevelBadge, ToneIcon, type Tone } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { NameText } from "../../ui/CliText";
 import { FormAlert } from "../../ui/feedback";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { AlertActions, useAlertActions } from "../alerts/AlertActions";
 import { codeLabel, useAlertText } from "../alerts/alertText";
+import { useHighlightNew } from "../../ui/useHighlightNew";
 import { RiskBadge } from "../approvals/badges";
 import { blockerAction } from "../blockers/BlockerItem";
 import { TaskStateBadge } from "../tasks/badges";
@@ -26,6 +28,13 @@ const itemId = (key: string) => `waiting-${key}`;
  */
 export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[]; owner: boolean; level?: 2 | 3 }) {
   const motion = useListMotion();
+  const list = useRef<HTMLElement | null>(null);
+  const { ref } = motion;
+  const both = useCallback((el: HTMLElement | null) => {
+    list.current = el;
+    ref(el);
+  }, [ref]);
+  useHighlightNew(list, items.map((i) => i.key)); // what came while the page was open (KIN-341)
   const tools = useAlertActions((a, request) => {
     motion.expectChange(request);
     const index = items.findIndex((i) => i.entries.some((e) => e.id === a.id));
@@ -41,7 +50,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
   });
   return (
     <>
-      <ul className="card-list inbox-list" ref={motion.ref}>
+      <ul className="card-list inbox-list arrivals" ref={both}>
         {items.map((item) => (
           <Item key={item.key} item={item} owner={owner} level={level} tools={tools} />
         ))}
@@ -78,14 +87,13 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
   const lone = item.entries.find((e) => e.type === "alert")?.alert;
   return (
     <li id={itemId(item.key)} tabIndex={-1} className="card inbox-item">
-      <article aria-labelledby={id}>
-        <p className="inbox-about muted small">
-          {blocker?.issue && <span className="inbox-key">{blocker.issue.key}</span>}
+      <article className="item" aria-labelledby={id}>
+        <ItemAbout itemKey={blocker?.issue?.key}>
           <span>{(task ? task.project : lone?.projectName) ?? t("alerts.platform")}</span>
           {!task && lone && <Severity a={lone} />}
           {blocker?.taskState && <TaskStateBadge state={blocker.taskState} />}
-        </p>
-        <Heading id={id} className="inbox-title">
+        </ItemAbout>
+        <Heading id={id} className="inbox-title touch-links">
           {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
         </Heading>
         <ul className="inbox-entries">
@@ -198,8 +206,8 @@ function Row({ tone, what, note, facts, action }: {
   return (
     <div className="inbox-row">
       <div className="inbox-icon">{tone && <ToneIcon tone={tone} className="inbox-tone" />}</div>
-      <div className="inbox-text">
-        {what && <p className="inbox-what">{what}</p>}
+      <div className="item">
+        {what && <p className="row inbox-what">{what}</p>}
         {note && <p>{note}</p>}
         <p className="muted small">
           {facts.map((f, i) => (

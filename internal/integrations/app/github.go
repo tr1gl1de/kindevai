@@ -55,6 +55,7 @@ type GitHubStore interface {
 	RepositoryByID(ctx context.Context, id string) (domain.Repository, error)             // domain.ErrNotFound
 	RepositoryByFullName(ctx context.Context, fullName string) (domain.Repository, error) // domain.ErrNotFound
 	SaveRepository(ctx context.Context, r domain.Repository) error
+	ReadAccess(ctx context.Context, projectID string) (domain.ReadAccess, error) // KIN-329
 }
 
 // AppCredentials sign the App's JWT. The key is a domain.Secret and never printed.
@@ -79,6 +80,8 @@ type GitHubAPI interface {
 	CreateBranch(ctx context.Context, tok domain.Secret, owner, name, branch string) domain.BranchCreation
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
+	// ReadToken is InstallationToken with permission to read the repository's contents only (KIN-329).
+	ReadToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of
 	// the head branch (KIN-36).
 	OpenPullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error)
@@ -713,23 +716,7 @@ type CheckoutSource struct {
 // CheckoutSource returns the registered repository's integration branch and, when the App is installed on it, a
 // token for that repository only. A repository not registered for the project is domain.ErrNotFound.
 func (s *GitHubService) CheckoutSource(ctx context.Context, projectID, fullName string) (CheckoutSource, error) {
-	r, err := s.Store.RepositoryByFullName(ctx, fullName)
-	if err != nil {
-		return CheckoutSource{}, err
-	}
-	if r.ProjectID != projectID {
-		return CheckoutSource{}, domain.ErrNotFound
-	}
-	src := CheckoutSource{Branch: r.IntegrationBranch}
-	tok, err := s.RepositoryToken(ctx, projectID, fullName)
-	switch {
-	case errors.Is(err, domain.ErrNotInstalled), errors.Is(err, domain.ErrInstallationUnknown):
-	case err != nil:
-		return CheckoutSource{}, err
-	default:
-		src.Token = tok
-	}
-	return src, nil
+	return s.source(ctx, projectID, fullName, s.API.InstallationToken)
 }
 
 // RepositoryToken returns an installation token that can reach only the given repository, for adapters acting
@@ -746,17 +733,7 @@ func (s *GitHubService) RepositoryToken(ctx context.Context, projectID, fullName
 	if r.ProjectID != projectID {
 		return domain.Secret{}, domain.ErrNotFound
 	}
-	if r.GitHub.InstallationID == 0 {
-		if r.GitHub.Sync.Running(s.Now()) {
-			return domain.Secret{}, domain.ErrInstallationUnknown
-		}
-		return domain.Secret{}, domain.ErrNotInstalled
-	}
-	creds, err := s.credentials(ctx)
-	if err != nil {
-		return domain.Secret{}, err
-	}
-	return s.API.InstallationToken(ctx, creds, r.GitHub.InstallationID, r.Name)
+	return s.repositoryToken(ctx, r, s.API.InstallationToken)
 }
 
 // PullRequestInput asks to open the pull request of Head (a feature/ branch) of the project's Repository

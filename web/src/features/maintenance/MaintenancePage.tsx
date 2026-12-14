@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { Command } from "../../ui/Command";
 import { TextField } from "../../ui/Field";
@@ -92,13 +93,13 @@ function MaintenanceForm({ status }: { status: MaintenanceStatus }) {
           }}
         />
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={set.isPending}>
+          <Button type="submit" variant="primary" disabled={set.isPending}>
             {status.enabled ? t("maintenance.updateReason") : t("maintenance.turnOn")}
-          </button>
+          </Button>
           {status.enabled && (
-            <button type="button" className="button" disabled={set.isPending} onClick={() => void submit(false)}>
+            <Button disabled={set.isPending} onClick={() => void submit(false)}>
               {t("maintenance.turnOff")}
-            </button>
+            </Button>
           )}
         </div>
       </form>

@@ -857,3 +857,80 @@ func TestSessionStoreSurvivesAttempts(t *testing.T) {
 		t.Fatalf("the attempt's session reached the host's own sessions: %v", err)
 	}
 }
+
+// TestOtherRepositoriesAreReadOnlyInSandbox (KIN-329): the copies can be read; nothing writes, runs or remounts them, also
+// when the agent owns the files and makes its own namespace; the copies of another attempt do not exist, nor does what the
+// runner keeps for later attempts (KIN-345).
+func TestOtherRepositoriesAreReadOnlyInSandbox(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	reads := filepath.Join(f.m.DataDir, "workspaces", ".reads", "s-1")
+	other := filepath.Join(f.m.DataDir, "workspaces", ".reads", "s-2", "acme", "secret", "code")
+	lib := filepath.Join(reads, "acme", "lib")
+	kept := filepath.Join(f.m.DataDir, "workspaces", ".reads-cache", "p", "acme", "lib", "c.pack")
+	trash := filepath.Join(f.m.DataDir, "workspaces", ".reads-trash", "x", "c.pack")
+	for _, p := range []string{filepath.Join(lib, "api.txt"), filepath.Join(lib, "run.sh"), other, kept, trash} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\necho RAN\n"), 0o700); err != nil { // writable and executable on the host
+			t.Fatal(err)
+		}
+	}
+	box, err := f.m.Open(t.Context(), egress.BoxRequest{Dir: f.dir, Workdir: f.workdir, Profile: f.profile("203.0.113.7"), ReadOnly: []string{reads}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := box.(*Box)
+	t.Cleanup(b.Release)
+	script := `cat api.txt >/dev/null && echo READ
+echo x > api.txt && echo WROTE
+echo x > new && echo CREATED
+rm -f api.txt && echo REMOVED
+mv api.txt b && echo MOVED
+chmod 777 api.txt && echo CHMOD
+ln -s /etc/passwd l && echo LINKED
+mount -o remount,rw,bind ` + reads + ` && echo REMOUNTED
+unshare -Urm sh -c 'mount -o remount,rw,bind ` + reads + ` && echo REMOUNTED; umount ` + reads + ` && echo UMOUNTED; echo x > api.txt && echo WROTE'
+./run.sh
+cat ` + other + ` && echo OTHER
+cat ` + kept + ` && echo KEPT
+cat ` + trash + ` && echo KEPT
+mkdir -p ` + filepath.Dir(kept) + `; echo x > ` + kept + `
+ls ` + filepath.Dir(reads) + `
+touch ` + f.workdir + `/mine && echo OWN
+exit 0`
+	cmd, err := b.Command([]string{"/bin/sh", "-c", script}, []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	if err := b.Await(ctx); err != nil {
+		t.Fatalf("verdict: %v\n%s", err, out.String())
+	}
+	_ = cmd.Wait()
+	got := out.String()
+	for _, want := range []string{"READ", "OWN", "s-1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	for _, bad := range []string{"WROTE", "CREATED", "REMOVED", "MOVED", "CHMOD", "LINKED", "REMOUNTED", "UMOUNTED", "RAN", "OTHER", "KEPT", "s-2\n"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("%s in the sandbox", bad)
+		}
+	}
+	for _, p := range []string{filepath.Join(lib, "api.txt"), kept} {
+		if b, err := os.ReadFile(p); err != nil || !strings.Contains(string(b), "RAN") {
+			t.Errorf("%s changed on the host: %q %v", p, b, err)
+		}
+	}
+	t.Logf("in the sandbox:\n%s", got)
+}

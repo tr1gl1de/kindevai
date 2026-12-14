@@ -2,7 +2,9 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Schedule, ScheduleWindow, Weekday } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { crossesMidnight, MAX_WINDOWS, newWindow, sortDays, timezones, WEEKDAYS, type ScheduleIssue } from "./schedule";
 
 /**
@@ -49,7 +51,7 @@ export function ScheduleEditor({
         </datalist>
       )}
       {value.windows.length === 0 && <p className="muted">{t("ghSchedule.noWindows")}</p>}
-      <ol className="gh-windows">
+      <ol className="plain-list gh-windows">
         {value.windows.map((w, i) => (
           <WindowRow
             key={i}
@@ -83,24 +85,20 @@ function WindowRow({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const errId = useId();
   const n = index + 1;
   const toggle = (d: Weekday) => onChange({ ...w, days: w.days.includes(d) ? w.days.filter((x) => x !== d) : sortDays([...w.days, d]) });
   const timeError = issue && issue.code !== "days" ? t(`ghSchedule.err_${issue.code}`) : undefined;
   return (
     <li className="gh-window">
-      <fieldset aria-describedby={issue?.code === "days" ? errId : undefined}>
-        <legend>{t("ghSchedule.window", { n })}</legend>
-        <fieldset className="gh-days">
-          <legend className="visually-hidden">{t("ghSchedule.daysLabel", { n })}</legend>
+      <FieldGroup legend={t("ghSchedule.window", { n })}>
+        <FieldGroup layout="row" legend={t("ghSchedule.daysLabel", { n })} hideLegend error={issue?.code === "days" ? t("ghSchedule.err_days") : undefined}>
           {WEEKDAYS.map((d) => (
-            <label key={d} className="gh-day">
-              <input type="checkbox" checked={w.days.includes(d)} onChange={() => toggle(d)} />
-              <span>{t(`ghSchedule.day_${d}`)}</span>
-            </label>
+            <Checkbox key={d} checked={w.days.includes(d)} onChange={() => toggle(d)}>
+              {t(`ghSchedule.day_${d}`)}
+            </Checkbox>
           ))}
-        </fieldset>
-        <div className="gh-times">
+        </FieldGroup>
+        <div className="row gh-times">
           <TextField
             type="time"
             measure="short"
@@ -114,13 +112,8 @@ function WindowRow({
             {t("ghSchedule.removeWindow", { n })}
           </Button>
         </div>
-        {issue?.code === "days" && (
-          <p id={errId} className="field-error">
-            {t("ghSchedule.err_days")}
-          </p>
-        )}
         {crossesMidnight(w) && <p className="muted small">{t("ghSchedule.crossesMidnight", { start: w.start, stop: w.stop })}</p>}
-      </fieldset>
+      </FieldGroup>
     </li>
   );
 }

@@ -373,12 +373,25 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		reads, err := s.plannerReads(ctx, t.ProjectID, c, repos, start)
+		if err != nil {
+			return err
+		}
 		prompt := domain.PlannerPrompt(domain.PlannerInput{Task: t, Repositories: repos, Start: start, Context: run.Context,
-			Feedback: feedback, Resumed: resume != "", Attachments: len(files)})
+			Feedback: feedback, Resumed: resume != "", Attachments: len(files), Reads: len(reads) > 0})
 		return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
 			ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: start, Agent: choice.Agent,
-			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume, Attachments: files})
+			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume, Attachments: files, Reads: reads})
 	})
+}
+
+// plannerReads are the repositories a planner or chat attempt on runner c gets to read besides start (KIN-329).
+func (s *Service) plannerReads(ctx context.Context, projectID string, c Candidate, repos []domain.RepositoryInfo, start string) ([]string, error) {
+	on, err := s.mayRead(ctx, projectID, c)
+	if err != nil || !on {
+		return nil, err
+	}
+	return domain.OtherRepositories(repos, start), nil
 }
 
 // routePlanner picks the runner and CLI for the planner role (KIN-33 routing; no capabilities beyond the CLI).

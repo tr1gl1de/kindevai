@@ -52,12 +52,10 @@
   color: var(--danger-text);
   border-color: var(--danger);
 }
-.button.ghost,
-.button.subtle {
+.button.ghost {
   background: transparent;
 }
-.button.ghost:hover:not(:disabled),
-.button.subtle:hover:not(:disabled) {
+.button.ghost:hover:not(:disabled) {
   background: var(--surface);
 }
 .button:disabled {
@@ -68,6 +66,16 @@
   padding: var(--space-4) var(--space-12);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+}
+/* KIN-335: a press target drawn by its own class (ui/Button BareButton). :where, so that class always wins. */
+:where(.bare-button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
 }
 /* Small buttons shrink only for a mouse on a wide screen; touch keeps 44 px targets. */
 @media (min-width: 1024px) and (pointer: fine) {
@@ -81,8 +89,8 @@
   flex: none;
 }
 .button-icon svg {
-  width: 18px;
-  height: 18px;
+  width: 20px; /* the size ui/Icon draws its lines for */
+  height: 20px;
 }
 /* KIN-332: the tick of an action that has just succeeded, in the place of the button's icon (ui/Button `done`). */
 .button-done {

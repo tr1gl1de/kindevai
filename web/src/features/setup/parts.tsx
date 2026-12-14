@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
+import { Spinner } from "../../ui/Spinner";
 import { docsUrl } from "../runners/install";
 import type { StepId } from "./steps";
 
@@ -16,9 +18,9 @@ export function Trouble({ causes, docs }: { causes: ReactNode[]; docs: string })
         ))}
       </ul>
       <p>
-        <a className="tap-link" href={docsUrl(i18n.language, docs)} target="_blank" rel="noopener noreferrer">
+        <ExternalLink className="tap-link" href={docsUrl(i18n.language, docs)}>
           {t("setupGuide.troubleDocs")}
-        </a>
+        </ExternalLink>
       </p>
     </details>
   );
@@ -38,8 +40,8 @@ export function First({ step, children, onOpen }: { step: StepId; children: Reac
 /** A wait, announced, with a spinner. */
 export function Waiting({ children }: { children: ReactNode }) {
   return (
-    <output className="setup-waiting">
-      <span className="spinner" aria-hidden="true" />
+    <output className="row setup-waiting">
+      <Spinner />
       <span>{children}</span>
     </output>
   );

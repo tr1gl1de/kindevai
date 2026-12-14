@@ -9,7 +9,7 @@ const TONE: Record<RunnerAvailability, Tone> = { never_connected: "neutral", onl
 export function AvailabilityBadge({ availability }: { availability: RunnerAvailability }) {
   const { t } = useTranslation();
   return (
-    <Badge tone={TONE[availability]} className={`availability-${availability}`}>
+    <Badge tone={TONE[availability]} className={availability === "unreachable" ? "warn-surface" : undefined}>
       {t(`runners.availability_${availability}`)}
     </Badge>
   );

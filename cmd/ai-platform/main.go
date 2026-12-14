@@ -240,7 +240,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
-	attachCheckoutSource(channel, integ.GitHub)                                                   // KIN-29 worktree base + repository token
+	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                    // KIN-329 reading a project's other repositories
+	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
 	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package
 	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                 // KIN-123/124 plan chat attachments
@@ -263,7 +264,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc) // KIN-31 strict steps only on verified runners, KIN-289 egress address check
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
-	demoGH := wireDemoMode(demo, apv.Workflow)
+	demoGH, err := wireDemoMode(ctx, demo, apv.Workflow)
+	if err != nil {
+		return err
+	}
 	wireDemoWriteBack(demo, apv.Workflow) // KIN-195: the write-back goes to the demo's YouTrack, a no-op
 	// KIN-242: write-back and planner context routed by the issue's provider; Run with agent, auto-run column.
 	modules = append(modules, wireTrackerWorkflow(trk, apv.Workflow, logger))

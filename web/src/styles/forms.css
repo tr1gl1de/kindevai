@@ -12,9 +12,6 @@ form {
 .form-card {
   margin: var(--space-16) 0;
 }
-.inline-form {
-  margin-top: var(--space-16);
-}
 .field {
   display: grid;
   gap: var(--space-4);
@@ -65,11 +62,6 @@ textarea:disabled {
   border-radius: var(--radius);
   border: 2px solid var(--danger);
   color: var(--text);
-}
-.form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 
 /* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long

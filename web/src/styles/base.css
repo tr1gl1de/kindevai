@@ -40,10 +40,18 @@ code.cli-flag {
 code,
 pre,
 kbd,
-samp {
+samp,
+.mono {
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);
+}
+
+/* KIN-353: sentences at 14 px get the 1.5 of running text as well (WCAG 1.4.8); one-line labels and facts keep 20 px. */
+p.small,
+p.field-hint,
+p.field-error {
+  line-height: 1.5;
 }
 
 h1 {
@@ -93,15 +101,28 @@ h3 {
   top: var(--space-16);
 }
 
+/* Lists whose items say by themselves where they start: no markers, no space around. */
+.plain-list,
+.runner-list,
+.project-tree,
+.tree-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* Touch targets (KIN-163): on touch screens and phones every standalone link or control is at least 44 px tall
-   (buttons, fields, tabs and nav links set it themselves; feature lists add theirs in their sheets); links inside
-   running text are exempt (WCAG 2.5.8). */
+   (buttons, fields, tabs and nav links set it themselves; a place says it of its links with .touch-links, a link of
+   itself with .touch-link); links inside running text are exempt (WCAG 2.5.8). */
 @media (pointer: coarse), (max-width: 767.98px) {
   .skip-link,
   .breadcrumbs a,
   .card-footer a,
   .card-actions a,
-  .runner-list a {
+  .runner-list a,
+  .data-list-title > a:not(.row-link),
+  .touch-link,
+  .touch-links a {
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);

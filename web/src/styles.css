@@ -2,6 +2,7 @@
    earlier one at equal specificity, and feature sheets (imported by their components) follow them all. */
 @import "./styles/tokens.css";
 @import "./styles/base.css";
+@import "./styles/arrange.css";
 @import "./styles/shell.css";
 @import "./styles/nav.css";
 @import "./styles/user-menu.css";

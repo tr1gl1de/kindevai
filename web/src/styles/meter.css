@@ -61,14 +61,19 @@
   border-radius: var(--radius-full);
   background: var(--fill);
 }
+/* KIN-218: an allocation is a promise, not a measurement: its fill is hatched and outlined, so it never reads as usage. */
+.meter-planned .meter-track {
+  border: 1px solid var(--meter-fill);
+}
+.meter-planned .meter-track::-webkit-progress-value {
+  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
+}
+.meter-planned .meter-track::-moz-progress-bar {
+  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
+}
 /* Unknown value: the empty track only, no indeterminate animation. */
 .meter-track:indeterminate::-moz-progress-bar {
   background: transparent;
-}
-.meter-detail {
-  color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
 }
 .meter-compact .meter-track {
   height: 6px;

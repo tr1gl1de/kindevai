@@ -19,6 +19,7 @@ import { PlanSection } from "./PlanSection";
 import { ReviewSection } from "./ReviewSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
+import { useRepositoryChoices } from "./RepositoryField";
 import { TaskHeader } from "./TaskHeader";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -92,7 +93,9 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // what ran without approval stand above the tabs too. The page stays a skeleton until they are known, then shows in
   // one step, so the tabs below never jump.
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
-  const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state));
+  // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
+  const repositories = useRepositoryChoices(d.canManage && !d.revision ? task.projectId : "");
+  const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
@@ -241,7 +244,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           <ol className="stages">
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
-                <h3>{t("tasks.stage", { n: i + 1 })}</h3>
+                <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
                 <ul className="card-list">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />
@@ -279,7 +282,7 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
       {s.attempts.length === 0 ? (
         <p className="muted">{t("tasks.noAttempts")}</p>
       ) : (
-        <ul className="attempt-list" aria-label={t("tasks.attemptsCaption", { step: s.key })}>
+        <ul className="plain-list attempt-list" aria-label={t("tasks.attemptsCaption", { step: s.key })}>
           {s.attempts.map((a) => (
             <li key={a.number}>
               <AttemptRow taskId={taskId} stepId={s.id} a={a} isOwner={isOwner}

@@ -18,8 +18,9 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard, QueueItem } from "../../../api/types";
-import { Button } from "../../../ui/Button";
+import { BareButton, Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { Segmented } from "../../../ui/Segmented";
 import { errorMessage } from "../../../ui/errors";
 import { Menu } from "../../../ui/Menu";
 import { DURATION, EASE, reducedMotion } from "../../../ui/motion/motion";
@@ -32,6 +33,7 @@ import { useCardMotion, useChangedCards } from "./motion";
 import { QuickCreate } from "./QuickCreate";
 import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
+import { dragIcon } from "../../../ui/icons";
 
 /** Phones show one column at a time with a column switcher (RFC §6); the same layout in the Telegram Mini App. */
 export const ONE_COLUMN_QUERY = "(max-width: 767.98px)";
@@ -394,15 +396,22 @@ export function BoardView({
         {announcement}
       </div>
       {oneColumn && (
-        <fieldset ref={switcherRef} className="segmented board-switcher">
-          <legend>{t("board.switcher")}</legend>
-          {board.columns.map((c) => (
-            <label key={c.id}>
-              <input type="radio" className="visually-hidden" name="board-column" checked={shown === c.id} onChange={() => setShownColumn(c.id)} />
-              {columnTitle(t, c)} <span className="board-switcher-count">{c.count}</span>
-            </label>
-          ))}
-        </fieldset>
+        <Segmented
+          ref={switcherRef}
+          dotless
+          className="board-switcher"
+          label={t("board.switcher")}
+          value={shown ?? ""}
+          onChange={setShownColumn}
+          options={board.columns.map((c) => ({
+            value: c.id,
+            label: (
+              <>
+                {columnTitle(t, c)} <span className="board-switcher-count">{c.count}</span>
+              </>
+            ),
+          }))}
+        />
       )}
       <DndContext
         sensors={editable ? sensors : []}
@@ -529,7 +538,7 @@ function BoardColumnView({
       <header className="board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
-          <span className="board-column-count" data-wip={wip}>
+          <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
             <span aria-hidden="true">{t("board.wip", { count: column.count, limit: column.wipLimit })}</span>
             <span className="visually-hidden">{t("board.wipLabel", { count: column.count, limit: column.wipLimit })}</span>
           </span>
@@ -551,7 +560,7 @@ function BoardColumnView({
             setNodeRef(el);
             list.current = el;
           }}
-          className="board-cards"
+          className="plain-list board-cards"
           aria-label={title}
         >
           {cards.map((c, i) => (
@@ -646,8 +655,7 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
   ];
   return (
     <div className="board-card-actions">
-      <button
-        type="button"
+      <BareButton
         className="board-move-handle"
         data-move-handle
         aria-label={t("board.moveHandle", { key: card.key })}
@@ -657,15 +665,9 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
         onKeyUp={(e) => e.key === " " && e.preventDefault()} // Firefox clicks a button on Space's keyup
         onClick={(e) => events.click(card, e)}
       >
-        <Grip />
-      </button>
+        <Icon of={dragIcon} />
+      </BareButton>
       <Menu label={t("board.moveMenu", { key: card.key })} items={items} />
     </div>
   );
 }
-
-const Grip = () => (
-  <Icon strokeWidth={3.6}>
-    <path d="M8.4 6h.01M15.6 6h.01M8.4 12h.01M15.6 12h.01M8.4 18h.01M15.6 18h.01" />
-  </Icon>
-);

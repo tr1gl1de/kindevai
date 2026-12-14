@@ -15,6 +15,7 @@ import { useNotify } from "../../ui/notify";
 import { useAccountSessions, useRevokeOtherSessions, useRevokeSession } from "./sessionsApi";
 import { StepUpDialog } from "./StepUpDialog";
 import { Icon } from "../../ui/Icon";
+import { computerIcon, phoneIcon } from "../../ui/icons";
 
 const MOBILE = new Set(["iOS", "iPadOS", "Android"]);
 
@@ -85,13 +86,13 @@ export function SessionsSection() {
     others = sessions.filter((s) => !s.current);
     body = (
       <>
-        <ul className="session-list" aria-label={t("security.sessions.listLabel")} ref={listRef} tabIndex={-1}>
+        <ul className="plain-list session-list" aria-label={t("security.sessions.listLabel")} ref={listRef} tabIndex={-1}>
           {sessions.map((s) => (
             <SessionRow key={s.id} session={s} onSignOut={() => setDialog({ kind: "one", session: s })} />
           ))}
         </ul>
         {others.length === 0 && <p className="muted session-only">{t("security.sessions.onlyThis")}</p>}
-        <p className="session-hint">{t("security.sessions.networkHint")}</p>
+        <p className="session-hint muted tiny">{t("security.sessions.networkHint")}</p>
       </>
     );
   }
@@ -152,10 +153,10 @@ function SessionRow({ session: s, onSignOut }: { session: AccountSession; onSign
   return (
     <li className={`session-item${s.current ? " is-current" : ""}`}>
       <span className="session-glyph" aria-hidden="true">
-        {MOBILE.has(s.os) ? <PhoneIcon /> : <ComputerIcon />}
+        {MOBILE.has(s.os) ? <Icon of={phoneIcon} /> : <Icon of={computerIcon} />}
       </span>
       <div className="session-main">
-        <div className="session-title">
+        <div className="row session-title">
           <span className="session-name">{name}</span>
           {s.current && <Badge tone="success">{t("security.sessions.current")}</Badge>}
           <Badge>{t(`security.sessions.via_${s.via}`)}</Badge>
@@ -186,23 +187,5 @@ function SessionRow({ session: s, onSignOut }: { session: AccountSession; onSign
         </div>
       )}
     </li>
-  );
-}
-
-function ComputerIcon() {
-  return (
-    <Icon>
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8m-4-4v4" />
-    </Icon>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <Icon>
-      <rect x="6" y="2" width="12" height="20" rx="2.5" />
-      <path d="M11 18h2" />
-    </Icon>
   );
 }

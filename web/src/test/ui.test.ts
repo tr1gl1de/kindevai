@@ -23,8 +23,6 @@ const rules = (css: string) =>
 
 // KIN-332: every atom, not only buttons and cards.
 const SHARED = /\.(btn|button|button-icon|card|badge|badge-icon|spinner|avatar|check|switch|meter-track|progress-active|skeleton-block|external-icon)(?![\w-])/;
-/** Restyling that waits for its folder to move to the atoms. */
-const KNOWN = /^\.server-allocated \.meter-track|^\.choice-list \.check/; // KIN-336: the planned share is striped; KIN-338: the project picker's rows
 const LAYOUT = /^(margin(-[a-z-]+)?|justify-self|align-self|place-self|grid-(column|row|area)|order|flex(-[a-z]+)?|width|max-width|min-width)$/;
 
 describe("shared components", () => {
@@ -42,7 +40,7 @@ describe("shared components", () => {
         .filter((sel) => {
           // The subject of the selector (its last compound) is the element being styled.
           const subject = sel.trim().split(/\s*[\s>+~]\s*/).at(-1) ?? "";
-          return SHARED.test(subject) && !KNOWN.test(sel.trim());
+          return SHARED.test(subject);
         })
         .flatMap((sel) =>
           body
@@ -69,9 +67,9 @@ describe("shared components", () => {
     expect(base).toMatch(/\n\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
   });
 
-  // KIN-270: one icon module; brand art and charts draw their own.
+  // KIN-270: one icon module; brand art, charts and another company's mark draw their own. Shapes: ui/icons.test.ts.
   it("draws every icon with ui/Icon", () => {
-    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);
+    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Comb.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx", "features/telegram/TelegramLoginButton.tsx"]);
     const offenders = (readdirSync(src, { recursive: true }) as string[])
       .map((f) => f.replaceAll("\\", "/"))
       .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx") && !own.has(f))

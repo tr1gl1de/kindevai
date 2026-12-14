@@ -168,7 +168,7 @@ function Work({ runner: r, metrics }: { runner: Runner; metrics: Metrics }) {
 function GitHub({ runner: r, metrics }: { runner: Runner; metrics: Metrics }) {
   if (useFirstLoad(metrics, useManagedRunners(r.id), useNodeBudget(r.id))) return <Waiting />;
   return (
-    <div className="machine-stack">
+    <div className="stack machine-stack">
       <WorkloadsCard runner={r} />
       <AllocationCard id={r.id} metrics={metrics.data} />
     </div>
@@ -180,10 +180,10 @@ function Limits({ runner: r }: { runner: Runner }) {
   if (loading) return <Waiting />;
   if (r.status === "revoked") return <CliUsageSection runner={r} />;
   return (
-    <div className="machine-stack">
+    <div className="stack machine-stack">
       <Columns>
         <CliUsageSection runner={r} />
-        <div className="machine-stack">
+        <div className="stack machine-stack">
           <ParallelSteps runner={r} />
           <PolicyCard id={r.id} />
         </div>
@@ -198,7 +198,7 @@ function Storage({ runner: r }: { runner: Runner }) {
   const [days, setDays] = useState<7 | 30>(7);
   if (useFirstLoad(useStorageMachine(r.id, days), useRunnerMirrors(r.id))) return <Waiting />;
   return (
-    <div className="machine-stack">
+    <div className="stack machine-stack">
       <Card
         title={t("machines.disksTitle")}
         actions={
@@ -228,7 +228,7 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
   }, [atTerminal, loading]);
   if (loading) return <Waiting />;
   return (
-    <div className="machine-stack">
+    <div className="stack machine-stack">
       {works && (
         <Columns>
           <Projects runner={r} />
@@ -237,13 +237,13 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
       )}
       {r.status === "approved" && <TerminalSection runner={r} />}
       <Columns>
-        <div className="machine-stack">
+        <div className="stack machine-stack">
           {r.status !== "pending" && <TerminalSessionsSection runner={r} />}
           <AgentUpdateCard runner={r} />
           <InventoryCard runner={r} metrics={metrics} />
           {r.status !== "revoked" && <Lifecycle runner={r} />}
         </div>
-        <div className="machine-stack">
+        <div className="stack machine-stack">
           <Card title={t("runners.details")}>
             <DescriptionList
               items={[

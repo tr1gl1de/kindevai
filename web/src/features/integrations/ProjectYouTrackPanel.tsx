@@ -5,6 +5,7 @@ import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
+import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -129,7 +130,7 @@ function States({ states }: { states: Record<string, string> }) {
       {mapped.length === 0 ? (
         <p className="muted small">{t("intake.statesNone")}</p>
       ) : (
-        <ul className="system-row-list">
+        <ul className="plain-list muted small">
           {mapped.map((s) => (
             <li key={s}>{t("intake.stateMapped", { task: t(`tasks.state_${s}`), youtrack: states[s] ?? "" })}</li>
           ))}
@@ -238,11 +239,9 @@ function AutoPlan({ project, on, canEdit }: { project: Project; on: boolean; can
   return (
     <div>
       <FormAlert message={formError} />
-      <label className="check">
-        <input type="checkbox" checked={on} disabled={save.isPending} onChange={(e) => void toggle(e.target.checked)} />
-        <span>{t("intake.autoPlan")}</span>
-      </label>
-      <p className="muted small">{t("intake.autoPlanHint")}</p>
+      <Checkbox checked={on} busy={save.isPending} hint={t("intake.autoPlanHint")} onChange={(e) => void toggle(e.target.checked)}>
+        {t("intake.autoPlan")}
+      </Checkbox>
     </div>
   );
 }

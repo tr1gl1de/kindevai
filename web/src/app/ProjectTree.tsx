@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useProjects } from "../features/projects/queries";
 import { useTasks } from "../features/tasks/queries";
 import { Icon } from "../ui/Icon";
+import { closedIcon } from "../ui/icons";
 
 /**
  * Projects → tasks tree of the wide sidebar (KIN-136), WAI-ARIA tree pattern: one tab stop (roving tabindex),
@@ -131,7 +132,7 @@ export function ProjectTree({ currentTaskId, currentProjectId }: { currentTaskId
                     setOpen(p.id, !open);
                   }}
                 >
-                  <Icon name="chevronRight" className="tree-chevron" />
+                  <Icon of={closedIcon} className="tree-chevron" size={16} />
                   {p.name}
                 </span>
               </li>

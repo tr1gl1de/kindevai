@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -7,6 +7,7 @@ import type { DockerMode, DockerModes, GHRunner, Runner, Schedule } from "../../
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -15,6 +16,7 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -33,6 +35,7 @@ import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
+import { StepPanel, Steps } from "../../ui/Wizard";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -144,44 +147,13 @@ export function DeployPage() {
 
 function StepList({ current }: { current: Step }) {
   const { t } = useTranslation();
-  const at = STEPS.indexOf(current);
-  return (
-    <ol className="gh-steps" aria-label={t("ghDeploy.stepsLabel")}>
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={s === current ? "step" : undefined} data-done={i < at || undefined}>
-          <span className="gh-step-number" aria-hidden="true">
-            {i + 1}
-          </span>
-          <span>{t(`ghDeploy.step_${s}`)}</span>
-          {i < at && <span className="visually-hidden">{t("ghDeploy.stepDone")}</span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A step's panel: a region named by its heading, which takes focus when the step opens (not on page load). */
-function StepPanel({ title, focus, footer, children }: { title: string; focus: boolean; footer?: ReactNode; children: ReactNode }) {
-  const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (focus) heading.current?.focus();
-  }, [focus]);
-  return (
-    <section className="card gh-step" aria-labelledby={id}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
-      {children}
-      {footer}
-    </section>
-  );
+  return <Steps label={t("ghDeploy.stepsLabel")} doneText={t("ghDeploy.stepDone")} current={current} steps={STEPS.map((id) => ({ id, label: t(`ghDeploy.step_${id}`) }))} />;
 }
 
 function Nav({ onBack, onNext }: { onBack?: () => void; onNext: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="form-actions gh-nav">
+    <div className="form-actions">
       <Button variant="primary" onClick={onNext}>
         {t("ghDeploy.next")}
       </Button>
@@ -220,7 +192,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
   const chosen = list.find((r) => r.id === form.nodeId);
   return (
     <>
-      <div className="gh-row">
+      <div className="row gh-row">
         <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
           <option value="">{t("ghDeploy.chooseServer")}</option>
           {list.map((r) => (
@@ -231,7 +203,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
           ))}
         </SelectField>
         <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link to="/machines/add">{t("ghDeploy.addServer")}</Link>
+          {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
         </p>
       </div>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
@@ -279,7 +251,7 @@ function ServerFacts({ server }: { server: Runner }) {
           <strong>{limited ? t("ghDeploy.free", { size: free }) : t("ghDeploy.freeUnlimited")}</strong>
         </p>
       )}
-      <Link className="gh-tap" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
+      <Link className="tap-link" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
         {t("ghDeploy.editBudget")}
       </Link>
       <details className="fold gh-server-more">
@@ -327,7 +299,6 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
   const repos = useRepositories(deferred);
   const refresh = useRefreshRepositories();
   const [refreshed, setRefreshed] = useState(false);
-  const errId = useId();
   const all = repos.data;
   const usableRepos = useMemo(() => (all ?? []).filter((r) => r.private && !r.archived), [all]);
   const hidden = (all?.length ?? 0) - usableRepos.length;
@@ -369,27 +340,20 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
           {sync}
         </>
       ) : (
-        <fieldset className="gh-repos" aria-describedby={error ? errId : undefined} aria-invalid={error ? true : undefined}>
-          <legend>{t("ghDeploy.repository")}</legend>
-          {error && (
-            <p id={errId} className="field-error">
-              {error}
-            </p>
-          )}
-          <ul>
+        <FieldGroup legend={t("ghDeploy.repository")} error={error}>
+          <ul className="plain-list gh-repos">
             {page.map((r, i) => (
               <li key={r.id}>
-                <label className="gh-repo">
-                  <input
-                    type="radio"
-                    name="repo"
-                    ref={i === 0 ? register : undefined}
-                    checked={form.repositoryId === r.id}
-                    onChange={() => set("repositoryId", r.id)}
-                  />
+                <Radio
+                  className="gh-repo"
+                  name="repo"
+                  ref={i === 0 ? register : undefined}
+                  checked={form.repositoryId === r.id}
+                  onChange={() => set("repositoryId", r.id)}
+                >
                   <Name>{r.fullName}</Name>
                   <Badge>{t("ghDeploy.private")}</Badge>
-                </label>
+                </Radio>
               </li>
             ))}
           </ul>
@@ -404,7 +368,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
             )}
             {sync}
           </div>
-        </fieldset>
+        </FieldGroup>
       )}
       {hidden > 0 && <p className="muted small">{t("ghDeploy.publicHidden", { count: hidden })}</p>}
       <p className="muted small">{t("ghDeploy.repoPermissionHint")}</p>
@@ -528,17 +492,14 @@ function RunnersStep({
             />
           </div>
           <p className="muted small">{t("ghDeploy.restartPolicy")}</p>
-          <fieldset className="gh-radios">
-            <legend>{t("ghDeploy.scheduleLegend")}</legend>
-            <label>
-              <input type="radio" name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })} />
+          <FieldGroup legend={t("ghDeploy.scheduleLegend")}>
+            <Radio name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })}>
               {t("ghDeploy.scheduleServer")}
-            </label>
-            <label>
-              <input type="radio" name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })} />
+            </Radio>
+            <Radio name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })}>
               {t("ghDeploy.scheduleOwn")}
-            </label>
-          </fieldset>
+            </Radio>
+          </FieldGroup>
           {extra.scheduleOn && (
             <>
               <ScheduleEditor
@@ -574,43 +535,28 @@ function DockerModeChoice({
   const { t } = useTranslation();
   const profile = (m: DockerMode) => modes?.modes.find((x) => x.mode === m);
   return (
-    <fieldset className="gh-modes">
-      <legend>{t("ghDeploy.dockerMode")}</legend>
+    <FieldGroup legend={t("ghDeploy.dockerMode")}>
       {MODES.map((m) => {
         const p = profile(m);
         const unavailable = p ? !p.available : false;
         return (
-          <label key={m} className="gh-mode">
-            <input type="radio" name="docker-mode" checked={form.dockerMode === m} disabled={unavailable} onChange={() => set("dockerMode", m)} />
-            <span>
-              <strong>{t(`ghDeploy.${MODE_KEY[m]}`)}</strong>
-              {p?.recommended && <Badge tone="success">{t("ghDeploy.recommended")}</Badge>}
-              {unavailable && <Badge>{t("ghDeploy.modeUnavailable")}</Badge>}
-              <span className="muted small gh-block">{t(`ghRunners.risk_${RISK[m]}`)}</span>
-            </span>
-          </label>
+          <Radio key={m} className="gh-mode" name="docker-mode" checked={form.dockerMode === m} disabled={unavailable} onChange={() => set("dockerMode", m)} note={t(`ghRunners.risk_${RISK[m]}`)}>
+            <strong>{t(`ghDeploy.${MODE_KEY[m]}`)}</strong>
+            {p?.recommended && <Badge tone="success">{t("ghDeploy.recommended")}</Badge>}
+            {unavailable && <Badge>{t("ghDeploy.modeUnavailable")}</Badge>}
+          </Radio>
         );
       })}
       {form.dockerMode === "host-socket" && (
         <div className="warning gh-host-socket">
           <p>{t("ghDeploy.hostSocketWarning")}</p>
           {modes?.protected && <p>{t("ghDeploy.criticalAppsWarning")}</p>}
-          <label className="gh-flag">
-            <input
-              ref={register}
-              type="checkbox"
-              checked={form.trusted}
-              aria-invalid={error ? true : undefined}
-              onChange={(e) => set("trusted", e.target.checked)}
-            />
-            <span>
-              {t("ghDeploy.trustedOptIn")}
-              {error && <span className="field-error gh-block">{error}</span>}
-            </span>
-          </label>
+          <Checkbox ref={register} checked={form.trusted} error={error} onChange={(e) => set("trusted", e.target.checked)}>
+            {t("ghDeploy.trustedOptIn")}
+          </Checkbox>
         </div>
       )}
-    </fieldset>
+    </FieldGroup>
   );
 }
 
@@ -731,7 +677,7 @@ function ReviewStep({
         <CopyButton text={runsOn} label={t("ghDeploy.copyRunsOn")} failedHint={t("ghDeploy.copyFailed")} />
       </div>
       <FormAlert message={error} />
-      <div className="form-actions gh-nav">
+      <div className="form-actions">
         <Button variant="primary" loading={busy} loadingText={t("ghDeploy.deploying")} disabled={checking} onClick={() => start({ oversubscription: false, criticalApps: false })}>
           {t("ghDeploy.deploy", { count: req.count })}
         </Button>
@@ -821,7 +767,7 @@ function ProgressStep({ ids, since, scheduleFailed, labels }: { ids: string[]; s
       {slow && <p className="warning">{t("ghDeploy.slow")}</p>}
       {scheduleFailed > 0 && <p className="warning">{t("ghDeploy.scheduleFailed", { count: scheduleFailed })}</p>}
       {q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
-      <ul className="gh-progress-list">
+      <ul className="plain-list gh-progress-list">
         {ids.map((id, i) => {
           const r = mine[i];
           const s = states[i]!;
@@ -831,7 +777,7 @@ function ProgressStep({ ids, since, scheduleFailed, labels }: { ids: string[]; s
                 {r ? <Link to={`/github-runners/${encodeURIComponent(id)}`}>{r.name}</Link> : <span>{id}</span>}
                 {r && <StateBadge state={r.actual} />}
               </div>
-              <ol className="gh-checks">
+              <ol className="plain-list gh-checks">
                 <CheckItem state="done" label={t("ghDeploy.check_created")} />
                 <CheckItem state={s.started} label={t("ghDeploy.check_started")} />
                 <CheckItem state={s.registered} label={t("ghDeploy.check_registered")} />

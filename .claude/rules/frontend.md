@@ -19,7 +19,9 @@ paths:
   `make test-visual-pull` — workflow in `.claude/rules/testing.md`, "Visual regression suite".
 - The UI is built bottom-up (KIN-330, KB `KIN-A-35`): tokens → atoms → molecules → organisms → screens. Every module of
   `web/src/ui` has its layer in `web/src/test/layers.ts`; a lower layer never imports a higher one, `ui/` never imports
-  features, features place atoms but never restyle them. Use the atoms instead of raw `<button>`, checkboxes, radios,
-  `<select>`, spinners and badges: `layers.test.ts` lets a folder's count only go down.
+  features, features place atoms but never restyle them. No screen writes a `<button>`, `<input>`,
+  `<textarea>`, `<select>`, `<progress>`, spinner, badge or `target="_blank"` by hand: `layers.test.ts` names the atom to use.
+- Icons: `<Icon of={searchIcon} />`, shapes only from `ui/icons.ts` (Lucide, one import per icon, named by meaning; `make gallery` shows them
+  all). `ui/icons.test.ts` refuses shapes drawn by hand and one shape for two meanings.
 - reactbits.dev is an example of the look only. Its licence (MIT + Commons Clause) forbids redistributing the components,
   ported versions included, and this repo is public: never copy, port or install them.

@@ -35,6 +35,18 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   outline: 2px solid var(--danger);
   outline-offset: 2px;
 }
+/* KIN-336: a note makes the line a paragraph: the box stands at its first line. :where, so that a
+   card can set its own padding. */
+.check:where(:has(.field-hint)) {
+  align-items: flex-start;
+  padding-block: var(--space-8);
+}
+.check:where(:has(.field-hint)) > input {
+  margin-top: var(--hairline);
+}
+.check .field-hint {
+  display: block;
+}
 /* Its hint and error stand under the text, not under the box. */
 .check-block {
   display: grid;
@@ -49,7 +61,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
 }
 /* KIN-284: a finger needs the whole line; for a mouse the hint stands close under its text. */
 @media (min-width: 768px) and (pointer: fine) {
-  .check-block > .check {
+  .check-block:has(> p) > .check {
     min-height: 0;
   }
 }
@@ -127,7 +139,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
 }
 .external-icon {
   margin-inline-start: var(--hairline);
-  vertical-align: -0.1em;
+  vertical-align: calc(0.35em - 7px); /* the middle of the 14 px icon at the middle of a capital, in text of any size */
 }
 /* KIN-332: work goes on (ui/Progress `active`): a sheen passes over the bar. Transform only; a hidden tab draws none of it. */
 .progress-active {

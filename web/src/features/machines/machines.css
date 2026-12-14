@@ -4,7 +4,6 @@
   overflow-wrap: anywhere;
 }
 .machine-stack {
-  display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-16);
 }
@@ -44,9 +43,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: var(--space-16) var(--space-24);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .machine-steps li {
   display: grid;
@@ -77,9 +73,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--space-16);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .machine-tiles .meter {
   margin: 0;
@@ -88,11 +81,6 @@
   margin: var(--space-8) 0 0;
 }
 
-.machine-now {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .machine-now li {
   display: flex;
   flex-wrap: wrap;
@@ -115,8 +103,5 @@
 
 /* The list: what a machine needs, with the way to it. */
 .machine-needs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-4) var(--space-8);
 }

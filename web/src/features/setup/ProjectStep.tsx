@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { GitHubApp, Project, ProjectRepository, SetupGuide } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -13,6 +14,7 @@ import { useCheckGitHub, useCreateBranch, useProjectIntegrations, useReachableRe
 import { installURL } from "../integrations/GitHubConnect";
 import { fieldError } from "../integrations/fieldError";
 import { githubFailure } from "../integrations/GitHubSettings";
+import { newNameOf, RenamedRepository } from "../integrations/RenamedRepository";
 import { slugify, useCreateProject, useProjects } from "../projects/api";
 import { docsUrl } from "../runners/install";
 import { First, Trouble, Waiting } from "./parts";
@@ -99,9 +101,9 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
     <>
       {t("setupGuide.cause_notListed")}{" "}
       {manage && (
-        <a href={manage} target="_blank" rel="noopener noreferrer">
+        <ExternalLink href={manage}>
           {t("githubConnect.manageRepositories")}
-        </a>
+        </ExternalLink>
       )}
     </>
   );
@@ -244,6 +246,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
     <>
       <FormAlert message={sync.isError ? errorMessage(t, sync.error) : undefined} />
       {gh.sync.status === "failed" && <p className="warning">{githubFailure(t, gh.sync)}</p>}
+      <RenamedRepository projectId={projectId} repo={repo} primary />
       {gh.sync.status === "none" && <p>{t("github.repoNotRead")}</p>}
       {gh.sync.status === "ok" && gh.branchMissing && (
         <>
@@ -258,9 +261,9 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
           <p>{t("setupGuide.branchByHand")}</p>
           <ol>
             <li>
-              <a href={`${web}/branches`} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="touch-link" href={`${web}/branches`}>
                 {t("setupGuide.branchOpen")}
-              </a>
+              </ExternalLink>
             </li>
             <li>{t("setupGuide.branchCreate", { branch: repo.integrationBranch })}</li>
             <li>{t("setupGuide.branchBack")}</li>
@@ -270,7 +273,7 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {stuck && (
         <>
           <div className="form-actions">
-            <Button variant={gh.sync.status === "ok" ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
+            <Button variant={gh.sync.status === "ok" || newNameOf(repo) ? "secondary" : "primary"} loading={sync.isPending} loadingText={t("githubConnect.checking")} onClick={look}>
               {t("githubConnect.checkAgain")}
             </Button>
           </div>
@@ -289,9 +292,9 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {!stuck && gh.protection === "unprotected" && !gh.noBranchRules && (
         <p className="muted">
           {t("setupGuide.protect", { branches: gh.unprotected.join(", ") })}{" "}
-          <a href={docsUrl(i18n.language, "installation/#protect-main")} target="_blank" rel="noopener noreferrer">
+          <ExternalLink href={docsUrl(i18n.language, "installation/#protect-main")}>
             {t("setupGuide.protectHow")}
-          </a>
+          </ExternalLink>
         </p>
       )}
       {!stuck && (

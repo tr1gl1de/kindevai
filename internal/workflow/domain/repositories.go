@@ -104,13 +104,17 @@ func repositoriesBlock(repos []RepositoryInfo, start string) string {
 }
 
 // severalRepositoriesRules is what a planner of a project with several repositories must know; "" for one.
-func severalRepositoriesRules(repos []RepositoryInfo, start string) string {
+func severalRepositoriesRules(repos []RepositoryInfo, start string, reads bool) string {
 	if len(repos) < 2 {
 		return ""
 	}
-	return "- The project has several repositories; only " + start + " is checked out here. You know the others by name, role and " +
+	others := "You know the others by name, role and " +
 		"description: do not guess their files, say in the summary what you assume about them, and give such a step a scope that " +
-		"covers where the change must be.\n" +
+		"covers where the change must be.\n"
+	if reads {
+		others = "Give a step in another one a scope that covers where the change must be.\n" + readsRule
+	}
+	return "- The project has several repositories; only " + start + " is checked out here. " + others +
 		"- Use as few repositories as the task needs. A step changes one repository and gets its own pull request. When a step " +
 		"needs another one's result (an API before its client), name that step in dependsOn; the pull requests are merged in " +
 		"that order. Describe what the steps agree on (endpoints, messages, types) in contracts: later steps are told it.\n" +

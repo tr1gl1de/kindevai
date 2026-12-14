@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -22,7 +23,7 @@ export function TasksByState({ o }: { o: Overview }) {
       {o.tasksByState.length === 0 ? (
         <p className="muted">{t("overview.noTasks")}</p>
       ) : (
-        <ul className="state-bars" aria-label={t("overview.tasksByState")}>
+        <ul className="plain-list state-bars" aria-label={t("overview.tasksByState")}>
           {o.tasksByState.map((s) => (
             <li key={s.state}>
               <span className="state-name">{t(`tasks.state_${s.state}`)}</span>
@@ -86,10 +87,10 @@ function ActivityItem({ a }: { a: OverviewActivity }) {
         <span className="activity-dot" aria-hidden="true" />
         {label}
       </span>
-      <span className="activity-subject">
+      <span className="activity-subject touch-links">
         {a.kind === "pr_merged" && a.url && /^https:\/\//.test(a.url) && (
           <>
-            <a href={a.url} target="_blank" rel="noreferrer noopener">{t("overview.prLink", { number: a.number ?? 0 })}</a>
+            <ExternalLink href={a.url}>{t("overview.prLink", { number: a.number ?? 0 })}</ExternalLink>
             {" · "}
           </>
         )}
@@ -133,7 +134,7 @@ export function ActivityFeed({ o }: { o: Overview }) {
       {o.activity.length === 0 ? (
         <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
       ) : (
-        <ol className="activity-list" id={listId}>
+        <ol className="plain-list activity-list" id={listId}>
           {shown.map((a, i) => (
             <ActivityItem key={`${a.kind}-${a.taskId}-${a.approvalId ?? ""}-${i}`} a={a} />
           ))}

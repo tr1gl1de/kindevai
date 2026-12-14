@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { copyIcon } from "./icons";
 import { useNotify } from "./notify";
 
 /** How long the tick stays on the button. */
@@ -36,11 +37,7 @@ export function CopyButton({
       variant={variant}
       aria-describedby={describedBy}
       done={done}
-      icon={
-        <Icon>
-          <path d="M9 9h10v11H9zM15 9V4H5v11h4" />
-        </Icon>
-      }
+      icon={<Icon of={copyIcon} />}
       onClick={() => {
         const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
         if (!clip) {

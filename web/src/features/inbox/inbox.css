@@ -1,30 +1,10 @@
 /* KIN-274: "Waiting for you", a card per task with a line per thing that waits in it. */
+.inbox-what {
+  gap: var(--space-4) var(--space-8);
+}
 /* The title and the link to the queue share a line on a phone too. */
 .inbox-head .page-head-title {
   flex-basis: auto;
-}
-.inbox-item > article {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.inbox-item > article > *,
-.inbox-text > * {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.inbox-about,
-.inbox-what {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-8);
-}
-.inbox-key {
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
 }
 .inbox-entries {
   display: grid;
@@ -44,10 +24,6 @@
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   gap: var(--space-8) var(--space-12);
-}
-.inbox-text {
-  display: grid;
-  gap: var(--space-4);
 }
 .inbox-tone {
   width: 20px;
@@ -74,12 +50,5 @@
   }
   .inbox-action {
     grid-column: 3;
-  }
-}
-@media (max-width: 1023.98px) {
-  .inbox-title a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
   }
 }

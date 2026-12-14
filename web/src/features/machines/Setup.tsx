@@ -2,9 +2,11 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Runner, RunnerCheck } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
+import { doneIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { useRunnerAction } from "../runners/api";
 import { machineDocsUrl } from "../runners/install";
@@ -35,11 +37,11 @@ export function Setup({ runner: r, check, onOpen }: { runner: Runner; check: Run
   return (
     <section className="card warn machine-setup" aria-labelledby={id} tabIndex={-1}>
       <h2 id={id}>{t("machines.setupTitle", { count: left })}</h2>
-      <ol className="machine-steps">
+      <ol className="plain-list machine-steps">
         {steps.map((s) => (
           <li key={s.step} data-state={s.state}>
             <span className="machine-step-mark" aria-hidden="true">
-              {s.state === "done" && <Icon size={16}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon>}
+              {s.state === "done" && <Icon of={doneIcon} size={16} />}
             </span>
             <div>
               <p>
@@ -68,9 +70,9 @@ function Todo({ step: { step }, runner: r, check, onOpen }: {
       {step === "approve" && to("#machine-approval")}
       {step === "enable" && <Enable runner={r} />}
       {step === "online" && r.status !== "disabled" && (
-        <a href={machineDocsUrl(i18n.language)} target="_blank" rel="noopener noreferrer">
+        <ExternalLink href={machineDocsUrl(i18n.language)}>
           {t("machines.do_online")}
-        </a>
+        </ExternalLink>
       )}
       {step === "projects" && <Button size="sm" onClick={() => onOpen("access")}>{t("machines.do_projects")}</Button>}
       {/* Before the approval the machine does not measure its address: the card comes after it. */}

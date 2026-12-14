@@ -120,7 +120,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
       {i?.phase === "downloading" && (
         <Meter label={t("cliSetup.download", { name: name(i.cli), version: i.version })} value={i.percent} valueText={`${i.percent}%`} tone="ok" active />
       )}
-      <ul className="cli-setup-list">
+      <ul className="plain-list cli-setup-list">
         {clis.map((c) => (
           <li key={c.name}>
             <Cli cli={c} name={name(c.name)} level={headingLevel} folded={states.includes("ready")} online={r.availability === "online"} busy={busy || install.isPending}
@@ -195,7 +195,7 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
   );
   return (
     <>
-      <div className="cli-setup-head">
+      <div className="row cli-setup-head">
         <Heading>{name}</Heading>
         {c.installed && c.version && <span className="muted">{versionOf(c.version)}</span>}
         <Badge tone={TONES[state]}>{t(`cliSetup.state_${state}`)}</Badge>

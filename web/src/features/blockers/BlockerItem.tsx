@@ -6,11 +6,13 @@ import type { Blocker, BlockerRoot } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { agentLabel } from "../../ui/labels";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { blockerDetail, destination } from "./model";
+import { blockerDetail, destination, detailIsAnswer } from "./model";
 import { whoIs } from "./who";
 
 function issueHref(key: string) {
@@ -20,6 +22,7 @@ function issueHref(key: string) {
 /** What the blocker's link does: "Review and decide", "Open CI status". */
 export function blockerAction(t: TFunction, b: Blocker): string {
   const to = destination(b.where.href);
+  if (to === "ci" && (b.kind === "merge_failed" || b.kind === "pr_failed")) return t("blockers.open_pr"); // the same place; CI is not what is wrong
   return to === "approval" && b.actionable
     ? t("blockers.decide")
     : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
@@ -33,15 +36,14 @@ export function BlockerItem({ b }: { b: Blocker }) {
   const detail = blockerDetail(b);
   return (
     <li className="card blocker">
-      <article aria-labelledby={title}>
-        <p className="blocker-task muted small">
-          {b.issue && <span className="blocker-key">{b.issue.key}</span>}
+      <article className="item" aria-labelledby={title}>
+        <ItemAbout itemKey={b.issue?.key}>
           <span>{b.projectName}</span>
           <PriorityBadge priority={b.priority} />
           {b.taskState && <TaskStateBadge state={b.taskState} />}
-        </p>
-        <h3 id={title} className="blocker-title">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
-        <p className="blocker-kind">
+        </ItemAbout>
+        <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
+        <p className="line">
           <ToneIcon tone={b.who.kind === "system" ? "info" : "warning"} className="blocker-icon" />
           <span className="visually-hidden">{t("blockers.heldBy")}: </span>
           <strong>{t(`blockers.kind_${b.kind}`)}</strong>
@@ -59,10 +61,12 @@ export function BlockerItem({ b }: { b: Blocker }) {
             <dt>{t("blockers.since")}</dt>
             <dd><RelativeTime iso={b.since} /></dd>
           </div>
-          <div>
-            <dt>{t("blockers.holdsUp")}</dt>
-            <dd>{t("blockers.impact", { count: b.impact })}</dd>
-          </div>
+          {b.impact > 1 && ( // 1 is the task itself
+            <div>
+              <dt>{t("blockers.holdsUp")}</dt>
+              <dd>{t("blockers.impact", { count: b.impact })}</dd>
+            </div>
+          )}
           {b.retryAt && (
             <div>
               <dt>{t("blockers.retryAt")}</dt>
@@ -77,7 +81,8 @@ export function BlockerItem({ b }: { b: Blocker }) {
           )}
         </dl>
         {b.blockedBy && <Chain b={b} />}
-        {detail && (
+        {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
+        {detail && detailIsAnswer(b) && (
           <p className="blocker-detail small">
             <span className="muted">{t(b.kind === "manual" ? "blockers.note" : "blockers.detail")}: </span>
             {/* The platform and GitHub write it in English; a card's note is in whatever language its author used. */}
@@ -110,7 +115,7 @@ function Chain({ b }: { b: Blocker }) {
         <div>
           <dt>{t("blockers.chain")}</dt>
           <dd>
-            <ol className="blocker-path">
+            <ol className="plain-list blocker-path touch-links">
               {b.issue && <li>{b.issue.key}</li>}
               {chain.map((key, i) => (
                 <li key={key}>

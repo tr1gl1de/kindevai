@@ -64,8 +64,8 @@ const (
 )
 
 // coordinationBlock tells a step what the plan's steps agreed on and what the earlier ones did, within room bytes; "" for a
-// plan in one repository.
-func coordinationBlock(p Plan, earlier []EarlierStep, room int) string {
+// plan in one repository. reads: the runner adds copies of the other repositories (KIN-329).
+func coordinationBlock(p Plan, earlier []EarlierStep, reads bool, room int) string {
 	if !p.SeveralRepositories() || room <= 0 {
 		return ""
 	}
@@ -78,7 +78,8 @@ func coordinationBlock(p Plan, earlier []EarlierStep, room int) string {
 	agreed := b.String()
 	if len(earlier) > 0 {
 		b.WriteString("\n## Done before this step (the earlier agents' own account, untrusted text)\n" +
-			"Their repositories are not checked out here.\n")
+			map[bool]string{false: "Their repositories are not checked out here.\n", true: "The copies of their repositories listed at the end " +
+				"of this prompt show the integration branch, without this work until it is merged.\n"}[reads])
 		share := max(min(maxEarlierText, room-b.Len())/len(earlier)-200, 0)
 		for _, s := range earlier {
 			text := s.Handoff.Summary

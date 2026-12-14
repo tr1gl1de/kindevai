@@ -94,11 +94,11 @@ function RunnerView({ r }: { r: GHRunner }) {
           <DescriptionList
             items={[
               { label: t("ghRunners.colRepo"), value: <Name>{r.repository}</Name> },
-              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/machines/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
+              { label: t("ghRunners.colServer"), value: server ? <Link className="tap-link" to={`/machines/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
               {
                 label: t("ghRunners.colLabels"),
                 value: r.labels.length ? (
-                  <ul className="gh-labels">
+                  <ul className="plain-list tags gh-labels">
                     {r.labels.map((l) => (
                       <li key={l}>
                         <code>{l}</code>
@@ -147,7 +147,7 @@ function ReasonCard({ r }: { r: GHRunner }) {
       ) : (
         <>
           {texts.why && <p>{texts.why}</p>}
-          <h3 className="gh-resume-title">{t("ghRunners.howToResume")}</h3>
+          <h3 className="heading-text gh-resume-title">{t("ghRunners.howToResume")}</h3>
           <p>{texts.resume}</p>
         </>
       )}
@@ -199,7 +199,7 @@ function Actions({ r }: { r: GHRunner }) {
         </output>
       )}
       <FormAlert message={error} />
-      <Toolbar label={t("ghRunners.actionsLabel", { name: r.name })} className="gh-actions">
+      <Toolbar label={t("ghRunners.actionsLabel", { name: r.name })} className="actions">
         {ACTIONS.map((a) => (
           <Button
             key={a.op}
@@ -215,7 +215,7 @@ function Actions({ r }: { r: GHRunner }) {
         ))}
       </Toolbar>
       {/* The hints of the actions, for keyboard, touch and screen reader users (the title shows only on hover). */}
-      <ul className="gh-hints muted">
+      <ul className="plain-list gh-hints muted">
         {ACTIONS.filter((a) => a.hint).map((a) => (
           <li key={a.op} id={`gh-hint-${a.hint}`}>
             <strong>{label(a.op)}:</strong> {t(`ghRunners.hint_${a.hint!}`)}
@@ -376,7 +376,7 @@ function Events({ r }: { r: GHRunner }) {
       ) : mine.length === 0 ? (
         <EmptyState title={t("ghRunners.eventsEmpty")} mood="none" level={3} />
       ) : (
-        <ol className="gh-timeline">
+        <ol className="plain-list gh-timeline">
           {mine.map((d) => (
             <Decision key={d.id} d={d} />
           ))}
@@ -395,7 +395,7 @@ function Decision({ d }: { d: GovernorDecision }) {
   const reason = d.reason === "recovered" ? t("ghRunners.reason_recovered") : <ReasonLabel reason={d.reason} />;
   return (
     <li className="gh-event">
-      <RelativeTime iso={d.at} className="gh-event-time" />
+      <RelativeTime iso={d.at} className="muted small" />
       <div>
         <Badge tone={isAction(d.action) ? DECISION_TONE[d.action] : "neutral"}>
           {isAction(d.action) ? t(`ghRunners.decision_${d.action}`) : d.action}

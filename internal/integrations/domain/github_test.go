@@ -194,6 +194,35 @@ func TestRepositorySync(t *testing.T) {
 	}
 }
 
+// KIN-362: a repository that took the old name of the registered one is not that repository.
+func TestAnotherRepositoryUnderTheSameName(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	r, err := domain.NewRepository("r1", "p1", "acme", "api", "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(id int64, branch string) {
+		r.StartSync(branch, now)
+		r.FinishSync(branch, domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{RepositoryID: id, InstallationID: 7, DefaultBranch: branch}}, now)
+	}
+	read(0, "before ids were kept")
+	read(11, "main")
+	if r.GitHub.Sync.Status != domain.CheckOK || r.GitHub.RepositoryID != 11 {
+		t.Fatalf("the first id is kept: %+v", r.GitHub)
+	}
+	for range 2 {
+		read(12, "other")
+		if g := r.GitHub; g.Sync.Status != domain.CheckFailed || g.Sync.Code != "replaced" || g.RepositoryID != 11 || g.DefaultBranch != "main" || g.InstallationID != 0 {
+			t.Fatalf("another repository: %+v", g)
+		}
+	}
+	read(11, "main")
+	if r.GitHub.Sync.Status != domain.CheckOK || r.GitHub.InstallationID != 7 {
+		t.Fatalf("the repository is back: %+v", r.GitHub)
+	}
+}
+
 func TestParseGitHubEvent(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

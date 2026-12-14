@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { linkError } from "./signInError";
+import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -99,9 +100,9 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
           </h2>
           <p>{initData ? t("invite.doneTelegram", { login: created }) : t("invite.doneText", { login: created })}</p>
           <div className="form-actions">
-            <button type="button" className="button primary" onClick={() => (onDone ? onDone() : navigate("/", { replace: true }))}>
+            <Button variant="primary" onClick={() => (onDone ? onDone() : navigate("/", { replace: true }))}>
               {onDone ? t("invite.continue") : t("invite.toSignIn")}
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -147,9 +148,9 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
               onChange={set("passwordRepeat")}
             />
             <div className="form-actions">
-              <button type="submit" className="button primary" disabled={accept.isPending}>
-                {accept.isPending ? t("form.submitting") : t("invite.submit")}
-              </button>
+              <Button type="submit" variant="primary" loading={accept.isPending} loadingText={t("form.submitting")}>
+                {t("invite.submit")}
+              </Button>
             </div>
           </form>
         </>

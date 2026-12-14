@@ -13,7 +13,9 @@ export const LAYERS = {
     "Card",
     "Choice",
     "CliText",
+    "Comb",
     "ExternalLink",
+    "Figure",
     "Icon",
     "Input",
     "Kibi",
@@ -21,6 +23,7 @@ export const LAYERS = {
     "RelativeTime",
     "Skeleton",
     "Spinner",
+    "Tag",
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
@@ -28,12 +31,18 @@ export const LAYERS = {
     "CopyButton",
     "DescriptionList",
     "Field",
+    "FieldGroup",
+    "FilePicker",
     "Intro",
+    "ItemAbout",
     "Menu",
     "Meter",
     "Segmented",
+    "StatTile",
     "Tabs",
+    "TechnicalDetails",
     "Toolbar",
+    "Wizard",
     "feedback",
     "notify",
   ],
@@ -61,6 +70,7 @@ export const HELPERS = [
   "errors",
   "form",
   "format",
+  "icons",
   "intl",
   "labels",
   "theme",
@@ -74,28 +84,3 @@ export const HELPERS = [
   "motion/useEnterMotion",
   "motion/useListMotion",
 ] as const;
-
-/**
- * Controls written by hand where an atom exists, per folder: a ratchet. A folder may only go down; lower its numbers when
- * you move it to the atoms, and delete its line at zero. Order: <button>, checkbox or radio, <select>, <progress>,
- * spinner, badge.
- */
-export const RAW_ALLOWED: Record<string, readonly [number, number, number, number, number, number]> = {
-  app: [6, 0, 1, 0, 0, 0],
-  "features/agents": [0, 0, 0, 0, 0, 1],
-  "features/approvals": [2, 0, 0, 0, 0, 2],
-  "features/artifacts": [1, 1, 2, 0, 1, 0],
-  "features/autonomy": [0, 3, 0, 0, 0, 0],
-  "features/cardAttachments": [1, 0, 0, 1, 0, 0],
-  "features/ghRunners": [0, 13, 0, 0, 0, 0],
-  "features/identity": [12, 2, 0, 0, 0, 0],
-  "features/integrations": [0, 4, 0, 0, 0, 0],
-  "features/maintenance": [2, 0, 0, 0, 0, 0],
-  "features/projects": [4, 0, 0, 0, 0, 1],
-  "features/servers": [0, 2, 0, 0, 0, 0],
-  "features/setup": [2, 0, 0, 0, 1, 0],
-  "features/tasks": [0, 0, 0, 0, 0, 4],
-  "features/telegram": [9, 0, 0, 0, 0, 0],
-  "features/tracker": [1, 3, 0, 0, 0, 0],
-  i18n: [0, 0, 1, 0, 0, 0],
-};

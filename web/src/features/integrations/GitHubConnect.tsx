@@ -6,10 +6,13 @@ import type { GitHubApp, GitHubManifest } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useFieldErrors } from "../../ui/form";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
@@ -110,15 +113,13 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
       <form noValidate onSubmit={onSubmit} aria-label={t("githubConnect.form")} className="card form-card github-connect">
         <p>{t("githubConnect.intro")}</p>
         <FormAlert message={error} />
-        <fieldset>
-          <legend>{t("githubConnect.account")}</legend>
+        <FieldGroup legend={t("githubConnect.account")}>
           {(["personal", "organization"] as const).map((a) => (
-            <label key={a} className="check">
-              <input type="radio" name="github-account" value={a} checked={account === a} onChange={() => setAccount(a)} />
-              <span>{t(`githubConnect.account_${a}`)}</span>
-            </label>
+            <Radio key={a} name="github-account" value={a} checked={account === a} onChange={() => setAccount(a)}>
+              {t(`githubConnect.account_${a}`)}
+            </Radio>
           ))}
-        </fieldset>
+        </FieldGroup>
         {account === "organization" && (
           <TextField
             ref={register("organization")}
@@ -135,25 +136,13 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
             }}
           />
         )}
-        <div>
-          <label className="check">
-            <input type="checkbox" checked={administration} aria-describedby="github-admin-hint" onChange={(e) => setAdministration(e.target.checked)} />
-            <span>{t("githubConnect.administration")}</span>
-          </label>
-          <p id="github-admin-hint" className="field-hint">
-            {t("githubConnect.administrationHint")}
-          </p>
-        </div>
+        <Checkbox checked={administration} hint={t("githubConnect.administrationHint")} onChange={(e) => setAdministration(e.target.checked)}>
+          {t("githubConnect.administration")}
+        </Checkbox>
         {manifest.webhook ? (
-          <div>
-            <label className="check">
-              <input type="checkbox" checked={webhook} aria-describedby="github-webhook-hint" onChange={(e) => setWebhook(e.target.checked)} />
-              <span>{t("githubConnect.webhook")}</span>
-            </label>
-            <p id="github-webhook-hint" className="field-hint">
-              {t("githubConnect.webhookHint")}
-            </p>
-          </div>
+          <Checkbox checked={webhook} hint={t("githubConnect.webhookHint")} onChange={(e) => setWebhook(e.target.checked)}>
+            {t("githubConnect.webhook")}
+          </Checkbox>
         ) : (
           <p className="warning">{t("githubConnect.noWebhook")}</p>
         )}
@@ -239,9 +228,9 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
         <p>{t("githubConnect.notInstalledText")}</p>
         <div className="form-actions">
           {install && (
-            <a className={buttonClass("primary")} href={install} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className={buttonClass("primary")} href={install}>
               {t("githubConnect.install")}
-            </a>
+            </ExternalLink>
           )}
           {again}
         </div>
@@ -251,10 +240,10 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   const shown = repos.data?.slice(0, 8) ?? [];
   const body = (
     <>
-      <ul className="github-accounts">
+      <ul className="plain-list github-accounts">
         {list.map((i) => (
           <li key={i.account}>
-            <strong>{i.url ? <a href={i.url} target="_blank" rel="noopener noreferrer">{i.account}</a> : i.account}</strong>{" "}
+            <strong>{i.url ? <ExternalLink className="tap-link" href={i.url}>{i.account}</ExternalLink> : i.account}</strong>{" "}
             {i.suspended ? (
               <Badge tone="danger">{t("githubConnect.suspended")}</Badge>
             ) : i.missing.length ? (
@@ -275,7 +264,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
       {repos.data?.length === 0 && <p aria-live="polite">{t("githubConnect.repositoriesReading")}</p>}
       {shown.length > 0 && (
         <>
-          <ul className="github-repos">
+          <ul className="plain-list github-repos">
             {shown.map((r) => (
               <li key={r.id}>{r.fullName}</li>
             ))}
@@ -286,9 +275,9 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
       )}
       <div className="form-actions">
         {install && (
-          <a className={buttonClass()} href={install} target="_blank" rel="noopener noreferrer">
+          <ExternalLink className={buttonClass()} href={install}>
             {t("githubConnect.manageRepositories")}
-          </a>
+          </ExternalLink>
         )}
         {todo && again}
       </div>

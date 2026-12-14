@@ -43,7 +43,7 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 |---|---|
 | "YouTrack rejected the token…" | Create a new token and save it |
 | "No YouTrack API at this address. Check the base URL." | Some servers have `/youtrack` at the end of the address: add it |
-| "YouTrack could not be reached…" | The panel's server has no way to YouTrack. Check the address and the firewall |
+| "Kindevai could not open this address…" | The panel's server has no way to YouTrack. Check the address and the firewall |
 
 ### 3. Link the project
 

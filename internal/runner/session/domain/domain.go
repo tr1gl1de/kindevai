@@ -99,6 +99,11 @@ type Assignment struct {
 	Delivered Delivered
 	// ForbiddenFiles are the task's plan chat attachments a publish attempt must not push (KIN-229).
 	ForbiddenFiles []FileDigest
+	// Reads are the project's other repositories the agent may read (KIN-329); Readable is what became of them (set by the
+	// executor before the launch).
+	Reads      []ReadRef
+	ReadsEpoch uint64 // of the project when the assignment arrived (KIN-345)
+	Readable   Reads
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -215,6 +220,9 @@ func CheckAssignment(a Assignment, p Policy) error {
 	}
 	if err := checkForbiddenFiles(a); err != nil {
 		return err
+	}
+	if len(a.Reads) > MaxReads || len(a.Reads) > 0 && !a.CLI() {
+		return bad("repositories to read")
 	}
 	if len(p.Projects) > 0 && !slices.Contains(p.Projects, a.Project) {
 		return fmt.Errorf("%w: %s", ErrProjectNotAllowed, a.Project)

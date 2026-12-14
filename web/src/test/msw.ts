@@ -48,7 +48,7 @@ export const handlers = [
   // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
   http.get("/api/projects/:id/members", () => json([])),
-  http.get("/api/projects/:id/repositories", () => json({ repositories: [] })), // KIN-325
+  http.get("/api/projects/:id/repositories", () => json({ repositories: [{ name: "acme/app", role: "", description: "", main: false }] })), // KIN-325
   http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", youtrackLink: "", repositories: [] })),
   http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")), // KIN-322
   http.post("/api/integrations/youtrack/projects/refresh", () => apiError(409, "not_configured")),
@@ -81,6 +81,8 @@ export const handlers = [
     json({ project: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, repositories: [],
       pause: null, exposures: [], canEdit: true }),
   ),
+  // KIN-329: agents read no other repositories unless a test says otherwise.
+  http.get("/api/projects/:id/read-access", () => json({ enabled: false, setBy: "", setAt: null, repositories: 0, public: [], runners: [] })),
   http.get("/api/tasks/:id/autonomy", () =>
     json({ inForce: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, askMe: null,
       pause: null, actions: [], canEdit: true }),

@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ const (
 // least-privilege even if the App is later granted more (GitHub refuses the mint if the App has less).
 var TokenPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
 
+// ReadTokenPermissions are requested for a repository an agent may only read (KIN-329).
+var ReadTokenPermissions = map[string]string{"contents": "read", "metadata": "read"}
+
 // RunnerTokenPermissions are requested only for self-hosted runner calls (KIN-211, KIN-A-31 §9.1): registration and
 // remove tokens, runners and their labels need Administration: write. They are a separate set on purpose: adding
 // administration to TokenPermissions would make GitHub refuse every token until the Owner approves it.
@@ -100,7 +104,7 @@ type tokenKey struct {
 	inst   int64
 	repo   string
 	repoID int64
-	kind   string // "" shared set, "runner", "list"
+	kind   string // "" shared set, "read", "runner", "list"
 }
 
 type cachedToken struct {
@@ -198,6 +202,9 @@ var codeErrors = map[string]error{
 	"unavailable":        domain.ErrGitHubUnavailable,
 	"unreachable":        domain.ErrGitHubUnavailable,
 	"too_large":          errAnswerTooLarge,
+	"suspended":          domain.ErrGitHubForbidden,
+	"not_installed":      domain.ErrNotInstalled,
+	"renamed":            domain.ErrGitHubRepositoryRenamed,
 }
 
 func result(err error) domain.CheckResult {
@@ -353,6 +360,11 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			detail = status + ": " + domain.RunnerPermissionHint
 		}
 		return code, -1, &failure{"permission_missing", detail}
+	case code == http.StatusForbidden && strings.Contains(strings.ToLower(msg.Message), "installation has been suspended"):
+		return code, -1, &failure{"suspended", status}
+	case code == http.StatusUnprocessableEntity && strings.Contains(msg.Message, "not accessible to the parent installation"):
+		// A token for a repository the installation does not have (any more) under this name.
+		return code, -1, &failure{"not_installed", "the App has no access to the repository under this name (" + status + ")"}
 	case code == http.StatusForbidden && planLimit(msg.Message):
 		return code, -1, &failure{"plan_limit", status}
 	case code == http.StatusForbidden:
@@ -362,7 +374,11 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 	case code == http.StatusUnprocessableEntity:
 		return code, -1, &failure{"unprocessable", status}
 	case code >= 300 && code < 400:
-		return code, -1, &failure{"redirected", status}
+		to := c.redirect(req, resp.Header.Get("Location"))
+		if to == branchRenamed && slices.Contains(want, http.StatusNotFound) {
+			return http.StatusNotFound, -1, nil // no branch has this name any more; the one it became is asked for by its own
+		}
+		return code, -1, redirectFailure(to, status)
 	case code >= 500:
 		if method != http.MethodGet && method != http.MethodHead && method != http.MethodPut && method != http.MethodDelete {
 			return code, -1, &failure{"unavailable", status}
@@ -536,6 +552,13 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 		map[string]any{"repositories": []string{repo}, "permissions": TokenPermissions})
 }
 
+// ReadToken returns a token of the installation that can read the contents of the one repository and nothing else
+// (KIN-329). It is never the cached token of InstallationToken, which can write.
+func (c *Client) ReadToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
+	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "read"},
+		map[string]any{"repositories": []string{repo}, "permissions": ReadTokenPermissions})
+}
+
 // RunnerToken returns an installation token for self-hosted runner calls on one repository (by its stable id) with
 // RunnerTokenPermissions only. Without the Administration permission approved it fails with
 // domain.ErrGitHubPermissionMissing and a message telling the Owner what to approve.
@@ -609,7 +632,15 @@ func (c *Client) prune(now time.Time) {
 
 // refusedAt is the failed read; when GitHub refused access it also says at which step (KIN-319). The panel puts the step
 // into words (github.step_<step>).
-func refusedAt(step string, err error) domain.SyncResult {
+func (c *Client) refusedAt(ctx context.Context, creds app.AppCredentials, step string, err error) domain.SyncResult {
+	var moved *movedError
+	if errors.As(err, &moved) {
+		name, rerr := c.newName(ctx, creds, moved.id)
+		if rerr == nil {
+			return domain.SyncResult{CheckResult: domain.CheckResult{Code: "renamed", Detail: name}}
+		}
+		err = rerr
+	}
 	res := result(err)
 	if errors.Is(err, domain.ErrGitHubForbidden) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
 		res.Detail += ", step: " + step
@@ -619,7 +650,8 @@ func refusedAt(step string, err error) domain.SyncResult {
 
 // ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
 // reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
-// the integration branch exists.
+// the integration branch exists. A repository GitHub knows under another name by now is not read: the result is "renamed"
+// with the new owner/name as its detail (empty when the App cannot see it there), and the Owner decides (KIN-362).
 func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name, branch string) domain.SyncResult {
 	jwt, err := AppJWT(creds, c.now())
 	if err != nil {
@@ -630,24 +662,29 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	}
 	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/installation", jwt, nil, &inst, http.StatusOK, http.StatusNotFound)
 	if err != nil {
-		return refusedAt("installation", err)
+		return c.refusedAt(ctx, creds, "installation", err)
 	}
 	if code == http.StatusNotFound || inst.ID == 0 {
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed", Detail: "the App is not installed on the repository"}}
 	}
 	tok, err := c.InstallationToken(ctx, creds, inst.ID, name)
 	if err != nil {
-		return refusedAt("token", err)
+		return c.refusedAt(ctx, creds, "token", err)
 	}
 	var repo struct {
+		ID            int64  `json:"id"`
+		Archived      bool   `json:"archived"`
 		DefaultBranch string `json:"default_branch"`
 		Description   string `json:"description"`
 		Private       *bool  `json:"private"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name), tok.Reveal(), nil, &repo, http.StatusOK); err != nil {
-		return refusedAt("repository", err)
+		return c.refusedAt(ctx, creds, "repository", err)
 	}
-	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
+	if repo.Archived { // GitHub refuses every write there
+		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "archived"}}
+	}
+	state := domain.RepoState{RepositoryID: repo.ID, InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
 	if repo.Private != nil {
 		public := !*repo.Private
 		state.Public = &public
@@ -655,7 +692,7 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	for _, b := range (domain.Repository{}).ProtectedBranches() {
 		bp, offered, err := c.branchProtection(ctx, tok, owner, name, b)
 		if err != nil {
-			return refusedAt("rules", err)
+			return c.refusedAt(ctx, creds, "rules", err)
 		}
 		state.Branches = append(state.Branches, bp)
 		state.NoBranchRules = state.NoBranchRules || !offered
@@ -664,7 +701,7 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 		code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), tok.Reveal(), nil, nil,
 			http.StatusOK, http.StatusNotFound)
 		if err != nil {
-			return refusedAt("branch", err)
+			return c.refusedAt(ctx, creds, "branch", err)
 		}
 		state.BranchMissing = code == http.StatusNotFound
 	}

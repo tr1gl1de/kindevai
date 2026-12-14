@@ -97,7 +97,7 @@ function CliBlock({ snapshot: s, now }: { snapshot: CLIUsageSnapshot; now: Date 
   return (
     <section className={`usage-cli${s.stale ? " stale" : ""}`} aria-labelledby={id}>
       <div className="usage-cli-head">
-        <h3 id={id}>{cliName(s.cli)}</h3>
+        <h3 id={id} className="heading-text">{cliName(s.cli)}</h3>
         <SnapshotBadge snapshot={s} />
       </div>
       <p className="muted small">{facts.join(" · ")}</p>

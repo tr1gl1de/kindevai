@@ -187,7 +187,7 @@ function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: Ta
       </h3>
       <p>{t(tasks.length > 0 || unknown ? "trackerSettings.blockedText" : "trackerSettings.unblockedText")}</p>
       {tasks.length > 0 && (
-        <ul className="tracker-blocked-list">
+        <ul className="plain-list tracker-blocked-list">
           {tasks.slice(0, LISTED).map((x) => (
             <li key={x.id}>
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} className="tap-link">

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { BoardColumn, IssueCard } from "../../../api/types";
 import { Button } from "../../../ui/Button";
+import { Input } from "../../../ui/Input";
 import { errorMessage } from "../../../ui/errors";
 import { useNotify } from "../../../ui/notify";
 import { useCreateIssue } from "./api";
@@ -86,13 +87,13 @@ export function QuickCreate({ projectId, column, onCreated }: {
   return (
     <form className="board-create" onSubmit={submit} aria-label={t("board.addCardTo", { column: name })} noValidate>
       <label htmlFor={id}>{t("board.cardTitle")}</label>
-      <input
+      <Input
         ref={input}
         id={id}
         value={title}
         maxLength={MAX_TITLE}
         autoComplete="off"
-        aria-invalid={error ? true : undefined}
+        invalid={!!error}
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
@@ -107,7 +108,7 @@ export function QuickCreate({ projectId, column, onCreated }: {
           {error}
         </p>
       )}
-      <div className="board-create-actions">
+      <div className="actions">
         <Button type="submit" variant="primary" size="sm" loading={create.isPending} loadingText={t("board.creating")}>
           {t("board.create")}
         </Button>

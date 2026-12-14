@@ -7,8 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
@@ -186,16 +189,25 @@ type Manager struct {
 	MinFree uint64 // free space needed to prepare one (0: none)
 	// MaxPreparing bounds the preparations running at once (DefaultMaxPreparing when zero); more wait, queued.
 	MaxPreparing int
+	// ReadsTimeout bounds PrepareReads (DefaultReadsTimeout when zero).
+	ReadsTimeout time.Duration
+	// ReadsMemory bounds each git command that copies another repository (zero: the git adapter's default).
+	ReadsMemory int64
+	Logger      *slog.Logger // nil: discarded
 
 	mu   sync.Mutex
 	held map[string]func() // step/fence → unlock
 	// Per mirror: fetches holds one fetch at a time (it can take long: a first clone); worktrees one worktree add or
 	// remove at a time (fast: an attempt's end never waits for another attempt's fetch).
-	fetches   map[string]chan struct{}
-	worktrees map[string]chan struct{}
-	once      sync.Once
-	slots     chan struct{}
-	using     map[string]int // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
+	fetches    map[string]chan struct{}
+	worktrees  map[string]chan struct{}
+	once       sync.Once
+	slots      chan struct{}
+	packs      sync.Mutex        // what is kept and epochs; held only briefly (readscache.go)
+	epochs     map[string]uint64 // project → times it was told to forget its packs
+	trashing   sync.Mutex        // held while the trash is emptied
+	trashAsked atomic.Bool       // someone waits to empty it
+	using      map[string]int    // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }
 
 // acquire takes a token of sem (a buffered channel used as a lock or semaphore), reporting queued first when it
@@ -269,7 +281,12 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
-	if free, err := m.Store.Free(); err != nil {
+	free, err := m.Store.Free()
+	if err == nil && free < m.MinFree { // what is kept for reading gives way first
+		m.trimPacks(0)
+		free, err = m.Store.Free()
+	}
+	if err != nil {
 		return Prepared{}, fmt.Errorf("measuring free disk space: %w", err)
 	} else if free < m.MinFree {
 		return Prepared{}, fmt.Errorf("%w: %d MiB free, %d MiB needed", ErrDiskFull, free>>20, m.MinFree>>20)
@@ -399,6 +416,7 @@ const SnapshotMessage = "kindevai: uncommitted changes at the end of attempt %s/
 // for an attempt without a workspace or one already finished. On an error the worktree is kept (never delete
 // work that was not saved to the branch).
 func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result, error) {
+	m.removeReads(step, fence) // first: they go whatever becomes of the worktree
 	meta, ok, err := m.Store.LoadMeta(step, fence)
 	if err != nil || !ok {
 		return nil, err

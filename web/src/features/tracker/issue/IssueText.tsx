@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { IssueDetail } from "../../../api/types";
 import { isApiError } from "../../../api/client";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
+import { Segmented } from "../../../ui/Segmented";
 import { errorMessage } from "../../../ui/errors";
 import { TextAreaField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
@@ -71,7 +72,6 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
-  const group = useId();
   const dirty = title !== base.title || text !== base.description;
   useUnsavedChanges(dirty);
   useLayoutEffect(() => titleRef.current?.focus(), []);
@@ -134,7 +134,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
             // The source, not the rendered text: what the user compares (and copies from) with the form below.
             <TextAreaField label={t("issue.conflictTheirDescription")} value={conflict.description} readOnly rows={6} measure="full" />
           )}
-          <div className="issue-form-actions">
+          <div className="actions issue-form-actions">
             <Button
               loading={save.isPending}
               loadingText={t("issue.saving")}
@@ -163,15 +163,12 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
         measure="full"
         onChange={(e) => setTitle(e.target.value)}
       />
-      <fieldset className="segmented">
-        <legend>{t("issue.view")}</legend>
-        {[false, true].map((p) => (
-          <label key={String(p)}>
-            <input type="radio" name={group} checked={preview === p} onChange={() => setPreview(p)} />
-            {t(p ? "issue.preview" : "issue.write")}
-          </label>
-        ))}
-      </fieldset>
+      <Segmented
+        label={t("issue.view")}
+        value={preview}
+        onChange={setPreview}
+        options={[false, true].map((p) => ({ value: p, label: t(p ? "issue.preview" : "issue.write") }))}
+      />
       {preview ? (
         <section className="issue-preview" aria-label={t("issue.preview")}>
           {text.trim() ? <MarkdownView text={text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
@@ -188,7 +185,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
           onChange={(e) => setText(e.target.value)}
         />
       )}
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         {!conflict && (
           <Button type="submit" variant="primary" loading={save.isPending} loadingText={t("issue.saving")}>
             {t("issue.save")}

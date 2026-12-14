@@ -132,7 +132,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
         th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <div role="log" aria-label={logLabel} className="discussion-log">
-          <ol ref={listRef} className="discussion-list">
+          <ol ref={listRef} className="plain-list discussion-list">
             {th.messages.map((m) => (
               <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
                 currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
@@ -155,7 +155,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
     <>
       {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
       {th.inFlight && (
-        <p className="discussion-busy" aria-live="polite">
+        <p className="line" aria-live="polite">
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
@@ -277,7 +277,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
         </p>
       ) : null}
       <p className="discussion-meta">
-        <Link to={revisionPath(taskId, revision)}>
+        <Link className="tap-link" to={revisionPath(taskId, revision)}>
           {revision > 1 ? t("planDiscussion.diffLink", { n: revision - 1 }) : t("planDiscussion.planLink", { n: revision })}
         </Link>
         <RelativeTime iso={at} className="muted" timeOnly={timeOnly} />
@@ -387,7 +387,7 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
         <AttachmentPicker items={att.items} onAdd={att.add} onRemove={att.remove} limits={th.attachmentLimits}
           disabled={post.isPending} />
       )}
-      <div className="discussion-actions">
+      <div className="row discussion-actions">
         <span className={`discussion-counter${count > max ? " over" : ""}`}>
           {t("planDiscussion.counter", { n: count, max })}
         </span>

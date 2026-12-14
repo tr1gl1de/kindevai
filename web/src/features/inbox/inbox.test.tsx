@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -90,6 +90,17 @@ describe("Waiting for you", () => {
     await expectAccessible(container);
   });
 
+  it("marks what comes while the page is open, and nothing of the first answer (KIN-341)", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [] });
+    const { client } = await renderApp("/inbox");
+    const row = async (name: string) => (await entry(name)).closest("li");
+    expect(await row("Settle payouts")).not.toHaveAttribute("data-fresh");
+    serve({ holds: [held, ci], alerts: [] });
+    await act(() => client.invalidateQueries());
+    expect(await row("Add billing tables")).toHaveAttribute("data-fresh", "true");
+    expect(await row("Settle payouts")).not.toHaveAttribute("data-fresh");
+  });
+
   it("groups both requests of a task and says which one cannot be decided yet", async () => {
     serve({ alerts: [] });
     await renderApp("/inbox");
@@ -128,6 +139,7 @@ describe("Waiting for you", () => {
     await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
     expect(within(await entry(/Machine r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
     const row = await entry(/Machine r1/);
+    expect(row.closest("li")).not.toHaveAttribute("data-fresh"); // it is back, not new (KIN-341)
     await waitFor(() => expect(row.closest("li")!.contains(document.activeElement)).toBe(true));
   });
 

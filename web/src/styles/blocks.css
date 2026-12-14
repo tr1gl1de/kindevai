@@ -1,11 +1,6 @@
 .narrow {
   max-width: 480px;
 }
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
 .secret h2:focus,
 .secret h3:focus {
   outline: none;
@@ -100,6 +95,113 @@ legend {
   font-weight: 600;
   padding: 0;
 }
+/* KIN-339 (ui/FieldGroup): the question, its hint and error, then the controls. */
+.field-group {
+  min-width: 0; /* a fieldset is as wide as its content by default */
+}
+.field-group > legend {
+  margin-bottom: var(--space-4);
+}
+.field-group > .field-error,
+.field-group > .field-hint {
+  flex-basis: 100%;
+  margin-bottom: var(--space-8);
+}
+.field-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-16);
+}
+.field-group-spaced {
+  display: grid;
+  gap: var(--space-8);
+}
+/* A group that is a grid itself: its gap alone keeps the hint apart. */
+:is(.field-group-spaced, .fold-fields) > :is(.field-error, .field-hint) {
+  margin-bottom: 0;
+}
+
+/* KIN-339 (ui/Wizard): the numbered steps, then the current step's card. */
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-16);
+  padding: 0;
+  list-style: none;
+}
+.wizard-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+.wizard-steps li[aria-current="step"] {
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+.wizard-steps li[data-done] {
+  color: var(--text);
+}
+.wizard-number {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 800;
+}
+.wizard-steps li:is([aria-current="step"], [data-done]) .wizard-number {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+/* On a phone the steps stay one row: numbers, and the name of the current one. */
+@media (max-width: 767.98px) {
+  .wizard-steps {
+    flex-wrap: nowrap;
+    gap: var(--space-4);
+  }
+  .wizard-steps li:not([aria-current]) {
+    padding: var(--space-4);
+  }
+  .wizard-steps li:not([aria-current]) > .wizard-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .wizard-steps li[aria-current] {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}
+.wizard-panel {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}
+.wizard-panel h2 {
+  margin: 0;
+}
+.wizard-panel h2:focus {
+  outline: none;
+}
+.wizard-panel h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
 
 .narrow > .card {
   margin-top: var(--space-24);
@@ -109,6 +211,11 @@ legend {
 textarea {
   resize: vertical;
 }
+/* What needs attention, as a surface of its own: the text, the muted text and the links on it follow. */
+.warn-surface,
+.card.warn,
+.level-badge.level-warning,
+.level-badge.level-high,
 .risk-L2,
 .risk-L3,
 .approval-pending {
@@ -126,15 +233,6 @@ textarea {
   margin: 0;
   padding-left: var(--space-16);
   overflow-wrap: anywhere;
-}
-.level-badge.level-warning,
-.level-badge.level-high {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-  border-color: var(--warn-border);
 }
 .level-badge.level-critical {
   background: var(--danger);
@@ -156,11 +254,6 @@ textarea {
   margin-top: 0;
 }
 /* Alert Center (KIN-40) */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 .nav-count {
   flex: none;
   justify-content: center;
@@ -177,8 +270,4 @@ textarea {
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   text-align: center;
-}
-.small {
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
 }

@@ -39,7 +39,8 @@ func TestPullRequestErrorsAreTranslated(t *testing.T) {
 		{integrations.ErrProtectedBranch, true, true},
 		{integrations.ErrNotFound, true, false},
 		{integrations.ErrNotInstalled, true, false},
-		{integrations.ErrInstallationUnknown, false, false}, // KIN-262
+		{integrations.ErrGitHubRepositoryRenamed, true, false}, // KIN-362: the old name never answers again
+		{integrations.ErrInstallationUnknown, false, false},    // KIN-262
 		{integrations.ErrNotConfigured, true, false},
 		{errors.New("unreachable: timeout"), false, false},
 	} {

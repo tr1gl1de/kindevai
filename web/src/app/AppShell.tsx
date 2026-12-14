@@ -7,8 +7,10 @@ import { MaintenanceBanner } from "../features/maintenance/MaintenanceBanner";
 import { useTask } from "../features/tasks/queries";
 import { useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { BrandLogo } from "../ui/BrandLogo";
+import { Button } from "../ui/Button";
 import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { Icon } from "../ui/Icon";
+import { sidePanelIcon } from "../ui/icons";
 import { Skeleton } from "../ui/Skeleton";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
@@ -62,17 +64,17 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         <DemoBadge />
         <div className="user-area">
           <Search owner={owner} />
-          <button
+          <Button
             ref={panel.buttonRef}
-            type="button"
-            className="button subtle panel-toggle"
+            variant="ghost"
+            className="panel-toggle"
             aria-expanded={panel.shown}
             aria-controls="context-panel"
             onClick={panel.toggle}
           >
-            <Icon name="panel" className="menu-icon" />
+            <Icon of={sidePanelIcon} className="menu-icon" />
             <span className="panel-toggle-label">{t("workspace.panelToggle")}</span>
-          </button>
+          </Button>
           <UserMenu me={me} themeChoice={!telegram} />
         </div>
       </header>

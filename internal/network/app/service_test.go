@@ -270,6 +270,9 @@ type auditLog struct {
 }
 
 func (a *auditLog) Record(_ context.Context, e auditapp.Entry) error {
+	if err := e.Check(); err != nil { // as strict as the real log
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.entries = append(a.entries, e)
@@ -607,6 +610,10 @@ func TestStrictFor(t *testing.T) {
 	// r1: strict at the runner level; r2: strict only for the codex role, which still counts.
 	if !isStrict("r1") || !isStrict("r2") {
 		t.Fatalf("r1 %v r2 %v", isStrict("r1"), isStrict("r2"))
+	}
+	always, err := e.svc.AlwaysStrict(t.Context(), "p1") // KIN-329: r2 is strict for codex only
+	if err != nil || !always("r1") || always("r2") {
+		t.Fatalf("always strict: r1 %v r2 %v, %v", always("r1"), always("r2"), err)
 	}
 	e2 := newEnv(t)
 	none, err := e2.svc.StrictFor(t.Context(), "p1")

@@ -4,10 +4,14 @@ import { isApiError } from "../../../api/client";
 import type { BoardColumn, IssueAssignee, IssueDetail, IssueLabel, IssuePriority, Me, TrackerSettings } from "../../../api/types";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
+import { Checkbox } from "../../../ui/Choice";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { ExternalLink } from "../../../ui/ExternalLink";
+import { Tag } from "../../../ui/Tag";
 import { errorMessage } from "../../../ui/errors";
 import { SelectField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { Menu } from "../../../ui/Menu";
 import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
@@ -80,9 +84,9 @@ function Source({ issue }: { issue: IssueDetail }) {
   if (!issue.source?.href) return null;
   return (
     <Row label={t("trackerImport.source")}>
-      <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
+      <ExternalLink href={issue.source.href} className="tap-link">
         {issue.source.key}
-      </a>
+      </ExternalLink>
     </Row>
   );
 }
@@ -305,7 +309,7 @@ function TextProperty({
         onChange={(e) => setDraft(e.target.value === text ? undefined : { text: e.target.value, base: draft?.base ?? issue })}
       />
       {dirty && (
-        <div className="issue-form-actions">
+        <div className="actions issue-form-actions">
           <Button type="submit" size="sm" loading={!!save.pending} loadingText={t("issue.saving")}>
             {t("issue.save")}
           </Button>
@@ -392,11 +396,10 @@ function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel
   const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
   return (
-    <ul className="board-card-labels">
+    <ul className="plain-list tags board-card-labels">
       {shown.map((l) => (
         <li key={l.id}>
-          <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-          {l.name}
+          <Tag color={safeColor(l.color)}>{l.name}</Tag>
         </li>
       ))}
     </ul>
@@ -470,17 +473,14 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
     <div className="issue-labels-form">
       <FormAlert message={error} />
       <form id={formId} onSubmit={submit}>
-        <fieldset ref={group}>
-          <legend>{t("issue.labelsLegend")}</legend>
+        <FieldGroup ref={group} legend={t("issue.labelsLegend")}>
           {labels.length === 0 && <p className="muted">{t("issue.labelsNone")}</p>}
           {labels.map((l) => (
-            <label key={l.id}>
-              <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)} />
-              <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-              {l.name}
-            </label>
+            <Checkbox key={l.id} checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)}>
+              <Tag color={safeColor(l.color)}>{l.name}</Tag>
+            </Checkbox>
           ))}
-        </fieldset>
+        </FieldGroup>
       </form>
       <form
         className="issue-property"
@@ -495,7 +495,7 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
           {t("issue.addLabel")}
         </Button>
       </form>
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         <Button type="submit" form={formId} variant="primary" size="sm" loading={!!save.pending} loadingText={t("issue.saving")}>
           {t("issue.save")}
         </Button>

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/Field";
 import {
@@ -174,9 +175,9 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       still
       onClose={onCancel}
       footer={
-        <button type="button" className="button" onClick={onCancel}>
+        <Button onClick={onCancel}>
           {t("stepUp.cancel")}
-        </button>
+        </Button>
       }
     >
       <p id={id}>{t("stepUp.intro", { action })}</p>
@@ -184,9 +185,9 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
       {hasPasskey && (
         <section aria-label={t("stepUp.passkeySection")}>
-          <button type="button" className="button primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
+          <Button variant="primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
             {t("stepUp.confirmPasskey")}
-          </button>
+          </Button>
           <p className="muted">{passkeyWaiting ? <output>{t("stepUp.passkeyWaiting")}</output> : t("stepUp.passkeyHint")}</p>
         </section>
       )}
@@ -201,9 +202,9 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
             error={passwordError}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <button type="submit" className={hasPasskey ? "button" : "button primary"} disabled={busy}>
+          <Button type="submit" variant={hasPasskey ? "secondary" : "primary"} disabled={busy}>
             {t("stepUp.confirmPassword")}
-          </button>
+          </Button>
         </form>
       )}
       {hasTelegram && (
@@ -215,9 +216,9 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
             <>
               {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
               {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
-              <button type="button" className="button" disabled={busy} onClick={() => void startTelegram()}>
+              <Button disabled={busy} onClick={() => void startTelegram()}>
                 {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
-              </button>
+              </Button>
             </>
           )}
         </section>

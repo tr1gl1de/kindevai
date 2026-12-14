@@ -5,10 +5,12 @@ import { isApiError } from "../../api/client";
 import type { NodeBudget, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
 import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -249,14 +251,9 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
     />
   );
   const flag = (f: Flag) => (
-    <label className="gh-flag" key={f}>
-      <input ref={fe.register(f)} type="checkbox" checked={draft.flag[f]} onChange={(e) => setFlag(f, e.target.checked)} />
-      <span>
-        <strong>{t(`ghPolicy.flag_${f}`)}</strong>
-        <span className="muted small gh-block">{t(`ghPolicy.flagHint_${f}`)}</span>
-        {shown(f) && <span className="field-error gh-block">{shown(f)}</span>}
-      </span>
-    </label>
+    <Checkbox key={f} ref={fe.register(f)} checked={draft.flag[f]} onChange={(e) => setFlag(f, e.target.checked)} note={t(`ghPolicy.flagHint_${f}`)} error={shown(f)}>
+      <strong>{t(`ghPolicy.flag_${f}`)}</strong>
+    </Checkbox>
   );
   const errorCount = (policyDirty ? Object.keys(errors).length : 0) + planErrors.length;
   const dirty = policyDirty || planDirty;
@@ -473,17 +470,14 @@ function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p
   const issues = value.on ? scheduleIssues(value.schedule) : [];
   return (
     <div className="gh-schedule-form">
-      <fieldset className="gh-radios">
-        <legend>{t("ghPolicy.whenRun")}</legend>
-        <label>
-          <input type="radio" name="sched" checked={!value.on} onChange={() => onChange({ on: false })} />
+      <FieldGroup legend={t("ghPolicy.whenRun")}>
+        <Radio name="sched" checked={!value.on} onChange={() => onChange({ on: false })}>
           {t("ghPolicy.alwaysOn")}
-        </label>
-        <label>
-          <input type="radio" name="sched" checked={value.on} onChange={() => onChange({ on: true })} />
+        </Radio>
+        <Radio name="sched" checked={value.on} onChange={() => onChange({ on: true })}>
           {t("ghPolicy.onSchedule")}
-        </label>
-      </fieldset>
+        </Radio>
+      </FieldGroup>
       {value.on && (
         <>
           <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ schedule })} issues={issues} showErrors={showErrors} />

@@ -1,25 +1,7 @@
 /* Storage Overview (KIN-20) */
-.machine-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--space-16);
-}
 .machine + .machine {
   border-top: 1px solid var(--border);
   padding-top: var(--space-16);
-}
-.machine-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8) var(--space-12);
-}
-.machine-head h3 {
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .volume {
   margin-top: var(--space-8);
@@ -28,14 +10,6 @@
   margin: var(--space-4) 0;
 }
 /* A runner that stopped answering (runner list and page). */
-.availability-unreachable {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-}
 /* Settings → Storage (KIN-55, KIN-279): a row per machine, what the server itself keeps under them. */
 td.storage-used {
   width: 40%;
@@ -70,8 +44,6 @@ td.storage-used {
   min-width: 0;
 }
 .volume-detail h3 {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
   margin: 0 0 var(--space-4);
 }
 .volume-detail code,
@@ -86,11 +58,6 @@ table.compact caption {
   font-weight: 600;
   padding: var(--space-4) 0;
 }
-table.compact caption h3 {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-  margin: 0;
-}
 table.compact caption span {
   font-weight: normal;
 }
@@ -104,9 +71,6 @@ table.compact td {
 
 /* KIN-167: repositories with a local seed checkout on the runner */
 .seed-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-12);
@@ -115,11 +79,6 @@ table.compact td {
 /* Runner terminal (KIN-140): the screen fills the card's width and never scrolls the page sideways (320 px). */
 .terminal-card {
   grid-column: 1 / -1;
-  min-width: 0;
-}
-.terminal-panel {
-  display: grid;
-  gap: var(--space-8);
   min-width: 0;
 }
 .terminal-head {
@@ -213,11 +172,6 @@ table.compact td {
   justify-content: space-between;
   gap: var(--space-4) var(--space-8);
 }
-.usage-cli-head h3 {
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
 .usage-cli-name {
   font-weight: 600;
 }
@@ -236,14 +190,6 @@ table.compact td {
   white-space: nowrap;
 }
 
-/* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .machine-head a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
 
 /* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
 .parallel-form {
@@ -282,12 +228,6 @@ table.compact td {
 }
 .add-runner-options .segmented {
   margin-top: calc(var(--space-16) / 2);
-}
-.add-runner-token {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
 }
 .add-runner-status {
   display: flex;

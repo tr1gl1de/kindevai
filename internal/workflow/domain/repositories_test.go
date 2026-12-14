@@ -150,7 +150,7 @@ func TestPlanSaysWhyItTouchesARepository(t *testing.T) {
 
 func TestSchemaOfASingleRepositoryAsksForNoReasons(t *testing.T) {
 	t.Parallel()
-	one, two := planSchemaFor([]RepositoryInfo{{Name: "a/b"}}), planSchemaFor([]RepositoryInfo{{Name: "a/b"}, {Name: "a/c"}})
+	one, two := planSchemaFor([]RepositoryInfo{{Name: "a/b"}}, true), planSchemaFor([]RepositoryInfo{{Name: "a/b"}, {Name: "a/c"}}, true)
 	for name, b := range map[string][]byte{"one": one, "two": two} {
 		var s struct {
 			Properties map[string]any `json:"properties"`

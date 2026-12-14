@@ -2,10 +2,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { GitHubApp, SetupGuide } from "../../api/types";
-import { Button, buttonClass } from "../../ui/Button";
+import { BareButton, Button, buttonClass } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
+import { doneIcon } from "../../ui/icons";
 import { Kibi } from "../../ui/Kibi";
 import { DURATION, play } from "../../ui/motion/motion";
 import { useNotify } from "../../ui/notify";
@@ -81,7 +83,7 @@ export function SetupGuidePage() {
         <p id="setup-count" className="setup-count" aria-live="polite">
           {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
         </p>
-        <ol ref={list} className="setup-steps">
+        <ol ref={list} className="plain-list setup-steps">
           {steps.map((s, i) => (
             <StepRow
               key={s.id}
@@ -138,16 +140,16 @@ function StepRow({ step, number, open, onToggle, fact, children }: {
   return (
     <li data-step={step.id} data-state={step.done ? "done" : open ? "open" : "todo"}>
       <span ref={mark} className="setup-mark" aria-hidden="true">
-        {step.done ? <Icon size={16}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon> : number}
+        {step.done ? <Icon of={doneIcon} size={16} /> : number}
       </span>
       <div className="setup-step">
-        <h2>
+        <h2 className="heading-text">
           {step.id === "owner" ? (
             head
           ) : (
-            <button type="button" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
+            <BareButton className="setup-step-toggle" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
               {head}
-            </button>
+            </BareButton>
           )}
         </h2>
         {(step.done || !open) && <p className="setup-fact muted">{fact}</p>}
@@ -259,10 +261,10 @@ function AllSet({ guide }: { guide: SetupGuide }) {
           {t("setupGuide.sampleOpen")}
         </Link>
       )}
-      {request && (
-        <a className={buttonClass()} href={request.url} target="_blank" rel="noopener noreferrer">
+      {request?.url && (
+        <ExternalLink className={buttonClass()} href={request.url}>
           {t("setupGuide.openPullRequest")}
-        </a>
+        </ExternalLink>
       )}
       <Link className={buttonClass(task ? "secondary" : "primary")} to="/board">
         {t("setupGuide.toBoard")}
@@ -282,8 +284,8 @@ function Later({ guide, youtrack }: { guide: SetupGuide; youtrack: boolean }) {
   const canLink = youtrack && !!project && link?.youtrackProject === "";
   return (
     <section className="setup-later" aria-labelledby="setup-later">
-      <h2 id="setup-later">{t("setupGuide.laterTitle")}</h2>
-      <ul>
+      <h2 id="setup-later" className="heading-text">{t("setupGuide.laterTitle")}</h2>
+      <ul className="plain-list touch-links">
         {([["/settings/telegram", "laterTelegram"], ["/integrations", "laterYouTrack"], ["/users", "laterPeople"]] as const).map(([to, key]) => (
           <li key={to}>
             <Link to={to}>{t(`setupGuide.${key}`)}</Link> <span className="muted">{t(`setupGuide.${key}Why`)}</span>

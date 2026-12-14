@@ -85,7 +85,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       {/* Always in place, so a change of the task's state is announced. */}
-      <output ref={stateRef} tabIndex={-1} className="issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
+      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
       {task && (
         <p>
           <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
@@ -97,7 +97,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
         <div className="issue-blocked" id={reason ? undefined : whyId}>
           <h3>{t("issue.blockedTitle")}</h3>
           <p>{t("issue.blockedText")}</p>
-          <ul>
+          <ul className="plain-list touch-links">
             {blockers.map((b) => (
               <li key={b.issue.id}>
                 <Link to={`/issues/${encodeURIComponent(b.issue.key)}`}>
@@ -113,14 +113,14 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
       {others.length > 0 && (
         <div className="issue-blocked">
           <h3>{t("blockers.heldBy")}</h3>
-          <ul>
+          <ul className="plain-list touch-links">
             {others.map((b) => <HeldBy key={b.id} b={b} issueKey={issue.key} />)}
           </ul>
         </div>
       )}
       <FormAlert message={error} />
       {!active && !archived && (
-        <div className="issue-form-actions">
+        <div className="actions issue-form-actions">
           <Button
             variant="primary"
             disabled={!!reason || blocked}
@@ -217,7 +217,7 @@ function PreviousRuns({ runs }: { runs: IssueRun[] }) {
   return (
     <div className="issue-runs">
       <h3>{t("issue.previousRuns")}</h3>
-      <ul>
+      <ul className="plain-list touch-links">
         {runs.map((r) => (
           <li key={r.taskId}>
             <TaskStateBadge state={r.state} />{" "}

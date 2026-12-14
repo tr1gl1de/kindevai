@@ -62,7 +62,7 @@ export function ErrorState({
   const { t } = useTranslation();
   return (
     <div className="error-state" data-tone="danger">
-      <ToneIcon tone="danger" className="error-state-icon" />
+      <ToneIcon tone="danger" className="error-state-icon" size={24} />
       <div className="error-state-body">
         <div role="alert">
           <p className="error-state-title">{title ?? t("app.errorTitle")}</p>

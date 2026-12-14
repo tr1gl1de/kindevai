@@ -484,8 +484,10 @@ export const screens: Screen[] = [
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
-  // KIN-333: every atom of web/src/ui in every state; `make gallery` shows the same page.
+  // KIN-333, KIN-339: every component of web/src/ui in every state; `make gallery` shows the same pages.
   { name: "gallery", path: () => "/gallery/gallery.html", gallery: true, signedOut: true },
+  { name: "gallery-molecules", path: () => "/gallery/gallery.html?layer=molecules", gallery: true, signedOut: true },
+  { name: "gallery-organisms", path: () => "/gallery/gallery.html?layer=organisms", gallery: true, signedOut: true },
   // KIN-268: the log on one page width, an event's facts open under its row. The newest events only: the suite's own
   // sign-ins are not part of the seed, and a full page of 50 cards is 14 000 px tall on a phone.
   {

@@ -1,11 +1,12 @@
 import type { TFunction } from "i18next";
-import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CardAttachment, CardAttachmentErrorCode, CardAttachments as CardFiles } from "../../api/types";
 import type { Upload } from "../../api/upload";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { formatBytes } from "../../ui/format";
@@ -58,7 +59,7 @@ function Files({ issueKey, data }: { issueKey: string; data: CardFiles }) {
                 <li key={a.id} className="attachment-item purged">
                   <span className="attachment-name">{a.name}</span>
                   <span className="muted">{meta}</span>
-                  <span className="attachment-purged">{t(`cardAttachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
+                  <span className="muted small">{t(`cardAttachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
                 </li>
               );
             }
@@ -66,7 +67,7 @@ function Files({ issueKey, data }: { issueKey: string; data: CardFiles }) {
             return (
               <li key={a.id} className="attachment-item">
                 {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
-                <a href={url} download={a.name} className="attachment-name">{a.name}</a>
+                <a href={url} download={a.name} className="attachment-name touch-link">{a.name}</a>
                 <span className="muted">{meta}</span>
                 {a.canDelete && (
                   <Button variant="danger" size="sm" aria-label={t("cardAttachments.deleteName", { name: a.name })}
@@ -110,9 +111,6 @@ function pendingError(t: TFunction, p: Pending, lng: string): string | undefined
 function Picker({ issueKey, data }: { issueKey: string; data: CardFiles }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const inputId = useId();
-  const hintId = useId();
-  const [over, setOver] = useState(false);
   const [items, setItems] = useState<Pending[]>([]);
   const now = useRef(items); // two picks before a render must see each other, or they bypass the limits
   const commit = (next: Pending[]) => {
@@ -120,7 +118,7 @@ function Picker({ issueKey, data }: { issueKey: string; data: CardFiles }) {
     setItems(next);
   };
   const update = (key: string, f: (p: Pending) => Pending) => commit(now.current.map((p) => (p.key === key ? f(p) : p)));
-  useEffect(() => () => now.current.forEach((p) => p.upload?.abort()), []);
+  useEffect(() => () => now.current.forEach((p) => p.upload?.abort()), [now]);
   const { limits } = data;
 
   const pump = () => {
@@ -162,51 +160,37 @@ function Picker({ issueKey, data }: { issueKey: string; data: CardFiles }) {
     pump();
   };
 
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setOver(false);
-    if (e.dataTransfer.files.length) add([...e.dataTransfer.files]);
-  };
   return (
-    <div className={`attachment-picker${over ? " drag-over" : ""}`}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={onDrop}>
-      <input id={inputId} type="file" multiple className="visually-hidden attachment-input" aria-describedby={hintId}
-        onChange={(e) => {
-          const files = e.target.files ? [...e.target.files] : [];
-          e.target.value = "";
-          if (files.length) add(files);
-        }} />
-      <label htmlFor={inputId} className="button attachment-button">{t("cardAttachments.add")}</label>
-      <span id={hintId} className="muted">
-        {t("cardAttachments.hint", {
-          files: limits.maxCardFiles,
-          file: limitBytes(t, limits.maxFileBytes, i18n.language),
-          card: limitBytes(t, limits.maxCardBytes, i18n.language),
-        })}
-      </span>
+    <FilePicker
+      label={t("cardAttachments.add")}
+      hint={t("cardAttachments.hint", {
+        files: limits.maxCardFiles,
+        file: limitBytes(t, limits.maxFileBytes, i18n.language),
+        card: limitBytes(t, limits.maxCardBytes, i18n.language),
+      })}
+      onFiles={add}
+    >
       {items.length > 0 && (
         <ul className="attachment-list" aria-label={t("cardAttachments.uploads")}>
           {items.map((p) => (
-            <li key={p.key} className={`attachment-item${p.error ? " error" : ""}`}>
-              <span className="attachment-name">{p.name}</span>
-              <span className="muted">{formatBytes(p.size, i18n.language)}</span>
-              {(p.upload ?? p.file) && (
-                <progress max={1} value={p.progress} aria-label={t("cardAttachments.uploading", { name: p.name })} />
-              )}
-              {p.error && <span className="field-error" role="alert">{pendingError(t, p, i18n.language)}</span>}
-              {p.error && (
-                <button type="button" className="button subtle" onClick={() => commit(now.current.filter((x) => x.key !== p.key))}
-                  aria-label={t("cardAttachments.dismiss", { name: p.name })}>
-                  {t("cardAttachments.dismissShort")}
-                </button>
-              )}
-            </li>
+            <FileRow
+              key={p.key}
+              name={p.name}
+              meta={formatBytes(p.size, i18n.language)}
+              progress={(p.upload ?? p.file) && { value: p.progress, label: t("cardAttachments.uploading", { name: p.name }), active: !p.error }}
+              error={p.error && pendingError(t, p, i18n.language)}
+              action={
+                p.error && (
+                  <Button variant="ghost" onClick={() => commit(now.current.filter((x) => x.key !== p.key))} aria-label={t("cardAttachments.dismiss", { name: p.name })}>
+                    {t("cardAttachments.dismissShort")}
+                  </Button>
+                )
+              }
+            />
           ))}
         </ul>
       )}
-    </div>
+    </FilePicker>
   );
 }
 

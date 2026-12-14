@@ -12,17 +12,8 @@
 .task-total-value {
   font-weight: 600;
 }
-.agent-time .badge,
-.time-incomplete {
+.agent-time .badge {
   margin-left: var(--space-8);
-}
-.time-incomplete {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
 }
 .stages {
   list-style: none;
@@ -32,8 +23,6 @@
 }
 .stages h3 {
   margin: 0 0 var(--space-8);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .step-card h4 {
   margin: 0;
@@ -44,11 +33,6 @@
 .pr-card {
   min-width: 0;
   overflow-wrap: anywhere; /* a branch name has no place to break */
-}
-.attempt-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .attempt-list > li + li {
   border-top: 1px solid var(--border);
@@ -160,33 +144,14 @@ td.ws-path {
   min-width: 14rem;
 }
 .ws-files {
-  list-style: none;
-  padding: 0;
-  margin: 0;
   display: grid;
   gap: var(--space-4);
-}
-.ws-note {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-}
-.ws-status-D {
-  border-color: var(--danger);
 }
 .attempt-workspace .badge + .badge {
   margin-left: var(--space-4);
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
-.plain-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .plan-summary {
   white-space: pre-wrap;
 }
@@ -239,9 +204,6 @@ td.ws-path {
 }
 .diff-items,
 .diff-steps {
-  list-style: none;
-  padding: 0;
-  margin: 0;
   display: grid;
   gap: var(--space-4);
 }
@@ -272,22 +234,11 @@ td.ws-path {
   margin-bottom: var(--space-16);
 }
 .task-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-8) var(--space-12);
 }
 .task-title-row h1 {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.task-chips {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 .task-chip {
   display: inline-flex;
@@ -328,27 +279,16 @@ td.ws-path {
   gap: var(--space-4);
   max-width: var(--width-text);
 }
-.task-now-detail {
-  color: var(--muted);
-}
 .task-actions-bar {
   display: grid;
   flex: 0 1 auto;
   gap: var(--space-8);
   max-width: 17rem;
 }
-.task-actions-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .task-action-hint {
   margin: 0;
 }
 .timeline {
-  list-style: none;
-  padding: 0;
   margin: 0 0 var(--space-16);
   display: grid;
   gap: var(--space-12);
@@ -392,18 +332,8 @@ td.ws-path {
 
 /* KIN-155: a chip's link (project, YouTrack issue) is a 44 px touch target; the chip drops its own padding for it. */
 @media (pointer: coarse), (max-width: 767.98px) {
-  .task-chip a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
   .task-chip:has(a) {
     padding-block: 0;
-  }
-  .timeline-approval p > a:only-child {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
   }
 }
 

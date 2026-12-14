@@ -23,11 +23,6 @@
 .tracker-blocked {
   margin: var(--space-16) 0;
 }
-.tracker-blocked-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .tracker-blocked-list li {
   display: flex;
   flex-wrap: wrap;
@@ -45,16 +40,7 @@
   gap: var(--space-8);
   justify-items: start;
 }
-.tracker-fieldset {
-  min-width: 0;
-}
-.tracker-fieldset > .muted {
-  margin: var(--space-4) 0 var(--space-12);
-}
 .tracker-columns {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   gap: var(--space-12);
   container-type: inline-size;
@@ -147,9 +133,4 @@
   min-height: var(--tap);
   align-content: center;
   cursor: pointer;
-}
-.tracker-import-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }

@@ -29,11 +29,6 @@
   font-weight: 700;
 }
 /* One row per step: the mark, then the name and what is known; the open one carries its content. */
-.setup-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .setup-steps > li {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
@@ -67,33 +62,21 @@
   column-gap: var(--space-12);
   min-width: 0;
 }
-.setup-step > h2 {
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
 [data-state="open"] > .setup-step > h2 {
   flex: 1 1 100%;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
 .setup-step > h2,
-.setup-step > h2 > button {
+.setup-step-toggle {
   display: flex;
   align-items: center;
   min-height: var(--tap);
 }
-.setup-step > h2 > button {
+.setup-step-toggle {
   width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
 }
-.setup-step > h2 > button:hover .setup-step-name {
+.setup-step-toggle:hover .setup-step-name {
   text-decoration: underline;
 }
 .setup-fact {
@@ -135,13 +118,6 @@
 .setup-first > p {
   margin: 0;
 }
-.setup-waiting,
-.setup-task {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .setup-waiting > span:last-child {
   flex: 1 1 12rem;
 }
@@ -166,13 +142,6 @@
 }
 .setup-later h2 {
   margin: 0 0 var(--space-8);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
-.setup-later ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .setup-later li {
   display: flex;
@@ -230,9 +199,7 @@
 }
 /* KIN-162: the Overview checklist — one row per step, the link leads into that wizard step. */
 .setup-checklist {
-  list-style: none;
   margin: var(--space-16) 0;
-  padding: 0;
   display: grid;
   gap: var(--space-8);
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -251,22 +218,4 @@
 
 .setup-trouble-room {
   min-height: 24rem;
-}
-
-/* KIN-163: checklist links are 44 px touch targets on touch screens and phones. */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .setup-panel > ol > li > a,
-  .setup-checklist a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
-
-@media (pointer: coarse), (max-width: 767.98px) {
-  .setup-later a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
 }

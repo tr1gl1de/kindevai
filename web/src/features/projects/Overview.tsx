@@ -10,6 +10,7 @@ import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
+import { StatTile, StatTiles } from "../../ui/StatTile";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjectAutonomy } from "../autonomy/api";
 import { useProjectIntegrations } from "../integrations/api";
@@ -30,26 +31,23 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
   const { t } = useTranslation();
   const tasks = useTasks({ projectId: project.id, state: "" });
   const list = tasks.data?.tasks;
-  const n = (pred: (x: TaskListItem) => boolean) => (list ? String(list.filter(pred).length) : "—");
+  const n = (pred: (x: TaskListItem) => boolean) => {
+    const amount = list?.filter(pred).length;
+    return { amount, value: amount ?? "—" };
+  };
   return (
     <div className="project-overview">
-      <section aria-labelledby="project-glance" className="project-kpis">
+      <section aria-labelledby="project-glance" className="card project-kpis">
         <h2 id="project-glance" className="visually-hidden">
           {t("projectPage.glance")}
         </h2>
-        <DescriptionList
-          items={[
-            { key: "running", label: t("projectPage.inProgress"), value: n((x) => !isTerminal(x.state) && x.state !== "AWAITING_APPROVAL") },
-            { key: "approval", label: t("tasks.state_AWAITING_APPROVAL"), value: n((x) => x.state === "AWAITING_APPROVAL") },
-            { key: "failed", label: t("tasks.state_FAILED"), value: n((x) => x.state === "FAILED") },
-            { key: "done", label: t("projectPage.doneTasks"), value: n((x) => x.state === "COMPLETED") },
-            {
-              key: "time",
-              label: t("tasks.agentTime"),
-              value: tasks.data ? <AgentTimeValue ms={tasks.data.total.ms} status={tasks.data.total.status} /> : "—",
-            },
-          ]}
-        />
+        <StatTiles>
+          <StatTile label={t("projectPage.inProgress")} {...n((x) => !isTerminal(x.state) && x.state !== "AWAITING_APPROVAL")} />
+          <StatTile label={t("tasks.state_AWAITING_APPROVAL")} {...n((x) => x.state === "AWAITING_APPROVAL")} />
+          <StatTile label={t("tasks.state_FAILED")} {...n((x) => x.state === "FAILED")} />
+          <StatTile label={t("projectPage.doneTasks")} {...n((x) => x.state === "COMPLETED")} />
+          <StatTile label={t("tasks.agentTime")} value={tasks.data ? <AgentTimeValue ms={tasks.data.total.ms} status={tasks.data.total.status} /> : "—"} />
+        </StatTiles>
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
       <RecentTasks project={project} tasks={tasks} />

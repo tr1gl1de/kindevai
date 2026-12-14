@@ -47,6 +47,7 @@ type StepSnapshot struct {
 	Scope        []string
 	DependsOn    []string
 	Capabilities []string
+	Reads        []string // other repositories the step looks at (KIN-329)
 }
 
 // Targets lists every (repository, scope path) of the plan, for the Policy Evaluator.
@@ -71,7 +72,7 @@ const (
 
 // Change is one difference between two plan revisions. Field is a plan field ("summary", "risk", "maxParallel",
 // "tests", "contracts", "migrations", "docs"), "step" (a whole step added or removed) or a step field ("title",
-// "repository", "role", "scope", "dependsOn", "capabilities"). A list field is compared as a set: Before and After
+// "repository", "role", "scope", "dependsOn", "capabilities", "reads"). A list field is compared as a set: Before and After
 // are its items joined with ", ", Added and Removed the items it gained and lost.
 type Change struct {
 	Kind    ChangeKind
@@ -144,6 +145,7 @@ func DiffPlans(prev, cur PlanSnapshot) []Change {
 		set(c.Key, "scope", p.Scope, c.Scope)
 		set(c.Key, "dependsOn", p.DependsOn, c.DependsOn)
 		set(c.Key, "capabilities", p.Capabilities, c.Capabilities)
+		set(c.Key, "reads", p.Reads, c.Reads)
 	}
 	for _, p := range prev.Steps {
 		if _, ok := find(cur.Steps, p.Key); !ok {

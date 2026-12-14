@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { CHECK_POLL_MS, integrationsKey } from "./queries";
+import { CHECK_POLL_MS, integrationsKey, repositoryChoicesKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
   GHRepository,
@@ -35,8 +35,14 @@ function useYouTrackMutation<V>(fn: (v: V) => Promise<YouTrackConnection>) {
   });
 }
 
+/** Saves a connection and starts its test at once: nobody has to find the button. The saved one stands if the test cannot start. */
+async function saveAndTest<T>(path: string, req: unknown): Promise<T> {
+  const saved = await api<T>("PUT", path, req);
+  return api<T>("POST", `${path}/check`).catch(() => saved);
+}
+
 export function useSaveYouTrack() {
-  return useYouTrackMutation((req: YouTrackRequest) => api<YouTrackConnection>("PUT", "/api/integrations/youtrack", req));
+  return useYouTrackMutation((req: YouTrackRequest) => saveAndTest<YouTrackConnection>("/api/integrations/youtrack", req));
 }
 
 export function useCheckYouTrack() {
@@ -51,7 +57,7 @@ export function useDisconnectYouTrack() {
   });
 }
 
-const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+export const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
 function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>) {
   const qc = useQueryClient();
@@ -68,7 +74,7 @@ function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>) {
 }
 
 export function useSaveGitHub() {
-  return useGitHubMutation((req: GitHubRequest) => api<GitHubApp>("PUT", "/api/integrations/github", req));
+  return useGitHubMutation((req: GitHubRequest) => saveAndTest<GitHubApp>("/api/integrations/github", req));
 }
 
 export function useCheckGitHub() {
@@ -195,9 +201,9 @@ export function useBindYouTrackProject(id: string) {
   });
 }
 
-/** A project's repositories changed: its registry and the setup guide's "any repository" answer (KIN-162). */
-function invalidateRepositories(qc: QueryClient, id: string) {
-  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
+/** A project's repositories changed: its registry, what a task may start in (KIN-351) and the setup guide's "any repository" answer (KIN-162). */
+export function invalidateRepositories(qc: QueryClient, id: string) {
+  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: repositoryChoicesKey(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 
 /** Registers several repositories, all or none (KIN-324); an error's body names the one in the way (`repository`). */

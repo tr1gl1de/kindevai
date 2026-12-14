@@ -273,6 +273,23 @@ func TestInstallationTokenIsScopedAndCachedInMemoryBelowTTL(t *testing.T) {
 	}
 }
 
+// KIN-329: the token for a repository an agent may only read can read its contents and nothing else, and is never the
+// cached token that can write (nor the other way round).
+func TestReadTokenCannotWrite(t *testing.T) {
+	t.Parallel()
+	f := &fakeGitHub{installed: true}
+	c, _ := newClient(t, f)
+	for _, mint := range []func(context.Context, app.AppCredentials, int64, string) (domain.Secret, error){
+		c.InstallationToken, c.ReadToken, c.ReadToken, c.InstallationToken} {
+		if _, err := mint(t.Context(), creds(t), 77, "api"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.mints != 2 || f.mintBody[1] != `{"permissions":{"contents":"read","metadata":"read"},"repositories":["api"]}` {
+		t.Fatalf("mints = %d, bodies %v: want a separate read-only token for the one repository", f.mints, f.mintBody)
+	}
+}
+
 func TestInstallationTokenErrorsCarryNoCredentials(t *testing.T) {
 	t.Parallel()
 	c, _ := newClient(t, &fakeGitHub{})

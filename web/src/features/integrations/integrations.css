@@ -32,13 +32,16 @@ textarea.code-value {
 }
 
 /* KIN-280: the one-click GitHub App: the other way stays folded, notices and lists of accounts and repositories. */
+/* The webhook address is one long word: it breaks anywhere rather than widening a phone's dialog. */
+.github-guide code {
+  overflow-wrap: anywhere;
+}
 .github-way > summary {
   padding-block: var(--space-12);
   cursor: pointer;
   font-weight: 600;
 }
-.github-connect p,
-.github-connect legend {
+.github-connect p {
   margin: 0;
 }
 .github-way > * + * {
@@ -47,23 +50,13 @@ textarea.code-value {
 .github-notice p {
   margin: 0 0 var(--space-16);
 }
-.github-connect .check input {
-  flex: none;
-}
 .github-accounts,
 .github-repos {
   display: grid;
   gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
-/* Accounts stand alone on a line: 44 px touch targets (KIN-163). */
 .github-accounts a {
-  display: inline-flex;
-  align-items: center;
   min-width: var(--tap);
-  min-height: var(--tap);
 }
 .github-accounts p {
   margin: var(--space-4) 0 0;
@@ -81,10 +74,10 @@ textarea.code-value {
   min-width: 0;
 }
 .system-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-8) var(--space-12);
+}
+p.system-state {
+  max-width: none; /* a badge and one sentence beside it */
 }
 .system-address {
   overflow-wrap: anywhere;
@@ -115,14 +108,6 @@ textarea.code-value {
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
-.system-row-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 /* In a dialog the form needs no surface of its own. */
 .dialog .github-connect {
   margin: 0;
@@ -145,9 +130,6 @@ textarea.code-value {
   justify-self: start;
 }
 .choice-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
 }
@@ -171,6 +153,7 @@ textarea.code-value {
   align-items: end;
   justify-content: space-between;
   gap: var(--space-12) var(--space-16);
+  margin-bottom: var(--space-8); /* on a phone the list starts with its own control: two targets never touch */
 }
 .repo-tools > :only-child {
   margin-inline-start: auto;
@@ -178,7 +161,12 @@ textarea.code-value {
 .repo-problems ul {
   display: grid;
   gap: var(--space-8);
+}
+.read-access {
+  display: grid;
+  gap: var(--space-16);
+}
+.read-access > * {
+  min-width: 0;
   margin: 0;
-  padding: 0;
-  list-style: none;
 }

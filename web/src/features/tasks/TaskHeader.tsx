@@ -6,20 +6,23 @@ import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { SelectField } from "../../ui/Field";
 import { FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { blockerAction } from "../blockers/BlockerItem";
-import { blockerDetail, destination } from "../blockers/model";
+import { blockerDetail, destination, detailIsAnswer } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
 import {
   tasksPath, useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
+import { useRepositoryChoices } from "./RepositoryField";
 import { decidable, taskActions, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
 
@@ -45,7 +48,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
   const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
   return (
     <header className="task-header">
-      <div className="task-title-row">
+      <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
@@ -62,7 +65,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
-      <ul className="task-chips" aria-label={t("taskPage.facts")}>
+      <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>
           <Link to={tasksPath(task)}>{projectName}</Link>
@@ -98,7 +101,8 @@ function HeldBy({ b }: { b: Blocker }) {
   return (
     <>
       <strong>{t(`blockers.kind_${b.kind}`)}</strong>
-      <span>{t(`blockers.action_${b.action}`)}</span>
+      {/* What to do is for the one who can do it; the others read who that is. */}
+      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}
       {b.who.kind !== "system" && (
         <span className="small">{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>
       )}
@@ -116,7 +120,13 @@ function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covere
   return (
     <>
       {/* The platform and GitHub write the detail in English. Untrusted: text only. */}
-      {detail && <p className="small task-now-detail" lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+      {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
+      {detail && detailIsAnswer(b) && (
+        <p className="small">
+          <span className="muted">{t("blockers.detail")}: </span>
+          <span lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></span>
+        </p>
+      )}
       {b.retryAt && <p className="small">{t("blockers.retryAt")}: <RelativeTime iso={b.retryAt} /></p>}
       {elsewhere && <p><Link to={to} className="tap-link">{blockerAction(t, b)}</Link></p>}
     </>
@@ -147,7 +157,7 @@ function PrChip({ p }: { p: PullRequest }) {
   const { t } = useTranslation();
   return (
     <li className="task-chip">
-      {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{t("taskPage.pr", { n: p.number ?? 0 })}</a> : t("taskPage.pr", { n: p.number ?? 0 })}
+      {p.url ? <ExternalLink href={p.url}>{t("taskPage.pr", { n: p.number ?? 0 })}</ExternalLink> : t("taskPage.pr", { n: p.number ?? 0 })}
       <PrBadges p={p} />
     </li>
   );
@@ -239,16 +249,22 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "cancel": return t("tasks.cancelText");
     }
   };
+  // Planning reads a repository: without one it can only fail, so the next step is to add it.
+  const repositories = useRepositoryChoices(primary === "planAI" ? task.projectId : "").data;
+  const noRepository = primary === "planAI" && repositories?.length === 0;
+  const inMenu = more.filter((a) => a !== "cancel");
   if (!primary && more.length === 0 && !showDemo) return null;
 
   return (
     <div className="task-actions-bar">
       <FormAlert message={error} />
-      <div className="task-actions-row">
+      <div className="row task-actions-row">
         {primary === "approve" && approval ? (
           <Link to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
             {label("approve")}
           </Link>
+        ) : noRepository ? (
+          isOwner && <Link to={`/projects/${encodeURIComponent(task.projectId)}/repositories`} className={buttonClass("primary")}>{t("tasks.addRepository")}</Link>
         ) : primary && primary !== "approve" ? (
           <Button variant="primary" loading={run[primary].busy} onClick={() => {
             setError(undefined);
@@ -264,14 +280,24 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
             {t("tasks.demoLabel")}
           </Button>
         )}
-        {more.length > 0 && (
+        {/* The way out is always in view, not behind "…" (Nielsen 3). */}
+        {more.includes("cancel") && (
+          <Button variant="ghost" onClick={() => setConfirming("cancel")}>
+            {label("cancel")}
+          </Button>
+        )}
+        {inMenu.length > 0 && (
           <Menu
             label={t("taskPage.more")}
-            items={more.map((a) => ({ id: a, label: label(a), danger: a === "cancel" || a === "mergeWithoutCI", onSelect: () => setConfirming(a) }))}
+            items={inMenu.map((a) => ({ id: a, label: label(a), danger: a === "mergeWithoutCI", onSelect: () => setConfirming(a) }))}
           />
         )}
       </div>
-      {primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>}
+      {noRepository ? (
+        <p className="muted small task-action-hint">{t(isOwner ? "tasks.noRepository" : "tasks.noRepositoryAsk")}</p>
+      ) : (
+        primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
+      )}
       {confirming === "demo" && (
         <ConfirmDialog
           title={t("tasks.demoRunTitle")}

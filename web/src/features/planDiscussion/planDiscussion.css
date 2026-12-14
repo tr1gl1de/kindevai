@@ -10,9 +10,6 @@
   margin-bottom: var(--space-8);
 }
 .discussion-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   gap: var(--space-12);
 }
@@ -49,11 +46,6 @@
   gap: var(--space-4) var(--space-12);
   margin: 0 0 var(--space-8);
 }
-.discussion-meta a {
-  min-height: var(--tap);
-  display: inline-flex;
-  align-items: center;
-}
 .discussion-status {
   display: inline-flex;
   align-items: center;
@@ -70,11 +62,6 @@
   white-space: pre-wrap;
   margin: 0;
 }
-.discussion-busy {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
 .discussion-empty {
   padding: var(--space-16);
   border: 1px dashed var(--border);
@@ -85,11 +72,7 @@
   resize: vertical;
 }
 .discussion-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-8);
 }
 .discussion-counter {
   color: var(--muted);

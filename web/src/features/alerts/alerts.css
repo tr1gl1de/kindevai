@@ -1,15 +1,3 @@
-/* Alert Center (KIN-40): notification channel choices. */
-.checkbox-list {
-  display: grid;
-  gap: var(--space-8);
-  border: 0;
-  padding: 0;
-  margin: 0 0 var(--space-16);
-}
-.checkbox-list > legend {
-  margin-bottom: var(--space-4);
-}
-
 /* KIN-145: the project's mute switch. */
 .mute-project {
   margin: var(--space-16) 0;

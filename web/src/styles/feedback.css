@@ -78,12 +78,22 @@
 [data-fresh="true"] {
   animation: fresh-item calc(var(--motion-slow) * 6) var(--ease-enter);
 }
+/* KIN-341: in a list of work it also comes from above. Its place is there from the start, so nothing is pushed twice. A chat and a
+   timeline grow at their end and scroll there: what is new only glows. */
+.arrivals > [data-fresh="true"] {
+  animation:
+    fresh-item calc(var(--motion-slow) * 6) var(--ease-enter),
+    arrive var(--motion-slow) var(--ease-enter);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-8) * -1));
+  }
+}
 @keyframes fresh-item {
   from {
-    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
-  }
-  to {
-    background-color: transparent;
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent); /* to its own colour: a card has one */
   }
 }
 @keyframes skeleton-pulse {
@@ -126,9 +136,4 @@
 }
 .error-state-title {
   font-weight: 600;
-}
-.error-state-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }

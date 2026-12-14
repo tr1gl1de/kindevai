@@ -3,8 +3,8 @@
 {#- KIN-284, KIN-344: what the site describes and where older versions differ. A function that is only in dev belongs on that page too, until the next release. -#}
 {% block announce %}
   {% if config.theme.language == "ru" %}
-    Здесь описана v0.3.0. Стоит v0.2? <a href="{{ 'ru/v0-2-0/' | url }}">Что в ней на другом месте</a>.
+    Здесь описана v0.4.0. Стоит v0.3 или v0.2? <a href="{{ 'ru/v0-2-0/' | url }}">Что в них иначе</a>.
   {% else %}
-    This guide describes v0.3.0. Running v0.2? <a href="{{ 'v0-2-0/' | url }}">What is elsewhere there</a>.
+    This guide describes v0.4.0. Running v0.3 or v0.2? <a href="{{ 'v0-2-0/' | url }}">What differs there</a>.
   {% endif %}
 {% endblock %}

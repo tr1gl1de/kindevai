@@ -62,7 +62,7 @@ flowchart LR
 
     ```bash
     docker exec kindevai ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # optional
-    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker rm -f kindevai
+    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker stop kindevai && docker rm kindevai
     docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:X.Y.Z
     docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
     ```
@@ -221,21 +221,22 @@ is on GitHub stays.
 
 **Docker:** the commands under [Automatic backup before migrations](#pre-migration-backup), then the old `KINDEV_IMAGE_TAG`.
 
-**Installer**, here from v0.3.0 to v0.2.1. The file's name says the schema the old version knows: `v0069` is v0.2.0 and v0.2.1.
+**Installer**, here from v0.4.0 to v0.3.2. The file's name says the schema the old version knows: `v0081` is v0.3.0 to v0.3.2, `v0069`
+v0.2.0 and v0.2.1.
 
 ```bash
 sudo -i                                   # a system service; without root see below
 d=/var/lib/kindevai
 ls $d/backups
-b=$d/backups/pre-migration-20261214T130826Z-v0069-to-v0081.db
+b=$d/backups/pre-migration-20261215T090000Z-v0081-to-v0083.db
 systemctl stop kindevai
 cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.2.1
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.3.2
 ```
 
 Installed without root? Then `d=~/.local/share/kindevai`, no `sudo -i`, and `systemctl --user stop kindevai`.
 
-Runners may stay on the newer version: a v0.3.0 runner works with a v0.2.1 panel. It reconnects within about a minute.
+Runners may stay on the newer version: a v0.4.0 runner works with a v0.3 panel. It reconnects within about a minute.
 
 ## Restore or move to a new host { #restore }
 

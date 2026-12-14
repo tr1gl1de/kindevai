@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -10,7 +11,8 @@ import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useAddRepositories, useReachableRepositories } from "./api";
+import { useUnsavedChanges } from "../../ui/unsaved";
+import { useAddRepositories, useIntegrations, useReachableRepositories } from "./api";
 import { ChoiceList, type Choice } from "./ChoiceList";
 import { fieldError } from "./fieldError";
 
@@ -25,6 +27,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
   const notify = useNotify();
   const add = useAddRepositories(project.id);
   const reachable = useReachableRepositories(); // KIN-280: choose instead of typing
+  const github = useIntegrations();
   const { errors, show, clear, register, count } = useFieldErrors(fields);
   const [chosen, setChosen] = useState<string[]>([]);
   const [typed, setTyped] = useState({ owner: "", name: "" });
@@ -35,6 +38,11 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
 
   const list = reachable.data?.filter((r) => !r.archived) ?? [];
   const byHand = typing || (!reachable.isPending && list.length === 0);
+  // Nothing to choose from, and no App that works. With a list on screen GitHub has answered: the two must not disagree.
+  const check = github.data?.github?.check.status;
+  const blind = github.isSuccess && !reachable.isPending && list.length === 0 && check !== "ok" && check !== "pending";
+  const dirty = byHand ? typed.owner.trim() !== "" || typed.name.trim() !== "" : chosen.length > 0;
+  useUnsavedChanges(dirty); // the link to the GitHub connection leaves the page
   const here = new Set(registered.map((r) => r.fullName.toLowerCase()));
   const choices = list
     .filter((r) => r.fullName.toLowerCase().includes(query.toLowerCase()))
@@ -77,13 +85,19 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
     <FormDialog
       title={t("integrations.addRepositories")}
       saveLabel={byHand || chosen.length < 2 ? t("integrations.addRepository") : t("repositories.addCount", { count: chosen.length })}
-      dirty={byHand ? typed.owner.trim() !== "" || typed.name.trim() !== "" : chosen.length > 0}
+      dirty={dirty}
       saving={add.isPending}
       error={count > 1 ? t("form.summary", { count }) : formError}
       onSubmit={() => void submit()}
       onClose={onDone}
     >
       {reachable.isPending && <Loading />}
+      {blind && (
+        // Said before typing, not found out afterwards: without a working App nothing can be read (Nielsen 5).
+        <p className="warning">
+          {t(github.data?.github ? "repositories.githubNotWorking" : "repositories.githubMissing")} <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
+        </p>
+      )}
       {byHand &&
         (["owner", "name"] as const).map((f) => (
           <TextField

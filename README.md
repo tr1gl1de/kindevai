@@ -698,6 +698,14 @@ ai-runner fingerprint                                    # compare with the runn
   pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Reading a project's other repositories (KIN-329): off by default; the Owner turns it on per project with a step-up (audited,
+  off works at once). Planner and chat attempts then get read-only copies of the project's other repositories (up to 20), a
+  step those its plan names in `reads` or changes elsewhere, so the agent and the AI provider see their code. The server checks
+  switch and registry whenever it issues a key (`contents: read`, one repository). The copies hold plain files only: no `.git`,
+  links, submodules, executable bits or files that instruct AI CLIs. The strict sandbox mounts them read-only and noexec;
+  without it they are only write-protected. The runner keeps the downloaded packs per project (KIN-345, `workspaces/.reads-cache`,
+  up to 2 GB, 14 days unused) and fetches only what changed: GitHub names the tip for the attempt's own key each time, and the
+  objects are verified against it. `reads.forget` deletes them when the switch goes off or a repository leaves. Runners that predate it work as before. API: `GET|PUT /api/projects/{id}/read-access`.
 - Pull request into main (KIN-292): where the Owner turned it on, a merge into the integration branch opens one pull
   request from it into `main` or `master` (whichever the repository has), or brings the text of the open one up to date:
   the tasks it carries and the number of commits. A description a person wrote is left alone. Creating this pull request
@@ -1246,8 +1254,8 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
    private key** at the bottom of **General**.
 7. Copy the **App ID** from the App's **General** page (not the Client ID).
 8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
-   **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
+9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
+   App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
     `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
     on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
@@ -1588,10 +1596,10 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 
 | Trigger | What runs |
 |---|---|
-| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
+| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test. The tests run in parts on several machines and the check `test` waits for all of them. A PR into `dev` skips what its files cannot affect (documentation only, web only: `scripts/ci-changes.sh`); pushes and PRs into `main` check everything |
 | Pull request `dev` → `main` | Nothing twice: the push to `dev` has already run these checks on the same commit, and the pull request shows them. The release itself runs lint, `make vuln` and the tests again before the tag |
 | Push to `dev` that touches the UI, the demo data or Go code; label `visual` on a PR; manual run of **Visual** | **Visual**: screenshots against the baselines, accessibility checks, the investor demo path. Not a merge condition; red on `dev` means the screens changed (`make test-visual-pull` takes the re-recorded baselines) |
-| Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
+| Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the artifact `ai-platform-dev-<sha>` of the **Dev build** run (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |
 | Push to `main` (the owner merges `dev` into `main`) | **Production release**, automatic: computes the next version, runs the checks, passes the `production` environment, creates the tag `vX.Y.Z`, publishes the GitHub Release (archives for linux/darwin × amd64/arm64 with the web UI embedded, `SHA256SUMS`, changelog, provenance) and image `ghcr.io/tr1gl1de/kindevai:X.Y.Z`, `:X.Y`, `:latest` |
 | Manual run of **Release** (Actions → Release → Run workflow), or a PR that changes the release files | **Release dry run**: the same GoReleaser snapshot and multi-arch image build, assets checked against `SHA256SUMS`, archives as the run's artifact `release-dry-run-<sha>`. Publishes nothing. On `main`, ticking **release** (optionally with a bump) publishes a release instead |
 
@@ -1648,7 +1656,8 @@ logo artwork; identifiers such as `kindevai-runner` keep their spelling). Palett
 Charcoal `#242420` (text), Cream `#F9F6EC` (background), Sage `#899680` (supporting graphics). Use
 `docs/brand/lockup-light.svg` on light backgrounds and `lockup-dark.svg` on dark ones; do not stretch, recolour or
 set the wordmark in a font. The web UI uses Nunito Sans and JetBrains Mono, bundled from Fontsource (SIL Open Font
-License 1.1) — the browser never loads fonts from a third-party CDN.
+License 1.1) — the browser never loads fonts from a third-party CDN. Icons are
+[Lucide](https://lucide.dev) (ISC); its notice ships with the app as `/third-party-licenses.txt`.
 
 ## License
 

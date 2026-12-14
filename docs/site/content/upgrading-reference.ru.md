@@ -61,7 +61,7 @@ flowchart LR
 
     ```bash
     docker exec kindevai ai-platform export --data-dir /data --out /data/pre-upgrade.tar.gz --without-key  # по желанию
-    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker rm -f kindevai
+    docker pull ghcr.io/tr1gl1de/kindevai:X.Y.Z && docker stop kindevai && docker rm kindevai
     docker run -d --name kindevai --restart unless-stopped -p 127.0.0.1:8080:8080 -v kindevai-data:/data ghcr.io/tr1gl1de/kindevai:X.Y.Z
     docker logs kindevai 2>&1 | grep -E 'backed up before applying migrations|control plane listening'
     ```
@@ -225,21 +225,22 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 
 **Docker:** команды из раздела [про бэкап перед миграциями](#pre-migration-backup), затем прежний `KINDEV_IMAGE_TAG`.
 
-**Установщик**, пример с v0.3.0 на v0.2.1. В имени файла указана схема, которую знает старая версия: `v0069` — это v0.2.0 и v0.2.1.
+**Установщик**, пример с v0.4.0 на v0.3.2. В имени файла указана схема, которую знает старая версия: `v0081` — это v0.3.0–v0.3.2,
+`v0069` — v0.2.0 и v0.2.1.
 
 ```bash
 sudo -i                                   # системная служба; без root — см. ниже
 d=/var/lib/kindevai
 ls $d/backups
-b=$d/backups/pre-migration-20261214T130826Z-v0069-to-v0081.db
+b=$d/backups/pre-migration-20261215T090000Z-v0081-to-v0083.db
 systemctl stop kindevai
 cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.2.1
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.3.2
 ```
 
 Ставили без root? Тогда `d=~/.local/share/kindevai`, без `sudo -i`, и `systemctl --user stop kindevai`.
 
-Раннеры можно оставить новыми: раннер v0.3.0 работает с панелью v0.2.1. Он подключится снова примерно через минуту.
+Раннеры можно оставить новыми: раннер v0.4.0 работает с панелью v0.3. Он подключится снова примерно через минуту.
 
 ## Восстановление или переезд на новый хост { #restore }
 

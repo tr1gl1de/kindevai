@@ -9,6 +9,7 @@ import { Card } from "../../../ui/Card";
 import { errorMessage } from "../../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../../ui/feedback";
 import { SelectField } from "../../../ui/Field";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { Meter } from "../../../ui/Meter";
 import { useNotify } from "../../../ui/notify";
 import { isImportRunning, useImportAction, useRefreshBoard, useTrackerImport } from "./importApi";
@@ -75,14 +76,14 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
     body = (
       <>
         <p>{t("trackerImport.intro", { source })}</p>
-        <div className="tracker-import-actions">{preview(t("trackerImport.check"))}</div>
+        <div className="actions">{preview(t("trackerImport.check"))}</div>
       </>
     );
   } else if (imp.state === "previewing") {
     body = (
       <>
         <Loading label={t("trackerImport.reading", { count: imp.counts.found })} />
-        <div className="tracker-import-actions">{cancel}</div>
+        <div className="actions">{cancel}</div>
       </>
     );
   } else if (imp.state === "ready") {
@@ -109,7 +110,7 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
           tone="ok"
         />
         <p className="muted">{t("trackerImport.leave")}</p>
-        <div className="tracker-import-actions">{cancel}</div>
+        <div className="actions">{cancel}</div>
       </>
     );
   } else {
@@ -117,7 +118,7 @@ export function ImportSection({ projectId, settings }: { projectId: string; sett
       <>
         {imp.state === "failed" && <p>{t(`trackerImport.error_${imp.error ?? "internal"}`)}</p>}
         <Result imp={imp} />
-        <div className="tracker-import-actions">
+        <div className="actions">
           {imp.canContinue && (
             <Button variant="primary" onClick={() => run.mutate({ action: "start", body: { importId: imp.id } })}
               loading={run.isPending && run.variables.action === "start"} disabled={run.isPending || !available}>
@@ -170,9 +171,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
       </p>
       {imp.truncated && <p>{t("trackerImport.truncated")}</p>}
       {n > 0 && (
-        <fieldset className="tracker-fieldset">
-          <legend>{t("trackerImport.statesTitle")}</legend>
-          <p className="muted">{t("trackerImport.statesHint")}</p>
+        <FieldGroup legend={t("trackerImport.statesTitle")} hint={t("trackerImport.statesHint")}>
           <div className="tracker-states">
             {imp.states.map((s) => (
               <SelectField
@@ -189,7 +188,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
               </SelectField>
             ))}
           </div>
-        </fieldset>
+        </FieldGroup>
       )}
       <div>
         <h4>{t("trackerImport.leftTitle")}</h4>
@@ -206,7 +205,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
         </ul>
       </div>
       <Skipped imp={imp} />
-      <div className="tracker-import-actions">
+      <div className="actions">
         {n > 0 && (
           <Button variant="primary" onClick={() => onStart(columns)} loading={busy} disabled={disabled}>
             {t("trackerImport.start", { count: n })}

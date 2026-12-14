@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import type { Approval, DiscussionThread, TaskDetail } from "../../api/types";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -71,7 +72,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
       </h2>
       {stale && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
       <div role="log" aria-label={t("taskPage.activityLog")} className="timeline-log">
-        <ol ref={list} className="timeline">
+        <ol ref={list} className="plain-list timeline">
           {rows.map((r) =>
             "day" in r ? (
               <li key={`day-${r.day}`} data-kind="day" className="timeline-day">
@@ -164,7 +165,7 @@ function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEven
         </p>
       ) : (
         <p>
-          <Link to={`/approvals/${encodeURIComponent(a.id)}`}>
+          <Link className={a.state === "pending" ? undefined : "touch-link"} to={`/approvals/${encodeURIComponent(a.id)}`}>
             {t("taskPage.ev_approvalAsked", { scope: t(`approvals.scope_${a.scope}`), n: a.planRevision })}
           </Link>
           {a.state === "pending" && (
@@ -196,7 +197,7 @@ function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEven
       body = (
         <p>
           {t("taskPage.ev_pr", { repo: p.repository })}{" "}
-          {p.url && p.number ? <a href={p.url} target="_blank" rel="noreferrer">#{p.number}</a> : p.number ? `#${p.number}` : null}{" "}
+          {p.url && p.number ? <ExternalLink href={p.url}>#{p.number}</ExternalLink> : p.number ? `#${p.number}` : null}{" "}
           <PrBadges p={p} />
         </p>
       );

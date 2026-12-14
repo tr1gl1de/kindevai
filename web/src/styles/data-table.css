@@ -254,12 +254,6 @@ tr:has(+ .details-row-line) > td {
   position: relative;
   margin-top: var(--space-4);
 }
-.data-list-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .data-list-row > .row-details {
   flex-basis: 100%;
   min-width: 0;
@@ -269,13 +263,6 @@ tr:has(+ .details-row-line) > td {
 }
 .data-list-toggle[aria-expanded="true"] .details-chevron {
   transform: rotate(180deg);
-}
-@media (pointer: coarse), (max-width: 767.98px) {
-  .data-list-title > a:not(.row-link) {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
 }
 /* KIN-279: the buttons of a row stand side by side at its end. */
 .cell-actions {

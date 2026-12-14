@@ -24,9 +24,6 @@
 .cli-setup-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .cli-setup-list > li {
   display: grid;
@@ -43,9 +40,6 @@
   margin-block: 0;
 }
 .cli-setup-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-4) var(--space-12);
 }
 .cli-setup-head > :first-child {

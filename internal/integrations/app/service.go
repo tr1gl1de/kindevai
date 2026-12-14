@@ -58,6 +58,7 @@ type Store interface {
 	ClearMainRepository(ctx context.Context, projectID string) error
 
 	YouTrackProjectStore
+	ReadAccessStore
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
@@ -120,6 +121,11 @@ type Service struct {
 	RepositoryAdded func(ctx context.Context, r domain.Repository) error
 	// Trackers: nil means every linked project uses YouTrack.
 	Trackers Trackers
+	// ReadRunners lists the runners that work for a project (KIN-329); nil: none is shown.
+	ReadRunners func(ctx context.Context, projectID string) ([]ReadAccessRunner, error)
+	// ForgetReads tells the runners to delete what they keep of the project's repositories for reading (repository "": of all
+	// of them; KIN-345), inside the transaction that takes the access away; nil does nothing.
+	ForgetReads func(ctx context.Context, projectID, repository string) error
 }
 
 // usesYouTrack reports whether the project's tracker is YouTrack.
@@ -688,6 +694,9 @@ func (s *Service) RemoveRepository(ctx context.Context, actor auth.Principal, pr
 			return err
 		}
 		if err := s.Store.DeleteRepository(ctx, p.ID, id); err != nil {
+			return err
+		}
+		if err := s.forgetReads(ctx, p.ID, r.FullName()); err != nil {
 			return err
 		}
 		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryRemoved, p.ID, repoSubject(r.ID), repoDetails(r))

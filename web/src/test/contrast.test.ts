@@ -256,7 +256,7 @@ function resolve(value: string, scopes: Record<string, string>[], tg: Record<str
 const warnRules = Object.entries(sheets).flatMap(([file, sheet]) =>
   rules(sheet)
     .filter(({ selector, body }) => !selector.startsWith(":root") && /background(-color)?\s*:\s*var\(--warn-bg\)/.test(body))
-    .map(({ selector, body }) => ({ where: `${file} ${selector}`, decls: Object.fromEntries(declarations(body)) })),
+    .flatMap(({ selector, body }) => selector.split(",").map((s) => ({ where: `${file} ${s.trim()}`, decls: Object.fromEntries(declarations(body)) }))),
 );
 
 it("finds the warning surfaces", () => {

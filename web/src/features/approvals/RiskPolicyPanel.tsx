@@ -2,12 +2,14 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { SelectField, TextAreaField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
@@ -49,7 +51,7 @@ function Rules({ policy }: { policy: RiskPolicy }) {
       {policy.rules.map((r) => (
         <div key={r.category} className="card">
           <h3>
-            {t(`approvals.category_${r.category}`)} · <span className="badge">{r.risk}</span>
+            {t(`approvals.category_${r.category}`)} · <Badge>{r.risk}</Badge>
           </h3>
           {r.patterns.length ? (
             <ul className="paths">
@@ -130,8 +132,7 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
         {drafts.map((d, i) => {
           const name = t(`approvals.category_${d.category}`);
           return (
-            <fieldset key={d.category} className="card">
-              <legend>{name}</legend>
+            <FieldGroup key={d.category} className="card" legend={name}>
               <SelectField
                 label={t("riskPolicy.riskLabel", { category: name })}
                 value={d.risk}
@@ -156,7 +157,7 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
                 value={d.text}
                 onChange={(e) => update(i, { text: e.target.value })}
               />
-            </fieldset>
+            </FieldGroup>
           );
         })}
       </div>

@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem, RunnerQueue } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { CliText, Name } from "../../ui/CliText";
+import { Name } from "../../ui/CliText";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { coarse, isHeld, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
 import "./queues.css";
@@ -20,7 +22,7 @@ export interface QueueNames {
 /** Work in the API's order: the start order is the scheduler's, so a list is never sorted here. */
 export function QueueItems({ items, names, showRunner = true }: { items: QueueItem[]; names: QueueNames; showRunner?: boolean }) {
   return (
-    <ul className="queue-items">
+    <ul className="plain-list queue-items">
       {items.map((it) => (
         <QueueRow key={it.id} it={it} names={names} showRunner={showRunner} />
       ))}
@@ -44,22 +46,21 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
             <span className="visually-hidden">{t("queues.position", { n: it.position })}</span>
           </span>
         )}
-        <div className="queue-item-body">
-          <p className="queue-item-head">
-            <Link id={title} className="queue-item-title" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
+        <div className="item">
+          <p className="row item-about">
+            <Link id={title} className="queue-item-title touch-link" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
             <PriorityBadge priority={it.priority} />
           </p>
-          <p className="muted small queue-item-meta">
-            {it.issue && <span className="queue-item-key">{it.issue.key}</span>}
+          <ItemAbout itemKey={it.issue?.key}>
             {project && <span>{project}</span>}
             {it.phase && <span>{t(`queues.phase_${it.phase}`)}{it.stepTitle ? `: ${it.stepTitle}` : ""}</span>}
             {it.agent && <span>{agentLabel(t, it.agent)}</span>}
             {showRunner && runner && <Name>{names.runner(runner)}</Name>}
-          </p>
-          <p className="queue-item-state">
+          </ItemAbout>
+          <p className="row item-about">
             <State it={it} duration={duration} />
           </p>
-          {detail && <p className="muted small queue-item-detail" lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+          {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
           {(it.status === "running" || !isHeld(it)) && <Eta it={it} duration={duration} />}
         </div>
       </article>
@@ -131,9 +132,9 @@ export function GroupWork({ running, queued, names, showRunner }: {
   const { t } = useTranslation();
   return (
     <>
-      <h3 className="queue-sub">{t("queues.running")}</h3>
+      <h3 className="heading-text queue-sub">{t("queues.running")}</h3>
       {running.length > 0 ? <QueueItems items={running} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.idle")}</p>}
-      <h3 className="queue-sub">{t("queues.waiting")}</h3>
+      <h3 className="heading-text queue-sub">{t("queues.waiting")}</h3>
       {queued.length > 0 ? <QueueItems items={queued} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.noQueue")}</p>}
     </>
   );

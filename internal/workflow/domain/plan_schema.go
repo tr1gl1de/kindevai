@@ -23,9 +23,14 @@ func PlanSchema() []byte {
 }
 
 // planSchemaFor is the schema a prompt shows: a project with one repository is not asked for reasons per repository
-// (KIN-325), so its prompt reads as before. "repositories" is the last property of the plan; a test keeps it there.
-func planSchemaFor(repos []RepositoryInfo) []byte {
+// (KIN-325), and one whose agents may not read its other repositories is not asked which a step reads (KIN-329), so their
+// prompts read as before. "repositories" is the last property of the plan and "reads" stands before "role"; a test keeps
+// them there.
+func planSchemaFor(repos []RepositoryInfo, reads bool) []byte {
 	full := PlanSchema()
+	if from, to := bytes.Index(full, []byte(`"reads":{`)), bytes.Index(full, []byte(`"role":{`)); (!reads || len(repos) < 2) && from >= 0 && to > from {
+		full = append(bytes.Clone(full[:from]), full[to:]...)
+	}
 	if len(repos) > 1 {
 		return full
 	}

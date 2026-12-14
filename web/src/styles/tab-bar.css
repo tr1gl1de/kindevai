@@ -42,13 +42,8 @@
   width: 100%;
   height: calc(var(--bottom-bar) - 1px);
   min-height: var(--tap);
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--text);
-  font: inherit;
   text-decoration: none;
-  cursor: pointer;
 }
 .tab-link:focus-visible {
   outline-offset: -2px;

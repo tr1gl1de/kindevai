@@ -4,6 +4,13 @@
 export
 
 GO_PKGS ?= ./...
+# KIN-355: CI runs the Go tests in parts on several machines; GO_SHARD=1/2 is the first of two (scripts/go-shard.sh).
+ifneq ($(GO_SHARD),)
+GO_PKGS := $(shell go list ./... | scripts/go-shard.sh $(GO_SHARD))
+ifeq ($(GO_PKGS),)
+$(error GO_SHARD=$(GO_SHARD) selects no packages)
+endif
+endif
 # Per-package limit. Tests copy a once-migrated template DB (internal/platform/db/dbtest, KIN-175), so the slowest
 # package (cmd/ai-platform) takes ~55 s under -race on CI runners (KIN-193); a package that needs more than this is a regression.
 GO_TEST_TIMEOUT ?= 5m
@@ -15,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-go test-web test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -37,10 +44,14 @@ ifneq ($(HAS_GO),)
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/...
 endif
 
-test: web-deps test-hooks test-scripts ## unit tests: Go (race, shuffled, uncached) + web + hooks + scripts
+test: test-hooks test-scripts test-go test-web ## unit tests: Go (race, shuffled, uncached) + web + hooks + scripts
+
+test-go: ## Go unit tests only
 ifneq ($(HAS_GO),)
 	go test $(GO_RACE) -shuffle=on -count=1 -timeout=$(GO_TEST_TIMEOUT) $(GO_PKGS)
 endif
+
+test-web: web-deps ## web unit tests only
 ifneq ($(HAS_WEB),)
 	npm --prefix web test -- --run
 endif
@@ -48,7 +59,8 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh), all against fakes
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh, CI split), all against fakes
+	scripts/ci-split.test.sh
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
 	scripts/release-notes.test.sh
@@ -63,14 +75,21 @@ test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 
 COMPOSE_TEST := $(wildcard deploy/compose.test.yml)
 
+# KIN-355: only the packages where the tag adds test files; `make test` has already run all the others. The whole
+# package runs, so its unit tests also run where the sandbox and Docker are available. The second list counts twice
+# (sed p): an unchanged package has 3 equal lines, one that got more test files has 2.
+GO_TEST_FILES := go list -f '{{.ImportPath}} {{.TestGoFiles}} {{.XTestGoFiles}}'
+INTEGRATION_PKGS = $(shell { $(GO_TEST_FILES) ./...; $(GO_TEST_FILES) -tags=integration ./... | sed p; } | sort | uniq -c | awk '$$1 == 2 { print $$2 }')
+
 test-integration: ## integration tests (//go:build integration); test stack always torn down
 ifneq ($(HAS_GO),)
+	@[ -n "$(INTEGRATION_PKGS)" ] || { echo "no packages with integration tests found"; exit 1; }
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) up -d --wait; \
-	  go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS); rc=$$?; \
+	  go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(INTEGRATION_PKGS); rc=$$?; \
 	  docker compose -f $(COMPOSE_TEST) down -v --remove-orphans; exit $$rc
 else
-	go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(GO_PKGS)
+	go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration $(INTEGRATION_PKGS)
 endif
 endif
 
@@ -141,7 +160,7 @@ SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
 lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh scripts/visual-report.sh && \
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh scripts/visual-report.sh scripts/ci-changes.sh scripts/go-shard.sh && \
 	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 
@@ -171,7 +190,7 @@ docker: ## build the Control Plane image (ghcr.io/tr1gl1de/kindevai:local)
 	docker compose build --build-arg VERSION=$(VERSION) cp
 
 cover: ## coverage report to coverage.out
-	go test $(GO_RACE) -count=1 -timeout=$(GO_TEST_TIMEOUT) -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
+	go test $(GO_RACE) -shuffle=on -count=1 -timeout=$(GO_TEST_TIMEOUT) -coverprofile=coverage.out $(GO_PKGS) && go tool cover -func=coverage.out | tail -1
 
 dev: ## run control plane on this worktree's port (web: npm --prefix web run dev in another shell)
 	go run ./cmd/ai-platform serve --addr 127.0.0.1:$${KINDEV_PORT:-8080} --data-dir $${KINDEV_DATA_DIR:-./data}
@@ -183,8 +202,8 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
 	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
-gallery: web-deps ## the UI's atoms in every state (development only, needs no server), on this worktree's port + 2
-	@echo "Atoms: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
+gallery: web-deps ## the UI's components in every state (development only, needs no server), on this worktree's port + 2
+	@echo "Gallery: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
 	cd web && npx vite --strictPort --port $$(( $${KINDEV_PORT:-8080} + 2 ))
 
 docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt

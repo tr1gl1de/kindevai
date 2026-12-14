@@ -1,12 +1,4 @@
 /* Agent artifacts (KIN-135): file cards, the panel in the context column and the preview dialog. Tokens only. */
-.file-cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-8);
-  min-width: 0;
-}
 .discussion-msg .file-cards {
   margin-top: var(--space-8);
 }
@@ -52,22 +44,13 @@
   line-height: var(--leading-caption);
 }
 .file-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-4) var(--space-8);
 }
 /* KIN-186: the file name opens the preview: a link-styled button, so Download stays the card's one visible action. */
 .file-card-open {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--link);
-  font: inherit;
-  text-align: start;
   text-decoration: underline;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 .artifact-filter {
   margin-bottom: var(--space-12);
@@ -175,8 +158,6 @@
 }
 .share-links-title {
   margin: 0 0 var(--space-4);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .share-form {
   display: flex;
@@ -184,19 +165,8 @@
   align-items: flex-end;
   gap: var(--space-8) var(--space-16);
 }
-.share-once {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-}
 .share-created {
   margin-top: var(--space-12);
-}
-.share-url {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 .share-url input {
   flex: 1 1 16rem;
@@ -204,9 +174,7 @@
   font-family: var(--font-mono);
 }
 .share-list {
-  list-style: none;
   margin: var(--space-12) 0 0;
-  padding: 0;
   display: grid;
   gap: var(--space-8);
 }
@@ -218,13 +186,6 @@
   gap: var(--space-4) var(--space-12);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-}
-.share-once input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  padding: 0;
 }
 .share-url .share-url-input {
   width: auto;

@@ -52,13 +52,13 @@ func TestRepositoryGitHubState(t *testing.T) {
 		t.Fatalf("by full name: %+v %v", got, err)
 	}
 	got.StartSync("s1", t0)
-	got.FinishSync("s1", domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 9,
+	got.FinishSync("s1", domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{RepositoryID: 4711, InstallationID: 9,
 		DefaultBranch: "main", Description: "From GitHub", Branches: []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master", Exists: true}}}}, t0)
 	if err := r.SaveRepository(ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	back, err := r.RepositoryByID(ctx, "r1")
-	if err != nil || back.GitHub.InstallationID != 9 || back.GitHub.DefaultBranch != "main" ||
+	if err != nil || back.GitHub.RepositoryID != 4711 || back.GitHub.InstallationID != 9 || back.GitHub.DefaultBranch != "main" ||
 		back.GitHub.Protection != domain.ProtectionUnprotected || len(back.GitHub.Unprotected) != 2 ||
 		back.GitHub.Sync.Status != domain.CheckOK || back.GitHub.Sync.CheckedAt == nil || back.IntegrationBranch != "dev" {
 		t.Fatalf("by id: %+v %v", back, err)

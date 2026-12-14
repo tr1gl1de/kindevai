@@ -5,6 +5,7 @@ import { useLocation } from "react-router";
 import type { Artifact, ArtifactGroup, ArtifactKind } from "../../api/types";
 import { Card } from "../../ui/Card";
 import { ContextPanelContent } from "../../ui/ContextPanelSlot";
+import { SelectField } from "../../ui/Field";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
@@ -32,7 +33,7 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
   const canDelete = useCanDelete(taskId);
   return (
     <>
-      <ul className="file-cards" aria-label={t("artifacts.answerFiles")}>
+      <ul className="plain-list stack file-cards" aria-label={t("artifacts.answerFiles")}>
         {files.map((a) => (
           <li key={a.id}>
             <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
@@ -88,22 +89,21 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
     body = (
       <>
         {kinds.length > 1 && (
-          <div className="field artifact-filter">
-            <label htmlFor={`artifact-kind-${taskId}`}>{t("artifacts.filter")}</label>
-            <select id={`artifact-kind-${taskId}`} value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind | "")}>
+          <div className="artifact-filter">
+            <SelectField label={t("artifacts.filter")} measure="full" value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind | "")}>
               <option value="">{t("artifacts.allKinds")}</option>
               {kinds.map((k) => (
                 <option key={k} value={k}>
                   {t(`artifacts.kinds.${k}`)}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </div>
         )}
         {shown.map((g) => (
           <section key={`${g.stepId}/${g.fence}`} className="artifact-group" aria-label={groupLabel(t, g, stepTitles)}>
             <h3 className="artifact-group-title">{groupLabel(t, g, stepTitles)}</h3>
-            <ul className="file-cards">
+            <ul className="plain-list stack file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
                   <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />

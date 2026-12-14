@@ -1,0 +1,339 @@
+import { useState } from "react";
+import { Avatar } from "../ui/Avatar";
+import { Badge, LevelBadge } from "../ui/Badge";
+import { BrandLogo } from "../ui/BrandLogo";
+import { BareButton, Button, IconButton, type ButtonVariant } from "../ui/Button";
+import { Card } from "../ui/Card";
+import { Checkbox, Radio, Switch } from "../ui/Choice";
+import { CliText, Name } from "../ui/CliText";
+import { Comb } from "../ui/Comb";
+import { ExternalLink } from "../ui/ExternalLink";
+import { Figure } from "../ui/Figure";
+import { Icon } from "../ui/Icon";
+import * as icons from "../ui/icons";
+import { Input, Select, TextArea } from "../ui/Input";
+import { Kibi } from "../ui/Kibi";
+import { Progress } from "../ui/Progress";
+import { RelativeTime } from "../ui/RelativeTime";
+import { Skeleton } from "../ui/Skeleton";
+import { Spinner } from "../ui/Spinner";
+import { Tag } from "../ui/Tag";
+import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
+import type { Strings } from "./strings";
+
+const VARIANTS: readonly ButtonVariant[] = ["primary", "secondary", "ghost", "danger"];
+/** Every atom of web/src/ui in every state (KIN-333). */
+export function Atoms({ s }: { s: Strings }) {
+  const [on, setOn] = useState(true);
+  const [done, setDone] = useState(false);
+  const [count, setCount] = useState(3);
+  const [recent] = useState(() => new Date(Date.now() - 3 * 60_000).toISOString());
+  return (
+    <>
+      <Group title={s.groups.actions}>
+        {VARIANTS.map((v) => (
+          <Part key={v} name={`Button ${v}`}>
+            {SHOWN.map(([label, show]) => (
+              <Specimen key={label} label={s[label]}>
+                <Button variant={v} data-show={show}>{v === "danger" ? s.remove : v === "primary" ? s.save : s.cancel}</Button>
+              </Specimen>
+            ))}
+            <Specimen label={s.disabled}>
+              <Button variant={v} disabled>{v === "danger" ? s.remove : v === "primary" ? s.save : s.cancel}</Button>
+            </Specimen>
+            <Specimen label={s.busy}>
+              <Button variant={v} loading loadingText={s.saving}>{s.save}</Button>
+            </Specimen>
+            <Specimen label={s.small}>
+              <Button variant={v} size="sm">{v === "danger" ? s.remove : v === "primary" ? s.save : s.cancel}</Button>
+            </Specimen>
+          </Part>
+        ))}
+        <Part name="Button icon, done">
+          <Specimen label={s.icon}>
+            <Button icon={<Refresh />}>{s.refresh}</Button>
+          </Specimen>
+          <Specimen label={s.done}>
+            <Button icon={<Refresh />} done>{s.refresh}</Button>
+          </Specimen>
+          <Specimen label={s.play}>
+            <Button icon={<Refresh />} done={done} onClick={() => setDone(!done)}>{s.copy}</Button>
+          </Specimen>
+        </Part>
+        <Part name="IconButton">
+          {SHOWN.map(([label, show]) => (
+            <Specimen key={label} label={s[label]}>
+              <IconButton label={s.refresh} icon={<Refresh />} data-show={show} />
+            </Specimen>
+          ))}
+          <Specimen label={s.disabled}>
+            <IconButton label={s.refresh} icon={<Refresh />} disabled />
+          </Specimen>
+          <Specimen label={s.busy}>
+            <IconButton label={s.refresh} icon={<Refresh />} loading />
+          </Specimen>
+        </Part>
+        <Part name="BareButton">
+          {SHOWN.map(([label, show]) => (
+            <Specimen key={label} label={s[label]}>
+              <BareButton className="user-menu-button" data-show={show}>{s.agent}</BareButton>
+            </Specimen>
+          ))}
+        </Part>
+        <Part name="a, ExternalLink">
+          <Specimen label={s.rest}>
+            <a className="tap-link" href="#link">{s.link}</a>
+          </Specimen>
+          <Specimen label={s.focus}>
+            <a className="tap-link" href="#link" data-show="focus-visible">{s.link}</a>
+          </Specimen>
+          <Specimen label="ExternalLink">
+            <ExternalLink className="tap-link" href="https://example.com/">{s.external}</ExternalLink>
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={s.groups.choice}>
+        {([["Checkbox", Checkbox], ["Radio", Radio]] as const).map(([name, Control]) => (
+          <Part key={name} name={name}>
+            <Specimen label={s.off}>
+              <Control checked={false} onChange={nothing}>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.on}>
+              <Control checked onChange={nothing}>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.focus}>
+              <Control checked onChange={nothing} data-show="focus-visible">{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.disabled}>
+              <Control checked disabled>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.busy}>
+              <Control checked busy>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.hint}>
+              <Control checked onChange={nothing} hint={s.optionHint}>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.invalid}>
+              <Control checked={false} onChange={nothing} error={s.optionError}>{s.option}</Control>
+            </Specimen>
+            <Specimen label={s.note}>
+              <Control checked onChange={nothing} note={s.optionHint}>{s.option}</Control>
+            </Specimen>
+          </Part>
+        ))}
+        <Part name="Switch">
+          <Specimen label={s.play}>
+            <Switch checked={on} onChange={(e) => setOn(e.target.checked)}>{s.mute}</Switch>
+          </Specimen>
+          <Specimen label={s.off}>
+            <Switch checked={false} onChange={nothing}>{s.mute}</Switch>
+          </Specimen>
+          <Specimen label={s.focus}>
+            <Switch checked onChange={nothing} data-show="focus-visible">{s.mute}</Switch>
+          </Specimen>
+          <Specimen label={s.disabled}>
+            <Switch checked disabled>{s.mute}</Switch>
+          </Specimen>
+          <Specimen label={s.busy}>
+            <Switch checked busy>{s.mute}</Switch>
+          </Specimen>
+          <Specimen label={s.hint}>
+            <Switch checked onChange={nothing} hint={s.optionHint}>{s.mute}</Switch>
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={s.groups.input}>
+        <Part name="Input">
+          <Specimen wide label={s.empty}>
+            <Input aria-label={s.name} placeholder={s.placeholder} />
+          </Specimen>
+          <Specimen wide label={s.filled}>
+            <Input aria-label={s.name} defaultValue={s.value} />
+          </Specimen>
+          <Specimen wide label={s.focus}>
+            <Input aria-label={s.name} defaultValue={s.value} data-show="focus-visible" />
+          </Specimen>
+          <Specimen wide label={s.disabled}>
+            <Input aria-label={s.name} defaultValue={s.value} disabled />
+          </Specimen>
+          <Specimen wide label={s.invalid}>
+            <Input aria-label={s.name} invalid />
+          </Specimen>
+        </Part>
+        <Part name="Select">
+          <Specimen wide label={s.filled}>
+            <Select aria-label={s.name}><option>{s.value}</option></Select>
+          </Specimen>
+          <Specimen wide label={s.focus}>
+            <Select aria-label={s.name} data-show="focus-visible"><option>{s.value}</option></Select>
+          </Specimen>
+          <Specimen wide label={s.disabled}>
+            <Select aria-label={s.name} disabled><option>{s.value}</option></Select>
+          </Specimen>
+          <Specimen wide label={s.invalid}>
+            <Select aria-label={s.name} invalid><option>{s.value}</option></Select>
+          </Specimen>
+        </Part>
+        <Part name="TextArea">
+          <Specimen wide label={s.filled}>
+            <TextArea aria-label={s.name} rows={2} defaultValue={s.text} />
+          </Specimen>
+          <Specimen wide label={s.focus}>
+            <TextArea aria-label={s.name} rows={2} defaultValue={s.text} data-show="focus-visible" />
+          </Specimen>
+          <Specimen wide label={s.disabled}>
+            <TextArea aria-label={s.name} rows={2} defaultValue={s.text} disabled />
+          </Specimen>
+          <Specimen wide label={s.invalid}>
+            <TextArea aria-label={s.name} rows={2} invalid />
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={s.groups.state}>
+        <Part name="Badge">
+          {(["neutral", "info", "success", "warning", "danger"] as const).map((tone) => (
+            <Specimen key={tone} label={tone}>
+              <Badge tone={tone}>{s.states[tone]}</Badge>
+            </Specimen>
+          ))}
+          <Specimen label="accent">
+            <Badge accent>{s.agent}</Badge>
+          </Specimen>
+        </Part>
+        <Part name="Tag">
+          <Specimen label={s.rest}>
+            <Tag color="#2563eb">{s.value}</Tag>
+          </Specimen>
+          <Specimen label={s.empty}>
+            <Tag>{s.value}</Tag>
+          </Specimen>
+        </Part>
+        <Part name="LevelBadge">
+          {(["info", "ok", "warning", "high", "critical"] as const).map((level) => (
+            <Specimen key={level} label={level}>
+              <LevelBadge level={level}>{s.levels[level]}</LevelBadge>
+            </Specimen>
+          ))}
+        </Part>
+        <Part name="Avatar">
+          <Specimen label={s.small}>
+            <Avatar name="anna.k" size="sm" />
+          </Specimen>
+          <Specimen label={s.rest}>
+            <Avatar name="owner" />
+          </Specimen>
+          <Specimen label="lg">
+            <Avatar name="иван-петров" size="lg" />
+          </Specimen>
+          <Specimen label={s.agent}>
+            <Avatar name="agent" size="sm" accent />
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={s.groups.progress}>
+        <Part name="Progress">
+          <Specimen wide label={s.working}>
+            <Progress aria-label={s.upload} value={0.6} active />
+          </Specimen>
+          <Specimen wide label={s.rest}>
+            <Progress aria-label={s.upload} value={0.6} />
+          </Specimen>
+          <Specimen wide label={s.done}>
+            <Progress aria-label={s.upload} value={1} />
+          </Specimen>
+          <Specimen wide label={s.unknown}>
+            <Progress aria-label={s.upload} value={null} aria-valuetext={s.unknown} />
+          </Specimen>
+        </Part>
+        <Part name="Spinner, Skeleton">
+          <Specimen label={s.small}>
+            <Spinner size="sm" />
+          </Specimen>
+          <Specimen label={s.rest}>
+            <Spinner />
+          </Specimen>
+          <Specimen wide label={s.loading}>
+            <Skeleton lines={3} />
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={s.groups.content}>
+        <Part name="h3, p, .muted">
+          <Specimen wide label={s.rest}>
+            <div>
+              <h4>{s.heading}</h4>
+              <p>{s.body}</p>
+              <p className="muted">{s.muted}</p>
+              <hr />
+            </div>
+          </Specimen>
+        </Part>
+        <Part name="kbd, code, CliText, Name">
+          <Specimen label={s.key}>
+            <kbd>Ctrl K</kbd>
+          </Specimen>
+          <Specimen label={s.code}>
+            <code>main.go:42</code>
+          </Specimen>
+          <Specimen label="CliText">
+            <CliText>kindevai runner --server https://kindevai.example.com</CliText>
+          </Specimen>
+          <Specimen label="Name">
+            <Name>acme-payments/checkout-web</Name>
+          </Specimen>
+        </Part>
+        <Part name="Icon, RelativeTime">
+          {Object.entries(icons).map(([name, icon]) => (
+            <Specimen key={name} label={name.replace(/Icon$/, "")}>
+              <Icon of={icon} />
+            </Specimen>
+          ))}
+          <Specimen label={s.time}>
+            <RelativeTime iso={recent} />
+          </Specimen>
+        </Part>
+      </Group>
+
+      <Group title={`${s.groups.surface}, ${s.groups.brand.toLowerCase()}`}>
+        <Card title={s.card} headingLevel={3} actions={<Button size="sm">{s.refresh}</Button>} footer={<Button>{s.save}</Button>}>
+          <p>{s.cardText}</p>
+        </Card>
+        <Card title={s.cardWarn} headingLevel={3} tone="warn">
+          <p>{s.cardText}</p>
+        </Card>
+        <Part name="Figure">
+          <Specimen label={s.play}>
+            <Button onClick={() => setCount(count + 1)}>{s.one}</Button>
+          </Specimen>
+          <Specimen label={s.play}>
+            <Button onClick={() => setCount(count - 1)}>{s.less}</Button>
+          </Specimen>
+          <Specimen label={s.rest}>
+            <strong><Figure value={count}>{count}</Figure></strong>
+          </Specimen>
+        </Part>
+        <Part name="Comb">
+          <Specimen wide label={s.rest}>
+            <div className="gallery-comb"><Comb /></div>
+          </Specimen>
+        </Part>
+        <Part name="BrandLogo, Kibi">
+          <Specimen label="BrandLogo">
+            <BrandLogo />
+          </Specimen>
+          <Specimen label="idle">
+            <Kibi mood="idle" />
+          </Specimen>
+          <Specimen label="success">
+            <Kibi mood="success" />
+          </Specimen>
+        </Part>
+      </Group>
+    </>
+  );
+}

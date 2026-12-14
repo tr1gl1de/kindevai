@@ -53,7 +53,7 @@ export function ThinkingBlock({ thinking, agent, open, onOpen }: {
         </summary>
         {open && (
           <>
-            {thinking.state === "text" ? <Stream text={thinking.text} cut={thinking.cut} /> : <p className="muted small">{why(t, thinking, agent)}</p>}
+            {thinking.text ? <Stream text={thinking.text} cut={thinking.cut} /> : <p className="muted small">{why(t, thinking, agent)}</p>}
             {thinking.failed && <p className="muted small">{t("thinking.failed")}</p>}
             <p className="muted small">{t("thinking.notKept")}</p>
           </>
@@ -66,7 +66,7 @@ export function ThinkingBlock({ thinking, agent, open, onOpen }: {
 function why(t: TFunction, { state }: Thinking, agent: string): string {
   if (state === "hidden") return t("thinking.hidden", { agent: agentLabel(t, agent) });
   if (state === "none") return t("thinking.none");
-  return t(state ? "thinking.waiting" : "thinking.loading");
+  return t(state === "waiting" ? "thinking.waiting" : "thinking.loading"); // "text": known from the peek, not read yet
 }
 
 /** The CLIs begin a thought with a line "**Title**": the only markup that is read, and it is still text. */

@@ -47,7 +47,10 @@ export function useThinking({ taskId, stepId, fence }: ThinkingOf, follow: boole
     let text = "";
     let cut = false;
     let failures = 0;
+    let done = false;
     const read = async () => {
+      timer = 0;
+      if (document.hidden) return; // nobody looks: the next read is when somebody does
       try {
         const r = await api<AttemptThinking>("GET", `${url}?${follow ? `after=${after}` : "peek=1"}`, undefined, ctl.signal);
         if (ctl.signal.aborted) return;
@@ -66,10 +69,12 @@ export function useThinking({ taskId, stepId, fence }: ThinkingOf, follow: boole
         }
         if (r.state !== "text") text = "";
         setThinking({ state: r.state, text, cut, active: r.active, failed: false });
-        if (r.state === "ended" || r.state === "off") return;
+        done = r.state === "ended" || r.state === "off";
+        if (done) return;
       } catch (e) {
         if (ctl.signal.aborted) return;
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+          done = true;
           setThinking({ ...EMPTY, state: "off" }); // no longer for this reader
           return;
         }
@@ -77,9 +82,15 @@ export function useThinking({ taskId, stepId, fence }: ThinkingOf, follow: boole
       }
       timer = window.setTimeout(() => void read(), follow && failures === 0 ? FOLLOW_MS : PEEK_MS);
     };
-    void read();
+    let reading = read();
+    const onVisible = () => {
+      // Not while a read is on its way or planned: one at a time.
+      if (!document.hidden && !timer) reading = reading.then(() => (timer || ctl.signal.aborted || done ? undefined : read()));
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       ctl.abort();
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearTimeout(timer);
       setThinking((was) => ({ ...EMPTY, state: was.state, active: was.active }));
     };

@@ -120,6 +120,29 @@ describe("AttemptThinking", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("starts over when the part in between is gone, and says so", async () => {
+    answers(answer({ text: "old part", next: 8 }), answer({ text: "new part", from: 500, next: 508 }));
+    window.localStorage.setItem("kindevai.thinking", "open");
+    await renderWithI18n(block());
+    const region = await screen.findByRole("region", { name: "Thinking" });
+    await vi.advanceTimersByTimeAsync(FOLLOW_MS);
+    await waitFor(() => expect(region).toHaveTextContent("The beginning is not shown: this is the last part only. new part"));
+    expect(region).not.toHaveTextContent("old part");
+  });
+
+  it("does not ask while the page is hidden, and at once when it is seen again", async () => {
+    const asked = answers(answer({ state: "waiting" }));
+    await renderWithI18n(block());
+    await waitFor(() => expect(asked).toHaveLength(1));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(5 * PEEK_MS);
+    expect(asked).toHaveLength(1);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    hidden.mockRestore();
+  });
+
   it("keeps a bounded part of a very talkative agent", async () => {
     let next = 0;
     server.use(http.get(PATH, () => {

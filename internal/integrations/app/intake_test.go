@@ -374,7 +374,7 @@ func TestOwnerIntakeSettings(t *testing.T) {
 func TestAFailingBindingDoesNotBlockTheOthers(t *testing.T) {
 	t.Parallel()
 	e := newIntakeEnv(t)
-	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p2", "AAA"); err != nil { // polled first
+	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p2", "AAA", ""); err != nil { // polled first
 		t.Fatal(err)
 	}
 	e.intake.Source = &failingFor{source: e.src, shortName: "AAA"}

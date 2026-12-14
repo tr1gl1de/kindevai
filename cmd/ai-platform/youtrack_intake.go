@@ -27,9 +27,11 @@ import (
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// intakeModule is the YouTrack intake (KIN-27): the poller, its inbox/outbox handlers and its HTTP API.
+// intakeModule is the YouTrack intake (KIN-27): the poller, its inbox/outbox handlers and its HTTP API, and the copy of the
+// projects' issues for their boards (KIN-377).
 type intakeModule struct {
 	Intake *integrationsapp.Intake
+	Board  *integrationsapp.IssueBoard
 	HTTP   server.Module
 }
 
@@ -61,15 +63,18 @@ func newYouTrackIntake(inst *bootstrap.Installation, msg *messagingModule, integ
 	perMinute := func(burst int) *ratelimit.Limiter {
 		return ratelimit.New(ratelimit.Config{Burst: burst, Every: time.Minute, MaxKeys: 10_000}, time.Now)
 	}
-	return &intakeModule{Intake: in, HTTP: &integrationshttp.IntakeHandler{Intake: in, WebhookLimiter: perMinute(120),
+	board := &integrationsapp.IssueBoard{Integrations: integ.Service, Store: integrationsdb.New(inst.DB), Source: &youtrack.Client{},
+		Health: msg.Outbox.Health()}
+	return &intakeModule{Intake: in, Board: board, HTTP: &integrationshttp.IntakeHandler{Intake: in, WebhookLimiter: perMinute(120),
 		RunLimiter: perMinute(20), Logger: logger}}
 }
 
-// start runs the poller until ctx ends; the returned func stops it and waits.
+// start runs the pollers until ctx ends; the returned func stops it and waits.
 func (m *intakeModule) start(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { m.Intake.Run(ctx) })
+	wg.Go(func() { m.Board.Run(ctx) })
 	return func() { cancel(); wg.Wait() }
 }
 

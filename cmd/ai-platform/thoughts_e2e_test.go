@@ -141,7 +141,7 @@ func thinkingStoredNowhere(t *testing.T, agent, script string, cancel bool) {
 	pool.mu.Lock()
 	pool.ids = []string{id}
 	pool.mu.Unlock()
-	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, "p1", "Add a login endpoint", "")
+	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint"})
 	if err != nil {
 		t.Fatal(err)
 	}

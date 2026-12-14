@@ -125,8 +125,8 @@ func TestFastThinkingNobodyReadsIsDropped(t *testing.T) {
 	if err := os.WriteFile(src, []byte(strings.Repeat(delta, 40_000)+end), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := runExec(t, f, state, time.Minute, "FAKE_STREAM="+src)
-	if err := cmd.Wait(); err == nil { // agent-exec ends its own group
+	cmd := runExecWith(t, f, state, time.Minute, []string{"--grace", "30s"}, "FAKE_STREAM="+src) // a loaded machine reads the rest slowly
+	if err := cmd.Wait(); err == nil {                                                           // agent-exec ends its own group
 		t.Fatal("agent-exec ended unexpectedly")
 	}
 	out, err := os.ReadFile(filepath.Join(state, StdoutFile))

@@ -40,7 +40,7 @@ func TestPlannerReadsOtherRepositoriesOnlyWhenAllowed(t *testing.T) {
 			}
 			e.svc.Catalog = catalog{"p1": {{Name: "acme/api"}, {Name: "acme/lib"}, {Name: "acme/web", Main: true}}}
 			e.pool.set("p1", tc.runner)
-			task, err := e.svc.CreateTaskAs(t.Context(), admin, "p1", "Show the order date", "acme/api")
+			task, err := e.svc.CreateTaskAs(t.Context(), admin, ManualTask{ProjectID: "p1", Title: "Show the order date", Repository: "acme/api"})
 			if err != nil {
 				t.Fatal(err)
 			}

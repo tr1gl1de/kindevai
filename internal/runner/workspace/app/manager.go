@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
@@ -198,13 +199,15 @@ type Manager struct {
 	held map[string]func() // step/fence → unlock
 	// Per mirror: fetches holds one fetch at a time (it can take long: a first clone); worktrees one worktree add or
 	// remove at a time (fast: an attempt's end never waits for another attempt's fetch).
-	fetches   map[string]chan struct{}
-	worktrees map[string]chan struct{}
-	once      sync.Once
-	slots     chan struct{}
-	packs     sync.Mutex        // what is kept and epochs; held only briefly (readscache.go)
-	epochs    map[string]uint64 // project → times it was told to forget its packs
-	using     map[string]int    // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
+	fetches    map[string]chan struct{}
+	worktrees  map[string]chan struct{}
+	once       sync.Once
+	slots      chan struct{}
+	packs      sync.Mutex        // what is kept and epochs; held only briefly (readscache.go)
+	epochs     map[string]uint64 // project → times it was told to forget its packs
+	trashing   sync.Mutex        // held while the trash is emptied
+	trashAsked atomic.Bool       // someone waits to empty it
+	using      map[string]int    // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }
 
 // acquire takes a token of sem (a buffered channel used as a lock or semaphore), reporting queued first when it

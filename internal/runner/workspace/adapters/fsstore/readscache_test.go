@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
 
 var shaA, shaB = strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -79,7 +81,7 @@ func TestKeptPacksAreApart(t *testing.T) {
 		t.Errorf("empty directories are left: %v", err)
 	}
 	for _, p := range []string{"", ".", "..", keptDir + "/..", keptDir + "/../acme", "/etc"} {
-		if s.RemovePack(p) == nil {
+		if s.RemovePack(domain.KeptPack{Path: p}) == nil {
 			t.Errorf("removed %q", p)
 		}
 	}
@@ -122,7 +124,7 @@ func TestKeptPacksOfAHostileAttempt(t *testing.T) {
 		if p.Used.IsZero() == strings.Contains(p.Path, "/sealed/") {
 			t.Errorf("%+v", p)
 		}
-		if err := s.RemovePack(p.Path); err != nil {
+		if err := s.RemovePack(p); err != nil {
 			t.Error(err)
 		}
 	}
@@ -180,7 +182,7 @@ func TestKeptDirectoriesReplacedByAHostileAttempt(t *testing.T) {
 						t.Error(err)
 					}
 					for _, k := range ps {
-						if err := s.RemovePack(k.Path); err != nil {
+						if err := s.RemovePack(k); err != nil {
 							t.Error(err)
 						}
 					}
@@ -242,7 +244,7 @@ func TestKeptDirectoriesFilledByAHostileAttempt(t *testing.T) {
 			}
 			for _, p := range ps {
 				if p.Used.IsZero() {
-					if err := s.RemovePack(p.Path); err != nil {
+					if err := s.RemovePack(p); err != nil {
 						t.Error(err)
 					}
 				}
@@ -302,5 +304,31 @@ func TestForgettingWhileTheTrashIsEmptied(t *testing.T) {
 	}
 	if es, err := os.ReadDir(filepath.Join(s.workspaces(), trashDir)); err != nil || len(es) != 0 {
 		t.Errorf("left in the trash: %v %v", es, err)
+	}
+}
+
+// KIN-345 review: a pack that was kept or used after it was listed is not the one to delete.
+func TestRemovePackLeavesANewerOne(t *testing.T) {
+	t.Parallel()
+	s := Store{DataDir: t.TempDir()}
+	keep(t, s, "p1", "acme/lib", shaA, "old")
+	rel, _ := keptPath("p1", "acme/lib")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(s.workspaces(), rel, shaA+".pack"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.KeptPacks()
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("%+v %v", listed, err)
+	}
+	keep(t, s, "p1", "acme/lib", shaA, "new")
+	if err := s.RemovePack(listed[0]); err != nil || kept(t, s, "p1", "acme/lib") != "a new" {
+		t.Fatalf("the newer pack is gone: %v", err)
+	}
+	if listed, err = s.KeptPacks(); err != nil || len(listed) != 1 {
+		t.Fatalf("%+v %v", listed, err)
+	}
+	if err := s.RemovePack(listed[0]); err != nil || kept(t, s, "p1", "acme/lib") != "" {
+		t.Fatalf("still there: %v", err)
 	}
 }

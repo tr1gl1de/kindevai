@@ -14,6 +14,12 @@
   border-radius: var(--radius-full);
   animation: spin var(--motion-spin) linear infinite;
 }
+.spinner-sm {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

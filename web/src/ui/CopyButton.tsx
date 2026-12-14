@@ -1,8 +1,13 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { buttonClass } from "./Button";
+import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { useNotify } from "./notify";
 
-/** Copies text to the clipboard and confirms via the status region; explains the fallback when unavailable. */
+/** How long the tick stays on the button. */
+const DONE_MS = 1_500;
+
+/** Copies text to the clipboard and confirms on the button and via the status region; explains the fallback when unavailable. */
 export function CopyButton({
   text,
   label,
@@ -20,11 +25,22 @@ export function CopyButton({
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), DONE_MS);
+    return () => window.clearTimeout(timer);
+  }, [done]);
   return (
-    <button
-      type="button"
-      className={buttonClass(variant)}
+    <Button
+      variant={variant}
       aria-describedby={describedBy}
+      done={done}
+      icon={
+        <Icon>
+          <path d="M9 9h10v11H9zM15 9V4H5v11h4" />
+        </Icon>
+      }
       onClick={() => {
         const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
         if (!clip) {
@@ -32,12 +48,15 @@ export function CopyButton({
           return;
         }
         clip.writeText(text).then(
-          () => notify(t("users.copied")),
+          () => {
+            setDone(true);
+            notify(t("users.copied"));
+          },
           () => notify(failedHint),
         );
       }}
     >
       {label ?? t("users.copy")}
-    </button>
+    </Button>
   );
 }

@@ -20,27 +20,6 @@
 .user-menu-button[aria-expanded="true"] {
   background: var(--bg);
 }
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.avatar-lg {
-  width: 40px;
-  height: 40px;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 .user-menu-login {
   max-width: 12rem;
   overflow: hidden;

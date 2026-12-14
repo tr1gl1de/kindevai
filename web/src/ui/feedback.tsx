@@ -2,9 +2,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ToneIcon } from "./Badge";
+import { Button } from "./Button";
 import { CliText } from "./CliText";
 import { Kibi, type KibiMood } from "./Kibi";
 import { Skeleton } from "./Skeleton";
+import { Spinner } from "./Spinner";
 
 /** Page heading that receives focus on mount, so route changes are announced and keyboard focus resets. */
 export function PageHeading({ children }: { children: ReactNode }) {
@@ -26,7 +28,7 @@ export function Loading({ label }: { label?: string }) {
   if (label === undefined) return <Skeleton />;
   return (
     <div className="loading" aria-busy="true">
-      <span className="spinner" aria-hidden="true" />
+      <Spinner />
       <span>{label || t("app.loading")}</span>
     </div>
   );
@@ -71,9 +73,7 @@ export function ErrorState({
         {(onRetry || back) && (
           <div className="error-state-actions">
             {onRetry && (
-              <button type="button" className="button" onClick={onRetry}>
-                {t("app.retry")}
-              </button>
+              <Button onClick={onRetry}>{t("app.retry")}</Button>
             )}
             {back && (
               <Link className="button ghost" to={back.to}>

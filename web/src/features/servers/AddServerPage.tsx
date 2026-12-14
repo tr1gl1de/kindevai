@@ -13,6 +13,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextAreaField, TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { errorMessage } from "../../ui/errors";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -354,11 +355,9 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
           ))}
         </FieldGroup>
         {auth === "password" ? (
-          <TextField
+          <SecretField
             ref={fields.register("password")}
             label={t("provision.password")}
-            type="password"
-            autoComplete="new-password"
             error={fields.errors.password}
             value={password}
             onChange={(e) => {
@@ -384,20 +383,16 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
                 fields.clear("privateKey");
               }}
             />
-            <TextField
+            <SecretField
               label={t("provision.passphrase")}
-              type="password"
-              autoComplete="new-password"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
             />
           </>
         )}
-        <TextField
+        <SecretField
           label={t("provision.sudoPassword")}
           hint={t("provision.sudoHint")}
-          type="password"
-          autoComplete="new-password"
           value={sudoPassword}
           onChange={(e) => setSudoPassword(e.target.value)}
         />

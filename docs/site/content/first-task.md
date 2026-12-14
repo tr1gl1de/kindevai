@@ -1,3 +1,6 @@
+---
+icon: kindevai/tasks
+---
 # First task: from an idea to the merge
 
 You write a card, the agent does the work, and you approve the risky parts. Take something small for the first time: a

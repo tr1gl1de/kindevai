@@ -28,6 +28,9 @@
 .inbox-tone {
   width: 20px;
   height: 20px;
+  color: var(--muted); /* a decision that cannot be taken yet */
+}
+.inbox-tone[data-tone="warning"] {
   color: var(--warn-border);
 }
 .inbox-tone[data-tone="info"] {

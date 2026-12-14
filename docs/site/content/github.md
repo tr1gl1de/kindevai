@@ -1,3 +1,6 @@
+---
+icon: kindevai/integrations
+---
 # Connect GitHub
 
 Kindevai works on GitHub through its own **GitHub App**: a robot account that you create and that belongs to you. It opens

@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useLocation } from "react-router";
 import { Icon } from "../../ui/Icon";
 import { SectionPages } from "../../app/SectionPages";
+import { PlaceContext } from "../../ui/feedback";
 import { sections } from "./sections";
 import "./settingsHub.css";
 
@@ -11,6 +12,8 @@ import "./settingsHub.css";
  */
 export function SettingsLayout() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const here = sections.find(({ to }) => `${pathname}/`.startsWith(`${to}/`))?.icon;
   return (
     <div className="settings-hub">
       <nav className="settings-nav" aria-label={t("nav.settings")}>
@@ -29,7 +32,9 @@ export function SettingsLayout() {
         </ul>
       </nav>
       <div className="settings-page">
-        <SectionPages />
+        <PlaceContext.Provider value={here}>
+          <SectionPages />
+        </PlaceContext.Provider>
       </div>
     </div>
   );

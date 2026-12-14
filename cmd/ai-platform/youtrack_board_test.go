@@ -128,3 +128,76 @@ func TestYouTrackBoardShowsTheAgentsWorkAndWhoMustAct(t *testing.T) {
 		}
 	}
 }
+
+// KIN-379: the button and the trigger tag make one task, however often and in whatever order they come.
+func TestRunningAnIssueMakesOneTaskWhateverElseHappens(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"button", "tag"} {
+		t.Run(first+" first", func(t *testing.T) {
+			t.Parallel()
+			e := newAcceptanceEnv(t, 0)
+			now := time.Now().UnixMilli()
+			yt := shopBoard(t, e, "members", youtracktest.Issue{ID: "SHOP-1", Summary: "Pay by card", State: "Open", Updated: now, Tags: []string{"kindevai"},
+				TagHistory: []map[string]any{{"timestamp": now, "author": map[string]any{"login": "anna"}, "added": []map[string]any{{"name": "kindevai"}}, "removed": []map[string]any{}}}},
+				youtracktest.Issue{ID: "SHOP-2", Summary: "Hidden", State: "Open", Limited: true, Updated: now})
+			anna := e.member(t, "anna", "project_admin")
+			if _, err := e.intake.Intake.LinkUser(t.Context(), ownerP, "owner", "anna"); err != nil { // the tag would start it for somebody else
+				t.Fatal(err)
+			}
+			tagged := func() {
+				if err := e.intake.Intake.PollOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "the tagged issue", func() bool {
+					r, ok, err := e.intake.Intake.Store.IntakeRecord(t.Context(), "p1", "SHOP-1")
+					return err == nil && ok && r.TaskID != ""
+				})
+			}
+			press := func() *httptest.ResponseRecorder {
+				return e.onBoard(t, anna, http.MethodPost, "issues/SHOP-1/run", `{}`, "")
+			}
+			if first == "tag" {
+				tagged()
+			}
+			codes := make(chan int, 8)
+			for range cap(codes) {
+				go func() { codes <- press().Code }()
+			}
+			for range cap(codes) {
+				if c := <-codes; c != http.StatusOK {
+					t.Errorf("run: HTTP %d", c)
+				}
+			}
+			tagged()
+			var n int
+			var by string
+			if err := e.cp.inst.DB.QueryRowContext(t.Context(), "SELECT count(*), max(created_by) FROM tasks WHERE youtrack_issue = 'SHOP-1'").Scan(&n, &by); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[string]string{"button": "anna", "tag": "owner1"}[first]; n != 1 || by != want {
+				t.Fatalf("%d tasks, started by %s, want one by %s", n, by, want)
+			}
+			if err := e.cp.inst.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM planning_runs").Scan(&n); err != nil || n != 1 {
+				t.Fatalf("%d planning runs, %v", n, err)
+			}
+			i := e.youtrackBoard(t, anna).Issues[0]
+			if i.Task == nil || i.Task.State == "CREATED" {
+				t.Fatalf("the card does not show the work: %+v", i)
+			}
+			if yt.Seen("POST /api/issues/SHOP-1") > 0 && first == "button" {
+				t.Log("comments were written back") // the write-back is the usual one
+			}
+			for _, c := range []struct{ issue, body, code string }{
+				{"SHOP-2", `{}`, "issue_not_found"}, {"SHOP-77", `{}`, "issue_not_found"},
+				{"SHOP-1", `{"agent":"rm -rf"}`, "agent_unknown"}, {"SHOP-1", `{"repository":"evil/repo"}`, "repository_not_in_project"},
+			} {
+				if w := e.onBoard(t, anna, http.MethodPost, "issues/"+c.issue+"/run", c.body, ""); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), c.code) {
+					t.Errorf("%+v: %d %s", c, w.Code, w.Body)
+				}
+			}
+			if w := e.onBoard(t, auth.Principal{UserID: "eve"}, http.MethodPost, "issues/SHOP-1/run", `{}`, ""); w.Code != http.StatusNotFound {
+				t.Errorf("a stranger: %d", w.Code)
+			}
+		})
+	}
+}

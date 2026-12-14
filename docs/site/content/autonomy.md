@@ -1,3 +1,6 @@
+---
+icon: kindevai/autonomy
+---
 # What the agent may do alone
 
 By default the agent asks you before it starts a risky task and before it merges the result. Here you decide, for each

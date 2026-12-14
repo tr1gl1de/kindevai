@@ -68,6 +68,16 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
   line height at least 1.5, never justified [WCAG 1.4.8, AAA][w]. Nothing below 12 px. [HIG: 11 pt][h-type]
 - Icons come from one set (Lucide through `ui/Icon`), one meaning = one icon; a word stands beside it unless it is close,
   search, menu or an arrow. [NN/g][n-icon], [HIG][h-icon]
+- Icons show what is where (KIN-375). An icon marks a **place** (a section, a tab, the head of its page, a button that leads
+  there), a **kind of thing** in a mixed list, or a **state**; always the same one for the same meaning. [Nielsen 4][n],
+  [WCAG 3.2.4][w]
+  - Yes: "Waiting for you" has the tray in the menu, over the page and on its first tab; in its list the stamp, the barrier
+    and the cross tell decisions, blockers and failures apart.
+  - No: the same icon on every row of one kind, on every field, fact or heading of a card, in a link inside a sentence, or
+    twice in a row (the way back over a title that has it). There the words alone are clearer. [HIG][h-icon], [NN/g][n-icon]
+  - Neighbours differ by shape, not only by colour: `ui/icons.test.ts` compares them blurred at 16 px. [WCAG 1.4.1][w]
+  - The icon alone only where there is no room (a narrow rail): the name stays in the link and shows at the pointer and the
+    focus. [WCAG 4.1.2, 1.4.13][w]
 
 **Where the sources disagree**
 - *When to validate:* Carbon on blur, GOV.UK on submit. We follow GOV.UK: an error for an unfinished field disturbs.

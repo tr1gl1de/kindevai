@@ -20,7 +20,39 @@ type BoardHandler struct {
 	Boards *app.Boards
 	// ReadLimiter bounds the refreshes per user. nil = unlimited.
 	ReadLimiter *ratelimit.Limiter
-	Logger      *slog.Logger
+	// Runs starts the agent (KIN-379); RunLimiter bounds the runs per user, nil = unlimited.
+	Runs       *app.IssueRuns
+	RunLimiter *ratelimit.Limiter
+	Logger     *slog.Logger
+}
+
+// YouTrackRunChoices is GET …/youtrack/run-choices: what may be chosen before a run.
+type YouTrackRunChoices struct {
+	Agents []YouTrackAgentOffer `json:"agents"`
+	Plans  bool                 `json:"plans"` // a run starts planning; otherwise a project admin has to
+}
+
+// YouTrackAgentOffer is an AI CLI. Reason: not_allowed | no_machine | not_installed | signed_out | limit | address_check.
+type YouTrackAgentOffer struct {
+	Agent     string `json:"agent"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// YouTrackRunRequest is POST …/youtrack/issues/{issue}/run; both are optional.
+type YouTrackRunRequest struct {
+	Repository string `json:"repository"`
+	Agent      string `json:"agent"`
+}
+
+// YouTrackRunResult is its answer. Active: the issue's task was under way already; Waits: it has one that a project admin has
+// to plan. Nothing changed then.
+type YouTrackRunResult struct {
+	TaskID  string `json:"taskId"`
+	Created bool   `json:"created"`
+	Planned bool   `json:"planned"`
+	Active  bool   `json:"active"`
+	Waits   bool   `json:"waits"`
 }
 
 // YouTrackBoardStatus says where the issues come from and how old they are.
@@ -183,12 +215,18 @@ func (h *BoardHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/board/refresh", h.refresh)
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/issues", h.list)
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/issues/{issue}", h.issue)
+	mux.HandleFunc("GET /api/projects/{id}/youtrack/run-choices", h.runChoices)
+	mux.HandleFunc("POST /api/projects/{id}/youtrack/issues/{issue}/run", h.run)
 }
 
 func (h *BoardHandler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, app.ErrBoardClosed):
 		httpx.WriteError(w, http.StatusForbidden, "board_closed", "the Owner has not opened the YouTrack issues to the project's members")
+	case errors.Is(err, app.ErrStartLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "daily_start_limit", "you started the agent as often as a member may within 24 hours")
+	case errors.Is(err, app.ErrPlannerUnavailable):
+		httpx.WriteError(w, http.StatusServiceUnavailable, "planner_unavailable", "the planner is not available")
 	case errors.Is(err, domain.ErrIssueNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "issue_not_found", "no such issue")
 	default:
@@ -342,6 +380,44 @@ func detailView(s app.BoardStatus, d *domain.IssueDetail) *YouTrackIssueDetail {
 			Href: issueHref(s, l.IssueID), Here: strings.HasPrefix(l.IssueID, s.ShortName+"-")})
 	}
 	return out
+}
+
+func (h *BoardHandler) runChoices(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.Runs.Choices(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := YouTrackRunChoices{Agents: make([]YouTrackAgentOffer, 0, len(c.Agents)), Plans: c.Plans}
+	for _, a := range c.Agents {
+		out.Agents = append(out.Agents, YouTrackAgentOffer{Agent: a.Agent, Available: a.Available, Reason: a.Reason})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *BoardHandler) run(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if h.RunLimiter != nil && !h.RunLimiter.Allow(p.UserID) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
+		return
+	}
+	var req YouTrackRunRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	s, err := h.Runs.Run(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), req.Repository, req.Agent)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, YouTrackRunResult{TaskID: s.TaskID, Created: s.Created, Planned: s.Planned, Active: s.Active, Waits: s.Waits})
 }
 
 func (h *BoardHandler) access(w http.ResponseWriter, r *http.Request) {

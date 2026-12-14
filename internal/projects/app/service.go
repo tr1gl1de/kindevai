@@ -323,6 +323,11 @@ func (s *Service) Starter(ctx context.Context, projectID, userID string) (Starte
 	return out, err
 }
 
+// CanStartAgent reports whether an account may start agents in a project now. Trusted, like CanRunAI.
+func (s *Service) CanStartAgent(ctx context.Context, projectID, userID string) (bool, error) {
+	return s.can(ctx, projectID, userID, domain.Access.CanStartAgent)
+}
+
 // CanStartByTag reports whether automatic planning may start the account's tagged issues. Trusted, like CanRunAI.
 func (s *Service) CanStartByTag(ctx context.Context, projectID, userID string) (bool, error) {
 	return s.can(ctx, projectID, userID, domain.Access.CanStartByTag)

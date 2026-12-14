@@ -134,6 +134,10 @@ func (memAccess) CanManageAI(_ context.Context, projectID, userID string) (bool,
 	return projectID == "p1" && userID == "owner1", nil
 }
 
+func (a memAccess) CanStartAgent(ctx context.Context, projectID, userID string) (bool, error) {
+	return a.CanManageAI(ctx, projectID, userID)
+}
+
 func (a memAccess) CanStartByTag(ctx context.Context, projectID, userID string) (bool, error) {
 	return a.CanRunAI(ctx, projectID, userID)
 }

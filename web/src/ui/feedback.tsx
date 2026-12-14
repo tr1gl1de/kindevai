@@ -1,20 +1,33 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ToneIcon } from "./Badge";
 import { Button } from "./Button";
 import { CliText } from "./CliText";
+import { Icon, type IconNode } from "./Icon";
 import { Kibi, type KibiMood } from "./Kibi";
 import { Skeleton } from "./Skeleton";
 import { Spinner } from "./Spinner";
 
-/** Page heading that receives focus on mount, so route changes are announced and keyboard focus resets. */
-export function PageHeading({ children }: { children: ReactNode }) {
+/**
+ * The icon of the section on screen (KIN-375). The frame of the app fills it (app/AppShell, SettingsLayout), so a page has its
+ * section's icon without naming it.
+ */
+export const PlaceContext = createContext<IconNode | undefined>(undefined);
+
+/**
+ * Page heading that receives focus on mount, so route changes are announced and keyboard focus resets. Before it stands the
+ * icon of its section, the one of the menu (KIN-375); `icon` names another, null none.
+ */
+export function PageHeading({ icon, children }: { icon?: IconNode | null; children: ReactNode }) {
+  const here = use(PlaceContext);
+  const shown = icon === undefined ? here : icon;
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
     <h1 ref={ref} tabIndex={-1} className="page-heading">
-      {children}
+      {shown && <Icon of={shown} size={24} className="place-icon" />}
+      <span>{children}</span>
     </h1>
   );
 }

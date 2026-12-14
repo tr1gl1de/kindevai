@@ -127,3 +127,23 @@ func TestMiddlewareWrapsRoutes(t *testing.T) {
 		t.Fatal("security headers must wrap the middleware too")
 	}
 }
+
+// KIN-383: password managers open /.well-known/change-password and probe a name that must not exist.
+func TestWellKnown(t *testing.T) {
+	t.Parallel()
+	h := New(Options{Assets: testAssets()})
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		rec := do(t, h, m, "/.well-known/change-password")
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/account/security" {
+			t.Errorf("%s change-password = %d to %q", m, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := do(t, h, http.MethodPost, "/.well-known/change-password"); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST change-password = %d", rec.Code)
+	}
+	for _, p := range []string{"resource-that-should-not-exist-whose-status-code-should-not-be-200", "", "change-password/x"} {
+		if rec := do(t, h, http.MethodGet, "/.well-known/"+p); rec.Code != http.StatusNotFound {
+			t.Errorf("/.well-known/%s = %d, want 404", p, rec.Code)
+		}
+	}
+}

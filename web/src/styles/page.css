@@ -32,6 +32,19 @@
   font-size: var(--size-h1);
   line-height: var(--leading-h1);
 }
+/* KIN-375: the icon of the section, in the middle of the title's first line. */
+.page-heading:has(> .place-icon) {
+  display: flex;
+  gap: var(--space-12);
+}
+.page-heading > span {
+  min-width: 0;
+}
+.place-icon {
+  flex: none;
+  height: var(--leading-h1);
+  color: var(--accent);
+}
 .page-heading:focus {
   outline: none;
 }

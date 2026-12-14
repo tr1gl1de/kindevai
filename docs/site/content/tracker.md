@@ -1,3 +1,6 @@
+---
+icon: kindevai/tracker
+---
 # Board or YouTrack
 
 Every project takes its tasks from **one** place. You can change it later.

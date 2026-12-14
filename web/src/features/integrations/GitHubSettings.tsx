@@ -8,6 +8,7 @@ import { Command } from "../../ui/Command";
 import { CopyButton } from "../../ui/CopyButton";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField, TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
@@ -263,16 +264,13 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
           clear("privateKey");
         }}
       />
-      <TextField
+      <SecretField
         ref={register("webhookSecret")}
         label={t("github.webhookSecret")}
         hint={generated ? t("github.generatedSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
         keepHint
         error={errors.webhookSecret}
-        type={generated ? "text" : "password"}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
+        revealed={generated}
         value={webhookSecret}
         onChange={(e) => {
           setWebhookSecret(e.target.value);

@@ -13,6 +13,7 @@ import (
 
 // memRepo is an in-memory Repository with the same optimistic-concurrency contract as the SQLite one.
 type memRepo struct {
+	released  map[string]bool // tasks that let go of their YouTrack issue
 	mu        sync.Mutex
 	tasks     map[string]domain.Task
 	revisions map[string]domain.PlanRevision // taskID/number
@@ -63,7 +64,7 @@ func (r *memRepo) CreateTask(_ context.Context, t *domain.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, o := range r.tasks {
-		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue ||
+		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue && !r.released[o.ID] ||
 			t.LocalIssueID != "" && o.LocalIssueID == t.LocalIssueID {
 			return ErrDuplicateIssue
 		}
@@ -77,7 +78,7 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, t := range r.tasks {
-		if t.ProjectID == projectID && t.YouTrackIssue == issue {
+		if t.ProjectID == projectID && t.YouTrackIssue == issue && !r.released[t.ID] {
 			return t, nil
 		}
 	}
@@ -103,6 +104,16 @@ func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Ta
 		}
 	}
 	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) ReleaseIssue(_ context.Context, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.released == nil {
+		r.released = map[string]bool{}
+	}
+	r.released[taskID] = true
+	return nil
 }
 
 func (r *memRepo) UnlinkLocalIssue(_ context.Context, taskID string) error {

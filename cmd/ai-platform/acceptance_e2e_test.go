@@ -304,7 +304,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	intake.planWith(apv.Workflow)
 	intake.HTTP.Register(api)
-	newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, logger).Register(api)
+	newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, intake, nil, logger).Register(api)
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
 	runnerID, _ := cp.seed(t, "p1")
 	other := cp.enrollRunner(t, "p1")

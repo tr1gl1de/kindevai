@@ -470,3 +470,76 @@ func (a access) Starter(_ context.Context, projectID, userID string) (app.Starte
 	manager := role == app.RoleOwner || role == app.RoleProjectAdmin
 	return app.Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter", MayBePlanned: manager || role == "starter"}, nil
 }
+
+type thinkingOf struct {
+	t         app.AttemptThinking
+	forgotten int
+}
+
+func (o *thinkingOf) Thinking(string, int64, int64) (app.AttemptThinking, bool) {
+	return o.t, o.t.State != ""
+}
+func (o *thinkingOf) Forget(string, int64) { o.forgotten++ }
+
+// KIN-371: the live thinking of a running attempt is for whoever may read its log, as plain text that nobody caches;
+// once the attempt ended it is deleted.
+func TestAttemptThinkingAPI(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	svc.Runners = onePool{}
+	ctx := t.Context()
+	var d DetailView
+	call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"Think"}`, &d)
+	id := d.Task.ID
+	call(t, srv, "owner", "POST", "/api/tasks/"+id+"/mock-run", `{"scenario":"fail"}`, nil)
+	if err := svc.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	call(t, srv, "member", "GET", "/api/tasks/"+id, "", &d)
+	s := d.Execution.Steps[0]
+	path := "/api/tasks/" + id + "/steps/" + s.ID + "/attempts/" + strconv.FormatInt(s.Fence, 10) + "/thinking"
+	get := func(who, path string) (int, ThinkingView) {
+		var v ThinkingView
+		return call(t, srv, who, "GET", path, "", &v), v
+	}
+	if err := svc.StartStepAt(ctx, s.ID, "r1", s.Fence, time.Now(), "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if c, v := get("member", path); c != http.StatusOK || v.State != "off" {
+		t.Fatalf("switched off: %d %+v", c, v)
+	}
+	live := &thinkingOf{}
+	svc.Thinking = live
+	if c, v := get("member", path); c != http.StatusOK || v.State != "none" {
+		t.Fatalf("an older runner: %d %+v", c, v)
+	}
+	live.t = app.AttemptThinking{State: app.ThinkingText, Text: "<b>hm</b>", Next: 9, Active: true}
+	if c, v := get("member", path); c != http.StatusOK || v != (ThinkingView{State: "text", Text: "<b>hm</b>", Next: 9, Active: true}) {
+		t.Fatalf("running: %d %+v", c, v)
+	}
+	if c, v := get("member", path+"?peek=1"); c != http.StatusOK || v.Text != "" || !v.Active {
+		t.Fatalf("peek: %d %+v", c, v)
+	}
+	if c, v := get("stranger", path); c != http.StatusNotFound || v.Text != "" {
+		t.Fatalf("a person without the project: %d %+v", c, v)
+	}
+	if c, _ := get("member", strings.Replace(path, "/attempts/", "/attempts/9", 1)); c != http.StatusNotFound {
+		t.Fatalf("another attempt: %d", c)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, auth.Principal{UserID: "owner", Owner: true}), http.MethodGet, path, nil)
+	mux := http.NewServeMux()
+	(&Handler{Service: svc}).Register(mux)
+	if mux.ServeHTTP(rec, req); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	if c, _ := get("member", path+"?after=x"); c == http.StatusOK {
+		t.Fatal("a position that is no number")
+	}
+	if err := svc.FailStepAt(ctx, s.ID, "r1", s.Fence, "exit 1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c, v := get("member", path); c != http.StatusOK || v.State != "ended" || v.Text != "" || live.forgotten != 1 {
+		t.Fatalf("ended: %d %+v, forgotten %d", c, v, live.forgotten)
+	}
+}

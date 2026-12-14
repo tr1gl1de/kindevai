@@ -16,6 +16,8 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
+import { Icon } from "../../ui/Icon";
+import { projectsIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
 
@@ -126,6 +128,7 @@ function NewInvitation({ onClose, onCreated }: { onClose: () => void; onCreated:
         ) : (
           <EmptyState title={t("invitations.noProjects")} mood="none">
             <Link className={buttonClass("primary")} to="/projects">
+              <Icon of={projectsIcon} />
               {t("invitations.toProjects")}
             </Link>
           </EmptyState>

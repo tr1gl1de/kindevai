@@ -7,7 +7,8 @@ import { Card } from "../ui/Card";
 import { Checkbox, Radio, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
 import { ExternalLink } from "../ui/ExternalLink";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
+import * as icons from "../ui/icons";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
 import { Progress } from "../ui/Progress";
@@ -18,7 +19,6 @@ import { Tag } from "../ui/Tag";
 import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
-const ICONS: readonly IconName[] = ["chevronDown", "chevronRight", "chevronUp", "panel", "signOut", "search", "filter"];
 const VARIANTS: readonly ButtonVariant[] = ["primary", "secondary", "ghost", "danger"];
 /** Every atom of web/src/ui in every state (KIN-333). */
 export function Atoms({ s }: { s: Strings }) {
@@ -285,9 +285,9 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
         </Part>
         <Part name="Icon, RelativeTime">
-          {ICONS.map((name) => (
-            <Specimen key={name} label={name}>
-              <Icon name={name} />
+          {Object.entries(icons).map(([name, icon]) => (
+            <Specimen key={name} label={name.replace(/Icon$/, "")}>
+              <Icon of={icon} />
             </Specimen>
           ))}
           <Specimen label={s.time}>

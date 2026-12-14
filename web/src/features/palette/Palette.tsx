@@ -8,6 +8,7 @@ import { navPath, navSections } from "../../app/navigation";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { addIcon, searchIcon } from "../../ui/icons";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/queries";
@@ -83,7 +84,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
 
   const projectName = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
   const canCreate = (projects.data ?? []).some((p) => p.myRole === "owner" || p.myRole === "project_admin");
-  const plus = <Icon className="nav-icon" strokeWidth={1.75}><path d="M12 5v14M5 12h14" /></Icon>;
+  const plus = <Icon of={addIcon} className="nav-icon" />;
   const page = (to: string, label: string, icon: ReactNode, hint?: string): Row => ({ id: `page:${to}`, to, label, icon, hint });
 
   const groups: Group<Row>[] = [
@@ -138,7 +139,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
         page("/queues", t("queues.title"), <NavIcon page="agents" />),
         ...(owner
           ? sections.map((s) =>
-              page(s.to, t(`settings.${s.name}`), <Icon className="nav-icon" strokeWidth={1.75}>{s.icon}</Icon>, t(`settings.${s.name}Hint`)))
+              page(s.to, t(`settings.${s.name}`), <Icon of={s.icon} className="nav-icon" />, t(`settings.${s.name}Hint`)))
           : []),
         page("/account/security", t("nav.security"), <NavIcon page="security" />),
         page("/account/notifications", t("nav.notifications"), <NavIcon page="alerts" />),
@@ -175,7 +176,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
       )}
       <Command className="palette" label={t("palette.label")} shouldFilter={false} vimBindings={false} value={current} onValueChange={setChosen} onKeyDown={onKeyDown}>
         <div className="palette-field">
-          <Icon name="search" />
+          <Icon of={searchIcon} />
           <CommandInput
             ref={input}
             value={query}

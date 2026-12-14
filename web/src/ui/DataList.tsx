@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DescriptionList } from "./DescriptionList";
 import type { Column, RowDetails } from "./DataTable";
 import { Icon } from "./Icon";
+import { openIcon } from "./icons";
 import type { ListMotion } from "./motion/useListMotion";
 
 /** A value worth a place in the line of facts: not what a column renders for "nothing". */
@@ -105,7 +106,7 @@ export function DataList<T>({ caption, columns, rows, rowKey, rowHref, rowId, de
                 aria-labelledby={details ? undefined : `${toggleId} ${titleId}`}
                 onClick={() => onToggle(key)}
               >
-                <Icon name="chevronDown" className="details-chevron" />
+                <Icon of={openIcon} className="details-chevron" size={16} />
               </button>
             )}
             {expanded && (details || rest.length > 0) && (

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Glyph } from "../../app/NavIcon";
+import { Icon } from "../../ui/Icon";
 import { PageHeading } from "../../ui/feedback";
 import { sections } from "./sections";
 import "./settingsHub.css";
@@ -14,7 +14,7 @@ export function SettingsPage() {
       <ul className="plain-list settings-list">
         {sections.map(({ name, to, icon }) => (
           <li key={name} className="card">
-            <Glyph>{icon}</Glyph>
+            <Icon of={icon} className="nav-icon" />
             <Link to={to} aria-describedby={`settings-${name}`}>
               {t(`settings.${name}`)}
             </Link>

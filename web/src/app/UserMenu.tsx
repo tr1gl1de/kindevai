@@ -10,6 +10,7 @@ import { Select } from "../ui/Input";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
 import { Icon } from "../ui/Icon";
+import { openIcon, signOutIcon } from "../ui/icons";
 
 /**
  * The header's user menu (KIN-157): a disclosure button (avatar initials and login) whose panel holds who is signed in,
@@ -67,7 +68,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         <Avatar name={me.login} />
         <span className="visually-hidden">{t("userMenu.label")}:</span>{" "}
         <span className="user-menu-login">{me.login}</span>
-        <Icon name="chevronDown" className="user-menu-chevron" />
+        <Icon of={openIcon} className="user-menu-chevron" size={16} />
       </BareButton>
       {open && (
         <section id={id} aria-label={name} className="user-menu-panel">
@@ -91,7 +92,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             {themeChoice && <ThemeSwitcher />}
           </div>
           <BareButton className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            <Icon name="signOut" className="nav-icon" strokeWidth={1.75} />
+            <Icon of={signOutIcon} className="nav-icon" />
             {t("login.signOut")}
           </BareButton>
         </section>

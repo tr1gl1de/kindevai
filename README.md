@@ -1254,8 +1254,8 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
    private key** at the bottom of **General**.
 7. Copy the **App ID** from the App's **General** page (not the Client ID).
 8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
-   **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
+9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
+   App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
     `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
     on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
@@ -1656,7 +1656,8 @@ logo artwork; identifiers such as `kindevai-runner` keep their spelling). Palett
 Charcoal `#242420` (text), Cream `#F9F6EC` (background), Sage `#899680` (supporting graphics). Use
 `docs/brand/lockup-light.svg` on light backgrounds and `lockup-dark.svg` on dark ones; do not stretch, recolour or
 set the wordmark in a font. The web UI uses Nunito Sans and JetBrains Mono, bundled from Fontsource (SIL Open Font
-License 1.1) — the browser never loads fonts from a third-party CDN.
+License 1.1) — the browser never loads fonts from a third-party CDN. Icons are
+[Lucide](https://lucide.dev) (ISC); its notice ships with the app as `/third-party-licenses.txt`.
 
 ## License
 

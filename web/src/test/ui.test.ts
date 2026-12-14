@@ -67,9 +67,9 @@ describe("shared components", () => {
     expect(base).toMatch(/\n\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
   });
 
-  // KIN-270: one icon module; brand art and charts draw their own.
+  // KIN-270: one icon module; brand art, charts and another company's mark draw their own. Shapes: ui/icons.test.ts.
   it("draws every icon with ui/Icon", () => {
-    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);
+    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx", "features/telegram/TelegramLoginButton.tsx"]);
     const offenders = (readdirSync(src, { recursive: true }) as string[])
       .map((f) => f.replaceAll("\\", "/"))
       .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx") && !own.has(f))

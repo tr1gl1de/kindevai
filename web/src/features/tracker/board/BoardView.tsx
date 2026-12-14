@@ -33,6 +33,7 @@ import { useCardMotion, useChangedCards } from "./motion";
 import { QuickCreate } from "./QuickCreate";
 import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
+import { dragIcon } from "../../../ui/icons";
 
 /** Phones show one column at a time with a column switcher (RFC §6); the same layout in the Telegram Mini App. */
 export const ONE_COLUMN_QUERY = "(max-width: 767.98px)";
@@ -664,15 +665,9 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
         onKeyUp={(e) => e.key === " " && e.preventDefault()} // Firefox clicks a button on Space's keyup
         onClick={(e) => events.click(card, e)}
       >
-        <Grip />
+        <Icon of={dragIcon} />
       </BareButton>
       <Menu label={t("board.moveMenu", { key: card.key })} items={items} />
     </div>
   );
 }
-
-const Grip = () => (
-  <Icon strokeWidth={3.6}>
-    <path d="M8.4 6h.01M15.6 6h.01M8.4 12h.01M15.6 12h.01M8.4 18h.01M15.6 18h.01" />
-  </Icon>
-);

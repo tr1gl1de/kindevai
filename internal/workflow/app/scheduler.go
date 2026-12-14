@@ -82,6 +82,9 @@ type Assignment struct {
 	// ForbiddenFiles are every plan chat attachment of the task (KIN-229; purged ones too): a publish attempt's
 	// runner refuses to push work that contains a copy of one.
 	ForbiddenFiles []FileDigest
+	// Reads are other repositories of the project the attempt's AI CLI may read (KIN-329): names only, the credentials are
+	// issued right before sending, if the Owner's switch is still on.
+	Reads []string
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -341,6 +344,10 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				// its test evidence).
 				continue
 			}
+			reads, err := s.mayRead(ctx, t.ProjectID, c)
+			if err != nil {
+				continue // as above: the next pass asks again
+			}
 			l, err := e.ClaimStep(st.ID, c.ID, claim, now, s.leaseTTL())
 			if errors.Is(err, domain.ErrParallelismLimit) {
 				break
@@ -348,7 +355,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads)
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -500,27 +507,32 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // implementer's prompt (plan step, test command, fix feedback) or the reviewer's (the work base..head, the runner's
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
-	choice domain.AgentChoice, fence int64) Assignment {
+	choice domain.AgentChoice, fence int64, mayRead bool) Assignment {
 	earlier := e.EarlierSteps(plan, ps)
+	var others []string
+	if mayRead {
+		others = plan.ReadsOf(ps)
+	}
+	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, earlier)}
+		Prompt: domain.StepPrompt(t, plan, ps, earlier, reads), Reads: others}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:
 		// KIN-36: push exactly the reviewed head; the runner derives the branch from the task and step.
 		impl, _ := st.LastImplementation()
-		a.Role, a.Model, a.Prompt, a.DiffHead = domain.StepRolePublisher, "", "", impl.HeadSHA
+		a.Role, a.Model, a.Prompt, a.DiffHead, a.Reads = domain.StepRolePublisher, "", "", impl.HeadSHA, nil
 	case st.Phase == domain.PhaseReview:
 		impl, _ := st.LastImplementation()
 		a.Role, a.DiffBase, a.DiffHead = domain.StepRoleReviewer, impl.BaseSHA, impl.HeadSHA
 		a.Prompt = domain.ReviewPrompt(domain.ReviewInput{Task: t, Plan: plan, Step: ps,
 			Handoff: domain.ParseHandoff(impl.Report.Result), Files: impl.Files, Tests: impl.Tests, BaseSHA: impl.BaseSHA,
-			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier})
+			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads})
 	default:
 		a.TestCommand, a.BranchHead = st.TestCommand, st.PublishedHead()
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
-			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier})
+			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads})
 	}
 	return a
 }

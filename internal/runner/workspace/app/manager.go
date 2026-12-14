@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
@@ -186,6 +188,9 @@ type Manager struct {
 	MinFree uint64 // free space needed to prepare one (0: none)
 	// MaxPreparing bounds the preparations running at once (DefaultMaxPreparing when zero); more wait, queued.
 	MaxPreparing int
+	// ReadsTimeout bounds PrepareReads (DefaultReadsTimeout when zero).
+	ReadsTimeout time.Duration
+	Logger       *slog.Logger // nil: discarded
 
 	mu   sync.Mutex
 	held map[string]func() // step/fence → unlock
@@ -399,6 +404,7 @@ const SnapshotMessage = "kindevai: uncommitted changes at the end of attempt %s/
 // for an attempt without a workspace or one already finished. On an error the worktree is kept (never delete
 // work that was not saved to the branch).
 func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result, error) {
+	m.removeReads(step, fence) // first: they go whatever becomes of the worktree
 	meta, ok, err := m.Store.LoadMeta(step, fence)
 	if err != nil || !ok {
 		return nil, err

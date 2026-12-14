@@ -36,7 +36,7 @@ func Snapshot(p wf.Plan) domain.PlanSnapshot {
 		Migrations: p.Migrations, Docs: p.Docs}
 	for _, s := range p.Steps {
 		out.Steps = append(out.Steps, domain.StepSnapshot{Key: s.Key, Title: s.Title, Repository: s.Repository,
-			Role: s.Role, Scope: s.Scope, DependsOn: s.DependsOn, Capabilities: s.Capabilities})
+			Role: s.Role, Scope: s.Scope, DependsOn: s.DependsOn, Capabilities: s.Capabilities, Reads: s.Reads})
 	}
 	for _, name := range p.TouchedRepositories() {
 		out.Repositories = append(out.Repositories, domain.RepositorySnapshot{Name: name, Why: p.RepositoryReason(name)})

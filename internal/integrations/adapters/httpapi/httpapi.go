@@ -25,7 +25,7 @@ type Handler struct {
 	Service *app.Service
 	GitHub  *app.GitHubService // nil: the GitHub routes answer 404
 	Logger  *slog.Logger
-	// StepUp guards creating the GitHub App from a manifest (nil: refused); SessionHash names the caller's session.
+	// StepUp guards creating the GitHub App from a manifest and letting agents read a project's other repositories (nil: refused); SessionHash names the caller's session.
 	StepUp      StepUpFunc
 	SessionHash func(*http.Request) []byte
 
@@ -206,6 +206,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)
+	mux.HandleFunc("GET /api/projects/{id}/read-access", h.readAccess)
+	mux.HandleFunc("PUT /api/projects/{id}/read-access", h.setReadAccess)
 	mux.HandleFunc("POST /api/webhooks/github", h.webhook)
 	h.registerManifest(mux)
 }

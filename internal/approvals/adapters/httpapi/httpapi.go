@@ -65,6 +65,7 @@ type StepView struct {
 	Scope        []string `json:"scope"`
 	DependsOn    []string `json:"dependsOn"`
 	Capabilities []string `json:"capabilities"`
+	Reads        []string `json:"reads"` // other repositories the step looks at (KIN-329)
 }
 
 // PlanView is a plan as the planner proposed it.
@@ -248,7 +249,7 @@ func revisionView(r app.RevisionRef) RevisionView {
 	}
 	for _, s := range r.Plan.Steps {
 		v.Plan.Steps = append(v.Plan.Steps, StepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.Role,
-			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})
+			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities), Reads: orEmpty(s.Reads)})
 	}
 	return v
 }

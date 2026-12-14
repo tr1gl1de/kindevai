@@ -31,12 +31,14 @@ type fakeBoxes struct {
 	mu        sync.Mutex
 	opened    int
 	argv      [][]string
+	readOnly  []string // of the last box
 }
 
-func (f *fakeBoxes) Open(context.Context, egress.BoxRequest) (egress.Box, error) {
+func (f *fakeBoxes) Open(_ context.Context, r egress.BoxRequest) (egress.Box, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opened++
+	f.readOnly = r.ReadOnly
 	return &fakeBox{f: f}, nil
 }
 
@@ -83,6 +85,7 @@ type wiringFixture struct {
 	boxes  *fakeBoxes
 	events func() ([]string, []protocol.Failure)
 	ran    string // the file the fake CLI writes its arguments to
+	data   string // the runner's data directory
 }
 
 // newWiringFixture wires an executor exactly like the daemon (newExecutor + wireAgents) with a fake `claude` on
@@ -167,7 +170,7 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 		}
 		return kinds, fails
 	}
-	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran}
+	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path()}
 }
 
 func cliAssign(bypass bool) sessiondomain.Assignment {

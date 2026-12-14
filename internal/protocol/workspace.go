@@ -50,6 +50,8 @@ type WorkspacePrepared struct {
 	BaseSHA               string            `json:"baseSha"`
 	Instructions          []InstructionFile `json:"instructions"`
 	InstructionsTruncated bool              `json:"instructionsTruncated,omitempty"`
+	// Reads are the other repositories the assignment named for reading (KIN-329).
+	Reads []ReadReport `json:"reads,omitempty"`
 }
 
 // ChangedFile is one path the attempt changed against the base: Status A (added), M (modified), D (deleted),

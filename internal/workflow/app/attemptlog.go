@@ -67,6 +67,7 @@ type WorkspacePrepared struct {
 	BaseSHA               string
 	Instructions          []InstructionFile
 	InstructionsTruncated bool
+	Reads                 []RepositoryRead // KIN-329
 }
 
 // WorkspaceChanges is what the attempt changed against the base (workspace.changes): Files lists at most what fit
@@ -159,4 +160,14 @@ func (s *Service) attemptVisible(ctx context.Context, p auth.Principal, taskID, 
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// RepositoryRead is another repository an attempt's agent could read: the commit it got a copy of, or why it got none (a
+// protocol.ReadMissing code). LeftOut counts the files the copy does not hold.
+type RepositoryRead struct {
+	Repository string
+	Branch     string
+	SHA        string
+	LeftOut    int
+	Missing    string
 }

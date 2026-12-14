@@ -4497,6 +4497,8 @@ export const en = {
       integration_repository_added: "Repository added",
       integration_repository_updated: "Repository updated",
       integration_repository_removed: "Repository removed",
+      integration_read_access_on: "Agents may read the project's other repositories",
+      integration_read_access_off: "Agents may no longer read the project's other repositories",
       integration_github_configured: "GitHub App configured",
       integration_github_disconnected: "GitHub App disconnected",
       integration_github_check_requested: "GitHub App test requested",

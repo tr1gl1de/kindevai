@@ -196,6 +196,9 @@ var _ sessionapp.Sandbox = (*nsbox.Box)(nil)
 
 func (c confiner) Confine(ctx context.Context, a sessiondomain.Assignment, dir, workdir string) (sessionapp.Sandbox, error) {
 	r := egress.BoxRequest{Dir: dir, Workdir: workdir}
+	if a.Readable.Dir != "" {
+		r.ReadOnly = []string{a.Readable.Dir}
+	}
 	if a.CLI() {
 		if _, strict, err := c.s.StrictProfile(ctx, a.Project, a.Adapter); err == nil && strict {
 			if err := c.exits.StrictReady(a.Project, a.Adapter); err != nil {

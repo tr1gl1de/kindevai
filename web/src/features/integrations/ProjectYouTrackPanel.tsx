@@ -27,6 +27,7 @@ import {
   type IntakeEntry,
   type ProjectYouTrack,
   type TaskStateName,
+  type YouTrackBinding as Binding,
 } from "./intakeApi";
 import "./integrations.css";
 
@@ -59,6 +60,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
       {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
       {data.isSuccess && data.data.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
       {binding && <LocalTrackerNote project={project} />}
+      {binding && <WaitingNote waiting={data.data?.waiting} binding={binding} />}
       <div className="system-rows">
         {isOwner && link.isSuccess && (
           <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
@@ -73,7 +75,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
             </Row>
             <div className="system-row">
               <p aria-live="polite">
-                {t("intake.statusTitle")}: <StateText state={data.data.status} />{" "}
+                {t("intake.statusTitle")}: {data.data.waiting && data.data.status === "ok" ? t(`intake.state_${data.data.waiting}`) : <StateText state={data.data.status} />}{" "}
                 <span className="muted">
                   {data.data.lastPolledAt
                     ? t("intake.lastPolled", { date: formatDateTime(data.data.lastPolledAt, i18n.language) })
@@ -133,6 +135,19 @@ function States({ states }: { states: Record<string, string> }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** KIN-348: YouTrack knows no such tag or project, or hides it from the token's user. Nothing is broken; the text says what to do. */
+function WaitingNote({ waiting, binding }: { waiting: ProjectYouTrack["waiting"]; binding: Binding }) {
+  const { t } = useTranslation();
+  if (waiting !== "tag_missing" && waiting !== "project_missing") return null;
+  const names = { tag: binding.triggerTag, shortName: binding.shortName };
+  return (
+    <div className="card warn">
+      <p>{t(`intake.${waiting}`, names)}</p>
+      <p>{t(`intake.${waiting}_how`, names)}</p>
     </div>
   );
 }

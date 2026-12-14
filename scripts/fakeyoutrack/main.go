@@ -1,6 +1,8 @@
 // Command fakeyoutrack is a read-only YouTrack with generated issues, for scripts/measure-tracker.sh (KIN-253): the
 // projects and sizes are its arguments, e.g. `fakeyoutrack -addr 127.0.0.1:18099 BOARD=2000 BIG=10000`. Every fifth issue
-// is blocked by the one before it; each has a description and two comments. It accepts any token and refuses writes.
+// is blocked by the one before it; each has a description and two comments. It accepts any token and refuses writes. As in
+// the real one, a search that names an unknown project or tag is HTTP 400 (KIN-348); the tags that exist are lines of the
+// file -tags, read on every request, next to the generated area-0…area-6.
 package main
 
 import (
@@ -10,10 +12,15 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// term is a project or tag named in a search.
+var term = regexp.MustCompile(`(project|tag): \{([^}]*)\}`)
 
 var states = []string{"Backlog", "To do", "Develop", "Review"}
 
@@ -39,6 +46,7 @@ func issue(project string, pid, n int) map[string]any {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18099", "listen address")
+	tagFile := flag.String("tags", "", "file with the tags that exist, one per line")
 	flag.Parse()
 	type project struct {
 		name string
@@ -53,6 +61,20 @@ func main() {
 		}
 		projects = append(projects, project{name, n})
 	}
+	unknown := func(query string) bool {
+		file, _ := os.ReadFile(*tagFile) // none: only the generated tags exist
+		tags := strings.Split(string(file), "\n")
+		for _, m := range term.FindAllStringSubmatch(query, -1) {
+			known := m[1] == "tag" && (slices.Contains(tags, m[2]) || strings.HasPrefix(m[2], "area-"))
+			for _, p := range projects {
+				known = known || m[1] == "project" && p.name == m[2]
+			}
+			if !known {
+				return true
+			}
+		}
+		return false
+	}
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -61,12 +83,29 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
 		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/users/me":
+			_ = enc.Encode(map[string]any{"login": "robot"})
+			return
+		case "/api/admin/projects":
+			out := []any{}
+			for pid, p := range projects {
+				out = append(out, map[string]any{"id": "0-" + strconv.Itoa(pid), "shortName": p.name, "name": p.name, "archived": false})
+			}
+			_ = enc.Encode(out)
+			return
+		}
+		if r.URL.Path == "/api/issues" && unknown(q.Get("query")) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = enc.Encode(map[string]any{"error": "Bad Request", "error_description": "Can't parse search query"})
+			return
+		}
 		if r.URL.Path == "/api/issues" {
 			skip, _ := strconv.Atoi(q.Get("$skip"))
 			top, _ := strconv.Atoi(q.Get("$top"))
 			out := []any{}
 			for pid, p := range projects {
-				if strings.Contains(q.Get("query"), "{"+p.name+"}") {
+				if strings.Contains(q.Get("query"), "project: {"+p.name+"}") && !strings.Contains(q.Get("query"), "tag: {") {
 					for n := skip + 1; n <= min(p.size, skip+top); n++ {
 						out = append(out, issue(p.name, pid, n))
 					}

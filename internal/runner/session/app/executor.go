@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
+	"github.com/tr1gl1de/kindevai/internal/platform/thoughts"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -178,6 +179,8 @@ type Executor struct {
 	// TestsTimeout bounds the review loop's test run after an implementer's CLI (KIN-35; 0: agent-exec's default).
 	TestsTimeout time.Duration
 	Logger       *slog.Logger
+	// Thoughts takes the CLIs' thinking to show it live (KIN-371); nil: it is dropped.
+	Thoughts *Thoughts
 	// KnownSecrets returns secret values the runner holds besides the assignment's git token (proxy passwords,
 	// KIN-77); they are masked in the attempt's output and failure reasons by exact match.
 	KnownSecrets func() []string
@@ -577,7 +580,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 		perms = domain.PermissionsReadOnly // a reviewer only reads, whatever else was asked (KIN-35)
 	}
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
-		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil}
+		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
+		ShowThinking: x.Thoughts.Wanted()}
 	if len(a.Delivered.Files) > 0 { // the attachments (KIN-124): readable outside the worktree, listed in the prompt
 		req.AddDirs = []string{a.Delivered.Dir}
 		if sandbox != nil { // an archive is parsed and unpacked only inside the sandbox
@@ -637,7 +641,11 @@ func (x *Executor) reviewPrompt(a domain.Assignment, workdir string) string {
 // the offsets reached are recorded for a restart. A follower that cannot start is logged and nil.
 func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout, stderr io.Writer) AgentFollower {
 	k := r.key()
-	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr,
+	var onThought func(thoughts.Piece)
+	if x.Thoughts != nil {
+		onThought = x.Thoughts.begin(k, r.known)
+	}
+	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
 		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) },
 		Progress: func(o domain.OutputOffsets) {
 			if x.closed.Load() {
@@ -648,6 +656,7 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 			}
 		}})
 	if err != nil {
+		x.Thoughts.end(k)
 		x.logger().Error("following the CLI's output", "step", k.step, "fence", k.fence, "err", err)
 		return nil
 	}
@@ -1368,6 +1377,7 @@ func (x *Executor) watch(r *run) {
 			x.mu.Unlock()
 			v := r.follower.Finish(exit, cancelled)
 			res = &v
+			x.Thoughts.end(r.key())
 		}
 		summary := ""
 		if r.sandbox != nil {

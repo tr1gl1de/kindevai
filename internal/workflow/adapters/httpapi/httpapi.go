@@ -346,6 +346,11 @@ type DetailView struct {
 	Docs        *DocsView        `json:"docs"`
 	// Artifacts are the files the task's attempts returned (KIN-131), newest first; each names its step and fence.
 	Artifacts []ArtifactView `json:"artifacts"`
+	// Description and Files are what the person gave with the task (KIN-368); a task with a card has its files there.
+	// CanAddFiles: the reader manages the task and it was not planned yet.
+	Description string           `json:"description,omitempty"`
+	Files       []AttachmentView `json:"files"`
+	CanAddFiles bool             `json:"canAddFiles,omitempty"`
 }
 
 // PublicationView is the task's YouTrack write-back: pending writes are awaiting publication (retried while
@@ -569,6 +574,8 @@ type CreateRequest struct {
 	ProjectID  string `json:"projectId"`
 	Title      string `json:"title"`
 	Repository string `json:"repository,omitempty"` // where planning starts; "": the project's main one (KIN-325)
+	// Description is what the person wants (KIN-368, Markdown); on the built-in board it becomes the card's.
+	Description string `json:"description,omitempty"`
 }
 
 // MockRunRequest is POST /api/tasks/{id}/mock-run.
@@ -596,6 +603,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/merge-without-ci", h.mergeWithoutCI)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
+	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
 	h.registerDiscussion(mux)
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
@@ -712,7 +720,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
-		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts)}
+		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
+		Files: attachmentViews(d.Files, h.now()), CanAddFiles: d.CanAddFiles}
 	if d.Revision != nil {
 		v.Revision = revisionView(*d.Revision)
 	}
@@ -742,7 +751,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title, req.Repository)
+	t, err := h.Service.CreateTaskAs(r.Context(), p, app.ManualTask{ProjectID: req.ProjectID, Title: req.Title,
+		Description: req.Description, Repository: req.Repository})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -919,6 +929,41 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 			Data: e.Data, Bytes: e.Bytes, Reason: e.Reason, Omitted: e.Omitted})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// ThinkingView is GET …/attempts/{fence}/thinking (KIN-371): the last part of what the attempt's agent thinks, live
+// only, plain untrusted text. State: text | waiting | hidden | none | ended | off. Text starts at from: later than
+// after= when the older part is gone; ask on with after=next. With peek=1 the text is left out.
+type ThinkingView struct {
+	State  string `json:"state"`
+	Text   string `json:"text,omitempty"`
+	From   int64  `json:"from"`
+	Next   int64  `json:"next"`
+	Active bool   `json:"active"`
+}
+
+func (h *Handler) thinking(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	fence, ok := nonNegative(w, "fence", r.PathValue("fence"))
+	if !ok {
+		return
+	}
+	after, ok := nonNegative(w, "after", r.URL.Query().Get("after"))
+	if !ok {
+		return
+	}
+	t, err := h.Service.AttemptThinking(r.Context(), p, r.PathValue("id"), r.PathValue("step"), fence, after)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if r.URL.Query().Get("peek") == "1" {
+		t.Text = ""
+	}
+	httpx.WriteJSON(w, http.StatusOK, ThinkingView(t)) // Cache-Control: no-store
 }
 
 func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {

@@ -130,6 +130,12 @@ func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, request
 		run.Context.Note = "the issue text is unavailable (YouTrack is not connected); plan from the title and the repository"
 	case issue.Provider == domain.IssueProviderLocal:
 		run.Context = s.localIssueContext(ctx, t.ProjectID, issue)
+	case issue.IsZero():
+		text, err := s.Repo.TaskDescription(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		run.Context = domain.PlanningContext{IssueText: text}.Bounded()
 	}
 	if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
 		return err
@@ -366,11 +372,15 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
+		files, err := s.requestFiles(ctx, t) // the card's (KIN-250) or the task's own, delivered like the plan chat's
+		if err != nil {
 			return err
 		}
-		files, err := s.cardFiles(ctx, t) // the card's files (KIN-250), delivered like the plan chat's
-		if err != nil {
+		run.Files = make([]string, len(files))
+		for i, f := range files {
+			run.Files[i] = f.ID
+		}
+		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
 			return err
 		}
 		reads, err := s.plannerReads(ctx, t.ProjectID, c, repos, start)
@@ -885,18 +895,18 @@ func (s *Service) PlannerSession(ctx context.Context, taskID string) (PlannerSes
 	return PlannerSession{Session: run.Session, RunnerID: run.SessionRunner, Agent: run.SessionAgent}, nil
 }
 
-// planningVisible checks that the planning attempt (step, fence) belongs to the task.
-func (s *Service) planningVisible(ctx context.Context, taskID, stepID string, fence int64) error {
+// planningRunning checks that the planning attempt (step, fence) belongs to the task, and tells whether it still runs.
+func (s *Service) planningRunning(ctx context.Context, taskID, stepID string, fence int64) (bool, error) {
 	id, _ := domain.PlanningRunID(stepID)
 	if s.Planning == nil {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
 	run, err := s.Planning.PlanningRun(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if run.TaskID != taskID || fence < 1 || fence > run.Fence {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
-	return nil
+	return run.State == domain.PlanningRunning && run.Fence == fence, nil
 }

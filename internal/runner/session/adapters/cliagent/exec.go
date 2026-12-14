@@ -184,7 +184,10 @@ func execCLI(state, prompt string, timeout, grace time.Duration, argv []string) 
 	defer errf.Close()
 	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec,noctx // the adapter's binary and validated arguments
 	cmd.Env, cmd.Stdin = os.Environ(), in
-	cmd.Stdout = &capped{f: out, left: MaxOutputFile, name: "stdout"}
+	pipe := newThoughtsOut(state)
+	defer pipe.close()
+	lines := &splitter{next: &capped{f: out, left: MaxOutputFile, name: "stdout"}, send: pipe.send, max: DefaultMaxLine}
+	cmd.Stdout = lines // KIN-371: the CLI's thinking never reaches the file
 	cmd.Stderr = &capped{f: errf, left: MaxOutputFile, name: "stderr"}
 	cmd.WaitDelay = grace // a process the CLI left holding its output does not keep the run open
 	if err := cmd.Start(); err != nil {
@@ -204,6 +207,9 @@ func execCLI(state, prompt string, timeout, grace time.Duration, argv []string) 
 	})
 	err = cmd.Wait()
 	timer.Stop()
+	if ferr := lines.flush(); ferr != nil && err == nil {
+		err = ferr
+	}
 	end := ExecEnd{TimedOut: timedOut.Load()}
 	var ee *exec.ExitError
 	switch {

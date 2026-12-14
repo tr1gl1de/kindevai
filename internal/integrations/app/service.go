@@ -28,6 +28,7 @@ const (
 	KindYouTrackChecked        = "integration.youtrack_checked"
 	KindYouTrackProjectBound   = "integration.youtrack_project_bound"
 	KindYouTrackProjectUnbound = "integration.youtrack_project_unbound"
+	KindYouTrackBoardAccess    = "integration.youtrack_board_access" // who sees the YouTrack board (KIN-377)
 	KindRepositoryAdded        = "integration.repository_added"
 	KindRepositoryUpdated      = "integration.repository_updated"
 	KindRepositoryRemoved      = "integration.repository_removed"
@@ -46,8 +47,15 @@ type Store interface {
 	DeleteYouTrack(ctx context.Context) error
 
 	ProjectYouTrack(ctx context.Context, projectID string) (string, error) // "" when unbound
-	// SetProjectYouTrack binds the project ("" unbinds); domain.ErrShortNameTaken if another project has it.
+	// SetProjectYouTrack binds the project ("" unbinds); domain.ErrShortNameTaken if another project has it. Another short
+	// name drops the copy of the issues and closes the board to all but the Owner (KIN-377).
 	SetProjectYouTrack(ctx context.Context, projectID, shortName string, at time.Time) error
+	// BoardAccess returns who sees the project's board; domain.ErrNotFound when unbound.
+	BoardAccess(ctx context.Context, projectID string) (domain.BoardAccess, error)
+	// SetBoardAccess says who sees the project's board; domain.ErrNotFound when unbound.
+	SetBoardAccess(ctx context.Context, projectID string, a domain.BoardAccess, at time.Time) error
+	// ClearBoards removes every copy of YouTrack issues: they were read by another user or from another server.
+	ClearBoards(ctx context.Context) error
 
 	Repositories(ctx context.Context, projectID string) ([]domain.Repository, error)
 	Repository(ctx context.Context, projectID, id string) (domain.Repository, error) // domain.ErrNotFound
@@ -154,6 +162,7 @@ type ProjectIntegrations struct {
 	YouTrackProject string // "" when unbound
 	// YouTrackLink is what the list of YouTrack's projects says about it; "" when unbound.
 	YouTrackLink domain.LinkVerdict
+	BoardAccess  domain.BoardAccess // who sees the issues on the board (KIN-377); "" when unbound
 	Repositories []domain.Repository
 }
 
@@ -266,6 +275,9 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 				if err := s.Store.ClearYouTrackProjects(ctx); err != nil { // another server or user: other projects
 					return err
 				}
+				if err := s.Store.ClearBoards(ctx); err != nil {
+					return err
+				}
 			}
 			c.BaseURL, c.UpdatedAt = u, now
 		}
@@ -303,6 +315,9 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 			return fmt.Errorf("deleting youtrack connection: %w", err)
 		}
 		if err := s.Store.ClearYouTrackProjects(ctx); err != nil {
+			return err
+		}
+		if err := s.Store.ClearBoards(ctx); err != nil {
 			return err
 		}
 		if err := s.Vault.Delete(ctx, domain.SecretYouTrackToken); err != nil {
@@ -469,6 +484,9 @@ func (s *Service) projectIntegrations(ctx context.Context, p ProjectRef) (Projec
 		if out.YouTrackLink, err = s.youtrackLink(ctx, sn); err != nil {
 			return ProjectIntegrations{}, err
 		}
+		if out.BoardAccess, err = s.Store.BoardAccess(ctx, p.ID); err != nil {
+			return ProjectIntegrations{}, err
+		}
 	}
 	return out, nil
 }
@@ -485,8 +503,13 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack
 // project is bound to at most one project. A new link makes YouTrack the project's tracker (KIN-248), so it needs a
 // project without active agent tasks (domain.ErrActiveTasks). A name that a complete list of YouTrack's projects does not
-// have is refused (domain.ErrYouTrackProjectUnknown, KIN-321); a list that cannot tell does not stand in the way.
-func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName string) (ProjectIntegrations, error) {
+// have is refused (domain.ErrYouTrackProjectUnknown, KIN-321); a list that cannot tell does not stand in the way. access
+// says who sees the issues on the board (KIN-377); "" leaves a kept link as it is and a new one to the Owner alone.
+func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName, access string) (ProjectIntegrations, error) {
+	acc, err := domain.NewBoardAccess(access)
+	if err != nil {
+		return ProjectIntegrations{}, err
+	}
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
 		return ProjectIntegrations{}, err
@@ -522,12 +545,23 @@ func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal,
 			if err := s.Store.SetProjectYouTrack(ctx, p.ID, sn, s.Now()); err != nil {
 				return err
 			}
-			kind, details := KindYouTrackProjectBound, map[string]string{"shortName": sn}
+			kind, details := KindYouTrackProjectBound, map[string]string{"shortName": sn, "boardAccess": string(acc)}
 			if sn == "" {
 				kind, details = KindYouTrackProjectUnbound, map[string]string{"shortName": old}
 			}
 			if err := s.record(ctx, auditapp.UserActor(actor), kind, p.ID, "project:"+p.ID, details); err != nil {
 				return err
+			}
+		}
+		if sn != "" && access != "" {
+			if err := s.Store.SetBoardAccess(ctx, p.ID, acc, s.Now()); err != nil {
+				return err
+			}
+			if old == sn {
+				if err := s.record(ctx, auditapp.UserActor(actor), KindYouTrackBoardAccess, p.ID, "project:"+p.ID,
+					map[string]string{"boardAccess": string(acc)}); err != nil {
+					return err
+				}
 			}
 		}
 		out, err = s.projectIntegrations(ctx, p)

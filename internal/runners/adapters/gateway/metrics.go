@@ -47,6 +47,7 @@ var grantTypes = map[string][]string{
 	protocol.GrantCLIStatus:    {protocol.TypeCLIStatus},    // KIN-281
 	protocol.GrantEgressStatus: {protocol.TypeEgressStatus}, // KIN-289
 	protocol.GrantMetrics:      {protocol.TypeMetrics},
+	protocol.GrantThinking:     {protocol.TypeThinking}, // KIN-371
 	protocol.GrantWorkloads: {protocol.TypeWorkloadsStatus, protocol.TypeWorkloadsLogs, protocol.TypeWorkloadsTokenRequest,
 		protocol.TypeWorkloadsLabelsRequest}, // KIN-214
 }

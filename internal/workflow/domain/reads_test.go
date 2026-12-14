@@ -84,7 +84,7 @@ func TestPromptsSpeakOfCopiesOnlyWhenThereAreSome(t *testing.T) {
 			}
 		}
 		for name, prompt := range map[string]string{
-			"step":        StepPrompt(Task{}, p, p.Steps[0], earlier, reads),
+			"step":        StepPrompt(Task{}, p, p.Steps[0], PlanningContext{}, earlier, reads),
 			"implementer": ImplementerPrompt(ImplementerInput{Plan: p, Step: p.Steps[0], Earlier: earlier, Reads: reads}),
 			"reviewer":    ReviewPrompt(ReviewInput{Plan: p, Step: p.Steps[0], Earlier: earlier, Reads: reads}),
 		} {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/thoughts"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
 
@@ -40,6 +41,8 @@ type AgentFollow struct {
 	OnEvent func(domain.AgentEvent)
 	// Stdout and Stderr receive the raw output beyond From (the attempt's output streams, with backpressure).
 	Stdout, Stderr io.Writer
+	// OnThought receives the CLI's thinking (KIN-371), live only: what nobody took in time is lost. Nil: not wanted.
+	OnThought func(thoughts.Piece)
 	// Progress receives the offsets reported so far, now and then (to persist them for a restart).
 	Progress func(domain.OutputOffsets)
 }

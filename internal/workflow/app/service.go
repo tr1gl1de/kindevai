@@ -39,6 +39,8 @@ type Repository interface {
 	CreateTask(ctx context.Context, t *domain.Task) error // ErrDuplicateIssue; domain.ErrNotFound for an unknown project
 	Task(ctx context.Context, id string) (domain.Task, error)
 	TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) // domain.ErrNotFound
+	// TaskDescription is what the person asked for (KIN-368); Task leaves it out.
+	TaskDescription(ctx context.Context, id string) (string, error)
 	// TaskByLocalIssue loads a local card's task (KIN-242); domain.ErrNotFound when it has none.
 	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
 	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.
@@ -221,14 +223,16 @@ type Service struct {
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
-	Viewers     *Viewers
-	Runners     RunnerPool  // required for Schedule
-	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
-	Access      Access      // project visibility for the task API (KIN-23)
-	Outbox      Outbox      // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
+	Viewers    *Viewers
+	Runners    RunnerPool  // required for Schedule
+	Agents     AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access     Access      // project visibility for the task API (KIN-23)
+	Outbox     Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
+	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
+	Thinking    LiveThinking
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string

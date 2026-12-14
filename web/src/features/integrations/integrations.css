@@ -76,6 +76,9 @@ textarea.code-value {
 .system-state {
   gap: var(--space-8) var(--space-12);
 }
+p.system-state {
+  max-width: none; /* a badge and one sentence beside it */
+}
 .system-address {
   overflow-wrap: anywhere;
 }

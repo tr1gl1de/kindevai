@@ -12,8 +12,10 @@
   margin: 0 auto;
   padding: var(--space-16);
 }
-/* Long text stays readable on wide screens (brandbook: 72ch). */
-.content p {
+/* Long text stays readable on wide screens: at most 75 letters a line. */
+.content p,
+.content :is(ul, ol):not([class]) > li,
+.content .steps > li {
   max-width: var(--width-text);
 }
 @media (min-width: 768px) {

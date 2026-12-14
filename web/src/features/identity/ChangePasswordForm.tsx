@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
-import { TextField } from "../../ui/Field";
+import { PasswordField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
+import { AccountName, newPassword } from "./accountPassword";
 import { keys as identityKeys } from "./api";
 import { useChangePassword } from "./accountsApi";
 import { StepUpDialog } from "./StepUpDialog";
@@ -83,33 +84,37 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
     <>
       <FormAlert message={formError} />
       <form noValidate onSubmit={onSubmit} aria-label={t("account.title")}>
+        <AccountName />
         {!firstPassword && (
-          <TextField
+          <PasswordField
             ref={register("current")}
+            id="current-password"
+            name="current-password"
             label={temporary ? t("account.currentTemporary") : t("account.current")}
             error={errors.current}
-            type="password"
             autoComplete="current-password"
             value={values.current}
             onChange={set("current")}
           />
         )}
-        <TextField
+        <PasswordField
           ref={register("next")}
+          id="new-password"
+          name="new-password"
           label={t("account.new")}
           hint={firstPassword ? t("account.firstHint") : t("account.newHint")}
           error={errors.next}
-          type="password"
-          autoComplete="new-password"
+          {...newPassword}
           value={values.next}
           onChange={set("next")}
         />
-        <TextField
+        <PasswordField
           ref={register("repeat")}
+          id="new-password-repeat"
+          name="new-password-repeat"
           label={t("account.repeat")}
           error={errors.repeat}
-          type="password"
-          autoComplete="new-password"
+          {...newPassword}
           value={values.repeat}
           onChange={set("repeat")}
         />

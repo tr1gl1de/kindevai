@@ -436,6 +436,7 @@ func (r *replay) planning(ctx context.Context, p QueuedPlanning) error {
 			}
 			rc[key] = route
 		}
+		route = route.prefer(t.Agent)
 	}
 	it.EligibleRunners = eligible(cands, nil, route.Chain, route.Cooling, "", r.s.Agents != nil)
 	if len(route.Chain) > 0 && it.Agent == "" {
@@ -577,13 +578,16 @@ func (r *replay) execution(ctx context.Context, x QueuedExecution, kind string) 
 		}
 		ps := caps[st.Key]
 		rc := r.routeCache(t.ProjectID)
-		c, choice, reason, ok, err := r.s.route(ctx, routed, rc, &e, t.ProjectID, ps, st, cands, r.held)
+		c, choice, reason, ok, err := r.s.route(ctx, routed, rc, &e, t, ps, st, cands, r.held)
 		if err != nil {
 			return err
 		}
 		var route AgentRoute
 		if routed && st.Phase != domain.PhasePublish {
-			route = rc[routeKey(&e, ps, st)]
+			key := routeKey(&e, ps, st)
+			if route = rc[key]; key[0] != domain.StepRoleReviewer {
+				route = route.prefer(t.Agent)
+			}
 		}
 		it.EligibleRunners = eligible(cands, ps.Capabilities, route.Chain, route.Cooling, st.PinnedRunner,
 			routed && st.Phase != domain.PhasePublish)

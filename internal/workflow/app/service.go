@@ -45,6 +45,8 @@ type Repository interface {
 	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
 	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.
 	UnlinkLocalIssue(ctx context.Context, taskID string) error
+	// ReleaseIssue lets a finished task go of its YouTrack issue, so a new task can take the issue (KIN-379).
+	ReleaseIssue(ctx context.Context, taskID string) error
 	SaveTask(ctx context.Context, t *domain.Task) error
 
 	CreateRevision(ctx context.Context, r domain.PlanRevision) error // revisions are never updated

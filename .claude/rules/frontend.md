@@ -21,6 +21,9 @@ paths:
   `web/src/ui` has its layer in `web/src/test/layers.ts`; a lower layer never imports a higher one, `ui/` never imports
   features, features place atoms but never restyle them. No screen writes a `<button>`, `<input>`,
   `<textarea>`, `<select>`, `<progress>`, spinner, badge or `target="_blank"` by hand: `layers.test.ts` names the atom to use.
+- `type="password"` only for the password of a Kindevai account (`PasswordField`, with the account's name in the same form);
+  any other secret is `ui/SecretField`: Chrome fills the panel's password into every password field (KIN-383,
+  `test/passwordFields.test.ts`).
 - Icons: `<Icon of={searchIcon} />`, shapes only from `ui/icons.ts` (Lucide, one import per icon, named by meaning) and
   `ui/ownIcons.ts` (ours, only what Lucide lacks: states of an agent and a machine, risk, plan step). Find one by its meaning:
   `make gallery`, "Icons". A new one goes into `gallery/iconCatalog.ts` too (EN + RU), then `node tooling/exportIcons.ts`

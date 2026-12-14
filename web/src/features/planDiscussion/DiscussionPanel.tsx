@@ -14,6 +14,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
+import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
@@ -159,6 +160,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
+      {th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
         <Composer taskId={taskId} th={th} />
       ) : (

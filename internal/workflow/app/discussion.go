@@ -410,7 +410,7 @@ func (s *Service) scheduleDiscussionRun(ctx context.Context, run *domain.Plannin
 	if discussable(t) != nil {
 		return s.failTurn(ctx, run, "the task's plan can no longer change ("+string(t.State)+")", now)
 	}
-	c, choice, reason, ok, err := s.routeDiscussion(ctx, t.ProjectID, *run)
+	c, choice, reason, ok, err := s.routeDiscussion(ctx, t, *run)
 	if err != nil {
 		return err
 	}
@@ -488,9 +488,9 @@ func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain
 
 // routeDiscussion prefers the runner and CLI holding the planner's session (it is resumed there); otherwise the
 // planner role is routed like the planner (a fresh session).
-func (s *Service) routeDiscussion(ctx context.Context, projectID string, run domain.PlanningRun) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+func (s *Service) routeDiscussion(ctx context.Context, t domain.Task, run domain.PlanningRun) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if run.Session != "" && s.Agents != nil {
-		r, err := s.Agents.Route(ctx, projectID, RolePlanner, "")
+		r, err := s.Agents.Route(ctx, t.ProjectID, RolePlanner, "")
 		if err != nil {
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("routing the planner: %w", err)
 		}
@@ -500,7 +500,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 			_, cooling = r.Cooling(run.SessionRunner, run.SessionAgent)
 		}
 		if i >= 0 && !cooling {
-			cands, err := s.Runners.Candidates(ctx, projectID)
+			cands, err := s.Runners.Candidates(ctx, t.ProjectID)
 			if err != nil {
 				return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("runner candidates: %w", err)
 			}
@@ -511,7 +511,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 			}
 		}
 	}
-	return s.routePlanner(ctx, projectID)
+	return s.routePlanner(ctx, t.ProjectID, t.Agent)
 }
 
 // failTurn ends a chat turn without an answer: the run and its message FAIL with why (the message may be sent again).

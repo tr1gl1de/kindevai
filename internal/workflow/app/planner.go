@@ -895,7 +895,7 @@ func (s *Service) PlannerSession(ctx context.Context, taskID string) (PlannerSes
 	return PlannerSession{Session: run.Session, RunnerID: run.SessionRunner, Agent: run.SessionAgent}, nil
 }
 
-// planningRunning checks that the planning attempt (step, fence) belongs to the task.
+// planningRunning checks that the planning attempt (step, fence) belongs to the task, and tells whether it still runs.
 func (s *Service) planningRunning(ctx context.Context, taskID, stepID string, fence int64) (bool, error) {
 	id, _ := domain.PlanningRunID(stepID)
 	if s.Planning == nil {

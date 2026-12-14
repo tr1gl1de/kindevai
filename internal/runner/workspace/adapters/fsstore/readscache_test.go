@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -262,5 +263,44 @@ func TestKeptDirectoriesFilledByAHostileAttempt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// KIN-345 review: emptying the trash at the same time never makes forgetting a pack fail.
+func TestForgettingWhileTheTrashIsEmptied(t *testing.T) {
+	t.Parallel()
+	s := Store{DataDir: t.TempDir()}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = s.EmptyTrash()
+				}
+			}
+		})
+	}
+	for range 300 {
+		keep(t, s, "p1", "acme/lib", shaA, "good")
+		if err := s.ForgetPacks("p1", ""); err != nil {
+			t.Error(err)
+			break
+		}
+		if got := kept(t, s, "p1", "acme/lib"); got != "" {
+			t.Errorf("still there: %q", got)
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
+	if err := s.EmptyTrash(); err != nil {
+		t.Fatal(err)
+	}
+	if es, err := os.ReadDir(filepath.Join(s.workspaces(), trashDir)); err != nil || len(es) != 0 {
+		t.Errorf("left in the trash: %v %v", es, err)
 	}
 }

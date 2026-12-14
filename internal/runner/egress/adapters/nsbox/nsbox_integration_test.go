@@ -868,7 +868,8 @@ func TestOtherRepositoriesAreReadOnlyInSandbox(t *testing.T) {
 	other := filepath.Join(f.m.DataDir, "workspaces", ".reads", "s-2", "acme", "secret", "code")
 	lib := filepath.Join(reads, "acme", "lib")
 	kept := filepath.Join(f.m.DataDir, "workspaces", ".reads-cache", "p", "acme", "lib", "c.pack")
-	for _, p := range []string{filepath.Join(lib, "api.txt"), filepath.Join(lib, "run.sh"), other, kept} {
+	trash := filepath.Join(f.m.DataDir, "workspaces", ".reads-trash", "x", "c.pack")
+	for _, p := range []string{filepath.Join(lib, "api.txt"), filepath.Join(lib, "run.sh"), other, kept, trash} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -894,6 +895,7 @@ unshare -Urm sh -c 'mount -o remount,rw,bind ` + reads + ` && echo REMOUNTED; um
 ./run.sh
 cat ` + other + ` && echo OTHER
 cat ` + kept + ` && echo KEPT
+cat ` + trash + ` && echo KEPT
 mkdir -p ` + filepath.Dir(kept) + `; echo x > ` + kept + `
 ls ` + filepath.Dir(reads) + `
 touch ` + f.workdir + `/mine && echo OWN

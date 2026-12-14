@@ -122,11 +122,40 @@ func (s Store) EmptyTrash() error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if err := root.RemoveAll(trashDir); err == nil {
-		return nil
+	// The directory itself stays: removeKept may be moving something in.
+	if fi, err := root.Lstat(trashDir); err == nil && fi.IsDir() {
+		_ = root.Chmod(trashDir, 0o700) //nolint:gosec // G302: a directory, owner-only
 	}
-	unseal(root, trashDir)
-	return root.RemoveAll(trashDir)
+	for {
+		d, err := openDir(root, trashDir)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case errors.Is(err, errNotOurs):
+			return root.Remove(trashDir)
+		case err != nil:
+			return err
+		}
+		es, err := d.ReadDir(maxListed)
+		_ = d.Close()
+		if len(es) == 0 {
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+			return err
+		}
+		var errs []error
+		for _, e := range es {
+			p := path.Join(trashDir, e.Name())
+			if root.RemoveAll(p) != nil {
+				unseal(root, p)
+				errs = append(errs, root.RemoveAll(p))
+			}
+		}
+		if err := errors.Join(errs...); err != nil {
+			return err
+		}
+	}
 }
 
 // unseal makes every directory from p down writable, so that they can be deleted.

@@ -51,7 +51,9 @@ export function YouTrackIssues(place: IssuesPlace) {
   const list = useYouTrackIssues(projectId, filters, offset, view === "list");
   const shown = view === "board" ? board : list;
   const data = shown.data;
-  if (!data) {
+  // Closed, unlinked or gone since: nothing that was read before may stay on the screen.
+  const over = ["board_closed", "not_bound", "not_configured", "local_tracker", "not_found"].some((code) => isApiError(shown.error, code));
+  if (!data || over) {
     return shown.isError ? (
       <>
         <Refused projectId={projectId} error={shown.error} onRetry={() => void shown.refetch()} />
@@ -68,6 +70,7 @@ export function YouTrackIssues(place: IssuesPlace) {
   return (
     <div ref={setRoot} className="youtrack-issues">
       <SyncStatus projectId={projectId} status={data.status} isOwner={isOwner} />
+      {shown.isError && <ErrorState title={t("youtrackIssues.stale")} message={errorMessage(t, shown.error)} onRetry={() => void shown.refetch()} />}
       <Segmented
         label={t("youtrackIssues.view")}
         hideLegend
@@ -87,6 +90,14 @@ export function YouTrackIssues(place: IssuesPlace) {
 function Found({ data, narrow, settled, ...place }: IssuesPlace & { data: YouTrackBoard | YouTrackIssueList; narrow?: boolean; settled: boolean }) {
   const { t } = useTranslation();
   const filtered = issueFilterCount(place.filters) > 0;
+  if (data.issues.length === 0 && "total" in data && data.total > 0) {
+    // An old address: the list has become shorter than the page it asks for.
+    return (
+      <EmptyState title={t("youtrackIssues.pageGone")} action={<Button onClick={() => place.onOffset(0)}>{t("youtrackIssues.firstPage")}</Button>}>
+        <p>{t("youtrackIssues.pageGoneText")}</p>
+      </EmptyState>
+    );
+  }
   if (data.issues.length === 0 && (filtered || data.status.syncedAt)) {
     return filtered ? (
       <EmptyState title={t("youtrackIssues.noMatch")} action={<Button onClick={() => place.onFilters(NO_ISSUE_FILTERS)}>{t("board.clearFilters")}</Button>}>

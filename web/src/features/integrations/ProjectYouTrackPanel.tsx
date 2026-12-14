@@ -99,7 +99,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
         )}
       </div>
       {data.isSuccess && binding && <Recent data={data.data} />}
-      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.boardAccess || undefined} onDone={close} />}
+      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.youtrackProject ? link.data.boardAccess || "owner" : undefined} onDone={close} />}
       {binding && open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
       {binding && open === "states" && <StateMap project={project} states={binding.states ?? {}} onDone={close} />}
       {binding && open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}

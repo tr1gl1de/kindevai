@@ -136,6 +136,28 @@ describe("the board of a project on YouTrack", () => {
     expect(await screen.findByRole("region", { name: title })).toBeInTheDocument();
   });
 
+  it("takes the issues off the screen when the Owner closes them, and says when they are out of date", async () => {
+    setup({ me: member });
+    await renderApp("/projects/p1/board");
+    expect(await screen.findByRole("link", { name: "Pay by card" })).toBeInTheDocument();
+    server.use(http.get("/api/projects/p1/youtrack/board", () => apiError(500, "internal")));
+    expect(await screen.findByText(/may be out of date/, undefined, { timeout: 12_000 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Pay by card" })).toBeInTheDocument();
+    server.use(http.get("/api/projects/p1/youtrack/board", () => apiError(403, "board_closed")));
+    expect(await screen.findByRole("region", { name: "The Owner has not opened these issues yet" }, { timeout: 12_000 })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Pay by card" })).not.toBeInTheDocument();
+  });
+
+  it("leads back from a page the list no longer has", async () => {
+    setup();
+    server.use(http.get("/api/projects/p1/youtrack/issues", ({ request }) =>
+      json({ status: status(), issues: new URL(request.url).searchParams.has("offset") ? [] : [issue(1)], total: 1, pageSize: 50, facets: youtrackBoard().facets })));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board?view=list&offset=500");
+    await user.click(await screen.findByRole("button", { name: "To the first page" }));
+    expect(await screen.findByRole("link", { name: /Issue 1/ })).toBeInTheDocument();
+  });
+
   it("says how far the first reading is", async () => {
     setup({ board: youtrackBoard({ issues: [], columns: [], status: status({ reading: true, read: 1200, syncedAt: null, columns: "" }) }) });
     await renderApp("/projects/p1/board");

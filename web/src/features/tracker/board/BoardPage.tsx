@@ -66,7 +66,7 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   const archive = params.has("archive");
   const board = useBoard(project.id, filters, holding, archive);
   // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
-  const queue = useAgentQueues(BOARD_POLL_MS, hasAgentWork(board.data));
+  const queue = useAgentQueues(BOARD_POLL_MS, (archive || board.data?.provider !== "youtrack") && hasAgentWork(board.data));
   const loading = useFirstLoad(board, queue);
   if (!archive && board.data?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
 

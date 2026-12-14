@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Switch } from "../../ui/Choice";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -43,22 +44,9 @@ export function MuteProjectSwitch({ projectId, projectName }: { projectId: strin
   return (
     <div className="mute-project">
       <FormAlert message={error} />
-      <label className="switch">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={muted}
-          aria-checked={muted}
-          // aria-disabled, not disabled: a disabled control drops keyboard focus while saving.
-          aria-disabled={busy}
-          aria-describedby="mute-project-hint"
-          onChange={(e) => void onChange(e.target.checked)}
-        />
+      <Switch busy={busy} checked={muted} onChange={(e) => void onChange(e.target.checked)} hint={t("notifications.muteProjectHint")}>
         {t("notifications.muteProject")}
-      </label>
-      <p id="mute-project-hint" className="field-hint">
-        {t("notifications.muteProjectHint")}
-      </p>
+      </Switch>
     </div>
   );
 }

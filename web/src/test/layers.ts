@@ -83,7 +83,6 @@ export const HELPERS = [
 export const RAW_ALLOWED: Record<string, readonly [number, number, number, number, number, number]> = {
   app: [6, 0, 1, 0, 0, 0],
   "features/agents": [0, 0, 0, 0, 0, 1],
-  "features/alerts": [0, 3, 2, 0, 0, 1],
   "features/approvals": [2, 0, 0, 0, 0, 2],
   "features/artifacts": [1, 1, 2, 0, 1, 0],
   "features/autonomy": [0, 3, 0, 0, 0, 0],
@@ -92,10 +91,7 @@ export const RAW_ALLOWED: Record<string, readonly [number, number, number, numbe
   "features/identity": [12, 2, 0, 0, 0, 0],
   "features/integrations": [0, 4, 0, 0, 0, 0],
   "features/maintenance": [2, 0, 0, 0, 0, 0],
-  "features/network": [0, 2, 0, 0, 0, 0],
-  "features/planDiscussion": [3, 0, 0, 1, 0, 2],
   "features/projects": [4, 0, 0, 0, 0, 1],
-  "features/runners": [1, 6, 0, 0, 2, 0],
   "features/servers": [0, 2, 0, 0, 0, 0],
   "features/setup": [2, 0, 0, 0, 1, 0],
   "features/tasks": [0, 0, 0, 0, 0, 4],

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
@@ -6,6 +6,7 @@ import type { Runner, RunnerCheck, RunnerCheckRequest } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Checkbox } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
@@ -57,7 +58,6 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
   const notify = useNotify();
   const set = useSetRunnerCheck(runner.id);
   const recheck = useRecheckRunner(runner.id);
-  const skipHint = useId();
   const [confirmSkip, setConfirmSkip] = useState(false);
   const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; body: RunnerCheckRequest }>();
   const [error, setError] = useState<string>();
@@ -152,19 +152,14 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       {c.supported && (
         <Addresses key={`${c.expectedIpv4}|${c.expectedIpv6}`} check={c} busy={set.isPending} onSave={save} />
       )}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={c.mode === "skip"}
-          disabled={set.isPending}
-          aria-describedby={skipHint}
-          onChange={(e) => (e.target.checked ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
-        />
-        <span>{t("egressCheck.skip")}</span>
-      </label>
-      <p id={skipHint} className="field-hint">
-        {t("egressCheck.skipHint")}
-      </p>
+      <Checkbox
+        checked={c.mode === "skip"}
+        disabled={set.isPending}
+        onChange={(e) => (e.target.checked ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
+        hint={t("egressCheck.skipHint")}
+      >
+        {t("egressCheck.skip")}
+      </Checkbox>
       <details className="learn-more egress-more">
         <summary>{t("egressCheck.moreTitle")}</summary>
         <p>{t("egressCheck.more")}</p>

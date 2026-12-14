@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { DnsPolicy, Enforcement, NetworkProfile } from "../../api/types";
+import { Checkbox } from "../../ui/Choice";
 import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
@@ -135,10 +136,9 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         autoComplete="new-password"
       />
       {profile?.passwordSet && (
-        <label className="check">
-          <input type="checkbox" checked={v.clearPassword} onChange={(e) => set({ clearPassword: e.target.checked })} />
-          <span>{t("network.clearPassword")}</span>
-        </label>
+        <Checkbox checked={v.clearPassword} onChange={(e) => set({ clearPassword: e.target.checked })}>
+          {t("network.clearPassword")}
+        </Checkbox>
       )}
       <TextField label={t("network.expectedIpv4")} hint={t("network.expectedIpHint")} keepHint {...text("expectedIpv4")} inputMode="decimal" />
       <details className="fold" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
@@ -154,10 +154,9 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
               <option value="system">{t("network.dns_system")}</option>
               <option value="proxy">{t("network.dns_proxy")}</option>
             </SelectField>
-            <label className="check">
-              <input type="checkbox" checked={strict || v.failClosed} disabled={strict} onChange={(e) => set({ failClosed: e.target.checked })} />
-              <span>{t("network.failClosed")}</span>
-            </label>
+            <Checkbox checked={strict || v.failClosed} disabled={strict} onChange={(e) => set({ failClosed: e.target.checked })}>
+              {t("network.failClosed")}
+            </Checkbox>
           </fieldset>
         </div>
       </details>

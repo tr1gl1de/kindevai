@@ -323,13 +323,7 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})
 	}
 	for _, name := range p.TouchedRepositories() {
-		r := PlanRepositoryView{Repository: name}
-		for _, x := range p.Repositories {
-			if x.Repository == name {
-				r.Why = x.Why
-			}
-		}
-		v.Repositories = append(v.Repositories, r)
+		v.Repositories = append(v.Repositories, PlanRepositoryView{Repository: name, Why: p.RepositoryReason(name)})
 	}
 	return v
 }

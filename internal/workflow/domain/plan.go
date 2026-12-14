@@ -92,6 +92,16 @@ func (p Plan) TouchedRepositories() []string {
 	return out
 }
 
+// RepositoryReason is the planner's reason to touch the repository; "" when it gave none.
+func (p Plan) RepositoryReason(name string) string {
+	for _, r := range p.Repositories {
+		if r.Repository == name {
+			return r.Why
+		}
+	}
+	return ""
+}
+
 // PlanStep is one node of the plan DAG.
 type PlanStep struct {
 	Capabilities []string `json:"capabilities"` // runner capabilities the step needs (a set)

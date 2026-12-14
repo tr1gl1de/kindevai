@@ -51,6 +51,8 @@ export interface ProjectYouTrack {
   binding: YouTrackBinding | null;
   status: IntakeState;
   lastPolledAt: string | null;
+  /** What the project waits for (KIN-348): not asked yet, or YouTrack knows no such tag or project. */
+  waiting?: "checking" | "tag_missing" | "project_missing";
   recent: IntakeEntry[];
 }
 
@@ -78,6 +80,8 @@ const keys = {
 
 /** How often the project view refreshes while a run by ID is queued. */
 export const QUEUED_POLL_MS = 2000;
+/** How often the project view refreshes while the project waits for its tag or project in YouTrack. */
+export const WAITING_POLL_MS = 5000;
 
 export function useIntakeSettings(enabled = true) {
   return useQuery({
@@ -137,7 +141,7 @@ export function useProjectYouTrack(id: string) {
     queryKey: keys.project(id),
     queryFn: ({ signal }) => api<ProjectYouTrack>("GET", `${projectPath(id)}/youtrack`, undefined, signal),
     // A run by ID is fetched in the background; refresh until it has an outcome.
-    refetchInterval: (q) => (q.state.data?.recent.some((r) => r.outcome === "queued") ? QUEUED_POLL_MS : false),
+    refetchInterval: (q) => (q.state.data?.recent.some((r) => r.outcome === "queued") ? QUEUED_POLL_MS : q.state.data?.waiting ? WAITING_POLL_MS : false),
   });
 }
 

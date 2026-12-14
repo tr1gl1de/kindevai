@@ -2,6 +2,7 @@ package youtrack
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,10 +11,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // maxIssuesBytes bounds one issues response (a page of 50 snapshots is a few KiB; summaries are short).
@@ -101,13 +105,46 @@ func (c *Client) UpdatedIssues(ctx context.Context, baseURL string, token domain
 	v.Set("$top", strconv.Itoa(q.Top))
 	var out []issueJSON
 	if err := c.get(ctx, baseURL+"/api/issues?"+v.Encode(), token, &out); err != nil {
-		return nil, err
+		return nil, c.explainQuery(ctx, baseURL, token, q, err)
 	}
 	issues := make([]domain.IssueSnapshot, 0, len(out))
 	for _, j := range out {
 		issues = append(issues, j.snapshot())
 	}
 	return issues, nil
+}
+
+// explainQuery turns the HTTP 400 YouTrack gives for a search that names an unknown project or tag ("Can't parse search
+// query") into what is missing. The two are asked for one at a time: the error text is not a contract, and the tag's
+// own API may show the token's user less than the search does. Any other failure stays as it is.
+func (c *Client) explainQuery(ctx context.Context, baseURL string, token domain.Secret, q app.IssueQuery, cause error) error {
+	if !badQuery(cause) {
+		return cause
+	}
+	for _, part := range []struct {
+		query   string
+		missing error
+	}{
+		{fmt.Sprintf("project: {%s}", q.ShortName), app.ErrYouTrackProjectMissing},
+		{fmt.Sprintf("tag: {%s}", q.Tag), app.ErrYouTrackTagMissing},
+	} {
+		v := url.Values{}
+		v.Set("query", part.query)
+		v.Set("fields", "id")
+		v.Set("$top", "1")
+		var out []struct{}
+		if err := c.get(ctx, baseURL+"/api/issues?"+v.Encode(), token, &out); badQuery(err) {
+			return fmt.Errorf("%w (%w)", part.missing, err)
+		} else if err != nil {
+			return err
+		}
+	}
+	return cause
+}
+
+func badQuery(err error) bool {
+	var se *app.StatusError
+	return errors.As(err, &se) && se.Status == http.StatusBadRequest
 }
 
 // Issue implements app.IssueSource.
@@ -218,7 +255,7 @@ func (c *Client) do(ctx context.Context, method, u string, token domain.Secret, 
 	case resp.StatusCode == http.StatusNotFound:
 		return domain.ErrIssueNotFound
 	case resp.StatusCode != http.StatusOK:
-		return &app.StatusError{Status: resp.StatusCode, RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
+		return &app.StatusError{Status: resp.StatusCode, Detail: errorDetail(resp, token), RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIssuesBytes+1))
 	if err != nil {
@@ -231,6 +268,31 @@ func (c *Client) do(ctx context.Context, method, u string, token domain.Secret, 
 		return fmt.Errorf("youtrack: %w", errBadResponse)
 	}
 	return nil
+}
+
+// maxDetail bounds YouTrack's explanation in characters.
+const maxDetail = 200
+
+// errorDetail is YouTrack's explanation of a refused request, made safe for logs and the panel: from its JSON error only,
+// one line, short, without the token or anything that looks like a credential.
+func errorDetail(resp *http.Response, token domain.Secret) string {
+	if resp.StatusCode < 400 || resp.StatusCode >= 500 {
+		return ""
+	}
+	var e struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e) != nil {
+		return ""
+	}
+	text := strings.ReplaceAll(cmp.Or(e.Description, e.Error), token.Reveal(), "[redacted]")
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " ")
+	text = redact.Text(text)
+	if r := []rune(text); len(r) > maxDetail {
+		text = string(r[:maxDetail]) + "…"
+	}
+	return text
 }
 
 // retryAfter parses a Retry-After in seconds (HTTP dates are rare from YouTrack and ignored), capped at an hour.

@@ -57,6 +57,12 @@ How one task goes through several repositories:
 - GitHub cannot merge several repositories at once. If a later merge fails, the task's page says what is merged, what is not
   and what you can do.
 
+**May an agent read the other repositories?** By default no: it knows them by name, role and description. The Owner can allow
+it on the same tab, under **Reading other repositories** → **Let agents read them**. The agent, and so the AI provider (Claude
+or Codex), then sees the code of **all** repositories of the project, including those added later. It still changes only the
+repository of its step. The card shows what each of your machines enforces and which ones must be updated first. Details:
+[Reading a project's other repositories](security.md#read-access).
+
 A problem that stops the work, such as a missing integration branch, stands above the table. **Find a repository** appears
 once there are more than eight.
 

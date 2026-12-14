@@ -762,7 +762,8 @@ func (s *demoSeeder) report(tel *runnersapp.Telemetry, id string, r demoRunner) 
 		return err
 	}
 	if len(r.Tools) > 0 {
-		c := runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL, Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now()}
+		c := runners.Capabilities{OS: r.OS, Arch: r.Arch, WSL: r.WSL, Tools: r.Tools, Terminal: r.Terminal, ReportedAt: s.clk.Now(),
+			Commands: append(protocol.LegacyCommands(), protocol.CapabilityReads)}
 		if _, ok := runners.ParseRelease(version); ok {
 			c.AgentVersion = version // KIN-231: the demo agents run a released Control Plane's own release (a dev build: unknown)
 		}

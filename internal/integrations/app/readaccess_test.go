@@ -39,6 +39,37 @@ func TestReadAccessSwitch(t *testing.T) {
 	}
 }
 
+// KIN-329: the Owner is told which repositories are public when others are not.
+func TestReadAccessNamesPublicRepositoriesNextToPrivateOnes(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	yes, no := true, false
+	for _, name := range []string{"api", "site"} {
+		e.addRepo(t, "p1", "acme", name)
+	}
+	public := func(api, site *bool) []string {
+		t.Helper()
+		for id, r := range e.store.repos {
+			r.GitHub.Public = map[string]*bool{"api": api, "site": site}[r.Name]
+			e.store.repos[id] = r
+		}
+		v, err := e.svc.ReadAccess(t.Context(), owner, "p1")
+		if err != nil || v.Repositories != 2 {
+			t.Fatalf("%+v %v", v, err)
+		}
+		return v.Public
+	}
+	if got := public(&no, &yes); !slices.Equal(got, []string{"acme/site"}) {
+		t.Errorf("mixed: %v", got)
+	}
+	if got := public(nil, &yes); !slices.Equal(got, []string{"acme/site"}) {
+		t.Errorf("one not known: %v", got)
+	}
+	if got := public(&yes, &yes); got != nil {
+		t.Errorf("all public: %v", got)
+	}
+}
+
 // KIN-329: the server issues a credential for another repository only while the project's switch is on, only for a
 // repository registered in that same project, and only one that can read.
 func TestReadSourceStaysInsideTheProject(t *testing.T) {

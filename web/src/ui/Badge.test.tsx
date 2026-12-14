@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderWithI18n } from "../test/render";
+import { blockedIcon } from "./icons";
 import { Badge } from "./Badge";
 import { AttemptStateBadge, StepStateBadge, TaskStateBadge } from "../features/tasks/badges";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
@@ -52,5 +53,12 @@ describe("state badges", () => {
   ])("%s has the %s tone", async (_name, ui, tone) => {
     const { container } = await renderWithI18n(ui());
     expect(container.querySelector(".badge")).toHaveClass(`tone-${tone}`);
+  });
+
+  it("shows the sign a state has elsewhere in place of its tone's, in the colour of the tone", async () => {
+    await renderWithI18n(<><Badge tone="warning" icon={blockedIcon}>Blocked</Badge><Badge tone="warning">Waiting</Badge></>);
+    const [own, usual] = ["Blocked", "Waiting"].map((x) => icon(screen.getByText(x))!);
+    expect(own).toHaveAttribute("data-tone", "warning");
+    expect(own!.innerHTML).not.toBe(usual!.innerHTML);
   });
 });

@@ -29,8 +29,8 @@ const Line = ({ icon, tone, children }: { icon?: IconNode; tone?: string; childr
 function Examples({ s }: { s: Strings }) {
   return (
     <div className="gallery-examples">
-      <Example good label={s.yes} title={s.yesWord}><Line icon={lucide.repositoriesIcon}>{s.projects}</Line></Example>
-      <Example good={false} label={s.no} title={s.noWord}><Icon of={lucide.repositoriesIcon} /></Example>
+      <Example good label={s.yes} title={s.yesWord}><Line icon={lucide.projectsIcon}>{s.projects}</Line></Example>
+      <Example good={false} label={s.no} title={s.noWord}><Icon of={lucide.projectsIcon} /></Example>
       <Example good label={s.yes} title={s.yesState}>
         <Line icon={own.agentDoneIcon} tone="success">{s.ready}</Line>
         <Line icon={own.agentFailedIcon} tone="danger">{s.failed}</Line>

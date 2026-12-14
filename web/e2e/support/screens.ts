@@ -67,6 +67,27 @@ const youtrackProjects = {
   total: 15, truncated: false, readAt: at, check: { status: "ok", requestedAt: at, checkedAt: at },
 };
 
+/** KIN-324: a project of twenty services on a plan without branch rules, with one problem among them. */
+const twentyRepositories: Screen["answer"] = {
+  path: /^\/api\/projects\/[^/]+\/integrations$/,
+  json: async () => {
+    const about: [string, string, string][] = [
+      ["gateway", "backend", "The only public API: checks the caller and passes requests on"], ["web", "frontend", "The shop's pages"], ["app", "mobile", "iOS and Android"],
+      ["orders", "service", "Orders from the basket to the delivery"], ["payments", "service", "Payment providers, refunds and the daily settlement with the bank"],
+      ["contracts", "library", "Messages and API types shared by the services"], ["infra", "infrastructure", ""], ["handbook", "docs", ""],
+      ...Array.from({ length: 12 }, (_, i): [string, string, string] => [`service-${i + 1}`, i % 4 ? "service" : "", i % 3 ? "Background work" : ""]),
+    ];
+    return {
+      projectId: "shop", youtrackProject: "", youtrackLink: "",
+      repositories: about.map(([name, role, description], i) => ({
+        id: name, owner: "acme", name, fullName: `acme/${name}`, integrationBranch: "dev", testCommand: "make test", role, description, descriptionFromGithub: false, main: name === "gateway",
+        protectedBranches: ["main", "master"], createdAt: at, updatedAt: at,
+        github: { installed: true, defaultBranch: "main", protection: "unprotected", unprotected: ["main"], noBranchRules: true, branchMissing: i === 4, sync: { status: "ok", requestedAt: at, checkedAt: at } },
+      })),
+    };
+  },
+};
+
 /** KIN-261: the demo board as it is after a switch to YouTrack — a read-only archive. */
 const archive: Screen["answer"] = {
   path: /^\/api\/(projects\/[^/]+\/(board|tracker)|issues\/PAY-\d+(\/attachments)?)$/,
@@ -260,6 +281,17 @@ export const screens: Screen[] = [
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
   { name: "project-repositories", path: (ids) => `/projects/${ids.project}/repositories` },
+  { name: "project-repositories-many", path: (ids) => `/projects/${ids.project}/repositories`, answer: twentyRepositories },
+  {
+    name: "project-repositories-add",
+    path: (ids) => `/projects/${ids.project}/repositories`,
+    answer: twentyRepositories,
+    answers: { "/api/github/repositories": { repositories: ["contracts", "gateway", "loyalty", "mailer", "orders", "reports", "search", "site", "stock", "web"].map((n, id) => ({ id, fullName: `acme/${n}`, private: true, archived: false, syncedAt: at })) } },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".repo-tools") }).locator(".section-head button").first().click();
+      for (const n of ["loyalty", "mailer"]) await page.getByRole("dialog").getByRole("checkbox", { name: `acme/${n}` }).check();
+    },
+  },
   {
     name: "project-youtrack-link",
     path: (ids) => `/projects/${ids.project}/repositories`,

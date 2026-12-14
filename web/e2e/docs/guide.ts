@@ -280,20 +280,23 @@ export const shots: Shot[] = [
   {
     key: "repository-add",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
-    act: async (page, t) => page.getByRole("button", { name: t("integrations.addRepository"), exact: true }).click(),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: t("integrations.addRepositories"), exact: true }).click();
+      await page.getByRole("dialog").getByRole("checkbox", { disabled: false }).first().check();
+    },
     crop: dialog,
-    marks: [field("githubConnect.choose"), field("integrations.integrationBranch"), button("integrations.addRepository")],
+    marks: [at("repositories.fromGithub", (s) => s.getByRole("checkbox", { disabled: false }).first()), field("integrations.integrationBranch"), button("integrations.addRepository")],
   },
   {
     key: "repository-list",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
     crop: (page, t) => page.getByRole("region", { name: t("integrations.repositories"), exact: true }).getByRole("table"),
-    marks: [labelled("integrations.changeBranch"), labelled("github.refresh")],
+    marks: [labelled("repositories.edit"), at("ui.details", (s) => s.locator(".details-toggle").first())],
   },
   {
     key: "repository-command",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
-    act: async (page, t) => page.getByRole("button").filter({ hasText: t("integrations.changeBranch") }).first().click(),
+    act: async (page, t) => page.getByRole("button").filter({ hasText: t("repositories.edit") }).first().click(),
     crop: dialog,
     marks: [field("integrations.testCommand"), button("integrations.saveBranch")],
   },

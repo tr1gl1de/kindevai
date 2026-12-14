@@ -139,16 +139,7 @@ textarea.code-value {
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-}
-.choice-list .check {
-  padding-block: var(--space-4);
   overflow-wrap: anywhere;
-}
-.choice-list .check input {
-  flex: none;
-}
-.choice-list .check[data-disabled] {
-  color: var(--muted);
 }
 .choice-other {
   justify-self: start;
@@ -159,4 +150,35 @@ textarea.code-value {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
+}
+
+/* KIN-324: the project's repositories: a name with what it is for, cut to one line; the whole text is in the details. */
+.repo-name {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.repo-about {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.repo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-16);
+}
+.repo-tools > :only-child {
+  margin-inline-start: auto;
+}
+.repo-problems ul {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

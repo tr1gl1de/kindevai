@@ -8,7 +8,8 @@ import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { TextField } from "../../ui/Field";
+import { PasswordField, TextField } from "../../ui/Field";
+import { Input } from "../../ui/Input";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -16,6 +17,7 @@ import { useNotify } from "../../ui/notify";
 import { useTelegramLink } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
 import { keys as identityKeys, useMe } from "./api";
+import { AccountName } from "./accountPassword";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { isPasskeyCancel } from "./passkey";
 import { PasskeyIcon } from "./PasskeyIcon";
@@ -423,12 +425,14 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
               void onRemove();
             }}
           >
+            <AccountName />
             <FormAlert message={dialogError} />
-            <TextField
+            <PasswordField
               ref={currentRef}
+              id="remove-password"
+              name="password"
               label={t("security.password.current")}
               error={fieldError}
-              type="password"
               autoComplete="current-password"
               value={current}
               onChange={(e) => {
@@ -436,6 +440,8 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
                 setFieldError(undefined);
               }}
             />
+            {/* The dialog's own button is outside the form: without one here, Enter does nothing beside a second field. */}
+            <Input type="submit" hidden />
           </form>
         </ConfirmDialog>
       )}

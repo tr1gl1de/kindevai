@@ -85,12 +85,9 @@ export function assertionToJSON(c: AssertionLike): unknown {
   };
 }
 
-/**
- * Asks the authenticator for an assertion; rejects with the browser's DOMException (NotAllowedError = closed).
- * mediation "conditional" (KIN-150 sign-in) waits for the user to pick a passkey from the login field's autofill.
- */
-export async function getAssertion(options: unknown, signal?: AbortSignal, mediation?: CredentialMediationRequirement): Promise<unknown> {
-  const cred = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options), signal, mediation });
+/** Asks the authenticator for an assertion; rejects with the browser's DOMException (NotAllowedError = closed). */
+export async function getAssertion(options: unknown): Promise<unknown> {
+  const cred = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options) });
   if (!cred) throw new DOMException("no credential", "NotAllowedError");
   return assertionToJSON(cred as unknown as AssertionLike);
 }

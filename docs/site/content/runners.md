@@ -1,3 +1,6 @@
+---
+icon: kindevai/machines
+---
 # Add a machine
 
 A **runner** is a computer where the agents work: your laptop, a workstation or a server. It connects to the panel by

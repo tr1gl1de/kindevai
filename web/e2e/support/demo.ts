@@ -14,6 +14,8 @@ export interface Ids {
   blockedTask: string;
   /** The pending request to run chatTask's plan. */
   approval: string;
+  /** KIN-370: a merge into dev that can be decided now. */
+  mergeApproval: string;
   /** An approved runner that is online (kept online by the demo's own heartbeats). */
   runner: string;
 }
@@ -38,6 +40,7 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
     chatTask: pick(tasks, "task with a plan discussion", (t) => t.title === "Encrypt card fingerprints at rest"),
     blockedTask: pick(tasks, "task stopped on CI", (t) => t.title === "Settle payouts in the merchant's currency"),
     approval: pick(approvals, "plan waiting for approval", (a) => a.taskTitle === "Encrypt card fingerprints at rest" && a.scope === "execute"),
+    mergeApproval: pick(approvals, "merge waiting for approval", (a) => a.taskTitle === "Biometric sign-in on Android" && a.scope === "integrate_dev"),
     runner: pick(runners, "runner build-01", (r) => r.hostname === "build-01"),
   };
 }

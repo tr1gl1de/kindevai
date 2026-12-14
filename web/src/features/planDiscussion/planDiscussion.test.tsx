@@ -263,6 +263,19 @@ describe("plan discussion on the task page", () => {
     expect(await within(panel).findByLabelText("Message to the AI")).toBeInTheDocument();
   });
 
+  it("follows what the AI thinks while it answers (KIN-371)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const asked: string[] = [];
+    server.use(http.get("/api/tasks/t1/steps/:step/attempts/:fence/thinking", ({ params }) => {
+      asked.push(`${params.step as string}/${params.fence as string}`);
+      return json({ state: "waiting", from: 0, next: 0, active: true });
+    }));
+    taskPage(thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })], running: { stepId: "planner_r1", fence: 3, agent: "claude" } }));
+    await renderApp("/tasks/t1");
+    expect(await screen.findByText("thinking now")).toBeInTheDocument();
+    expect(asked[0]).toBe("planner_r1/3");
+  });
+
   it("keeps the thread and the draft when a background poll fails", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     let fail = false;

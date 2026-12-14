@@ -604,3 +604,29 @@ func (m *memPlanning) PlanningRunsSince(ctx context.Context, projectID string, s
 	}
 	return n, nil
 }
+
+func (m *memPlanning) StartsSince(ctx context.Context, projectID, userID string, since time.Time) (time.Time, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var first time.Time
+	n := 0
+	for _, id := range m.ord {
+		if r := m.runs[id]; r.CreatedBy == userID && r.Kind != domain.PlanningKindDiscussion && !r.CreatedAt.Before(since) {
+			if n++; n == 1 {
+				first = r.CreatedAt
+			}
+		}
+	}
+	return first, n, nil
+}
+
+func (m *memPlanning) LatestPlannedRun(_ context.Context, taskID string) (domain.PlanningRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.ord) - 1; i >= 0; i-- {
+		if r := m.runs[m.ord[i]]; r.TaskID == taskID && r.Kind != domain.PlanningKindDiscussion && r.State == domain.PlanningSucceeded {
+			return r, nil
+		}
+	}
+	return domain.PlanningRun{}, domain.ErrNotFound
+}

@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "session",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53"
+  },
+  {
+    "kind": "text",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
+    "text": "Done."
+  },
+  {
+    "kind": "result",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
+    "text": "Done.",
+    "usage": {
+      "inputTokens": 10,
+      "outputTokens": 5,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "turns": 1,
+      "durationMs": 0
+    }
+  }
+]

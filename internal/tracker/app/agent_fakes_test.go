@@ -196,6 +196,9 @@ type fakeAccess map[string]projects.Role // user id -> role; Owner is the platfo
 
 func (f fakeAccess) Access(_ context.Context, actor projects.Actor, _ string) (projects.Access, error) {
 	role, member := f[actor.UserID]
+	if role == "starter" { // a member of a project that lets its members start agents (KIN-384)
+		return projects.NewAccess(actor, projects.RoleMember, true).WithMemberStarts(projects.MemberStarts{Decided: true, Enabled: true}), nil
+	}
 	return projects.NewAccess(actor, role, member), nil
 }
 

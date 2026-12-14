@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -53,9 +54,15 @@ func (h *RunHandler) run(w http.ResponseWriter, r *http.Request) {
 func (h *RunHandler) fail(w http.ResponseWriter, err error) {
 	var blocked *app.BlockedError
 	var ve *domain.ValidationError
+	var limit *app.StartLimitError
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.As(err, &limit):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limit.RetryAfter.Seconds())))
+		httpx.WriteError(w, http.StatusTooManyRequests, "daily_start_limit", limit.Error())
+	case errors.Is(err, app.ErrMemberStartsOff):
+		httpx.WriteError(w, http.StatusForbidden, "member_starts_off", "the Owner has not let this project's members start agents")
 	case errors.Is(err, app.ErrRunForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only the Owner or a project admin may run the agent; "+
 			"only the Owner may override blockers")

@@ -176,3 +176,24 @@ func TestOwnWriteBackDoesNotLoopIntoNewTasks(t *testing.T) {
 		t.Fatalf("record %+v", r)
 	}
 }
+
+// KIN-384: where the Owner decided that members start no agents, their tag still creates the task, and it waits.
+func TestAMembersTagStartsNothingWhereMembersMayNot(t *testing.T) {
+	t.Parallel()
+	e := newIntakeEnv(t)
+	e.intake.Access.(access)[alice] = append(e.intake.Access.(access)[alice], "p1:off")
+	if _, err := e.intake.SetAutoPlan(t.Context(), owner, "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	e.src.put(issue("KIN-1", 100, "jdoe"))
+	e.poll(t)
+	if r := e.record(t, "p1", "KIN-1"); r.Outcome != domain.OutcomeCreated || len(e.tasks.planned) != 0 {
+		t.Fatalf("record %+v, planned %v", r, e.tasks.planned)
+	}
+	for _, en := range e.audit.entries {
+		if en.Kind == app.KindYouTrackPlanningSkipped && en.Details["reason"] == app.AutoPlanNotAllowed && en.Details["initiator"] == alice {
+			return
+		}
+	}
+	t.Fatalf("audit %v", e.audit.kinds())
+}

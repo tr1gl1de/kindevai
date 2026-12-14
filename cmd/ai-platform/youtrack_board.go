@@ -19,6 +19,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/server"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // newYouTrackBoards serves the projects' YouTrack issues (KIN-378) and registers the reader of an issue's page. Call it
@@ -47,6 +48,10 @@ type issueStarter struct {
 func (s issueStarter) StartIssue(ctx context.Context, r integrationsapp.IssueStart) (integrationsapp.IssueStarted, error) {
 	out, err := s.wf.StartForYouTrackIssue(ctx, workflowapp.YouTrackIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID, Title: r.Title,
 		Repository: r.Repository, Agent: r.Agent, Plan: r.Plan, Principal: r.Actor})
+	var limit *workflow.LimitError
+	if errors.As(err, &limit) {
+		return integrationsapp.IssueStarted{}, integrationsapp.ErrStartLimit
+	}
 	if errors.Is(err, workflowapp.ErrPlannerUnavailable) {
 		return integrationsapp.IssueStarted{}, integrationsapp.ErrPlannerUnavailable
 	}

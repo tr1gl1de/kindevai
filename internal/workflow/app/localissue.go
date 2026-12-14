@@ -18,8 +18,8 @@ import (
 // ErrIssueTaskActive: the card's task is still running; a second run is refused (HTTP 409).
 var ErrIssueTaskActive = errors.New("the card's task is still active")
 
-// LocalIssueRun asks to start the agent for a local card. The tracker context authorised the request (Owner or
-// project admin, decision §12-7) and checked its blocked-by gate; the workflow keeps its own planner checks.
+// LocalIssueRun asks to start the agent for a local card. The tracker context authorised the request (the projects context's
+// CanStartAgent) and checked its blocked-by gate; the workflow keeps its own planner checks.
 type LocalIssueRun struct {
 	ProjectID string
 	IssueID   string // tracker_issues.id
@@ -49,7 +49,7 @@ func (s *Service) StartForLocalIssue(ctx context.Context, r LocalIssueRun) (stri
 		case errors.Is(err, domain.ErrNotFound):
 		case err != nil:
 			return err
-		case t.State == domain.TaskFailed:
+		case t.State == domain.TaskFailed && s.mayWork(ctx, r.Principal, t) == nil:
 			taskID, retry = t.ID, true
 			if t.Repository == r.Repository {
 				return nil

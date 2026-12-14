@@ -59,6 +59,12 @@ func stack(t *testing.T) http.Handler {
 // stackWith is stack with its database; log replaces the real audit service when not nil.
 func stackWith(t *testing.T, log func(*sql.DB) app.AuditLog) (http.Handler, *sql.DB) {
 	t.Helper()
+	return stackStepUp(t, log, nil)
+}
+
+// stackStepUp is stackWith with a step-up service.
+func stackStepUp(t *testing.T, log func(*sql.DB) app.AuditLog, stepUp StepUpFunc) (http.Handler, *sql.DB) {
+	t.Helper()
 	d := dbtest.Open(t)
 	for _, u := range people {
 		role := map[bool]string{true: "owner", false: "user"}[u.Owner]
@@ -74,7 +80,7 @@ func stackWith(t *testing.T, log func(*sql.DB) app.AuditLog) (http.Handler, *sql
 	svc := &app.Service{Repo: sqlite.New(d), Users: dir{}, Tx: db.Transactor{DB: d}, Audit: audit, Now: time.Now,
 		NewID: func() string { return fmt.Sprint("p", n.Add(1)) }}
 	mux := http.NewServeMux()
-	(&Handler{Service: svc}).Register(mux)
+	(&Handler{Service: svc, StepUp: stepUp}).Register(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := people[r.Header.Get("X-Test-User")]; ok {
 			r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: u.ID, Login: u.Login, Owner: u.Owner}))

@@ -223,6 +223,8 @@ func (h *BoardHandler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, app.ErrBoardClosed):
 		httpx.WriteError(w, http.StatusForbidden, "board_closed", "the Owner has not opened the YouTrack issues to the project's members")
+	case errors.Is(err, app.ErrStartLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "daily_start_limit", "you started the agent as often as a member may within 24 hours")
 	case errors.Is(err, app.ErrPlannerUnavailable):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "planner_unavailable", "the planner is not available")
 	case errors.Is(err, domain.ErrIssueNotFound):

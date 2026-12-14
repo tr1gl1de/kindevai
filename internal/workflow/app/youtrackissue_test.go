@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,5 +122,32 @@ func TestAgentOffersSayWhyNot(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
+	}
+}
+
+// KIN-384: a member who may start agents has the issue planned, in their name and marked as theirs; they do not take over
+// what somebody else started, and a task somebody else left waiting stays with the managers.
+func TestAMemberRunsAnIssueWhereAllowed(t *testing.T) {
+	t.Parallel()
+	e, st := newMemberEnv()
+	run := func(p auth.Principal) YouTrackIssueStart {
+		out, err := e.svc.StartForYouTrackIssue(t.Context(), YouTrackIssueRun{ProjectID: "p1", IssueID: "SHOP-1", Title: "Pay", Plan: true, Principal: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := run(admin)
+	e.finish(t, first.TaskID, domain.TaskFailed)
+	mine := run(ivan)
+	if !mine.Created || !mine.Planned || mine.Replaced != first.TaskID || !slices.Contains(st.started, mine.TaskID+"/ivan") {
+		t.Fatalf("%+v, named %v", mine, st.started)
+	}
+	if again := run(ivan); !again.Active {
+		t.Fatalf("second click: %+v", again)
+	}
+	e.finish(t, mine.TaskID, domain.TaskCreated)
+	if other := run(olga); !other.Waits || other.TaskID != mine.TaskID {
+		t.Fatalf("another member: %+v", other)
 	}
 }

@@ -76,7 +76,7 @@ func (d fakeDirectory) QueueRunners(context.Context) ([]QueueRunner, error) {
 
 func newQueues(e schedEnv, runners ...QueueRunner) (*Queues, *queueRepo) {
 	repo := &queueRepo{memRepo: e.repo, samples: fakeSamples{}}
-	e.svc.Access = fakeAccess{"member": {"p1": "member"}, "other": {"p2": "member"}}
+	e.svc.Access = fakeAccess{"admin": {"p1": RoleProjectAdmin}, "member": {"p1": "member"}, "other": {"p2": "member"}}
 	return &Queues{Service: e.svc, Repo: repo, Runners: fakeDirectory(runners)}, repo
 }
 

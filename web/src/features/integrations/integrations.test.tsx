@@ -62,7 +62,7 @@ describe("integrations page (owner)", () => {
 
     await fill(user, screen.getByLabelText("Base URL"), "https://acme.youtrack.cloud");
     const tokenInput = screen.getByLabelText("Permanent token");
-    expect(tokenInput).toHaveAttribute("type", "password");
+    expect(tokenInput).toHaveClass("masked"); // hidden on screen, and no password field (KIN-383)
     await fill(user, tokenInput, TOKEN);
     await user.click(screen.getByRole("button", { name: "Save connection" }));
     await expectStatus("YouTrack connection saved.");
@@ -312,7 +312,7 @@ describe("GitHub App (owner)", () => {
     await fill(user, within(dialog).getByLabelText("App ID"), "x");
     await fill(user, within(dialog).getByLabelText("Private key"), PEM);
     const secret = within(dialog).getByLabelText("Webhook secret");
-    expect(secret).toHaveAttribute("type", "password");
+    expect(secret).toHaveClass("masked");
     await fill(user, secret, HOOK);
     await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
     expect(await within(dialog).findByText("Enter the numeric App ID from the App's settings page.")).toBeInTheDocument();

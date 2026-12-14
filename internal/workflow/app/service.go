@@ -202,6 +202,9 @@ type StartGate interface {
 	// RequestStart makes sure the Owner is asked.
 	RequestStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) error
 	AuthorizeStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) (StartDecision, error)
+	// TaskStarted is told who starts, re-plans or retries the task or writes in its plan chat, before that has any effect
+	// (KIN-384): the Owner decides the start and the merge of a member's task.
+	TaskStarted(ctx context.Context, t domain.Task, userID string) error
 }
 
 // ErrStartHeld: the task did not start; it waits for the Owner's approval or for the project's pause to end.
@@ -225,14 +228,16 @@ type Service struct {
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
-	Viewers     *Viewers
-	Runners     RunnerPool  // required for Schedule
-	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
-	Access      Access      // project visibility for the task API (KIN-23)
-	Outbox      Outbox      // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
+	Viewers    *Viewers
+	Runners    RunnerPool  // required for Schedule
+	Agents     AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access     Access      // project visibility for the task API (KIN-23)
+	Outbox     Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
+	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
+	Thinking    LiveThinking
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string
@@ -379,13 +384,18 @@ func (s *Service) TaskForIssue(ctx context.Context, projectID, youtrackIssue str
 	return s.Repo.TaskByIssue(ctx, projectID, youtrackIssue)
 }
 
-// RetitleTask follows a changed YouTrack summary; it reports whether the title changed (finished tasks keep theirs).
+// RetitleTask follows a changed YouTrack summary; it reports whether the title changed. Only a task nobody started
+// follows it (KIN-384): the title is part of what every attempt is told, so one written later would reach them unseen by
+// the planner, the risk policy and the approval.
 func (s *Service) RetitleTask(ctx context.Context, taskID, title string) (bool, error) {
 	var changed bool
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, err := s.Repo.Task(ctx, taskID)
 		if err != nil {
 			return err
+		}
+		if t.State != domain.TaskCreated {
+			return nil
 		}
 		if changed, err = t.Retitle(title, s.now()); err != nil || !changed {
 			return err

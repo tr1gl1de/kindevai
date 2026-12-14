@@ -343,7 +343,7 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 		return IssueDetails{}, err
 	}
 	d := IssueDetails{Issue: i, Key: i.Key(p.settings.Key).String(), Provider: p.settings.Provider,
-		CanRun: p.access.CanRunIssueAgent() && !p.archived(), CanManage: p.access.CanManageTracker() && !p.archived()}
+		CanRun: p.access.CanStartAgent() && !p.archived(), CanManage: p.access.CanManageTracker() && !p.archived()}
 	if d.Linked, err = s.linkedProject(ctx, p); err != nil {
 		return IssueDetails{}, err
 	}

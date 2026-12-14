@@ -10,10 +10,9 @@
 .gallery-intro {
   margin: 0;
 }
+/* One choice a row: side by side, what fits depends on the font, so a row would jump when it arrives. */
 .gallery-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-32);
+  display: grid;
 }
 .gallery-groups {
   display: grid;
@@ -59,4 +58,157 @@
   isolation: isolate;
   height: 400px;
   overflow: hidden;
+}
+/* KIN-375: the menu as it is, with its words blurred, and as a rail of icons: can the sections be told apart by shape? */
+.gallery-menus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-32);
+}
+.gallery-menu {
+  width: var(--sidebar);
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+.gallery-blur .nav-text,
+.gallery-blur .nav-group-label {
+  filter: blur(6px);
+}
+.gallery-rail {
+  width: auto;
+}
+.gallery-rail a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: var(--radius);
+  color: var(--text);
+}
+.gallery-rail [aria-current] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* The name is in the link all the time; a pointer or the keyboard shows it beside the icon. */
+.gallery-rail span {
+  position: absolute;
+  z-index: var(--z-popover);
+  left: calc(100% + var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.gallery-rail a:is(:hover, :focus-visible) span {
+  opacity: 1;
+}
+.gallery-map h3 {
+  margin: var(--space-16) 0 var(--space-8);
+  color: var(--muted);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.gallery-places {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-16) var(--space-24);
+}
+.gallery-places > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-12);
+  margin: 0;
+}
+.gallery-places svg {
+  color: var(--accent);
+}
+.gallery-places p {
+  margin: 0;
+}
+/* KIN-374: the icons by theme. */
+.gallery-icons {
+  display: grid;
+  gap: var(--space-24);
+}
+.gallery-icons h2 {
+  margin: 0 0 var(--space-12);
+}
+.gallery-icon-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-16);
+}
+.gallery-icon-list > li {
+  display: grid;
+  align-content: start;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gallery-icon-list code {
+  justify-self: start;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.gallery-icon-sizes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  margin-bottom: var(--space-4);
+}
+.gallery-examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-16);
+  grid-column: 1 / -1;
+}
+.gallery-example {
+  display: grid;
+  align-content: start;
+  gap: var(--space-12);
+  margin: 0;
+  padding: var(--space-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.gallery-example > figcaption > svg {
+  vertical-align: -0.2em;
+}
+.gallery-example[data-good="true"] > figcaption > svg,
+.gallery-example [data-tone="success"] > svg {
+  color: var(--success);
+}
+.gallery-example[data-good="false"] > figcaption > svg,
+.gallery-example [data-tone="danger"] > svg {
+  color: var(--danger);
+}
+.gallery-dots {
+  display: flex;
+  gap: var(--space-12);
+}
+.gallery-dots > i {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: var(--success);
+}
+.gallery-dots > i[data-tone="danger"] {
+  background: var(--danger);
+}
+.gallery-mark {
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-24);
+  height: var(--space-24);
+  border: 1px dashed var(--border-strong);
 }

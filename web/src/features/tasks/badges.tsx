@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { AttemptState, StepState, TaskState, TaskTime, WorkStatus } from "../../api/types";
 import { Badge, LevelBadge, type Tone } from "../../ui/Badge";
 import { formatDuration } from "../../ui/format";
+import type { IconNode } from "../../ui/Icon";
+import { blockedIcon, decisionsIcon } from "../../ui/icons";
 
 // Brand System components.md: queued → neutral, planning/running → info, awaiting approval → warning,
 // succeeded → success, failed → danger, cancelled → neutral. BLOCKED, WAITING and UNKNOWN need attention → warning.
@@ -17,6 +19,8 @@ const TASK_TONE: Record<TaskState, Tone> = {
   FAILED: "danger",
   CANCELLED: "neutral",
 };
+/** What waits for a person has the sign it has in "Waiting for you"; the others have the one of their tone. */
+const TASK_ICON: Partial<Record<TaskState, IconNode>> = { AWAITING_APPROVAL: decisionsIcon, BLOCKED: blockedIcon };
 const STEP_TONE: Record<StepState, Tone> = {
   PENDING: "neutral",
   READY: "neutral",
@@ -38,7 +42,7 @@ const ATTEMPT_TONE: Record<AttemptState, Tone> = {
 /** States are always text, never colour alone. */
 export function TaskStateBadge({ state }: { state: TaskState }) {
   const { t } = useTranslation();
-  return <Badge tone={TASK_TONE[state]}>{t(`tasks.state_${state}`)}</Badge>;
+  return <Badge tone={TASK_TONE[state]} icon={TASK_ICON[state]}>{t(`tasks.state_${state}`)}</Badge>;
 }
 
 export function StepStateBadge({ state }: { state: StepState }) {

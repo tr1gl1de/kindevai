@@ -28,6 +28,8 @@ type PlanningRepository interface {
 	LatestPlanningRun(ctx context.Context, taskID string) (domain.PlanningRun, error) // domain.ErrNotFound
 	// LatestPlanRun is the task's newest run of kind plan (not a chat turn); domain.ErrNotFound.
 	LatestPlanRun(ctx context.Context, taskID string) (domain.PlanningRun, error)
+	// LatestPlannedRun is the newest run of kind plan that made a plan; domain.ErrNotFound.
+	LatestPlannedRun(ctx context.Context, taskID string) (domain.PlanningRun, error)
 	SavePlanningRun(ctx context.Context, r *domain.PlanningRun) error
 	// ActivePlanningRuns lists the runs that have not ended (the scheduler's work), oldest first, with their card's
 	// priority.
@@ -35,6 +37,9 @@ type PlanningRepository interface {
 	// PlanningRunsHeldBy lists the RUNNING runs whose current attempt is the runner's.
 	PlanningRunsHeldBy(ctx context.Context, runnerID string) ([]string, error)
 	// PlanningRunsSince counts the project's runs created at or after since (KIN-85 auto-start cap).
+	// StartsSince counts the planner runs and the retries userID started in the project at or after since, with the time of
+	// the first one.
+	StartsSince(ctx context.Context, projectID, userID string, since time.Time) (first time.Time, n int, err error)
 	PlanningRunsSince(ctx context.Context, projectID string, since time.Time) (int, error)
 }
 
@@ -75,23 +80,23 @@ type contextPayload struct {
 	RunID string `json:"runId"`
 }
 
-// StartPlanning asks the planner for a plan (Owner or the project's admin): a CREATED or FAILED task, or one with a
+// StartPlanning asks the planner for a plan (the managers, or the member who created the task): a CREATED or FAILED task, or one with a
 // plan not yet running (READY, AWAITING_APPROVAL: replanning creates a new revision), goes to ANALYZING with a new
 // planning run. A task linked to a YouTrack issue first has its context read through the outbox. A replan continues
 // the previous planner session when it runs on the same runner and CLI.
 func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
-	if s.DemoPlanner {
-		return s.RunMock(ctx, p, taskID, MockScenarios[0])
-	}
-	if s.Planning == nil {
+	if s.Planning == nil && !s.DemoPlanner {
 		return domain.Task{}, ErrPlannerUnavailable
 	}
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+	if err := s.mayWork(ctx, p, t); err != nil {
 		return domain.Task{}, err
+	}
+	if s.DemoPlanner {
+		return s.runMock(ctx, p, t, MockScenarios[0])
 	}
 	return s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
 		prev, err := s.Planning.LatestPlanningRun(ctx, t.ID)
@@ -111,7 +116,10 @@ func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID st
 		default:
 			return fmt.Errorf("task %s: plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 		}
-		return s.createPlanningRun(ctx, t, p.UserID, prev, now)
+		if err := s.createPlanningRun(ctx, t, p.UserID, prev, now); err != nil {
+			return err
+		}
+		return s.recordStart(ctx, p, *t, "plan")
 	})
 }
 
@@ -119,6 +127,9 @@ func (s *Service) StartPlanning(ctx context.Context, p auth.Principal, taskID st
 // a task linked to a YouTrack issue first has its context read through the outbox, a local card's context is read
 // at once in the transaction (KIN-242).
 func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, requestedBy string, prev domain.PlanningRun, now time.Time) error {
+	if err := s.starting(ctx, *t, requestedBy); err != nil {
+		return err
+	}
 	issue := t.Issue()
 	youtrack := issue.Provider == domain.IssueProviderYouTrack
 	prepare := youtrack && s.IssueContext != nil && s.Outbox != nil
@@ -217,7 +228,11 @@ func (s *Service) AutoStartPlanning(ctx context.Context, taskID, requestedBy str
 			}
 			return s.createPlanningRun(ctx, t, requestedBy, domain.PlanningRun{}, now)
 		})
-		if err == nil {
+		var limit *domain.LimitError
+		switch {
+		case errors.As(err, &limit): // refused before anything was written
+			out, err = AutoPlanRateLimited, nil
+		case err == nil:
 			out = AutoPlanStarted
 		}
 		return err
@@ -302,6 +317,9 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 			return err
 		}
 		now := s.now()
+		if stopped, err := s.stopForStarter(ctx, &run, now); err != nil || stopped {
+			return err
+		}
 		if run.Kind == domain.PlanningKindDiscussion {
 			return s.scheduleDiscussionRun(ctx, &run, now)
 		}
@@ -372,7 +390,7 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		files, err := s.requestFiles(ctx, t) // the card's (KIN-250) or the task's own, delivered like the plan chat's
+		files, err := s.filesAtStart(ctx, t, run) // the card's (KIN-250) or the task's own, delivered like the plan chat's
 		if err != nil {
 			return err
 		}
@@ -471,6 +489,16 @@ func (s *Service) failPlanning(ctx context.Context, run *domain.PlanningRun, why
 	return s.endPlanningAttempt(ctx, run, why, now)
 }
 
+// planRan reports that the task's current plan was carried out already (and failed). Its approvals were for that run:
+// carrying it out again takes a new revision (RetryTask), which is approved anew.
+func (s *Service) planRan(ctx context.Context, t domain.Task) (bool, error) {
+	e, err := s.Repo.LatestExecution(ctx, t.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && e.PlanRevision == t.PlanRevision, err
+}
+
 // failPlanningTask moves the planned task to FAILED with the reason (resumed first if it was blocked meanwhile).
 func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, now time.Time) error {
 	t, err := s.Repo.Task(ctx, taskID)
@@ -486,7 +514,11 @@ func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, n
 	if t.State != domain.TaskAnalyzing {
 		return nil // the task moved on (cancelled, planned by other means)
 	}
-	if t.PlanRevision > 0 {
+	ran, err := s.planRan(ctx, t)
+	if err != nil {
+		return err
+	}
+	if t.PlanRevision > 0 && !ran {
 		// A failed replan keeps the current plan: the task returns where its revision routes it (its approvals were
 		// never superseded); the run's reason says why there is no new one.
 		rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
@@ -896,18 +928,18 @@ func (s *Service) PlannerSession(ctx context.Context, taskID string) (PlannerSes
 	return PlannerSession{Session: run.Session, RunnerID: run.SessionRunner, Agent: run.SessionAgent}, nil
 }
 
-// planningVisible checks that the planning attempt (step, fence) belongs to the task.
-func (s *Service) planningVisible(ctx context.Context, taskID, stepID string, fence int64) error {
+// planningRunning checks that the planning attempt (step, fence) belongs to the task, and tells whether it still runs.
+func (s *Service) planningRunning(ctx context.Context, taskID, stepID string, fence int64) (bool, error) {
 	id, _ := domain.PlanningRunID(stepID)
 	if s.Planning == nil {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
 	run, err := s.Planning.PlanningRun(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if run.TaskID != taskID || fence < 1 || fence > run.Fence {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
-	return nil
+	return run.State == domain.PlanningRunning && run.Fence == fence, nil
 }

@@ -336,6 +336,12 @@ type DetailView struct {
 	Planning  *PlanningView  `json:"planning"`
 	Execution *ExecutionView `json:"execution"`
 	CanManage bool           `json:"canManage"`
+	// CanWork: the caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384);
+	// whyNot says why a member may not: member_starts_off | not_your_task. StartedBy is the login of whoever started the
+	// agent last, or created the task before any start.
+	CanWork   bool   `json:"canWork"`
+	WhyNot    string `json:"whyNot,omitempty"`
+	StartedBy string `json:"startedBy,omitempty"`
 	// CanMergeWithoutCI: the caller may merge a task's pull requests without CI checks (KIN-113: the Owner).
 	CanMergeWithoutCI bool     `json:"canMergeWithoutCI"`
 	Time              TimeView `json:"time"`
@@ -603,6 +609,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/merge-without-ci", h.mergeWithoutCI)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
+	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
 	h.registerDiscussion(mux)
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
@@ -628,7 +635,15 @@ func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
+	var limit *domain.LimitError
 	switch {
+	case errors.Is(err, app.ErrMemberStartsOff):
+		httpx.WriteError(w, http.StatusForbidden, string(app.RefusedStartsOff), "the Owner has not let this project's members start agents")
+	case errors.Is(err, app.ErrNotYourTask):
+		httpx.WriteError(w, http.StatusForbidden, string(app.RefusedNotYours), "members work on the tasks they created")
+	case errors.As(err, &limit):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limit.RetryAfter.Seconds())))
+		httpx.WriteError(w, http.StatusTooManyRequests, limit.Code, limit.Error())
 	case errors.Is(err, app.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only the Owner or a project admin may do this")
 	case errors.Is(err, domain.ErrNotFound):
@@ -717,7 +732,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		h.fail(w, err)
 		return
 	}
-	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
+	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, WhyNot: string(d.WhyNot),
+		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
 		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
 		Files: attachmentViews(d.Files, h.now()), CanAddFiles: d.CanAddFiles}
@@ -928,6 +944,41 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 			Data: e.Data, Bytes: e.Bytes, Reason: e.Reason, Omitted: e.Omitted})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// ThinkingView is GET …/attempts/{fence}/thinking (KIN-371): the last part of what the attempt's agent thinks, live
+// only, plain untrusted text. State: text | waiting | hidden | none | ended | off. Text starts at from: later than
+// after= when the older part is gone; ask on with after=next. With peek=1 the text is left out.
+type ThinkingView struct {
+	State  string `json:"state"`
+	Text   string `json:"text,omitempty"`
+	From   int64  `json:"from"`
+	Next   int64  `json:"next"`
+	Active bool   `json:"active"`
+}
+
+func (h *Handler) thinking(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	fence, ok := nonNegative(w, "fence", r.PathValue("fence"))
+	if !ok {
+		return
+	}
+	after, ok := nonNegative(w, "after", r.URL.Query().Get("after"))
+	if !ok {
+		return
+	}
+	t, err := h.Service.AttemptThinking(r.Context(), p, r.PathValue("id"), r.PathValue("step"), fence, after)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if r.URL.Query().Get("peek") == "1" {
+		t.Text = ""
+	}
+	httpx.WriteJSON(w, http.StatusOK, ThinkingView(t)) // Cache-Control: no-store
 }
 
 func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {

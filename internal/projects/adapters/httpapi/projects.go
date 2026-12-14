@@ -16,16 +16,20 @@ import (
 // Handler serves /api/projects.
 type Handler struct {
 	Service *app.Service
-	Logger  *slog.Logger
+	// StepUp guards turning "members may start agents" on (KIN-384); nil: it is refused.
+	StepUp StepUpFunc
+	Logger *slog.Logger
 }
 
 // ProjectView is the JSON shape of a project.
 type ProjectView struct {
-	ID        string    `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	MyRole    string    `json:"myRole"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID     string `json:"id"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	MyRole string `json:"myRole"`
+	// CanStartAgent: the caller may start agents in the project (KIN-384).
+	CanStartAgent bool      `json:"canStartAgent"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 // CreateProjectRequest is the body of POST /api/projects.
@@ -54,6 +58,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/members", h.members)
 	mux.HandleFunc("PUT /api/projects/{id}/members/{login}", h.setMember)
 	mux.HandleFunc("DELETE /api/projects/{id}/members/{login}", h.removeMember)
+	mux.HandleFunc("GET /api/projects/{id}/member-starts", h.memberStarts)
+	mux.HandleFunc("PUT /api/projects/{id}/member-starts", h.setMemberStarts)
+	mux.HandleFunc("GET /api/member-starts/notice", h.memberStartsNotice)
+	mux.HandleFunc("POST /api/member-starts/notice", h.answerMemberStartsNotice)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -96,7 +104,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 
 func projectView(v app.ProjectView) ProjectView {
 	return ProjectView{ID: v.Project.ID, Slug: string(v.Project.Slug), Name: string(v.Project.Name),
-		MyRole: v.MyRole, CreatedAt: v.Project.CreatedAt}
+		MyRole: v.MyRole, CanStartAgent: v.CanStartAgent, CreatedAt: v.Project.CreatedAt}
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +138,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, projectView(app.ProjectView{Project: p, MyRole: "owner"}))
+	httpx.WriteJSON(w, http.StatusCreated, projectView(app.ProjectView{Project: p, MyRole: "owner", CanStartAgent: true}))
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {

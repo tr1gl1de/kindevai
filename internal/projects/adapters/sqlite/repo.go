@@ -92,19 +92,21 @@ func (r *Repository) ForUser(ctx context.Context, userID string) ([]domain.Proje
 		JOIN project_memberships m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.name, p.id`, userID)
 }
 
-// Membership returns the user's membership in the project, if any.
+// Membership returns the user's membership in the project, if any, with the project's setting for its members.
 func (r *Repository) Membership(ctx context.Context, projectID, userID string) (domain.Membership, bool, error) {
 	m := domain.Membership{ProjectID: projectID, UserID: userID}
 	var role, created string
-	err := db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT role, created_at FROM project_memberships WHERE project_id = ? AND user_id = ?",
-		projectID, userID).Scan(&role, &created)
+	var enabled sql.NullBool
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT m.role, m.created_at, s.enabled FROM project_memberships m
+		LEFT JOIN project_member_starts s ON s.project_id = m.project_id WHERE m.project_id = ? AND m.user_id = ?`,
+		projectID, userID).Scan(&role, &created, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Membership{}, false, nil
 	}
 	if err != nil {
 		return domain.Membership{}, false, fmt.Errorf("reading membership: %w", err)
 	}
-	m.Role = domain.Role(role)
+	m.Role, m.Starts = domain.Role(role), domain.MemberStarts{Decided: enabled.Valid, Enabled: enabled.Bool}
 	if m.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
 		return domain.Membership{}, false, fmt.Errorf("reading membership: %w", err)
 	}

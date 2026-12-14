@@ -92,7 +92,7 @@ for (const s of screens) {
           const box = await page.locator(selector).last().boundingBox();
           return Math.round((box?.y ?? Infinity) + (box?.height ?? 0));
         };
-        expect.soft(await bottom(".approval-facts .badge"), "the risk (px)").toBeLessThanOrEqual(variant.viewport.height);
+        expect.soft(await bottom(".approval-risk .badge"), "the risk (px)").toBeLessThanOrEqual(variant.viewport.height);
         if (variant.viewport.width >= 1440) expect.soft(await bottom(".approval-form button"), "the decision (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 

@@ -4,6 +4,7 @@ import { isApiError } from "../../api/client";
 import type { DnsPolicy, Enforcement, NetworkProfile } from "../../api/types";
 import { Checkbox } from "../../ui/Choice";
 import { SelectField, TextAreaField, TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
 import { FieldGroup } from "../../ui/FieldGroup";
@@ -128,13 +129,11 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         ))}
       </SelectField>
       <TextField label={t("network.proxyUrl")} hint={t("network.proxyUrlHint")} measure="full" {...text("proxy")} type="url" inputMode="url" />
-      <TextField
+      <SecretField
         label={t("network.password")}
         hint={profile?.passwordSet ? t("network.passwordKeepHint") : t("network.passwordHint")}
         keepHint
         {...text("password")}
-        type="password"
-        autoComplete="new-password"
       />
       {profile?.passwordSet && (
         <Checkbox checked={v.clearPassword} onChange={(e) => set({ clearPassword: e.target.checked })}>

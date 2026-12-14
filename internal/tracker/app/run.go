@@ -12,15 +12,17 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
 )
 
-// "Run with agent" (KIN-242, RFC KB KIN-A-34 §3.5, owner decisions §12-5/6/7): the Owner or a project admin starts
-// the agent for a local card; the card gets its one workflow task (IssueRef local) and planning starts with the
+// "Run with agent" (KIN-242, RFC KB KIN-A-34 §3.5, owner decisions §12-5/6/7): whoever may start agents in the project
+// (the projects context's CanStartAgent: the Owner, its admins and, where allowed, its members, KIN-384) starts the agent for a local card; the card gets its one workflow task (IssueRef local) and planning starts with the
 // current routing (assignee "agent" pins nothing yet, decision 6). A card blocked by a card that is not done does
 // not start, unless the Owner overrides it (audited as tracker.run_forced). Moving a card into the project's
 // auto-run column starts it the same way when it is assigned to the agent (no override).
 
 var (
 	// ErrRunForbidden: the actor sees the project but may not start the agent (or override blockers) (HTTP 403).
-	ErrRunForbidden = errors.New("only the Owner or a project admin may run the agent")
+	ErrRunForbidden = errors.New("the actor may not run the agent")
+	// ErrMemberStartsOff is the ErrRunForbidden of a member whose project does not let members start agents (KIN-384).
+	ErrMemberStartsOff = fmt.Errorf("the project does not let its members start agents: %w", ErrRunForbidden)
 	// ErrRunActive: the card's workflow task is still active; a card has one task (HTTP 409, retry later).
 	ErrRunActive = errors.New("the card's agent task is still active")
 	// ErrAgentUnavailable: the workflow's planner is not configured in this process (HTTP 503).
@@ -40,6 +42,21 @@ type Runs struct {
 	Tx        interface {
 		InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	}
+}
+
+// StartLimitError: the member started the agent as often as they may for now (HTTP 429).
+type StartLimitError struct {
+	Limit      int
+	RetryAfter time.Duration
+}
+
+func (e *StartLimitError) Error() string {
+	return fmt.Sprintf("the agent was started %d times within 24 hours", e.Limit)
+}
+
+func isStartLimit(err error) bool {
+	var e *StartLimitError
+	return errors.As(err, &e)
 }
 
 // RunResult is what a run started.
@@ -78,8 +95,8 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 		switch {
 		case !a.CanView():
 			return domain.ErrNotFound
-		case !a.CanRunIssueAgent():
-			return ErrRunForbidden
+		case !a.CanStartAgent():
+			return ErrMemberStartsOff
 		case st.Provider != domain.ProviderLocal:
 			return domain.ErrNotLocalTracker
 		}
@@ -140,7 +157,7 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 		return "", false, nil
 	}
 	a, err := r.Access.Access(ctx, actor, st.ProjectID)
-	if err != nil || !a.CanRunIssueAgent() {
+	if err != nil || !a.CanStartAgent() {
 		return "", false, err
 	}
 	blockers, err := r.openBlockers(ctx, st.Key, card.ID)
@@ -157,7 +174,7 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 	key := card.Key(st.Key).String()
 	taskID, err := r.start(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID, IssueKey: key,
 		Title: card.Title, Repository: card.Repository, Actor: actor})
-	if errors.Is(err, ErrAgentUnavailable) || errors.Is(err, ErrRunActive) {
+	if errors.Is(err, ErrAgentUnavailable) || errors.Is(err, ErrRunActive) || isStartLimit(err) {
 		return "", false, nil // the move stands; the card just does not start
 	}
 	if err != nil {

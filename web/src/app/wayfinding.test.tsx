@@ -7,6 +7,8 @@ import { sections } from "../features/settings/sections";
 import { json, owner, server } from "../test/msw";
 import { renderApp } from "../test/render";
 import { stubViewport } from "../test/viewport";
+import { boardIcon } from "../ui/icons";
+import { placeIcon } from "./NavIcon";
 import { navPath, type NavPage } from "./navigation";
 
 let restore = () => {};
@@ -41,6 +43,11 @@ describe("wayfinding", () => {
     await renderApp("/tasks/t1");
     await screen.findByRole("alert");
     expect(shape(await heading())).toBe(shape(link("Main", "/tasks")));
+  });
+
+  // The Board item leads on to the board of a project.
+  it.each(["/board", "/projects/p1/board", "/issues/PAY-1"])("%s: belongs to the board", (path) => {
+    expect(placeIcon(path)).toBe(boardIcon);
   });
 
   it("gives the queue an icon of its own, the one on the link to it", async () => {

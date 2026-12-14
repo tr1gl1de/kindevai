@@ -76,7 +76,7 @@ func TestKeptPacksAreApart(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(s.workspaces(), keptDir)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("empty directories are left: %v", err)
 	}
-	for _, p := range []string{"", ".", "..", keptDir, keptDir + "/..", keptDir + "/../acme", "/etc"} {
+	for _, p := range []string{"", ".", "..", keptDir + "/..", keptDir + "/../acme", "/etc"} {
 		if s.RemovePack(p) == nil {
 			t.Errorf("removed %q", p)
 		}
@@ -135,5 +135,71 @@ func TestKeptPacksOfAHostileAttempt(t *testing.T) {
 	}
 	if err := s.KeepPack("p1", "acme/lib", "../x", filepath.Join(s.workspaces(), "x")); err == nil {
 		t.Error("kept under a name that is no commit")
+	}
+}
+
+// KIN-345 review: a pipe or a link in place of a directory of the cache neither blocks the runner nor leads a deletion to
+// another directory of the workspaces; keeping a pack afterwards works.
+func TestKeptDirectoriesReplacedByAHostileAttempt(t *testing.T) {
+	t.Parallel()
+	for depth, name := range []string{"cache", "project", "owner", "repository"} {
+		for kind, plant := range map[string]func(p, victim string) error{
+			"pipe": func(p, _ string) error { return syscall.Mkfifo(p, 0o600) },
+			"link": func(p, victim string) error {
+				rel, err := filepath.Rel(filepath.Dir(p), victim)
+				return errors.Join(err, os.Symlink(rel, p))
+			},
+		} {
+			t.Run(kind+" for the "+name, func(t *testing.T) {
+				t.Parallel()
+				s := Store{DataDir: t.TempDir()}
+				keep(t, s, "p1", "acme/lib", shaA, "good")
+				victim := filepath.Join(s.workspaces(), "acme")
+				work := filepath.Join(victim, "lib", "work")
+				mkfile(t, work, 1)
+				if err := os.Chmod(filepath.Dir(work), 0o500); err != nil { //nolint:gosec // G302: a directory
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(filepath.Dir(work), 0o700) }) //nolint:gosec // G302: a directory
+				rel, _ := keptPath("p1", "acme/lib")
+				p := filepath.Join(s.workspaces(), filepath.Join(strings.Split(rel, "/")[:depth+1]...))
+				if err := errors.Join(os.RemoveAll(p), plant(p, victim)); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					if k, err := s.OpenPack("p1", "acme/lib"); err == nil {
+						_ = k.Pack.Close()
+						t.Error("opened a pack")
+					}
+					ps, err := s.KeptPacks()
+					if err != nil {
+						t.Error(err)
+					}
+					for _, k := range ps {
+						if err := s.RemovePack(k.Path); err != nil {
+							t.Error(err)
+						}
+					}
+					if err := s.ForgetPacks("p1", "acme/lib"); err != nil {
+						t.Error(err)
+					}
+				}()
+				select {
+				case <-done:
+				case <-time.After(20 * time.Second):
+					t.Fatal("the runner hangs")
+				}
+				fi, err := os.Stat(filepath.Dir(work))
+				if _, werr := os.Stat(work); err != nil || werr != nil || fi.Mode().Perm() != 0o500 {
+					t.Fatalf("another workspace was touched: %v %v %v", fi, err, werr)
+				}
+				keep(t, s, "p1", "acme/lib", shaB, "again")
+				if got := kept(t, s, "p1", "acme/lib"); got != "b again" {
+					t.Errorf("%q", got)
+				}
+			})
+		}
 	}
 }

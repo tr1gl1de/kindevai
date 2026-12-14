@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -14,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tr1gl1de/kindevai/internal/runner/platform/sealdir"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
@@ -48,14 +48,70 @@ func keptPath(project, repository string) (string, error) {
 	return path.Join(dir, owner, name), nil
 }
 
-// removeKept deletes p, also out of directories someone made read-only.
+// errNotOurs: something else lies where the runner keeps a directory.
+var errNotOurs = errors.New("not a directory the runner made")
+
+// listKept lists at most maxListed entries of a directory of the cache. It opens nothing but a directory: opening a pipe would
+// wait for ever.
+func listKept(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	if fi, err := root.Lstat(dir); err != nil {
+		return nil, err
+	} else if !fi.IsDir() {
+		return nil, fmt.Errorf("%s: %w", dir, errNotOurs)
+	}
+	d, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = d.Close() }()
+	es, err := d.ReadDir(maxListed)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return es, err
+}
+
+// maxListed bounds a directory's listing: more than that the runner never keeps, the rest is seen the next time.
+const maxListed = 1000
+
+// removeKept deletes p, also out of directories someone made read-only. Where a directory above it is none, that goes
+// instead: nothing is deleted or changed through a link.
 func removeKept(root *os.Root, p string) error {
 	parts := strings.Split(p, "/")
 	for i := 1; i < len(parts); i++ {
-		_ = root.Chmod(path.Join(parts[:i]...), 0o700) //nolint:gosec // G302: a directory, owner-only
+		above := path.Join(parts[:i]...)
+		fi, err := root.Lstat(above)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			return root.Remove(above)
+		}
+		_ = root.Chmod(above, 0o700) //nolint:gosec // G302: a directory, owner-only
 	}
-	return sealdir.RemoveIn(root, p)
+	openKept(root, p, len(parts))
+	return root.RemoveAll(p)
 }
+
+// openKept makes the directories of the cache from p down writable, so that they can be deleted.
+func openKept(root *os.Root, p string, depth int) {
+	if fi, err := root.Lstat(p); err != nil || !fi.IsDir() || depth > packDepth {
+		return
+	}
+	_ = root.Chmod(p, 0o700) //nolint:gosec // G302: a directory, owner-only
+	es, _ := listKept(root, p)
+	for _, e := range es {
+		if e.IsDir() {
+			openKept(root, path.Join(p, e.Name()), depth+1)
+		}
+	}
+}
+
+// packDepth is how many names the path of a pack has: cache, project, owner, name, file.
+const packDepth = 5
 
 // OpenPack implements app.ReadCache.
 func (s Store) OpenPack(project, repository string) (app.Kept, error) {
@@ -68,16 +124,19 @@ func (s Store) OpenPack(project, repository string) (app.Kept, error) {
 		return app.Kept{}, err
 	}
 	defer func() { _ = root.Close() }()
-	d, err := root.Open(dir)
+	for i, parts := 1, strings.Split(dir, "/"); i < len(parts); i++ {
+		if fi, err := root.Lstat(path.Join(parts[:i]...)); err != nil {
+			return app.Kept{}, err
+		} else if !fi.IsDir() {
+			return app.Kept{}, errNotOurs
+		}
+	}
+	names, err := listKept(root, dir)
 	if err != nil {
 		return app.Kept{}, err
 	}
-	names, err := d.Readdirnames(8) // there is one
-	_ = d.Close()
-	if err != nil {
-		return app.Kept{}, err
-	}
-	for _, n := range names {
+	for _, e := range names {
+		n := e.Name()
 		if !packRe.MatchString(n) {
 			continue
 		}
@@ -147,32 +206,42 @@ func (s Store) KeptPacks() ([]domain.KeptPack, error) {
 	}
 	defer func() { _ = root.Close() }()
 	var out []domain.KeptPack
-	err = fs.WalkDir(root.FS(), keptDir, func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil && p == keptDir:
+	var walk func(p string, depth int) error
+	walk = func(p string, depth int) error {
+		es, err := listKept(root, p)
+		if err != nil {
 			return err
-		case err != nil:
-			out = append(out, domain.KeptPack{Path: p}) // cannot be listed: not ours
-			return nil
-		case d.IsDir():
-			return nil
 		}
-		k := domain.KeptPack{Path: p}
-		if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() && strings.Count(p, "/") == 4 && packRe.MatchString(d.Name()) {
-			k.Size, k.Used = diskSize(fi), fi.ModTime()
+		for _, e := range es {
+			k := domain.KeptPack{Path: path.Join(p, e.Name())}
+			switch {
+			case e.IsDir() && depth < packDepth-1:
+				if walk(k.Path, depth+1) == nil {
+					continue
+				}
+			case e.Type().IsRegular() && depth == packDepth-1 && packRe.MatchString(e.Name()):
+				if fi, err := e.Info(); err == nil {
+					k.Size, k.Used = diskSize(fi), fi.ModTime()
+				}
+			}
+			out = append(out, k) // without a time: not ours
 		}
-		out = append(out, k)
 		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
 	}
-	return out, err
+	switch err := walk(keptDir, 1); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case errors.Is(err, errNotOurs):
+		return []domain.KeptPack{{Path: keptDir}}, nil
+	case err != nil:
+		return nil, err
+	}
+	return out, nil
 }
 
 // RemovePack implements app.ReadCache.
 func (s Store) RemovePack(p string) error {
-	if p = path.Clean(p); !strings.HasPrefix(p, keptDir+"/") {
+	if p = path.Clean(p); p != keptDir && !strings.HasPrefix(p, keptDir+"/") {
 		return fmt.Errorf("%s is not kept for reading", p)
 	}
 	root, err := os.OpenRoot(s.workspaces())

@@ -5,6 +5,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -269,6 +270,15 @@ func (r *Repository) Repositories(ctx context.Context, projectID string) ([]doma
 	return r.listRepos(ctx, "WHERE project_id = ?", projectID)
 }
 
+// AnyRepository reports whether any project has a registered repository (the setup guide's repository step, KIN-162).
+func (r *Repository) AnyRepository(ctx context.Context) (bool, error) {
+	var ok bool
+	if err := r.conn(ctx).QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM project_repositories)").Scan(&ok); err != nil {
+		return false, fmt.Errorf("checking repositories: %w", err)
+	}
+	return ok, nil
+}
+
 // AllRepositories lists every registered repository.
 func (r *Repository) AllRepositories(ctx context.Context) ([]domain.Repository, error) {
 	return r.listRepos(ctx, "")
@@ -341,10 +351,11 @@ func (r *Repository) DeleteRepository(ctx context.Context, projectID, id string)
 func (r *Repository) GitHubApp(ctx context.Context) (domain.GitHubApp, error) {
 	var a domain.GitHubApp
 	var updated, status string
-	var requested, checked, delivered sql.NullString
+	var requested, checked, delivered, installations sql.NullString
 	err := r.conn(ctx).QueryRowContext(ctx, `SELECT app_id, updated_at, check_status, check_id, check_code, check_detail,
-		check_requested_at, checked_at, last_delivery_at, last_event FROM github_app WHERE id = 1`).Scan(&a.AppID, &updated, &status,
-		&a.Check.ID, &a.Check.Code, &a.Check.Detail, &requested, &checked, &delivered, &a.LastEvent)
+		check_requested_at, checked_at, last_delivery_at, last_event, slug, installations FROM github_app WHERE id = 1`).Scan(&a.AppID, &updated, &status,
+		&a.Check.ID, &a.Check.Code, &a.Check.Detail, &requested, &checked, &delivered, &a.LastEvent,
+		&a.Slug, &installations)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, domain.ErrNotConfigured
 	}
@@ -356,6 +367,9 @@ func (r *Repository) GitHubApp(ctx context.Context) (domain.GitHubApp, error) {
 		if a.Check.RequestedAt, err = parseNullTS(requested); err == nil {
 			if a.Check.CheckedAt, err = parseNullTS(checked); err == nil {
 				a.LastDeliveryAt, err = parseNullTS(delivered)
+				if err == nil && installations.Valid {
+					err = json.Unmarshal([]byte(installations.String), &a.Installations)
+				}
 			}
 		}
 	}
@@ -371,14 +385,25 @@ func (r *Repository) SaveGitHubApp(ctx context.Context, a domain.GitHubApp) erro
 	if status == "" {
 		status = domain.CheckNone
 	}
+	var installations sql.NullString
+	if a.Installations != nil {
+		b, err := json.Marshal(a.Installations)
+		if err != nil {
+			return fmt.Errorf("encoding installations: %w", err)
+		}
+		installations = sql.NullString{String: string(b), Valid: true}
+	}
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO github_app(id, app_id, updated_at, check_status, check_id, check_code,
-		check_detail, check_requested_at, checked_at, last_delivery_at, last_event) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		check_detail, check_requested_at, checked_at, last_delivery_at, last_event, slug, installations)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET app_id = excluded.app_id, updated_at = excluded.updated_at,
 		check_status = excluded.check_status, check_id = excluded.check_id, check_code = excluded.check_code,
 		check_detail = excluded.check_detail, check_requested_at = excluded.check_requested_at, checked_at = excluded.checked_at,
-		last_delivery_at = excluded.last_delivery_at, last_event = excluded.last_event`,
+		last_delivery_at = excluded.last_delivery_at, last_event = excluded.last_event,
+		slug = excluded.slug, installations = excluded.installations`,
 		a.AppID, ts(a.UpdatedAt), string(status), a.Check.ID, a.Check.Code, a.Check.Detail,
-		nullTS(a.Check.RequestedAt), nullTS(a.Check.CheckedAt), nullTS(a.LastDeliveryAt), a.LastEvent)
+		nullTS(a.Check.RequestedAt), nullTS(a.Check.CheckedAt), nullTS(a.LastDeliveryAt), a.LastEvent,
+		a.Slug, installations)
 	if err != nil {
 		return fmt.Errorf("saving github app: %w", err)
 	}

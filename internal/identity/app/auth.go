@@ -73,6 +73,10 @@ func (s *AuthService) Login(ctx context.Context, login, password, client string)
 	if err != nil {
 		return "", domain.User{}, fmt.Errorf("loading user: %w", err)
 	}
+	if !u.HasPassword() { // a passwordless account (passkey/Telegram only) fails like a wrong password
+		s.Passwords.DummyVerify(ctx, password)
+		return "", domain.User{}, s.loginFailed(ctx, u, failWrongPassword, client)
+	}
 	ok, err := s.Passwords.Verify(ctx, u.PasswordHash, password)
 	if err != nil {
 		return "", domain.User{}, fmt.Errorf("verifying password: %w", err)
@@ -92,6 +96,7 @@ func (s *AuthService) Login(ctx context.Context, login, password, client string)
 	if err != nil {
 		return "", domain.User{}, err
 	}
+	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)

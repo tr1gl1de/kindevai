@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -224,15 +225,18 @@ var (
 )
 
 type fixture struct {
-	svc   *app.Service
-	repo  *memRepo
-	out   *outbox
-	audit *audit
+	svc     *app.Service
+	repo    *memRepo
+	out     *outbox
+	audit   *audit
+	notices *memNotices
+	clock   *clock
 }
 
 func newFixture() fixture {
 	repo := &memRepo{prefs: map[string]domain.Preferences{}}
 	out, au := &outbox{}, &audit{}
+	ns, clk := &memNotices{}, &clock{t: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)}
 	n := 0
 	var mu sync.Mutex
 	svc := &app.Service{
@@ -249,8 +253,8 @@ func newFixture() fixture {
 		},
 		People:    fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100, "member": 300}},
 		Approvals: fakeApprovals{"AP1": true, "AP2": true, "AP3": true},
-		Tx:        noTx{}, Audit: au, Outbox: out,
-		Now: func() time.Time { return time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC) },
+		Tx:        noTx{}, Audit: au, Outbox: out, Notices: ns,
+		Now: clk.now,
 		NewID: func() string {
 			mu.Lock()
 			defer mu.Unlock()
@@ -258,7 +262,7 @@ func newFixture() fixture {
 			return "A" + strconv.Itoa(n)
 		},
 	}
-	return fixture{svc: svc, repo: repo, out: out, audit: au}
+	return fixture{svc: svc, repo: repo, out: out, audit: au, notices: ns, clock: clk}
 }
 
 func runnerDown(sev domain.Severity) domain.Occurrence {
@@ -373,7 +377,7 @@ func TestNotifyMergeApproval(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyApproval(ctx, app.ApprovalRequest{ApprovalID: "AP3", ProjectID: "p1", TaskID: "T1", Risk: "L2",
@@ -391,7 +395,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	req := app.ApprovalRequest{ApprovalID: "AP1", ProjectID: "p1", TaskID: "T1", Risk: "L2", Reason: "execute"}
@@ -406,7 +410,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 	if f.out.msgs[0].Key != "approval/AP1/owner" {
 		t.Fatalf("key = %q", f.out.msgs[0].Key)
 	}
-	v, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyApprovalRequested})
+	v, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyApprovalRequested}, nil)
 	if err != nil || !v.TelegramLinked || v.Preferences.Wants(domain.NotifyApprovalRequested) {
 		t.Fatalf("prefs = %+v, %v", v, err)
 	}
@@ -417,7 +421,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 		t.Fatalf("opted-out owner still notified (%d messages)", got)
 	}
 	// Review: an approval decided meanwhile is not announced.
-	if _, err := f.svc.SavePreferences(ctx, owner, "en", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "en", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyApproval(ctx, app.ApprovalRequest{ApprovalID: "DECIDED"}); err != nil {
@@ -427,7 +431,7 @@ func TestNotifyApprovalHonoursPreferences(t *testing.T) {
 		t.Fatalf("decided approval announced (%d messages)", got)
 	}
 	var ve *domain.ValidationError
-	if _, err := f.svc.SavePreferences(ctx, owner, "xx", nil); !errors.As(err, &ve) {
+	if _, err := f.svc.SavePreferences(ctx, owner, "xx", nil, nil); !errors.As(err, &ve) {
 		t.Fatalf("invalid language: %v", err)
 	}
 }
@@ -440,13 +444,17 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 	ctx := t.Context()
 	f.svc.People = fakePeople{owners: []string{"owner"},
 		chats: map[string]int64{"owner": 100, "admin": 200, "member": 300, "alien": 400, "gone": 500}}
-	if _, err := f.svc.SavePreferences(ctx, member, "ru", nil); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, member, "ru", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	ev := app.TaskFinished{TaskID: "T1", ProjectID: "p1", State: app.TaskFailed, Title: "Fix login", CreatedBy: "member"}
 	if err := f.svc.NotifyTask(ctx, ev); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.svc.NotifyTask(ctx, ev); err != nil { // a redelivery adds nothing
+		t.Fatal(err)
+	}
+	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
 	chats := map[int64]app.SendPayload{}
 	for _, p := range sent {
@@ -465,7 +473,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		keys = append(keys, m.Key)
 	}
 	slices.Sort(keys)
-	if want := []string{"task/T1/FAILED/admin", "task/T1/FAILED/member", "task/T1/FAILED/owner"}; !slices.Equal(keys, want) {
+	if want := []string{"tasknotice/admin/1", "tasknotice/member/2", "tasknotice/owner/3"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v", keys)
 	}
 
@@ -475,6 +483,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		Title: "x", CreatedBy: "gone"}); err != nil {
 		t.Fatal(err)
 	}
+	f.flushAfterWindow(t)
 	for _, p := range f.out.sent(t) {
 		if p.ChatID == 500 || p.ChatID == 400 {
 			t.Fatalf("non-member notified: %+v", p)
@@ -489,19 +498,20 @@ func TestNotifyTaskHonoursPreferencesAndValidates(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	ctx := t.Context()
-	if _, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyTaskFinished}); err != nil {
+	if _, err := f.svc.SavePreferences(ctx, owner, "en", []domain.NotificationType{domain.NotifyTaskFinished}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.NotifyTask(ctx, app.TaskFinished{TaskID: "T1", ProjectID: "p1", State: app.TaskCompleted,
 		Title: "x", CreatedBy: "member"}); err != nil {
 		t.Fatal(err)
 	}
+	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
 	if len(sent) != 1 || sent[0].ChatID != 300 || !strings.Contains(sent[0].Text, "completed") {
 		t.Fatalf("sent = %+v (owner opted out; admin has no Telegram)", sent)
 	}
 	var ve *domain.ValidationError
-	for _, bad := range []app.TaskFinished{{ProjectID: "p1", State: app.TaskFailed}, {TaskID: "T1", State: app.TaskFailed},
+	for _, bad := range []app.TaskFinished{{ProjectID: "p1", State: app.TaskFailed, TaskID: ""}, {TaskID: "T1", State: app.TaskFailed},
 		{TaskID: "T1", ProjectID: "p1", State: "CANCELLED"}} {
 		if err := f.svc.NotifyTask(ctx, bad); !errors.As(err, &ve) {
 			t.Fatalf("%+v: err = %v", bad, err)
@@ -571,5 +581,162 @@ func TestRaiseIgnoresOccurrencesTheLastResolveEnded(t *testing.T) {
 	}
 	if got, _, _ := f.repo.Resolved(ctx, key); !got.Equal(t0) {
 		t.Fatalf("a stale resolve moved the tombstone to %v", got)
+	}
+}
+
+// KIN-142: a used-up CLI window notifies the Owner on Telegram through the alert notifications.
+func TestCLIUsageLimitHitNotifiesTheOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	o := domain.Occurrence{Kind: domain.KindCLIUsageLimitHit, Severity: domain.SeverityWarning,
+		DedupKey: "cli-usage/r1/claude/five_hour/1", Subject: "claude @ r1", Details: map[string]string{"runnerId": "r1",
+			"cli": "claude", "window": "five_hour", "resetsAt": "2026-12-07T17:00:00Z", "usedPercent": "100"}}
+	if err := f.svc.Raise(t.Context(), "e1", o); err != nil {
+		t.Fatal(err)
+	}
+	sent := f.out.sent(t)
+	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "claude on runner r1 has used up its five_hour limit window") {
+		t.Fatalf("sent = %+v", sent)
+	}
+}
+
+type fakeNames struct {
+	runners, tasks map[string]string
+	calls          *int
+}
+
+func (f fakeNames) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	*f.calls++
+	return pick(f.runners, ids), nil
+}
+
+func (f fakeNames) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	*f.calls++
+	return pick(f.tasks, ids), nil
+}
+
+func pick(m map[string]string, ids []string) map[string]string {
+	out := map[string]string{}
+	for _, id := range ids {
+		if v, ok := m[id]; ok {
+			out[id] = v
+		}
+	}
+	return out
+}
+
+// AC (KIN-179): the list names the runners and tasks its alerts refer to (one lookup each per list), so the UI shows
+// "build-01" and the task's title instead of raw IDs; unknown IDs stay unnamed, and no names port names nothing.
+func TestListNamesRunnersAndTasks(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	calls := 0
+	f.svc.Names = fakeNames{runners: map[string]string{"R1": "build-01", "R2": "anna-macbook"},
+		tasks: map[string]string{"T1": "Fix login"}, calls: &calls}
+	ctx := t.Context()
+	occs := []domain.Occurrence{
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R1", Subject: "R1"},
+		{Kind: domain.KindStorageLevel, Severity: domain.SeverityWarning, DedupKey: "disk/R2", Subject: "R2/workspaces",
+			Details: map[string]string{"machineId": "R2", "role": "workspaces"}},
+		{ProjectID: "p1", Kind: domain.KindTaskBlocked, Severity: domain.SeverityWarning, DedupKey: "task/T1", Subject: "T1"},
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R9", Subject: "R9"},
+	}
+	for i, o := range occs {
+		if err := f.svc.Raise(ctx, "e"+strconv.Itoa(i), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vs, err := f.svc.List(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]map[string]string{}
+	for _, v := range vs {
+		got[v.Alert.Subject] = v.Names
+	}
+	want := map[string]map[string]string{
+		"R1": {"R1": "build-01"}, "R2/workspaces": {"R2": "anna-macbook"}, "T1": {"T1": "Fix login"}, "R9": {},
+	}
+	for s, w := range want {
+		if !maps.Equal(got[s], w) {
+			t.Errorf("names of %s = %v, want %v", s, got[s], w)
+		}
+	}
+	if calls != 2 {
+		t.Errorf("lookups = %d, want one for runners and one for tasks", calls)
+	}
+
+	// A project member sees the task's title, never a runner's name, even on a project alert that refers to a runner.
+	if err := f.svc.Raise(ctx, "e9", domain.Occurrence{ProjectID: "p1", Kind: domain.KindCLIHeld, Severity: domain.SeverityWarning,
+		DedupKey: "cli/R1", Subject: "claude @ R1", Details: map[string]string{"runnerId": "R1"}}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := f.svc.List(ctx, member, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range ms {
+		if _, named := v.Names["R1"]; named || (v.Alert.Subject == "T1" && v.Names["T1"] != "Fix login") {
+			t.Errorf("member's names of %s = %v", v.Alert.Subject, v.Names)
+		}
+	}
+
+	f.svc.Names = nil
+	if vs, err := f.svc.List(ctx, owner, true); err != nil || len(vs) != 5 || len(vs[0].Names) != 0 {
+		t.Fatalf("without a names port: %d views, err %v", len(vs), err)
+	}
+}
+
+// recordingNames records which ids each lookup was asked for.
+type recordingNames struct{ runners, tasks *[]string }
+
+func (n recordingNames) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	*n.runners = append(*n.runners, ids...)
+	return map[string]string{"R1": "build-01"}, nil
+}
+
+func (n recordingNames) TaskTitles(_ context.Context, ids []string) (map[string]string, error) {
+	*n.tasks = append(*n.tasks, ids...)
+	return map[string]string{"T1": "Fix login"}, nil
+}
+
+// AC (KIN-181): runner names stay the Owner's — a project member's list never even asks for them (not just hides the
+// answer), while the Owner's list asks once for every distinct runner and task id of the whole list.
+func TestRunnerNamesAreLookedUpOnlyForTheOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	ctx := t.Context()
+	for i, o := range []domain.Occurrence{
+		{ProjectID: "p1", Kind: domain.KindCLIHeld, Severity: domain.SeverityWarning, DedupKey: "cli/R1",
+			Subject: "claude @ R1", Details: map[string]string{"runnerId": "R1"}},
+		{ProjectID: "p1", Kind: domain.KindTaskBlocked, Severity: domain.SeverityWarning, DedupKey: "task/T1", Subject: "T1"},
+		{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning, DedupKey: "runner/R1", Subject: "R1"},
+	} {
+		if err := f.svc.Raise(ctx, "e"+strconv.Itoa(i), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var runnerIDs, taskIDs []string
+	f.svc.Names = recordingNames{runners: &runnerIDs, tasks: &taskIDs}
+	if _, err := f.svc.List(ctx, member, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(runnerIDs) != 0 || !slices.Equal(taskIDs, []string{"T1"}) {
+		t.Fatalf("member's lookups: runners %v, tasks %v; want none and [T1]", runnerIDs, taskIDs)
+	}
+
+	runnerIDs, taskIDs = nil, nil
+	vs, err := f.svc.List(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(runnerIDs, []string{"R1"}) || !slices.Equal(taskIDs, []string{"T1"}) {
+		t.Fatalf("owner's lookups: runners %v, tasks %v; want [R1] and [T1]", runnerIDs, taskIDs)
+	}
+	for _, v := range vs {
+		if v.Alert.Subject == "R1" && v.Names["R1"] != "build-01" {
+			t.Errorf("owner's names of R1 = %v", v.Names)
+		}
 	}
 }

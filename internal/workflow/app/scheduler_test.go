@@ -678,6 +678,9 @@ type fakeCLILimits struct {
 	got    []string
 	worked []string
 	hold   CLIHold
+	// outsideTx counts the CLIWorked calls made outside the caller's transaction (KIN-191: on SQLite such a call waits
+	// for the single writer the caller holds).
+	outsideTx int
 }
 
 func (f *fakeCLILimits) CLILimitHit(_ context.Context, runnerID, agent, cause string, resets time.Time, _ string) (CLIHold, error) {
@@ -685,7 +688,10 @@ func (f *fakeCLILimits) CLILimitHit(_ context.Context, runnerID, agent, cause st
 	return f.hold, nil
 }
 
-func (f *fakeCLILimits) CLIWorked(_ context.Context, runnerID, agent string) error {
+func (f *fakeCLILimits) CLIWorked(ctx context.Context, runnerID, agent string) error {
+	if ctx.Value(memTxKey{}) == nil {
+		f.outsideTx++
+	}
 	f.worked = append(f.worked, runnerID+" "+agent)
 	return nil
 }

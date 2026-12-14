@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/secrets"
 )
@@ -25,14 +25,7 @@ var t0 = time.Date(2026, 11, 24, 12, 0, 0, 123456789, time.UTC)
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x'), ('p2', 'beta', 'Beta', 'x')",
@@ -228,5 +221,25 @@ func TestTokenEncryptedAtRestWithAuditInSameTx(t *testing.T) {
 	s, err := svc.YouTrackSettings(t.Context())
 	if err != nil || s.Token.Reveal() != tok {
 		t.Fatalf("settings: %v", err)
+	}
+}
+
+// KIN-162: the setup guide asks whether any repository is registered, whatever the number of projects.
+func TestAnyRepository(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if ok, err := r.AnyRepository(ctx); err != nil || ok {
+		t.Fatalf("empty = %v %v", ok, err)
+	}
+	repo, err := domain.NewRepository("r1", "p2", "acme", "web", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateRepository(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.AnyRepository(ctx); err != nil || !ok {
+		t.Fatalf("with one = %v %v", ok, err)
 	}
 }

@@ -93,6 +93,12 @@ func SplitRepository(r string) (owner, name string, err error) {
 	return owner, name, nil
 }
 
+// ValidRepository checks an "owner/name" repository (SplitRepository without the parts).
+func ValidRepository(r string) error {
+	_, _, err := SplitRepository(r)
+	return err
+}
+
 // Instruction files (KB KIN-A-15 "Repository-native instructions"): found in any directory, or in a .claude
 // directory's agents, skills, rules and commands trees and settings, or at the repository root (Codex, MCP).
 var (
@@ -177,6 +183,13 @@ func InstructionChanges(before, after []Instruction) []InstructionChange {
 type Change struct {
 	Path   string
 	Status string
+}
+
+// FileDigest is a file the work must not contain (KIN-229: a plan chat attachment of the task), by size and hex
+// SHA-256.
+type FileDigest struct {
+	SHA256 string
+	Size   int64
 }
 
 // ParseNameStatus parses `git diff --name-status -z --no-renames`: status NUL path NUL, repeated.

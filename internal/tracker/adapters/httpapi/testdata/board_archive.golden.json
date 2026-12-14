@@ -1,0 +1,13 @@
+{
+  "projectId": "p1",
+  "provider": "youtrack",
+  "version": 8,
+  "columns": [],
+  "issues": [],
+  "labels": [],
+  "doneTruncated": false,
+  "youtrackProject": {
+    "key": "SHOP",
+    "href": "https://youtrack.example/issues/SHOP"
+  }
+}

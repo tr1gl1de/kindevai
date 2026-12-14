@@ -266,3 +266,56 @@ func (r *Repository) List(ctx context.Context, f app.Filter) ([]domain.Approval,
 	args = append(args, limit)
 	return r.query(ctx, q, args...)
 }
+
+// PendingIn lists every pending approval of the projects, oldest first (KIN-244).
+func (r *Repository) PendingIn(ctx context.Context, projectIDs []string) ([]domain.Approval, error) {
+	if len(projectIDs) == 0 {
+		return []domain.Approval{}, nil
+	}
+	args := make([]any, 0, len(projectIDs))
+	for _, id := range projectIDs {
+		args = append(args, id)
+	}
+	return r.query(ctx, `SELECT `+approvalCols+` FROM approvals WHERE state = 'pending' AND project_id IN (?`+
+		strings.Repeat(", ?", len(projectIDs)-1)+`) ORDER BY requested_at, rowid`, args...)
+}
+
+// CountPending counts the approvals waiting for a decision in the projects (KIN-158 Overview).
+func (r *Repository) CountPending(ctx context.Context, projectIDs []string) (int, error) {
+	if len(projectIDs) == 0 {
+		return 0, nil
+	}
+	args := []any{}
+	for _, id := range projectIDs {
+		args = append(args, id)
+	}
+	var n int
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT COUNT(*) FROM approvals WHERE state = 'pending' AND project_id IN (?`+
+		strings.Repeat(", ?", len(projectIDs)-1)+`)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting pending approvals: %w", err)
+	}
+	return n, nil
+}
+
+// RecentActivity lists the projects' approval requests and decisions since the given time (KIN-158 Overview),
+// newest first by the time they happened (decided_at, else requested_at), at most limit; superseded ones are left out.
+func (r *Repository) RecentActivity(ctx context.Context, projectIDs []string, since time.Time, limit int) ([]domain.Approval, error) {
+	if len(projectIDs) == 0 {
+		return []domain.Approval{}, nil
+	}
+	args := []any{}
+	for _, id := range projectIDs {
+		args = append(args, id)
+	}
+	args = append(args, ts(since), limit)
+	return r.query(ctx, `SELECT `+approvalCols+` FROM approvals WHERE project_id IN (?`+strings.Repeat(", ?", len(projectIDs)-1)+`)
+		AND state <> 'superseded' AND coalesce(decided_at, requested_at) >= ?
+		ORDER BY coalesce(decided_at, requested_at) DESC, rowid DESC LIMIT ?`, args...)
+}
+
+// TaskTitles maps approval ids to their task's title (snapshotted at the request) in one query per batch, for the
+// audit log's names (KIN-204); unknown ids are left out.
+func (r *Repository) TaskTitles(ctx context.Context, ids []string) (map[string]string, error) {
+	return db.Lookup(ctx, r.conn(ctx), "approvals", "id", "task_title", ids)
+}

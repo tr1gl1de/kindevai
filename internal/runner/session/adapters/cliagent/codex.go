@@ -32,6 +32,11 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		args = append(args, "--sandbox", "read-only")
 	default:
 		args = append(args, "--sandbox", "workspace-write")
+		if r.Outputs != "" {
+			// The outbox (KIN-132) is a writable root of Codex's own sandbox: a TOML array of one basic string (the
+			// path has no quote, backslash or control character: AgentRequest.Check).
+			args = append(args, "-c", `sandbox_workspace_write.writable_roots=["`+r.Outputs+`"]`)
+		}
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)

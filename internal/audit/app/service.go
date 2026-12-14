@@ -54,15 +54,28 @@ type Entry struct {
 }
 
 // Page is one page of events, newest first. Next is the cursor for the following page (0 when there is none).
+// Names maps "<type>:<id>" (domain.RefKey) of the runners, tasks and approvals the events refer to onto their current
+// name or title (KIN-204); an object that is gone is left out.
 type Page struct {
 	Events []domain.Event
 	Next   int64
+	Names  map[string]string
+}
+
+// Names looks up the current names of objects other contexts own, each with one batched query (db.Lookup, KIN-181).
+// Unknown ids are left out of the maps. The audit view is Owner-only, so runner names are never shown to others.
+type Names interface {
+	RunnerNames(ctx context.Context, ids []string) (map[string]string, error)
+	TaskTitles(ctx context.Context, ids []string) (map[string]string, error)
+	ApprovalTitles(ctx context.Context, ids []string) (map[string]string, error)
 }
 
 // Service implements the audit log.
 type Service struct {
 	Repo Repository
 	Now  func() time.Time
+	// Names, when set, names the objects of a queried page (KIN-204); without it the view shows their ids.
+	Names Names
 }
 
 // Record appends an event. Call it with the ctx of the transaction that performs the action (db.Transactor.InTx),
@@ -104,7 +117,33 @@ func (s *Service) Query(ctx context.Context, actor auth.Principal, f domain.Filt
 		p.Events = events[:limit]
 		p.Next = p.Events[limit-1].ID
 	}
+	if p.Names, err = s.names(ctx, p.Events); err != nil {
+		return Page{}, err
+	}
 	return p, nil
+}
+
+// names looks up the page's runners, tasks and approvals: one query per kind, never one per event.
+func (s *Service) names(ctx context.Context, events []domain.Event) (map[string]string, error) {
+	out := map[string]string{}
+	if s.Names == nil {
+		return out, nil
+	}
+	lookups := map[domain.RefType]func(context.Context, []string) (map[string]string, error){
+		domain.RefRunner: s.Names.RunnerNames, domain.RefTask: s.Names.TaskTitles, domain.RefApproval: s.Names.ApprovalTitles,
+	}
+	for typ, ids := range domain.Refs(events) {
+		found, err := lookups[typ](ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("naming audit %ss: %w", typ, err)
+		}
+		for id, name := range found {
+			if name != "" {
+				out[domain.RefKey(typ, id)] = name
+			}
+		}
+	}
+	return out, nil
 }
 
 // Kinds lists the recorded event kinds, for the Owner's filter (Owner only).

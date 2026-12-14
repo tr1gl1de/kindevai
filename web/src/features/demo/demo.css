@@ -1,0 +1,13 @@
+/* Demo mode (KIN-154): a Honey pill in the header, Charcoal text on it (never white on Honey, Brand System v1.0). */
+.demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}

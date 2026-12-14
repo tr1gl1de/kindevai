@@ -163,3 +163,25 @@ function declarations(css: string, selector: string): string[] {
   }
   return out;
 }
+
+// KIN-186: a flex summary loses the browser's disclosure triangle, so every flex summary draws its own chevron that
+// turns when open, and shows a hover state; otherwise "Log of attempt N" reads as plain text.
+describe("disclosure summaries", () => {
+  const css = all
+    .filter((f) => f.endsWith(".css"))
+    .map((f) => readFileSync(join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
+    .join("\n");
+  const ruleBodies = (selector: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1]!.split(",").map((s) => s.trim().replace(/\s+/g, " ")).includes(selector))
+      .map((m) => m[2]!);
+
+  it.each([
+    [".attempt-details summary", ".attempt-details[open] > summary"],
+    [".review-loop details summary", ".review-loop details[open] > summary"],
+  ])("%s has a marker, an open state and hover", (sel, open) => {
+    expect(ruleBodies(`${sel}::before`).join(";")).toMatch(/content\s*:/);
+    expect(ruleBodies(`${open}::before`).join(";")).toMatch(/transform\s*:/);
+    expect(ruleBodies(`${sel}:hover`).join(";")).toMatch(/text-decoration/);
+  });
+});

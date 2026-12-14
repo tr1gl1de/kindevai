@@ -1,26 +1,18 @@
 package sqlite_test
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/maintenance/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/maintenance/domain"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 func TestModeRoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	s := sqlite.New(d)
 	if m, err := s.Load(ctx); err != nil || m.Enabled {
 		t.Fatalf("default %+v %v", m, err)

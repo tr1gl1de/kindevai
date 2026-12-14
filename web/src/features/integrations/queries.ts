@@ -1,0 +1,21 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import type { Integrations } from "../../api/types";
+
+// KIN-190: the integrations status the Overview reads; the settings hooks stay in api.ts (which re-exports these), so
+// the first visit does not download them.
+
+export const integrationsKey = ["integrations"] as const;
+
+/** How often the page asks for the result of a running connection test. */
+export const CHECK_POLL_MS = 1500;
+
+export function useIntegrations() {
+  return useQuery({
+    queryKey: integrationsKey,
+    queryFn: ({ signal }) => api<Integrations>("GET", "/api/integrations", undefined, signal),
+    // The test runs in the background (outbox); poll until it has a result.
+    refetchInterval: (q) =>
+      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : false,
+  });
+}

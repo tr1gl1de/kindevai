@@ -94,6 +94,7 @@ describe("Infrastructure → Storage page", () => {
     const chart = within(ws).getByRole("img", { name: /Used space of Workspaces over the last 7 days: from 50% to 62%/ });
     expect(chart).toBeInTheDocument();
     expect(within(ws).getByText("62% used")).toBeInTheDocument();
+    expect(within(ws).getByRole("progressbar", { name: "Workspaces" })).toHaveAttribute("value", "62");
     expect(within(ws).getByText(/38 GB free of 100 GB/)).toBeInTheDocument();
     const forecast = within(ws).getByRole("table", { name: "Forecast" });
     expect(within(forecast).getByRole("row", { name: /Last 7 days.*\+2 GB per day.*in about 12 days.*in about 14 days/ })).toBeInTheDocument();
@@ -109,12 +110,12 @@ describe("Infrastructure → Storage page", () => {
     const consumers = within(wsl).getByRole("table", { name: /Space consumers/ });
     const rows = within(consumers).getAllByRole("row").slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/Workspaces and worktrees.*at least 31 GB.*1,000,000/),
+      expect.stringMatching(/Workspaces and working copies.*at least 31 GB.*1,000,000/),
       expect.stringMatching(/Container caches.*12 GB/),
-      expect.stringMatching(/Git repositories.*2 GB/),
+      expect.stringMatching(/Repositories.*2 GB/),
     ]);
 
-    const cp = screen.getByRole("region", { name: "Control Plane" });
+    const cp = screen.getByRole("region", { name: "Kindevai server" });
     expect(await within(cp).findByRole("img", { name: /Data directory/ })).toBeInTheDocument();
     expect(within(cp).queryByRole("table", { name: /Space consumers/ })).not.toBeInTheDocument();
     await expectAccessible(container);
@@ -125,13 +126,13 @@ describe("Infrastructure → Storage page", () => {
     signedIn();
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (Control Plane database)" });
-    expect(within(sec).getByRole("meter", { name: "Runner output: 95% of the limit used" })).toHaveAttribute("value", "95");
+    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
+    expect(within(sec).getByRole("progressbar", { name: "Runner output (server database)" })).toHaveAttribute("value", "95");
     expect(within(sec).getByText("Near the limit")).toBeInTheDocument();
     expect(within(sec).getByText("1.1 GB (1024 MiB)")).toBeInTheDocument();
     expect(within(sec).getByText("--runner-output-limit-mb")).toBeInTheDocument();
-    expect(within(sec).getByText("14 days after the execution finished")).toBeInTheDocument();
-    expect(within(sec).getByText("30 days after the execution finished")).toBeInTheDocument();
+    expect(within(sec).getByText("14 days after the run finished")).toBeInTheDocument();
+    expect(within(sec).getByText("30 days after the run finished")).toBeInTheDocument();
     expect(within(sec).getByText(/5 output events were dropped in the last 24 h/)).toBeInTheDocument();
     const drops = within(sec).getByRole("table", { name: "Output dropped in the last 24 h" });
     const [, first, second] = within(drops).getAllByRole("row") as [HTMLElement, HTMLElement, HTMLElement];
@@ -142,12 +143,36 @@ describe("Infrastructure → Storage page", () => {
     await expectAccessible(container);
   });
 
+  it("shows the agent artifacts stored against their quota", async () => {
+    signedIn();
+    serveStorage(); // the machine sections load their details too
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
+    const { container } = await renderApp("/infrastructure/storage");
+    const sec = await screen.findByRole("region", { name: "Agent artifacts" });
+    expect(within(sec).getByRole("progressbar", { name: "Agent artifacts" })).toHaveAttribute("value", "25");
+    expect(within(sec).getByText(/in 3 files/)).toBeInTheDocument();
+    expect(within(sec).getByText("--artifacts-quota-mb")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows agent artifacts without a quota in Russian", async () => {
+    signedIn();
+    serveStorage(); // the machine sections load their details too
+    server.use(http.get("/api/storage/overview", () =>
+      json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
+    await renderApp("/infrastructure/storage", "ru");
+    const sec = await screen.findByRole("region", { name: "Артефакты агентов" });
+    expect(within(sec).queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(within(sec).getByText(/1 файл, без квоты/)).toBeInTheDocument();
+  });
+
   it("says when no runner output was dropped", async () => {
     signedIn();
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, machines: [], runnerOutput: { ...output, state: "ok", usedPercent: 1, droppedEvents: 0, lastDroppedAt: null, drops: [] } })));
     await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (Control Plane database)" });
+    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
     expect(within(sec).getByText("No output was dropped in the last 24 h.")).toBeInTheDocument();
     expect(within(sec).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -162,6 +187,19 @@ describe("Infrastructure → Storage page", () => {
     await userEvent.click(screen.getByRole("radio", { name: "30 days" }));
     expect(await within(wsl).findByRole("img", { name: /last 30 days/ })).toBeInTheDocument();
     expect(seen).toContain("r1?30");
+  });
+
+  it("breaks the repos category down per repository mirror (KIN-168)", async () => {
+    signedIn();
+    serveStorage();
+    const d = detail("r1", 7);
+    const mirrors = [{ repository: "acme/old", bytes: 300e6, partial: true }, { repository: "acme/api", bytes: 100e6, partial: false }];
+    server.use(http.get("/api/storage/machines/r1", () => json({ ...d, consumers: { ...d.consumers!, mirrors } })));
+    await renderApp("/infrastructure/storage");
+    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const table = await within(wsl).findByRole("table", { name: /Repository mirrors/ });
+    expect(within(table).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["acme/old", "acme/api"]);
+    expect(within(table).getByText("at least 300 MB")).toBeInTheDocument();
   });
 
   it("explains how to allow measuring space consumers on a runner that never measured", async () => {
@@ -204,11 +242,11 @@ describe("Infrastructure → Storage page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Хранилище" })).toBeInTheDocument();
     const wsl = await screen.findByRole("region", { name: "wsl-box" });
     expect(await within(wsl).findByRole("table", { name: /Потребители места/ })).toBeInTheDocument();
-    expect(within(wsl).getByText("Рабочие каталоги и worktree")).toBeInTheDocument();
+    expect(within(wsl).getByText("Рабочие каталоги и копии")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
-    const sec = screen.getByRole("region", { name: "Вывод раннеров (БД Control Plane)" });
+    const sec = screen.getByRole("region", { name: "Вывод раннеров (база данных сервера)" });
     expect(within(sec).getByText("Близко к лимиту")).toBeInTheDocument();
-    expect(within(sec).getByText("14 дней после завершения исполнения")).toBeInTheDocument();
+    expect(within(sec).getByText("14 дней после завершения запуска")).toBeInTheDocument();
     expect(within(sec).getByRole("table", { name: "Вывод, отброшенный за последние 24 ч" })).toBeInTheDocument();
   });
 

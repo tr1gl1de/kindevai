@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/approvals/app"
 	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 var t0 = time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
@@ -21,14 +20,7 @@ var hash1 = strings.Repeat("a", 64)
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x'), ('p2', 'beta', 'Beta', 'x')",
@@ -145,6 +137,73 @@ func TestListFiltersByProjectAndState(t *testing.T) {
 	}
 }
 
+func TestRecentActivityOrdersByWhenItHappened(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	old := newApproval(t, "old", "t1", "p1", domain.ScopeExecute, t0) // requested first, decided last
+	for _, a := range []domain.Approval{old,
+		newApproval(t, "new", "t1", "p1", domain.ScopeIntegrateDev, t0.Add(time.Hour)),
+		newApproval(t, "other", "t2", "p2", domain.ScopeExecute, t0.Add(2*time.Hour)),
+	} {
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Decide(domain.Decision{Approver: domain.Approver{ID: "u1", Login: "owner"}, Approve: true, Revision: 1, PlanHash: hash1},
+		t0.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.RecentActivity(ctx, []string{"p1"}, t0, 1)
+	if err != nil || len(got) != 1 || got[0].ID != "old" {
+		t.Fatalf("newest = %+v, %v; want the approval decided last", got, err)
+	}
+	all, _ := repo.RecentActivity(ctx, []string{"p1", "p2"}, t0.Add(90*time.Minute), 10)
+	var ids []string
+	for _, a := range all {
+		ids = append(ids, a.ID)
+	}
+	if !slices.Equal(ids, []string{"old", "other"}) {
+		t.Fatalf("since 1.5h = %v, want old (decided), other", ids)
+	}
+}
+
+func TestCountPendingByProject(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	for _, a := range []domain.Approval{
+		newApproval(t, "a1", "t1", "p1", domain.ScopeExecute, t0),
+		newApproval(t, "a2", "t2", "p2", domain.ScopeExecute, t0),
+		newApproval(t, "a3", "t1", "p1", domain.ScopeIntegrateDev, t0),
+	} {
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a3, _ := repo.Get(ctx, "a3")
+	if err := a3.Decide(domain.Decision{Approver: domain.Approver{ID: "u1", Login: "owner"}, Approve: true, Revision: 1, PlanHash: hash1}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, a3); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ids  []string
+		want int
+	}{{[]string{"p1"}, 1}, {[]string{"p1", "p2"}, 2}, {nil, 0}} {
+		if n, err := repo.CountPending(ctx, c.ids); err != nil || n != c.want {
+			t.Errorf("CountPending(%v) = %d, %v; want %d", c.ids, n, err, c.want)
+		}
+		if as, err := repo.PendingIn(ctx, c.ids); err != nil || len(as) != c.want || c.want > 0 && as[0].ID != "a1" { // KIN-244
+			t.Errorf("PendingIn(%v) = %+v, %v; want %d", c.ids, as, err, c.want)
+		}
+	}
+}
+
 func TestPolicyRoundTrip(t *testing.T) {
 	t.Parallel()
 	repo := sqlite.New(testDB(t))
@@ -164,5 +223,22 @@ func TestPolicyRoundTrip(t *testing.T) {
 	}
 	if err := repo.SavePolicy(ctx, "p9", p, "u1", t0); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown project = %v", err)
+	}
+}
+
+// KIN-204: the audit log names approvals by their task's title, one query per batch; unknown ids are left out.
+func TestTaskTitlesOfApprovals(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if err := repo.Create(ctx, newApproval(t, "a1", "t1", "p1", domain.ScopeExecute, t0)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.TaskTitles(ctx, []string{"a1", "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["a1"] != "Login" {
+		t.Fatalf("TaskTitles = %v", got)
 	}
 }

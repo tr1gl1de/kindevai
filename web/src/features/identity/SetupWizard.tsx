@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { TextField } from "../../ui/Field";
-import { FormAlert, PageHeading } from "../../ui/feedback";
+import { Command } from "../../ui/Command";
+import { FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -87,13 +88,25 @@ export function SetupWizard() {
       return;
     }
     await qc.invalidateQueries({ queryKey: keys.setup });
-    navigate("/projects");
+    navigate("/setup"); // KIN-146: continue with the guided setup (project, repository, runner, Telegram)
   }
 
   return (
-    <AuthLayout>
-      <PageHeading>{t("setup.title")}</PageHeading>
+    <AuthLayout title={t("setup.title")}>
       <p>{t("setup.intro")}</p>
+      <div className="setup-token-help">
+        <p>{t("setup.tokenRun")}</p>
+        <Command command="ai-platform setup-token" copyLabel={t("setup.copyCommand")} failedHint={t("setup.copyFailed")} />
+        <p>{t("setup.tokenDocker")}</p>
+        <Command
+          command="docker compose exec cp ai-platform setup-token"
+          copyLabel={t("setup.copyCommand")}
+          failedHint={t("setup.copyFailed")}
+        />
+        <p>
+          {t("setup.tokenFile")} <code className="cli-path">secrets/setup-token</code>
+        </p>
+      </div>
       <FormAlert message={formError} />
       <form noValidate onSubmit={onSubmit} aria-label={t("setup.title")}>
         <TextField

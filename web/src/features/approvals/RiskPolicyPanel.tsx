@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
 import { SelectField, TextAreaField } from "../../ui/Field";
+import { FormFooter } from "../../ui/FormFooter";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
+import { Intro } from "../../ui/Intro";
 
 const levels: RiskLevel[] = ["L0", "L1", "L2", "L3"];
 
@@ -18,7 +20,7 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
   return (
     <section aria-labelledby="risk-policy-title" className="page-section">
       <h2 id="risk-policy-title">{t("riskPolicy.title")}</h2>
-      <p className="muted">{t("riskPolicy.intro")}</p>
+      <Intro text={t("riskPolicy.intro")} more={t("riskPolicy.introMore")} />
       {policy.isPending ? (
         <Loading />
       ) : policy.isError ? (
@@ -150,11 +152,12 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPoli
           );
         })}
       </div>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("riskPolicy.save")}
-        </button>
-      </div>
+      <FormFooter
+        dirty={JSON.stringify(drafts.map(toRule)) !== JSON.stringify(policy.rules)}
+        saving={save.isPending}
+        label={t("riskPolicy.save")}
+        sticky
+      />
     </form>
   );
 }

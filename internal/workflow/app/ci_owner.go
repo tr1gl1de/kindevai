@@ -83,7 +83,7 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 		}
 		for id := range executions {
 			key := hashKey("merge/", "without-ci", t.ID, strconv.FormatInt(now.UnixNano(), 10), id)
-			if err := s.enqueue(ctx, TopicMerge, key, mergePayload{id}); err != nil {
+			if err := s.enqueueMerge(ctx, key, id); err != nil {
 				return nil, err
 			}
 		}
@@ -107,7 +107,7 @@ func (s *Service) mayApproveMerge(ctx context.Context, p auth.Principal, project
 func (s *Service) checkCINow(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) error {
 	for _, a := range arts {
 		key := hashKey("ci-check/", "owner", t.ID, strconv.FormatInt(now.UnixNano(), 10), a.ExecutionID, a.Repository, a.Branch)
-		if err := s.enqueue(ctx, TopicCICheck, key, artifactRef{a.ExecutionID, a.Repository, a.Branch}); err != nil {
+		if err := s.enqueueCICheck(ctx, key, a); err != nil {
 			return err
 		}
 	}

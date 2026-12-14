@@ -1,14 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
+import { Section } from "../../ui/Card";
 import { TextField } from "../../ui/Field";
+import { FormFooter } from "../../ui/FormFooter";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { fieldError } from "./IntegrationsPage";
+import { useTrackerSettings } from "../tracker/settings/api";
+import { fieldError } from "./fieldError";
+import { YouTrackLink } from "./ProjectIntegrationsPanel";
 import { StateText } from "./IntakeSettingsSection";
 import {
   TASK_STATES,
@@ -23,21 +28,22 @@ import {
 } from "./intakeApi";
 import "./integrations.css";
 
-const knownReasons = ["unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
+const knownReasons = ["local_tracker", "unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
 
 /** The project's YouTrack intake for its members: status, "run by issue ID" and why recent issues did (not) become tasks. */
 export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; isOwner: boolean }) {
   const { t, i18n } = useTranslation();
   const data = useProjectYouTrack(project.id);
   return (
-    <section aria-labelledby="project-youtrack" className="section">
-      <h2 id="project-youtrack">{t("intake.projectTitle")}</h2>
+    <Section title={t("intake.projectTitle")}>
+      {isOwner && <YouTrackLink project={project} />}
       {data.isPending && <Loading />}
       {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
       {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
       {data.isSuccess && data.data.connected && !data.data.binding && <p className="muted">{t("intake.notBound")}</p>}
       {data.isSuccess && data.data.connected && data.data.binding && (
         <>
+          <LocalTrackerNote project={project} />
           <p>{t("intake.boundTo", { shortName: data.data.binding.shortName, tag: data.data.binding.triggerTag })}</p>
           <p aria-live="polite">
             {t("intake.statusTitle")}: <StateText state={data.data.status} />{" "}
@@ -55,7 +61,22 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
           <Recent data={data.data} />
         </>
       )}
-    </section>
+    </Section>
+  );
+}
+
+/** KIN-248: a linked project on the built-in board creates no tasks from YouTrack. */
+function LocalTrackerNote({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const tracker = useTrackerSettings(project.id);
+  if (tracker.data?.provider !== "local") return null;
+  return (
+    <div className="card warn">
+      <p>{t("intake.localTracker")}</p>
+      <Link to={`/projects/${encodeURIComponent(project.id)}/tracker`} className="tap-link">
+        {t("intake.trackerSettings")}
+      </Link>
+    </div>
   );
 }
 
@@ -95,11 +116,7 @@ function TriggerTag({ project, current }: { project: Project; current: string })
           clear("triggerTag");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.saveTag")}
-        </button>
-      </div>
+      <FormFooter dirty={tag.trim() !== current} saving={save.isPending} label={t("intake.saveTag")} />
     </form>
   );
 }
@@ -223,11 +240,12 @@ function StateMap({ project, states }: { project: Project; states: Record<string
           />
         ))}
       </div>
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.saveStates")}
-        </button>
-      </div>
+      <FormFooter
+        dirty={TASK_STATES.some((s) => (values[s] ?? "").trim() !== (states[s] ?? ""))}
+        saving={save.isPending}
+        label={t("intake.saveStates")}
+        sticky
+      />
     </form>
   );
 }
@@ -276,11 +294,7 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
           clear("issueId");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={run.isPending}>
-          {run.isPending ? t("form.submitting") : t("intake.run")}
-        </button>
-      </div>
+      <FormFooter dirty={issueId.trim() !== ""} saving={run.isPending} label={t("intake.run")} track={false} />
     </form>
   );
 }

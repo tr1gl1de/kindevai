@@ -49,7 +49,7 @@ func fakeCP(t *testing.T, authCode int, then func(c *websocket.Conn)) http.Handl
 			_ = c.Close(websocket.StatusCode(authCode), "no")
 			return
 		}
-		send(protocol.TypeAuthorized, protocol.Authorized{RunnerID: "r1", SessionID: "c1"})
+		send(protocol.TypeAuthorized, protocol.Authorized{RunnerID: "r1", SessionID: "c1", TerminalKey: "a2V5"})
 		then(c)
 	}
 }
@@ -75,6 +75,22 @@ func TestDialAuthorizesAndMapsRevocation(t *testing.T) {
 	close(release)
 	if err := l.Wait(t.Context()); !errors.Is(err, domain.ErrRunnerRevoked) {
 		t.Fatalf("Wait = %v", err)
+	}
+}
+
+// KIN-138: the link keeps runner.authorized, so the terminal handler can verify grants with the Control Plane's key.
+func TestDialKeepsTheAuthorization(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	srv := serve(t, fakeCP(t, 0, func(*websocket.Conn) { <-release }))
+	l, err := New().Dial(t.Context(), srv, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer close(release)
+	a, ok := l.(interface{ Authorized() protocol.Authorized })
+	if !ok || a.Authorized().TerminalKey != "a2V5" || a.Authorized().SessionID != "c1" {
+		t.Fatalf("authorized not kept: %v", ok)
 	}
 }
 

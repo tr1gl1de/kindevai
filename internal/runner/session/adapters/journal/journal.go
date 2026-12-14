@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,7 +86,23 @@ func (d Dir) Delete(step string, fence int64) error {
 	if err := os.Remove(filepath.Join(d.Path, n+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(d.Path, n))
+	return removeAll(filepath.Join(d.Path, n))
+}
+
+// removeAll removes dir even when the attempt left directories in it without write permission (KIN-229: its plan
+// chat attachments must not outlive it): it makes the real directories below dir writable again and retries.
+// Symbolic links are never followed (WalkDir does not, and only entries that are directories are changed).
+func removeAll(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err == nil && e.IsDir() {
+			_ = os.Chmod(p, 0o700) //nolint:gosec // G302: a directory of the runner's own state, made removable
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // TombstoneTTL is how long a finished attempt's tombstone is kept: as long as the Control Plane keeps

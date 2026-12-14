@@ -1,10 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -39,6 +41,9 @@ type AgentRoute struct {
 	Blocked string
 	// Cooling reports a runner's CLI held after cli_limit (until a reset, or until the Owner acts); nil: none.
 	Cooling func(runnerID, agent string) (domain.Cooling, bool)
+	// NearLimit reports a runner's CLI at 90% or more of a fresh usage window (KIN-142): it ranks below the others
+	// for that CLI; nil: none.
+	NearLimit func(runnerID, agent string) bool
 }
 
 // AgentMock is the agent of mock plans (the mock adapter, no AI): they are never routed.
@@ -74,6 +79,63 @@ type Assignment struct {
 	BranchHead string
 	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads them.
 	Attachments []domain.Attachment
+	// ForbiddenFiles are every plan chat attachment of the task (KIN-229; purged ones too): a publish attempt's
+	// runner refuses to push work that contains a copy of one.
+	ForbiddenFiles []FileDigest
+}
+
+// FileDigest is a file by size and hex SHA-256 (KIN-229).
+type FileDigest struct {
+	SHA256 string
+	Size   int64
+}
+
+// maxForbiddenFiles bounds Assignment.ForbiddenFiles (protocol.MaxForbiddenFiles: a publish assignment must fit one
+// channel message). A task's chat holds far fewer by default (20 messages × 10 files); past the bound the newest
+// files are checked.
+const maxForbiddenFiles = 500
+
+// attachmentDigests are the distinct digests of the task's sent plan chat attachments, newest first up to
+// maxForbiddenFiles, and of its local card's files (KIN-250), then ordered.
+func (s *Service) attachmentDigests(ctx context.Context, t domain.Task) ([]FileDigest, error) {
+	taskID := t.ID
+	var all []domain.Attachment
+	if s.Attachments != nil {
+		byMessage, err := s.Attachments.MessageAttachments(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("attachments of %s: %w", taskID, err)
+		}
+		for _, list := range byMessage {
+			all = append(all, list...)
+		}
+	}
+	slices.SortFunc(all, func(a, b domain.Attachment) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	seen := map[FileDigest]bool{}
+	var out []FileDigest
+	add := func(d FileDigest) {
+		if !seen[d] && len(out) < maxForbiddenFiles {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	for _, a := range all {
+		add(FileDigest{SHA256: a.SHA256, Size: a.Size})
+	}
+	if s.CardFiles != nil && t.LocalIssueID != "" {
+		card, err := s.CardFiles.CardFileDigests(ctx, t.LocalIssueID)
+		if err != nil {
+			return nil, fmt.Errorf("card files of %s: %w", taskID, err)
+		}
+		for _, d := range card {
+			add(d)
+		}
+	}
+	slices.SortFunc(out, func(a, b FileDigest) int {
+		return cmp.Or(strings.Compare(a.SHA256, b.SHA256), cmp.Compare(a.Size, b.Size))
+	})
+	return out, nil
 }
 
 // TestCommands gives the test command configured for a project's repository (KIN-35; "" when none is).
@@ -120,7 +182,8 @@ func routedWait(r domain.WaitReason) bool {
 
 // Schedule is one scheduler pass (KIN-23): leases that ran out are handled, READY tasks start their execution, and
 // every running execution's schedulable steps are claimed for a candidate runner with an execution.assign command
-// in the same transaction. A step without a candidate waits for a runner, and a task that cannot progress is
+// in the same transaction. Work goes in the start order (card priority, then first in first out; startorder.go). A step
+// without a candidate waits for a runner, and a task that cannot progress is
 // BLOCKED with reason runner until a candidate appears (resumed automatically). While Pause reports maintenance
 // mode only the lease pass runs.
 func (s *Service) Schedule(ctx context.Context) error {
@@ -142,26 +205,53 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err := s.schedulePlanning(ctx); err != nil {
 		errs = append(errs, err)
 	}
-	ready, err := s.Repo.TasksInState(ctx, domain.TaskReady)
+	ready, err := s.Repo.ReadyQueue(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, id := range ready {
-		if _, err := s.StartExecution(ctx, id); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
+	for _, r := range startEntries(ready) {
+		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
 			!errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("starting task %s: %w", id, err))
+			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
 		}
 	}
-	running, err := s.Repo.RunningExecutions(ctx)
+	running, err := s.Repo.ExecutionQueue(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, id := range running {
-		if err := s.scheduleExecution(ctx, id); err != nil && !errors.Is(err, domain.ErrConflict) {
-			errs = append(errs, fmt.Errorf("scheduling execution %s: %w", id, err))
+	for _, r := range startEntries(running) {
+		if err := s.scheduleExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+			errs = append(errs, fmt.Errorf("scheduling execution %s: %w", r.ID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// ScheduleTask is a scheduler pass for one task only (KIN-169: the demo runner plays a live task while the scheduler
+// is off, so nothing else changes): a READY task starts its execution and its running execution's schedulable steps
+// are claimed. Leases, planning runs and other tasks are left alone. domain.ErrNotFound for an unknown task.
+func (s *Service) ScheduleTask(ctx context.Context, taskID string) error {
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t.State == domain.TaskReady {
+		if _, err := s.StartExecution(ctx, taskID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
+			!errors.Is(err, domain.ErrConflict) {
+			return fmt.Errorf("starting task %s: %w", taskID, err)
+		}
+	}
+	e, err := s.Repo.RunningExecution(ctx, taskID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.scheduleExecution(ctx, e.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
+		return fmt.Errorf("scheduling execution %s: %w", e.ID, err)
+	}
+	return nil
 }
 
 // schedulable: READY, WAITING for a runner, an AI CLI or a CLI limit without an unknown attempt (KIN-33), or
@@ -197,7 +287,8 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		for _, ps := range rev.Plan().Steps {
 			caps[ps.Key] = ps
 		}
-		routed := s.Agents != nil && rev.CreatedBy() != MockPlanner
+		mock := rev.CreatedBy() == MockPlanner
+		routed := s.Agents != nil && !mock
 		if !slices.ContainsFunc(e.Steps, func(st domain.Step) bool { return schedulable(&st, s.now(), routed) }) &&
 			!blockedForRunner && t.State == domain.TaskRunning {
 			return s.blockIfStuck(ctx, &e, &t, nil) // nothing to assign: only the task's block state may change
@@ -244,7 +335,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 					return err
 				}
 			}
-			claim, err := s.stepClaim(ctx, routed, t.ProjectID, ps, st, choice)
+			claim, err := s.stepClaim(ctx, routed, mock && s.MockReviewLoop, t.ProjectID, ps, st, choice)
 			if err != nil {
 				// The registry could not be read: this step waits for the next pass, the others go on (never without
 				// its test evidence).
@@ -257,7 +348,13 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			if err := s.Dispatcher.Assign(ctx, c.ID, stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)); err != nil {
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence)
+			if a.Role == domain.StepRolePublisher {
+				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
+					return err
+				}
+			}
+			if err := s.Dispatcher.Assign(ctx, c.ID, a); err != nil {
 				return fmt.Errorf("queueing the assignment: %w", err)
 			}
 			held[c.ID]++
@@ -325,10 +422,7 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		}
 		return c, choice, noRunner(cands, ps.Capabilities, held), ok, nil
 	}
-	key := [2]string{ps.StepRole(), author(e, ps)}
-	if st.Phase == domain.PhaseReview {
-		key = [2]string{domain.StepRoleReviewer, st.Author()} // the independent review of the step's own work
-	}
+	key := routeKey(e, ps, st)
 	r, cached := routes[key]
 	if !cached {
 		var err error
@@ -344,8 +438,16 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		}
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitAgent, Detail: detail}, false, nil
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling)
+	c, choice, reason, ok := domain.PickRoute(cands, ps.Capabilities, held, r.Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
+}
+
+// routeKey is the role and author a step is routed by (route's cache key).
+func routeKey(e *domain.Execution, ps domain.PlanStep, st *domain.Step) [2]string {
+	if st.Phase == domain.PhaseReview {
+		return [2]string{domain.StepRoleReviewer, st.Author()} // the independent review of the step's own work
+	}
+	return [2]string{ps.StepRole(), author(e, ps)}
 }
 
 // author is the AI CLI that did the work a step reviews: the CLI the Control Plane assigned to the latest claim of
@@ -376,12 +478,14 @@ func author(e *domain.Execution, ps domain.PlanStep) string {
 	return best
 }
 
-// stepClaim decides the review loop for a claim (KIN-35): a routed implementer step on an AI CLI runs it, and its
-// implementation attempts get the repository's test command.
-func (s *Service) stepClaim(ctx context.Context, routed bool, projectID string, ps domain.PlanStep, st *domain.Step,
+// stepClaim decides the review loop for a claim (KIN-35): a routed implementer step on an AI CLI runs it (so does a
+// mock plan's implementer step when mockLoop, KIN-169 demo mode), and its implementation attempts get the
+// repository's test command.
+func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectID string, ps domain.PlanStep, st *domain.Step,
 	choice domain.AgentChoice) (domain.StepClaim, error) {
+	implementer := ps.StepRole() == domain.StepRoleImplementer
 	c := domain.StepClaim{Agent: choice,
-		Review: routed && ps.StepRole() == domain.StepRoleImplementer && choice.Agent != "" && choice.Agent != AgentMock}
+		Review: routed && implementer && choice.Agent != "" && choice.Agent != AgentMock || mockLoop && implementer}
 	if (c.Review || st.Review) && st.Phase == domain.PhaseImplement && s.TestCommands != nil {
 		cmd, err := s.TestCommands.TestCommand(ctx, projectID, ps.Repository)
 		if err != nil {

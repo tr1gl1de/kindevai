@@ -1,0 +1,2 @@
+internal/platform/db/migrations/0060_ghrunner_critical_apps.sql
+internal/platform/db/migrations/0061_ghrunner_schedules.sql

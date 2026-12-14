@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -54,14 +54,7 @@ var principals = map[string]auth.Principal{
 
 func setup(t *testing.T) (http.Handler, *app.Service) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner', 'owner', 'h', 'owner', 'x'), ('member', 'member', 'h', 'user', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -158,5 +151,65 @@ func TestPreferencesAPI(t *testing.T) {
 	}
 	if code, _ := do(t, h, "owner", "PUT", "/api/notifications/preferences", map[string]any{"language": "ru", "disabled": []string{"spam"}}); code != 422 {
 		t.Fatalf("bad type = %d", code)
+	}
+}
+
+// KIN-144 AC: mutedProjects takes only the user's projects; leaving it out keeps the stored list.
+func TestPreferencesMutedProjectsAPI(t *testing.T) {
+	t.Parallel()
+	h, _ := setup(t)
+	put := func(body map[string]any) (int, httpapi.PreferencesView) {
+		code, b := do(t, h, "member", "PUT", "/api/notifications/preferences", body)
+		var v httpapi.PreferencesView
+		_ = json.Unmarshal(b, &v)
+		return code, v
+	}
+	if code, v := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{"p1"}}); code != 200 ||
+		len(v.MutedProjects) != 1 || v.MutedProjects[0] != "p1" {
+		t.Fatalf("mute = %d %+v", code, v)
+	}
+	if code, v := put(map[string]any{"language": "ru", "disabled": []string{}}); code != 200 || len(v.MutedProjects) != 1 {
+		t.Fatalf("omitted list = %d %+v", code, v)
+	}
+	if code, _ := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{"p9"}}); code != 422 {
+		t.Fatalf("foreign project = %d", code)
+	}
+	if code, v := put(map[string]any{"language": "en", "disabled": []string{}, "mutedProjects": []string{}}); code != 200 ||
+		v.MutedProjects == nil || len(v.MutedProjects) != 0 {
+		t.Fatalf("unmute = %d %+v", code, v)
+	}
+}
+
+type names map[string]string
+
+func (n names) RunnerNames(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if v, ok := n[id]; ok {
+			out[id] = v
+		}
+	}
+	return out, nil
+}
+
+func (n names) TaskTitles(context.Context, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+// AC (KIN-179): the list carries the names of the runners and tasks an alert refers to.
+func TestAlertsAPINames(t *testing.T) {
+	t.Parallel()
+	h, svc := setup(t)
+	svc.Names = names{"r1": "build-01"}
+	if err := svc.Raise(t.Context(), "e1", domain.Occurrence{Kind: domain.KindRunnerUnreachable, Severity: domain.SeverityWarning,
+		DedupKey: "runner/r1/unreachable", Subject: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	code, body := do(t, h, "owner", "GET", "/api/alerts", nil)
+	var list []struct {
+		Names map[string]string `json:"names"`
+	}
+	if err := json.Unmarshal(body, &list); code != 200 || err != nil || len(list) != 1 || list[0].Names["r1"] != "build-01" {
+		t.Fatalf("list %d %s", code, body)
 	}
 }

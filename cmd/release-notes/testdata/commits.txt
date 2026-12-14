@@ -1,0 +1,8 @@
+KIN-221: drop the legacy /api/v0 routes [major]
+
+BREAKING CHANGE: clients of /api/v0 must move to /api/v1.
+Co-Authored-By: someone
+
+KIN-209: rename the runner config key
+
+BREAKING CHANGE: runner.yaml key "cp_url" is now "server".

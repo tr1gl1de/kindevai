@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 func leaseRow(t *testing.T, dir string) (lease, bool) {
@@ -49,7 +50,7 @@ func writeLease(t *testing.T, dir string, l lease) {
 // released on a clean shutdown.
 func TestInstanceRecordHeldWhileRunning(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data")
+	dir := migratedDir(t)
 	inst, err := Run(t.Context(), Options{DataDir: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +71,7 @@ func TestInstanceRecordHeldWhileRunning(t *testing.T) {
 // where the lock file is not reliable) stops a second instance; a stale one (crash) is taken over.
 func TestLiveInstanceRecordBlocksSecondInstance(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data")
+	dir := migratedDir(t)
 	inst := mustRun(t, dir)
 	if err := inst.Close(); err != nil {
 		t.Fatal(err)
@@ -93,7 +94,7 @@ func TestLiveInstanceRecordBlocksSecondInstance(t *testing.T) {
 // The running instance renews its heartbeat, so a long-running Control Plane never looks stale.
 func TestInstanceRecordHeartbeat(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data")
+	dir := migratedDir(t)
 	inst, err := Run(t.Context(), Options{DataDir: dir, LeaseTTL: 60 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +116,7 @@ func TestInstanceRecordHeartbeat(t *testing.T) {
 // instead of writing alongside the other instance.
 func TestLostInstanceRecordIsReported(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data")
+	dir := migratedDir(t)
 	inst, err := Run(t.Context(), Options{DataDir: dir, LeaseTTL: 60 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +135,7 @@ func TestLostInstanceRecordIsReported(t *testing.T) {
 // record over at once instead of waiting for the TTL (no crash loop under a restart policy).
 func TestSameHostRecordIsTakenOverAtOnce(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data")
+	dir := migratedDir(t)
 	inst := mustRun(t, dir)
 	if err := inst.Close(); err != nil {
 		t.Fatal(err)
@@ -143,4 +144,13 @@ func TestSameHostRecordIsTakenOverAtOnce(t *testing.T) {
 	now := time.Now()
 	writeLease(t, dir, lease{Holder: "crashed", Host: host, PID: 1, StartedAt: now, HeartbeatAt: now})
 	mustRun(t, dir)
+}
+
+// migratedDir is a new data directory whose database already has the schema (copied from the test binary's
+// template, KIN-175) but no installation yet: what these tests exercise is the instance record, not migrating.
+func migratedDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "data")
+	dbtest.WriteFile(t, DBPath(dir))
+	return dir
 }

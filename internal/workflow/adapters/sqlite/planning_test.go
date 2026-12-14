@@ -59,7 +59,7 @@ func TestPlanningRunsRoundTripWithOneActiveRunPerTask(t *testing.T) {
 		!got.LeaseExpires.Equal(t0.Add(time.Minute)) || got.Version != 2 || got.CreatedBy != "u1" {
 		t.Fatalf("loaded %+v", got)
 	}
-	if ids, _ := repo.ActivePlanningRuns(ctx); !slices.Equal(ids, []string{"R1"}) {
+	if ids, _ := repo.ActivePlanningRuns(ctx); len(ids) != 1 || ids[0].ID != "R1" || ids[0].Since.IsZero() {
 		t.Fatalf("active %v", ids)
 	}
 	if ids, _ := repo.PlanningRunsHeldBy(ctx, "run1"); !slices.Equal(ids, []string{"R1"}) {

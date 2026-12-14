@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -155,5 +156,35 @@ func TestARestartDuringAPushFailsTheAttempt(t *testing.T) {
 	}
 	if e := ev2.last(); e.kind != protocol.EventFailed || !strings.Contains(e.body, "interrupted") {
 		t.Fatalf("%v %+v", ev2.kinds(), e)
+	}
+}
+
+// KIN-229: execution.assign's forbiddenFiles reach the push with the base they are checked against; a refused push
+// (the work holds a copy of an attachment) fails the attempt with the reason.
+func TestPublishPassesTheTasksAttachmentsToThePush(t *testing.T) {
+	t.Parallel()
+	x, _, _, ev := newExecutor(domain.Policy{})
+	ws := &fakePusher{fakeWorkspaces: &fakeWorkspaces{}, err: errors.New("the work contains a copy of a plan chat attachment of this task: x.env")}
+	x.Workspaces = ws
+	a := publishAssignment()
+	sum := strings.Repeat("ab", 32)
+	b, err := json.Marshal(protocol.Assign{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
+		Project: a.Project, Repository: a.Repository, Adapter: a.Adapter, Role: a.Role, Base: a.Base, DiffHead: a.DiffHead,
+		Credential: &protocol.GitCredential{Token: "ghs_tok"}, ForbiddenFiles: []protocol.FileDigest{{SHA256: sum, Size: 7}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Command(t.Context(), protocol.Command{ID: "assign/S1/1", Seq: 1, Kind: protocol.CommandAssign, Body: b}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "failed", func() bool { return len(ev.of(protocol.EventFailed)) == 1 })
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if len(ws.pushes) != 1 || ws.pushes[0].Base != "dev" || len(ws.pushes[0].Forbidden) != 1 ||
+		ws.pushes[0].Forbidden[0] != (domain.FileDigest{SHA256: sum, Size: 7}) {
+		t.Fatalf("push %+v", ws.pushes)
+	}
+	if f := ev.of(protocol.EventFailed)[0]; !strings.Contains(f.body, "plan chat attachment") {
+		t.Fatalf("failure %s", f.body)
 	}
 }

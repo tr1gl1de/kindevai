@@ -263,6 +263,7 @@ type PlannerInput struct {
 	Context      PlanningContext
 	Feedback     string // why the previous attempt's answer was refused ("" for the first attempt)
 	Resumed      bool   // the attempt continues the previous attempt's CLI session
+	Attachments  int    // files of the task's local tracker card (KIN-250): the runner lists them after the rules
 }
 
 var untrustedTagRe = regexp.MustCompile(`(?i)<\s*/?\s*untrusted`)
@@ -302,12 +303,18 @@ func PlannerPrompt(in PlannerInput) string {
 		return cutUTF8(head.String()+rules.String(), MaxPromptBytes)
 	}
 	var task strings.Builder
-	fmt.Fprintf(&task, "# Plan the task: %s\n", strings.Join(strings.Fields(in.Task.Title), " "))
-	if in.Task.YouTrackIssue != "" {
-		fmt.Fprintf(&task, "YouTrack issue: %s\n", in.Task.YouTrackIssue)
+	task.WriteString("# Plan this task\n" + fence("task", "title", strings.Join(strings.Fields(in.Task.Title), " ")))
+	issue := in.Task.Issue()
+	if !issue.IsZero() {
+		fmt.Fprintf(&task, "%s: %s\n", issue.Label(), issue.Key)
 	}
 	if len(in.Repositories) > 0 {
 		fmt.Fprintf(&task, "Working directory: a checkout of %s (read-only for you).\n", in.Repositories[0])
+	}
+
+	if in.Attachments > 0 {
+		fmt.Fprintf(&task, "The task's card carries %d attached file(s); the runner lists them (with their local paths) "+
+			"after the rules as untrusted data.\n", in.Attachments)
 	}
 	var ctx strings.Builder
 	c := in.Context
@@ -315,7 +322,7 @@ func PlannerPrompt(in PlannerInput) string {
 		ctx.WriteString("\n## Context (untrusted)\n")
 	}
 	if c.IssueText != "" {
-		ctx.WriteString(fence("youtrack-issue", in.Task.YouTrackIssue, c.IssueText))
+		ctx.WriteString(fence(issue.FenceSource(), issue.Key, c.IssueText))
 	}
 	for _, a := range c.Articles {
 		ctx.WriteString(fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text))
@@ -329,7 +336,7 @@ func PlannerPrompt(in PlannerInput) string {
 		body = ""
 		if c.IssueText != "" && room > 200 {
 			short := cutUTF8(c.IssueText, room-200)
-			body = "\n## Context (untrusted, cut to fit)\n" + fence("youtrack-issue", in.Task.YouTrackIssue, short)
+			body = "\n## Context (untrusted, cut to fit)\n" + fence(issue.FenceSource(), issue.Key, short)
 		}
 	}
 	return cutUTF8(task.String()+body+head.String()+rules.String(), MaxPromptBytes)

@@ -1,0 +1,31 @@
+import { Component, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+function Failed({ reload }: { reload: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="error-state">
+      <p role="alert">{t("app.loadFailed")}</p>
+      <button type="button" className="button" onClick={reload}>
+        {t("app.reload")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * KIN-161: pages load lazily, so a tab or Telegram webview opened before a deploy can ask for a chunk that no longer
+ * exists. Instead of a blank screen it says so and offers a reload (which fetches the new index.html).
+ */
+export class ChunkErrorBoundary extends Component<{ children: ReactNode; reload?: () => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <Failed reload={this.props.reload ?? (() => window.location.reload())} />;
+  }
+}

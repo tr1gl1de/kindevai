@@ -9,7 +9,7 @@ import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { fieldError } from "./IntegrationsPage";
+import { fieldError } from "./fieldError";
 import {
   useDisableWebhook,
   useIntakeSettings,
@@ -21,6 +21,7 @@ import {
   type IntakeState,
   type YouTrackUserLink,
 } from "./intakeApi";
+import { Intro } from "../../ui/Intro";
 
 /** Owner-only: how YouTrack issues come in — polling, the optional webhook and the YouTrack ↔ account links. */
 export function IntakeSettingsSection() {
@@ -29,7 +30,7 @@ export function IntakeSettingsSection() {
   return (
     <section aria-labelledby="intake-title" className="section">
       <h2 id="intake-title">{t("intake.title")}</h2>
-      <p className="muted">{t("intake.intro")}</p>
+      <Intro text={t("intake.intro")} more={t("intake.introMore")} />
       {settings.isPending && <Loading />}
       {settings.isError && <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />}
       {settings.isSuccess && (

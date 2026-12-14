@@ -116,7 +116,7 @@ func TestPickRouteRunnersAtLimit(t *testing.T) {
 	t.Parallel()
 	busy := RunnerCandidate{ID: "r1", Tools: []string{"git", "claude"}, DiskHeavyAllowed: true, MaxParallel: 1}
 	chain := []AgentChoice{{Agent: "claude"}}
-	_, _, reason, ok := PickRoute([]RunnerCandidate{busy}, []string{"git"}, map[string]int{"r1": 1}, chain, nil)
+	_, _, reason, ok := PickRoute([]RunnerCandidate{busy}, []string{"git"}, map[string]int{"r1": 1}, chain, nil, nil)
 	if ok || reason.Code != WaitRunner || reason.Detail != DetailRunnersAtLimit {
 		t.Fatalf("PickRoute = %v %+v", ok, reason)
 	}
@@ -124,7 +124,34 @@ func TestPickRouteRunnersAtLimit(t *testing.T) {
 		AtLimit([]RunnerCandidate{busy}, []string{"git"}, nil) {
 		t.Fatal("AtLimit")
 	}
-	if c, _, _, ok := PickRoute([]RunnerCandidate{busy}, []string{"git"}, nil, chain, nil); !ok || c.ID != "r1" {
+	if c, _, _, ok := PickRoute([]RunnerCandidate{busy}, []string{"git"}, nil, chain, nil, nil); !ok || c.ID != "r1" {
 		t.Fatalf("below the limit: %q %v", c.ID, ok)
+	}
+}
+
+// KIN-142: a runner whose CLI is at 90% or more of a usage window ranks below the others for that CLI only, and is
+// still picked when it is the only one.
+func TestPickRouteRanksRunnersNearTheirCLIUsageLimitLower(t *testing.T) {
+	t.Parallel()
+	tools := []string{"git", "claude", "codex"}
+	r1 := RunnerCandidate{ID: "r1", Tools: tools, DiskHeavyAllowed: true}
+	r2 := RunnerCandidate{ID: "r2", Tools: tools, DiskHeavyAllowed: true}
+	near := func(runner, agent string) bool { return runner == "r1" && agent == "claude" }
+	cands := []RunnerCandidate{r1, r2}
+	held := map[string]int{"r2": 3} // r2 is busier: without usage data r1 would win
+	if c, _, _, ok := PickRoute(cands, nil, held, []AgentChoice{{Agent: "claude"}}, nil, near); !ok || c.ID != "r2" || c.NearLimit {
+		t.Fatalf("claude: %q %v", c.ID, ok)
+	}
+	if c, _, _, ok := PickRoute(cands, nil, held, []AgentChoice{{Agent: "codex"}}, nil, near); !ok || c.ID != "r1" {
+		t.Fatalf("codex: %q %v", c.ID, ok)
+	}
+	if c, _, _, ok := PickRoute([]RunnerCandidate{r1}, nil, nil, []AgentChoice{{Agent: "claude"}}, nil, near); !ok || c.ID != "r1" || !c.NearLimit {
+		t.Fatalf("only runner: %q %v", c.ID, ok)
+	}
+	// A failing runner still ranks after one that is merely near its limit.
+	failing := r2
+	failing.RecentFailures = FailingAttempts
+	if c, _, _, ok := PickRoute([]RunnerCandidate{r1, failing}, nil, nil, []AgentChoice{{Agent: "claude"}}, nil, near); !ok || c.ID != "r1" {
+		t.Fatalf("failing vs near: %q %v", c.ID, ok)
 	}
 }

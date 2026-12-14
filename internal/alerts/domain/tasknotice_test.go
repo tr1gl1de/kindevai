@@ -1,0 +1,197 @@
+package domain_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/alerts/domain"
+)
+
+// KIN-144: every lifecycle event maps to the preference type that silences it.
+func TestTaskEventTypes(t *testing.T) {
+	t.Parallel()
+	cases := map[domain.TaskEventKind]domain.NotificationType{
+		domain.TaskEventCompleted:        domain.NotifyTaskFinished,
+		domain.TaskEventFailed:           domain.NotifyTaskFinished,
+		domain.TaskEventPROpened:         domain.NotifyTaskPROpened,
+		domain.TaskEventMerged:           domain.NotifyTaskMerged,
+		domain.TaskEventAwaitingApproval: domain.NotifyTaskNeedsInput,
+		domain.TaskEventPlanAnswer:       domain.NotifyTaskNeedsInput,
+		domain.TaskEventBlocked:          domain.NotifyTaskBlocked,
+		domain.TaskEventArtifacts:        domain.NotifyArtifactReturned,
+	}
+	for k, want := range cases {
+		if got, ok := k.Type(); !ok || got != want {
+			t.Errorf("%s: type = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+	if _, ok := domain.TaskEventKind("nope").Type(); ok {
+		t.Fatal("unknown kind has a type")
+	}
+	for _, typ := range []domain.NotificationType{domain.NotifyTaskPROpened, domain.NotifyTaskMerged,
+		domain.NotifyTaskNeedsInput, domain.NotifyTaskBlocked, domain.NotifyArtifactReturned} {
+		if !domain.DefaultPreferences("u").Wants(typ) {
+			t.Errorf("%s is off by default", typ)
+		}
+	}
+}
+
+// KIN-144: a muted project silences its task events; only valid ids are kept, once.
+func TestPreferencesMutedProjects(t *testing.T) {
+	t.Parallel()
+	p, err := domain.NewPreferences("u", "ru", nil, []string{"p1", "p2", "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Muted("p1") || !p.Muted("p2") || p.Muted("p3") || p.Muted("") {
+		t.Fatalf("muted = %v", p.MutedProjects)
+	}
+	if len(p.MutedProjects) != 2 {
+		t.Fatalf("duplicates kept: %v", p.MutedProjects)
+	}
+	var ve *domain.ValidationError
+	if _, err := domain.NewPreferences("u", "en", nil, []string{""}); !errors.As(err, &ve) || ve.Field != "mutedProjects" {
+		t.Fatalf("empty id: %v", err)
+	}
+	many := make([]string, domain.MaxMutedProjects+1)
+	for i := range many {
+		many[i] = "p" + strings.Repeat("x", i+1)
+	}
+	if _, err := domain.NewPreferences("u", "en", nil, many); !errors.As(err, &ve) || ve.Code != "too_many" {
+		t.Fatalf("too many: %v", err)
+	}
+}
+
+// KIN-144: one message per group lists the events latest first, in the recipient's language, with the title and
+// the project clipped and stripped of control characters; no free text from the event reaches the chat.
+func TestRenderTaskEvents(t *testing.T) {
+	t.Parallel()
+	events := []domain.TaskEvent{ // oldest first, as stored
+		{Kind: domain.TaskEventPROpened, PullRequest: 12},
+		{Kind: domain.TaskEventMerged},
+	}
+	en := domain.RenderTaskEvents(domain.LangEN, "Fix login", "Shop", events)
+	if !strings.Contains(en, "Fix login") || !strings.Contains(en, "Shop") || !strings.Contains(en, "#12") {
+		t.Fatalf("en = %q", en)
+	}
+	if strings.Index(en, "Merged") > strings.Index(en, "#12") {
+		t.Fatalf("latest event is not first: %q", en)
+	}
+	ru := domain.RenderTaskEvents(domain.LangRU, "Fix login", "Shop", events)
+	if !strings.Contains(ru, "dev") || !strings.Contains(ru, "Проект: Shop") || !strings.Contains(ru, "#12") {
+		t.Fatalf("ru = %q", ru)
+	}
+	long := domain.RenderTaskEvents(domain.LangEN, strings.Repeat("x", 10_000)+"\n\x00", "P",
+		[]domain.TaskEvent{{Kind: domain.TaskEventCompleted}})
+	if len([]rune(long)) > 400 || strings.ContainsRune(long, 0) {
+		t.Fatalf("title not clipped: %d runes", len([]rune(long)))
+	}
+}
+
+func TestRenderTaskEventLines(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		ev     domain.TaskEvent
+		en, ru string
+	}{
+		{domain.TaskEvent{Kind: domain.TaskEventCompleted}, "Task completed", "Задача выполнена"},
+		{domain.TaskEvent{Kind: domain.TaskEventFailed}, "Task failed", "ошибкой"},
+		{domain.TaskEvent{Kind: domain.TaskEventPROpened, PullRequest: 7}, "Pull request #7 opened", "pull request #7"},
+		{domain.TaskEvent{Kind: domain.TaskEventMerged}, "Merged into dev", "Смержено в dev"},
+		{domain.TaskEvent{Kind: domain.TaskEventAwaitingApproval, Revision: 3}, "revision 3", "Ревизия плана 3"},
+		{domain.TaskEvent{Kind: domain.TaskEventPlanAnswer}, "plan chat", "чате плана"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "cli_limit"}, "usage limit", "лимит"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "ci"}, "CI", "CI"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "free text from the CLI: token=abc"}, "Blocked", "заблокирована"},
+		{domain.TaskEvent{Kind: domain.TaskEventArtifacts, Count: 2, Names: []string{"report.md", "data.zip"}},
+			"2 files: report.md, data.zip", "2: report.md, data.zip"},
+	}
+	for _, c := range cases {
+		en := domain.RenderTaskEvents(domain.LangEN, "T", "P", []domain.TaskEvent{c.ev})
+		ru := domain.RenderTaskEvents(domain.LangRU, "T", "P", []domain.TaskEvent{c.ev})
+		if !strings.Contains(en, c.en) || !strings.Contains(ru, c.ru) {
+			t.Errorf("%s: en = %q, ru = %q", c.ev.Kind, en, ru)
+		}
+		if strings.Contains(en+ru, "token=abc") {
+			t.Errorf("free text reached the chat: %q", en)
+		}
+	}
+	many := domain.TaskEvent{Kind: domain.TaskEventArtifacts, Count: 9,
+		Names: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}
+	got := domain.RenderTaskEvents(domain.LangEN, "T", "P", []domain.TaskEvent{many})
+	if !strings.Contains(got, "9 files") || strings.Contains(got, "f, g") || !strings.Contains(got, "…") {
+		t.Fatalf("artifact names not capped: %q", got)
+	}
+}
+
+func TestRenderDigestAndButtons(t *testing.T) {
+	t.Parallel()
+	if got := domain.RenderDigest(domain.LangEN, 7); !strings.Contains(got, "7 more") {
+		t.Fatalf("en digest = %q", got)
+	}
+	if got := domain.RenderDigest(domain.LangRU, 7); !strings.Contains(got, "ещё 7") {
+		t.Fatalf("ru digest = %q", got)
+	}
+	for _, typ := range []domain.NotificationType{domain.NotifyTaskFinished, domain.NotifyTaskMerged, domain.NotifyTaskBlocked} {
+		if en, ru := domain.ButtonLabel(domain.LangEN, typ), domain.ButtonLabel(domain.LangRU, typ); en != "Open task" || ru != "Открыть задачу" {
+			t.Fatalf("%s buttons = %q / %q", typ, en, ru)
+		}
+	}
+	if en, ru := domain.WebButtonLabel(domain.LangEN), domain.WebButtonLabel(domain.LangRU); en != "Open in browser" || ru != "Открыть в браузере" {
+		t.Fatalf("web buttons = %q / %q", en, ru)
+	}
+	if en, ru := domain.DigestButtonLabel(domain.LangEN), domain.DigestButtonLabel(domain.LangRU); en != "Open tasks" || ru != "Открыть задачи" {
+		t.Fatalf("digest buttons = %q / %q", en, ru)
+	}
+}
+
+func notice(id int64, user, task string, at time.Time) domain.TaskNotice {
+	return domain.TaskNotice{ID: id, UserID: user, TaskID: task, CreatedAt: at, Event: domain.TaskEvent{Kind: domain.TaskEventBlocked}}
+}
+
+// KIN-144: notices group per user and task; a group is due once its first event is GroupWindow old.
+func TestGroupNotices(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	gs := domain.GroupNotices([]domain.TaskNotice{
+		notice(1, "u1", "T1", t0), notice(2, "u2", "T1", t0), notice(3, "u1", "T2", t0.Add(time.Second)),
+		notice(4, "u1", "T1", t0.Add(50*time.Second)),
+	})
+	if len(gs) != 3 || gs[0].UserID != "u1" || gs[0].TaskID != "T1" || len(gs[0].Notices) != 2 {
+		t.Fatalf("groups = %+v", gs)
+	}
+	if gs[0].Due(t0.Add(59 * time.Second)) {
+		t.Fatal("due before the window ended")
+	}
+	if !gs[0].Due(t0.Add(domain.GroupWindow)) {
+		t.Fatal("not due after the window")
+	}
+}
+
+// KIN-144: at most RateLimit messages per user in RateWindow; further groups are folded and sent as one digest
+// once the window has room again, before newer groups.
+func TestPlanUserFlush(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now()
+	g := func(task string) domain.NoticeGroup {
+		return domain.NoticeGroup{UserID: "u", TaskID: task, Notices: []domain.TaskNotice{notice(1, "u", task, t0)}}
+	}
+	p := domain.PlanUserFlush([]domain.NoticeGroup{g("a"), g("b"), g("c")}, domain.RateLimit-2, 0)
+	if len(p.Send) != 2 || len(p.Fold) != 1 || p.Digest {
+		t.Fatalf("plan at the cap = %+v", p)
+	}
+	p = domain.PlanUserFlush([]domain.NoticeGroup{g("a")}, domain.RateLimit-2, 5)
+	if !p.Digest || len(p.Send) != 1 || len(p.Fold) != 0 {
+		t.Fatalf("plan with room and a digest = %+v", p)
+	}
+	p = domain.PlanUserFlush([]domain.NoticeGroup{g("a")}, domain.RateLimit-1, 5)
+	if !p.Digest || len(p.Send) != 0 || len(p.Fold) != 1 {
+		t.Fatalf("digest takes the last slot = %+v", p)
+	}
+	p = domain.PlanUserFlush(nil, domain.RateLimit, 5)
+	if p.Digest {
+		t.Fatalf("digest beyond the cap = %+v", p)
+	}
+}

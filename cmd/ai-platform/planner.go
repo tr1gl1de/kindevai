@@ -32,8 +32,8 @@ type plannerContext struct {
 	reader integrationsapp.IssueContextReader
 }
 
-func (p plannerContext) IssueContext(ctx context.Context, _, issueID string) (workflow.PlanningContext, error) {
-	c, err := p.reader.Read(ctx, issueID)
+func (p plannerContext) IssueContext(ctx context.Context, _ string, issue workflow.IssueRef) (workflow.PlanningContext, error) {
+	c, err := p.reader.Read(ctx, issue.Key)
 	if errors.Is(err, integrationsapp.ErrContextUnavailable) {
 		return workflow.PlanningContext{}, fmt.Errorf("%w: %w", workflowapp.ErrContextUnavailable, err)
 	}

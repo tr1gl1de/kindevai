@@ -61,7 +61,7 @@ describe("network page", () => {
     const card = (await screen.findByRole("heading", { name: "Corp proxy" })).closest("li")!;
     expect(within(card).getByText("socks5://alice@proxy.example:1080")).toBeInTheDocument();
     expect(within(card).getByText("Stored (hidden)")).toBeInTheDocument();
-    expect(within(card).getByText(/Strict egress, fail-closed/)).toBeInTheDocument();
+    expect(within(card).getByText(/Strict egress, blocks on failure/)).toBeInTheDocument();
     expect(await screen.findByText(/Strict egress is set for the whole installation/)).toBeInTheDocument();
     expect(await screen.findByText("Failed")).toBeInTheDocument();
     expect(screen.getByText("the egress IP is not the expected one")).toBeInTheDocument();
@@ -123,7 +123,7 @@ describe("network page", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: "Runner wsl-box" }), "p1");
     await waitFor(() => expect(assigned).toEqual({ level: "runner", target: "r1", profileId: "p1" }));
     await expectStatus(/Assignment saved/);
-    await user.click(screen.getByRole("button", { name: "Run Test Network" }));
+    await user.click(screen.getByRole("button", { name: "Test the network" }));
     await waitFor(() => expect(requested).toEqual({ runnerId: "r1", profileId: "" }));
   });
 

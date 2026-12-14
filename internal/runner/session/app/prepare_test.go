@@ -181,7 +181,12 @@ func TestPreparationProgressIsReported(t *testing.T) {
 	<-ws.started
 	waitFor(t, "keepalives", func() bool { return len(ev.of(protocol.EventWorkspacePreparing)) >= 4 })
 	close(ws.gate)
-	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	// The fake launcher counts the launch (and writes its output) before the executor emits execution.started:
+	// wait for the event the ordering assertion below needs, not for the launch (KIN-192).
+	waitFor(t, "started", func() bool { return len(ev.of(protocol.EventStarted)) == 1 })
+	if n := l.count(); n != 1 {
+		t.Fatalf("%d launches", n)
+	}
 	evs := ev.of(protocol.EventWorkspacePreparing)
 	var first, last protocol.WorkspacePreparing
 	_ = json.Unmarshal([]byte(evs[0].body), &first)

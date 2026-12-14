@@ -5,12 +5,17 @@ paths:
   - "**/*.test.ts"
   - "**/*.test.tsx"
   - "Makefile"
+  - "web/e2e/**"
+  - "web/playwright.config.ts"
 ---
 # Testing rules — every test must be safe to run in parallel, in any order, in several worktrees at once
 - Go: call `t.Parallel()` in every test and subtest unless it truly mutates process-global state; then name the
   reason in a comment. Suite runs with `-race -shuffle=on`, so hidden order dependencies fail fast.
 - No shared filesystem: use `t.TempDir()`; never write into the repo, `data/`, `/tmp/<fixed-name>` or `$HOME`.
-- SQLite: a fresh DB per test (`filepath.Join(t.TempDir(), "test.db")`) with real migrations applied — no shared file.
+- SQLite: a fresh DB per test with real migrations applied — no shared file. Use `dbtest.Open(t)` / `dbtest.Path(t)`
+  (`internal/platform/db/dbtest`): a copy of a template migrated once per test binary in `t.TempDir()`; migrating per
+  test made packages take minutes (KIN-175). Only migration tests run `db.Migrate` on an empty database.
+- Runner e2e tests never depend on the host: fake the probe's disk/tools (`e2eProbe`), wait by time (`waitFor`).
 - Network: `httptest.NewServer` / listen on `127.0.0.1:0`; never a fixed port. No real external calls (YouTrack,
   GitHub, Telegram) in unit tests — fake them behind interfaces.
 - Time and randomness are injected (clock interface, seeded rand); no `time.Sleep` for synchronisation —
@@ -28,3 +33,37 @@ paths:
 - Integration tests needing Docker use the worktree's `COMPOSE_PROJECT_NAME` and are torn down with
   `docker compose down -v --remove-orphans` even on failure (`make test-integration` does this).
 - A test for every acceptance criterion; a regression test for every bug fix.
+
+## Visual regression suite (KIN-155) — `make test-visual`
+- Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo
+  --reset`, KIN-154) inside the pinned container and opens every screen of `web/e2e/support/screens.ts`
+  in every variant of `web/e2e/support/matrix.ts` (desktop 1440 / tablet 834 / mobile 390 × light/dark EN, RU desktop +
+  mobile × light/dark, Telegram Mini App 390×720 with Telegram light/dark theme params). Each page: full-page screenshot
+  vs the baseline, no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2 A/AA clean.
+- Stable by construction: browser clock frozen at the seed's "now" (2026-12-01T09:00Z), UTC, reduced motion, CSS
+  animations off, fonts awaited, live API values pinned to the seed's "now" (runner heartbeats, running
+  durations, CLI limit resets, the Control Plane's host disk; `pinLiveValues` in `e2e/support/demo.ts`), `/api/setup/status` (rate-limited) answered by the suite. If a screen still
+  flickers, fix the cause (or pin the value in `e2e/support/demo.ts`), never raise the diff tolerance (`maxDiffPixels: 50`).
+- Baselines: `web/e2e/__screenshots__/<variant>/<screen>.png`, one set, drawn by the container
+  `mcr.microsoft.com/playwright:v<version>-noble` pinned in `scripts/visual.sh`. CI and a laptop run the same script, so
+  the result is the same (amd64; on an Apple Silicon host the arm64 image may hint fonts differently). Needs Docker.
+  Bumping `@playwright/test` = update `IMAGE` there (a script test compares the versions) and re-record everything.
+- **Not part of the PR checks (KIN-293)**: `Visual` (`.github/workflows/visual.yml`) runs after a merge into dev (a
+  newer commit cancels the older run), by hand (`gh workflow run visual.yml --ref <branch>`) and once when a PR gets the
+  label `visual`. Never wait for it before merging; `make test` does not run it.
+- **A task that changes the UI checks its screens locally**:
+  `make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]` (names from
+  `web/e2e/support/screens.ts` and `matrix.ts`; `SCREENS=terminal` on its own), or everything with `make test-visual`.
+  Diffs: `web/test-results/**/*-diff.png`. Only the screens you meant to change may differ; console/axe/scroll failures
+  are bugs to fix. Safe in parallel worktrees: no network, own port and in-memory data per container, 2 workers and
+  4 CPUs each (`VISUAL_WORKERS`, `VISUAL_CPUS`).
+- **Baselines are refreshed after the merge, never in the feature PR** (parallel PRs would invalidate each other's
+  PNGs). Whoever merged the UI change owns it:
+  1. The `Visual` run on dev goes red, uploads `visual-report` (expected / actual / diff) and the re-recorded set
+     `visual-baselines`. Look at the diffs: `gh run download <run> -n visual-report`, open `index.html`.
+  2. From a fresh branch off dev: `make test-visual-pull` (newest finished dev run; `RUN=<id>` for another one). It
+     refuses a set older than the branch's baselines.
+  3. Commit the PNGs as one small PR (`KIN-<n>: update visual baselines`); its merge turns dev green. One refresh covers
+     every merge up to that run.
+  - New screen: add it to `screens.ts`; the dev run records it the same way (a missing baseline fails the run once).
+  - `make test-visual-update` re-records locally with the same container, e.g. after a Playwright bump.

@@ -92,8 +92,8 @@ func TestAttachmentsUploadSendDownload(t *testing.T) {
 	if c := do("member", "GET", base, "", &th); c != http.StatusOK || len(th.Messages) != 1 || len(th.Messages[0].Attachments) != 2 {
 		t.Fatalf("thread %d %+v", c, th)
 	}
-	if c := do("owner", "DELETE", base+"/attachments/"+img.ID, "", nil); c != http.StatusConflict {
-		t.Fatalf("a sent attachment removed %d", c)
+	if c := do("member", "DELETE", base+"/attachments/"+img.ID, "", nil); c != http.StatusForbidden {
+		t.Fatalf("a member removed a sent attachment %d", c) // a manager may (KIN-229: TestSentAttachmentDeletedByManager)
 	}
 	if c := do("outsider", "GET", base+"/attachments/"+img.ID, "", nil); c != http.StatusNotFound {
 		t.Fatalf("other project downloads %d", c)

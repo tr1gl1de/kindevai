@@ -495,3 +495,32 @@ func TestAttachmentArgs(t *testing.T) {
 		t.Fatalf("resumed codex argv %q", got)
 	}
 }
+
+// AC (KIN-132): the outbox is writable for the CLI: Claude gets it as an added directory, Codex as a writable root
+// of its workspace-write sandbox; a read-only run gets neither.
+func TestOutputsArgs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	out := filepath.Join(filepath.Dir(f.prompt), "outputs")
+	req := func(agent string) domain.AgentRequest {
+		r := f.request(agent)
+		r.Outputs = out
+		return r
+	}
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsBypass} {
+		claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), p)
+		if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != out {
+			t.Fatalf("claude argv %q", claude)
+		}
+	}
+	codex := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsSafe)
+	if !slices.Contains(codex, `sandbox_workspace_write.writable_roots=["`+out+`"]`) || codex[len(codex)-1] != "-" {
+		t.Fatalf("codex argv %q", codex)
+	}
+	if got := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsReadOnly); slices.Contains(got, out) {
+		t.Fatalf("read-only claude argv %q", got)
+	}
+	if got := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsReadOnly); slices.Contains(got, "-c") {
+		t.Fatalf("read-only codex argv %q", got)
+	}
+}

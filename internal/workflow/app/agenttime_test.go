@@ -166,7 +166,7 @@ func TestRetryPlansAFailedTaskAgain(t *testing.T) {
 		t.Fatalf("retry = %+v, %v", got, err)
 	}
 	rev, _ := e.repo.Revision(ctx, task.ID, 2)
-	if rev.CreatedBy() != "admin" || len(rev.Plan().Steps) != 1 || rev.Plan().Steps[0].Key != "fail" {
+	if rev.CreatedBy() != "admin" || len(rev.Plan().Steps) != 1 || rev.Plan().Steps[0].Key != MockStepKey("fail") {
 		t.Fatalf("revision 2 by %s: %+v", rev.CreatedBy(), rev.Plan())
 	}
 }

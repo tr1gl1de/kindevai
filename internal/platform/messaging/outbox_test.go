@@ -742,3 +742,95 @@ func TestOutboxOrderingKeyDeliversInEnqueueOrder(t *testing.T) {
 		t.Fatalf("y was not delivered after x went dead: %v", got)
 	}
 }
+
+// KIN-134: a topic with a longer delivery timeout (large uploads) gets it, others keep DeliveryTimeout; the lease
+// covers the longest so a live delivery is never claimed twice.
+func TestOutboxTopicTimeout(t *testing.T) {
+	t.Parallel()
+	cfg := messaging.Config{DeliveryTimeout: 30 * time.Second,
+		TopicTimeouts: map[string]time.Duration{"telegram.send_document": 3 * time.Minute}}
+	if l := cfg.WithDefaults().Lease; l != 3*time.Minute+30*time.Second {
+		t.Fatalf("lease = %s", l)
+	}
+	d, _ := newDB(t)
+	o := messaging.NewOutbox(d, cfg)
+	left := make(chan time.Duration, 2)
+	record := func(ctx context.Context, _ messaging.Delivery) error {
+		dl, _ := ctx.Deadline()
+		left <- time.Until(dl)
+		return nil
+	}
+	o.Handle("telegram.send_document", record)
+	o.Handle("youtrack.comment", record)
+	for _, m := range []messaging.Message{{Adapter: "telegram", Topic: "telegram.send_document", Key: "d", Payload: []byte(`{}`)}, msg("c")} {
+		if err := o.Enqueue(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- o.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	var long, short int
+	for range 2 {
+		select {
+		case l := <-left:
+			if l > time.Minute {
+				long++
+			} else if l <= 30*time.Second {
+				short++
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("not delivered")
+		}
+	}
+	if long != 1 || short != 1 {
+		t.Fatalf("long %d short %d", long, short)
+	}
+}
+
+// KIN-262: a delivery waiting for something on our side is retried, but however often it happens the adapter stays
+// healthy and its other messages go out; the waiting one is delivered once it can be.
+func TestOutboxNotReadyIsRetriedWithoutOpeningTheCircuit(t *testing.T) {
+	t.Parallel()
+	d, _ := newDB(t)
+	c := newClock()
+	cfg := config(c)
+	cfg.BreakerThreshold = 2
+	o := messaging.NewOutbox(d, cfg)
+	attempts := 0
+	o.Handle("youtrack.comment", func(context.Context, messaging.Delivery) error {
+		attempts++
+		return messaging.NotReady(errors.New("still being read"))
+	})
+	var other recorder
+	o.Handle("youtrack.other", other.deliver)
+	if err := o.Enqueue(t.Context(), msg("waiting")); err != nil {
+		t.Fatal(err)
+	}
+	poll := func() {
+		t.Helper()
+		if _, err := o.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		c.Advance(5 * time.Minute)
+	}
+	for range 4 {
+		poll()
+	}
+	if s := o.Health().Status("youtrack"); attempts != 4 || s.State != messaging.StateOK {
+		t.Fatalf("after %d attempts: %+v, want 4 and ok", attempts, s)
+	}
+	if err := o.Enqueue(t.Context(), messaging.Message{Adapter: "youtrack", Topic: "youtrack.other", Key: "other",
+		Payload: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	o.Handle("youtrack.comment", func(context.Context, messaging.Delivery) error { return nil })
+	poll()
+	if got := other.got(); len(got) != 1 {
+		t.Fatalf("other message deliveries %v, want 1", got)
+	}
+	if n := count(t, d, "SELECT count(*) FROM outbox_events WHERE status = 'done'"); n != 2 {
+		t.Fatalf("%d messages done, want 2", n)
+	}
+}

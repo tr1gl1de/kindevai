@@ -1,36 +1,28 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
-import type { AgentUsage, Attempt, MockScenario, PullRequest, Step, TaskDetail } from "../../api/types";
-import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { SelectField } from "../../ui/Field";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
+import { Tabs } from "../../ui/Tabs";
+import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
-import { useNotify } from "../../ui/notify";
 import { StateBadge } from "../approvals/badges";
 import { useProjects } from "../projects/api";
+import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
 import { PlanSection } from "./PlanSection";
 import { ReviewSection } from "./ReviewSection";
-import { PullRequestsSection } from "./PullRequestsSection";
+import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
-import {
-  isTerminal,
-  useCancelTask,
-  useMockRun,
-  usePlanTask,
-  useResumeCI,
-  useRetryMerge,
-  useMergeWithoutCI,
-  useRetryTask,
-  useTask,
-  useTaskApprovals,
-} from "./api";
-import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge, TaskStateBadge } from "./badges";
+import { TaskHeader } from "./TaskHeader";
+import { Timeline } from "./Timeline";
+import { useTask, useTaskApprovals } from "./api";
+import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { agentLabel } from "../../ui/labels";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {
@@ -38,8 +30,10 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { id = "" } = useParams();
   const q = useTask(id);
 
-  if (q.isPending) return <Loading />;
-  if (isApiError(q.error, "not_found")) {
+  const back = { to: "/tasks", label: t("tasks.back") };
+  if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
+  // A foreign task answers 404; 403 is treated the same, so a deep link never shows an error for it (KIN-145).
+  if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
       <>
         <p className="breadcrumbs">
@@ -47,31 +41,95 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
         </p>
         <PageHeading>{t("tasks.notFound")}</PageHeading>
         <p>{t("tasks.notFoundText")}</p>
+        <p>
+          <Link to="/tasks" className="button">
+            {t("tasks.openList")}
+          </Link>
+        </p>
       </>
     );
   }
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError) {
+    return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return <TaskCard d={q.data} isOwner={isOwner} />;
 }
 
 
+const TABS = ["activity", "plan", "steps", "details"] as const;
+type TabId = (typeof TABS)[number];
+
+/**
+ * The task page (KIN-159): the header with the next action, then tabs — the activity timeline with the chat (default),
+ * the plan, the steps with their pull requests, and the details. Files, the runner and CLI limits live in the
+ * context panel (KIN-135/136/143), never here.
+ */
 function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const task = d.task;
   const projects = useProjects();
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
+  const approvals = useTaskApprovals(task.id, d.canManage);
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const asked = params.get("tab");
+  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is; a CI blocker's (#ci) on the steps.
+  const tab: TabId = location.hash === taskChatHash ? "activity" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
+  const select = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (id === "activity") next.delete("tab");
+    else next.set("tab", id);
+    const search = next.toString();
+    // Choosing a tab is not a chat link any more: the hash goes, so the choice sticks.
+    void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
+  };
+  // KIN-187: the header's next action needs the approvals and its project link the name: the page stays a skeleton
+  // until they are known, then shows in one step, so the tabs below never jump.
+  if ((d.canManage && approvals.isPending) || projects.isPending) {
+    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
+  }
 
   return (
     <>
       <p className="breadcrumbs">
         <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{t("tasks.back")}</Link>
       </p>
-      <div className="page-head">
-        <PageHeading>{task.title}</PageHeading>
-        <TaskStateBadge state={task.state} />
-      </div>
-      {task.blockReason && <p className="card warn">{t(`tasks.block_${task.blockReason}`)}{task.reason ? ` — ${task.reason}` : ""}</p>}
+      <TaskHeader d={d} projectName={projectName} approvals={approvals.data} />
+      <Tabs
+        label={t("taskPage.sections")}
+        selected={tab}
+        onSelect={select}
+        tabs={[
+          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} /> },
+          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} /> },
+          {
+            id: "steps",
+            label: t("tasks.stepsTitle"),
+            content: (
+              <>
+                <PullRequestsSection prs={d.pullRequests ?? []} />
+                <StepsSection d={d} isOwner={isOwner} />
+              </>
+            ),
+          },
+          {
+            id: "details",
+            label: t("tasks.details"),
+            content: <DetailsTab d={d} projectName={projectName} />,
+          },
+        ]}
+      />
+      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+    </>
+  );
+}
 
+function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) {
+  const { t } = useTranslation();
+  const task = d.task;
+  return (
+    <>
       <section aria-labelledby="task-details" className="section">
         <h2 id="task-details">{t("tasks.details")}</h2>
         <dl className="details">
@@ -87,9 +145,9 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           )}
           {d.publication && <PublicationStatus p={d.publication} />}
           <dt>{t("tasks.createdAt")}</dt>
-          <dd>{formatDateTime(task.createdAt, i18n.language)}</dd>
+          <dd><RelativeTime iso={task.createdAt} /></dd>
           <dt>{t("tasks.updatedAt")}</dt>
-          <dd>{formatDateTime(task.updatedAt, i18n.language)}</dd>
+          <dd><RelativeTime iso={task.updatedAt} /></dd>
           {task.reason && !task.blockReason && (
             <>
               <dt>{t("tasks.reason")}</dt>
@@ -98,19 +156,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           )}
         </dl>
       </section>
-
-      <TimeSection d={d} />
-
-      <PlanSection d={d} />
-
-      {d.canManage && <Actions d={d} />}
-
-      <PullRequestsSection prs={d.pullRequests ?? []} />
-
       {d.docs && <DocsSection d={d.docs} />}
-
-      <StepsSection d={d} isOwner={isOwner} />
-
+      <TimeSection d={d} />
       {d.canManage && <TaskApprovals taskId={task.id} />}
     </>
   );
@@ -136,175 +183,6 @@ function TimeSection({ d }: { d: TaskDetail }) {
       {d.time.agentStatus === "incomplete" && <p className="card warn">{t("tasks.incompleteHint")}</p>}
     </section>
   );
-}
-
-const scenarios: MockScenario[] = ["success", "fail", "flaky", "crash", "hang", "gate", "scope"];
-
-function Actions({ d }: { d: TaskDetail }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const task = d.task;
-  const mock = useMockRun(task.id);
-  const planAI = usePlanTask(task.id);
-  const cancel = useCancelTask(task.id);
-  const retry = useRetryTask(task.id);
-  const resumeCI = useResumeCI(task.id);
-  const retryMerge = useRetryMerge(task.id);
-  const mergeWithoutCI = useMergeWithoutCI(task.id);
-  const [confirmingNoCI, setConfirmingNoCI] = useState(false);
-  const [scenario, setScenario] = useState<MockScenario>("success");
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string>();
-  const fail = (e: unknown) => setError(errorMessage(t, e));
-  const canPlan = task.state === "CREATED";
-  const canRetry = task.state === "FAILED" && task.planRevision > 0;
-  const canCancel = !isTerminal(task.state);
-  const planning = d.planning && ["PREPARING", "QUEUED", "RUNNING"].includes(d.planning.state);
-  const canPlanAI = !planning && ["CREATED", "FAILED", "READY", "AWAITING_APPROVAL", "ANALYZING"].includes(task.state);
-  const blockedOnCI = task.state === "BLOCKED" && task.blockReason === "ci";
-  const canRetryMerge = blockedOnCI && (d.pullRequests ?? []).some((p) => p.merge === "failed");
-  const canMergeWithoutCI = blockedOnCI && !!d.canMergeWithoutCI && withoutCI(d.pullRequests ?? []);
-  if (!canPlan && !canRetry && !canCancel && !canPlanAI && !blockedOnCI) return null;
-
-  const plan = (e: FormEvent) => {
-    e.preventDefault();
-    setError(undefined);
-    mock.mutate(scenario, { onSuccess: () => notify(t("tasks.mockRunDone")), onError: fail });
-  };
-
-  return (
-    <section aria-labelledby="task-actions" className="section">
-      <h2 id="task-actions">{t("tasks.actionsTitle")}</h2>
-      <FormAlert message={error} />
-      {canPlan && (
-        <form onSubmit={plan} className="card form-card">
-          <SelectField label={t("tasks.scenario")} hint={t("tasks.scenarioHint")} value={scenario}
-            onChange={(e) => setScenario(e.target.value as MockScenario)}>
-            {scenarios.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </SelectField>
-          <div>
-            <button type="submit" className="button primary" disabled={mock.isPending}>
-              {mock.isPending ? t("tasks.mockRunning") : t("tasks.mockRun")}
-            </button>
-          </div>
-        </form>
-      )}
-      <div className="task-actions">
-        {canPlanAI && (
-          <div>
-            <button type="button" className="button primary" disabled={planAI.isPending}
-              onClick={() => {
-                setError(undefined);
-                planAI.mutate(undefined, { onSuccess: () => notify(t("tasks.planAIDone")), onError: fail });
-              }}>
-              {planAI.isPending ? t("tasks.planAIStarting") : d.revision ? t("tasks.replanAI") : t("tasks.planAI")}
-            </button>
-            <p className="muted">{d.revision ? t("tasks.replanAIHint") : t("tasks.planAIHint")}</p>
-          </div>
-        )}
-        {blockedOnCI && (
-          <div>
-            <button type="button" className="button primary" disabled={resumeCI.isPending}
-              onClick={() => {
-                setError(undefined);
-                resumeCI.mutate(undefined, { onSuccess: () => notify(t("tasks.resumeCIDone")), onError: fail });
-              }}>
-              {resumeCI.isPending ? t("tasks.resumingCI") : t("tasks.resumeCI")}
-            </button>
-            <p className="muted">{t("tasks.resumeCIHint")}</p>
-          </div>
-        )}
-        {canRetryMerge && (
-          <div>
-            <button type="button" className="button" disabled={retryMerge.isPending}
-              onClick={() => {
-                setError(undefined);
-                retryMerge.mutate(undefined, { onSuccess: () => notify(t("tasks.retryMergeDone")), onError: fail });
-              }}>
-              {retryMerge.isPending ? t("tasks.retryingMerge") : t("tasks.retryMerge")}
-            </button>
-            <p className="muted">{t("tasks.retryMergeHint")}</p>
-          </div>
-        )}
-        {canMergeWithoutCI && (
-          <div>
-            <button type="button" className="button" disabled={mergeWithoutCI.isPending}
-              onClick={() => setConfirmingNoCI(true)}>
-              {mergeWithoutCI.isPending ? t("tasks.mergingWithoutCI") : t("tasks.mergeWithoutCI")}
-            </button>
-            <p className="muted">{t("tasks.mergeWithoutCIHint")}</p>
-          </div>
-        )}
-        {canRetry && (
-          <div>
-            <button type="button" className="button primary" disabled={retry.isPending}
-              onClick={() => {
-                setError(undefined);
-                retry.mutate(undefined, { onSuccess: () => notify(t("tasks.retryDone")), onError: fail });
-              }}>
-              {retry.isPending ? t("tasks.retrying") : t("tasks.retry")}
-            </button>
-            <p className="muted">{t("tasks.retryHint")}</p>
-          </div>
-        )}
-        {canCancel && (
-          <button type="button" className="button danger" onClick={() => setConfirming(true)}>
-            {t("tasks.cancel")}
-          </button>
-        )}
-      </div>
-      {confirmingNoCI && (
-        <ConfirmDialog
-          title={t("tasks.mergeWithoutCITitle")}
-          text={t("tasks.mergeWithoutCIText")}
-          confirmLabel={t("tasks.mergeWithoutCI")}
-          cancelLabel={t("tasks.mergeWithoutCIKeep")}
-          busy={mergeWithoutCI.isPending}
-          onCancel={() => setConfirmingNoCI(false)}
-          onConfirm={() => {
-            setError(undefined);
-            mergeWithoutCI.mutate(undefined, {
-              onSuccess: () => notify(t("tasks.mergeWithoutCIDone")),
-              onError: fail,
-              onSettled: () => setConfirmingNoCI(false),
-            });
-          }}
-        />
-      )}
-      {confirming && (
-        <ConfirmDialog
-          title={t("tasks.cancelTitle", { title: task.title })}
-          text={t("tasks.cancelText")}
-          confirmLabel={t("tasks.cancel")}
-          cancelLabel={t("tasks.cancelKeep")}
-          busy={cancel.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setError(undefined);
-            cancel.mutate(t("tasks.cancelReason"), {
-              onSuccess: () => notify(t("tasks.cancelDone")),
-              onError: fail,
-              onSettled: () => setConfirming(false),
-            });
-          }}
-        />
-      )}
-    </section>
-  );
-}
-
-/**
- * The "No CI checks" case of KIN-113: every open, unmerged pull request has green CI or no check run at all on its
- * head (at least one without), and no merge was refused. Red or running CI never offers a merge without CI.
- */
-function withoutCI(prs: PullRequest[]): boolean {
-  const open = prs.filter((p) => p.state === "open" && p.merge !== "merged");
-  const none = (p: PullRequest) => p.ci === "pending" && !!p.ciNoChecksSince;
-  return open.some(none) && open.every((p) => p.merge !== "failed" && (none(p) || p.ci === "passed"));
 }
 
 /** Steps grouped into stages by dependency depth: a stage's steps can run in parallel once earlier stages succeeded. */
@@ -400,7 +278,7 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
 }
 
 function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <>
       <div className="table-wrap">
@@ -426,7 +304,7 @@ function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
                   <RunnerRef id={a.runnerId} isOwner={isOwner} />
                 </td>
                 <td>
-                  {a.agent ?? "—"}
+                  {a.agent ? agentLabel(t, a.agent) : "—"}
                   {a.role && (
                     <div className="muted">
                       {t(a.role === "reviewer" ? "tasks.roleReviewer" : a.role === "publisher" ? "tasks.rolePublisher" : "tasks.roleImplementer")}
@@ -437,7 +315,7 @@ function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
                 <td>
                   <AttemptStateBadge state={a.state} />
                 </td>
-                <td>{formatDateTime(a.workStartedAt ?? a.startedAt, i18n.language)}</td>
+                <td><RelativeTime iso={a.workStartedAt ?? a.startedAt} /></td>
                 <td>
                   <AgentTimeValue ms={a.workMs} status={a.workStatus} />
                 </td>

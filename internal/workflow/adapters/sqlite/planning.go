@@ -128,9 +128,9 @@ func (r *Repository) SavePlanningRun(ctx context.Context, p *domain.PlanningRun)
 }
 
 // ActivePlanningRuns lists the runs that have not ended, oldest first.
-func (r *Repository) ActivePlanningRuns(ctx context.Context) ([]string, error) {
-	return r.ids(ctx, "listing planning runs", `SELECT id FROM planning_runs WHERE state IN ('PREPARING', 'QUEUED', 'RUNNING')
-		ORDER BY created_at, rowid`)
+func (r *Repository) ActivePlanningRuns(ctx context.Context) ([]app.StartEntry, error) {
+	return r.startEntries(ctx, "listing planning runs", `SELECT p.id, `+cardPriority+`, p.created_at FROM planning_runs p
+		JOIN tasks t ON t.id = p.task_id WHERE p.state IN ('PREPARING', 'QUEUED', 'RUNNING') ORDER BY p.created_at, p.rowid`)
 }
 
 // PlanningRunsHeldBy lists the RUNNING runs whose attempt the runner holds.

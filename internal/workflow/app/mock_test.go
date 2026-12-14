@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -47,12 +48,12 @@ func TestRunMockPlansAndTheSchedulerStartsIt(t *testing.T) {
 		t.Fatalf("RunMock = %+v, %v", got, err)
 	}
 	rev, _ := e.repo.Revision(ctx, task.ID, 1)
-	if s := rev.Plan().Steps; len(s) != 1 || s[0].Key != "flaky" || s[0].Repository != "acme/app" || rev.CreatedBy() != MockPlanner {
+	if s := rev.Plan().Steps; len(s) != 1 || s[0].Key != MockStepKey("flaky") || s[0].Repository != "acme/app" || rev.CreatedBy() != MockPlanner {
 		t.Fatalf("mock plan %+v by %s", s, rev.CreatedBy())
 	}
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
 	e.schedule(t)
-	if c := e.disp.take(); len(c) != 1 || c[0] != "assign r1 flaky/1 p1 acme/app" {
+	if c := e.disp.take(); len(c) != 1 || c[0] != "assign r1 flaky-step/1 p1 acme/app" {
 		t.Fatalf("commands %v", c)
 	}
 	d, err := e.svc.TaskDetail(ctx, member, task.ID)
@@ -103,5 +104,64 @@ func TestTaskAPIAccess(t *testing.T) {
 	}
 	if got, err := e.svc.CancelTaskAs(ctx, admin, task.ID, "not needed"); err != nil || got.State != domain.TaskCancelled {
 		t.Fatalf("admin cancel %+v, %v", got, err)
+	}
+}
+
+// AC (KIN-184): in demo mode "Plan with AI" plans with the demo planner's happy path: the task is READY at once with a
+// plan named after the task and no mock jargon or raw scenario value; outside demo mode StartPlanning is unchanged.
+func TestDemoPlannerAnswersPlanWithAI(t *testing.T) {
+	t.Parallel()
+	e := accessEnv()
+	ctx := t.Context()
+	task, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Show a receipt link after payment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.StartPlanning(ctx, admin, task.ID); !errors.Is(err, ErrPlannerUnavailable) {
+		t.Fatalf("StartPlanning outside demo mode = %v, want ErrPlannerUnavailable (no planner wired)", err)
+	}
+	e.svc.DemoPlanner = true
+	got, err := e.svc.StartPlanning(ctx, admin, task.ID)
+	if err != nil || got.State != domain.TaskReady || got.PlanRevision != 1 {
+		t.Fatalf("StartPlanning in demo mode = %+v, %v", got, err)
+	}
+	rev, _ := e.repo.Revision(ctx, task.ID, 1)
+	p := rev.Plan()
+	if rev.CreatedBy() != MockPlanner || p.Summary != task.Title || len(p.Steps) != 1 || p.Steps[0].Title != task.Title ||
+		p.Steps[0].Key != "implement" || MockScenarioOf(p.Steps[0].Key) != "success" {
+		t.Fatalf("demo plan %+v by %s", p, rev.CreatedBy())
+	}
+	for _, sc := range MockScenarios {
+		if k := MockStepKey(sc); k == "" || k == sc || MockScenarioOf(k) != sc {
+			t.Errorf("scenario %s: step key %q does not round-trip", sc, k)
+		}
+	}
+}
+
+// AC (KIN-184, review): in demo mode "Plan with AI" also re-plans a FAILED task (as the AI planner would), so a
+// presenter never meets an error on the main button.
+func TestDemoPlannerReplansAFailedTask(t *testing.T) {
+	t.Parallel()
+	e := accessEnv()
+	ctx := t.Context()
+	task, step, fence := mockRunning(t, e, "fail")
+	for range 2 {
+		if err := e.svc.StartStepAt(ctx, step, "r1", fence, t0, "mock"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.FailStepAt(ctx, step, "r1", fence, "exit 1", t0.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		e.schedule(t)
+		_, ex := e.state(t, task.ID)
+		fence = ex.Steps[0].Fence
+	}
+	if got, _ := e.repo.Task(ctx, task.ID); got.State != domain.TaskFailed {
+		t.Fatalf("task %s, want FAILED", got.State)
+	}
+	e.svc.DemoPlanner = true
+	got, err := e.svc.StartPlanning(ctx, admin, task.ID)
+	if err != nil || got.State != domain.TaskReady || got.PlanRevision != 2 {
+		t.Fatalf("demo re-plan of a failed task = %+v, %v", got, err)
 	}
 }

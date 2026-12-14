@@ -209,6 +209,19 @@ func (s *Service) ListTokens(ctx context.Context, actor auth.Principal) ([]Token
 	return out, nil
 }
 
+// Token returns one enrollment token with its state (Owner only; domain.ErrNotFound), for the security review
+// (KIN-199).
+func (s *Service) Token(ctx context.Context, actor auth.Principal, id string) (TokenView, error) {
+	if err := ownerOnly(actor); err != nil {
+		return TokenView{}, err
+	}
+	t, err := s.Repo.TokenByID(ctx, id)
+	if err != nil {
+		return TokenView{}, err
+	}
+	return TokenView{Token: t, State: t.State(s.Now())}, nil
+}
+
 // RevokeToken withdraws a pending enrollment token (Owner only).
 func (s *Service) RevokeToken(ctx context.Context, actor auth.Principal, id string) error {
 	if err := ownerOnly(actor); err != nil {

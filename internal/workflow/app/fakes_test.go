@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -18,11 +19,42 @@ type memRepo struct {
 	execs     map[string]domain.Execution
 	failures  map[string]int // RecentFailures' answer
 	since     time.Time      // RecentFailures' last argument
+	// priorities are the cards' priorities by task id (ExecutionQueue, ReadyQueue).
+	priorities map[string]trackerdomain.Priority
 }
 
 func newMemRepo() *memRepo {
 	return &memRepo{tasks: map[string]domain.Task{}, revisions: map[string]domain.PlanRevision{},
-		execs: map[string]domain.Execution{}}
+		execs: map[string]domain.Execution{}, priorities: map[string]trackerdomain.Priority{}}
+}
+
+func (r *memRepo) setPriority(taskID string, p trackerdomain.Priority) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.priorities[taskID] = p
+}
+
+func (r *memRepo) ExecutionQueue(ctx context.Context) ([]StartEntry, error) {
+	ids, err := r.RunningExecutions(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []StartEntry
+	for _, id := range ids {
+		e := r.execs[id]
+		out = append(out, StartEntry{ID: id, Priority: r.priorities[e.TaskID], Since: e.CreatedAt})
+	}
+	return out, err
+}
+
+func (r *memRepo) ReadyQueue(ctx context.Context) ([]StartEntry, error) {
+	ids, err := r.TasksInState(ctx, domain.TaskReady)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []StartEntry
+	for _, id := range ids {
+		out = append(out, StartEntry{ID: id, Priority: r.priorities[id], Since: r.tasks[id].CreatedAt})
+	}
+	return out, err
 }
 
 func revKey(taskID string, n int) string { return fmt.Sprintf("%s/%d", taskID, n) }
@@ -31,7 +63,8 @@ func (r *memRepo) CreateTask(_ context.Context, t *domain.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, o := range r.tasks {
-		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue {
+		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue ||
+			t.LocalIssueID != "" && o.LocalIssueID == t.LocalIssueID {
 			return ErrDuplicateIssue
 		}
 	}
@@ -49,6 +82,29 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 		}
 	}
 	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Task, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.tasks {
+		if t.LocalIssueID == issueID {
+			return t, nil
+		}
+	}
+	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) UnlinkLocalIssue(_ context.Context, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[taskID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	t.LocalIssueID, t.LocalIssueKey = "", ""
+	r.tasks[taskID] = t
+	return nil
 }
 
 func (r *memRepo) Task(_ context.Context, id string) (domain.Task, error) {
@@ -308,7 +364,8 @@ func (r *memRepo) RecentFailures(_ context.Context, since time.Time) (map[string
 }
 
 func (f TaskFilter) matches(t domain.Task) bool {
-	return (len(f.ProjectIDs) > 0 || len(f.TaskIDs) > 0) &&
+	return (len(f.ProjectIDs) > 0 || len(f.TaskIDs) > 0 || len(f.LocalIssueIDs) > 0) &&
+		(len(f.LocalIssueIDs) == 0 || slices.Contains(f.LocalIssueIDs, t.LocalIssueID)) &&
 		(len(f.ProjectIDs) == 0 || slices.Contains(f.ProjectIDs, t.ProjectID)) &&
 		(len(f.States) == 0 || slices.Contains(f.States, t.State)) &&
 		(len(f.TaskIDs) == 0 || slices.Contains(f.TaskIDs, t.ID))
@@ -474,13 +531,19 @@ func (m *memPlanning) SavePlanningRun(_ context.Context, r *domain.PlanningRun) 
 	return nil
 }
 
-func (m *memPlanning) ActivePlanningRuns(context.Context) ([]string, error) {
+func (m *memPlanning) ActivePlanningRuns(context.Context) ([]StartEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []string
+	var out []StartEntry
 	for _, id := range m.ord {
-		if m.runs[id].State.Active() {
-			out = append(out, id)
+		if r := m.runs[id]; r.State.Active() {
+			e := StartEntry{ID: id, Since: r.CreatedAt}
+			if m.tasks != nil {
+				m.tasks.mu.Lock()
+				e.Priority = m.tasks.priorities[r.TaskID]
+				m.tasks.mu.Unlock()
+			}
+			out = append(out, e)
 		}
 	}
 	return out, nil

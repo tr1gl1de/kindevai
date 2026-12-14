@@ -37,3 +37,36 @@ func TestCheckPublishAssignment(t *testing.T) {
 		}
 	}
 }
+
+// KIN-229: a publish assignment may carry the task's attachments by size and SHA-256 (bounded); no other
+// assignment carries them.
+func TestPublishForbiddenFiles(t *testing.T) {
+	t.Parallel()
+	sum := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	a := publish()
+	a.ForbiddenFiles = []FileDigest{{SHA256: sum, Size: 12}}
+	if err := CheckAssignment(a, Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	many := make([]FileDigest, MaxForbiddenFiles+1)
+	for i := range many {
+		many[i] = FileDigest{SHA256: sum, Size: 1}
+	}
+	for name, files := range map[string][]FileDigest{
+		"bad digest": {{SHA256: "abc", Size: 1}},
+		"upper case": {{SHA256: "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef", Size: 1}},
+		"empty file": {{SHA256: sum, Size: 0}},
+		"too many":   many,
+	} {
+		a := publish()
+		a.ForbiddenFiles = files
+		if err := CheckAssignment(a, Policy{}); !errors.Is(err, ErrInvalidAssignment) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	b := valid()
+	b.ForbiddenFiles = []FileDigest{{SHA256: sum, Size: 12}}
+	if err := CheckAssignment(b, Policy{}); !errors.Is(err, ErrInvalidAssignment) {
+		t.Errorf("a mock attempt with forbidden files: %v", err)
+	}
+}

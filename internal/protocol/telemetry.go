@@ -22,12 +22,15 @@ const (
 	MaxTools         = 16
 	MaxVolumes       = 8
 	MaxParallelSteps = 64 // Capabilities.MaxParallelSteps (KIN-76)
+	MaxSeededRepos   = 64 // Capabilities.SeededRepos (KIN-167)
 )
 
 // Heartbeat is the payload of runner.heartbeat. Running assignments and capacity arrive with the scheduler
 // (KIN-23); until then the heartbeat carries only the runner's send time, informational.
 type Heartbeat struct {
 	SentAt string `json:"sentAt,omitempty"` // RFC 3339, the runner's clock
+	// Usage is the AI CLIs' limit windows (KIN-141), present when they changed since the link's last heartbeat.
+	Usage []UsageSnapshot `json:"usage,omitempty"`
 }
 
 // Tool is a command-line tool the runner found on its PATH.
@@ -46,6 +49,22 @@ type Capabilities struct {
 	// MaxParallelSteps is the runner's parallel-step limit set by its operator (KIN-76): the Control Plane assigns
 	// it no more steps at once. 0 (or absent): no limit.
 	MaxParallelSteps int `json:"maxParallelSteps,omitempty"`
+	// SeededRepos are the repositories ("owner/name") the runner's operator gave a local seed checkout (KIN-167,
+	// ai-runner run --repo-seed). Names only: the seed's path never leaves the runner. At most MaxSeededRepos.
+	SeededRepos []string `json:"seededRepos,omitempty"`
+	// Terminal reports that the runner's operator started it with --allow-terminal (KIN-138). Informational: the
+	// Control Plane shows it read-only and cannot change it.
+	Terminal bool `json:"terminal,omitempty"`
+	// Workloads is present only on a runner started with --ci-workloads (KIN-208, owner decision 3): what it can
+	// run as GitHub Actions runners. A Control Plane that predates it ignores the field.
+	Workloads *WorkloadsCapability `json:"workloads,omitempty"`
+	// AgentVersion is the runner's own release (ai-runner version, e.g. "1.4.0" or "dev-abc1234") and Commands the
+	// command kinds it implements (KIN-231, see SupportsCommand). Both absent: a runner that predates them.
+	AgentVersion string   `json:"agentVersion,omitempty"`
+	Commands     []string `json:"commands,omitempty"`
+	// Update is the last self-update the runner found (KIN-232; ai-runner run --self-update): the Control Plane
+	// audits a new outcome. Absent: none, or a runner that predates it.
+	Update *AgentUpdateResult `json:"update,omitempty"`
 }
 
 // Volume roles of runner.storage.
@@ -88,9 +107,23 @@ type SpaceConsumer struct {
 	Partial  bool   `json:"partial,omitempty"`
 }
 
+// MaxMirrors bounds the per-mirror breakdown of a measurement (KIN-168); mirrors beyond it are counted in the repos
+// category only.
+const MaxMirrors = 256
+
+// MirrorUsage is the disk usage of one repository mirror (runner-data/repos/<owner>/<name>.git, KIN-168). Names
+// only: the runner never reports a path. Partial means the walk stopped before it finished this mirror.
+type MirrorUsage struct {
+	Repository string `json:"repository"` // "owner/name"
+	Bytes      int64  `json:"bytes"`
+	Partial    bool   `json:"partial,omitempty"`
+}
+
 // SpaceConsumers is one measurement; the runner attaches it to the first runner.storage after it finished.
+// Mirrors breaks the repos category down per repository mirror (KIN-168); a Control Plane that predates it ignores it.
 type SpaceConsumers struct {
-	Items []SpaceConsumer `json:"items"`
+	Items   []SpaceConsumer `json:"items"`
+	Mirrors []MirrorUsage   `json:"mirrors,omitempty"`
 }
 
 // Storage is the payload of runner.storage. Consumers is optional (KIN-55); a Control Plane that predates it

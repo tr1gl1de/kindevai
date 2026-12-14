@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +12,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/routing/adapters/httpapi"
 	"github.com/tr1gl1de/kindevai/internal/routing/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/routing/app"
@@ -46,14 +46,7 @@ func server(t *testing.T) *http.ServeMux {
 
 func serverWith(t *testing.T) (*http.ServeMux, *app.Service) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	svc := &app.Service{Repo: sqlite.New(d), Tx: db.Transactor{DB: d}, Audit: noAudit{}, Access: access{},
 		Workflow: stopper{}, Now: func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}
 	mux := http.NewServeMux()

@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -11,21 +10,14 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/alerts/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/alerts/app"
 	"github.com/tr1gl1de/kindevai/internal/alerts/domain"
-	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 var t0 = time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x'), ('p2', 'beta', 'Beta', 'x')",
@@ -130,6 +122,32 @@ func TestListScopes(t *testing.T) {
 	}
 }
 
+func TestCountActiveScopes(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	for _, x := range []struct{ id, project string }{{"plat", ""}, {"one", "p1"}, {"two", "p2"}, {"gone", "p1"}} {
+		a := alert(t, x.id, x.project, "k/"+x.id, t0)
+		if x.id == "gone" {
+			if err := a.Resolve("", t0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		ids      []string
+		platform bool
+		want     int
+	}{{[]string{"p1"}, false, 1}, {[]string{"p1", "p2"}, true, 3}, {nil, true, 1}, {nil, false, 0}} {
+		if n, err := r.CountActive(ctx, c.ids, c.platform); err != nil || n != c.want {
+			t.Errorf("CountActive(%v, %v) = %d, %v; want %d", c.ids, c.platform, n, err, c.want)
+		}
+	}
+}
+
 func TestPreferencesDefaultAndSave(t *testing.T) {
 	t.Parallel()
 	r := sqlite.New(testDB(t))
@@ -138,14 +156,14 @@ func TestPreferencesDefaultAndSave(t *testing.T) {
 	if err != nil || p.Language != domain.LangEN || len(p.Disabled) != 0 {
 		t.Fatalf("default = %+v, %v", p, err)
 	}
-	want, _ := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised})
+	want, _ := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised}, []string{"p1", "p2"})
 	for range 2 { // upsert
 		if err := r.SavePreferences(ctx, want, t0); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, _ := r.Preferences(ctx, "u1")
-	if got.Language != domain.LangRU || !slices.Equal(got.Disabled, want.Disabled) {
+	if got.Language != domain.LangRU || !slices.Equal(got.Disabled, want.Disabled) || !slices.Equal(got.MutedProjects, want.MutedProjects) {
 		t.Fatalf("got = %+v", got)
 	}
 }

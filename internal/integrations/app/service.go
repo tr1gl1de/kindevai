@@ -82,6 +82,15 @@ type Projects interface {
 	Lookup(ctx context.Context, projectID string) (ProjectRef, error) // domain.ErrNotFound if missing
 }
 
+// Trackers is the tracker context's API as integrations need it: which tracker a project uses (KIN-248, RFC KB
+// KIN-A-34 §3.3 and §9).
+type Trackers interface {
+	// UsesYouTrack: false while the project uses the built-in board.
+	UsesYouTrack(ctx context.Context, projectID string) (bool, error)
+	// UseYouTrack makes YouTrack the project's tracker; domain.ErrActiveTasks while agent tasks are active.
+	UseYouTrack(ctx context.Context, actor auth.Principal, projectID string) error
+}
+
 // YouTrackProbe tests a YouTrack connection. It reports failures as a result with a stable code and a short
 // detail that must not contain the token or a response body.
 type YouTrackProbe interface {
@@ -103,6 +112,16 @@ type Service struct {
 	// RepositoryAdded runs inside the transaction that registers a repository (GitHubService.RepositoryAdded reads
 	// it from GitHub); nil does nothing.
 	RepositoryAdded func(ctx context.Context, r domain.Repository) error
+	// Trackers: nil means every linked project uses YouTrack.
+	Trackers Trackers
+}
+
+// usesYouTrack reports whether the project's tracker is YouTrack.
+func (s *Service) usesYouTrack(ctx context.Context, projectID string) (bool, error) {
+	if s.Trackers == nil {
+		return true, nil
+	}
+	return s.Trackers.UsesYouTrack(ctx, projectID)
 }
 
 // YouTrackView is the connection as the Owner sees it: the token only as metadata.
@@ -423,7 +442,8 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 }
 
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack
-// project is bound to at most one project.
+// project is bound to at most one project. A new link makes YouTrack the project's tracker (KIN-248), so it needs a
+// project without active agent tasks (domain.ErrActiveTasks).
 func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName string) (ProjectIntegrations, error) {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
@@ -442,6 +462,11 @@ func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal,
 			return fmt.Errorf("loading youtrack binding: %w", err)
 		}
 		if old != sn {
+			if sn != "" && s.Trackers != nil {
+				if err := s.Trackers.UseYouTrack(ctx, actor, p.ID); err != nil {
+					return err
+				}
+			}
 			if err := s.Store.SetProjectYouTrack(ctx, p.ID, sn, s.Now()); err != nil {
 				return err
 			}

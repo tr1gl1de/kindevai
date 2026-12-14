@@ -37,6 +37,8 @@ type SpaceConsumer struct {
 type SpaceConsumers struct {
 	MeasuredAt time.Time
 	Items      []SpaceConsumer
+	// Mirrors breaks the repos category down per repository mirror (KIN-168), largest first; may be empty.
+	Mirrors []Mirror
 }
 
 // NewSpaceConsumers validates a measurement and orders it by category.

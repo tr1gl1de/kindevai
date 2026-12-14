@@ -237,9 +237,9 @@ func (r *Repository) List(ctx context.Context, q app.ListQuery) ([]domain.Alert,
 
 // Preferences returns a user's notification settings, or the defaults.
 func (r *Repository) Preferences(ctx context.Context, userID string) (domain.Preferences, error) {
-	var lang, disabled string
-	err := r.conn(ctx).QueryRowContext(ctx, `SELECT language, disabled_json FROM notification_preferences
-		WHERE user_id = ?`, userID).Scan(&lang, &disabled)
+	var lang, disabled, muted string
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT language, disabled_json, muted_projects_json FROM notification_preferences
+		WHERE user_id = ?`, userID).Scan(&lang, &disabled, &muted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.DefaultPreferences(userID), nil
 	}
@@ -250,7 +250,11 @@ func (r *Repository) Preferences(ctx context.Context, userID string) (domain.Pre
 	if err := json.Unmarshal([]byte(disabled), &types); err != nil {
 		return domain.Preferences{}, fmt.Errorf("reading preferences: %w", err)
 	}
-	return domain.Preferences{UserID: userID, Language: domain.Language(lang), Disabled: types}, nil
+	var projects []string
+	if err := json.Unmarshal([]byte(muted), &projects); err != nil {
+		return domain.Preferences{}, fmt.Errorf("reading preferences: %w", err)
+	}
+	return domain.Preferences{UserID: userID, Language: domain.Language(lang), Disabled: types, MutedProjects: projects}, nil
 }
 
 // SavePreferences replaces a user's notification settings.
@@ -263,10 +267,19 @@ func (r *Repository) SavePreferences(ctx context.Context, p domain.Preferences, 
 	if err != nil {
 		return err
 	}
-	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO notification_preferences (user_id, language, disabled_json, updated_at)
-		VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET language = excluded.language,
-		disabled_json = excluded.disabled_json, updated_at = excluded.updated_at`,
-		p.UserID, string(p.Language), string(b), ts(now))
+	projects := p.MutedProjects
+	if projects == nil {
+		projects = []string{}
+	}
+	m, err := json.Marshal(projects)
+	if err != nil {
+		return err
+	}
+	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO notification_preferences (user_id, language, disabled_json,
+		muted_projects_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET
+		language = excluded.language, disabled_json = excluded.disabled_json,
+		muted_projects_json = excluded.muted_projects_json, updated_at = excluded.updated_at`,
+		p.UserID, string(p.Language), string(b), string(m), ts(now))
 	if err != nil {
 		return fmt.Errorf("saving preferences: %w", err)
 	}
@@ -380,4 +393,30 @@ func (r *Repository) SaveAnalysis(ctx context.Context, t domain.AnalysisTask) er
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// CountActive counts the open and acknowledged alerts of the projects, plus the platform alerts when platform is
+// set (KIN-158 Overview).
+func (r *Repository) CountActive(ctx context.Context, projectIDs []string, platform bool) (int, error) {
+	var scope []string
+	var args []any
+	if platform {
+		scope = append(scope, "project_id IS NULL")
+	}
+	if len(projectIDs) > 0 {
+		scope = append(scope, "project_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(projectIDs)), ",")+")")
+		for _, id := range projectIDs {
+			args = append(args, id)
+		}
+	}
+	if len(scope) == 0 {
+		return 0, nil
+	}
+	var n int
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT COUNT(*) FROM alerts WHERE state IN ('OPEN', 'ACKNOWLEDGED') AND (`+
+		strings.Join(scope, " OR ")+`)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting active alerts: %w", err)
+	}
+	return n, nil
 }

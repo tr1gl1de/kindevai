@@ -3,12 +3,12 @@ package messaging_test
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -48,7 +48,7 @@ func openDB(t *testing.T, path string) *sql.DB {
 
 func newDB(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "test.db")
+	path := dbtest.Path(t)
 	return openDB(t, path), path
 }
 

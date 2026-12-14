@@ -14,12 +14,14 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
 // source is a running installation with one marker row and one artifact.
 func sourceInstall(t *testing.T) (dir string, inst *bootstrap.Installation) {
 	t.Helper()
 	dir = filepath.Join(t.TempDir(), "src")
+	dbtest.WriteFile(t, bootstrap.DBPath(dir)) // migrated once per test binary (KIN-175)
 	inst, err := bootstrap.Run(t.Context(), bootstrap.Options{DataDir: dir})
 	if err != nil {
 		t.Fatal(err)

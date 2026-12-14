@@ -149,7 +149,14 @@ type confiner struct {
 	s        *egress.Sandboxes
 	sessions func(sessiondomain.Assignment) ([]egress.HomeBind, string, error)
 	quota    func(project, task string) string
+	// requireStrict: the runner runs CI workloads (--ci-workloads, owner decision 3), so its user can reach Docker;
+	// an AI attempt runs only inside the strict sandbox, which hides the Docker socket, never on the host.
+	requireStrict bool
 }
+
+// errStrictRequired refuses an attempt outside the strict sandbox on a runner with CI workloads.
+var errStrictRequired = errors.New("this runner runs CI workloads (--ci-workloads): AI attempts run only in the " +
+	"strict egress sandbox; give the project a strict network profile")
 
 var _ sessionapp.Confiner = confiner{}
 
@@ -171,6 +178,9 @@ func (c confiner) Confine(ctx context.Context, a sessiondomain.Assignment, dir, 
 		}
 	}
 	b, err := c.s.Confine(ctx, a.Project, a.Adapter, r)
+	if err == nil && b == nil && c.requireStrict {
+		return nil, errStrictRequired
+	}
 	if err != nil || b == nil {
 		return nil, err
 	}

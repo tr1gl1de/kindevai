@@ -75,6 +75,9 @@ func TestARepositoryWithoutCIBlocksTheTaskInsteadOfMerging(t *testing.T) {
 	if tk.State != domain.TaskBlocked || tk.BlockReason != domain.WaitCI || !strings.Contains(tk.Reason.Detail, "no CI check runs") {
 		t.Fatalf("after the window: %s %s %q", tk.State, tk.BlockReason, tk.Reason)
 	}
+	if d := e.audit.last(KindCIMissing).Details; d["reasonCode"] != ReasonNoCI { // KIN-204
+		t.Fatalf("CI missing details %v", d)
+	}
 	if len(e.ci.merged()) != 0 || !slices.Contains(e.audit.kinds(), KindCIMissing) {
 		t.Fatalf("merges %v audit %v", e.ci.merged(), e.audit.kinds())
 	}

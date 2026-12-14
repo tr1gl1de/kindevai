@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -10,6 +13,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/gitcli"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/scan"
 	workspaceapp "github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
+	workspacedomain "github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
 
 // changesEvery is how often a running attempt reports its changed files (only when they changed): the Control Plane
@@ -17,18 +21,72 @@ import (
 const changesEvery = 30 * time.Second
 
 // newWorkspaces wires the workspace context (KIN-29): bare repository caches in repos/, attempt worktrees in
-// workspaces/, git driven with the ai-runner binary as its credential helper (`ai-runner git-credential`).
-func newWorkspaces(dataDir, exe, gitBaseURL string, minFreeMiB uint64) (sessionWorkspaces, error) {
+// workspaces/, git driven with the ai-runner binary as its credential helper (`ai-runner git-credential`). Seeds
+// (KIN-167) fill a repository's first mirror from the operator's local checkout; logger (nil: discarded) gets the
+// seeds that cannot be used.
+func newWorkspaces(dataDir, exe, gitBaseURL string, minFreeMiB uint64, seeds workspacedomain.Seeds,
+	logger *slog.Logger) (sessionWorkspaces, error) {
 	g, err := gitcli.New(gitBaseURL, []string{exe, gitcli.HelperCommand})
 	if err != nil {
 		return sessionWorkspaces{}, err
 	}
-	return sessionWorkspaces{&workspaceapp.Manager{Git: g, Scanner: scan.Scanner{}, Store: fsstore.Store{DataDir: dataDir},
-		MinFree: minFreeMiB << 20}}, nil
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	g.Seeds, g.Warn = seeds, logger.Warn
+	return sessionWorkspaces{m: &workspaceapp.Manager{Git: g, Scanner: scan.Scanner{}, Store: fsstore.Store{DataDir: dataDir},
+		MinFree: minFreeMiB << 20}, git: g, logger: logger}, nil
 }
 
+// repoSeedsEnv configures seeds when no --repo-seed is given: comma-separated owner/name=/abs/path.
+const repoSeedsEnv = "KINDEV_RUNNER_REPO_SEEDS"
+
+// repoSeeds parses the --repo-seed values or, when there are none, the environment's value (KIN-167). Seeds are
+// the runner operator's configuration only: nothing from the Control Plane ever names a local path.
+func repoSeeds(flags []string, env string) (workspacedomain.Seeds, error) {
+	vals, source := flags, "--repo-seed"
+	if len(vals) == 0 {
+		vals, source = splitList(env), repoSeedsEnv+" (comma-separated: a path cannot contain a comma)"
+	}
+	s, err := workspacedomain.ParseSeeds(vals)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	return s, nil
+}
+
+// seedFlags collects repeated --repo-seed values.
+type seedFlags []string
+
+func (f *seedFlags) String() string     { return strings.Join(*f, ",") }
+func (f *seedFlags) Set(v string) error { *f = append(*f, v); return nil }
+
 // sessionWorkspaces adapts the workspace context's Manager to the session context's port.
-type sessionWorkspaces struct{ m *workspaceapp.Manager }
+type sessionWorkspaces struct {
+	m      *workspaceapp.Manager
+	git    *gitcli.Git
+	logger *slog.Logger
+}
+
+// SeededRepos lists the repositories whose seed is usable now (names only: runner.capabilities, KIN-167).
+func (w sessionWorkspaces) SeededRepos(ctx context.Context) []string {
+	var out []string
+	for _, r := range w.git.Seeds.Repositories() {
+		if w.git.CheckSeed(ctx, r, w.git.Seeds.For(r)) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// CheckSeeds logs every configured seed that cannot be used (it is skipped: the mirror is cloned as usual).
+func (w sessionWorkspaces) CheckSeeds(ctx context.Context) {
+	for _, r := range w.git.Seeds.Repositories() {
+		if err := w.git.CheckSeed(ctx, r, w.git.Seeds.For(r)); err != nil {
+			w.logger.Warn("repository seed not usable, the repository will be cloned from the remote", "repository", r, "err", err)
+		}
+	}
+}
 
 var (
 	_ sessionapp.Workspaces = sessionWorkspaces{}
@@ -87,10 +145,15 @@ func (w sessionWorkspaces) Diff(ctx context.Context, step string, fence int64, f
 	return w.m.Diff(ctx, step, fence, from, to, limit)
 }
 
-// Push publishes a step's reviewed work branch (KIN-36).
+// Push publishes a step's reviewed work branch (KIN-36), refused when the work holds a copy of one of the task's
+// plan chat attachments (KIN-229).
 func (w sessionWorkspaces) Push(ctx context.Context, r sessionapp.PushRequest) (protocol.WorkspacePushed, error) {
-	branch, err := w.m.Push(ctx, workspaceapp.PushRequest{Step: r.Step, Task: r.Task, Repository: r.Repository,
-		Head: r.Head, Token: workspaceapp.NewToken(r.Token.Reveal())})
+	req := workspaceapp.PushRequest{Step: r.Step, Task: r.Task, Repository: r.Repository, Head: r.Head,
+		Token: workspaceapp.NewToken(r.Token.Reveal()), Base: r.Base}
+	for _, f := range r.Forbidden {
+		req.Forbidden = append(req.Forbidden, workspacedomain.FileDigest{SHA256: f.SHA256, Size: f.Size})
+	}
+	branch, err := w.m.Push(ctx, req)
 	if err != nil {
 		return protocol.WorkspacePushed{}, err
 	}

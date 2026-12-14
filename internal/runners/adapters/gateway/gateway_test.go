@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +26,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -59,19 +59,13 @@ type opts struct {
 	sessions []SessionFunc
 	limiter  *ratelimit.Limiter
 	server   func(*http.Server) // adjust the HTTP server before it starts
+	termKey  string
 }
 
 // newEnv serves the gateway over a real SQLite database with one enrolled runner.
 func newEnv(t *testing.T, o opts) *env {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -97,7 +91,7 @@ func newEnv(t *testing.T, o opts) *env {
 	}
 	h := &Handler{
 		Gateway: &app.Gateway{Runners: repo, Hub: hub, Rand: rand.Reader, Now: time.Now, NewID: rand.Text},
-		Limiter: o.limiter, Config: o.cfg, Messages: o.messages, Sessions: o.sessions,
+		Limiter: o.limiter, Config: o.cfg, Messages: o.messages, Sessions: o.sessions, TerminalKey: o.termKey,
 	}
 	mux := http.NewServeMux()
 	h.Register(mux)
@@ -241,6 +235,17 @@ func TestChallengeResponseAuthorizesApprovedRunner(t *testing.T) {
 	waitFor(t, "session cleanup", func() bool { return !e.hub.Online(e.runner) })
 }
 
+// KIN-139: runner.authorized carries the Control Plane's terminal grant key (public part only).
+func TestAuthorizedCarriesTheTerminalKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, opts{termKey: "dGVybWluYWwta2V5LXB1YmxpYy1wYXJ0LTMyLWJ5dGVzISE="})
+	e.approve(t)
+	_, a := e.connect(t)
+	if a.TerminalKey != "dGVybWluYWwta2V5LXB1YmxpYy1wYXJ0LTMyLWJ5dGVzISE=" {
+		t.Fatalf("authorized %+v", a)
+	}
+}
+
 func TestImpostorAndReplayAreRejected(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, opts{})
@@ -330,7 +335,10 @@ func TestDisableClosesLiveSession(t *testing.T) {
 
 func TestProtocolViolationsClose(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, opts{cfg: Config{AuthTimeout: 200 * time.Millisecond}})
+	// The authentication timer must never win the race against the violation, however long a loaded machine takes
+	// between the challenge and the server reading the bad frame: a short timeout here closed a binary frame with
+	// 4408 instead of 4400 (KIN-180). The timeout itself is covered by TestAuthenticationTimeoutCloses.
+	e := newEnv(t, opts{cfg: Config{AuthTimeout: time.Hour}})
 	e.approve(t)
 	cases := map[string]struct {
 		act  func(t *testing.T, c *websocket.Conn)
@@ -361,7 +369,6 @@ func TestProtocolViolationsClose(t *testing.T) {
 			a.Version = 2
 			send(t, c, protocol.TypeAuthenticate, a)
 		}, protocol.CloseUnsupportedVersion},
-		"authentication timeout": {func(t *testing.T, c *websocket.Conn) { challenge(t, c) }, protocol.CloseAuthTimeout},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -372,6 +379,16 @@ func TestProtocolViolationsClose(t *testing.T) {
 				t.Fatalf("close %d, want %d", code, tc.code)
 			}
 		})
+	}
+}
+
+func TestAuthenticationTimeoutCloses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, opts{cfg: Config{AuthTimeout: 50 * time.Millisecond}})
+	c := dial(t, e.url)
+	challenge(t, c) // and never answer it
+	if code := closeCode(t, c); code != protocol.CloseAuthTimeout {
+		t.Fatalf("close %d, want %d", code, protocol.CloseAuthTimeout)
 	}
 }
 

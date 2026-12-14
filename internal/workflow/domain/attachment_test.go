@@ -117,6 +117,17 @@ func TestAttachmentLimits(t *testing.T) {
 	if l.MaxFileBytes != 20<<20 || l.MaxMessageBytes != 50<<20 || l.MaxFiles != 10 || l.Quota != 2<<30 {
 		t.Fatalf("defaults %+v", l)
 	}
+	// KIN-229: files go an hour after their task finished, or after 30 days while it goes on.
+	if l.TerminalGrace != time.Hour || l.MaxAge != 30*24*time.Hour {
+		t.Fatalf("retention defaults %+v", l)
+	}
+	// KIN-256: a FAILED task may be retried, so its files stay 7 days; a failed grace of 0 means the terminal grace.
+	if l.FailedGrace != 7*24*time.Hour || l.FailedTaskGrace() != 7*24*time.Hour {
+		t.Fatalf("failed grace default %+v", l)
+	}
+	if z := (AttachmentLimits{TerminalGrace: 2 * time.Hour}); z.FailedTaskGrace() != 2*time.Hour {
+		t.Fatalf("failed grace 0 gives %v", z.FailedTaskGrace())
+	}
 	code := func(err error) string {
 		var ae *AttachmentError
 		if errors.As(err, &ae) {
@@ -162,7 +173,9 @@ func TestAttachmentLimits(t *testing.T) {
 	if c := code(l.CheckDraft(files(2, 20<<20), 10<<20)); c != "" {
 		t.Fatalf("draft at the message size %s", c)
 	}
-	for _, bad := range []AttachmentLimits{{}, {MaxFileBytes: 2, MaxMessageBytes: 1, MaxFiles: 1}, {MaxFileBytes: 1, MaxMessageBytes: 1, MaxFiles: 0}} {
+	for _, bad := range []AttachmentLimits{{}, {MaxFileBytes: 2, MaxMessageBytes: 1, MaxFiles: 1}, {MaxFileBytes: 1, MaxMessageBytes: 1, MaxFiles: 0},
+		{MaxFileBytes: 1, MaxMessageBytes: 1, MaxFiles: 1, TerminalGrace: -1}, {MaxFileBytes: 1, MaxMessageBytes: 1, MaxFiles: 1, MaxAge: -1},
+		{MaxFileBytes: 1, MaxMessageBytes: 1, MaxFiles: 1, FailedGrace: -1}} {
 		if bad.Validate() == nil {
 			t.Errorf("%+v accepted", bad)
 		}

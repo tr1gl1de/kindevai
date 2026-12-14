@@ -23,6 +23,7 @@ import {
 import { LimitsSection } from "../planDiscussion/LimitsSection";
 import { BindingsEditor } from "./BindingsEditor";
 import "./agents.css";
+import { Intro } from "../../ui/Intro";
 
 /** Agent Management (Owner): global CLI switches, emergency stop, global role bindings and CLI cool-downs. */
 export function AgentsPage() {
@@ -205,7 +206,7 @@ function Cooldowns({ settings }: { settings: AgentSettings }) {
         </EmptyState>
       ) : (
         <>
-          <p className="muted">{t("agents.cooldownsIntro")}</p>
+          <Intro text={t("agents.cooldownsIntro")} more={t("agents.cooldownsIntroMore")} />
           <div className="table-wrap">
             <table>
               <thead>

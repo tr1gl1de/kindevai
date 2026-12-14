@@ -7,6 +7,11 @@ name: Release
 # Manual runs (Actions -> Release -> Run workflow) are dry runs unless "release" is ticked on main; pull requests
 # that change the release files also run the dry run: the same builds as artifacts, nothing published.
 #
+# Release notes (KIN-236): scripts/release-notes.sh groups the pull requests merged since the previous tag into
+# bilingual sections (features, fixes, improvements, security, upgrade notes, collapsed maintenance) and goreleaser
+# publishes them with --release-notes. The dry run shows them in the job summary. docs/releases/vX.Y.Z.md, if the
+# released commit has it, goes on top as written and the generated sections fold under it (KIN-295).
+#
 # What this workflow cannot enforce, because a workflow file can be edited by whoever can push it — the owner MUST
 # configure (see README "Required repository settings"):
 #   * a ruleset on main: only the owner may push or merge (main is the release trigger);
@@ -35,6 +40,9 @@ on:
       - Dockerfile
       - install.sh
       - scripts/next-version.sh
+      - scripts/release-notes.sh
+      - cmd/release-notes/**
+      - docs/releases/**
 
 permissions:
   contents: read
@@ -106,6 +114,9 @@ jobs:
     if: needs.plan.outputs.mode == 'dry-run'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read # release notes: gh pr list
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,7 +124,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Release notes (shown in the job summary)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # The generator itself is tested in CI (make test, make test-scripts); here a GitHub API hiccup only warns.
+          if ! scripts/release-notes.sh -v "$VERSION" >"$RUNNER_TEMP/release-notes.md"; then
+            echo "::warning::Release notes could not be generated (see the log above)."
+            echo "Release notes could not be generated." >"$RUNNER_TEMP/release-notes.md"
+          fi
+          cat "$RUNNER_TEMP/release-notes.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -122,7 +144,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
-          args: release --snapshot --clean
+          args: release --snapshot --clean --release-notes ${{ runner.temp }}/release-notes.md
       - name: Check the release assets
         run: |
           cd dist
@@ -143,7 +165,7 @@ jobs:
           for _ in $(seq 1 30); do curl -fsS 127.0.0.1:18080/api/health >/dev/null 2>&1 && break; sleep 1; done
           curl -fsS 127.0.0.1:18080/ | grep -q '<div id="root">'
           kill "$pid"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dry-run-${{ github.sha }}
           path: |
@@ -183,7 +205,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -251,6 +273,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # GitHub Release
+      pull-requests: read # release notes: gh pr list
       id-token: write # provenance attestation
       attestations: write
     steps:
@@ -261,15 +284,26 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # Notes must never block a verified, tagged release: on failure publish a plain pointer instead.
+          if ! scripts/release-notes.sh -v "$VERSION" >"$RUNNER_TEMP/release-notes.md"; then
+            echo "::warning::Release notes could not be generated; publishing a link to the commits instead."
+            printf 'Changes: %s/%s/commits/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VERSION" >"$RUNNER_TEMP/release-notes.md"
+          fi
+          cat "$RUNNER_TEMP/release-notes.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ needs.plan.outputs.version }}

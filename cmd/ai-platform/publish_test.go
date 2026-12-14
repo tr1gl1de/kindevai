@@ -39,12 +39,16 @@ func TestPullRequestErrorsAreTranslated(t *testing.T) {
 		{integrations.ErrProtectedBranch, true, true},
 		{integrations.ErrNotFound, true, false},
 		{integrations.ErrNotInstalled, true, false},
+		{integrations.ErrInstallationUnknown, false, false}, // KIN-262
 		{integrations.ErrNotConfigured, true, false},
 		{errors.New("unreachable: timeout"), false, false},
 	} {
 		_, err := workflowPullRequests{gh: &fakeOpener{err: c.err}}.OpenPullRequest(t.Context(), workflowapp.PullRequestRequest{})
 		if messaging.IsPermanent(err) != c.permanent || errors.Is(err, workflow.ErrProtectedBranch) != c.protected {
 			t.Errorf("%v → %v", c.err, err)
+		}
+		if messaging.IsNotReady(err) != errors.Is(c.err, integrations.ErrInstallationUnknown) {
+			t.Errorf("%v → not ready %v", c.err, messaging.IsNotReady(err))
 		}
 	}
 }

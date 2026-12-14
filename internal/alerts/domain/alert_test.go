@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func TestPreferences(t *testing.T) {
 	if p.Language != domain.LangEN {
 		t.Fatalf("default language %q", p.Language)
 	}
-	p, err := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised})
+	p, err := domain.NewPreferences("u1", "ru", []domain.NotificationType{domain.NotifyAlertRaised}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,10 +135,10 @@ func TestPreferences(t *testing.T) {
 		t.Fatalf("prefs = %+v", p)
 	}
 	var ve *domain.ValidationError
-	if _, err := domain.NewPreferences("u1", "de", nil); !errors.As(err, &ve) || ve.Field != "language" {
+	if _, err := domain.NewPreferences("u1", "de", nil, nil); !errors.As(err, &ve) || ve.Field != "language" {
 		t.Fatalf("language err = %v", err)
 	}
-	if _, err := domain.NewPreferences("u1", "en", []domain.NotificationType{"spam"}); !errors.As(err, &ve) || ve.Field != "disabled" {
+	if _, err := domain.NewPreferences("u1", "en", []domain.NotificationType{"spam"}, nil); !errors.As(err, &ve) || ve.Field != "disabled" {
 		t.Fatalf("type err = %v", err)
 	}
 }
@@ -200,5 +201,38 @@ func TestAlertObservedAt(t *testing.T) {
 	untimed, _ := domain.NewAlert("a2", occ(domain.SeverityWarning), t0)
 	if untimed.ObservedAfter(t0.Add(-time.Hour)) {
 		t.Fatal("an alert without an observation time is never newer")
+	}
+}
+
+// AC (KIN-179): an alert's text names runners and tasks; Refs says which of its IDs are runners and which tasks, so
+// the list can show their names instead of raw IDs.
+func TestAlertRefs(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		a              domain.Alert
+		runners, tasks []string
+	}{
+		"unreachable runner": {a: domain.Alert{Kind: domain.KindRunnerUnreachable, Subject: "R1"}, runners: []string{"R1"}},
+		"egress":             {a: domain.Alert{Kind: domain.KindEgressCheckFailed, Subject: "R1"}, runners: []string{"R1"}},
+		"terminal":           {a: domain.Alert{Kind: domain.KindTerminalOpened, Subject: "R1"}, runners: []string{"R1"}},
+		"runner disk": {a: domain.Alert{Kind: domain.KindStorageLevel, Subject: "R1/workspaces",
+			Details: map[string]string{"machineId": "R1", "role": "workspaces"}}, runners: []string{"R1"}},
+		"control plane disk": {a: domain.Alert{Kind: domain.KindStorageLevel, Subject: "control-plane/data",
+			Details: map[string]string{"machineId": "control-plane", "role": "data"}}},
+		"cli held":     {a: domain.Alert{Kind: domain.KindCLIHeld, Details: map[string]string{"runnerId": "R2"}}, runners: []string{"R2"}},
+		"cli limit":    {a: domain.Alert{Kind: domain.KindCLIUsageLimitHit, Details: map[string]string{"runnerId": "R2"}}, runners: []string{"R2"}},
+		"cli high":     {a: domain.Alert{Kind: domain.KindCLIUsageHigh, Details: map[string]string{"runnerId": "R2"}}, runners: []string{"R2"}},
+		"blocked task": {a: domain.Alert{Kind: domain.KindTaskBlocked, Subject: "T1"}, tasks: []string{"T1"}},
+		"ci":           {a: domain.Alert{Kind: domain.KindCIFailed, Subject: "dev"}},
+		"no runner id": {a: domain.Alert{Kind: domain.KindCLIHeld, Details: map[string]string{}}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runners, tasks := c.a.Refs()
+			if !slices.Equal(runners, c.runners) || !slices.Equal(tasks, c.tasks) {
+				t.Fatalf("Refs() = %q, %q; want %q, %q", runners, tasks, c.runners, c.tasks)
+			}
+		})
 	}
 }

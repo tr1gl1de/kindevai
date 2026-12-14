@@ -5,3 +5,33 @@
   letter-spacing: 0.3em;
   font-variant-numeric: tabular-nums;
 }
+
+/* Telegram Login (KIN-148): a secondary button with the Telegram glyph in the text colour (brand tokens only). */
+.tg-login {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  text-decoration: none;
+}
+.tg-login-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.tg-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: var(--space) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tg-login-divider::before,
+.tg-login-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}

@@ -11,6 +11,8 @@ type Principal struct {
 	Owner  bool // platform Owner
 	// MustChangePassword: signed in with a temporary password; only the password change is allowed.
 	MustChangePassword bool
+	// HasPassword: the account has a password (accounts may be passwordless, KIN-149/KIN-170).
+	HasPassword bool
 }
 
 type ctxKey struct{}

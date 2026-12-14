@@ -56,7 +56,8 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Policy:       hooks,
 		Events:       hooks,
 		Outbox:       msg.Outbox,                                  // KIN-60 BLOCKED alerts
-		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // finished tasks → Telegram (KIN-62)
+		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // task lifecycle → Telegram (KIN-62, KIN-144)
+		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
 		Tx:           tx,
 		Now:          time.Now,

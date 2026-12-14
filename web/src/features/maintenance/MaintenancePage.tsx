@@ -8,6 +8,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import type { MaintenanceStatus } from "../../api/types";
 import { useMaintenance, useSetMaintenance } from "./api";
+import { Intro } from "../../ui/Intro";
 
 /** Owner: maintenance mode before moving or backing up the installation (KIN-41). */
 export function MaintenancePage() {
@@ -16,7 +17,7 @@ export function MaintenancePage() {
   return (
     <div className="narrow">
       <PageHeading>{t("maintenance.title")}</PageHeading>
-      <p>{t("maintenance.intro")}</p>
+      <Intro text={t("maintenance.intro")} more={t("maintenance.introMore")} tone="plain" />
       {st.isPending && <Loading />}
       {st.isError && <ErrorState message={errorMessage(t, st.error)} onRetry={() => void st.refetch()} />}
       {st.data && <MaintenanceForm status={st.data} />}

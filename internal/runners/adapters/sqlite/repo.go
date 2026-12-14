@@ -290,3 +290,18 @@ func (r *Repository) MarkSeen(ctx context.Context, id string, at time.Time) erro
 	}
 	return nil
 }
+
+// Hostnames maps runner ids to their hostnames in one query per batch (the alert list's names, KIN-181); unknown
+// ids and runners without a hostname are left out.
+func (r *Repository) Hostnames(ctx context.Context, ids []string) (map[string]string, error) {
+	out, err := db.Lookup(ctx, db.Conn(ctx, r.db), "runners", "id", "hostname", ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, h := range out {
+		if h == "" {
+			delete(out, id)
+		}
+	}
+	return out, nil
+}

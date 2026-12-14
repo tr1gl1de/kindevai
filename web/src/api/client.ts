@@ -45,7 +45,10 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
   }
   if (!res.ok) {
     const err = data as Partial<ApiErrorBody> | undefined;
-    const extra = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
+    let extra = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
+    // A limit that names its wait only in Retry-After (seconds) gets it as retryAfterSec, like the ones in the body.
+    const retryAfter = Number(res.headers.get("Retry-After") ?? "");
+    if (retryAfter > 0 && extra?.retryAfterSec === undefined) extra = { ...extra, retryAfterSec: retryAfter };
     throw new ApiError(res.status, err?.error ?? "unknown", err?.field, err?.message, extra);
   }
   return data as T;

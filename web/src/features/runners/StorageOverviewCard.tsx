@@ -1,16 +1,22 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { StorageForecast, StorageMachine, StorageVolume } from "../../api/types";
+import type { StorageMachine, StorageVolume } from "../../api/types";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { LevelBadge } from "../../ui/Badge";
-import { formatBytes, formatDateTime } from "../../ui/format";
-import { useStorageOverview } from "./api";
+import { formatDateTime } from "../../ui/format";
+import { useStorageOverview } from "./queries";
 import { AvailabilityBadge } from "./AvailabilityBadge";
-import { OutputStorageSummary } from "./OutputStorage";
+import { OutputStorageSummary } from "./OutputStorageSummary";
+import { StorageMeter } from "./StorageMeter";
 import "./runners.css";
+import { Skeleton } from "../../ui/Skeleton";
+import { Name } from "../../ui/CliText";
 
-/** Dashboard card (KIN-20, KB KIN-A-26): disk space of the Control Plane and every runner with a fill-up forecast. */
+/**
+ * Compact Storage tile of the Overview (KIN-20, KIN-158, KB KIN-A-26): per machine its fullest volume with the level and
+ * staleness; forecasts and every volume are on Infrastructure → Storage, which the tile links to.
+ */
 export function StorageOverviewCard() {
   const { t } = useTranslation();
   const q = useStorageOverview(true);
@@ -21,7 +27,7 @@ export function StorageOverviewCard() {
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
-        <p aria-busy="true">{t("app.loading")}</p>
+        <Skeleton lines={2} />
       ) : (
         <>
           {!machines.some((m) => m.volumes.length > 0) ? (
@@ -34,7 +40,7 @@ export function StorageOverviewCard() {
             </ul>
           )}
           {q.data.runnerOutput && <OutputStorageSummary o={q.data.runnerOutput} />}
-          <p>
+          <p className="storage-more">
             <Link to="/infrastructure/storage">{t("storage.openDetails")}</Link>
           </p>
         </>
@@ -46,57 +52,38 @@ export function StorageOverviewCard() {
 function MachineRow({ m }: { m: StorageMachine }) {
   const { t } = useTranslation();
   const runner = m.kind === "runner";
+  const name = runner ? m.name : t("storage.controlPlane");
+  const v = fullest(m.volumes);
   return (
     <li className="machine">
       <div className="machine-head">
-        <h3>{runner ? <Link to={`/runners/${encodeURIComponent(m.id)}`}>{m.name}</Link> : t("storage.controlPlane")}</h3>
+        <h3>{runner ? <Link to={`/runners/${encodeURIComponent(m.id)}`}><Name>{m.name}</Name></Link> : name}</h3>
         {runner && <AvailabilityBadge availability={m.availability} />}
       </div>
+      {v ? <VolumeRow v={v} machine={name} /> : <p className="muted">{t("storage.noReport")}</p>}
       {runner && !m.diskHeavyAllowed && <p className="warning">{t("storage.diskHeavyPaused")}</p>}
-      {m.volumes.length === 0 ? (
-        <p className="muted">{t("storage.noReport")}</p>
-      ) : (
-        m.volumes.map((v) => <VolumeRow key={v.role} v={v} />)
-      )}
     </li>
   );
 }
 
-function VolumeRow({ v }: { v: StorageVolume }) {
-  const { t, i18n } = useTranslation();
-  const lng = i18n.language;
-  const role = t(`storage.role_${v.role}`);
-  const used = Math.round(v.usedPercent);
-  const f = trend(v);
-  const when = (d: number | null): string => (d === 0 ? t("storage.reached") : t("storage.inDays", { count: d ?? 0 }));
-  return (
-    <div className={`volume level-${v.level}${v.stale ? " stale" : ""}`}>
-      <p className="volume-head">
-        <span className="volume-role">{role}</span>{" "}
-        <code className="muted" title={v.path}>
-          {v.mountOrVolumeId}
-        </code>
-      </p>
-      <meter min={0} max={100} low={75} high={85} optimum={0} value={used} aria-label={t("storage.meterLabel", { role, percent: used })} />
-      <p>
-        <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>{" "}
-        {t("storage.used", { percent: used })} · {t("storage.free", { free: formatBytes(v.availableBytes, lng), total: formatBytes(v.totalBytes, lng) })}
-      </p>
-      <p className="muted">
-        {f.state === "insufficient_data"
-          ? t("storage.forecastInsufficient")
-          : f.state === "not_needed"
-            ? t("storage.forecastNotNeeded")
-            : t("storage.forecast", { at85: when(f.daysTo85), at90: when(f.daysTo90) })}
-      </p>
-      <p className={v.stale ? "warning" : "muted"}>
-        {t(v.stale ? "storage.stale" : "storage.reported", { date: formatDateTime(v.lastReportedAt, lng) })}
-      </p>
-    </div>
-  );
+/** The machine's fullest volume: the one that decides whether it needs attention. */
+function fullest(vs: StorageVolume[]): StorageVolume | undefined {
+  return vs.reduce<StorageVolume | undefined>((a, v) => (!a || v.usedPercent > a.usedPercent ? v : a), undefined);
 }
 
-/** The 7-day trend, or the 30-day one when the last week has too few points. */
-function trend(v: StorageVolume): StorageForecast {
-  return v.forecast7d.state === "insufficient_data" ? v.forecast30d : v.forecast7d;
+/** One line per machine (KIN-158 compact tile); forecasts and every volume are on the Storage page. */
+function VolumeRow({ v, machine }: { v: StorageVolume; machine: string }) {
+  const { t, i18n } = useTranslation();
+  const role = t(`storage.role_${v.role}`);
+  const used = Math.round(v.usedPercent);
+  return (
+    <div className={`volume level-${v.level}${v.stale ? " stale" : ""}`}>
+      <StorageMeter label={`${machine}, ${role}`} percent={used} level={v.level} stale={v.stale} />
+      <p>
+        <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>{" "}
+        {t("storage.fullest", { role, percent: used })}
+      </p>
+      {v.stale && <p className="warning">{t("storage.stale", { date: formatDateTime(v.lastReportedAt, i18n.language) })}</p>}
+    </div>
+  );
 }

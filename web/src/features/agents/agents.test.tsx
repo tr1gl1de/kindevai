@@ -327,9 +327,9 @@ describe("project agents panel (Project Admin)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/agents");
     const row = (
-      await screen.findByRole("rowheader", { name: "Codex" })
+      await screen.findByRole("cell", { name: "Codex" })
     ).closest("tr")!;
     expect(
       within(row).getByText("Only the Owner can enable it"),

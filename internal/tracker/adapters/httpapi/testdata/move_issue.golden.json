@@ -1,0 +1,7 @@
+{
+  "columnId": "c-done",
+  "afterId": "i-1",
+  "beforeId": "i-3",
+  "version": 4,
+  "cancelTask": true
+}

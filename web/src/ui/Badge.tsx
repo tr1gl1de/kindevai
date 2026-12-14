@@ -25,6 +25,15 @@ const ICONS: Record<Exclude<Tone, "neutral">, ReactNode> = {
   ),
 };
 
+/** The decorative icon of a tone (badges, the error card of KIN-187); the text next to it carries the meaning. */
+export function ToneIcon({ tone, className }: { tone: Exclude<Tone, "neutral">; className: string }) {
+  return (
+    <svg className={className} data-tone={tone} aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[tone]}
+    </svg>
+  );
+}
+
 /**
  * A state label: always text; a non-neutral tone adds a decorative icon and a colour, so the state never rests on
  * colour alone (KIN-120). `className` keeps a feature's own emphasis classes.
@@ -32,11 +41,7 @@ const ICONS: Record<Exclude<Tone, "neutral">, ReactNode> = {
 export function Badge({ tone = "neutral", className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
   return (
     <span className={`badge tone-${tone}${className ? ` ${className}` : ""}`}>
-      {tone !== "neutral" && (
-        <svg className="badge-icon" data-tone={tone} aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
-          {ICONS[tone]}
-        </svg>
-      )}
+      {tone !== "neutral" && <ToneIcon tone={tone} className="badge-icon" />}
       {children}
     </span>
   );

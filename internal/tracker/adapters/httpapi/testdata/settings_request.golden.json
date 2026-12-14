@@ -1,0 +1,21 @@
+{
+  "version": 7,
+  "provider": "local",
+  "key": "DEMO",
+  "autoRunColumnId": "c-doing",
+  "stateMap": {
+    "VERIFYING": "review"
+  },
+  "columns": [
+    {
+      "id": "c-todo",
+      "name": "To do",
+      "category": "todo"
+    },
+    {
+      "name": "QA",
+      "category": "review",
+      "wipLimit": 2
+    }
+  ]
+}

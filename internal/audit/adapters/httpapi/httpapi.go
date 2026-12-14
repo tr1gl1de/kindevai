@@ -39,10 +39,12 @@ type EventView struct {
 }
 
 // PageView is the body of GET /api/audit: events newest first; Next is the "before" cursor of the next page,
-// null on the last page (a string, so clients never round large ids).
+// null on the last page (a string, so clients never round large ids). Names maps "<type>:<id>" of the runners,
+// tasks and approvals the events refer to onto their current name or title (KIN-204); a gone one is left out.
 type PageView struct {
-	Events []EventView `json:"events"`
-	Next   *string     `json:"next"`
+	Events []EventView       `json:"events"`
+	Next   *string           `json:"next"`
+	Names  map[string]string `json:"names"`
 }
 
 // Register mounts the routes.
@@ -132,12 +134,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := PageView{Events: make([]EventView, 0, len(page.Events))}
+	out := PageView{Events: make([]EventView, 0, len(page.Events)), Names: page.Names}
+	if out.Names == nil {
+		out.Names = map[string]string{}
+	}
 	for _, e := range page.Events {
-		out.Events = append(out.Events, EventView{
-			ID: e.ID, At: e.At, Kind: string(e.Kind), ProjectID: e.ProjectID, Subject: e.Subject, Details: e.Details,
-			Actor: ActorView{Type: string(e.Actor.Type), ID: e.Actor.ID, Label: e.Actor.Label},
-		})
+		out.Events = append(out.Events, eventView(e))
 	}
 	if page.Next > 0 {
 		next := strconv.FormatInt(page.Next, 10)

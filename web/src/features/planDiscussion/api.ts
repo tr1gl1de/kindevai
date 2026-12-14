@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
   AttachmentErrorCode,
   DiscussionAttachment,
@@ -26,9 +27,11 @@ export const IDLE_POLL_MS = 15_000;
 /** A message still waits for the AI (queued, runner offline or being answered). */
 export const isOpen = (m: DiscussionMessage) => m.role === "user" && (m.status === "PENDING" || m.status === "DELIVERED");
 
-export function useDiscussion(taskId: string) {
+/** The plan chat; `enabled` false (no plan yet) asks nothing. */
+export function useDiscussion(taskId: string, enabled = true) {
   return useQuery({
     queryKey: keys.thread(taskId),
+    enabled,
     queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
     refetchInterval: (q) => {
       const d = q.state.data;
@@ -74,51 +77,25 @@ export function attachmentError(e: unknown): { code: AttachmentErrorCode; limit:
 }
 
 /** An upload in progress: abort() cancels it. */
-export interface Upload {
-  done: Promise<DiscussionAttachment>;
-  abort: () => void;
-}
+export type Upload = UploadOf<DiscussionAttachment>;
 
-/**
- * Uploads one file as a draft (multipart, field "file"). XMLHttpRequest rather than fetch: it reports upload
- * progress (0..1). Errors are ApiErrors like api()'s (status 0: network or aborted).
- */
+/** Uploads one file as a draft (multipart, field "file"), reporting progress (0..1). */
 export function uploadAttachment(taskId: string, file: File, onProgress?: (p: number) => void): Upload {
-  const xhr = new XMLHttpRequest();
-  const done = new Promise<DiscussionAttachment>((resolve, reject) => {
-    xhr.open("POST", `${path(taskId)}/attachments`);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader("Accept", "application/json");
-    xhr.responseType = "text";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-    };
-    xhr.onload = () => {
-      let data: Record<string, unknown> | undefined;
-      try {
-        data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : undefined;
-      } catch {
-        data = undefined;
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data) {
-        resolve(data as unknown as DiscussionAttachment);
-        return;
-      }
-      const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-      reject(new ApiError(xhr.status, str(data?.error) ?? "unknown", str(data?.field), str(data?.message), data));
-    };
-    xhr.onerror = () => reject(new ApiError(0, "network"));
-    xhr.onabort = () => reject(new ApiError(0, "aborted"));
-    const form = new FormData();
-    form.append("file", file, file.name);
-    xhr.send(form);
-  });
-  return { done, abort: () => xhr.abort() };
+  return uploadFile<DiscussionAttachment>(`${path(taskId)}/attachments`, file, onProgress);
 }
 
 /** Removes a draft before it is sent. */
 export const removeAttachment = (taskId: string, id: string) =>
   api<void>("DELETE", `${path(taskId)}/attachments/${encodeURIComponent(id)}`);
+
+/** Deletes a sent file (KIN-229, a manager): its row stays, marked deleted. */
+export function useDeleteSentAttachment(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => removeAttachment(taskId, id),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.thread(taskId) }),
+  });
+}
 
 /** Sends the last FAILED message again (a new turn). */
 export const useRetryMessage = (taskId: string) =>

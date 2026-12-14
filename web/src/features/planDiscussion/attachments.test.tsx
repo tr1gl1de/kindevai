@@ -95,7 +95,7 @@ describe("plan chat attachments", () => {
     await expectStatus("Message sent. The AI will answer here.");
     expect(posted).toEqual({ text: "", attachments: ["a1"] });
     expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
-    const log = await screen.findByRole("log", { name: "Messages" });
+    const log = await screen.findByRole("log", { name: "Task activity" });
     const link = await within(log).findByRole("link", { name: "notes.md" });
     expect(link).toHaveAttribute("href", "/api/tasks/t1/discussion/attachments/a1");
   });
@@ -106,7 +106,7 @@ describe("plan chat attachments", () => {
     page(() => base({ messages: [m], used: 1, drafts: [att({ id: "d1", name: "draft.zip", kind: "archive", size: 100 })],
       attachmentLimits: { maxFileBytes: 20 << 20, maxMessageBytes: 50 << 20, maxFiles: 10 } }));
     const { container } = await renderApp("/tasks/t1", "ru");
-    const log = await screen.findByRole("log", { name: "Сообщения" });
+    const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
     expect(await within(log).findByRole("img", { name: "shot.png" })).toHaveAttribute("src", "/api/tasks/t1/discussion/attachments/a1");
     expect(within(log).getByText(/картинка/)).toBeInTheDocument();
     const drafts = screen.getByRole("list", { name: "Файлы к отправке" });
@@ -114,6 +114,53 @@ describe("plan chat attachments", () => {
     expect(within(drafts).getByRole("button", { name: "Убрать draft.zip" })).toBeInTheDocument();
     expect(screen.getByLabelText("Прикрепить файлы")).toHaveAccessibleDescription(/до 20 МиБ каждый, до 50 МиБ на сообщение/);
     await expectAccessible(container);
+  });
+
+  it("shows removed files with the reason instead of a link and lets a manager delete a sent file after confirming (KIN-229)", async () => {
+    const sent = (over: Partial<DiscussionMessage> = {}): DiscussionMessage => ({ id: "m1", role: "user", author: "u1", planRevision: 1,
+      text: "Files", status: "ANSWERED", createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z", ...over });
+    const files = {
+      gone: att({ id: "g1", name: "old.log", kind: "text", purgedAt: "2026-11-25T10:00:00Z", purgeReason: "task_finished" }),
+      live: att({ id: "s1", name: "secret.txt", kind: "text" }),
+    };
+    const state = { th: base({ messages: [sent({ attachments: [files.gone, files.live] })], used: 1, canDeleteAttachments: true }) };
+    page(() => state.th);
+    const deleted: string[] = [];
+    server.use(
+      http.delete("/api/tasks/t1/discussion/attachments/:id", ({ params }) => {
+        deleted.push(String(params.id));
+        state.th = base({ messages: [sent({ attachments: [files.gone,
+          { ...files.live, purgedAt: "2026-11-25T11:00:00Z", purgeReason: "deleted" }] })], used: 1, canDeleteAttachments: true });
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/tasks/t1");
+    const log = await screen.findByRole("log", { name: "Task activity" });
+    const list = await within(log).findByRole("list", { name: "Attachments" });
+    expect(within(list).getByText("old.log")).toBeInTheDocument();
+    expect(within(list).queryByRole("link", { name: "old.log" })).not.toBeInTheDocument();
+    expect(within(list).getByText("Removed after the task finished")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: "Delete old.log" })).not.toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: "Delete secret.txt" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete secret.txt?" });
+    await expectAccessible(container);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete file" }));
+    await waitFor(() => expect(deleted).toEqual(["s1"]));
+    expect(await within(list).findByText("Deleted by a manager")).toBeInTheDocument();
+    expect(within(list).queryByRole("link", { name: "secret.txt" })).not.toBeInTheDocument();
+  });
+
+  it("offers no delete without the right and words removed files in Russian", async () => {
+    const m: DiscussionMessage = { id: "m1", role: "user", author: "u1", planRevision: 1, text: "x", status: "ANSWERED",
+      createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z",
+      attachments: [att({ id: "e1", name: "old.png", purgedAt: "2026-12-24T10:00:00Z", purgeReason: "expired" }), att({ id: "a2", name: "b.png" })] };
+    page(() => base({ messages: [m], used: 1 }));
+    await renderApp("/tasks/t1", "ru");
+    const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
+    expect(await within(log).findByText("Удалён по сроку хранения")).toBeInTheDocument();
+    expect(within(log).queryByRole("img", { name: "old.png" })).not.toBeInTheDocument();
+    expect(within(log).getByRole("img", { name: "b.png" })).toBeInTheDocument();
+    expect(within(log).queryByRole("button", { name: /Удалить/ })).not.toBeInTheDocument();
   });
 
   it("uploads at most two files at once, counts quick picks together and holds the message until every file is in", async () => {

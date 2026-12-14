@@ -1,24 +1,72 @@
 package main
 
 import (
+	"context"
 	"log/slog"
-	"path/filepath"
+	"time"
 
+	clistatus "github.com/tr1gl1de/kindevai/internal/runner/clistatus/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 )
 
-// cliAgents wires the AI CLI adapters (KIN-32/KIN-79): each CLI found on the runner's PATH (absolute paths only),
-// run with the runner user's HOME, where the CLI keeps its local login. An assignment for a CLI the runner does not
-// have fails with a reason.
-func cliAgents(home string, lookPath func(string) (string, error), logger *slog.Logger) *cliagent.Agents {
+// cliAgents wires the AI CLI adapters (KIN-32/KIN-79), run with the runner user's HOME, where the CLI keeps its local
+// login. Each CLI is looked up on the runner's PATH (absolute paths only) whenever it is used, so one installed,
+// updated or removed later needs no restart (KIN-285). An assignment for a CLI the runner does not have is held with
+// a reason.
+func cliAgents(home string, lookPath func(string) (string, error)) *cliagent.Agents {
 	g := &cliagent.Agents{Adapters: map[string]*cliagent.Adapter{}}
 	for _, d := range []cliagent.Dialect{cliagent.Claude{}, cliagent.Codex{}} {
-		bin, err := lookPath(d.Name())
-		if err != nil || !filepath.IsAbs(bin) || !filepath.IsAbs(home) {
-			continue
-		}
-		g.Adapters[d.Name()] = &cliagent.Adapter{Dialect: d, Config: cliagent.Config{Binary: bin, Home: home}}
-		logger.Info("AI CLI available", "agent", d.Name(), "path", bin)
+		g.Adapters[d.Name()] = &cliagent.Adapter{Dialect: d, Config: cliagent.Config{LookPath: lookPath, Home: home}}
 	}
 	return g
+}
+
+// cliWatcher logs the AI CLIs found and every change to them (KIN-285), with the sign-in warning of one that was
+// added, and signals the returned channel when the capabilities must be reported again.
+func cliWatcher(g *cliagent.Agents, binaries func() map[string]clistatus.Binary, logger *slog.Logger) (*clistatus.Watcher, <-chan struct{}) {
+	changed := make(chan struct{}, 1)
+	return &clistatus.Watcher{Binaries: binaries, Changed: func(name string, was, now clistatus.Binary) {
+		switch {
+		case now.Path != "" && was.Path == "":
+			logger.Info("AI CLI available", "agent", name, "path", now.Path)
+			logCLILogin(name, g.Adapters[name], logger, time.Now())
+		case now.Path != "":
+			logger.Info("AI CLI updated", "agent", name, "path", now.Path)
+		case was.Path != "":
+			logger.Warn("AI CLI removed: new tasks will not use it on this runner", "agent", name, "path", was.Path)
+		}
+		if now.Outside != "" {
+			logger.Warn("AI CLI found, but its directory is not on the PATH of this service, so tasks cannot use it; add the "+
+				"directory to the service's PATH and restart the runner", "agent", name, "found", now.Outside)
+		}
+		if now.Path != was.Path || now.ID != was.ID {
+			notify(changed)
+		}
+	}}, changed
+}
+
+// advertise makes rep report the capabilities again on a signal from any of the sources, until ctx ends.
+func advertise(ctx context.Context, rep *app.Reporter, sources ...<-chan struct{}) {
+	out := make(chan struct{}, 1)
+	rep.Recheck = out
+	for _, c := range sources {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-c:
+					notify(out)
+				}
+			}
+		}()
+	}
+}
+
+func notify(c chan<- struct{}) {
+	select {
+	case c <- struct{}{}:
+	default: // one is pending already
+	}
 }

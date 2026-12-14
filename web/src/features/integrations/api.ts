@@ -1,7 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { CHECK_POLL_MS, integrationsKey } from "./queries";
+import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
+  GHRepository,
   GitHubApp,
+  GitHubManifest,
+  GitHubManifestRequest,
   GitHubRequest,
   Integrations,
   ProjectIntegrations,
@@ -11,23 +16,12 @@ import type {
   YouTrackRequest,
 } from "../../api/types";
 
+export { CHECK_POLL_MS, useIntegrations } from "./queries";
+
 const keys = {
-  all: ["integrations"] as const,
+  all: integrationsKey,
   project: (id: string) => ["integrations", "project", id] as const,
 };
-
-/** How often the page asks for the result of a running connection test. */
-export const CHECK_POLL_MS = 1500;
-
-export function useIntegrations() {
-  return useQuery({
-    queryKey: keys.all,
-    queryFn: ({ signal }) => api<Integrations>("GET", "/api/integrations", undefined, signal),
-    // The test runs in the background (outbox); poll until it has a result.
-    refetchInterval: (q) =>
-      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : false,
-  });
-}
 
 function useYouTrackMutation<V>(fn: (v: V) => Promise<YouTrackConnection>) {
   const qc = useQueryClient();
@@ -87,9 +81,59 @@ export function useDisconnectGitHub() {
   });
 }
 
-export function useProjectIntegrations(id: string) {
+const manifestKey = ["github", "manifest"] as const;
+const manifestPath = "/api/integrations/github/manifest";
+
+/** KIN-280: the one-click way to create the App and its last attempt; polls while the App is being connected. */
+export function useGitHubManifest() {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: manifestKey,
+    queryFn: async ({ signal }) => {
+      const before = qc.getQueryData<GitHubManifest>(manifestKey)?.flow?.status;
+      const m = await api<GitHubManifest>("GET", manifestPath, undefined, signal);
+      if (before === "exchanging" && m.flow?.status === "done") void qc.invalidateQueries({ queryKey: keys.all });
+      return m;
+    },
+    refetchInterval: (q) => (q.state.data?.flow?.status === "exchanging" ? CHECK_POLL_MS : false),
+  });
+}
+
+/** Opens a flow; the answer is the server's page that hands the browser over to GitHub. */
+export function useStartGitHubManifest() {
+  return useMutation({ mutationFn: (req: GitHubManifestRequest) => api<{ path: string }>("POST", manifestPath, req) });
+}
+
+export function useCancelGitHubManifest() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api<void>("DELETE", manifestPath), onSuccess: () => qc.invalidateQueries({ queryKey: manifestKey }) });
+}
+
+/** Hands the temporary code GitHub returned to the server, which exchanges it for the App's credentials. */
+export function useReturnFromGitHub() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: { code: string; state: string }) => api<GitHubManifest>("POST", `${manifestPath}/return`, req),
+    gcTime: 0, // do not keep the code around
+    onSuccess: (m) => qc.setQueryData<GitHubManifest>(manifestKey, m),
+  });
+}
+
+/** The repositories the App reaches, from the last sync; asks again soon while `expected` ones have not shown up. */
+export function useReachableRepositories({ enabled = true, expected = false } = {}) {
+  return useQuery({
+    queryKey: ["github", "repositories", ""],
+    enabled,
+    queryFn: async ({ signal }) =>
+      (await api<{ repositories: GHRepository[] }>("GET", "/api/github/repositories?query=", undefined, signal)).repositories,
+    refetchInterval: (q) => (expected && q.state.data?.length === 0 ? 3_000 : false),
+  });
+}
+
+export function useProjectIntegrations(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.project(id),
+    enabled,
     queryFn: ({ signal }) => api<ProjectIntegrations>("GET", `${projectPath(id)}/integrations`, undefined, signal),
     // Reads from GitHub run in the background (outbox); poll until they have a result.
     refetchInterval: (q) => (q.state.data?.repositories.some((r) => r.github?.sync.status === "pending") ? CHECK_POLL_MS : false),
@@ -108,15 +152,24 @@ export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shortName: string) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, { shortName }),
-    onSuccess: (pi) => qc.setQueryData(keys.project(id), pi),
+    onSuccess: (pi) => {
+      qc.setQueryData(keys.project(id), pi);
+      // KIN-248: a new link makes YouTrack the project's tracker; the intake status shows the link.
+      return Promise.all([qc.invalidateQueries({ queryKey: trackerSettingsKey(id) }), qc.invalidateQueries({ queryKey: ["integrations", "intake", "project", id] })]);
+    },
   });
+}
+
+/** A project's repositories changed: its registry and the setup guide's "any repository" answer (KIN-162). */
+function invalidateRepositories(qc: QueryClient, id: string) {
+  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 
 export function useAddRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: RepositoryRequest) => api<ProjectRepository>("POST", `${projectPath(id)}/repositories`, req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+    onSuccess: () => invalidateRepositories(qc, id),
   });
 }
 
@@ -133,6 +186,6 @@ export function useRemoveRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (repoId: string) => api<void>("DELETE", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+    onSuccess: () => invalidateRepositories(qc, id),
   });
 }

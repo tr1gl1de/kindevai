@@ -543,3 +543,23 @@ func TestResumedAttemptNeverReusesEventNumbers(t *testing.T) {
 		t.Fatal("emit without a reservation succeeded")
 	}
 }
+
+// A maximal workloads.apply (KIN-208) is a valid channel command, and a runner whose handlers do not know the kind
+// (they apply it as a no-op) acknowledges it, so the command log moves on.
+func TestWorkloadsCommandIsAcknowledgedAsAnUnknownKind(t *testing.T) {
+	t.Parallel()
+	var got applied
+	ch := &Channel{Spool: &memSpool{epoch: "sp"}, Cursor: &memCursor{}, Commands: got.fn}
+	conn := newConn()
+	body, err := json.Marshal(protocol.WorkloadsApply{Generation: 1, Runners: []protocol.WorkloadRunner{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := protocol.Command{Epoch: "e1", Seq: 1, ID: protocol.ApplyCommandID(1), Kind: protocol.CommandWorkloadsApply, Body: body}
+	if ok, err := ch.Handle(t.Context(), conn, env(t, protocol.TypeCommand, c)); !ok || err != nil {
+		t.Fatalf("Handle = %v, %v", ok, err)
+	}
+	if m := conn.next(t); m.typ != protocol.TypeCommandAck || m.payload.(protocol.Ack).Seq != 1 {
+		t.Fatalf("sent %s %+v, want the ACK", m.typ, m.payload)
+	}
+}

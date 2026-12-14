@@ -32,6 +32,15 @@ type PasswordHashVerifier interface {
 	Verify(ctx context.Context, encodedHash, password string) (bool, error)
 }
 
+// StepUpConsumer uses the session's step-up grant for scope (single use); domain.ErrStepUpRequired without one.
+// It runs inside the caller's transaction, so a failed change keeps the grant.
+type StepUpConsumer interface {
+	Consume(ctx context.Context, sessionHash []byte, scope string) error
+}
+
+// ScopeAccountPassword is the step-up scope of setting a first password on a passwordless account (KIN-170).
+const ScopeAccountPassword = "account:password"
+
 // AccountsService implements account management (Owner) and self-service password changes. Every change runs in
 // one transaction with its audit event.
 type AccountsService struct {
@@ -43,6 +52,11 @@ type AccountsService struct {
 	Rand     io.Reader
 	Now      func() time.Time
 	NewID    func() string
+	// StepUp confirms a first password on a passwordless account (KIN-170); nil refuses it (fail closed).
+	StepUp StepUpConsumer
+	// Guard keeps a sign-in method when the password is removed (KIN-151); nil counts the password alone, so
+	// removal fails closed.
+	Guard *SignInGuard
 }
 
 func ownerOnly(p auth.Principal) error {
@@ -102,6 +116,14 @@ func (s *AccountsService) ListUsers(ctx context.Context, actor auth.Principal) (
 		return nil, err
 	}
 	return s.Accounts.List(ctx)
+}
+
+// User returns one account (Owner only; domain.ErrNotFound), for the security review (KIN-199).
+func (s *AccountsService) User(ctx context.Context, actor auth.Principal, userID string) (domain.User, error) {
+	if err := ownerOnly(actor); err != nil {
+		return domain.User{}, err
+	}
+	return s.Accounts.ByID(ctx, userID)
 }
 
 // SetDisabled disables or re-enables an account; disabling ends all its sessions. The Owner cannot be disabled.
@@ -168,11 +190,16 @@ func (s *AccountsService) ResetPassword(ctx context.Context, actor auth.Principa
 }
 
 // ChangePassword lets a user set their own password after proving the current one. Other sessions end; the
-// session identified by keepSession (the caller's) stays signed in.
+// session identified by keepSession (the caller's) stays signed in. A passwordless account (KIN-149) has no
+// current password to prove: its first password needs the session's step-up grant for ScopeAccountPassword
+// instead (KIN-170), and current is ignored.
 func (s *AccountsService) ChangePassword(ctx context.Context, actor auth.Principal, current, next string, keepSession []byte) error {
 	u, err := s.Accounts.ByID(ctx, actor.UserID)
 	if err != nil {
 		return err
+	}
+	if !u.HasPassword() {
+		return s.setFirstPassword(ctx, actor, u, next, keepSession)
 	}
 	ok, err := s.Hasher.Verify(ctx, u.PasswordHash, current)
 	if err != nil {
@@ -192,13 +219,91 @@ func (s *AccountsService) ChangePassword(ctx context.Context, actor auth.Princip
 		return fmt.Errorf("hashing password: %w", err)
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
-			return fmt.Errorf("updating password: %w", err)
+		return s.storePassword(ctx, actor, u, hash, keepSession, "current_password")
+	})
+}
+
+// setFirstPassword validates the password before the grant is touched, so a refused password keeps it.
+func (s *AccountsService) setFirstPassword(ctx context.Context, actor auth.Principal, u domain.User, next string, keepSession []byte) error {
+	if s.StepUp == nil {
+		return domain.ErrStepUpRequired
+	}
+	if err := domain.ValidatePassword(next, u.Login); err != nil {
+		return err
+	}
+	hash, err := s.Hasher.Hash(ctx, next)
+	if err != nil {
+		return fmt.Errorf("hashing password: %w", err)
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		// Re-read inside the transaction: a password set meanwhile (another session) must be proven instead.
+		cur, err := s.Accounts.ByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if cur.HasPassword() {
+			return domain.ErrPasswordAlreadySet
+		}
+		if err := s.StepUp.Consume(ctx, keepSession, ScopeAccountPassword); err != nil {
+			return err
+		}
+		return s.storePassword(ctx, actor, u, hash, keepSession, "step_up")
+	})
+}
+
+// storePassword saves hash, ends the user's other sessions and audits the change with how it was authorised.
+func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principal, u domain.User, hash string, keepSession []byte, method string) error {
+	if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
+		return fmt.Errorf("updating password: %w", err)
+	}
+	if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
+		return fmt.Errorf("revoking other sessions: %w", err)
+	}
+	return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
+		Subject: userSubject(u.ID), Details: map[string]string{"method": method}})
+}
+
+// RemovePassword makes the actor's account passwordless after they prove the current password (KIN-151). It is
+// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains. Other sessions
+// end; the caller's (keepSession) stays signed in.
+func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Principal, current string, keepSession []byte) error {
+	u, err := s.Accounts.ByID(ctx, actor.UserID)
+	if err != nil {
+		return err
+	}
+	if !u.HasPassword() {
+		return domain.ErrPasswordNotSet
+	}
+	ok, err := s.Hasher.Verify(ctx, u.PasswordHash, current)
+	if err != nil {
+		return fmt.Errorf("verifying password: %w", err)
+	}
+	if !ok {
+		return domain.ErrInvalidCredentials
+	}
+	guard := s.Guard
+	if guard == nil {
+		guard = &SignInGuard{Users: s.Accounts}
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		// Re-read inside the transaction: the password may have changed meanwhile in another session.
+		cur, err := s.Accounts.ByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if cur.PasswordHash != u.PasswordHash {
+			return domain.ErrInvalidCredentials
+		}
+		if err := guard.CheckRemoval(ctx, u.ID, domain.MethodPassword); err != nil {
+			return err
+		}
+		if err := s.Accounts.SetPassword(ctx, u.ID, "", false); err != nil {
+			return fmt.Errorf("removing password: %w", err)
 		}
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
 			return fmt.Errorf("revoking other sessions: %w", err)
 		}
-		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
+		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
 			Subject: userSubject(u.ID)})
 	})
 }

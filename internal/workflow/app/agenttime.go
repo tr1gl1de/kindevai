@@ -7,12 +7,13 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// TaskFilter selects tasks in the repository: by project, state and id (an empty list does not filter, but a
-// query needs ProjectIDs or TaskIDs).
+// TaskFilter selects tasks in the repository: by project, state, id and local card (an empty list does not filter,
+// but a query needs ProjectIDs, TaskIDs or LocalIssueIDs).
 type TaskFilter struct {
-	ProjectIDs []string
-	States     []domain.TaskState
-	TaskIDs    []string
+	ProjectIDs    []string
+	States        []domain.TaskState
+	TaskIDs       []string
+	LocalIssueIDs []string // tracker_issues.id (KIN-244)
 }
 
 // ExecutionSpan is when a task's first execution was created and its last one finished (nil while one runs).

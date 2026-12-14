@@ -64,6 +64,9 @@ func (l *Launcher) Launch(ctx context.Context, s app.LaunchSpec) (app.Process, e
 		for _, p := range ag.Unpack {
 			args = append(args, "--unpack", p)
 		}
+		if ag.Collect != "" { // the outbox (KIN-132), collected after the CLI, inside the sandbox when there is one
+			args = append(args, "--collect", ag.Collect)
+		}
 		if ag.TestsFile != "" { // the review loop's test run after the CLI (KIN-35)
 			args = append(args, "--tests", ag.TestsFile)
 			if ag.TestsTimeout > 0 {

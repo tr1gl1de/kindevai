@@ -113,7 +113,9 @@ type Reconciler interface {
 // (The generic messaging outbox delivers concurrently and cannot keep that order.) The session's sender delivers
 // the log at least once until the runner acknowledges.
 type Channel struct {
-	Repo       ChannelRepo
+	Repo ChannelRepo
+	// Agents, if set, gates Send by the command kinds each runner advertised (KIN-231).
+	Agents     AgentCommands
 	Executions Executions
 	Reconciler Reconciler // optional
 	// Scope, if set, checks every workspace.changes report of a current attempt (KIN-51).
@@ -192,6 +194,12 @@ func (c *Channel) wake(runnerID string) {
 	}
 }
 
+// AgentCommands reads the command kinds a runner advertised in its last capability report (nil: it never
+// advertised any — a runner that predates KIN-231, which implements protocol.LegacyCommands).
+type AgentCommands interface {
+	AdvertisedCommands(ctx context.Context, runnerID string) ([]string, error)
+}
+
 // Send appends a command to the runner's log. Call it inside the use case's transaction; id must be unique per
 // runner and deterministic for the domain change: a repeated use case finds the id and appends nothing.
 func (c *Channel) Send(ctx context.Context, runnerID, id, kind string, body any) error {
@@ -205,6 +213,15 @@ func (c *Channel) Send(ctx context.Context, runnerID, id, kind string, body any)
 		return err
 	}
 	err = c.Tx.InTx(ctx, func(ctx context.Context) error {
+		if c.Agents != nil { // KIN-231: an older runner would ACK and silently ignore a kind it does not implement
+			kinds, err := c.Agents.AdvertisedCommands(ctx, runnerID)
+			if err != nil {
+				return err
+			}
+			if !protocol.SupportsCommand(kinds, kind) {
+				return &protocol.UnsupportedCommandError{RunnerID: runnerID, Kind: kind}
+			}
+		}
 		if err := c.Repo.EnsureChannel(ctx, runnerID, c.NewID()); err != nil {
 			return err
 		}

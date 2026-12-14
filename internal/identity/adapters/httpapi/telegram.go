@@ -23,7 +23,14 @@ const TelegramSessionCookie = "kd_tg_session"
 type TelegramHandler struct {
 	Service *app.TelegramService
 	Limiter *ratelimit.Limiter // public Mini App calls per client address
-	Logger  *slog.Logger
+	// WebLimiter limits Telegram Login on the website per client address (Limiter when nil).
+	WebLimiter *ratelimit.Limiter
+	// AccountLimiter counts wrong passwords when linking from the website, per account.
+	AccountLimiter *ratelimit.Limiter
+	// StepUp answers step_up_required when a website link comes without a password (KIN-173); nil answers it
+	// without the caller's methods.
+	StepUp *StepUpHandler
+	Logger *slog.Logger
 }
 
 // TelegramInitDataRequest is the body of the public Mini App endpoints.
@@ -93,6 +100,8 @@ func (h *TelegramHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/telegram/link/complete", h.complete)
 	mux.HandleFunc("GET /api/telegram/settings", h.settings)
 	mux.HandleFunc("PUT /api/telegram/settings", h.saveSettings)
+	mux.HandleFunc("POST /api/auth/telegram-web/login", h.webLogin)
+	mux.HandleFunc("POST /api/telegram/link/web", h.linkWeb)
 }
 
 func (h *TelegramHandler) logger() *slog.Logger {
@@ -127,6 +136,14 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusServiceUnavailable, "telegram_not_configured", "Telegram is not configured")
 	case errors.Is(err, domain.ErrInitDataInvalid):
 		e(http.StatusUnauthorized, "telegram_auth_invalid", "invalid Telegram data")
+	case errors.Is(err, domain.ErrWebLoginDisabled):
+		e(http.StatusServiceUnavailable, "telegram_web_disabled", "Telegram sign-in is not available on this site")
+	case errors.Is(err, domain.ErrWebLoginReplayed):
+		e(http.StatusUnauthorized, "telegram_auth_used", "this Telegram sign-in was already used, sign in again")
+	case errors.Is(err, domain.ErrConfirmPasswordWrong):
+		httpx.WriteJSON(w, http.StatusUnauthorized, httpx.ErrorBody{Error: "invalid_credentials", Message: "password is wrong", Field: "password"})
+	case errors.Is(err, domain.ErrConfirmPasswordUnavailable):
+		e(http.StatusForbidden, "password_confirmation_unavailable", "this account has no password to confirm with")
 	case errors.Is(err, domain.ErrInitDataExpired):
 		e(http.StatusUnauthorized, "telegram_auth_expired", "Telegram data expired, reopen the app")
 	case errors.Is(err, domain.ErrTelegramNotLinked):
@@ -137,6 +154,8 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusConflict, "telegram_taken", "this Telegram account is linked to another user")
 	case errors.Is(err, domain.ErrUserHasTelegram):
 		e(http.StatusConflict, "telegram_already_linked", "a Telegram account is already linked")
+	case errors.Is(err, domain.ErrLastSignInMethod):
+		e(http.StatusConflict, "last_sign_in_method", "this is your only way to sign in: add another one first")
 	case errors.Is(err, domain.ErrLinkInvalid):
 		e(http.StatusNotFound, "link_invalid", "invalid link request")
 	case errors.Is(err, domain.ErrLinkExpired):
@@ -234,6 +253,10 @@ func sessionHash(r *http.Request) []byte {
 	h, _ := r.Context().Value(sessionKey{}).([]byte)
 	return h
 }
+
+// SessionHash names the request's session for handlers of other contexts that bind something to it (KIN-280); nil
+// without a session. The session token itself is never exposed.
+func SessionHash(r *http.Request) []byte { return sessionHash(r) }
 
 func (h *TelegramHandler) status(w http.ResponseWriter, r *http.Request) {
 	p, ok := principal(w, r)

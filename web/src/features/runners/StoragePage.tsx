@@ -9,8 +9,12 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { useStorageMachine, useStorageOverview } from "./api";
 import { AvailabilityBadge } from "./AvailabilityBadge";
 import { HistoryChart } from "./HistoryChart";
-import { OutputStorageSection } from "./OutputStorage";
+import { StorageMeter } from "./StorageMeter";
+import { AgentArtifactsSection, OutputStorageSection } from "./OutputStorage";
+import { MirrorTable } from "./Mirrors";
 import "./runners.css";
+import { Intro } from "../../ui/Intro";
+import { Name } from "../../ui/CliText";
 
 type Days = 7 | 30;
 
@@ -23,7 +27,7 @@ export function StoragePage() {
   return (
     <>
       <PageHeading>{t("storagePage.title")}</PageHeading>
-      <p className="muted">{t("storagePage.intro")}</p>
+      <Intro text={t("storagePage.intro")} more={t("storagePage.introMore")} />
       {q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
@@ -35,6 +39,7 @@ export function StoragePage() {
             <Link to="/runners">{t("storagePage.openRunners")}</Link>
           </EmptyState>
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       ) : (
         <>
@@ -51,6 +56,7 @@ export function StoragePage() {
             <MachineSection key={m.id} m={m} days={days} />
           ))}
           {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
+          {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
         </>
       )}
     </>
@@ -66,7 +72,7 @@ function MachineSection({ m, days }: { m: StorageMachine; days: Days }) {
   return (
     <section className="card storage-machine" id={`machine-${m.id}`} aria-labelledby={headingId}>
       <div className="machine-head">
-        <h2 id={headingId}>{name}</h2>
+        <h2 id={headingId}>{runner ? <Name>{name}</Name> : name}</h2>
         {runner && <AvailabilityBadge availability={m.availability} />}
         {runner && <Link to={`/runners/${encodeURIComponent(m.id)}`}>{t("storagePage.runnerDetails")}</Link>}
       </div>
@@ -98,9 +104,9 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
   return (
     <section className={`volume-detail level-${v.level}${v.stale ? " stale" : ""}`} aria-label={role}>
       <h3>
-        {role} <code className="muted">{v.mountOrVolumeId}</code>
+        {role} <code className="muted"><Name>{v.mountOrVolumeId}</Name></code>
       </h3>
-      <meter min={0} max={100} low={75} high={85} optimum={0} value={used} aria-label={t("storage.meterLabel", { role, percent: used })} />
+      <StorageMeter label={role} percent={used} level={v.level} stale={v.stale} />
       <p>
         <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>{" "}
         <span>{t("storage.used", { percent: used })}</span> ·{" "}
@@ -205,6 +211,17 @@ function Consumers({ c }: { c: StorageMachineDetail["consumers"] }) {
         </table>
       </div>
       {items.some((x) => x.partial) && <p className="muted small">{t("storagePage.partialNote")}</p>}
+      {c.mirrors && c.mirrors.length > 0 && (
+        <MirrorTable
+          mirrors={c.mirrors}
+          caption={
+            <>
+              <h3>{t("mirrors.title")}</h3>
+              <span className="muted small">{t("mirrors.storageHint")}</span>
+            </>
+          }
+        />
+      )}
     </div>
   );
 }

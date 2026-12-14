@@ -182,14 +182,15 @@ describe("project integrations (owner)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "Integrations" });
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    const youtrack = await screen.findByRole("region", { name: "YouTrack" });
+    const section = await screen.findByRole("region", { name: "Repositories" });
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await fill(user, within(section).getByLabelText("YouTrack project"), "kin");
-    await user.click(within(section).getByRole("button", { name: "Save YouTrack project" }));
+    await fill(user, await within(youtrack).findByLabelText("YouTrack project"), "kin");
+    await user.click(within(youtrack).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to YouTrack project KIN.");
 
     const add = within(section).getByRole("form", { name: "Add repository" });
@@ -210,20 +211,23 @@ describe("project integrations (owner)", () => {
     expect(within(row).getByText("Not configured")).toBeInTheDocument(); // KIN-35: no test command yet
 
     await user.click(within(row).getByRole("button", { name: "Change branch of acme/web" }));
-    const edit = within(row).getByLabelText("Integration branch");
+    const editor = within(section).getByRole("form", { name: "Change branch of acme/web" });
+    const edit = within(editor).getByLabelText("Integration branch");
+    expect(edit).toHaveFocus();
     await user.clear(edit);
     await fill(user, edit, "next");
-    await fill(user, within(row).getByLabelText("Test command"), "make test");
-    await user.click(within(row).getByRole("button", { name: "Save" }));
+    await fill(user, within(editor).getByLabelText("Test command"), "make test");
+    await user.click(within(editor).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(section).getByRole("cell", { name: "next" })).toBeInTheDocument());
     expect(within(section).getByText("make test")).toBeInTheDocument();
+    expect(within(section).queryByRole("form", { name: "Change branch of acme/web" })).not.toBeInTheDocument();
 
     const row2 = within(section).getByRole("cell", { name: "acme/web" }).closest("tr")!;
     await user.click(within(row2).getByRole("button", { name: "Remove acme/web" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remove acme/web from Alpha?" });
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await expectStatus("acme/web removed.");
-    expect(await within(section).findByText("No repositories yet.")).toBeInTheDocument();
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
   });
 });
 
@@ -273,7 +277,8 @@ describe("GitHub App (owner)", () => {
     expect(await within(section).findByText("No GitHub App configured")).toBeInTheDocument();
     await user.click(within(section).getByText("How to set up the GitHub App"));
     expect(within(section).getByText("Contents: read and write")).toBeInTheDocument();
-    expect(within(section).getByText(/Do not grant Administration or Workflows/)).toBeInTheDocument();
+    expect(within(section).getByText(/^Administration: read and write — only for the GitHub Actions runners/)).toBeInTheDocument();
+    expect(within(section).getByText(/Do not grant Workflows/)).toBeInTheDocument();
     expect(within(section).getByText(`${window.location.origin}/api/webhooks/github`)).toBeInTheDocument();
     await expectAccessible(container);
 
@@ -318,6 +323,45 @@ describe("GitHub App (owner)", () => {
     await expectAccessible(container);
   });
 
+  it.each([
+    {
+      lang: "en" as const, key: "Private key", guide: "How to set up the GitHub App", link: "Open your GitHub Apps",
+      path: /Credentials → Key pairs tab \(not Client secrets.*New key.*bottom of General.*Generate a private key/, appId: /General page.*not the Client ID/,
+      steps: [/GitHub App name.*Homepage URL/, /Enable the webhook/, /^Repository permissions/, /^Subscribe to events/, /Only on this account.*Create GitHub App/, /Credentials → Key pairs → New key/, /App ID.*General/, /Install App in the App's menu/, /Save GitHub App.*Test App/, /register the repository/],
+      notes: [/existing App: Permissions & events/, /Installed GitHub Apps, or in an organisation/], error: /not a GitHub App private key.*client secret/i,
+    },
+    {
+      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить GitHub App", link: "Открыть ваши приложения GitHub",
+      path: /«Credentials → Key pairs» \(не вкладку «Client secrets».*«New key».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, appId: /«General → About».*не «Client ID»/,
+      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App».*«Проверить App»/, /зарегистрируйте репозиторий/],
+      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ GitHub App.*client secret/i,
+    },
+  ])("says where GitHub keeps the App's private key, also when replacing it ($lang)", async ({ lang, key, guide, link, path, appId, steps, notes, error }) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: null, github: githubApp() })),
+      http.put("/api/integrations/github", () => invalid("private_key_format", "privateKey")),
+    );
+    const { container } = await renderApp("/integrations", lang);
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "GitHub" });
+    const field = await within(section).findByLabelText(key);
+    expect(field).toHaveAccessibleDescription(path);
+    expect(within(section).getByLabelText("App ID")).toHaveAccessibleDescription(appId);
+    expect(within(section).getByRole("link", { name: link })).toHaveAttribute("href", "https://github.com/settings/apps");
+    await user.click(within(section).getByText(guide));
+    // The README and the docs site list the same steps in the same order.
+    const items = [...section.querySelectorAll("details > ol > li")].map((li) => li.textContent);
+    steps.forEach((step, i) => expect(items[i]).toMatch(step));
+    for (const note of notes) expect(within(section).getByText(note)).toBeInTheDocument();
+
+    await fill(user, field, "not-a-pem-client-secret");
+    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить GitHub App" }));
+    expect(await within(section).findByText(error)).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(path); // the way to the right key stays next to the error
+    await expectAccessible(container);
+  });
+
   it("warns about unprotected main/master and refreshes a repository from GitHub", async () => {
     const base = {
       id: "r1",
@@ -350,11 +394,11 @@ describe("GitHub App (owner)", () => {
         return json(state.repositories[0], 202);
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
     const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
     expect(within(row).getByText("App installed; default branch main.")).toBeInTheDocument();
-    expect(within(row).getByText("Not protected on GitHub: main. Add a ruleset or branch protection.")).toBeInTheDocument();
+    expect(within(row).getByText("Not protected on GitHub: main. Add a branch ruleset or branch protection.")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(within(row).getByRole("button", { name: "Refresh acme/web from GitHub" }));
     expect(await screen.findByText("main/master protected on GitHub.")).toBeInTheDocument();
@@ -392,7 +436,7 @@ describe("GitHub App (owner)", () => {
         }),
       ),
     );
-    await renderApp("/projects/p1", "ru");
+    await renderApp("/projects/p1/repositories", "ru");
     expect(await screen.findByText("Приложение не установлено на этот репозиторий. Установите его в GitHub и обновите.")).toBeInTheDocument();
   });
 });

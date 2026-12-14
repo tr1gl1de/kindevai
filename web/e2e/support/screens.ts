@@ -1,0 +1,170 @@
+import type { Page } from "@playwright/test";
+import type { Ids } from "./demo";
+
+// KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
+export interface Screen {
+  name: string;
+  path: (ids: Ids) => string;
+  /** Signed out (login) instead of the demo Owner's session. */
+  signedOut?: boolean;
+  /** The first-run setup wizard: /api/setup/status answers setupRequired (the demo is already set up). */
+  setupRequired?: boolean;
+  /** Not part of the Telegram Mini App (it signs in with Telegram and has no setup). */
+  noMiniApp?: boolean;
+  /** KIN-187: API paths (pathname, matched in full) the suite answers with HTTP 500, to show the page's error state. */
+  fail?: RegExp;
+  /** KIN-280: GET answers by pathname in place of the demo's own, for a state the demo does not have. */
+  answers?: Record<string, unknown>;
+  /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
+  write?: { method: string; path: string; status: number; json: unknown };
+  /** What to do after the page settled, e.g. open a dialog. */
+  open?: (page: Page) => Promise<void>;
+  /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
+  answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
+}
+
+/** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
+const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
+  json: async (get) => {
+    const { columns } = (await get(`/api/projects/${await project(get)}/tracker`)) as { columns: { id: string; category: string }[] };
+    const column = (c: string) => columns.find((x) => x.category === c)?.id ?? "";
+    return {
+      available: true,
+      sourceProject: "PAY",
+      import: {
+        id: "demo-import", state: "ready", sourceProject: "PAY", canContinue: false, truncated: false, createdAt: "2026-12-01T08:55:00Z",
+        counts: { found: 48, pending: 42, imported: 0, existing: 4, deleted: 0, skipped: 2, attachments: 17, comments: 0, commentsSkipped: 0,
+          labelsSkipped: 0, textsCut: 0, links: 0, linksSkipped: 0 },
+        states: [{ name: "Backlog", count: 25, columnId: column("backlog") }, { name: "In Progress", count: 6, columnId: column("in_progress") },
+          { name: "Open", count: 8, columnId: column("todo") }, { name: "To Verify", count: 3, columnId: column("review") }],
+        skipped: [{ key: "PAY-31", reason: "restricted" }, { key: "PAY-44", reason: "restricted" }],
+      },
+    };
+  },
+});
+
+const at = "2026-12-01T08:30:00Z";
+const githubApp = (installations: unknown[]) => ({
+  youtrack: null,
+  github: { appId: 2104417, slug: "kindevai-4f2k9q", privateKey: { set: true, updatedAt: at }, webhookSecret: { set: true, updatedAt: at },
+    updatedAt: at, check: { status: "ok", detail: "kindevai-4f2k9q", requestedAt: at, checkedAt: at }, lastDeliveryAt: null, installations },
+});
+const manifest = (flow: unknown = null) => ({ "/api/integrations/github/manifest": { available: true, webhook: true, flow } });
+
+/** KIN-261: the demo board as it is after a switch to YouTrack — a read-only archive. */
+const archive: Screen["answer"] = {
+  path: /^\/api\/(projects\/[^/]+\/(board|tracker)|issues\/PAY-\d+(\/attachments)?)$/,
+  json: async (get, path) => {
+    const body = (await get(path)) as Record<string, unknown>;
+    if (path.endsWith("/attachments")) {
+      return { ...body, canUpload: false, attachments: (body.attachments as object[]).map((a) => ({ ...a, canDelete: false })) };
+    }
+    const youtrack = { provider: "youtrack", youtrackProject: { key: "PAY", href: "https://youtrack.example.com/issues/PAY" } };
+    return { ...body, ...youtrack, ...("canRun" in body ? { canRun: false, canManage: false } : {}) };
+  },
+};
+
+export const screens: Screen[] = [
+  { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
+  { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
+  { name: "overview", path: () => "/" },
+  { name: "projects", path: () => "/projects" },
+  { name: "project", path: (ids) => `/projects/${ids.project}` },
+  // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
+  { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
+  { name: "issue", path: () => "/issues/PAY-5" },
+  { name: "issue-blocked", path: () => "/issues/PAY-4" },
+  { name: "board-archive", path: (ids) => `/projects/${ids.project}/board`, answer: archive },
+  { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
+  // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
+  { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  {
+    name: "project-tracker-import",
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    answer: importPreview(async (get) => ((await get("/api/projects")) as { id: string; name: string }[]).find((p) => p.name === "Acme Payments")!.id),
+  },
+  { name: "tasks", path: () => "/tasks" },
+  { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
+  { name: "blockers", path: () => "/blockers" },
+  { name: "queues", path: () => "/queues" },
+  { name: "queues-runners", path: () => "/queues?view=runners" },
+  { name: "approvals", path: () => "/approvals" },
+  { name: "alerts", path: () => "/alerts" },
+  { name: "runners", path: () => "/runners" },
+  // KIN-266: the Add runner dialog with the install command of a release behind a public HTTPS address.
+  {
+    name: "runner-add",
+    path: () => "/runners",
+    write: {
+      method: "POST",
+      path: "/api/runners/enrollment-tokens",
+      status: 201,
+      json: {
+        enrollmentToken: { id: "visual", state: "pending", createdAt: "2026-12-01T09:00:00Z", expiresAt: "2026-12-01T09:10:00Z" },
+        token: "example-one-time-token-shown-by-the-visual-suite",
+        install: { server: "https://kindevai.example.com", version: "v1.4.0", ciWorkloads: true },
+      },
+    },
+    open: async (page) => {
+      await page.locator(".page-head .button.primary").click();
+      await page.locator(".add-runner-token").waitFor();
+    },
+  },
+  { name: "runner", path: (ids) => `/runners/${ids.runner}` },
+  // KIN-218: the Servers section (live metrics from the demo's own runner.metrics) and the SSH wizard's first step.
+  { name: "servers", path: () => "/servers" },
+  { name: "server", path: (ids) => `/servers/${ids.runner}` },
+  { name: "server-add", path: () => "/servers/add" },
+  // KIN-164: the storage page (its grey hints on Telegram's dark theme failed AA).
+  { name: "storage", path: () => "/infrastructure/storage" },
+  // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
+  { name: "github-runners", path: () => "/github-runners" },
+  { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
+  // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
+  { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
+  { name: "server-policy", path: (ids) => `/servers/${ids.runner}/policy` },
+  // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
+  // waits for approval — and a refused return from GitHub.
+  { name: "integrations-github-new", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() } },
+  { name: "integrations-github-install", path: () => "/integrations", answers: { "/api/integrations": githubApp([]), ...manifest() } },
+  {
+    name: "integrations-github-installed",
+    path: () => "/integrations",
+    answers: {
+      "/api/integrations": githubApp([
+        { account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: true },
+        { account: "acme-labs", url: "https://github.com/organizations/acme-labs/settings/installations/8", suspended: false, missing: ["pull_requests"], runners: false },
+      ]),
+      ...manifest(),
+    },
+  },
+  { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
+  // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
+  { name: "state-error-runner", path: (ids) => `/runners/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
+  { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },
+  { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
+  { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
+  { name: "not-found", path: () => "/no-such-page" },
+  // KIN-268: the log on one page width, an event's facts open under its row. The newest events only: the suite's own
+  // sign-ins are not part of the seed, and a full page of 50 cards is 14 000 px tall on a phone.
+  {
+    name: "audit",
+    path: () => "/audit",
+    answer: {
+      path: /^\/api\/audit$/,
+      json: async (get) => {
+        const page = (await get("/api/audit")) as { events: { kind: string }[] };
+        return { ...page, events: page.events.filter((e) => !e.kind.startsWith("auth.")).slice(0, 8) };
+      },
+    },
+    open: async (page) => {
+      await page.locator(".details-toggle").nth(1).click();
+      await page.mouse.move(0, 0);
+    },
+  },
+  // KIN-199: a fixed start before the seed, so the heading and the listed objects never move with the wall clock.
+  { name: "security-review", path: () => "/audit/review?window=custom&since=2026-11-01T00:00:00.000Z" },
+];

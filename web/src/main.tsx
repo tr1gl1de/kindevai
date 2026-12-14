@@ -11,7 +11,7 @@ import { BrowserRouter } from "react-router";
 import { App } from "./app/App";
 import { createQueryClient } from "./app/queryClient";
 import { createI18n, LOCALE_STORAGE_KEY } from "./i18n";
-import { followTheme, readLaunch, seedLocale, signalReady } from "./features/telegram/webapp";
+import { followSafeArea, followTheme, readLaunch, seedLocale, signalReady } from "./features/telegram/webapp";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
@@ -35,4 +35,5 @@ createRoot(root).render(
 if (telegram) {
   signalReady();
   followTheme();
+  followSafeArea();
 }

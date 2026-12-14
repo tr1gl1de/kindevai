@@ -47,6 +47,7 @@ checksum:
 snapshot:
   version_template: "dev-{{ .ShortCommit }}"
 
+# Only a fallback: release.yml passes grouped notes from scripts/release-notes.sh with --release-notes (KIN-236).
 changelog:
   use: github
   sort: asc

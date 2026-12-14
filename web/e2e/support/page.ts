@@ -1,0 +1,77 @@
+import { expect, test as base, type Page } from "@playwright/test";
+import { DEMO_NOW, pinLiveValues, type Ids } from "./demo";
+import { telegramTheme, type Variant } from "./matrix";
+import type { Screen } from "./screens";
+
+// The visual suite's page fixtures (KIN-155), shared by visual.e2e.ts and terminal.e2e.ts.
+
+const LOCALE_KEY = "kindevai.locale"; // src/i18n LOCALE_STORAGE_KEY
+
+// Console errors of the page under test (a fixture, so the listener is attached before the first navigation).
+export const test = base.extend<{ errors: string[] }>({
+  errors: async ({ page }, provide) => {
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      // Failed requests are judged by the response listener below (Chromium logs them without the URL).
+      if (m.type() === "error" && !/^Failed to load resource:/.test(m.text())) errors.push(m.text().slice(0, 300));
+    });
+    page.on("response", (r) => {
+      // No failure is expected: the signed-out session probe answers 200 (KIN-203).
+      if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);
+    });
+    page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+    await provide(errors);
+  },
+});
+
+export function ids(): Ids {
+  return JSON.parse(process.env.VISUAL_IDS ?? "null") as Ids;
+}
+
+export function miniAppFragment(v: Variant): string {
+  const user = JSON.stringify({ id: 1001, first_name: "Demo", language_code: v.lang });
+  const initData = new URLSearchParams({ user, auth_date: "1764579600", hash: "0".repeat(64) }).toString();
+  return (
+    "#" +
+    new URLSearchParams({
+      tgWebAppData: initData,
+      tgWebAppVersion: "8.0",
+      tgWebAppPlatform: "ios",
+      tgWebAppThemeParams: JSON.stringify(telegramTheme[v.theme]),
+    }).toString()
+  );
+}
+
+export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
+  await page.clock.setFixedTime(new Date(DEMO_NOW));
+  await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
+  // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
+  await page.route("**/api/**", async (route) => {
+    // Setup status is rate-limited per client address (1/s), and every page load asks: the suite answers it with the
+    // server's own answer from global-setup (or "setup required" for the wizard screen).
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/setup/status") {
+      return route.fulfill({ json: s.setupRequired ? { setupRequired: true } : JSON.parse(process.env.VISUAL_SETUP ?? "null") });
+    }
+    if (s.fail?.test(path)) {
+      return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
+    }
+    const answer = route.request().method() === "GET" ? s.answers?.[path] : undefined;
+    if (answer !== undefined) return route.fulfill({ json: answer });
+    if (s.write && s.write.path === path && s.write.method === route.request().method()) {
+      return route.fulfill({ status: s.write.status, json: s.write.json });
+    }
+    if (s.answer?.path.test(path)) return route.fulfill({ json: await s.answer.json(async (p) => (await page.request.get(p)).json(), path) });
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+    const res = await route.fetch();
+    if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, body: pinLiveValues(await res.text()) });
+  });
+}
+
+export async function settle(page: Page) {
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}

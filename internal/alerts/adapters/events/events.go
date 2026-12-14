@@ -123,7 +123,7 @@ func (h Handlers) RunnerOutputFull(ctx context.Context, d messaging.Delivery) er
 		return messaging.Permanent(errors.New("runner_output_full: no limitBytes"))
 	}
 	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindRunnerOutputFull,
-		Severity: domain.SeverityWarning, DedupKey: runnerOutputKey, Subject: "control-plane", Details: map[string]string{
+		Severity: domain.SeverityWarning, DedupKey: runnerOutputKey, Subject: domain.ControlPlaneMachine, Details: map[string]string{
 			"limitBytes": strconv.FormatInt(p.LimitBytes, 10), "limitMiB": strconv.FormatInt(p.LimitBytes>>20, 10),
 			"runnerId": clipID(p.RunnerID), "stepId": clipID(p.StepID)}}))
 }
@@ -182,6 +182,47 @@ func (h Handlers) TaskFinished(ctx context.Context, d messaging.Delivery) error 
 	}
 	return permanent(h.Svc.NotifyTask(ctx, app.TaskFinished{TaskID: p.TaskID, ProjectID: p.ProjectID, State: p.State,
 		Title: p.Title, CreatedBy: p.CreatedBy}))
+}
+
+// TaskEvent handles telegram.task_event {taskId, projectId, title, createdBy, event, participants} (KIN-144): the
+// task's audience gets a notice, grouped into one Telegram message per task by the flusher. The delivery key (the
+// workflow's task/<id>/<event>/<seq>) makes a redelivery a no-op.
+func (h Handlers) TaskEvent(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		TaskID       string           `json:"taskId"`
+		ProjectID    string           `json:"projectId"`
+		Title        string           `json:"title"`
+		CreatedBy    string           `json:"createdBy"`
+		Event        domain.TaskEvent `json:"event"`
+		Participants []string         `json:"participants"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	return permanent(h.Svc.NotifyTaskEvent(ctx, app.TaskEventRequest{Key: d.Key, TaskID: p.TaskID, ProjectID: p.ProjectID,
+		Title: p.Title, CreatedBy: p.CreatedBy, Event: p.Event, Participants: p.Participants}))
+}
+
+// CardBlocked handles telegram.card_blocked {cardId, cardKey, title, projectId, blockedBy, blockedById, people, actor}
+// (KIN-249): the people a card's new blocker concerns get a notice, grouped and capped with the task notices. The
+// delivery key makes a redelivery a no-op.
+func (h Handlers) CardBlocked(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		CardID      string   `json:"cardId"`
+		CardKey     string   `json:"cardKey"`
+		Title       string   `json:"title"`
+		ProjectID   string   `json:"projectId"`
+		BlockedBy   string   `json:"blockedBy"`
+		BlockedByID string   `json:"blockedById"`
+		People      []string `json:"people"`
+		Actor       string   `json:"actor"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	return permanent(h.Svc.NotifyCardBlocked(ctx, app.CardBlocked{Key: d.Key, CardID: p.CardID, CardKey: p.CardKey,
+		Title: p.Title, ProjectID: p.ProjectID, BlockedBy: p.BlockedBy, BlockedByID: p.BlockedByID, People: p.People,
+		Actor: p.Actor}))
 }
 
 // StorageDedupKey groups a volume's level alerts until the volume recovers.
@@ -462,6 +503,74 @@ func (h Handlers) CLIReady(ctx context.Context, d messaging.Delivery) error {
 	return h.Svc.ResolveKeyObservedAt(ctx, CLIDedupKey(clip(p.RunnerID), clip(p.Agent)), eventTime(p.At))
 }
 
+// CLIUsageDedupKey groups the usage alert of one window period of a runner's CLI (KIN-142): level "full" is
+// cli_usage_limit_hit, "high" the optional notice; resetsAt is the window's reset (RFC 3339).
+func CLIUsageDedupKey(level, runnerID, cli, window, resetsAt string) string {
+	prefix := "cli-usage"
+	if level == "high" {
+		prefix = "cli-usage-high"
+	}
+	var unix string
+	if t, err := time.Parse(time.RFC3339, resetsAt); err == nil {
+		unix = strconv.FormatInt(t.Unix(), 10)
+	}
+	return clip(prefix + "/" + runnerID + "/" + cli + "/" + window + "/" + unix)
+}
+
+type cliUsagePayload struct {
+	RunnerID    string  `json:"runnerId"`
+	CLI         string  `json:"cli"`
+	Window      string  `json:"window"`
+	Level       string  `json:"level"`
+	ResetsAt    string  `json:"resetsAt"`
+	UsedPercent float64 `json:"usedPercent"`
+	At          string  `json:"at"`
+}
+
+func decodeCLIUsage(d messaging.Delivery) (cliUsagePayload, error) {
+	var p cliUsagePayload
+	if err := decode(d, &p); err != nil {
+		return p, err
+	}
+	if p.RunnerID == "" || p.CLI == "" || p.Window == "" || (p.Level != "full" && p.Level != "high") {
+		return p, messaging.Permanent(fmt.Errorf("%s: incomplete usage event", d.Topic))
+	}
+	if _, err := time.Parse(time.RFC3339, p.ResetsAt); err != nil {
+		return p, messaging.Permanent(fmt.Errorf("%s: bad resetsAt", d.Topic))
+	}
+	return p, nil
+}
+
+// CLIUsageLimitHit handles alerts.cli_usage_limit_hit and alerts.cli_usage_high {runnerId, cli, window, level,
+// resetsAt, usedPercent, at} (KIN-142): a platform alert per window period (warning when used up; info for the
+// optional ≥90% notice), notifying the Owners; it resolves itself after the window resets.
+func (h Handlers) CLIUsageLimitHit(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeCLIUsage(d)
+	if err != nil {
+		return err
+	}
+	kind, sev := domain.KindCLIUsageLimitHit, domain.SeverityWarning
+	if p.Level == "high" {
+		kind, sev = domain.KindCLIUsageHigh, domain.SeverityInfo
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: kind, Severity: sev, ObservedAt: eventTime(p.At),
+		DedupKey: CLIUsageDedupKey(p.Level, clip(p.RunnerID), clip(p.CLI), clip(p.Window), p.ResetsAt),
+		Subject:  clip(p.CLI + " @ " + p.RunnerID),
+		Details: map[string]string{"runnerId": clip(p.RunnerID), "cli": clip(p.CLI), "window": clip(p.Window),
+			"resetsAt": clip(p.ResetsAt), "usedPercent": strconv.FormatFloat(p.UsedPercent, 'f', 0, 64)}}))
+}
+
+// CLIUsageReset handles alerts.cli_usage_reset (same payload): the window reset or a fresh snapshot no longer shows
+// it, so its alert resolves.
+func (h Handlers) CLIUsageReset(ctx context.Context, d messaging.Delivery) error {
+	p, err := decodeCLIUsage(d)
+	if err != nil {
+		return err
+	}
+	return h.Svc.ResolveKeyObservedAt(ctx, CLIUsageDedupKey(p.Level, clip(p.RunnerID), clip(p.CLI), clip(p.Window), p.ResetsAt),
+		eventTime(p.At))
+}
+
 // eventTime parses an event's RFC 3339 time; a missing or malformed one is zero (unknown: the event applies as
 // before KIN-88).
 func eventTime(s string) time.Time {
@@ -487,4 +596,118 @@ func clip(s string) string {
 		s = s[:len(s)-size]
 	}
 	return s
+}
+
+// OwnerRecoveredDedupKey identifies one Owner recovery: each recovery is its own alert.
+func OwnerRecoveredDedupKey(recoveryID string) string { return "owner-recovered/" + recoveryID }
+
+// OwnerRecovered handles alerts.owner_recovered {userId, login, recoveryId, at} (KIN-149): a critical platform
+// alert, sent to the Owners over Telegram when linked. It is closed by a person, never by a monitor.
+func (h Handlers) OwnerRecovered(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		UserID     string `json:"userId"`
+		Login      string `json:"login"`
+		RecoveryID string `json:"recoveryId"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.UserID == "" || p.RecoveryID == "" {
+		return messaging.Permanent(errors.New("owner_recovered: no userId or recoveryId"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindOwnerRecovered,
+		Severity: domain.SeverityCritical, DedupKey: OwnerRecoveredDedupKey(p.RecoveryID), Subject: p.Login,
+		Details: map[string]string{"userId": p.UserID, "login": p.Login}}))
+}
+
+// TerminalOpenedDedupKey identifies one terminal session: each opening is its own alert.
+func TerminalOpenedDedupKey(sessionID string) string { return "terminal-opened/" + sessionID }
+
+// TerminalOpened handles alerts.runner_terminal_opened {runnerId, terminalSession, userId, login} (KIN-139): an info
+// platform alert, sent to the Owners over Telegram — "Terminal opened on <runner> by <user>".
+func (h Handlers) TerminalOpened(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		RunnerID  string `json:"runnerId"`
+		SessionID string `json:"terminalSession"`
+		UserID    string `json:"userId"`
+		Login     string `json:"login"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.RunnerID == "" || p.SessionID == "" {
+		return messaging.Permanent(errors.New("runner_terminal_opened: no runnerId or terminalSession"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindTerminalOpened,
+		Severity: domain.SeverityInfo, DedupKey: TerminalOpenedDedupKey(p.SessionID), Subject: p.RunnerID,
+		Details: map[string]string{"runnerId": p.RunnerID, "terminalSession": p.SessionID, "userId": p.UserID, "login": p.Login}}))
+}
+
+// PasskeyCloneDedupKey identifies one suspected cloned passkey (it is blocked after the first, so one alert each).
+func PasskeyCloneDedupKey(passkeyID string) string { return "passkey-clone/" + passkeyID }
+
+// PasskeyCloneSuspected handles alerts.passkey_clone_suspected {userId, login, passkeyId, name, at} (KIN-150): a
+// critical platform alert for the Owners. It is closed by a person, never by a monitor.
+func (h Handlers) PasskeyCloneSuspected(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		UserID    string `json:"userId"`
+		Login     string `json:"login"`
+		PasskeyID string `json:"passkeyId"`
+		Name      string `json:"name"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if p.UserID == "" || p.PasskeyID == "" {
+		return messaging.Permanent(errors.New("passkey_clone_suspected: no userId or passkeyId"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: domain.KindPasskeyCloneSuspected,
+		Severity: domain.SeverityCritical, DedupKey: PasskeyCloneDedupKey(p.PasskeyID), Subject: p.Login,
+		Details: map[string]string{"userId": p.UserID, "login": p.Login, "passkeyId": p.PasskeyID, "name": p.Name}}))
+}
+
+// ghrunnerKinds maps the kind of alerts.ghrunner_raised onto the alert kind (KIN-214).
+var ghrunnerKinds = map[string]domain.Kind{"suspended": domain.KindGHRunnerSuspended, "problem": domain.KindGHRunnerProblem}
+
+// validGHRunnerKey: the ghrunners context's dedup keys, ghrunner.<kind>:<runner id>:<reason>.
+func validGHRunnerKey(key string) bool {
+	return strings.HasPrefix(key, "ghrunner.") && len(key) <= domain.MaxDedupKeyBytes
+}
+
+// GHRunnerRaised handles alerts.ghrunner_raised {dedupKey, kind, runnerId, nodeId, name, repository, reason}: one
+// alert per runner and reason (repeats are grouped), a platform alert for the Owner.
+func (h Handlers) GHRunnerRaised(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		DedupKey   string `json:"dedupKey"`
+		Kind       string `json:"kind"`
+		RunnerID   string `json:"runnerId"`
+		NodeID     string `json:"nodeId"`
+		Name       string `json:"name"`
+		Repository string `json:"repository"`
+		Reason     string `json:"reason"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	kind, ok := ghrunnerKinds[p.Kind]
+	if !ok || !validGHRunnerKey(p.DedupKey) || p.RunnerID == "" || p.Name == "" {
+		return messaging.Permanent(errors.New("ghrunner_raised: bad kind, key or runner"))
+	}
+	return permanent(h.Svc.Raise(ctx, d.Key, domain.Occurrence{Kind: kind, Severity: domain.SeverityWarning,
+		DedupKey: p.DedupKey, Subject: clip(p.Name), Details: map[string]string{"runnerId": clip(p.RunnerID),
+			"nodeId": clip(p.NodeID), "repository": clip(p.Repository), "reason": clip(p.Reason)}}))
+}
+
+// GHRunnerCleared handles alerts.ghrunner_cleared {dedupKey}: the runner recovered, its alert resolves itself.
+func (h Handlers) GHRunnerCleared(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		DedupKey string `json:"dedupKey"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	if !validGHRunnerKey(p.DedupKey) {
+		return messaging.Permanent(errors.New("ghrunner_cleared: bad key"))
+	}
+	return h.Svc.ResolveKey(ctx, p.DedupKey)
 }

@@ -5,12 +5,13 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { PlanChange, PlanRevision, PlanStep, RevisionDiff } from "../../api/types";
 import { SelectField } from "../../ui/Field";
-import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
 import "./tasks.css";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { authorLabel } from "../../ui/labels";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -36,8 +37,11 @@ export function RevisionPage() {
       </>
     );
   }
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  const back = { to: `/tasks/${encodeURIComponent(id)}`, label: t("planRevision.backToTask") };
+  if (q.isPending) return <PageSkeleton back={back} />;
+  if (q.isError) {
+    return <PageError title={t("planRevision.title", { n })} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   return (
     <RevisionView
       d={q.data}
@@ -47,7 +51,7 @@ export function RevisionPage() {
 }
 
 function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const r = d.revision;
   const latest = Math.max(d.task.planRevision, r.number);
   const others = Array.from({ length: latest }, (_, i) => i + 1).filter((m) => m !== r.number);
@@ -90,7 +94,7 @@ function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => v
         </dd>
         <dt>{t("planRevision.createdBy")}</dt>
         <dd>
-          {r.createdBy} · {formatDateTime(r.createdAt, i18n.language)}
+          {authorLabel(t, r.createdBy)} · <RelativeTime iso={r.createdAt} />
         </dd>
       </dl>
 

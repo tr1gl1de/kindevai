@@ -127,8 +127,14 @@ func (tp TrustedProxies) trusted(a netip.Addr) bool {
 	return false
 }
 
+// UnknownClient is the ClientIP of a request whose trusted proxy sent no usable client address (no or a malformed
+// X-Forwarded-For, KIN-177). Such requests share this one rate-limit key: never the proxy's own address (which would
+// put every user into one bucket) and never a value the client wrote (which would let it pick a fresh bucket).
+const UnknownClient = "unknown"
+
 // Middleware rewrites RemoteAddr to the real client when the request comes through a trusted proxy: it walks
-// X-Forwarded-For from the right and takes the first address that is not itself a trusted proxy.
+// X-Forwarded-For from the right, skips trusted proxies and takes the first other hop. Hops are parsed strictly
+// (an IP, optionally with a port); if that hop is malformed or there is none, the client is UnknownClient.
 func (tp TrustedProxies) Middleware(next http.Handler) http.Handler {
 	if len(tp) == 0 {
 		return next
@@ -136,26 +142,56 @@ func (tp TrustedProxies) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		peer, err := netip.ParseAddrPort(r.RemoteAddr)
 		if err == nil && tp.trusted(peer.Addr()) {
-			r = r.WithContext(context.WithValue(r.Context(), viaProxyKey{}, viaProxy{
+			ctx := context.WithValue(r.Context(), viaProxyKey{}, viaProxy{
 				peer: peer.Addr().Unmap(), proto: strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))),
-			}))
-			// All header lines: a proxy may append its own line instead of extending the one the client sent.
-			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-			for i := len(hops) - 1; i >= 0; i-- {
-				a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-				if err != nil {
-					break
-				}
-				if !tp.trusted(a) {
-					r2 := r.Clone(r.Context())
-					r2.RemoteAddr = netip.AddrPortFrom(a.Unmap(), 0).String()
-					r = r2
-					break
-				}
+			})
+			r = r.Clone(ctx)
+			r.RemoteAddr = UnknownClient
+			if a, ok := tp.forwardedClient(r.Header.Values("X-Forwarded-For")); ok {
+				r.RemoteAddr = netip.AddrPortFrom(a, 0).String()
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// forwardedClient is the right-most X-Forwarded-For hop that is not a trusted proxy, over all header lines (a proxy
+// may append its own line instead of extending the one the client sent). ok is false when that hop is malformed or
+// every hop is trusted.
+func (tp TrustedProxies) forwardedClient(lines []string) (netip.Addr, bool) {
+	hops := strings.Split(strings.Join(lines, ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, ok := parseHop(hops[i])
+		if !ok {
+			return netip.Addr{}, false
+		}
+		if !tp.trusted(a) {
+			return a, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// parseHop parses one X-Forwarded-For element: "1.2.3.4", "1.2.3.4:80", "2001:db8::1", "[2001:db8::1]" or
+// "[2001:db8::1]:80". Zones, unspecified addresses, names and anything else are refused.
+func parseHop(s string) (netip.Addr, bool) {
+	s = strings.TrimSpace(s)
+	var a netip.Addr
+	var err error
+	switch {
+	case strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]"):
+		a, err = netip.ParseAddr(s[1 : len(s)-1])
+	case strings.Count(s, ":") == 1 || strings.HasPrefix(s, "["):
+		var ap netip.AddrPort
+		ap, err = netip.ParseAddrPort(s)
+		a = ap.Addr()
+	default:
+		a, err = netip.ParseAddr(s)
+	}
+	if err != nil || a.Zone() != "" || a.Unmap().IsUnspecified() {
+		return netip.Addr{}, false
+	}
+	return a.Unmap(), true
 }
 
 type viaProxyKey struct{}

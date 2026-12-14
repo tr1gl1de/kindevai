@@ -76,6 +76,8 @@ type Repository interface {
 	Save(ctx context.Context, a domain.Approval) error // only a pending approval changes; else ErrConflict
 	ForTask(ctx context.Context, taskID string) ([]domain.Approval, error)
 	List(ctx context.Context, f Filter) ([]domain.Approval, error) // newest first
+	// PendingIn lists every pending approval of the projects, oldest first (KIN-244).
+	PendingIn(ctx context.Context, projectIDs []string) ([]domain.Approval, error)
 }
 
 // TaskRef is a workflow task as the approvals context sees it.
@@ -497,6 +499,12 @@ func (s *Service) List(ctx context.Context, p auth.Principal, q ListQuery) ([]Li
 		out = append(out, ListItem{Approval: a, ProjectName: vis[a.ProjectID].Name})
 	}
 	return out, nil
+}
+
+// PendingIn lists every pending approval of the projects, oldest first. Trusted: the blockers read model (KIN-244)
+// checked that its caller sees the projects.
+func (s *Service) PendingIn(ctx context.Context, projectIDs []string) ([]domain.Approval, error) {
+	return s.Repo.PendingIn(ctx, projectIDs)
 }
 
 // Detail is one approval in the Approval Center: the task, the revision it binds to, the previous revision and

@@ -60,25 +60,34 @@ func parseNullTS(s sql.NullString) (*time.Time, error) {
 type scanner interface{ Scan(dest ...any) error }
 
 const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, blocked_from, reason, plan_revision,
-	created_by, created_at, updated_at, version`
+	created_by, created_at, updated_at, local_issue_id, blocked_at, version`
+
+// taskSelect reads a task with its local card's key (KIN-242): the key "<KEY>-<n>" is derived from the tracker's
+// card number and project key, both immutable once the card exists, so it is read, never stored with the task.
+const taskSelect = taskCols + `, (SELECT s.key || '-' || i.number FROM tracker_issues i
+	JOIN tracker_settings s ON s.project_id = i.project_id WHERE i.id = t.local_issue_id)`
 
 func scanTask(row scanner) (domain.Task, error) {
 	var t domain.Task
-	var issue, blockReason, blockedFrom, createdBy sql.NullString
+	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt, localKey sql.NullString
 	var created, updated string
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Title, &issue, &t.State, &blockReason, &blockedFrom, &t.Reason.Detail,
-		&t.PlanRevision, &createdBy, &created, &updated, &t.Version)
+		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &localKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, domain.ErrNotFound
 	}
 	if err != nil {
 		return t, fmt.Errorf("reading task: %w", err)
 	}
-	t.YouTrackIssue, t.CreatedBy = issue.String, createdBy.String
+	t.YouTrackIssue, t.CreatedBy, t.LocalIssueID = issue.String, createdBy.String, localIssue.String
+	t.LocalIssueKey = localKey.String
 	t.BlockReason, t.BlockedFrom = domain.WaitReason(blockReason.String), domain.TaskState(blockedFrom.String)
 	t.Reason.Code = t.BlockReason
 	if t.CreatedAt, err = parseTS(created); err == nil {
 		t.UpdatedAt, err = parseTS(updated)
+	}
+	if err == nil && blockedAt.Valid {
+		t.BlockedAt, err = parseTS(blockedAt.String)
 	}
 	if err != nil {
 		return t, fmt.Errorf("reading task %s: %w", t.ID, err)
@@ -86,14 +95,24 @@ func scanTask(row scanner) (domain.Task, error) {
 	return t, nil
 }
 
+// blockedAt stores the time a task became BLOCKED (NULL when it is not).
+func blockedAt(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return ts(t)
+}
+
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
-		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt))
+		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
+		blockedAt(t.BlockedAt))
 	switch {
-	case db.IsUniqueViolation(err) && strings.Contains(err.Error(), "youtrack_issue"):
+	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
+		strings.Contains(err.Error(), "local_issue_id")):
 		return app.ErrDuplicateIssue
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -106,23 +125,41 @@ func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	return nil
 }
 
+// TaskByLocalIssue loads a local card's task (KIN-242).
+func (r *Repository) TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error) {
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE local_issue_id = ?",
+		issueID))
+}
+
+// UnlinkLocalIssue lets a finished task go of its card (a new task of the card takes it).
+func (r *Repository) UnlinkLocalIssue(ctx context.Context, taskID string) error {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, "UPDATE tasks SET local_issue_id = NULL WHERE id = ?", taskID)
+	if err := oneRow(res, err, "unlinking the card"); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return domain.ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
 // Task loads a task.
 func (r *Repository) Task(ctx context.Context, id string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskCols+" FROM tasks WHERE id = ?", id))
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE id = ?", id))
 }
 
 // TaskByIssue loads the project's task for a YouTrack issue.
 func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) {
-	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskCols+
-		" FROM tasks WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
+	return scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+
+		" FROM tasks t WHERE project_id = ? AND youtrack_issue = ?", projectID, youtrackIssue))
 }
 
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SaveTask(ctx context.Context, t *domain.Task) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE tasks SET title = ?, state = ?, block_reason = ?, blocked_from = ?,
-		reason = ?, plan_revision = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
 		t.Title, t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom), t.Reason.Detail, t.PlanRevision,
-		ts(t.UpdatedAt), t.ID, t.Version)
+		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.ID, t.Version)
 	if err := oneRow(res, err, "saving task"); err != nil {
 		return err
 	}
@@ -261,10 +298,36 @@ func (r *Repository) loadExecution(ctx context.Context, q string, arg string) (d
 	return e, nil
 }
 
+const stepCols = `id, step_key, title, repository, depends_on, state, wait_reason, reason, fence, runner_id,
+	lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner, test_command, attempt_base,
+	network_holds, ci_round, ci_feedback`
+
+// scanStep reads stepCols after the leading columns lead (attempts are not read).
+func scanStep(row scanner, lead ...any) (domain.Step, error) {
+	var s domain.Step
+	var deps string
+	var wait, runner, lease, until sql.NullString
+	if err := row.Scan(append(lead, &s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
+		&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
+		&s.NetworkHolds, &s.CIRound, &s.CIFeedback)...); err != nil {
+		return s, fmt.Errorf("reading step: %w", err)
+	}
+	if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
+		return s, fmt.Errorf("reading step %s dependencies: %w", s.ID, err)
+	}
+	s.WaitReason, s.RunnerID = domain.WaitReason(wait.String), runner.String
+	var err error
+	if s.LeaseExpiresAt, err = parseNullTS(lease); err != nil {
+		return s, fmt.Errorf("reading step %s: %w", s.ID, err)
+	}
+	if s.WaitUntil, err = parseNullTS(until); err != nil {
+		return s, fmt.Errorf("reading step %s: %w", s.ID, err)
+	}
+	return s, nil
+}
+
 func (r *Repository) steps(ctx context.Context, c db.Executor, execID string) ([]domain.Step, error) {
-	rows, err := c.QueryContext(ctx, `SELECT id, step_key, title, repository, depends_on, state, wait_reason, reason,
-		fence, runner_id, lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner,
-		test_command, attempt_base, network_holds, ci_round, ci_feedback FROM workflow_steps WHERE execution_id = ? ORDER BY position`, execID)
+	rows, err := c.QueryContext(ctx, `SELECT `+stepCols+` FROM workflow_steps WHERE execution_id = ? ORDER BY position`, execID)
 	if err != nil {
 		return nil, fmt.Errorf("reading steps: %w", err)
 	}
@@ -272,23 +335,9 @@ func (r *Repository) steps(ctx context.Context, c db.Executor, execID string) ([
 	var steps []domain.Step
 	index := map[string]int{}
 	for rows.Next() {
-		var s domain.Step
-		var deps string
-		var wait, runner, lease, until sql.NullString
-		if err := rows.Scan(&s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
-			&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
-			&s.NetworkHolds, &s.CIRound, &s.CIFeedback); err != nil {
-			return nil, fmt.Errorf("reading step: %w", err)
-		}
-		if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
-			return nil, fmt.Errorf("reading step %s dependencies: %w", s.ID, err)
-		}
-		s.WaitReason, s.RunnerID = domain.WaitReason(wait.String), runner.String
-		if s.LeaseExpiresAt, err = parseNullTS(lease); err != nil {
-			return nil, fmt.Errorf("reading step %s: %w", s.ID, err)
-		}
-		if s.WaitUntil, err = parseNullTS(until); err != nil {
-			return nil, fmt.Errorf("reading step %s: %w", s.ID, err)
+		s, err := scanStep(rows)
+		if err != nil {
+			return nil, err
 		}
 		index[s.ID] = len(steps)
 		steps = append(steps, s)
@@ -419,6 +468,45 @@ func (r *Repository) RunningExecutions(ctx context.Context) ([]string, error) {
 		`SELECT id FROM executions WHERE state = 'RUNNING' ORDER BY created_at, id`)
 }
 
+// cardPriority is the priority of the card of task t; ” without a local card (it queues as normal, KIN-251). A
+// project switched to YouTrack keeps its cards, but they no longer order its work.
+const cardPriority = `coalesce((SELECT i.priority FROM tracker_issues i
+	JOIN tracker_settings s ON s.project_id = i.project_id AND s.provider = 'local' WHERE i.id = t.local_issue_id), '')`
+
+// ExecutionQueue implements app.Repository.
+func (r *Repository) ExecutionQueue(ctx context.Context) ([]app.StartEntry, error) {
+	return r.startEntries(ctx, "listing running executions", `SELECT e.id, `+cardPriority+`, e.created_at FROM executions e
+		JOIN tasks t ON t.id = e.task_id WHERE e.state = 'RUNNING' ORDER BY e.created_at, e.id`)
+}
+
+// ReadyQueue implements app.Repository.
+func (r *Repository) ReadyQueue(ctx context.Context) ([]app.StartEntry, error) {
+	return r.startEntries(ctx, "listing ready tasks", `SELECT t.id, `+cardPriority+`, t.created_at FROM tasks t
+		WHERE t.state = 'READY' ORDER BY t.created_at, t.id`)
+}
+
+// startEntries reads (id, priority, created_at) rows.
+func (r *Repository) startEntries(ctx context.Context, op, q string) ([]app.StartEntry, error) {
+	var out []app.StartEntry
+	err := each(ctx, db.Conn(ctx, r.db), q, func(rows *sql.Rows) error {
+		var e app.StartEntry
+		var created string
+		if err := rows.Scan(&e.ID, &e.Priority, &created); err != nil {
+			return err
+		}
+		var err error
+		if e.Since, err = parseTS(created); err != nil {
+			return fmt.Errorf("%s: %w", e.ID, err)
+		}
+		out = append(out, e)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	return out, nil
+}
+
 // TasksInState lists the ids of the tasks in state, oldest first.
 func (r *Repository) TasksInState(ctx context.Context, state domain.TaskState) ([]string, error) {
 	return r.ids(ctx, "listing tasks by state", `SELECT id FROM tasks WHERE state = ? ORDER BY created_at, id`, state)
@@ -437,6 +525,14 @@ func (r *Repository) ExecutionsPinnedTo(ctx context.Context, runnerID string) ([
 	return r.ids(ctx, "listing executions pinned to a runner", `SELECT DISTINCT e.id FROM executions e
 		JOIN workflow_steps s ON s.execution_id = e.id
 		WHERE e.state = 'RUNNING' AND s.pinned_runner = ? AND s.pinned_runner != '' ORDER BY e.id`, runnerID)
+}
+
+// RepositoriesInUseBy lists the repositories ("owner/name") of running executions with a step the runner holds,
+// held or pinned (KIN-168): their work branches may live only in that runner's mirrors, so a prune keeps them.
+func (r *Repository) RepositoriesInUseBy(ctx context.Context, runnerID string) ([]string, error) {
+	return r.ids(ctx, "listing repositories in use by a runner", `SELECT DISTINCT s.repository FROM workflow_steps s
+		JOIN executions e ON e.id = s.execution_id
+		WHERE e.state = 'RUNNING' AND (s.runner_id = ? OR s.pinned_runner = ?) ORDER BY 1`, runnerID, runnerID)
 }
 
 // RunnersWithWork implements app.Repo (KIN-118): runners holding a step of a running execution (as HeldSteps
@@ -505,7 +601,7 @@ func (r *Repository) RecentFailures(ctx context.Context, since time.Time) (map[s
 
 // taskWhere is the WHERE clause (on tasks aliased t) and arguments for f; ok is false when f selects nothing.
 func taskWhere(f app.TaskFilter) (string, []any, bool) {
-	if len(f.ProjectIDs) == 0 && len(f.TaskIDs) == 0 {
+	if len(f.ProjectIDs) == 0 && len(f.TaskIDs) == 0 && len(f.LocalIssueIDs) == 0 {
 		return "", nil, false
 	}
 	var conds []string
@@ -521,6 +617,7 @@ func taskWhere(f app.TaskFilter) (string, []any, bool) {
 	}
 	in("t.project_id", f.ProjectIDs)
 	in("t.id", f.TaskIDs)
+	in("t.local_issue_id", f.LocalIssueIDs)
 	states := make([]string, 0, len(f.States))
 	for _, st := range f.States {
 		states = append(states, string(st))
@@ -535,7 +632,7 @@ func (r *Repository) ListTasks(ctx context.Context, f app.TaskFilter, limit int)
 	if !ok {
 		return nil, nil
 	}
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT "+taskCols+" FROM tasks t WHERE "+where+
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE "+where+
 		" ORDER BY created_at DESC, id DESC LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("listing tasks: %w", err)
@@ -792,4 +889,10 @@ func (r *Repository) artifacts(ctx context.Context, q string, args ...any) ([]do
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// TaskTitles maps task ids to their titles in one query per batch (the alert list's names, KIN-181); unknown ids are
+// left out.
+func (r *Repository) TaskTitles(ctx context.Context, ids []string) (map[string]string, error) {
+	return db.Lookup(ctx, db.Conn(ctx, r.db), "tasks", "id", "title", ids)
 }

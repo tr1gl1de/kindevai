@@ -111,12 +111,24 @@ func hashKey(prefix string, parts ...string) string {
 	return prefix + hex.EncodeToString(h.Sum(nil))
 }
 
-func (s *Service) enqueue(ctx context.Context, topic, key string, payload any) error {
+func (s *Service) enqueueCICheck(ctx context.Context, key string, a domain.GitArtifact) error {
+	return s.enqueue(ctx, TopicCICheck, key, "", artifactRef{a.ExecutionID, a.Repository, a.Branch})
+}
+
+// enqueueMerge queues the merge gate of an execution. Several triggers may see the same green CI (the webhook and
+// the reconciliation), so the gates of one execution run one after the other: the next one finds the merge recorded
+// and asks GitHub for nothing (KIN-301).
+func (s *Service) enqueueMerge(ctx context.Context, key, executionID string) error {
+	return s.enqueue(ctx, TopicMerge, key, "merge/"+executionID, mergePayload{executionID})
+}
+
+func (s *Service) enqueue(ctx context.Context, topic, key, ordering string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: topic, Key: key, Payload: b}); err != nil {
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: topic, Key: key, Payload: b,
+		OrderingKey: ordering}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil
@@ -138,7 +150,7 @@ func (s *Service) CIEvent(ctx context.Context, repository, branch, headSHA, deli
 			continue
 		}
 		key := hashKey("ci-check/", delivery, a.ExecutionID, a.Repository, a.Branch, headSHA)
-		if err := s.enqueue(ctx, TopicCICheck, key, artifactRef{a.ExecutionID, a.Repository, a.Branch}); err != nil {
+		if err := s.enqueueCICheck(ctx, key, a); err != nil {
 			return true, err
 		}
 	}
@@ -159,7 +171,7 @@ func (s *Service) ReconcileCI(ctx context.Context) error {
 		}
 		for _, a := range arts {
 			key := hashKey("ci-check/", "reconcile", window, a.ExecutionID, a.Repository, a.Branch, a.HeadSHA)
-			if err := s.enqueue(ctx, TopicCICheck, key, artifactRef{a.ExecutionID, a.Repository, a.Branch}); err != nil {
+			if err := s.enqueueCICheck(ctx, key, a); err != nil {
 				return err
 			}
 		}
@@ -252,11 +264,11 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 					return err
 				}
 			}
-			return s.enqueue(ctx, TopicMerge, hashKey("merge/", d.Key), mergePayload{cur.ExecutionID})
+			return s.enqueueMerge(ctx, hashKey("merge/", d.Key), cur.ExecutionID)
 		case domain.CIPending:
 			if t.State == domain.TaskVerifying && cur.CIWaivedOnHead() {
 				// The Owner merges this head without CI (KIN-113): the merge gate, not another block.
-				return s.enqueue(ctx, TopicMerge, hashKey("merge/", d.Key), mergePayload{cur.ExecutionID})
+				return s.enqueueMerge(ctx, hashKey("merge/", d.Key), cur.ExecutionID)
 			}
 			if t.State != domain.TaskVerifying || cur.NoChecksFor(now) < domain.NoCIBlockAfter {
 				return nil
@@ -268,7 +280,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 			if err := s.blockOnCI(ctx, &t, why); err != nil {
 				return err
 			}
-			return s.record(ctx, mergeEntry(t, cur, KindCIMissing, why))
+			return s.record(ctx, withReasonCode(mergeEntry(t, cur, KindCIMissing, why), ReasonNoCI))
 		}
 		return nil
 	})
@@ -355,14 +367,15 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return nil
 		}
 		now := s.now()
-		why := ""
+		why, code := "", ""
 		if ok, err := s.Integrate.IntegrateDevApproved(ctx, t.ID); err != nil {
 			return err
 		} else if !ok {
 			why = fmt.Sprintf("integrate_dev is not approved: the Owner approves the merge of this plan revision into %s", next.PRBase)
+			code = ReasonIntegrateDevNotApproved
 		}
 		if pub, ok := e.Step(next.StepID).Published(); !ok || pub.HeadSHA != next.HeadSHA {
-			why = "the pull request's head is not the reviewed and published commit"
+			why, code = "the pull request's head is not the reviewed and published commit", ReasonHeadNotPublished
 		}
 		if why != "" {
 			if !next.MergeHeld(why, now) {
@@ -371,7 +384,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			if err := s.ChangeSets.SaveArtifact(ctx, *next); err != nil {
 				return err
 			}
-			return s.record(ctx, mergeEntry(t, *next, KindMergeHeld, why))
+			return s.record(ctx, withReasonCode(mergeEntry(t, *next, KindMergeHeld, why), code))
 		}
 		target = *next
 		req = MergeRequest{ProjectID: t.ProjectID, Repository: next.Repository, Number: next.PRNumber,
@@ -394,7 +407,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if !st.NoChecks || st.State != domain.CIPending {
 			key := hashKey("ci-check/", "waiver", d.Key, target.Repository, target.Branch, target.HeadSHA)
 			return s.Tx.InTx(ctx, func(ctx context.Context) error {
-				return s.enqueue(ctx, TopicCICheck, key, artifactRef{target.ExecutionID, target.Repository, target.Branch})
+				return s.enqueueCICheck(ctx, key, target)
 			})
 		}
 	}
@@ -452,8 +465,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return serr
 		}
 		if !domain.AllMerged(arts) {
-			return s.enqueue(ctx, TopicMerge, hashKey("merge/", "after", e.ID, a.Repository, a.Branch, a.HeadSHA),
-				mergePayload{e.ID})
+			return s.enqueueMerge(ctx, hashKey("merge/", "after", e.ID, a.Repository, a.Branch, a.HeadSHA), e.ID)
 		}
 		if t.State != domain.TaskVerifying || !currentRun(e, t) {
 			return nil
@@ -465,7 +477,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if serr := s.saveTask(ctx, &t); serr != nil {
 			return serr
 		}
-		return s.finished(ctx, from, t)
+		return s.finishedAs(ctx, from, t, EventMerged) // KIN-144: "merged" replaces "completed"
 	})
 }
 
@@ -525,6 +537,22 @@ func mergeEntry(t domain.Task, a domain.GitArtifact, kind, why string) auditapp.
 	}
 	return auditapp.Entry{Actor: auditapp.System(), Kind: kind, ProjectID: t.ProjectID,
 		Subject: auditSubjectTaskPrefix + t.ID, Details: d}
+}
+
+// Reason codes of the merge gate's audit events (detail reasonCode, KIN-204): the audit view translates them; the
+// English reason text stays beside them as the fallback.
+const (
+	ReasonIntegrateDevNotApproved = "integrate_dev_not_approved"
+	ReasonHeadNotPublished        = "head_not_published"
+	ReasonNoCI                    = "no_ci"
+)
+
+// withReasonCode adds the reason's code to an audit entry's details.
+func withReasonCode(e auditapp.Entry, code string) auditapp.Entry {
+	if code != "" {
+		e.Details["reasonCode"] = code
+	}
+	return e
 }
 
 func cutRunes(s string, n int) string {

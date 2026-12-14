@@ -18,29 +18,33 @@ type fakeIssueSync struct {
 	states   []string          // key=state
 	articles []string          // key article section
 	pub      Publication
+	refs     []domain.IssueRef // the issue of every write, in order
 }
 
-func (f *fakeIssueSync) Comment(_ context.Context, key, _, _, issueID, text string) error {
+func (f *fakeIssueSync) Comment(_ context.Context, key, _, _ string, issue domain.IssueRef, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.comments == nil {
 		f.comments = map[string]string{}
 	}
-	f.comments[key] = issueID + "\n" + text
+	f.comments[key] = issue.Key + "\n" + text
+	f.refs = append(f.refs, issue)
 	return nil
 }
 
-func (f *fakeIssueSync) State(_ context.Context, key, _, _, _, state string) error {
+func (f *fakeIssueSync) State(_ context.Context, key, _, _ string, issue domain.IssueRef, state string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.states = append(f.states, key+"="+state)
+	f.refs = append(f.refs, issue)
 	return nil
 }
 
-func (f *fakeIssueSync) Article(_ context.Context, key, _, _, _, article, section, _ string) error {
+func (f *fakeIssueSync) Article(_ context.Context, key, _, _ string, issue domain.IssueRef, article, section, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.articles = append(f.articles, key+" "+article+" "+section)
+	f.refs = append(f.refs, issue)
 	return nil
 }
 

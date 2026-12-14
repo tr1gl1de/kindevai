@@ -8,7 +8,6 @@ import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
-import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/api";
@@ -22,6 +21,8 @@ import {
   useSaveNetworkProfile,
 } from "./api";
 import "./network.css";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 /** CLI roles a profile can be assigned to (the most specific level). */
 export const cliRoles = ["claude", "codex", "zcode"] as const;
@@ -95,7 +96,7 @@ export function NetworkPage() {
   return (
     <>
       <PageHeading>{t("network.title")}</PageHeading>
-      <p className="muted">{t("network.intro")}</p>
+      <Intro text={t("network.intro")} more={t("network.introMore")} />
       <section aria-labelledby="profiles-title" className="section">
         <h2 id="profiles-title">{t("network.profiles")}</h2>
         {profiles.isPending && <Loading />}
@@ -482,7 +483,7 @@ function Assignments({ profiles }: { profiles: NetworkProfile[] }) {
   return (
     <section aria-labelledby="assign-title" className="section">
       <h2 id="assign-title">{t("network.assignments")}</h2>
-      <p className="muted">{t("network.assignmentsIntro")}</p>
+      <Intro text={t("network.assignmentsIntro")} more={t("network.assignmentsIntroMore")} />
       {assignments.isPending && <Loading />}
       {assignments.isError && <ErrorState message={errorMessage(t, assignments.error)} onRetry={() => void assignments.refetch()} />}
       {assignments.isSuccess && (
@@ -503,7 +504,7 @@ function TestStatus({ test }: { test: NetworkTest }) {
 }
 
 function TestNetwork({ profiles }: { profiles: NetworkProfile[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const runners = useRunners();
   const tests = useNetworkTests();
   const request = useRequestNetworkTest();
@@ -587,7 +588,7 @@ function TestNetwork({ profiles }: { profiles: NetworkProfile[] }) {
                   </>
                 )}
                 <dt>{t("network.checkedAt")}</dt>
-                <dd>{formatDateTime(x.completedAt ?? x.requestedAt, i18n.language)}</dd>
+                <dd><RelativeTime iso={x.completedAt ?? x.requestedAt} /></dd>
               </dl>
               {x.checks.length > 0 && (
                 <ul className="checks">

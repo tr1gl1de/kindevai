@@ -9,27 +9,46 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// MockScenarios are the mock agent's behaviours (KIN-23); the mock planner names its step after the scenario.
+// MockScenarios are the mock agent's behaviours (KIN-23); the mock plan's step key names the scenario (MockStepKey).
 var MockScenarios = []string{"success", "fail", "flaky", "crash", "hang", "gate", "scope"}
 
-// MockScope is the scope of the mock plan's step: the mock agent's own directory (the scope scenario also writes
+// mockStepKeys are the step keys of the mock plan per scenario (KIN-184): product-like names, so a demo never shows a
+// raw scenario value; MockScenarioOf reads the scenario back when the step is assigned.
+var mockStepKeys = map[string]string{"success": "implement", "fail": "failing-step", "flaky": "flaky-step",
+	"crash": "crashing-step", "hang": "long-step", "gate": "gated-step", "scope": "out-of-scope"}
+
+// MockStepKey is the step key of the mock plan of scenario ("" for an unknown scenario).
+func MockStepKey(scenario string) string { return mockStepKeys[scenario] }
+
+// MockScenarioOf is the scenario of a mock plan's step key: "success" for any key that names no other scenario.
+func MockScenarioOf(stepKey string) string {
+	for sc, k := range mockStepKeys {
+		if k == stepKey || sc == stepKey {
+			return sc
+		}
+	}
+	return "success"
+}
+
+// MockScope is the scope of the mock plan's step: the demo agent's own directory (the scope scenario also writes
 // outside it, KIN-51).
-const MockScope = "mock"
+const MockScope = "demo"
 
 // MockPlanner is the author of mock plans.
 const MockPlanner = "mock-planner"
 
-// MockPlan is the fixed plan of a mock run: one step on the project's first repository (scope MockScope), run by the mock agent
-// with the scenario (no AI). Its proposed risk is L1; the Policy Evaluator may still raise it.
-func MockPlan(repos []string, scenario string) (domain.Plan, error) {
+// MockPlan is the fixed plan of a mock run: one step on the project's first repository (scope MockScope), run by the
+// mock agent with the scenario (no AI). Summary and step read as the task itself (KIN-184: no mock jargon on a demo
+// stage); its proposed risk is L1, the Policy Evaluator may still raise it.
+func MockPlan(repos []string, scenario, title string) (domain.Plan, error) {
 	if !slices.Contains(MockScenarios, scenario) {
 		return domain.Plan{}, &domain.ValidationError{Field: "scenario", Code: "scenario_unknown"}
 	}
 	if len(repos) == 0 {
 		return domain.Plan{}, &domain.ValidationError{Field: "projectId", Code: "repository_required"}
 	}
-	return domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: "Mock execution, scenario " + scenario + " (no AI)",
-		Steps: []domain.PlanStep{{Key: scenario, Title: "Mock agent: " + scenario, Repository: repos[0],
+	return domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: title,
+		Steps: []domain.PlanStep{{Key: MockStepKey(scenario), Title: title, Repository: repos[0],
 			Scope: []string{MockScope}}}}, nil
 }
 
@@ -48,11 +67,11 @@ func (s *Service) RunMock(ctx context.Context, p auth.Principal, taskID, scenari
 	if err != nil {
 		return domain.Task{}, err
 	}
-	plan, err := MockPlan(repos, scenario)
+	plan, err := MockPlan(repos, scenario, t.Title)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if t.State == domain.TaskCreated {
+	if t.State == domain.TaskCreated || t.State == domain.TaskFailed { // a failed task is planned again (KIN-184)
 		if _, err := s.StartAnalysis(ctx, taskID); err != nil {
 			return domain.Task{}, err
 		}

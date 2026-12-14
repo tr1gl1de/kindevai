@@ -221,3 +221,21 @@ func TestAgentRequestAttachments(t *testing.T) {
 		}
 	}
 }
+
+// AC (KIN-132): the outbox is an absolute clean path outside the worktree (and the worktree not inside it).
+func TestAgentRequestOutputs(t *testing.T) {
+	t.Parallel()
+	ok := AgentRequest{Agent: AgentClaude, Workdir: "/data/wt/S1", PromptFile: "/data/att/S1/prompt.md", Timeout: time.Minute,
+		Outputs: "/data/att/S1/outputs"}
+	if err := ok.Check(); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	for name, out := range map[string]string{"in worktree": "/data/wt/S1/out", "holds worktree": "/data",
+		"relative": "outputs", "unclean": "/data/att/S1/../S2", "newline": "/data/att/S1/out\nputs", "quote": `/data/a"b`} {
+		r := ok
+		r.Outputs = out
+		if r.Check() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

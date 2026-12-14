@@ -1,0 +1,88 @@
+import { expect, test, type Page } from "@playwright/test";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+
+// KIN-266: "Add runner" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
+// this panel's address, the token copied from the dialog, the machine appearing, its approval, and online. The runner is
+// revoked at the end, so it takes no work from the other flows.
+test.use({ actionTimeout: 15_000, permissions: ["clipboard-read", "clipboard-write"] });
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const agent = path.join(repo, "bin", "ai-runner");
+let dir = "";
+let daemon: ChildProcess | undefined;
+
+test.beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "kindevai-add-runner-"));
+});
+test.afterEach(async () => {
+  if (daemon && daemon.exitCode === null) {
+    const gone = new Promise((r) => daemon!.once("exit", r));
+    daemon.kill("SIGTERM");
+    await gone;
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function signIn(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use login and password" }).click();
+  await page.getByLabel("Login").fill(DEMO_LOGIN);
+  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+}
+
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+test("add a runner: copy the command, paste the token, approve, online", async ({ page, baseURL }) => {
+  await signIn(page);
+  await page.goto("/runners");
+  await page.getByRole("button", { name: "Add runner" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add runner" });
+
+  await dialog.getByRole("button", { name: "Copy command" }).click();
+  await expect(page.getByText("Copied to the clipboard.")).toBeVisible();
+  const command = await clipboard(page);
+  expect(command).toContain(`install.sh | sh -s -- runner --server ${baseURL}`);
+  await dialog.getByRole("button", { name: "Copy token" }).click();
+  await expect.poll(() => clipboard(page)).not.toBe(command);
+  const token = await clipboard(page);
+  expect(command).not.toContain(token);
+
+  // A phone: nothing wider than the screen, also with the options open.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await dialog.getByText("Other system or options").click();
+  await dialog.getByText("System service (sudo)").click();
+  await expect(dialog.getByText(/\| sudo sh -s -- runner/)).toBeVisible();
+  expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // What install.sh runs on the machine.
+  const tokenFile = path.join(dir, "token");
+  writeFileSync(tokenFile, token, { mode: 0o600 });
+  const data = path.join(dir, "data");
+  await promisify(execFile)(agent, ["enroll", "--server", baseURL!, "--data-dir", data, "--token-file", tokenFile]);
+  await expect(dialog.getByText(/is registered\. Approve it/)).toBeVisible();
+  const { stdout } = await promisify(execFile)(agent, ["fingerprint", "--data-dir", data]);
+  await expect(dialog.locator(".fingerprint")).toHaveText(/SHA256:\S+/.exec(stdout)![0]);
+
+  await dialog.getByRole("checkbox").first().check();
+  await dialog.getByRole("button", { name: "Approve runner" }).click();
+  await expect(dialog.getByText(/is approved\. Waiting/)).toBeVisible();
+  // It accepts no project's work and sees no AI CLI or login of the machine the test runs on.
+  daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
+  await expect(dialog.getByText(/is online and ready for work/)).toBeVisible({ timeout: 60_000 });
+
+  const href = await dialog.getByRole("link", { name: "Open runner" }).getAttribute("href");
+  const revoked = await page.request.post(`/api${href}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
+  expect(revoked.ok()).toBe(true);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+});

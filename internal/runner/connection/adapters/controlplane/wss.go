@@ -67,40 +67,45 @@ func (c *Client) Dial(ctx context.Context, server domain.ServerURL, answer func(
 		return nil, domain.ErrUnsupportedProtocol
 	}
 	conn.SetReadLimit(protocol.MaxMessageBytes)
-	if err := handshake(hctx, conn, answer); err != nil {
+	auth, err := handshake(hctx, conn, answer)
+	if err != nil {
 		_ = conn.CloseNow()
 		return nil, err
 	}
-	return &link{conn: conn}, nil
+	return &link{conn: conn, auth: auth}, nil
 }
 
-func handshake(ctx context.Context, conn *websocket.Conn, answer func(app.Challenge) (app.Answer, error)) error {
+func handshake(ctx context.Context, conn *websocket.Conn, answer func(app.Challenge) (app.Answer, error)) (protocol.Authorized, error) {
+	var auth protocol.Authorized
 	env, err := readEnvelope(ctx, conn)
 	if err != nil {
-		return err
+		return auth, err
 	}
 	var ch protocol.Challenge
 	if env.Type != protocol.TypeChallenge || json.Unmarshal(env.Payload, &ch) != nil {
 		_ = conn.Close(protocol.CloseProtocolError, "expected "+protocol.TypeChallenge)
-		return fmt.Errorf("%w: expected %s", ErrUnexpected, protocol.TypeChallenge)
+		return auth, fmt.Errorf("%w: expected %s", ErrUnexpected, protocol.TypeChallenge)
 	}
 	a, err := answer(app.Challenge(ch))
 	if err != nil {
-		return err
+		return auth, err
 	}
 	if err := writeEnvelope(ctx, conn, protocol.TypeAuthenticate, protocol.Authenticate{Version: protocol.ProtocolVersion,
 		RunnerID: a.RunnerID, Fingerprint: a.Fingerprint, Signature: base64.StdEncoding.EncodeToString(a.Signature)}); err != nil {
-		return closeError(err)
+		return auth, closeError(err)
 	}
 	env, err = readEnvelope(ctx, conn)
 	if err != nil {
-		return err
+		return auth, err
 	}
 	if env.Type != protocol.TypeAuthorized {
 		_ = conn.Close(protocol.CloseProtocolError, "expected "+protocol.TypeAuthorized)
-		return fmt.Errorf("%w: expected %s", ErrUnexpected, protocol.TypeAuthorized)
+		return auth, fmt.Errorf("%w: expected %s", ErrUnexpected, protocol.TypeAuthorized)
 	}
-	return nil
+	// The payload is informational (granted capabilities, the terminal key); an unreadable one leaves it empty,
+	// which only means no terminal grant can verify.
+	_ = json.Unmarshal(env.Payload, &auth)
+	return auth, nil
 }
 
 func readEnvelope(ctx context.Context, conn *websocket.Conn) (protocol.Envelope, error) {
@@ -178,8 +183,12 @@ func dialError(server domain.ServerURL, resp *http.Response, err error) error {
 // link is an authorized connection. Without a handler any message from the Control Plane is a protocol error.
 type link struct {
 	conn    *websocket.Conn
+	auth    protocol.Authorized
 	handler func(ctx context.Context, env protocol.Envelope) error
 }
+
+// Authorized is the Control Plane's runner.authorized of this connection (the terminal key, KIN-138).
+func (l *link) Authorized() protocol.Authorized { return l.auth }
 
 var _ app.Conn = (*link)(nil)
 

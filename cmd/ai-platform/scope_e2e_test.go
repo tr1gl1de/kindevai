@@ -25,7 +25,7 @@ import (
 
 // Scope enforcement end to end (KIN-51): the Control Plane of the KIN-23 e2e tests with the scope check wired like
 // `serve`, a runner with real git worktrees (KIN-29) cloned from a local origin, and the mock agent's scope
-// scenario, whose first attempt writes outside.txt beyond the mock plan's scope "mock".
+// scenario, whose first attempt writes outside.txt beyond the mock plan's scope "demo".
 
 // scopeGit runs the system git with a fixed identity and no user configuration.
 func scopeGit(t *testing.T, dir string, args ...string) string {
@@ -154,7 +154,7 @@ func TestChangesBeyondTheScopeStopTheRunningStep(t *testing.T) {
 		t.Fatalf("attempts %+v", st.Attempts)
 	}
 	req := cp.scopeRequest(t, task)
-	if !slices.Equal(req.Paths, []string{"outside.txt"}) || req.StepKey != "scope" {
+	if !slices.Equal(req.Paths, []string{"outside.txt"}) || req.StepKey != "out-of-scope" {
 		t.Fatalf("approval %+v", req.Approval)
 	}
 	// The process was stopped without being released: its end reaches the Control Plane as a stale report.
@@ -181,7 +181,7 @@ func TestChangesBeyondTheScopeStopTheRunningStep(t *testing.T) {
 	}
 	branch := scopeGit(t, filepath.Join(r.dir, "repos", "acme", "app.git"), "ls-tree", "--name-only", "-r",
 		"refs/heads/feature/"+task+"--"+st.ID)
-	if !strings.Contains(branch, "outside.txt") || !strings.Contains(branch, "mock/scope.txt") {
+	if !strings.Contains(branch, "outside.txt") || !strings.Contains(branch, "demo/scope.txt") {
 		t.Fatalf("branch files:\n%s", branch)
 	}
 }

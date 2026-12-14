@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { AgentCli } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -35,6 +37,30 @@ export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
     }
   }
 
+  type Row = NonNullable<typeof settings.data>["agents"][number];
+  const columns: Column<Row>[] = [
+    { key: "cli", header: t("agents.cliColumn"), render: (a) => <strong>{t(`agents.cli_${a.agent}`)}</strong> },
+    { key: "global", header: t("agents.globalColumn"), render: (a) => t(a.global ? "agents.enabled" : "agents.disabledGlobally") },
+    {
+      key: "project",
+      header: t("agents.projectColumn"),
+      render: (a) => <span className="badge">{t(a.effective ? "agents.inUse" : "agents.notInUse")}</span>,
+    },
+    {
+      key: "actions",
+      header: t("agents.actionsColumn"),
+      render: (a) => {
+        const cli = t(`agents.cli_${a.agent}`);
+        if (!a.global && !a.project.enabled) return <span className="muted">{t("agents.ownerOnly")}</span>;
+        return (
+          <Button variant="ghost" size="sm" disabled={toggle.isPending} onClick={() => void flip(a.agent, !a.project.enabled)}>
+            {t(a.project.enabled ? "agents.disableInProject" : "agents.enableInProject", { cli })}
+          </Button>
+        );
+      },
+    },
+  ];
+
   return (
     <section aria-labelledby="project-agents-title" className="page-section">
       <h2 id="project-agents-title">{t("agents.projectTitle")}</h2>
@@ -49,62 +75,12 @@ export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
       ) : (
         <>
           <FormAlert message={error} />
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t("agents.cliColumn")}</th>
-                  <th scope="col">{t("agents.globalColumn")}</th>
-                  <th scope="col">{t("agents.projectColumn")}</th>
-                  <th scope="col">{t("agents.actionsColumn")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {settings.data.agents.map((a) => {
-                  const cli = t(`agents.cli_${a.agent}`);
-                  const blocked = !a.global && !a.project.enabled;
-                  return (
-                    <tr key={a.agent}>
-                      <th scope="row">{cli}</th>
-                      <td>
-                        {t(
-                          a.global
-                            ? "agents.enabled"
-                            : "agents.disabledGlobally",
-                        )}
-                      </td>
-                      <td>
-                        <span className="badge">
-                          {t(a.effective ? "agents.inUse" : "agents.notInUse")}
-                        </span>
-                      </td>
-                      <td>
-                        {blocked ? (
-                          <span className="muted">{t("agents.ownerOnly")}</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="button subtle"
-                            disabled={toggle.isPending}
-                            onClick={() =>
-                              void flip(a.agent, !a.project.enabled)
-                            }
-                          >
-                            {t(
-                              a.project.enabled
-                                ? "agents.disableInProject"
-                                : "agents.enableInProject",
-                              { cli },
-                            )}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            caption={t("agents.projectTitle")}
+            columns={columns}
+            rows={settings.data.agents}
+            rowKey={(a) => a.agent}
+          />
           <h3>{t("agents.bindingsTitle")}</h3>
           <p className="muted">{t("agents.projectBindingsIntro")}</p>
           <BindingsEditor

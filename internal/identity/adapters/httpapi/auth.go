@@ -24,6 +24,9 @@ var publicAPI = map[string]bool{
 	"/api/setup":        true,
 	"/api/auth/login":   true,
 	"/api/auth/logout":  true,
+	// Owner recovery (KIN-149): the holder of the link printed on the host shell; rate limited per address.
+	"/api/auth/recover/preview": true,
+	"/api/auth/recover":         true,
 	// Invitation holders have no account yet; both endpoints are rate limited per client address.
 	"/api/invitations/preview": true,
 	"/api/invitations/accept":  true,
@@ -31,6 +34,16 @@ var publicAPI = map[string]bool{
 	"/api/telegram/login":        true,
 	"/api/telegram/link/preview": true,
 	"/api/telegram/link/confirm": true,
+	// Telegram Login on the website proves identity with a signed tgAuthResult (rate limited); methods feed the
+	// login page.
+	"/api/auth/telegram-web/login": true,
+	"/api/auth/methods":            true,
+	// KIN-203: the session probe answers a signed-out visitor with 200 {authenticated:false} (no failed request in
+	// the sign-in page's console); it reveals nothing beyond what the caller's own cookie proves.
+	"/api/auth/session": true,
+	// Passkey sign-in (KIN-150) proves identity with a WebAuthn assertion; rate limited per address with password login.
+	"/api/auth/passkeys/login/begin":  true,
+	"/api/auth/passkeys/login/finish": true,
 	// A new runner has only its one-time enrollment token (runners context; rate limited per client address).
 	"/api/runners/enroll": true,
 	// YouTrack calls the intake webhook with its shared secret (integrations context; rate limited per address).
@@ -50,6 +63,16 @@ type AuthHandler struct {
 // sessionKey carries the token hash of the session that authenticated the request.
 type sessionKey struct{}
 
+// authFailedKey marks a public request whose session cookie could not be checked (a database error), so the
+// session probe does not mistake it for a signed-out visitor.
+type authFailedKey struct{}
+
+// SessionStatus is the response of GET /api/auth/session: whether the caller is signed in, and as whom.
+type SessionStatus struct {
+	Authenticated bool      `json:"authenticated"`
+	User          *UserView `json:"user,omitempty"`
+}
+
 // LoginRequest is the body of POST /api/auth/login.
 type LoginRequest struct {
 	Login    string `json:"login"`
@@ -62,6 +85,7 @@ type UserView struct {
 	Login              string `json:"login"`
 	Role               string `json:"role"`
 	MustChangePassword bool   `json:"mustChangePassword"`
+	HasPassword        bool   `json:"hasPassword"` // false: the account page offers "set a password" (KIN-170)
 }
 
 // allowedDuringPasswordChange are the protected paths a user with a temporary password may call.
@@ -77,7 +101,8 @@ type LoginResult struct {
 }
 
 func view(u domain.User) UserView {
-	return UserView{ID: u.ID, Login: string(u.Login), Role: string(u.Role), MustChangePassword: u.MustChangePassword}
+	return UserView{ID: u.ID, Login: string(u.Login), Role: string(u.Role), MustChangePassword: u.MustChangePassword,
+		HasPassword: u.HasPassword()}
 }
 
 // Register mounts the routes.
@@ -85,6 +110,7 @@ func (h *AuthHandler) Register(mux *http.ServeMux) {
 	mux.Handle("/api/auth/login", httpx.Allow([]string{http.MethodPost}, h.login))
 	mux.Handle("/api/auth/logout", httpx.Allow([]string{http.MethodPost}, h.logout))
 	mux.Handle("/api/auth/me", httpx.Allow([]string{http.MethodGet}, h.me))
+	mux.Handle("/api/auth/session", httpx.Allow([]string{http.MethodGet}, h.session))
 }
 
 func (h *AuthHandler) logger() *slog.Logger {
@@ -103,6 +129,8 @@ func (h *AuthHandler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		public := publicAPI[r.URL.Path]
+		// KIN-176: a sign-in on this request stores the browser and the client's network with the new session.
+		r = r.WithContext(app.WithSessionClient(r.Context(), domain.NewSessionClient(r.UserAgent(), httpx.ClientIP(r))))
 		// The password session wins; the Mini App session is the fallback (see TelegramSessionCookie).
 	cookies:
 		for _, name := range []string{SessionCookie, TelegramSessionCookie} {
@@ -115,13 +143,14 @@ func (h *AuthHandler) Middleware(next http.Handler) http.Handler {
 			case err == nil:
 				ctx := auth.WithPrincipal(r.Context(), auth.Principal{
 					UserID: u.ID, Login: string(u.Login), Owner: u.Role == domain.RoleOwner,
-					MustChangePassword: u.MustChangePassword,
+					MustChangePassword: u.MustChangePassword, HasPassword: u.HasPassword(),
 				})
 				r = r.WithContext(context.WithValue(ctx, sessionKey{}, domain.HashSessionToken(c.Value)))
 			case errors.Is(err, domain.ErrUnauthenticated):
 				continue
 			case public: // health, setup and login keep working while the database hiccups
 				h.logger().Warn("authenticating session on a public path", "err", err)
+				r = r.WithContext(context.WithValue(r.Context(), authFailedKey{}, true))
 			default:
 				h.logger().Error("authenticating session", "err", err)
 				httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -227,9 +256,30 @@ func (h *AuthHandler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
+	httpx.WriteJSON(w, http.StatusOK, principalView(p))
+}
+
+// session is the web app's session probe (KIN-203): the same user as /api/auth/me, but a signed-out caller is an
+// expected state (200, authenticated false), not an error.
+func (h *AuthHandler) session(w http.ResponseWriter, r *http.Request) {
+	if failed, _ := r.Context().Value(authFailedKey{}).(bool); failed {
+		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteJSON(w, http.StatusOK, SessionStatus{})
+		return
+	}
+	u := principalView(p)
+	httpx.WriteJSON(w, http.StatusOK, SessionStatus{Authenticated: true, User: &u})
+}
+
+func principalView(p auth.Principal) UserView {
 	role := domain.RoleUser
 	if p.Owner {
 		role = domain.RoleOwner
 	}
-	httpx.WriteJSON(w, http.StatusOK, UserView{ID: p.UserID, Login: p.Login, Role: string(role), MustChangePassword: p.MustChangePassword})
+	return UserView{ID: p.UserID, Login: p.Login, Role: string(role), MustChangePassword: p.MustChangePassword,
+		HasPassword: p.HasPassword}
 }

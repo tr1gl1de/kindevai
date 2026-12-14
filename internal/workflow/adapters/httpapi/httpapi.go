@@ -15,6 +15,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -23,6 +24,8 @@ import (
 type Handler struct {
 	Service *app.Service
 	Logger  *slog.Logger
+	// ShareLimiter bounds the requests to /s/ per client address (KIN-133); nil: no limit.
+	ShareLimiter *ratelimit.Limiter
 }
 
 // TaskView is a task in the list and the details.
@@ -30,13 +33,28 @@ type TaskView struct {
 	ID            string    `json:"id"`
 	ProjectID     string    `json:"projectId"`
 	Title         string    `json:"title"`
-	YouTrackIssue string    `json:"youtrackIssue,omitempty"`
+	YouTrackIssue string    `json:"youtrackIssue,omitempty"` // deprecated: read issue (kept for one release)
+	Issue         *IssueRef `json:"issue,omitempty"`
 	State         string    `json:"state"`
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// IssueRef is the tracker issue a task came from (KIN-240): provider youtrack or local and the issue's key.
+type IssueRef struct {
+	Provider string `json:"provider"`
+	Key      string `json:"key"`
+	Href     string `json:"href,omitempty"`
+}
+
+func issueRef(r domain.IssueRef) *IssueRef {
+	if r.IsZero() {
+		return nil
+	}
+	return &IssueRef{Provider: string(r.Provider), Key: r.Key}
 }
 
 // AgentTimeView is a sum of agent time: milliseconds and none | running | complete | incomplete.
@@ -313,6 +331,8 @@ type DetailView struct {
 	// KIN-38: the YouTrack write-back (null without an issue) and the documentation decision (null when none).
 	Publication *PublicationView `json:"publication"`
 	Docs        *DocsView        `json:"docs"`
+	// Artifacts are the files the task's attempts returned (KIN-131), newest first; each names its step and fence.
+	Artifacts []ArtifactView `json:"artifacts"`
 }
 
 // PublicationView is the task's YouTrack write-back: pending writes are awaiting publication (retried while
@@ -531,6 +551,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	h.registerDiscussion(mux)
 	h.registerAttachments(mux)
+	h.registerArtifacts(mux)
+	h.registerShares(mux) // KIN-133
 }
 
 func (h *Handler) now() time.Time { return h.Service.Now().UTC() }
@@ -571,7 +593,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 }
 
 func taskView(t domain.Task) TaskView {
-	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue, State: string(t.State),
+	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
+		Issue: issueRef(t.Issue()), State: string(t.State),
 		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
 }
@@ -640,7 +663,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
-		Docs: docsView(d.Docs)}
+		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts)}
 	if d.Revision != nil {
 		v.Revision = revisionView(*d.Revision)
 	}

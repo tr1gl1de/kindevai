@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -75,6 +75,15 @@ type tgEnv struct {
 	clock *clock
 	vault *memVault
 	logs  *bytes.Buffer
+	// step-up (KIN-137)
+	stepUp *app.StepUpService
+	asked  *memNotifier
+	authn  *AuthHandler
+	// accounts is the password-change handler (KIN-170 first password)
+	accounts *AccountsHandler
+	// Telegram Login on the website (KIN-148)
+	tg         *app.TelegramService
+	webLimiter *ratelimit.Limiter // per address
 }
 
 // initData signs Mini App launch data like Telegram does (HMAC-SHA256 with key HMAC("WebAppData", bot token)).
@@ -107,14 +116,13 @@ func (e *tgEnv) initData(t *testing.T, tgID int64, name, startParam string) stri
 
 func telegramStack(t *testing.T) *tgEnv {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	return telegramStackWith(t, 1000)
+}
+
+// telegramStackWith sets the per-address burst of Telegram Login on the website.
+func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
+	t.Helper()
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', '2026-11-24T00:00:00.000000000Z')"); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +152,10 @@ func telegramStack(t *testing.T) *tgEnv {
 		IPLimiter: lim(), LoginLimiter: lim(), Logger: logger,
 	}
 	tg := &app.TelegramService{Repo: sqlite.NewTelegramRepository(d), Vault: e.vault, Users: users, Sessions: sessions,
-		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger}
+		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger,
+		WebLogins: sqlite.NewTelegramRepository(d), PublicOrigin: "https://kd.example.com", Passwords: hasher}
+	e.tg = tg
+	e.webLimiter = ratelimit.New(ratelimit.Config{Burst: webBurst, Every: time.Hour, MaxKeys: 100}, time.Now)
 	invitations := &app.InvitationsService{Invitations: sqlite.NewInvitationRepository(d), Accounts: users,
 		Projects: sqlProjects{d}, Tx: tx, Audit: audit, Hasher: hasher, Rand: rand.Reader, Now: e.clock.Now,
 		NewID: rand.Text, Logger: logger, Telegram: tg}
@@ -152,9 +163,25 @@ func telegramStack(t *testing.T) *tgEnv {
 		NewID: rand.Text, Tx: tx, Audit: audit}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&TelegramHandler{Service: tg, Limiter: lim(), Logger: logger}).Register(mux)
+	tgHTTP := &TelegramHandler{Service: tg, Limiter: lim(), WebLimiter: e.webLimiter, AccountLimiter: lim(), Logger: logger}
+	tgHTTP.Register(mux)
+	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
-	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}).Register(mux)
+	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
+	accountsHTTP.Register(mux)
+	e.accounts = accountsHTTP
+	e.authn = authn
+	e.asked = &memNotifier{}
+	e.stepUp = &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Telegram: sqlite.NewTelegramRepository(d),
+		Vault: e.vault, Passwords: hasher, Notifier: e.asked, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader,
+		Logger: logger}
+	stepUp := &StepUpHandler{Service: e.stepUp, IPLimiter: authn.IPLimiter, LoginLimiter: authn.LoginLimiter,
+		TelegramLimiter: lim(), Logger: logger}
+	stepUp.Register(mux)
+	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
+	tg.StepUp, tgHTTP.StepUp = e.stepUp, stepUp             // KIN-173 website link of a passwordless account
+	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e
 }
@@ -487,6 +514,29 @@ func TestUnlinkRevokesTelegramSessions(t *testing.T) {
 	e.link(t, "alice", 42, "Ann")
 }
 
+// KIN-149: a passwordless account keeps its last sign-in method — unlinking its only Telegram is refused with
+// 409 last_sign_in_method; a password login for it fails like a wrong password (never a 500).
+func TestUnlinkKeepsTheLastSignInMethod(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 42, "Ann")
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/auth/login",
+		body: `{"login":"alice","password":"correct horse battery"}`}), 401, "invalid_credentials")
+	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+	r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
+	r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	wantError(t, rec, 409, "last_sign_in_method")
+	if countRows(t, e.db, "SELECT count(*) FROM telegram_identities WHERE user_id = 'u-alice'") != 1 {
+		t.Fatal("the last sign-in method was removed")
+	}
+}
+
 // AC: disabling the user revokes Telegram sessions and blocks Mini App sign-in.
 func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	t.Parallel()
@@ -559,5 +609,36 @@ func TestInvitationAcceptedInMiniAppLinksTelegram(t *testing.T) {
 	}
 	if rec := accept(tok, "erin", 78); rec.Code != 201 {
 		t.Fatalf("invitation still usable = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// unlinkFirstTx removes userID's Telegram link right before the first transaction, like an Owner recovery (or an
+// unlink) committing between a sign-in's identity lookup and its session insert.
+type unlinkFirstTx struct {
+	db.Transactor
+	userID string
+	once   sync.Once
+}
+
+func (u *unlinkFirstTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	u.once.Do(func() {
+		if _, err := u.DB.ExecContext(ctx, "DELETE FROM telegram_identities WHERE user_id = ?", u.userID); err != nil {
+			panic(err)
+		}
+	})
+	return u.Transactor.InTx(ctx, fn)
+}
+
+// KIN-196: a Telegram sign-in racing the removal of the link opens no session; the link is checked again in the
+// transaction that creates the session.
+func TestTelegramSignInRacingUnlinkOpensNoSession(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	e.link(t, "alice", 777, "Alice")
+	e.tg.Tx = &unlinkFirstTx{Transactor: db.Transactor{DB: e.db}, userID: "u-alice"}
+	wantError(t, e.miniAppLogin(t, 777, "Alice"), 401, "telegram_not_linked")
+	if n := countRows(t, e.db, "SELECT count(*) FROM user_sessions WHERE user_id = 'u-alice' AND via = 'telegram'"); n != 0 {
+		t.Fatalf("%d Telegram sessions opened after the link was removed", n)
 	}
 }

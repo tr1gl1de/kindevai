@@ -1,0 +1,98 @@
+{
+  "projectId": "p1",
+  "provider": "local",
+  "version": 7,
+  "columns": [
+    {
+      "id": "c-todo",
+      "name": "To do",
+      "position": 0,
+      "category": "todo",
+      "count": 1
+    },
+    {
+      "id": "c-doing",
+      "name": "In progress",
+      "position": 1,
+      "category": "in_progress",
+      "wipLimit": 3,
+      "count": 1
+    },
+    {
+      "id": "c-done",
+      "name": "Done",
+      "position": 2,
+      "category": "done",
+      "count": 0
+    }
+  ],
+  "issues": [
+    {
+      "id": "i-1",
+      "key": "DEMO-1",
+      "number": 1,
+      "columnId": "c-todo",
+      "rank": "a",
+      "title": "Design",
+      "priority": "normal",
+      "labelIds": [],
+      "updatedAt": "2026-12-11T09:00:00Z",
+      "version": 4
+    },
+    {
+      "id": "i-2",
+      "key": "DEMO-2",
+      "number": 2,
+      "columnId": "c-doing",
+      "rank": "i",
+      "title": "Add login page",
+      "priority": "high",
+      "assignee": "agent",
+      "assigneeName": "Kindevai agent",
+      "labelIds": [
+        "l-ui"
+      ],
+      "estimateMinutes": 120,
+      "blockedNote": "waiting for the design",
+      "blockedBy": [
+        "DEMO-1"
+      ],
+      "task": {
+        "id": "t-9",
+        "state": "BLOCKED",
+        "blockReason": "runner"
+      },
+      "blockers": [
+        {
+          "kind": "runner_offline",
+          "since": "2026-12-11T09:00:00Z",
+          "who": {
+            "kind": "owner"
+          },
+          "action": "start_runner"
+        },
+        {
+          "kind": "dependency",
+          "since": "2026-12-11T09:00:00Z",
+          "who": {
+            "kind": "user",
+            "id": "u1",
+            "label": "max"
+          },
+          "action": "finish_issue",
+          "blockedBy": "DEMO-1"
+        }
+      ],
+      "updatedAt": "2026-12-11T09:00:00Z",
+      "version": 4
+    }
+  ],
+  "labels": [
+    {
+      "id": "l-ui",
+      "name": "ui",
+      "color": "#3b82f6"
+    }
+  ],
+  "doneTruncated": true
+}

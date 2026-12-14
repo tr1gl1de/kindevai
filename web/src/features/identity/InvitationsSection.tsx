@@ -12,7 +12,7 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
+import { INVITATIONS_ID, invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
 
 const ttlOptions = [24, 72, 168] as const;
 
@@ -41,7 +41,7 @@ export function InvitationsSection() {
   const projectName = (inv: Invitation) => inv.projectName || t("invitations.deletedProject");
 
   return (
-    <section aria-labelledby="invitations-heading" className="page-section">
+    <section aria-labelledby="invitations-heading" className="page-section" id={INVITATIONS_ID}>
       <h2 id="invitations-heading">{t("invitations.title")}</h2>
       <p className="muted">{t("invitations.intro")}</p>
       {link && <InvitationLink key={link.url} {...link} onDone={() => setLink(null)} />}

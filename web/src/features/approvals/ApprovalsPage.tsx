@@ -1,12 +1,16 @@
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { useState } from "react";
 import type { Approval } from "../../api/types";
-import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
+import { Button } from "../../ui/Button";
+import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
+import { Toolbar } from "../../ui/Toolbar";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
 import { useApprovals, type ApprovalFilter } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
+import { Skeleton } from "../../ui/Skeleton";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Intro } from "../../ui/Intro";
 
 const filters: ApprovalFilter[] = ["pending", "decided", "all"];
 
@@ -19,24 +23,25 @@ export function ApprovalsPage() {
   return (
     <>
       <PageHeading>{t("approvals.title")}</PageHeading>
-      <p className="muted">{t("approvals.intro")}</p>
-      <fieldset className="filter-group">
-        <legend className="muted">{t("approvals.filterLabel")}</legend>
+      <Intro text={t("approvals.intro")} more={t("approvals.introMore")} />
+      <Toolbar label={t("approvals.filterLabel")} className="filter-group">
         {filters.map((f) => (
-          <button key={f} type="button" className="button" aria-pressed={f === filter} onClick={() => setFilter(f)}>
+          <Button key={f} size="sm" aria-pressed={f === filter} onClick={() => setFilter(f)}>
             {t(`approvals.filter_${f}`)}
-          </button>
+          </Button>
         ))}
-      </fieldset>
+      </Toolbar>
       {list.isPending ? (
-        <Loading />
+        <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
         <EmptyState
           title={t(filter === "pending" ? "approvals.emptyPending" : "approvals.emptyOther")}
           mood={filter === "pending" ? "success" : "idle"}
-        />
+        >
+          {filter === "pending" && <p>{t("approvals.emptyPendingText")}</p>}
+        </EmptyState>
       ) : (
         <ApprovalTable items={list.data} />
       )}
@@ -45,44 +50,47 @@ export function ApprovalsPage() {
 }
 
 function ApprovalTable({ items }: { items: Approval[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const columns: Column<Approval>[] = [
+    { key: "task", header: t("approvals.colTask"), render: (a) => a.taskTitle, sortValue: (a) => a.taskTitle, className: "cell-main" },
+    // KIN-182: beside the context panel (1440 px) and on a tablet the project and plan columns drop out first.
+    {
+      key: "project",
+      header: t("approvals.colProject"),
+      render: (a) => a.projectName,
+      sortValue: (a) => a.projectName ?? "",
+      hideBelow: 900,
+      className: "cell-clip",
+    },
+    {
+      key: "request",
+      header: t("approvals.colRequest"),
+      render: (a) => (
+        <>
+          {t(`approvals.scope_${a.scope}`)}
+          {a.reason === "scope_exceeded" && <div className="muted">{t("approvals.reason_scope_exceeded")}</div>}
+        </>
+      ),
+    },
+    { key: "risk", header: t("approvals.colRisk"), render: (a) => <RiskBadge risk={a.risk} />, sortValue: (a) => a.risk },
+    { key: "revision", header: t("approvals.colRevision"), render: (a) => a.planRevision, hideBelow: 1000 },
+    {
+      key: "requested",
+      header: t("approvals.colRequested"),
+      render: (a) => <RelativeTime iso={a.requestedAt} />,
+      sortValue: (a) => a.requestedAt,
+      className: "cell-nowrap",
+    },
+    { key: "state", header: t("approvals.colState"), render: (a) => <StateBadge state={a.state} /> },
+  ];
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{t("approvals.colTask")}</th>
-            <th scope="col">{t("approvals.colProject")}</th>
-            <th scope="col">{t("approvals.colRequest")}</th>
-            <th scope="col">{t("approvals.colRisk")}</th>
-            <th scope="col">{t("approvals.colRevision")}</th>
-            <th scope="col">{t("approvals.colRequested")}</th>
-            <th scope="col">{t("approvals.colState")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((a) => (
-            <tr key={a.id}>
-              <td>
-                <Link to={`/approvals/${encodeURIComponent(a.id)}`}>{a.taskTitle}</Link>
-              </td>
-              <td>{a.projectName}</td>
-              <td>
-                {t(`approvals.scope_${a.scope}`)}
-                {a.reason === "scope_exceeded" && <div className="muted">{t("approvals.reason_scope_exceeded")}</div>}
-              </td>
-              <td>
-                <RiskBadge risk={a.risk} />
-              </td>
-              <td>{a.planRevision}</td>
-              <td>{formatDateTime(a.requestedAt, i18n.language)}</td>
-              <td>
-                <StateBadge state={a.state} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      caption={t("approvals.title")}
+      columns={columns}
+      rows={items}
+      rowKey={(a) => a.id}
+      rowHref={(a) => `/approvals/${encodeURIComponent(a.id)}`}
+      cardsBelow={LIST_CARDS_BELOW}
+    />
   );
 }

@@ -1,0 +1,5 @@
+{"id":"0","msg":{"type":"task_started","model_context_window":272000}}
+{"id":"0","msg":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2715,"cached_input_tokens":0,"output_tokens":41,"reasoning_output_tokens":0,"total_tokens":2756},"model_context_window":272000},"rate_limits":{"primary":{"used_percent":12.0,"window_minutes":300,"resets_in_seconds":7200},"secondary":{"used_percent":3.5,"window_minutes":10080,"resets_in_seconds":500000}}}}
+{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a54"}
+{"type":"token_count","rate_limits":"not an object"}
+{"type":"turn.completed","usage":{"input_tokens":2715,"cached_input_tokens":0,"output_tokens":41}}

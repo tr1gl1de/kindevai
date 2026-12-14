@@ -26,6 +26,7 @@ import (
 func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret runners.RetentionPolicy, logger *slog.Logger) *runnersapp.Channel {
 	return &runnersapp.Channel{
 		Repo:            runnersdb.New(inst.DB),
+		Agents:          runnersdb.New(inst.DB), // KIN-231: only command kinds the runner advertised
 		Executions:      runnerExecutions{wf},
 		Tx:              db.Transactor{DB: inst.DB},
 		Now:             time.Now,
@@ -150,6 +151,9 @@ func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step strin
 // RenewAttempt extends the claim of a step whose workspace the runner is preparing (KIN-71, workspace.preparing):
 // a lease already run out is stale (the attempt is cancelled), as for a late start.
 func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if planning(step) {
+		return attemptError(r.wf.RenewPlanningAttempt(ctx, step, runnerID, fence))
+	}
 	_, err := r.wf.RenewLease(ctx, step, runnerID, fence)
 	return attemptError(err)
 }

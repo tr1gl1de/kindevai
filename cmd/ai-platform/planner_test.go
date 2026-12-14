@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -77,7 +78,7 @@ func cliAnswer(t *testing.T, d cliagent.Dialect, file string) protocol.AgentRepo
 func plannerCP(t *testing.T, router plannerRouter) (*controlPlane, string) {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	inst := bootstrapWhenUnlocked(t, t.Context(), t.TempDir())
+	inst := bootstrapWhenUnlocked(t, t.Context(), newDataDir(t))
 	t.Cleanup(func() { _ = inst.Close() })
 	audit := newAudit(inst, logger)
 	msg := newMessaging(inst, logger)
@@ -148,6 +149,16 @@ func TestPlannerThroughTheRunnerChannel(t *testing.T) {
 			}
 			ex, sc := runnerExecutions{cp.wf}, runnerScope{apv: cp.approvals, wf: cp.wf}
 			now := time.Now()
+			// A real runner prepares the workspace first and says so (KIN-305).
+			if err := ex.RenewAttempt(ctx, runnerID, a.Step, a.Fence); err != nil {
+				t.Fatalf("workspace.preparing: %v", err)
+			}
+			for who, err := range map[string]error{"another runner": ex.RenewAttempt(ctx, "r-other", a.Step, a.Fence),
+				"an old fence": ex.RenewAttempt(ctx, runnerID, a.Step, a.Fence-1)} {
+				if !errors.Is(err, runners.ErrStaleAttempt) {
+					t.Fatalf("workspace.preparing of %s: %v", who, err)
+				}
+			}
 			if err := ex.StartAttempt(ctx, runnerID, a.Step, a.Fence, now, c.agent); err != nil {
 				t.Fatal(err)
 			}

@@ -248,7 +248,7 @@ func (in *Intake) PollOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	bindings, err := in.Store.Bindings(ctx)
+	bindings, err := in.activeBindings(ctx)
 	if err != nil || len(bindings) == 0 {
 		return err
 	}
@@ -272,6 +272,26 @@ func (in *Intake) PollOnce(ctx context.Context) error {
 	}
 	in.Health.Success(AdapterYouTrack)
 	return nil
+}
+
+// activeBindings are the bindings of the projects whose tracker is YouTrack. A project on the built-in board keeps its
+// binding and its cursor, so a switch back picks up what was tagged meanwhile (KIN-248).
+func (in *Intake) activeBindings(ctx context.Context) ([]domain.Binding, error) {
+	all, err := in.Store.Bindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, b := range all {
+		ok, err := in.Integrations.usesYouTrack(ctx, b.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 
 // pollBinding hands the binding's tagged issues updated at or after its cursor to the inbox, oldest first, and
@@ -483,6 +503,14 @@ func (in *Intake) HandleIssue(ctx context.Context, e messaging.InboundEvent) err
 	if s.Resolved && !manual {
 		return nil // a closed issue does not start new work
 	}
+	if ok, err := in.Integrations.usesYouTrack(ctx, b.ProjectID); err != nil {
+		return err
+	} else if !ok {
+		// Read before the switch to the built-in board, handled after it: the cursor is already past the issue, so the
+		// rejection is recorded for the members, who can run it by ID once the project is back on YouTrack.
+		rec.Initiator = p.RequestedBy
+		return in.reject(ctx, rec, domain.ReasonLocalTracker)
+	}
 	// The initiator is the member who ran the issue by ID, or the YouTrack user who applied the trigger tag: anybody
 	// who may edit an issue may tag it, so the reporter grants nothing (KIN-50).
 	initiator, denied := p.RequestedBy, domain.ReasonNotAllowed
@@ -687,6 +715,10 @@ func (in *Intake) HandleFetch(ctx context.Context, d messaging.Delivery) error {
 		case err != nil:
 			return err
 		default:
+			// Not received at all: the inbox would remember the delivery, and the poll after a switch back skip it.
+			if ok, err := in.Integrations.usesYouTrack(ctx, b.ProjectID); err != nil || !ok {
+				return err
+			}
 			if out.TaggedBy, out.TaggedTag, err = in.tagApplier(ctx, settings, b, s); err != nil {
 				if errors.As(err, &se) && se.Permanent() {
 					return messaging.Permanent(err) // polling covers the issue once the Owner fixes the token
@@ -734,6 +766,11 @@ func (in *Intake) RunIssue(ctx context.Context, actor auth.Principal, projectID,
 		}
 		if err != nil {
 			return err
+		}
+		if ok, err := in.Integrations.usesYouTrack(ctx, projectID); err != nil {
+			return err
+		} else if !ok {
+			return domain.ErrLocalTracker
 		}
 		if !strings.HasPrefix(id, b.ShortName+"-") {
 			return &domain.ValidationError{Field: "issueId", Code: "issue_project"}

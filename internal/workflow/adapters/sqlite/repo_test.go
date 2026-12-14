@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -33,11 +34,8 @@ func openDB(t *testing.T, path string) *sql.DB {
 
 func testDB(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "test.db")
+	path := dbtest.Path(t)
 	d := openDB(t, path)
-	if _, err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')",
@@ -531,6 +529,15 @@ func TestSchedulingAndListingQueries(t *testing.T) {
 	if ids, _ := repo.ExecutionsHeldBy(ctx, "r9"); len(ids) != 0 {
 		t.Fatalf("a pin is no hold %v", ids)
 	}
+	// KIN-168: the repositories a runner's mirrors still hold work for — held or pinned steps of running executions.
+	for _, r := range []string{"r1", "r9"} {
+		if repos, err := repo.RepositoriesInUseBy(ctx, r); err != nil || !slices.Equal(repos, []string{e.StepByKey("backend").Repository}) {
+			t.Fatalf("repositories in use by %s: %v %v", r, repos, err)
+		}
+	}
+	if repos, err := repo.RepositoriesInUseBy(ctx, "r5"); err != nil || len(repos) != 0 {
+		t.Fatalf("idle runner: %v %v", repos, err)
+	}
 	// KIN-118: the runners an offline release may concern — holding a step, or pinned by an unfinished one.
 	if ids, err := repo.RunnersWithWork(ctx); err != nil || !slices.Equal(ids, []string{"r1", "r9"}) {
 		t.Fatalf("runners with work %v %v", ids, err)
@@ -823,5 +830,72 @@ func TestRecentFailures(t *testing.T) {
 	}
 	if !strings.Contains(plan.String(), "step_attempts_failures") {
 		t.Fatalf("query plan:\n%s", plan.String())
+	}
+}
+
+// KIN-181: the alert list names its tasks with one query for the whole list; unknown ids are left out, and a list
+// longer than SQLite's bound-parameter limit is split into batches.
+func TestTaskTitlesInOneBatch(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	ctx := t.Context()
+	a, err := svc.CreateTask(ctx, "p1", "Fix login", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.CreateTask(ctx, "p1", "Ship dashboard", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{a.ID, "gone", b.ID}
+	for i := range 1200 {
+		ids = append(ids, fmt.Sprintf("x%d", i))
+	}
+	got, err := sqlite.New(d).TaskTitles(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{a.ID: "Fix login", b.ID: "Ship dashboard"}; !maps.Equal(got, want) {
+		t.Fatalf("TaskTitles = %v, want %v", got, want)
+	}
+	if got, err := sqlite.New(d).TaskTitles(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v, %v", got, err)
+	}
+}
+
+// KIN-240: a task runs for at most one local tracker card; the link is stored with the task. KIN-242: the card's
+// key is read with the task.
+func TestTaskRoundTripWithTheLocalIssue(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	for _, q := range []string{
+		"INSERT OR REPLACE INTO tracker_settings(project_id, provider, key, updated_at) VALUES ('p1', 'local', 'DEMO', 'x')",
+		"INSERT INTO tracker_columns(id, project_id, name, position, category, created_at) VALUES ('c1', 'p1', 'To do', 0, 'todo', 'x')",
+		`INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, created_at, updated_at)
+		 VALUES ('i1', 'p1', 1, 'c1', 'i', 'Card', 'x', 'x')`,
+	} {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := sqlite.New(d)
+	task, err := domain.NewTask("t1", "p1", "Card", "", "u1", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.LocalIssueID = "i1"
+	if err := repo.CreateTask(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	task.LocalIssueKey = "DEMO-1"
+	if got, err := repo.Task(ctx, "t1"); err != nil || got != task {
+		t.Fatalf("round trip\n got %+v (%v)\nwant %+v", got, err, task)
+	}
+	again, _ := domain.NewTask("t2", "p1", "Card again", "", "u1", t0)
+	again.LocalIssueID = "i1"
+	if err := repo.CreateTask(ctx, &again); !errors.Is(err, app.ErrDuplicateIssue) {
+		t.Fatalf("second task for the card = %v", err)
 	}
 }

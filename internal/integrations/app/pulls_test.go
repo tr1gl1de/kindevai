@@ -26,8 +26,8 @@ func TestOpenPullRequestTargetsTheIntegrationBranch(t *testing.T) {
 	r := e.addRepo(t, "p1", "acme", "api")
 	ctx := t.Context()
 	in := app.PullRequestInput{ProjectID: "p1", Repository: "acme/api", Head: "feature/t1--s1", Title: "T", Body: "B"}
-	if _, err := e.gh.OpenPullRequest(ctx, in); !errors.Is(err, domain.ErrNotInstalled) {
-		t.Fatalf("not installed: %v", err)
+	if _, err := e.gh.OpenPullRequest(ctx, in); !errors.Is(err, domain.ErrInstallationUnknown) {
+		t.Fatalf("before the repository was read: %v", err)
 	}
 	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
 	e.deliver(t, app.TopicRepositorySync)

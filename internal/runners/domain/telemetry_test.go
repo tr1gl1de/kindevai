@@ -265,3 +265,25 @@ func TestCapabilitiesMaxParallelSteps(t *testing.T) {
 		}
 	}
 }
+
+// KIN-167: a runner reports which repositories have a local seed (names only, never paths).
+func TestCapabilitiesSeededRepos(t *testing.T) {
+	t.Parallel()
+	c, err := domain.NewCapabilities("linux", "amd64", false, false, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.WithSeededRepos([]string{"acme/web", "acme/api"})
+	if err != nil || len(got.SeededRepos) != 2 || got.SeededRepos[0] != "acme/api" || got.SeededRepos[1] != "acme/web" {
+		t.Fatalf("%+v %v", got.SeededRepos, err)
+	}
+	if got, err := c.WithSeededRepos(nil); err != nil || got.SeededRepos == nil || len(got.SeededRepos) != 0 {
+		t.Fatalf("none: %+v %v", got.SeededRepos, err)
+	}
+	for _, bad := range [][]string{{"/home/dev/api"}, {"acme"}, {"acme/api/x"}, {"../etc"}, {".acme/api"}, {"acme/api", "acme/api"},
+		{"acme/" + strings.Repeat("a", 101)}, make([]string, domain.MaxSeededRepos+1)} {
+		if _, err := c.WithSeededRepos(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

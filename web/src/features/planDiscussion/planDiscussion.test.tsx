@@ -88,15 +88,16 @@ describe("plan discussion on the task page", () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval(), approval({ id: "a1", planRevision: 1, planHash: H("a"), state: "superseded" })]);
     const { container } = await renderApp("/tasks/t1");
-    const panel = await screen.findByRole("region", { name: "Plan discussion" });
-    const log = await within(panel).findByRole("log", { name: "Messages" });
-    const items = within(log).getAllByRole("listitem");
+    const panel = await screen.findByRole("region", { name: "Activity" });
+    const log = await within(panel).findByRole("log", { name: "Task activity" });
+    await within(log).findByText("Split the API step in two");
+    const items = [...log.querySelectorAll<HTMLElement>(':scope > ol > li[data-kind="message"]')];
     expect(within(items[0]!).getByText("Split the API step in two")).toBeInTheDocument();
     expect(within(items[0]!).getByText("You")).toBeInTheDocument();
     expect(within(items[0]!).getByText("About revision 1")).toBeInTheDocument();
     expect(within(items[0]!).getByText("Answered")).toBeInTheDocument();
     const answer = items[1]!;
-    expect(within(answer).getByText("AI · claude · sonnet")).toBeInTheDocument();
+    expect(within(answer).getByText("AI · Claude Code · sonnet")).toBeInTheDocument();
     expect(within(answer).getByText("Two steps").tagName).toBe("STRONG");
     expect(within(answer).getByText("api").tagName).toBe("CODE");
     expect(within(answer).getAllByRole("listitem")).toHaveLength(2);
@@ -115,7 +116,8 @@ describe("plan discussion on the task page", () => {
     const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> [click](javascript:alert(3)) <a href="https://evil">x</a>';
     taskPage(thread({ messages: [msg({ id: "m9", role: "assistant", author: "planner/claude", agent: "claude", text: evil })] }));
     await renderApp("/tasks/t1");
-    const log = await screen.findByRole("log", { name: "Messages" });
+    const log = (await screen.findByRole("log", { name: "Task activity" })).querySelector<HTMLElement>('li[data-kind="message"]') ??
+      (await screen.findByText(/alert\(2\)/)).closest("li")!;
     expect(log).toHaveTextContent('<img src=x onerror="alert(1)"><script>alert(2)</script>');
     expect(log.querySelector("img, script, iframe, a, [onerror]")).toBeNull();
     expect(within(log).queryByRole("link")).not.toBeInTheDocument();
@@ -161,7 +163,7 @@ describe("plan discussion on the task page", () => {
     await expectStatus("Message sent. The AI will answer here.");
     expect(posted).toEqual({ text: "Add tests" });
     expect(box).toHaveValue("");
-    const log = await screen.findByRole("log", { name: "Messages" });
+    const log = await screen.findByRole("log", { name: "Task activity" });
     expect(await within(log).findByText("AI is answering")).toBeInTheDocument();
     expect(screen.getByText(/The AI is answering the last message/)).toBeInTheDocument();
 
@@ -190,7 +192,7 @@ describe("plan discussion on the task page", () => {
     await fill(user, box, "One more idea");
     await user.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("You sent 30 messages in the last hour. Try again in 25 min.");
+    expect(alert).toHaveTextContent("You reached the hourly message limit (30). Try again in 25 min.");
     expect(alert).toHaveTextContent(/You can send again at/);
     expect(box).toHaveValue("One more idea");
   });
@@ -210,8 +212,8 @@ describe("plan discussion on the task page", () => {
     );
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    const log = await screen.findByRole("log", { name: "Messages" });
-    expect(within(log).getByText("runner went offline")).toBeInTheDocument();
+    const log = await screen.findByRole("log", { name: "Task activity" });
+    expect(await within(log).findByText("runner went offline")).toBeInTheDocument();
     expect(within(log).getAllByText("No answer")).toHaveLength(2);
     const buttons = within(log).getAllByRole("button", { name: "Send again" });
     expect(buttons).toHaveLength(1); // only the last failed message
@@ -225,7 +227,7 @@ describe("plan discussion on the task page", () => {
     taskPage(thread({ canWrite: false, messages: [msg({}), msg({ id: "m4", text: "Queued one", status: "PENDING" })] }),
       task({ canManage: false }));
     const { container } = await renderApp("/tasks/t1");
-    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const panel = await screen.findByRole("region", { name: "Activity" });
     expect(await within(panel).findByText("Split the API step in two")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Message to the AI")).not.toBeInTheDocument();
     expect(within(panel).getByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
@@ -238,8 +240,12 @@ describe("plan discussion on the task page", () => {
     server.use(http.get("/api/auth/me", () => json(member)));
     taskPage(thread({ canWrite: false }), task({ task: { ...task().task, state: "RUNNING" } }));
     await renderApp("/tasks/t1");
-    expect(await screen.findByText(/The plan can be discussed while the task is ready or waiting for approval/)).toBeInTheDocument();
+    const reason = await screen.findByText(/The plan can be discussed while the task is ready or waiting for approval/);
     expect(screen.queryByLabelText("Message to the AI")).not.toBeInTheDocument();
+    // KIN-188: a chat nobody can write in says one thing — why — as a plain line, without the empty text or the counter.
+    expect(reason).not.toHaveClass("card");
+    expect(screen.queryByText(/No messages yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/messages used/)).not.toBeInTheDocument();
   });
 
   it("shows an error with a retry when the thread cannot be loaded", async () => {
@@ -249,7 +255,7 @@ describe("plan discussion on the task page", () => {
     server.use(http.get("/api/tasks/t1/discussion", () => (fail ? apiError(500, "internal") : json(thread()))));
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const panel = await screen.findByRole("region", { name: "Activity" });
     expect(await within(panel).findByRole("alert")).toBeInTheDocument();
     fail = false;
     await user.click(within(panel).getByRole("button", { name: "Try again" }));
@@ -269,16 +275,16 @@ describe("plan discussion on the task page", () => {
     fail = true;
     expect(await screen.findByText(/Could not refresh the discussion/)).toBeInTheDocument();
     expect(screen.getByLabelText("Message to the AI")).toHaveValue("Half-written idea");
-    expect(screen.getByRole("log", { name: "Messages" })).toHaveTextContent("Split the API step in two");
+    expect(screen.getByRole("log", { name: "Task activity" })).toHaveTextContent("Split the API step in two");
   });
 
   it("is translated to Russian", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval()]);
     const { container } = await renderApp("/tasks/t1", "ru");
-    const panel = await screen.findByRole("region", { name: "Обсуждение плана" });
+    const panel = await screen.findByRole("region", { name: "Ход работы" });
     expect(await within(panel).findByRole("article", { name: "Ревизия 2" })).toBeInTheDocument();
-    expect(within(panel).getByLabelText("Сообщение для AI")).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Сообщение для ИИ")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Отправить" })).toBeInTheDocument();
     await expectAccessible(container);
   });

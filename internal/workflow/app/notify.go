@@ -1,0 +1,126 @@
+package app
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// Task lifecycle notifications (KIN-62, KIN-144): the events the TaskNotifier is told about.
+
+// TaskEventKind is what happened to a task.
+type TaskEventKind string
+
+const (
+	EventCompleted        TaskEventKind = "completed"         // COMPLETED without a merge
+	EventFailed           TaskEventKind = "failed"            // FAILED
+	EventPROpened         TaskEventKind = "pr_opened"         // a pull request into dev was opened (KIN-36)
+	EventMerged           TaskEventKind = "merged"            // the change set merged into dev completed the task (KIN-37)
+	EventAwaitingApproval TaskEventKind = "awaiting_approval" // a plan revision waits for review (AWAITING_APPROVAL)
+	EventPlanAnswer       TaskEventKind = "plan_answer"       // the AI answered in the plan chat (KIN-43)
+	EventBlocked          TaskEventKind = "blocked"           // the task entered BLOCKED
+	EventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+)
+
+// TaskEvent is one lifecycle event: numbers and codes only, never CLI output or other free text.
+type TaskEvent struct {
+	Kind TaskEventKind
+	// Seq makes the event unique for its task and kind (an aggregate version, a revision, a PR, an answer id): the
+	// notification key is task/<id>/<kind>/<seq>, so a repeated use case announces nothing twice.
+	Seq          string
+	PullRequest  int
+	Revision     int
+	Reason       string   // blocked: the reason category (runner, network, cli_limit, ci, approval, agent)
+	Count        int      // artifacts
+	Names        []string // artifacts: file names
+	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
+	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
+}
+
+func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }
+
+// notify tells the notifier, if any.
+func (s *Service) notify(ctx context.Context, t domain.Task, e TaskEvent) error {
+	if s.Notifier == nil {
+		return nil
+	}
+	return s.Notifier.TaskEvent(ctx, t, e)
+}
+
+// lifecycle announces what a task save changed: entering BLOCKED (its reason category only), and a plan revision
+// that waits for review (entering AWAITING_APPROVAL, or a new revision while in it).
+func (s *Service) lifecycle(ctx context.Context, stored, t domain.Task) error {
+	if t.State == domain.TaskBlocked && stored.State != domain.TaskBlocked {
+		if err := s.notify(ctx, t, TaskEvent{Kind: EventBlocked, Seq: versionSeq(t), Reason: string(t.BlockReason)}); err != nil {
+			return err
+		}
+	}
+	if t.State == domain.TaskAwaitingApproval && (stored.State != domain.TaskAwaitingApproval || stored.PlanRevision != t.PlanRevision) {
+		return s.notify(ctx, t, TaskEvent{Kind: EventAwaitingApproval, Seq: "r" + strconv.Itoa(t.PlanRevision),
+			Revision: t.PlanRevision})
+	}
+	return nil
+}
+
+// MaxArtifactNames bounds the file names one artifacts event carries.
+const MaxArtifactNames = 20
+
+// ArtifactsReturned announces, in the caller's transaction, that an attempt of the task returned files (KIN-144;
+// called by the artifact upload, KIN-132): only their count and names reach the chat, and their ids (KIN-134) let
+// the Telegram bot send the files to the recipients. key identifies the event; ids are in the order of names.
+func (s *Service) ArtifactsReturned(ctx context.Context, taskID, key string, names, ids []string) error {
+	if s.Notifier == nil || len(names) == 0 {
+		return nil
+	}
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	shown := names[:min(len(names), MaxArtifactNames)]
+	return s.notify(ctx, t, TaskEvent{Kind: EventArtifacts, Seq: key, Count: len(names), Names: shown,
+		Artifacts: ids[:min(len(ids), MaxArtifactNames)]})
+}
+
+// ViewerTTL is how long a read of the plan discussion counts as being on its page (the page polls at most every
+// 15 s while visible).
+const ViewerTTL = 30 * time.Second
+
+// Viewers remembers, in memory, when each user last read each task's plan discussion.
+type Viewers struct {
+	mu   sync.Mutex
+	seen map[[2]string]time.Time
+}
+
+// Seen records that user read the task's discussion at now.
+func (v *Viewers) Seen(user, taskID string, now time.Time) {
+	if v == nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.seen == nil {
+		v.seen = map[[2]string]time.Time{}
+	}
+	v.seen[[2]string{user, taskID}] = now
+	if len(v.seen) > 10_000 { // forget stale entries
+		for k, at := range v.seen {
+			if now.Sub(at) > ViewerTTL {
+				delete(v.seen, k)
+			}
+		}
+	}
+}
+
+// Present reports whether user read the task's discussion within ViewerTTL of now.
+func (v *Viewers) Present(user, taskID string, now time.Time) bool {
+	if v == nil {
+		return false
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	at, ok := v.seen[[2]string{user, taskID}]
+	return ok && now.Sub(at) <= ViewerTTL
+}

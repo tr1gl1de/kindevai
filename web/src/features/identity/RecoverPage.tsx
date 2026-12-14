@@ -1,0 +1,182 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router";
+import { isApiError } from "../../api/client";
+import { linkError } from "./signInError";
+import { TextField } from "../../ui/Field";
+import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { errorMessage, validationMessage } from "../../ui/errors";
+import { formatDateTime } from "../../ui/format";
+import { useFieldErrors } from "../../ui/form";
+import { AuthLayout } from "./AuthLayout";
+import { useRecover, useRecoveryPreview } from "./recoveryApi";
+
+const fields = ["password", "passwordRepeat"] as const;
+
+/** Reads the token from the URL fragment once and removes it from the address bar and history. */
+function useFragmentToken(): string {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token") ?? "");
+  useEffect(() => {
+    if (location.hash) navigate(location.pathname, { replace: true });
+  }, [location.hash, location.pathname, navigate]);
+  return token;
+}
+
+/**
+ * Public page behind the link printed by `ai-platform recover-owner` on the host (KIN-149): the holder sets a new
+ * Owner password, revokes the passkeys and unlinks the Telegram account unless kept (KIN-196), and is signed in; every other session of the Owner ends.
+ */
+export function RecoverPage() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const token = useFragmentToken();
+  const preview = useRecoveryPreview(token);
+  const recover = useRecover();
+  const { errors, show, clear, register } = useFieldErrors(fields);
+  const [values, setValues] = useState({ password: "", passwordRepeat: "" });
+  const [keepPasskeys, setKeepPasskeys] = useState(false);
+  const [keepTelegram, setKeepTelegram] = useState(false);
+  const [formError, setFormError] = useState<string>();
+  const [done, setDone] = useState(false);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (done) doneHeading.current?.focus();
+  }, [done]);
+
+  function validate() {
+    const e: Partial<Record<(typeof fields)[number], string>> = {};
+    const pwLen = [...values.password].length;
+    if (pwLen < 12) e.password = t("validation.password_too_short");
+    else if (pwLen > 256) e.password = t("validation.password_too_long");
+    else if (values.password.toLowerCase() === preview.data?.login) e.password = t("validation.password_equals_login");
+    if (values.password !== values.passwordRepeat) e.passwordRepeat = t("validation.password_mismatch");
+    return e;
+  }
+
+  async function onSubmit(ev: FormEvent) {
+    ev.preventDefault();
+    setFormError(undefined);
+    const e = validate();
+    if (Object.keys(e).length) {
+      show(e);
+      return;
+    }
+    try {
+      await recover.mutateAsync({ token, password: values.password, keepPasskeys, keepTelegram });
+      recover.reset();
+      setValues({ password: "", passwordRepeat: "" });
+      setDone(true);
+    } catch (err) {
+      if (isApiError(err, "validation") && err.field === "password")
+        show({ password: validationMessage(t, err.detail) ?? t("errors.unknown") });
+      else setFormError(errorMessage(t, err));
+    }
+  }
+
+  const set = (f: (typeof fields)[number]) => (e: { target: { value: string } }) => {
+    setValues((v) => ({ ...v, [f]: e.target.value }));
+    clear(f);
+  };
+  const passkeys = preview.data?.passkeys ?? [];
+  const telegram = preview.data?.telegram;
+  const toSignIn = { to: "/", label: t("login.backToSignIn") };
+
+  return (
+    <AuthLayout title={t("recover.title")} mark={!token || (preview.isError && !done) ? "none" : "kibi"}>
+      {!token && <ErrorState title={t("login.linkInvalidTitle")} message={t("recover.recovery_invalid")} back={toSignIn} />}
+      {token && preview.isPending && <Loading />}
+      {token && preview.isError && !done && <ErrorState title={linkError(preview.error, "recovery_") ? t("login.linkInvalidTitle") : undefined} message={errorMessage(t, preview.error)} back={toSignIn} />}
+      {done && (
+        <section className="card secret" aria-labelledby="recover-done">
+          <h2 id="recover-done" ref={doneHeading} tabIndex={-1}>
+            {t("recover.doneTitle")}
+          </h2>
+          <p>{t("recover.doneText")}</p>
+          <p>{t("recover.doneReview")}</p>
+          <div className="form-actions">
+            <button type="button" className="button primary" onClick={() => navigate("/audit/review", { replace: true })}>
+              {t("recover.reviewChanges")}
+            </button>
+            <button type="button" className="button" onClick={() => navigate("/", { replace: true })}>
+              {t("recover.toDashboard")}
+            </button>
+          </div>
+        </section>
+      )}
+      {preview.data && !done && (
+        <>
+          <p>
+            {t("recover.intro", {
+              login: preview.data.login,
+              date: formatDateTime(preview.data.expiresAt, i18n.language),
+            })}
+          </p>
+          <FormAlert message={formError} />
+          <form noValidate onSubmit={onSubmit} aria-label={t("recover.title")}>
+            <TextField
+              ref={register("password")}
+              label={t("recover.password")}
+              hint={t("invite.passwordHint")}
+              error={errors.password}
+              type="password"
+              autoComplete="new-password"
+              value={values.password}
+              onChange={set("password")}
+            />
+            <TextField
+              ref={register("passwordRepeat")}
+              label={t("invite.passwordRepeat")}
+              error={errors.passwordRepeat}
+              type="password"
+              autoComplete="new-password"
+              value={values.passwordRepeat}
+              onChange={set("passwordRepeat")}
+            />
+            {passkeys.length > 0 && (
+              <fieldset className="recover-passkeys">
+                <legend>{t("recover.passkeysTitle")}</legend>
+                <p>{t("recover.passkeysKept")}</p>
+                <ul>
+                  {passkeys.map((k) => (
+                    <li key={k.id}>
+                      {k.name}{" "}
+                      <span className="muted">{t("recover.passkeyAdded", { date: formatDateTime(k.createdAt, i18n.language) })}</span>
+                    </li>
+                  ))}
+                </ul>
+                <label className="check">
+                  <input type="checkbox" checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)} />{" "}
+                  {t("recover.keepPasskeys")}
+                </label>
+              </fieldset>
+            )}
+            {telegram && (
+              <fieldset className="recover-passkeys">
+                <legend>{t("recover.telegramTitle")}</legend>
+                <p>{t("recover.telegramRemoved")}</p>
+                <ul>
+                  <li>
+                    {telegram.username ? `@${telegram.username} · ` : ""}
+                    {t("recover.telegramId", { id: telegram.id })}{" "}
+                    <span className="muted">{t("recover.telegramLinked", { date: formatDateTime(telegram.linkedAt, i18n.language) })}</span>
+                  </li>
+                </ul>
+                <label className="check">
+                  <input type="checkbox" checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)} />{" "}
+                  {t("recover.keepTelegram")}
+                </label>
+              </fieldset>
+            )}
+            <div className="form-actions">
+              <button type="submit" className="button primary" disabled={recover.isPending}>
+                {recover.isPending ? t("form.submitting") : t("recover.submit")}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+    </AuthLayout>
+  );
+}

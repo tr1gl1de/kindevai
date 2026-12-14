@@ -1,0 +1,24 @@
+{
+  "os": "linux",
+  "arch": "amd64",
+  "wsl": false,
+  "tools": [
+    {
+      "name": "docker",
+      "version": "Docker version 28.5.1"
+    }
+  ],
+  "strictEgress": true,
+  "workloads": {
+    "docker": true,
+    "dockerVersion": "28.5.1",
+    "cgroupV2": true,
+    "cgroupDriver": "systemd",
+    "psi": true,
+    "strictSandbox": true,
+    "modes": [
+      "dind",
+      "isolated"
+    ]
+  }
+}

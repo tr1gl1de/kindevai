@@ -32,7 +32,7 @@ export function TelegramSettingsPage() {
   );
 }
 
-function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
+export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSaveTelegramSettings();

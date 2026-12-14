@@ -98,3 +98,38 @@ func TestTombstonesAndCorruptRecords(t *testing.T) {
 		t.Fatalf("corrupt record not moved aside: %v", err)
 	}
 }
+
+// KIN-229 AC 4: an attempt's plan chat attachments (downloaded into its state directory, archives unpacked there)
+// are removed when the attempt ends — finished or deleted — even when the agent made a directory of them read-only.
+func TestAttemptEndRemovesItsAttachments(t *testing.T) {
+	t.Parallel()
+	j := Dir{Path: filepath.Join(t.TempDir(), "attempts")}
+	for i, end := range []func(string, int64) error{j.Finish, j.Delete} {
+		fence := int64(i + 1)
+		dir, err := j.Prepare("STEP_1", fence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unpacked := filepath.Join(dir, domain.AttachmentsDir, "01-logs.zip.d", "nested")
+		if err := os.MkdirAll(unpacked, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{filepath.Join(dir, domain.AttachmentsDir, "02-secret.txt"), filepath.Join(unpacked, "a.log")} {
+			if err := os.WriteFile(f, []byte("x"), 0o400); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(unpacked, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if err := j.Save(domain.Record{Step: "STEP_1", Fence: fence}); err != nil {
+			t.Fatal(err)
+		}
+		if err := end("STEP_1", fence); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Fatalf("attempt %d: state directory left: %v", fence, err)
+		}
+	}
+}

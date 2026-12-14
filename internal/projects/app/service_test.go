@@ -253,3 +253,28 @@ func TestCanManageAI(t *testing.T) {
 		}
 	}
 }
+
+// KIN-241: the tracker asks for an actor's standing (owner decision §12-7 of KB KIN-A-34) and whether a user may be
+// assigned a card (sees the project).
+func TestAccessAndCanView(t *testing.T) {
+	t.Parallel()
+	s, web, api := seeded(t)
+	ctx := t.Context()
+	acc, err := s.Access(ctx, domain.Actor{UserID: "u-bob", Login: "bob"}, api.ID)
+	if err != nil || !acc.CanEditIssues() || acc.CanManageTracker() {
+		t.Fatalf("member access = %+v, %v", acc, err)
+	}
+	if _, err := s.Access(ctx, domain.Actor{UserID: "u-bob", Login: "bob"}, web.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other project = %v", err)
+	}
+	for _, c := range []struct {
+		project, user string
+		want          bool
+	}{
+		{api.ID, "u-owner", true}, {api.ID, "u-bob", true}, {web.ID, "u-bob", false}, {"missing", "u-owner", false},
+	} {
+		if got, err := s.CanView(ctx, c.project, c.user); err != nil || got != c.want {
+			t.Errorf("CanView(%s, %s) = %v, %v", c.project, c.user, got, err)
+		}
+	}
+}

@@ -28,7 +28,47 @@ func (g *githubAPI) MergePullRequest(_ context.Context, tok domain.Secret, owner
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, "merge "+owner+"/"+name+" #"+strconv.Itoa(number)+" "+sha+"->"+base+" "+tok.Reveal())
+	if g.mergeErr != nil {
+		g.pr = g.prAfterMerge
+		return "", g.mergeErr
+	}
 	return "m-" + sha, nil
+}
+
+// KIN-301: GitHub refuses a merge that lost to another one of the same pull request. If it is merged at the checked
+// commit, that is the result; any other refusal stays one.
+func TestARefusedMergeOfAMergedPullRequestIsItsMerge(t *testing.T) {
+	t.Parallel()
+	open := domain.PullRequestState{Number: 9, State: "open", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
+	merged := open
+	merged.State, merged.Merged, merged.MergeCommitSHA = "closed", true, "m0"
+	other := merged
+	other.HeadSHA = "h2"
+	for name, c := range map[string]struct {
+		refusal error
+		after   domain.PullRequestState
+		sha     string
+	}{
+		"not mergeable, merged":       {domain.ErrNotMergeable, merged, "m0"},
+		"conflict, merged":            {domain.ErrHeadMoved, merged, "m0"},
+		"not mergeable, still open":   {domain.ErrNotMergeable, open, ""},
+		"merged at another commit":    {domain.ErrHeadMoved, other, ""},
+		"GitHub fails, not an answer": {errors.New("503"), merged, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newGitHubEnv(t)
+			e.configure(t)
+			e.addRepo(t, "p1", "acme", "api")
+			e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
+			e.deliver(t, app.TopicRepositorySync)
+			e.api.pr, e.api.mergeErr, e.api.prAfterMerge = open, c.refusal, c.after
+			sha, err := e.gh.MergePullRequest(t.Context(), app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"})
+			if sha != c.sha || (c.sha == "") != errors.Is(err, c.refusal) {
+				t.Fatalf("%q %v", sha, err)
+			}
+		})
+	}
 }
 
 // KIN-37: CI status combines the head's check runs with a token of that repository; a merge reads the pull request

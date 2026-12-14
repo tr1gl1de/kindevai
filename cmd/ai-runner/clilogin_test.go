@@ -193,8 +193,9 @@ func TestLogCLILogins(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	g := cliAgents(home, func(n string) (string, error) { return "/usr/bin/" + n, nil }, slog.New(slog.DiscardHandler))
-	logCLILogins(g, slog.New(slog.NewTextHandler(&buf, nil)), time.Now())
+	for name, a := range cliAgents(home, func(n string) (string, error) { return "/usr/bin/" + n, nil }).Adapters {
+		logCLILogin(name, a, slog.New(slog.NewTextHandler(&buf, nil)), time.Now())
+	}
 	if s := buf.String(); !strings.Contains(s, "expires") || !strings.Contains(s, "codex") || strings.Contains(s, claudeToken) {
 		t.Fatalf("log:\n%s", s)
 	}

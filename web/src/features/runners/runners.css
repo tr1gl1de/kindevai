@@ -1,9 +1,121 @@
 /* Storage Overview (KIN-20) */
-.details-row {
-  display: contents;
-}
 .storage-card {
   grid-column: 1 / -1;
+  container: storage / inline-size;
+}
+/* KIN-185: on the Overview one line per machine — name and availability, then its fullest volume (bar, level, use);
+   warnings (stale report, disk-heavy paused) take their own line under it. Stacks in a narrow card. */
+.storage-card .machine-list {
+  gap: 8px;
+}
+.storage-card .machine + .machine {
+  padding-top: 8px;
+}
+.storage-card .volume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+.storage-card .volume p {
+  margin: 0;
+}
+/* KIN-268: level and figure at the size of the neighbouring cards' details, so a line per machine stays a line. */
+.storage-card .volume p:not(.volume-head) {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.storage-card .storage-more {
+  margin: 12px 0 0;
+}
+.storage-card .volume .storage-meter {
+  flex: 0 0 96px;
+  width: 96px;
+}
+.storage-card .volume .warning,
+.storage-card .volume-head {
+  flex-basis: 100%;
+}
+/* Narrow: the bar sits on the machine's name line; the level and use take the line under it. */
+.storage-card .machine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 4px 12px;
+}
+.storage-card .machine > :not(.machine-head):not(.volume),
+.storage-card .machine .volume > :not(.storage-meter) {
+  grid-column: 1 / -1;
+}
+.storage-card .machine .volume {
+  display: contents;
+}
+.storage-card .machine .volume .storage-meter {
+  grid-column: 2;
+  grid-row: 1;
+  width: 72px;
+}
+.storage-card .machine p,
+.storage-card .output-storage p {
+  margin: 0;
+}
+.storage-card .output-storage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.storage-card .output-storage > :not(.storage-meter):not(.volume-head) {
+  grid-column: 1 / -1;
+}
+.storage-card .output-storage .storage-meter {
+  width: 72px;
+}
+@container storage (min-width: 560px) {
+  .storage-card .machine {
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    gap: 4px 16px;
+  }
+  .storage-card .machine > :not(.machine-head):not(.volume) {
+    grid-column: 2;
+  }
+  .storage-card .machine .volume {
+    display: flex;
+    margin-top: 0;
+  }
+  .storage-card .machine .volume > :not(.storage-meter) {
+    grid-column: auto;
+  }
+  .storage-card .machine .volume .storage-meter {
+    grid-row: auto;
+    flex: 0 0 96px;
+    width: 96px;
+  }
+  /* KIN-268: a long level and its figure wrap beside the bar, never under it. */
+  .storage-card .machine .volume > p:not(.warning) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .storage-card .output-storage {
+    grid-template-columns: minmax(0, 15rem) 96px minmax(0, 1fr);
+  }
+  .storage-card .output-storage > p:not(.volume-head):not(.warning):not(.muted) {
+    grid-column: auto;
+  }
+  .storage-card .output-storage .storage-meter {
+    width: 96px;
+  }
+  .storage-card .output-storage .volume-head {
+    margin: 0;
+  }
+  .storage-card .output-storage > .warning,
+  .storage-card .output-storage > .muted {
+    grid-column: 1 / -1;
+  }
 }
 .machine-list {
   list-style: none;
@@ -36,12 +148,12 @@
 .volume-role {
   font-weight: 600;
 }
-.volume meter {
+/* KIN-268: the shared Meter (ui/Meter) across the card's width, a step taller than in a table cell. */
+.meter.storage-meter {
   width: 100%;
-  height: 12px;
 }
-.volume.stale meter {
-  opacity: 0.5;
+.meter.storage-meter .meter-track {
+  height: 8px;
 }
 /* A runner that stopped answering (runner list and page). */
 .availability-unreachable {
@@ -68,13 +180,6 @@
   line-height: var(--leading-body);
   margin: 0 0 4px;
 }
-.volume-detail meter {
-  width: 100%;
-  height: 12px;
-}
-.volume-detail.stale meter {
-  opacity: 0.5;
-}
 .volume-detail code,
 .consumers code {
   overflow-wrap: anywhere;
@@ -98,35 +203,6 @@ table.compact caption span {
 table.compact th,
 table.compact td {
   padding: 4px 8px 4px 0;
-}
-.segmented {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  border: 0;
-  padding: 0;
-  margin: var(--space) 0 0;
-}
-.segmented legend {
-  padding: 0;
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-.segmented label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tap);
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.segmented label:has(input:checked) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
-  font-weight: 600;
 }
 .history-chart {
   margin: 8px 0 0;
@@ -189,20 +265,6 @@ table.compact td {
   line-height: var(--leading-caption);
   color: var(--muted);
 }
-.chart-tooltip {
-  position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  white-space: nowrap;
-  pointer-events: none;
-}
 .history-axis {
   display: flex;
   justify-content: space-between;
@@ -216,4 +278,207 @@ table.compact td {
   display: flex;
   align-items: center;
   cursor: pointer;
+}
+
+/* KIN-167: repositories with a local seed checkout on the runner */
+.seed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+/* Runner terminal (KIN-140): the screen fills the card's width and never scrolls the page sideways (320 px). */
+.terminal-card {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.terminal-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.terminal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.terminal-head h3,
+.terminal-state,
+.terminal-timer,
+.terminal-hint {
+  margin: 0;
+}
+.terminal-state,
+.terminal-timer,
+.terminal-hint {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.terminal-timer {
+  font-variant-numeric: tabular-nums;
+}
+.terminal-toolbar {
+  margin: 0;
+}
+.terminal-screen {
+  min-width: 0;
+  width: 100%;
+  height: min(60vh, 480px);
+  min-height: 220px;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--terminal-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.terminal-screen:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.extra-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tap), 1fr));
+  gap: 6px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.extra-key {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  touch-action: manipulation;
+}
+.extra-key[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+@media (max-width: 600px) {
+  .terminal-screen {
+    height: 45vh;
+  }
+}
+
+/* CLI limits (KIN-143): one block per CLI on the runner page, a compact list in the context panel. */
+.usage-clis {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.usage-cli {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.usage-clis .usage-cli {
+  padding: var(--space);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.usage-cli > p {
+  margin: 0;
+}
+.usage-cli-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.usage-cli-head h3 {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.usage-cli-name {
+  font-weight: 600;
+}
+/* Stale data is greyed: muted bars (set by the component) and dimmed figures. */
+.usage-cli.stale .meter-value {
+  color: var(--muted);
+}
+.usage-compact {
+  display: grid;
+  gap: 12px;
+}
+.usage-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .storage-more a,
+  .machine-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+
+/* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
+.parallel-form {
+  margin-top: var(--space);
+}
+
+/* KIN-266: Add runner — one column of the command, its notes and the token. */
+.add-runner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--space) / 2);
+  justify-items: start;
+}
+.add-runner > * {
+  margin-block: 0;
+}
+.add-runner > .cli-command,
+.add-runner > .details,
+.add-runner > form {
+  width: 100%;
+}
+.add-runner > h3 {
+  margin-top: calc(var(--space) / 2);
+}
+.add-runner .add-runner-options {
+  margin-block: 0;
+}
+.add-runner-options > summary {
+  padding-block: 4px; /* a 24 px target next to the Copy button (WCAG 2.5.8); phones get 44 px from .learn-more */
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .add-runner-options > summary {
+    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
+  }
+}
+.add-runner-options .segmented {
+  margin-top: calc(var(--space) / 2);
+}
+.add-runner-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.add-runner-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--leading-body);
+  margin-bottom: var(--space);
+  font-weight: 600;
+}
+.add-runner > h3:focus,
+.add-runner-status:focus {
+  outline: none;
+}
+.add-runner-actions {
+  margin-top: var(--space);
 }

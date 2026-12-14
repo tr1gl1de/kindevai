@@ -1,5 +1,10 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import type { PullRequest } from "../../api/types";
+
+/** Where the CI blockers link to (KIN-244: /tasks/<id>#ci). */
+export const taskCIHash = "#ci";
 
 /**
  * The task's change set (KIN-36): each published branch and its pull request into the integration branch, with CI
@@ -7,10 +12,18 @@ import type { PullRequest } from "../../api/types";
  */
 export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
   const { t } = useTranslation();
+  // A blocker's link (/tasks/<id>#ci) opens the page here: scroll to the pull requests and focus their heading, once.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const toCI = useLocation().hash === taskCIHash && prs.length > 0;
+  useEffect(() => {
+    if (!toCI) return;
+    heading.current?.scrollIntoView?.({ block: "start" });
+    heading.current?.focus({ preventScroll: true });
+  }, [toCI]);
   if (prs.length === 0) return null;
   return (
-    <section aria-labelledby="task-prs" className="section">
-      <h2 id="task-prs">{t("tasks.prsTitle")}</h2>
+    <section id={taskCIHash.slice(1)} aria-labelledby="task-prs" className="section">
+      <h2 id="task-prs" ref={heading} tabIndex={-1}>{t("tasks.prsTitle")}</h2>
       <ul className="card-list">
         {prs.map((p) => (
           <li key={`${p.repository} ${p.branch}`} className="card">

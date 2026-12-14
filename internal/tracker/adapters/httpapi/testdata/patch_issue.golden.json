@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "title": "Add login",
+  "description": "## Goal",
+  "priority": "critical",
+  "assignee": "user:u1",
+  "labelIds": [
+    "l-ui"
+  ],
+  "estimateMinutes": 120,
+  "blockedNote": ""
+}

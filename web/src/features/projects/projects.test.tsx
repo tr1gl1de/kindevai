@@ -17,7 +17,7 @@ describe("projects", () => {
     as(owner);
     const { container } = await renderApp("/projects");
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create project" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -36,10 +36,10 @@ describe("projects", () => {
     );
     await renderApp("/projects");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "New project" }));
+    await user.click(await screen.findByRole("button", { name: "Create project" }));
     const form = screen.getByRole("form", { name: "New project" });
     await fill(user, within(form).getByLabelText("Name"), "Web App 2");
-    expect(within(form).getByLabelText("Slug")).toHaveValue("web-app-2");
+    expect(within(form).getByLabelText("URL name")).toHaveValue("web-app-2");
     await user.click(within(form).getByRole("button", { name: "Create project" }));
     expect(await screen.findByRole("link", { name: "Web App 2" })).toBeInTheDocument();
     expect(posted).toEqual({ name: "Web App 2", slug: "web-app-2" });
@@ -51,10 +51,10 @@ describe("projects", () => {
     server.use(http.post("/api/projects", () => apiError(409, "slug_taken")));
     await renderApp("/projects");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "New project" }));
+    await user.click(await screen.findByRole("button", { name: "Create project" }));
     await fill(user, screen.getByLabelText("Name"), "Web");
     await user.click(screen.getByRole("button", { name: "Create project" }));
-    expect(await screen.findByLabelText("Slug")).toHaveAccessibleDescription(/already used/i);
+    expect(await screen.findByLabelText("URL name")).toHaveAccessibleDescription(/already used/i);
   });
 
   it("hides owner-only actions from members", async () => {
@@ -84,7 +84,7 @@ describe("projects", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1");
+    const { container } = await renderApp("/projects/p1/members");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(await screen.findByRole("cell", { name: "alice" })).toBeInTheDocument();
@@ -141,19 +141,80 @@ it("treats an already removed member as removed", async () => {
       return apiError(404, "membership_not_found");
     }),
   );
-  await renderApp("/projects/p1");
+  await renderApp("/projects/p1/members");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Remove alice" }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
   await expectStatus("alice removed from Web.");
-  expect(await screen.findByText("No members yet.")).toBeInTheDocument();
+  expect(await screen.findByText("No members yet")).toBeInTheDocument();
 });
 
-it("returns focus to the New project button after cancelling", async () => {
+it("returns focus to the empty state's Create project button after cancelling", async () => {
   as(owner);
   await renderApp("/projects");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "New project" }));
+  await user.click(await screen.findByRole("button", { name: "Create project" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Create project" })).toHaveFocus();
+});
+
+// KIN-145: one switch per project page; approvals and critical alerts still arrive.
+it("mutes and unmutes the project's notifications from its page", async () => {
+  as({ id: "u2", login: "bob", role: "user", mustChangePassword: false });
+  let prefs = { language: "ru", disabled: ["alert_raised"], types: ["approval_requested", "alert_raised", "task_finished"],
+    telegramLinked: true, mutedProjects: ["p9"] };
+  const puts: unknown[] = [];
+  server.use(
+    http.get("/api/projects/p1", () => json({ ...web, myRole: "member" })),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.get("/api/notifications/preferences", () => json(prefs)),
+    http.put("/api/notifications/preferences", async ({ request }) => {
+      const body = (await request.json()) as typeof prefs;
+      puts.push(body);
+      prefs = { ...prefs, ...body };
+      return json(prefs);
+    }),
+  );
+  const { container } = await renderApp("/projects/p1");
+  const user = userEvent.setup();
+  const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
+  expect(sw).not.toBeChecked();
+  expect(sw).toHaveAccessibleDescription(/Approvals and critical alerts still arrive/);
+  await expectAccessible(container);
+  await user.click(sw);
+  await expectStatus("Notifications for Web are muted.");
+  expect(sw).toBeChecked();
+  // The rest of the settings are sent back unchanged.
+  expect(puts[0]).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: ["p9", "p1"] });
+  await user.click(sw);
+  await expectStatus("Notifications for Web are on again.");
+  expect(sw).not.toBeChecked();
+  expect(puts[1]).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: ["p9"] });
+});
+
+it("keeps the switch as it was and says why when muting fails", async () => {
+  as(owner);
+  server.use(
+    http.get("/api/projects/p1", () => json(web)),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.put("/api/notifications/preferences", () => apiError(422, "validation", "mutedProjects")),
+  );
+  await renderApp("/projects/p1");
+  const user = userEvent.setup();
+  const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
+  await user.click(sw);
+  expect(await within(sw.closest(".mute-project") as HTMLElement).findByRole("alert")).toBeInTheDocument();
+  expect(sw).not.toBeChecked();
+});
+
+it("offers a retry instead of a wrong switch state when the settings cannot be read", async () => {
+  as(owner);
+  server.use(
+    http.get("/api/projects/p1", () => json(web)),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.get("/api/notifications/preferences", () => apiError(500, "internal")),
+  );
+  await renderApp("/projects/p1");
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
 });

@@ -2,6 +2,7 @@
 package ratelimit
 
 import (
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -32,8 +33,21 @@ func New(cfg Config, now func() time.Time) *Limiter {
 	return &Limiter{cfg: cfg, now: now, buckets: make(map[string]*bucket)}
 }
 
-// Allow consumes one token for key and reports whether the request may proceed.
+// bucketKey groups an IPv6 address key by its /64: one client (a home or cloud subnet) holds a whole /64 and could
+// otherwise rotate addresses inside it for a fresh budget on every attempt (KIN-153). Other keys are unchanged.
+func bucketKey(key string) string {
+	a, err := netip.ParseAddr(key)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return key
+	}
+	p, _ := a.WithZone("").Prefix(64)
+	return p.String()
+}
+
+// Allow consumes one token for key and reports whether the request may proceed. IPv6 address keys share one
+// bucket per /64.
 func (l *Limiter) Allow(key string) bool {
+	key = bucketKey(key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -56,6 +70,7 @@ func (l *Limiter) Allow(key string) bool {
 
 // Peek reports whether key has a token available without consuming it or starting to track the key.
 func (l *Limiter) Peek(key string) bool {
+	key = bucketKey(key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b, ok := l.buckets[key]

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -36,6 +37,7 @@ import (
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
+	trackerdb "github.com/tr1gl1de/kindevai/internal/tracker/adapters/sqlite"
 )
 
 // messagingModule is the durable outbox/inbox. Bounded contexts register their handlers on Outbox/Inbox while
@@ -48,7 +50,16 @@ type messagingModule struct {
 }
 
 func newMessaging(inst *bootstrap.Installation, logger *slog.Logger) *messagingModule {
-	cfg := messaging.Config{Logger: logger}
+	return newMessagingWorkers(inst, logger, 0)
+}
+
+// newMessagingWorkers is newMessaging with workers concurrent outbox deliveries (0: the default). The demo seed
+// delivers one at a time (KIN-189): handlers draw IDs from one deterministic sequence, so concurrent deliveries
+// would hand them out in a different order on every seed.
+func newMessagingWorkers(inst *bootstrap.Installation, logger *slog.Logger, workers int) *messagingModule {
+	cfg := messaging.Config{Logger: logger, Workers: workers,
+		// KIN-134: a returned file (≤ 50 MiB) uploaded to Telegram needs more than the default 30 s on a slow uplink.
+		TopicTimeouts: documentTopicTimeouts()}
 	m := &messagingModule{Outbox: messaging.NewOutbox(inst.DB, cfg), Inbox: messaging.NewInbox(inst.DB, cfg), logger: logger}
 	m.HTTP = &messaginghttp.Handler{Outbox: m.Outbox, Inbox: m.Inbox, Logger: logger}
 	return m
@@ -78,7 +89,7 @@ type auditModule struct {
 }
 
 func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
-	svc := &auditapp.Service{Repo: auditdb.New(inst.DB), Now: time.Now}
+	svc := &auditapp.Service{Repo: auditdb.New(inst.DB), Now: time.Now, Names: newAuditNames(inst.DB)} // KIN-204
 	return &auditModule{Service: svc, HTTP: &audithttp.Handler{Service: svc, Logger: logger}}
 }
 
@@ -86,13 +97,22 @@ func newAudit(inst *bootstrap.Installation, logger *slog.Logger) *auditModule {
 type identityModule struct {
 	Modules    []server.Module
 	Middleware func(http.Handler) http.Handler
-	Users      app.AccountRepository // for other contexts, via the adapters below
-	Hasher     *password.Hasher      // shared so the Argon2id concurrency cap is global
-	Telegram   *app.TelegramService  // Mini App sign-in; also links Telegram on invitation acceptance
+	Users      app.AccountRepository    // for other contexts, via the adapters below
+	Hasher     *password.Hasher         // shared so the Argon2id concurrency cap is global
+	Telegram   *app.TelegramService     // Mini App sign-in; also links Telegram on invitation acceptance
+	Auth       *httpapi.AuthHandler     // its sign-in rate limiters also guard step-up password re-entry (KIN-137)
+	Methods    *httpapi.MethodsHandler  // the login page's methods; passkeys plug in after the RP is known (KIN-150)
+	Outbox     app.Outbox               // alerts raised by identity (Owner recovery, suspected passkey clone)
+	Accounts   *httpapi.AccountsHandler // step-up is attached by newStepUp (KIN-170 first password)
+	// TelegramHTTP gets step-up from newStepUp (KIN-173 website link without a password).
+	TelegramHTTP *httpapi.TelegramHandler
+	SetupGuide   *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
+	Sessions     *httpapi.SessionsHandler // KIN-176 active sessions; step-up is attached by newStepUp
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
-func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *auditModule, logger *slog.Logger) (*identityModule, error) {
+func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *auditModule, outbox app.Outbox,
+	logger *slog.Logger) (*identityModule, error) {
 	hasher := password.New(password.DefaultParams)
 	tokenPath := filepath.Join(inst.Dir.Path(), "secrets", "setup-token")
 	setup := &app.SetupService{
@@ -143,6 +163,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			Rand:     rand.Reader,
 			Now:      time.Now,
 			NewID:    rand.Text,
+			Guard:    signInGuard(inst.DB), // KIN-151: the password is removed only while another method remains
 		},
 		Limiter: perMinute(10),
 		Logger:  logger,
@@ -158,19 +179,65 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		Rand:     rand.Reader,
 		NewID:    rand.Text,
 		Logger:   logger,
+		Guard:    signInGuard(inst.DB), // KIN-147: passkeys count as a sign-in method on unlink
+		// KIN-148 Telegram Login on the website; PublicOrigin is set from --public-url in main.
+		WebLogins: sqlite.NewTelegramRepository(inst.DB),
+		Passwords: hasher,
 	}
+	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
+	telegramHTTP := &httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
+		AccountLimiter: perMinute(10), Logger: logger}
+	sessions := &httpapi.SessionsHandler{Service: &app.SessionsService{Sessions: sqlite.NewSessionRepository(inst.DB),
+		Users: sqlite.NewUserRepository(inst.DB), Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now},
+		Logger: logger}
+	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
+		Audit: audit.Service, Now: time.Now, Repositories: integrationsdb.New(inst.DB), // KIN-146, KIN-162
+		Trackers: trackerdb.New(inst.DB)} // KIN-268
 	return &identityModule{
+		SetupGuide: guide,
 		Modules: []server.Module{
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
 			accounts,
-			&httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), Logger: logger},
+			telegramHTTP,
+			methods,
+			sessions,
+			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
+			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
+				Limiter: perMinute(10), Logger: logger},
 		},
-		Telegram:   telegram,
-		Middleware: authn.Middleware,
-		Users:      sqlite.NewUserRepository(inst.DB),
-		Hasher:     hasher,
+		Telegram:     telegram,
+		Auth:         authn,
+		Methods:      methods,
+		Outbox:       outbox,
+		Accounts:     accounts,
+		TelegramHTTP: telegramHTTP,
+		Sessions:     sessions,
+		Middleware:   authn.Middleware,
+		Users:        sqlite.NewUserRepository(inst.DB),
+		Hasher:       hasher,
 	}, nil
+}
+
+// newRecoveryService is Owner access recovery (KIN-149), shared by the server (completing a link) and the
+// `recover-owner` command (issuing one). Passkeys (KIN-147), step-up grants (KIN-137) and the Telegram link
+// (KIN-196) plug in here.
+func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVerifier, outbox app.Outbox) *app.RecoveryService {
+	return &app.RecoveryService{
+		Recoveries: sqlite.NewRecoveryRepository(d),
+		Accounts:   sqlite.NewUserRepository(d),
+		Sessions:   sqlite.NewSessionRepository(d),
+		Hasher:     hasher,
+		Outbox:     outbox,
+		Tx:         db.Transactor{DB: d},
+		Audit:      audit,
+		Rand:       rand.Reader,
+		Now:        time.Now,
+		NewID:      rand.Text,
+		Passkeys:   recoveryPasskeys{sqlite.NewPasskeyRepository(d)}, // KIN-147
+		StepUp:     sqlite.NewStepUpRepository(d),                    // KIN-137 grants and challenges
+		Telegram:   sqlite.NewTelegramRepository(d),                  // KIN-196: the link is shown and removed
+	}
 }
 
 // newProjects wires the projects bounded context, the identity invitations that grant its memberships and the
@@ -218,7 +285,10 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		},
 		Limiter:   ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
 		Logger:    logger,
-		Telemetry: tel, // KIN-20: runner liveness/capabilities and GET /api/storage/overview
+		Telemetry: tel,         // KIN-20: runner liveness/capabilities and GET /api/storage/overview
+		Metrics:   tel.Metrics, // KIN-209: GET /api/runners/{id}/metrics
+		CLIs:      tel.CLIs,    // KIN-281: RunnerView.clis
+		Version:   version,     // KIN-231: runner agents are compared with this release
 	}
 	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}
 }

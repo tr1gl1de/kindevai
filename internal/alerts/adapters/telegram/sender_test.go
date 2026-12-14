@@ -165,3 +165,86 @@ func TestDeliverPacesPerChatAndGlobally(t *testing.T) {
 		t.Fatalf("waits = %v, want %v", *waits, want)
 	}
 }
+
+func TestDeliverSendsCallbackButtons(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: token})
+	p := app.SendPayload{ChatID: 501, Text: "Confirm?", Actions: []app.CallbackAction{
+		{Text: "Confirm", Data: "su:00ff:y"}, {Text: "Deny", Data: "su:00ff:n"}}}
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	kb, _ := api.bodies[0]["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	row, _ := kb[0].([]any)
+	if len(kb) != 1 || len(row) != 2 {
+		t.Fatalf("keyboard = %v", kb)
+	}
+	b0, _ := row[0].(map[string]any)
+	if b0["text"] != "Confirm" || b0["callback_data"] != "su:00ff:y" || b0["url"] != nil {
+		t.Fatalf("button = %v", b0)
+	}
+}
+
+type noMiniApp struct{ bot }
+
+func (noMiniApp) MiniAppLink(context.Context, string) (string, bool, error) { return "", false, nil }
+
+// KIN-144 AC: a task message carries "Open task" (Mini App) and "Open in browser" (the public URL); without the
+// Mini App settings only the web link is sent.
+func TestDeliverAddsTheBrowserButton(t *testing.T) {
+	t.Parallel()
+	p := app.SendPayload{ChatID: 42, Text: "Merged", Button: "Open task", StartParam: "task_T1",
+		WebURL: "https://ai.example.com/tasks/T1", WebButton: "Open in browser"}
+	keyboard := func(api *fakeAPI) string {
+		b, _ := json.Marshal(api.bodies[0]["reply_markup"])
+		return string(b)
+	}
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: token})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if k := keyboard(api); !strings.Contains(k, "startapp=task_T1") || !strings.Contains(k, `"Open in browser","url":"https://ai.example.com/tasks/T1"`) {
+		t.Fatalf("keyboard = %s", k)
+	}
+	api = &fakeAPI{}
+	s, _ = newSender(t, api, noMiniApp{bot{token: token}})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if k := keyboard(api); strings.Contains(k, "startapp") || !strings.Contains(k, "https://ai.example.com/tasks/T1") {
+		t.Fatalf("keyboard without the Mini App = %s", k)
+	}
+	p.WebURL = "http://insecure.example.com/tasks/T1" // never sent: Telegram buttons need https
+	api = &fakeAPI{}
+	s, _ = newSender(t, api, noMiniApp{bot{token: token}})
+	if err := s.Deliver(t.Context(), delivery(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := api.bodies[0]["reply_markup"]; ok {
+		t.Fatalf("insecure link sent: %v", api.bodies[0])
+	}
+}
+
+// linkedChats is the set of Telegram chats still linked to an enabled user.
+type linkedChats map[int64]bool
+
+func (l linkedChats) ChatLinked(_ context.Context, chat int64) (bool, error) { return l[chat], nil }
+
+// KIN-196: a message queued before its chat was unlinked (e.g. by Owner recovery, from an attacker's Telegram) is
+// dropped at delivery, never sent; a still-linked chat gets its message.
+func TestDeliverDropsMessagesToUnlinkedChats(t *testing.T) {
+	t.Parallel()
+	api := &fakeAPI{}
+	s, _ := newSender(t, api, bot{token: "t"})
+	s.Chats = linkedChats{7: true}
+	for _, chat := range []int64{66600666, 7} {
+		if err := s.Deliver(t.Context(), delivery(t, app.SendPayload{ChatID: chat, Text: "task text"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(api.bodies) != 1 || api.bodies[0]["chat_id"] != float64(7) {
+		t.Fatalf("sent %v, want only chat 7", api.bodies)
+	}
+}

@@ -196,6 +196,9 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 			entry.Kind = KindPullRequestOpened
 			if pr.Reused {
 				entry.Kind = KindPullRequestReused
+			} else if nerr := s.notify(ctx, task, TaskEvent{Kind: EventPROpened, PullRequest: pr.Number,
+				Seq: "pr" + strconv.Itoa(pr.Number) + "-" + hashKey("", a.Repository)[:12]}); nerr != nil { // KIN-144
+				return nerr
 			}
 			entry.Details["pullRequest"], entry.Details["base"] = strconv.Itoa(pr.Number), pr.Base
 		}
@@ -216,8 +219,8 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 // pullRequestFor is the pull request of a published branch: the task's title and where it came from.
 func pullRequestFor(t domain.Task, a domain.GitArtifact) PullRequestRequest {
 	title := strings.TrimSpace(t.Title)
-	if t.YouTrackIssue != "" {
-		title = t.YouTrackIssue + ": " + title
+	if issue := t.Issue(); !issue.IsZero() {
+		title = issue.Key + ": " + title
 	}
 	if r := []rune(title); len(r) > maxPullRequestTitleRune {
 		title = string(r[:maxPullRequestTitleRune]) + "…"

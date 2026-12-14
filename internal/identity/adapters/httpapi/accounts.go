@@ -18,6 +18,9 @@ type AccountsHandler struct {
 	Service *app.AccountsService
 	Limiter *ratelimit.Limiter // failed password-change attempts per account (successes are free)
 	Logger  *slog.Logger
+	// StepUp answers step_up_required when a passwordless account sets its first password (KIN-170); nil
+	// answers a bare 403 (the service fails closed without its step-up consumer anyway).
+	StepUp *StepUpHandler
 }
 
 // AccountView is an account as listed for the Owner (never the password hash).
@@ -44,9 +47,15 @@ type ChangePasswordRequest struct {
 	NewPassword     string `json:"newPassword"`
 }
 
+// RemovePasswordRequest is the body of DELETE /api/auth/password (KIN-151).
+type RemovePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+}
+
 // Register mounts the routes.
 func (h *AccountsHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/password", h.changePassword)
+	mux.HandleFunc("DELETE /api/auth/password", h.removePassword)
 	mux.HandleFunc("GET /api/users", h.list)
 	mux.HandleFunc("POST /api/users", h.create)
 	mux.HandleFunc("POST /api/users/{id}/disable", h.setDisabled(true))
@@ -110,11 +119,21 @@ func (h *AccountsHandler) changePassword(w http.ResponseWriter, r *http.Request)
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	var keep []byte
-	if c, err := r.Cookie(SessionCookie); err == nil {
-		keep = domain.HashSessionToken(c.Value)
-	}
-	if err := h.Service.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword, keep); err != nil {
+	// The caller's session stays signed in; a passwordless account's step-up grant is bound to it too.
+	err := h.Service.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword, sessionHash(r))
+	switch {
+	case errors.Is(err, domain.ErrStepUpRequired):
+		h.Limiter.Allow(p.UserID) // each attempt without a grant costs an Argon2id hash
+		if h.StepUp == nil {
+			httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm this action first")
+			return
+		}
+		h.StepUp.WriteRequired(w, r, p, app.ScopeAccountPassword)
+		return
+	case errors.Is(err, domain.ErrPasswordAlreadySet):
+		httpx.WriteError(w, http.StatusConflict, "password_already_set", "the account already has a password")
+		return
+	case err != nil:
 		if errors.Is(err, domain.ErrInvalidCredentials) {
 			h.Limiter.Allow(p.UserID) // only wrong current passwords count (guessing with a stolen session)
 		}
@@ -122,6 +141,42 @@ func (h *AccountsHandler) changePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.logger().Info("password changed", "user", p.Login)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removePassword makes the account passwordless (KIN-151): the current password proves it is the user, and the
+// sign-in guard keeps a passkey or a linked Telegram account. Wrong passwords count against the same limiter as
+// password changes.
+func (h *AccountsHandler) removePassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if !h.Limiter.Peek(p.UserID) {
+		h.logger().Warn("password removal rate limited", "user", p.Login)
+		rateLimited(w)
+		return
+	}
+	var in RemovePasswordRequest
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	err := h.Service.RemovePassword(r.Context(), p, in.CurrentPassword, sessionHash(r))
+	switch {
+	case errors.Is(err, domain.ErrLastSignInMethod):
+		httpx.WriteError(w, http.StatusConflict, "last_sign_in_method", "this is the account's last way to sign in")
+		return
+	case errors.Is(err, domain.ErrPasswordNotSet):
+		httpx.WriteError(w, http.StatusConflict, "password_not_set", "the account has no password")
+		return
+	case err != nil:
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			h.Limiter.Allow(p.UserID)
+		}
+		h.fail(w, err, "")
+		return
+	}
+	h.logger().Info("password removed", "user", p.Login)
 	w.WriteHeader(http.StatusNoContent)
 }
 

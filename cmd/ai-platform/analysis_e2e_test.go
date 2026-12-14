@@ -44,7 +44,7 @@ func (f *fakeYouTrack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func TestAnalysisTaskIsCreatedInYouTrackThroughTheOutbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: t.TempDir()})
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

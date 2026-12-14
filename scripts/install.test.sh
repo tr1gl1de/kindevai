@@ -13,37 +13,42 @@ bad() { echo "FAIL: $1"; sed 's/^/    /' "$tmp/out"; fail=1; }
 
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# ---- fake release v1.2.3 for every platform ----
-rel="$tmp/www/v1.2.3"; mkdir -p "$rel"
-for b in ai-platform ai-runner; do
-  d="$tmp/pack-$b"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
-  cat >"$d/$b" <<'FAKE'
+# ---- fake releases for every platform: v1.2.3, v1.2.4 (an upgrade), v1.2.5 (a binary that does not run) ----
+release() { # release <version> [broken]
+  rel="$tmp/www/v$1"; mkdir -p "$rel"
+  for b in ai-platform ai-runner; do
+    d="$tmp/pack-$b-$1"; mkdir -p "$d/deploy"; cp -r "$here/../deploy/runner" "$here/../deploy/caddy" "$d/deploy/"
+    cat >"$d/$b" <<FAKE
 #!/bin/sh
-echo "${0##*/} $*" >>"$FAKE_LOG"
-case $1 in
+echo "\${0##*/} \$*" >>"\$FAKE_LOG"
+case \$1 in
   enroll)
-    [ -z "${FAKE_ENROLL_FAIL:-}" ] || exit 1
-    while [ $# -gt 0 ]; do [ "$1" = --data-dir ] && mkdir -p "$2" && echo {} >"$2/config.json"; shift; done ;;
-  version) echo "1.2.3" ;;
+    [ -z "\${FAKE_ENROLL_FAIL:-}" ] || exit 1
+    while [ \$# -gt 0 ]; do [ "\$1" = --data-dir ] && mkdir -p "\$2" && echo {} >"\$2/config.json"; shift; done ;;
+  version) [ -z "${2:-}" ] || exit 1; [ "$b" = ai-runner ] && echo "ai-runner $1 linux/amd64" || echo "$1" ;;
+  health) [ "\${FAKE_UNHEALTHY:-}" != "$1" ] && [ "\${FAKE_UNHEALTHY:-}" != all ] || exit 1 ;;
 esac
 exit 0
 FAKE
-  chmod +x "$d/$b"
-  n=kindevai; [ "$b" = ai-runner ] && n=kindevai-runner
-  for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-    tar -C "$d" -czf "$rel/${n}_1.2.3_$p.tar.gz" "$b" deploy
+    chmod +x "$d/$b"
+    n=kindevai; [ "$b" = ai-runner ] && n=kindevai-runner
+    for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+      tar -C "$d" -czf "$rel/${n}_$1_$p.tar.gz" "$b" deploy
+    done
   done
-done
-(cd "$rel" && for f in *.tar.gz; do echo "$(sha "$f")  $f"; done >SHA256SUMS)
+  (cd "$rel" && for f in *.tar.gz; do echo "$(sha "$f")  $f"; done >SHA256SUMS)
+}
+release 1.2.3; release 1.2.4; release 1.2.5 broken
+rel="$tmp/www/v1.2.3"
 
 # ---- fakes ----
 mkdir -p "$tmp/bin"
 mk() { cat >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
 mk curl <<'FAKE'
 #!/bin/sh
-out= url=
+out= url= args=" $* "
 while [ $# -gt 0 ]; do case $1 in
-  -o) out=$2; shift 2 ;; -w | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
+  -o) out=$2; shift 2 ;; -w | --max-time | --noproxy | --proto | --proto-redir | --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;;
 esac; done
 echo "curl $url" >>"$FAKE_LOG"
 case $url in
@@ -54,6 +59,9 @@ case $url in
     f=$FAKE_WWW/${url#*/releases/download/}
     [ -f "$f" ] || exit 22
     cp "$f" "$out" ;;
+  */api/health)
+    case $args in *" --noproxy * "*) ;; *) echo "curl: (5) the proxy was asked" >&2; exit 5 ;; esac # ai-runner never uses one
+    [ -z "${FAKE_SERVER_DOWN:-}" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; } ;;
   *) exit 22 ;;
 esac
 FAKE
@@ -69,7 +77,11 @@ FAKE
 mk systemctl <<'FAKE'
 #!/bin/sh
 echo "systemctl $*" >>"$FAKE_LOG"
-[ -z "${FAKE_NO_SYSTEMD:-}" ]
+[ -z "${FAKE_NO_SYSTEMD:-}" ] || exit 1
+case "$*" in
+  *is-active*) [ -z "${FAKE_INACTIVE:-}" ] || exit 3 ;;
+  *show*NRestarts*) echo "${FAKE_NRESTARTS:-0}" ;;
+esac
 FAKE
 mk launchctl <<'FAKE'
 #!/bin/sh
@@ -96,11 +108,28 @@ shift
 exec env "$@"
 FAKE
 for c in git nft claude codex sleep; do echo '#!/bin/sh' | mk "$c"; done
-gh_fake() { # gh_fake <auth exit> <attestation exit>
+gh_fake() { # gh_fake <auth exit> <ok|old|noflag|tampered|missing|offline|refused|api>: what `gh attestation verify` does
   mk gh <<FAKE
 #!/bin/sh
 echo "gh \$*" >>"\$FAKE_LOG"
-case \$1 in auth) exit $1 ;; attestation) exit $2 ;; esac
+mode=$2
+[ "\$1" != auth ] || exit $1
+[ "\$1" = attestation ] || exit 1
+if [ "\$mode" = old ]; then # gh 2.45.0 of Ubuntu, also for --help
+  printf 'unknown command "attestation" for "gh"\n\nUsage:  gh <command> <subcommand> [flags]\n\nAvailable commands:\n  alias\n' >&2; exit 1
+fi
+case "\$*" in
+  *--help*) echo "  --repo string"; [ "\$mode" = noflag ] || echo "  --signer-workflow string"; exit 0 ;;
+esac
+case \$mode in
+  ok) exit 0 ;;
+  tampered) echo 'Error: verifying with issuer "sigstore.dev"' >&2 ;;
+  missing) printf '\n%s\n' 'Error: HTTP 404: Not Found (https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0?per_page=30)' >&2 ;;
+  offline) printf 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n' >&2 ;;
+  refused) printf '\n%s\n' 'Error: Get "https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused' >&2 ;;
+  api) printf '\n%s\n' 'Error: HTTP 403: API rate limit exceeded (https://api.github.com/repos/tr1gl1de/kindevai/attestations/sha256:0)' >&2 ;;
+esac
+exit 1
 FAKE
 }
 export PATH="$tmp/bin:$PATH"
@@ -114,12 +143,12 @@ fresh() {
   export FAKE_LOG="$tmp/log$n" FAKE_WWW="$tmp/www"; : >"$FAKE_LOG"
   export KINDEV_INSTALL_PROC="$tmp/proc$n" KINDEV_INSTALL_UNIT_DIR="$tmp/units$n" KINDEV_INSTALL_STATE_DIR="$tmp/state$n"
   export KINDEV_INSTALL_CADDY_DIR="$tmp/caddy$n"; mkdir -p "$KINDEV_INSTALL_CADDY_DIR"
-  export KINDEV_INSTALL_TTY="$tmp/no-tty"
+  export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN NO_COLOR
   umask 077
-  gh_fake 1 1 # not logged in, whatever the machine running the tests has
+  gh_fake 1 ok # not logged in, whatever the machine running the tests has
 }
 ok() { [ "$rc" -eq 0 ] || bad "$1: exit $rc"; }
 fails() { [ "$rc" -ne 0 ] || bad "$1: expected a failure"; }
@@ -166,12 +195,30 @@ fresh; run control-plane --version v6.6.6; fails "bad checksum"; says "bad check
 ! cp_ready || bad "bad checksum: installed anyway"
 : >"$w/SHA256SUMS"
 fresh; run control-plane --version v6.6.6; fails "archive not listed in SHA256SUMS"
-fresh; gh_fake 0 0; run control-plane --no-service; ok attested
+fresh; gh_fake 0 ok; run control-plane --no-service; ok attested; says attested "build provenance verified"
 called attested "gh attestation verify .* --repo tr1gl1de/kindevai"
 called "signed by the release workflow" "--signer-workflow tr1gl1de/kindevai/.github/workflows/release.yml"
-fresh; gh_fake 0 1; run control-plane --no-service; fails "attestation failure"; ! cp_ready || bad "unattested binary installed"
-fresh; gh_fake 1 1; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
-fresh; gh_fake 1 1; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+fresh; gh_fake 0 ok; run control-plane --no-service --verify-attestation; ok "required attestation"
+fresh; gh_fake 1 ok; run control-plane --no-service; ok "gh logged out"; says "gh logged out" "provenance was not checked"
+fresh; gh_fake 1 ok; run control-plane --no-service --verify-attestation; fails "required attestation, gh logged out"
+says "required attestation, gh logged out" "gh auth login"
+# KIN-264: a gh without `attestation verify --signer-workflow` cannot check anything: like no gh, not a failed check.
+for m in old noflag; do for auth in 0 1; do
+  fresh; gh_fake $auth $m; run control-plane --no-service; ok "$m gh, auth $auth"; cp_ready || bad "$m gh: not installed"
+  says "$m gh" "provenance was not checked.*too old.*https://cli.github.com"; quiet "$m gh: usage text" "Usage:\|unknown command"
+  fresh; gh_fake $auth $m; run control-plane --no-service --verify-attestation; fails "$m gh, required"; ! cp_ready || bad "$m gh, required: installed"
+  says "$m gh, required" "--verify-attestation.*too old.*https://cli.github.com"; quiet "$m gh, required: usage text" "Usage:\|unknown command"
+done; done
+for flag in '' --verify-attestation; do
+  for m in tampered missing; do
+    fresh; gh_fake 0 $m; run control-plane --no-service $flag; fails "$m $flag"; ! cp_ready || bad "$m $flag: installed"
+    says "$m $flag" "provenance could not be verified; refusing"
+  done
+  for m in offline refused api; do
+    fresh; gh_fake 0 $m; run control-plane --no-service $flag; fails "$m $flag"; ! cp_ready || bad "$m $flag: installed"
+    says "$m $flag" "GitHub could not be asked"; says "$m $flag: what to do" "run this again"; quiet "$m $flag" "could not be verified"
+  done
+done
 
 mkdir -p "$tmp/evil" "$tmp/www/v5.5.5"; ln -s /etc/passwd "$tmp/evil/ai-platform"
 tar -C "$tmp/evil" -czf "$tmp/www/v5.5.5/kindevai_5.5.5_linux_amd64.tar.gz" ai-platform
@@ -196,6 +243,15 @@ has "upgrade keeps the user's unit" "$(user_unit kindevai-runner)" "# mine"
 run runner --server https://cp.example; ok "already enrolled"; says "already enrolled" "already enrolled"
 fresh; run runner --server https://cp.example; fails "no terminal, no token file"; says "no terminal" token-file
 fresh; run runner --server https://cp.example --token-file "$HOME/none"; fails "unreadable token file"
+# KIN-264: an unreachable Control Plane is reported before the download and before the token is asked for.
+for u in https://cp.example http://127.0.0.1:8080/ http://LocalHost:8080 'http://[::1]:8080' https://127.evil.example; do
+  fresh; export FAKE_SERVER_DOWN=1; run runner --server "$u"; fails "$u down"
+  says "$u down" "cannot reach the Control Plane at $(printf %s "$u" | sed 's/[][]/\\&/g')"; says "$u down: cause" "Failed to connect"
+  grep -qxF "curl ${u%/}/api/health" "$FAKE_LOG" || bad "$u: health not asked"; notcalled "$u down: no download" releases; notcalled "$u down: no enrollment" enroll
+  case $u in http:*) says "$u loopback" "this very machine.*public URL" ;; *) quiet "$u loopback" "this very machine" ;; esac
+done
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; export FAKE_SERVER_DOWN=1
+run runner --server https://cp.example; ok "an enrolled runner upgrades while the Control Plane is down"
 fresh; : >"$HOME/tok"; export FAKE_ENROLL_FAIL=1; run runner --server https://cp.example --token-file "$HOME/tok"
 fails "enroll failure"; notcalled "enroll failure: no service" enable
 fresh; : >"$HOME/tok"; export FAKE_NO_SYSTEMD=1; run runner --server https://cp.example --token-file "$HOME/tok"
@@ -228,6 +284,35 @@ fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=2; run runner 
 fresh; : >"$HOME/tok"; export FAKE_OS=Darwin FAKE_BOOTSTRAP_FAILS=99; run runner --server https://cp.example --token-file "$HOME/tok"; fails "launchd never starts"
 fresh; export FAKE_OS=Darwin; HOME="$tmp/ho#me"; mkdir -p "$HOME"; run runner --bin-dir "$tmp/b" --data-dir "$tmp/d"; fails "a home the plist cannot take"
 fresh; export FAKE_OS=Darwin FAKE_UID=0; run runner; fails "macOS runner as root"
+
+# ---- --ci-workloads (KIN-210: SSH provisioning installs the runner with Docker workloads) ----
+mk docker <<'FAKE'
+#!/bin/sh
+echo "docker $*" >>"$FAKE_LOG"
+FAKE
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"; : >"$HOME/tok"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"; ok "ci workloads"
+u="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service"
+has "ci flag" "$u" "^ExecStart=$HOME/b/ai-runner run --data-dir .* --ci-workloads\$"
+has "docker group" "$u" "^SupplementaryGroups=docker\$"; has "after docker" "$u" "^After=network-online.target docker.service\$"
+has "restart always" "$u" "^Restart=always\$"; has "stop timeout" "$u" "^TimeoutStopSec=90s\$" # KIN-216
+has "shutdown grace" "$u" "^Environment=KINDEV_RUNNER_SHUTDOWN_GRACE=60s\$"
+p="$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-slices.rules"
+has "polkit user" "$p" 'subject.user === "kindevai-runner"'; has "polkit slices only" "$p" 'kindevai-ghr(-\[a-z0-9\]{1,32})?\\\.slice\$/'
+has "polkit verbs" "$p" 'verb === "set-property" || verb === "start" || verb === "stop"'
+# Re-provisioning (user service here: the fake system user cannot own directories) neither enrolls nor writes twice.
+fresh; : >"$HOME/tok"; u=$(user_unit kindevai-runner)
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads (user)"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"; ok "ci workloads again"
+[ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "re-provisioning enrolled again"
+[ "$(grep -c -- "--ci-workloads" "$u")" = 1 ] || bad "re-provisioning changed the unit"
+[ "$(find "$(dirname "$u")" -type f ! -name kindevai-runner-update.service | wc -l)" -eq 1 ] || bad "re-provisioning wrote a second unit"
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; run runner --ci-workloads --bin-dir "$HOME/b"
+fails "ci workloads without a docker group"
+fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(user_unit kindevai-runner)" " --ci-workloads\$"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user service wrote a polkit rule"
+fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"
+fresh; run control-plane --ci-workloads; fails "ci workloads is a runner option"
 
 # ---- runner prerequisites (warnings only) ----
 fresh; run runner; says "prereq ok" "prerequisites: ok"
@@ -290,6 +375,93 @@ fresh; run control-plane --with-caddy x.example --listen 127.evil.example.com:80
 fresh; run control-plane --with-caddy x.example --public-url https://y.example; fails "caddy and another public url"
 fresh; run runner --with-caddy x.example; fails "caddy on a runner"
 
+# ---- upgrades (KIN-234) ----
+ver() { "$1" version | awk '{ print ($1 == "ai-runner") ? $2 : $1 }'; }
+latest() { export FAKE_LATEST="https://github.com/tr1gl1de/kindevai/releases/tag/v$1"; }
+rbin() { echo "$HOME/.local/bin/ai-runner"; }
+restarts() { grep -c "systemctl --user restart $1\$" "$FAKE_LOG"; }
+fresh; run runner --upgrade; fails "--upgrade without an install"; says "--upgrade without an install" "nothing to upgrade"
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok"; ok "runner 1.2.3"
+latest 1.2.4; run runner --upgrade; ok "runner upgrade"; says "current -> target" "1.2.3 -> 1.2.4"
+[ "$(ver "$(rbin)")" = 1.2.4 ] || bad "runner upgrade: binary not replaced"
+[ "$(ver "$(rbin).prev")" = 1.2.3 ] || bad "runner upgrade: previous binary not kept"
+called "health: active" "systemctl --user is-active --quiet kindevai-runner"; says "upgraded" "Upgraded"
+quiet "no colour without a terminal" "$(printf '\033')"
+r=$(restarts kindevai-runner); run runner; ok "same version again"; says "same version" "already"
+[ "$(restarts kindevai-runner)" = "$r" ] || bad "same version: restarted anyway"
+[ "$(grep -c "ai-runner enroll" "$FAKE_LOG")" = 1 ] || bad "upgrade enrolled again"
+# Health check fails after the restart: the previous binary and unit come back.
+fresh; run runner; ok "runner for rollback"; u=$(user_unit kindevai-runner); cp "$u" "$tmp/unit-before"
+mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+sed -i 's/^TimeoutStopSec=.*/TimeoutStopSec=5s/' "$u"; cp "$u" "$tmp/unit-before"
+latest 1.2.4; export FAKE_INACTIVE=1; run runner --upgrade; fails "unhealthy runner"; says "unhealthy runner" "rolled back"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "rollback: the old binary is not back"
+cmp -s "$u" "$tmp/unit-before" || bad "rollback: the old unit is not back"
+unset FAKE_INACTIVE
+fresh; run runner; ok "runner, then a restart loop"; mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+latest 1.2.4; export FAKE_NRESTARTS=1; run runner --upgrade; ok "restart counter steady"; unset FAKE_NRESTARTS
+# A downloaded binary that does not run never replaces the installed one.
+fresh; run runner; latest 1.2.5; run runner --upgrade; fails "broken binary"; says "broken binary" "does not run"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "broken binary installed"
+# Dry run: download and verify, show the plan, change nothing.
+fresh; run runner; latest 1.2.4; cp "$(user_unit kindevai-runner)" "$tmp/u0"; : >"$FAKE_LOG"
+run runner --upgrade --dry-run; ok "dry run"; says "dry run" "Dry run"; says "dry run plan" "1.2.3 -> 1.2.4"
+[ "$(ver "$(rbin)")" = 1.2.3 ] || bad "dry run replaced the binary"
+notcalled "dry run: no restart" "systemctl --user restart"; notcalled "dry run: no reload" "daemon-reload"; cmp -s "$(user_unit kindevai-runner)" "$tmp/u0" || bad "dry run changed the unit"
+fresh; run runner --dry-run; ok "dry run of a fresh install"; [ ! -e "$(rbin)" ] || bad "dry run installed"
+fresh; run runner --yes; ok "--yes"
+# Unit merge: Kindevai-managed settings follow the template, the operator's flags and settings stay.
+fresh; run runner; ok "runner for merge"; u=$(user_unit kindevai-runner)
+sed -i -e 's#^\(ExecStart=.*\)$#\1 --max-parallel-steps 2 --measure-space#' -e 's/^TimeoutStopSec=.*/TimeoutStopSec=5s/' \
+  -e 's/^Restart=.*/Restart=no/' "$u"
+printf '%s\n' '[Service]' 'Environment=HTTPS_PROXY=http://proxy.internal:3128' 'LimitNOFILE=65536' >>"$u"
+latest 1.2.4; run runner --upgrade; ok "merge"
+has "merge: operator flags" "$u" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --self-update=user --max-parallel-steps 2 --measure-space\$"
+has "merge: managed stop timeout" "$u" "^TimeoutStopSec=60s\$"; has "merge: managed restart" "$u" "^Restart=on-failure\$"
+has "merge: operator env" "$u" "^Environment=HTTPS_PROXY=http://proxy.internal:3128\$"; has "merge: operator limit" "$u" "^LimitNOFILE=65536\$"
+[ "$(grep -c '^ExecStart=' "$u")" = 1 ] || bad "merge: one ExecStart"
+has "merge: backup" "$u.bak" "^TimeoutStopSec=5s\$"; says "merge: reported" "Updated $u"
+cp "$u" "$tmp/merged"; run runner; ok "merge again"; cmp -s "$u" "$tmp/merged" || bad "merge is not idempotent"
+says "merge: unchanged" "up to date"
+# --ci-workloads on an existing unit is merged in, once, and a later plain run keeps it.
+fresh; run runner; run runner --ci-workloads; ok "ci on an existing unit"; u=$(user_unit kindevai-runner)
+[ "$(grep -c -- '--ci-workloads' "$u")" = 1 ] || bad "ci flag not merged once"; has "ci merged: restart" "$u" "^Restart=always\$"
+run runner; ok "plain run on a ci unit"; [ "$(grep -c -- '--ci-workloads' "$u")" = 1 ] || bad "plain run dropped --ci-workloads"
+# The data directory and binary of an existing install come from its unit.
+fresh; : >"$HOME/tok"; run runner --server https://cp.example --token-file "$HOME/tok" --data-dir "$HOME/custom"; ok "custom data dir"
+run runner; ok "custom data dir again"; quiet "custom data dir: enrolled" "Next: in the Dashboard"
+has "custom data dir kept" "$(user_unit kindevai-runner)" "run --data-dir $HOME/custom"
+# merge_unit on the system template (a real upgrade as root cannot run here: the fake system user owns nothing).
+sed -n '/^merge_unit() {/,/^}/p' "$script" >"$tmp/merge.sh"
+sys_new="$tmp/sys-new"; sys_old="$tmp/sys-old"
+sed 's#ExecStart=.*#ExecStart=/opt/b/ai-runner run --data-dir /var/lib/kindevai-runner#' "$here/../deploy/runner/kindevai-runner.service" >"$sys_new"
+sed -e 's#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=/srv/cli-home#' -e 's/^KillMode=.*/KillMode=mixed/' \
+  -e 's/^User=.*/User=builder/' -e 's#^ExecStart=.*#ExecStart=/usr/local/bin/ai-runner run --data-dir=/srv/runner --allow-terminal#' \
+  -e 's#^\[Service\]$#[Service]\nEnvironment=HTTPS_PROXY=http://proxy.internal:3128\nCPUQuota=200%#' -e '/^Wants=/d' \
+  -e 's/^After=.*/After=network-online.target vpn.service/' "$sys_new" >"$sys_old"
+printf '\n[X-Local]\nNote=kept\n' >>"$sys_old"
+sed -i 's#^\(ExecStart=/usr/local/bin/ai-runner run .*\)$#ExecStart=\n\1#' "$sys_old" # a reset line first
+(EXE=/opt/b/ai-runner; . "$tmp/merge.sh"; merge_unit "$sys_old" "$sys_new") >"$tmp/sys-merged" 2>"$tmp/out"
+m="$tmp/sys-merged"
+has "system merge: exec" "$m" "^ExecStart=/opt/b/ai-runner run --data-dir=/srv/runner --allow-terminal\$"
+has "system merge: user" "$m" "^User=builder\$"; has "system merge: cli home" "$m" "^Environment=KINDEV_RUNNER_CLI_HOME=/srv/cli-home\$"
+has "system merge: proxy" "$m" "^Environment=HTTPS_PROXY=http://proxy.internal:3128\$"; has "system merge: quota" "$m" "^CPUQuota=200%\$"
+has "system merge: managed kill mode" "$m" "^KillMode=process\$"; has "system merge: after union" "$m" "^After=network-online.target vpn.service\$"
+has "system merge: template key added" "$m" "^Wants=network-online.target\$"; has "system merge: own section" "$m" "^Note=kept\$"
+[ "$(grep -c '^Environment=KINDEV_RUNNER_CLI_HOME' "$m")" = 1 ] || bad "system merge: one CLI home"
+# An empty unit file is replaced by the template.
+fresh; run runner; ok "runner for an empty unit"; : >"$(user_unit kindevai-runner)"; run runner; ok "empty unit"
+has "empty unit: template" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir"
+# Control Plane: upgrade, health check, rollback with the backup hint.
+fresh; run control-plane; ok "cp 1.2.3"; latest 1.2.4; run control-plane --upgrade; ok "cp upgrade"
+says "cp: current -> target" "1.2.3 -> 1.2.4"; says "cp: backup note" "backups"
+[ "$(ver "$HOME/.local/bin/ai-platform")" = 1.2.4 ] || bad "cp upgrade: binary not replaced"
+fresh; run control-plane; latest 1.2.4; export FAKE_UNHEALTHY=1.2.4; run control-plane --upgrade; fails "unhealthy cp"
+says "unhealthy cp" "rolled back"; [ "$(ver "$HOME/.local/bin/ai-platform")" = 1.2.3 ] || bad "cp rollback"
+fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$HOME/.local/share/kindevai/backups/pre-migration-20261211T170405Z-v0061-to-v0062.db"
+latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
+says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"
+
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?
 [ ! -s "$FAKE_LOG" ] || bad "a truncated download must run nothing"
@@ -298,6 +470,44 @@ fresh; rc=0; sh -s -- control-plane --no-service <"$script" >"$tmp/out" 2>&1 || 
 for t in '{{ .ProjectName }}_' '{{ .ProjectName }}-runner_'; do
   grep -qF "name_template: \"$t{{ .Version }}_{{ .Os }}_{{ .Arch }}\"" "$here/../.goreleaser.yaml" || bad "archive names differ from .goreleaser.yaml"
 done
+
+# ---- KIN-232: agent updates from the Dashboard (the update unit, the runner's opt-in, the polkit rule) ----
+fresh; run runner; ok "user self-update"; uu=$(user_unit kindevai-runner-update)
+has "user opt-in" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/.local/bin/ai-runner run --data-dir $HOME/.local/share/kindevai-runner --self-update=user\$"
+has "user update unit" "$uu" "^ExecStart=$HOME/.local/bin/ai-runner self-update --data-dir $HOME/.local/share/kindevai-runner --state-dir %S/kindevai-runner-update --unit kindevai-runner --user\$"
+has "user update unit: oneshot" "$uu" "^Type=oneshot\$"; has "user update unit: stop grace (KIN-259)" "$uu" "^TimeoutStopSec=5min\$"
+quiet "fresh install: no opt-in notice" "opted in to agent updates"; ! grep -q '^\[Install\]' "$uu" || bad "the update unit is enabled"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user install wrote a polkit rule"
+says "update unit reported" "Wrote $uu"
+run runner; ok "user self-update again"; quiet "update unit unchanged" "Wrote $uu"
+fresh; export FAKE_UID=0; run runner --bin-dir "$HOME/b"; ok "system self-update"
+su="$KINDEV_INSTALL_UNIT_DIR/kindevai-runner-update.service"
+has "system opt-in" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --self-update=system\$"
+has "system update unit" "$su" "^ExecStart=$HOME/b/ai-runner self-update --data-dir $KINDEV_INSTALL_STATE_DIR/kindevai-runner --state-dir /var/lib/kindevai-runner-update --unit kindevai-runner\$"
+has "system update unit: state dir" "$su" "^StateDirectory=kindevai-runner-update\$"
+has "system update unit: start budget (KIN-259)" "$su" "^TimeoutStartSec=45min\$"
+has "system update unit: stop grace (KIN-259)" "$su" "^TimeoutStopSec=5min\$"
+! grep -q '^User=' "$su" || bad "the system update unit must run as root"
+p="$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-update.rules"
+has "update polkit: user" "$p" 'subject.user === "kindevai-runner"'
+has "update polkit: unit" "$p" 'action.lookup("unit") === "kindevai-runner-update.service"'
+has "update polkit: start only" "$p" 'action.lookup("verb") === "start"'
+! grep -q -e 'stop' -e 'restart' -e 'slice' "$p" || bad "update polkit allows more than starting the update unit"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-slices.rules" ] || bad "the CI rule was written without --ci-workloads"
+# An existing unit from before KIN-232 gains the opt-in once, keeping the operator's flags.
+fresh; run runner; u=$(user_unit kindevai-runner); rm -f "$(user_unit kindevai-runner-update)"
+sed -i 's# --self-update=user# --measure-space#' "$u"
+run runner; ok "opt-in merged"; has "opt-in merged" "$u" " --measure-space --self-update=user\$"
+says "opt-in notice (KIN-259)" "$u: opted in to agent updates from the Dashboard (--self-update=user)"
+says "opt-in notice: how to opt out" "set --self-update= (empty)"
+run runner; quiet "opt-in notice once" "opted in to agent updates"; [ "$(grep '^ExecStart=' "$u" | grep -o -- '--self-update' | wc -l)" -eq 1 ] || bad "opt-in merged twice"
+[ -f "$(user_unit kindevai-runner-update)" ] || bad "upgrade did not add the update unit"
+# An operator who opted out with another value keeps it (one --self-update flag).
+sed -i 's#--self-update=user#--self-update=#' "$u"; run runner; ok "opt-out kept"
+[ "$(grep '^ExecStart=' "$u" | grep -o -- '--self-update' | wc -l)" -eq 1 ] || bad "opt-out overridden"
+# A dry run writes no update unit.
+fresh; run runner; rm -f "$(user_unit kindevai-runner-update)"; latest 1.2.4; run runner --upgrade --dry-run; ok "dry run self-update"
+says "dry run: update unit" "Would write $(user_unit kindevai-runner-update)"; [ ! -e "$(user_unit kindevai-runner-update)" ] || bad "dry run wrote the update unit"
 
 [ "$fail" -ne 0 ] || echo "install.sh tests: ok"
 exit "$fail"

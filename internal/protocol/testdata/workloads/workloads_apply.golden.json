@@ -1,0 +1,118 @@
+{
+  "generation": 7,
+  "policy": {
+    "enabled": true,
+    "checkIntervalSec": 15,
+    "suspend": {
+      "cpuAbovePercent": 85,
+      "memoryAvailableBelowPercent": 20,
+      "minAvailableMemoryBytes": 1073741824,
+      "psiMemorySomeAvg60": 20,
+      "psiIoFullAvg60": 30,
+      "sustainedSec": 120
+    },
+    "critical": {
+      "memoryAvailableBelowPercent": 5,
+      "minAvailableMemoryBytes": 268435456,
+      "forceStop": false
+    },
+    "recovery": {
+      "cpuBelowPercent": 50,
+      "memoryAvailableAbovePercent": 30,
+      "sustainedSec": 300,
+      "startupIntervalSec": 60
+    },
+    "disk": {
+      "minFreeBytes": 10737418240
+    },
+    "cooldownSec": 60,
+    "autoSuspend": true,
+    "autoResume": true
+  },
+  "schedule": {
+    "timezone": "UTC",
+    "windows": [
+      {
+        "days": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri"
+        ],
+        "start": "08:00",
+        "stop": "20:00"
+      }
+    ]
+  },
+  "onBoot": "respect_policy",
+  "budget": {
+    "cpuMillis": 4000,
+    "memoryBytes": 8589934592
+  },
+  "runners": [
+    {
+      "id": "a1x9",
+      "name": "kdv-node1-a1x9",
+      "repository": {
+        "id": 123456789,
+        "fullName": "octo/app"
+      },
+      "githubRunnerId": 42,
+      "labels": [
+        "kindevai",
+        "linux-x64"
+      ],
+      "image": "ghcr.io/actions/actions-runner:2.339.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "dockerMode": "dind",
+      "sidecarImage": "docker:28.5-dind@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "desired": "enabled",
+      "resources": {
+        "cpuMillis": 1500,
+        "memoryBytes": 4294967296,
+        "swapBytes": 0,
+        "cpuWeight": 100
+      },
+      "priority": 50,
+      "drainTimeoutSec": 3600
+    },
+    {
+      "id": "b7k2",
+      "name": "kdv-node1-b7k2",
+      "repository": {
+        "id": 123456789,
+        "fullName": "octo/app"
+      },
+      "githubRunnerId": 43,
+      "labels": [
+        "kindevai",
+        "linux-x64"
+      ],
+      "image": "ghcr.io/actions/actions-runner:2.339.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "dockerMode": "isolated",
+      "desired": "disabled",
+      "manualOff": true,
+      "resources": {
+        "cpuMillis": 1500,
+        "memoryBytes": 4294967296,
+        "swapBytes": 0,
+        "cpuWeight": 100
+      },
+      "priority": 50,
+      "drainTimeoutSec": 3600,
+      "schedule": {
+        "timezone": "Europe/Moscow",
+        "windows": [
+          {
+            "days": [
+              "sat",
+              "sun"
+            ],
+            "start": "22:00",
+            "stop": "06:00"
+          }
+        ]
+      }
+    }
+  ]
+}

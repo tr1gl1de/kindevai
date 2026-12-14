@@ -4,10 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,4 +121,38 @@ func TestDirIsInsideTheBackup(t *testing.T) {
 	if !strings.HasPrefix(Dir, backup.ArtifactsDir+"/") {
 		t.Fatalf("%s is outside %s", Dir, backup.ArtifactsDir)
 	}
+}
+
+// KIN-253: removing the directory's last file while another upload starts in it never fails that upload (the empty
+// directory goes between its creation and the part file's).
+func TestWriteSurvivesAConcurrentRemove(t *testing.T) {
+	t.Parallel()
+	s := Store{Root: t.TempDir()}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = s.Remove("card", "gone")
+				}
+			}
+		})
+	}
+	for i := range 100 {
+		id := fmt.Sprintf("f%d", i)
+		if _, _, err := s.Write(t.Context(), "card", id, strings.NewReader("x"), 10); err != nil {
+			t.Errorf("write %d: %v", i, err)
+			break
+		}
+		if err := s.Remove("card", id); err != nil {
+			t.Errorf("remove %d: %v", i, err)
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
 }

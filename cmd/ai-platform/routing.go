@@ -13,6 +13,7 @@ import (
 	routinghttp "github.com/tr1gl1de/kindevai/internal/routing/adapters/httpapi"
 	routingdb "github.com/tr1gl1de/kindevai/internal/routing/adapters/sqlite"
 	routingapp "github.com/tr1gl1de/kindevai/internal/routing/app"
+	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -37,8 +38,12 @@ func newRouting(inst *bootstrap.Installation, audit *auditModule, wf *workflowap
 	return svc, &routinghttp.Handler{Service: svc, Logger: logger}
 }
 
-// workflowRouter gives the scheduler the routing context's chain for a step.
-type workflowRouter struct{ svc *routingapp.Service }
+// workflowRouter gives the scheduler the routing context's chain for a step, with the runners whose CLI is near a
+// usage limit (KIN-142; nil usage: none).
+type workflowRouter struct {
+	svc   *routingapp.Service
+	usage *runnersapp.Usage
+}
 
 func (r workflowRouter) Route(ctx context.Context, projectID, role, author string) (workflowapp.AgentRoute, error) {
 	rt, err := r.svc.Route(ctx, projectID, role, author)
@@ -52,6 +57,13 @@ func (r workflowRouter) Route(ctx context.Context, projectID, role, author strin
 		}}
 	for _, c := range rt.Chain {
 		out.Chain = append(out.Chain, domain.AgentChoice{Agent: c.Agent, Model: c.Model})
+	}
+	if r.usage != nil && len(out.Chain) > 0 {
+		near, err := r.usage.NearLimit(ctx)
+		if err != nil {
+			return workflowapp.AgentRoute{}, err
+		}
+		out.NearLimit = near
 	}
 	return out, nil
 }

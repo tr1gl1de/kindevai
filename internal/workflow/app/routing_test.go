@@ -222,7 +222,7 @@ func TestMockPlansAreNotRouted(t *testing.T) {
 	if _, err := e.svc.StartAnalysis(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	mp, _ := MockPlan([]string{"api"}, "success")
+	mp, _ := MockPlan([]string{"api"}, "success", "T")
 	if _, err := e.svc.SubmitPlan(ctx, task.ID, mp, MockPlanner); err != nil {
 		t.Fatal(err)
 	}
@@ -329,5 +329,8 @@ func TestLoggedOutCLIHoldMovesTheStepOrWaitsForTheOwner(t *testing.T) {
 	}
 	if !slices.Equal(limits.worked, []string{"r2 claude"}) {
 		t.Fatalf("worked %v", limits.worked)
+	}
+	if limits.outsideTx != 0 { // KIN-191: outside it the success deadlocked on SQLite's single writer
+		t.Fatalf("CLIWorked ran outside the step's transaction %d times", limits.outsideTx)
 	}
 }

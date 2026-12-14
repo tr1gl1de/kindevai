@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/outputs"
+	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
 
 // Files of an attempt's CLI run in its state directory (KIN-79). The CLI writes its output to files, not to the
@@ -80,6 +82,7 @@ func ExecMain(args []string, stderr io.Writer) int {
 	grace := fs.Duration("grace", DefaultGrace, "time between SIGTERM and SIGKILL")
 	tests := fs.String("tests", "", "a file with the test command to run in the working directory after the CLI succeeded")
 	testsTimeout := fs.Duration("tests-timeout", DefaultTestsTimeout, "the test run's timeout")
+	collect := fs.String("collect", "", "the outbox to collect after the CLI (KIN-132)")
 	var archives []string
 	fs.Func("unpack", "an attached archive to unpack before the CLI starts (repeatable; KIN-124)", func(p string) error {
 		archives = append(archives, p)
@@ -108,6 +111,11 @@ func ExecMain(args []string, stderr io.Writer) int {
 	if *tests != "" && end.Code == 0 && !end.Signaled && !end.TimedOut {
 		// Before the CLI's end is recorded: a follower that sees the end finds the test result too.
 		runTests(*state, *tests, *testsTimeout, *grace, stderr)
+	}
+	if *collect != "" {
+		// Before the CLI's end is recorded (a follower that sees the end finds the outputs collected), unless the
+		// attempt was cancelled (a signal reached this process): its files are not returned.
+		collectOutputs(sigs, end.TimedOut, *state, *collect, stderr)
 	}
 	if err := writeEnd(*state, end); err != nil {
 		fmt.Fprintln(stderr, "agent-exec: recording the end:", err)
@@ -375,4 +383,38 @@ func ReadTests(state string, n int) (end TestsEnd, output string, ok bool) {
 	}
 	tail, _ := io.ReadAll(io.LimitReader(f, int64(n)))
 	return end, string(tail), true
+}
+
+// collectTimeout bounds the collection of an outbox (KIN-132).
+const collectTimeout = 5 * time.Minute
+
+// collectOutputs collects the outbox into the state directory's domain.CollectedDir (KIN-132), unless a signal
+// (a cancel) reached this process (after a timeout, the timeout's own signal does not count); a failure leaves no manifest, so the runner reports the files lost.
+func collectOutputs(sigs <-chan os.Signal, timedOut bool, state, outbox string, stderr io.Writer) {
+	select {
+	case <-sigs:
+		if !timedOut {
+			return
+		}
+		// The timeout's own SIGTERM to the group (execCLI) reached this process too: not a cancel.
+	default:
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), collectTimeout)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := outputs.Collect(ctx, outbox, filepath.Join(state, sessiondomain.CollectedDir), sessiondomain.DefaultOutputLimits())
+		done <- err
+	}()
+	select {
+	case <-sigs:
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			fmt.Fprintln(stderr, "agent-exec: collecting the outputs:", err)
+		}
+	case err := <-done:
+		if err != nil {
+			fmt.Fprintln(stderr, "agent-exec: collecting the outputs:", err)
+		}
+	}
 }

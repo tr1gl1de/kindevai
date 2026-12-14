@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -42,6 +43,18 @@ type Probe struct {
 	// MaxParallelSteps is the parallel-step limit the operator set (ai-runner run --max-parallel-steps, KIN-76);
 	// 0: none.
 	MaxParallelSteps int
+	// SeededRepos lists the repositories with a usable local seed (ai-runner run --repo-seed, KIN-167); nil: none.
+	SeededRepos func(ctx context.Context) []string
+	// Terminal: the operator started the runner with --allow-terminal (KIN-138); reported, never changed remotely.
+	Terminal bool
+	// Workloads is what the runner can run as CI workloads (--ci-workloads, KIN-213); nil: not enabled.
+	Workloads func(ctx context.Context) *protocol.WorkloadsCapability
+	// AgentVersion is this binary's release and Commands the command kinds its handlers implement (KIN-231): the
+	// Control Plane sends no other kind.
+	AgentVersion string
+	Commands     []string
+	// Update returns the last self-update outcome to report (KIN-232); nil func or result: none.
+	Update func() *protocol.AgentUpdateResult
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -104,9 +117,19 @@ func versionLine(out []byte) string {
 // (it exists), with an empty version.
 func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 	c := protocol.Capabilities{OS: p.GOOS, Arch: p.GOARCH, WSL: p.IsWSL(), Tools: []protocol.Tool{},
-		MaxParallelSteps: p.MaxParallelSteps}
+		MaxParallelSteps: p.MaxParallelSteps, Terminal: p.Terminal, AgentVersion: p.AgentVersion,
+		Commands: slices.Clone(p.Commands)}
 	if p.StrictEgress != nil {
 		c.StrictEgress = p.StrictEgress(ctx)
+	}
+	if p.SeededRepos != nil {
+		c.SeededRepos = p.SeededRepos(ctx)
+	}
+	if p.Workloads != nil {
+		c.Workloads = p.Workloads(ctx)
+	}
+	if p.Update != nil {
+		c.Update = p.Update()
 	}
 	for _, name := range Tools {
 		path, err := p.LookPath(name)

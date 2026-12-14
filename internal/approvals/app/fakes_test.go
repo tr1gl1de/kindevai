@@ -87,6 +87,12 @@ func (r *memRepo) ForTask(_ context.Context, taskID string) ([]domain.Approval, 
 	return out, nil
 }
 
+func (r *memRepo) PendingIn(ctx context.Context, projectIDs []string) ([]domain.Approval, error) {
+	as, err := r.List(ctx, Filter{ProjectIDs: projectIDs, States: []domain.State{domain.StatePending}})
+	slices.Reverse(as)
+	return as, err
+}
+
 func (r *memRepo) List(_ context.Context, f Filter) ([]domain.Approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

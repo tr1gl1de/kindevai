@@ -22,13 +22,16 @@ import (
 // writes into DataDir: running as root there could be turned against root through a planted link.
 type Files struct {
 	DataDir, StateDir string
+	// OldStateDir is read when StateDir has no such file (KIN-344): systemd before 254 keeps a user unit's state below
+	// ~/.config. Nothing is written there by this name: the updater gets the unit's real directory as its StateDir.
+	OldStateDir string
 }
 
 // ErrNotRegular: a state file is a symlink or not a regular file.
 var ErrNotRegular = errors.New("not a regular file")
 
-// readFile reads a regular file without following a symlink, at most limit bytes. ok=false: it does not exist.
-func readFile(path string, limit int64) (b []byte, ok bool, err error) {
+// readFile reads a regular file without following a symlink, at most domain.MaxStateFile bytes. ok=false: it does not exist.
+func readFile(path string) (b []byte, ok bool, err error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: fixed name in a configured dir
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -47,19 +50,19 @@ func readFile(path string, limit int64) (b []byte, ok bool, err error) {
 	if !st.Mode().IsRegular() {
 		return nil, false, fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
-	b, err = io.ReadAll(io.LimitReader(f, limit+1))
+	b, err = io.ReadAll(io.LimitReader(f, domain.MaxStateFile+1))
 	if err != nil {
 		return nil, false, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if int64(len(b)) > limit {
-		return nil, false, fmt.Errorf("%s: %w: larger than %d bytes", path, domain.ErrStateFile, limit)
+	if len(b) > domain.MaxStateFile {
+		return nil, false, fmt.Errorf("%s: %w: larger than %d bytes", path, domain.ErrStateFile, domain.MaxStateFile)
 	}
 	return b, true, nil
 }
 
 // Request reads the daemon's update request (fs.ErrNotExist when there is none).
 func (f Files) Request() (protocol.AgentUpdate, error) {
-	b, ok, err := readFile(filepath.Join(f.DataDir, domain.RequestFile), domain.MaxStateFile)
+	b, ok, err := readFile(filepath.Join(f.DataDir, domain.RequestFile))
 	if err == nil && !ok {
 		err = fmt.Errorf("no update request in %s: %w", f.DataDir, fs.ErrNotExist)
 	}
@@ -80,7 +83,7 @@ func (f Files) SaveRequest(r protocol.AgentUpdate) error {
 
 // Status reads the daemon's status (fs.ErrNotExist when it never wrote one).
 func (f Files) Status() (domain.AgentStatus, error) {
-	b, ok, err := readFile(filepath.Join(f.DataDir, domain.StatusFile), domain.MaxStateFile)
+	b, ok, err := readFile(filepath.Join(f.DataDir, domain.StatusFile))
 	if err == nil && !ok {
 		err = fs.ErrNotExist
 	}
@@ -130,7 +133,10 @@ func (f Files) readResult(name string) (*protocol.AgentUpdateResult, error) {
 	if f.StateDir == "" {
 		return nil, nil
 	}
-	b, ok, err := readFile(filepath.Join(f.StateDir, name), domain.MaxStateFile)
+	b, ok, err := readFile(filepath.Join(f.StateDir, name))
+	if err == nil && !ok && f.OldStateDir != "" {
+		b, ok, err = readFile(filepath.Join(f.OldStateDir, name))
+	}
 	if err != nil || !ok {
 		return nil, err
 	}

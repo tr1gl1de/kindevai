@@ -71,7 +71,7 @@ different places: together they open all your stored tokens.
 
 Old machines keep working, but new functions are missing. The list **Machines** marks them **Runner outdated**.
 
-In v0.2.0 this list is called **Servers**: in the menu, under **Infrastructure**.
+In v0.2 this list is called **Servers**: in the menu, under **Infrastructure**.
 
 In the menu open **Machines** and click the machine.
 
@@ -89,6 +89,18 @@ Several machines? The button **Update outdated runners** in the list updates all
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
 ```
+
+## 4. After the update from v0.2 { #from-v0-2 }
+
+Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
+
+1. **Machines → the machine → Access and details → Public IPv4 for AI**: confirm the address or skip the check. Machines that
+   were approved before the update work without the check until you choose. A new machine gets no work until you do.
+   [More](network.md#ipv4)
+2. **The project → Repositories & YouTrack → Refresh all from GitHub**: brings the descriptions of the repositories. Several
+   repositories in the project? Choose the main one there, too. [More](first-project.md#several)
+3. **The project → Autonomy**: the agent still asks you as before. Change it only if you want it to go further alone.
+   [More](autonomy.md)
 
 ## Go back to the previous version
 

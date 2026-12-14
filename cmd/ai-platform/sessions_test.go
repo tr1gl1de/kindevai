@@ -10,6 +10,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runners "github.com/tr1gl1de/kindevai/internal/runners/domain"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -88,7 +89,7 @@ func TestRetriedTaskKeepsItsSession(t *testing.T) {
 	ctx := t.Context()
 	wireSessionPurge(cp.wf, cp.inst, cp.channel)
 	advertise(t, cp, runnerID, protocol.CommandAssign, protocol.CommandCancel, protocol.CommandSessionsPurge)
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint"})
 	if err != nil {
 		t.Fatal(err)
 	}

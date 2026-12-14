@@ -180,7 +180,26 @@ type Task struct {
 	// Repository is the project repository a person chose for the task ("owner/name"): planning starts there (KIN-325).
 	// "": the project's main one. It limits nothing: the plan may use every repository of the project.
 	Repository string
-	Version    int64 // optimistic concurrency, maintained by the repository
+	// Description is what the person asked for (KIN-368, Markdown, untrusted). It is set when the task is created and never
+	// changes: the plan that is approved was made from it. Reads of a task leave it out (Repository.TaskDescription); a task
+	// with a card keeps its text on the card.
+	Description string
+	Version     int64 // optimistic concurrency, maintained by the repository
+}
+
+// MaxTaskDescription bounds a task's description (bytes): what the planner gets of it is not cut.
+const MaxTaskDescription = MaxContextIssueText
+
+// TaskDescription normalises and checks a description: trimmed, line breaks as \n, no control characters.
+func TaskDescription(s string) (string, error) {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	switch {
+	case len(s) > MaxTaskDescription:
+		return "", invalid("description", "description_too_long")
+	case !printable(s, MaxTaskDescription):
+		return "", invalid("description", "description_format")
+	}
+	return s, nil
 }
 
 // NewTask validates the input and returns a CREATED task.

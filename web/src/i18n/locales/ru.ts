@@ -4434,6 +4434,8 @@ export const ru: Messages = {
       tracker_attachment_uploaded: "Файл карточки загружен",
       tracker_attachment_deleted: "Файл карточки удалён",
       tracker_attachments_purged: "Файлы карточки удалены по сроку хранения",
+      workflow_task_file_added: "Файл добавлен к задаче",
+      workflow_task_file_deleted: "Файл задачи удалён",
       plan_discussion_message_sent: "Сообщение в обсуждении плана",
       plan_discussion_answered: "ИИ ответил в обсуждении плана",
       plan_discussion_revision_created: "Ревизия плана создана из обсуждения",

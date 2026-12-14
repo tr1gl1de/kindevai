@@ -134,8 +134,8 @@ func (s *Signer) VerifyOutputs(tok string) (Grant, error) { return s.verify(purp
 
 // Attachments are the workflow's: the current attempt check and the stored files.
 type Attachments interface {
-	// CurrentPlanningAttempt fails unless runner holds the attempt (step, fence) and it still runs (read only).
-	CurrentPlanningAttempt(ctx context.Context, step, runner string, fence int64) error
+	// CurrentAttempt fails unless runner holds the attempt (step, fence) and it still runs (read only).
+	CurrentAttempt(ctx context.Context, step, runner string, fence int64) error
 	// RunnerAttachment opens a sent attachment.
 	RunnerAttachment(ctx context.Context, id string) (domain.Attachment, io.ReadSeekCloser, error)
 }
@@ -164,7 +164,7 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnauthorized, "invalid_token", "invalid or expired attachment token")
 		return
 	}
-	if err := h.Attachments.CurrentPlanningAttempt(r.Context(), g.Step, g.Runner, g.Fence); err != nil {
+	if err := h.Attachments.CurrentAttempt(r.Context(), g.Step, g.Runner, g.Fence); err != nil {
 		httpx.WriteError(w, http.StatusGone, "attempt_ended", "the attempt is no longer current")
 		return
 	}

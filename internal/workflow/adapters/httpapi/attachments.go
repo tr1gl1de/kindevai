@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -53,6 +56,31 @@ type AttachmentLimitsView struct {
 	MaxFiles        int   `json:"maxFiles"`
 }
 
+// RequestLimitsView is GET /api/attachments/limits (KIN-368): what a new task or card may carry and how long its files
+// are kept, so that the form says it before anything is sent. Files is false when uploads are off.
+type RequestLimitsView struct {
+	Files          bool  `json:"files"`
+	MaxFileBytes   int64 `json:"maxFileBytes"`
+	MaxTotalBytes  int64 `json:"maxTotalBytes"`
+	MaxFiles       int   `json:"maxFiles"`
+	MaxDescription int   `json:"maxDescription"` // bytes
+	// Retention: after the task finished, after it failed, and in any case (0: no such limit).
+	FinishedGraceSec int64 `json:"finishedGraceSec"`
+	FailedGraceSec   int64 `json:"failedGraceSec"`
+	MaxAgeDays       int64 `json:"maxAgeDays"`
+}
+
+func (h *Handler) requestLimits(w http.ResponseWriter, r *http.Request) {
+	if _, ok := principal(w, r); !ok {
+		return
+	}
+	l := h.Service.AttachmentLimitsInUse()
+	httpx.WriteJSON(w, http.StatusOK, RequestLimitsView{Files: h.Service.TaskFilesOn(), MaxFileBytes: l.MaxFileBytes,
+		MaxTotalBytes: l.MaxMessageBytes, MaxFiles: l.MaxFiles, MaxDescription: domain.MaxTaskDescription,
+		FinishedGraceSec: int64(l.TerminalGrace / time.Second), FailedGraceSec: int64(l.FailedTaskGrace() / time.Second),
+		MaxAgeDays: int64(l.MaxAge / (24 * time.Hour))})
+}
+
 // AttachmentErrorBody refuses an attachment: error is the code (file_too_large | message_too_large | too_many_files
 // | unsupported_type | empty_file | quota_exceeded | upload_busy), limit the limit reached.
 type AttachmentErrorBody struct {
@@ -86,6 +114,10 @@ func (h *Handler) registerAttachments(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/discussion/attachments/{att}", h.downloadAttachment)
 	mux.HandleFunc("DELETE /api/tasks/{id}/discussion/attachments/{att}", h.removeAttachment)
 	mux.HandleFunc("GET /api/attachments/kept", h.keptAttachments)
+	mux.HandleFunc("GET /api/attachments/limits", h.requestLimits)
+	mux.HandleFunc("POST /api/tasks/{id}/files", h.uploadTaskFile)
+	mux.HandleFunc("GET /api/tasks/{id}/files/{att}", h.downloadAttachment)
+	mux.HandleFunc("DELETE /api/tasks/{id}/files/{att}", h.removeAttachment)
 }
 
 func (h *Handler) keptAttachments(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +176,16 @@ func (h *Handler) attachmentFail(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
+	h.receiveFile(w, r, h.Service.UploadAttachment)
+}
+
+// uploadTaskFile is POST /api/tasks/{id}/files (KIN-368).
+func (h *Handler) uploadTaskFile(w http.ResponseWriter, r *http.Request) {
+	h.receiveFile(w, r, h.Service.UploadTaskFile)
+}
+
+func (h *Handler) receiveFile(w http.ResponseWriter, r *http.Request,
+	store func(ctx context.Context, p auth.Principal, taskID, name string, body io.Reader) (domain.Attachment, error)) {
 	p, ok := principal(w, r)
 	if !ok {
 		return
@@ -161,7 +203,7 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = part.Close() }()
-	a, err := h.Service.UploadAttachment(r.Context(), p, r.PathValue("id"), part.FileName(), part)
+	a, err := store(r.Context(), p, r.PathValue("id"), part.FileName(), part)
 	if err != nil {
 		h.attachmentFail(w, err)
 		return

@@ -41,6 +41,8 @@ export function eventText(t: TFunction, lng: string, ev: IssueEvent, columns: re
       const time = (v: string) => (v ? estimateText(Number(v), lng) : "");
       return changed(t("board.estimateLabel"), time(ev.old), time(ev.new));
     }
+    case "repository":
+      return changed(t("tasks.startRepository"), ev.old, ev.new);
     case "blockedNote":
       return ev.new ? t("issue.ev_noteSet", { note: ev.new }) : t("issue.ev_noteCleared");
     case "column": {

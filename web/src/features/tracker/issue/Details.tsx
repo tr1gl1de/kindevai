@@ -15,6 +15,7 @@ import { useMembers } from "../../projects/api";
 import { columnTitle, safeColor } from "../board/BoardCard";
 import { PRIORITIES } from "../board/model";
 import { useCreateLabel, useLabels, useMoveToColumn, useSaveIssue } from "./api";
+import { RepositoryField } from "../../tasks/RepositoryField";
 import { EditConflict, estimateText, fieldValue, isArchived, parseEstimate, type IssueChanges } from "./model";
 
 const MAX_LABELS = 20;
@@ -67,6 +68,7 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
       <Assignee issue={issue} me={me} />
       <Labels issue={issue} />
       <Estimate issue={issue} />
+      <Repository issue={issue} />
       <Source issue={issue} />
     </Card>
   );
@@ -176,6 +178,25 @@ function Priority({ issue }: { issue: IssueDetail }) {
         </option>
       ))}
     </SelectField>
+  );
+}
+
+/** KIN-325: where the agent starts. */
+function Repository({ issue }: { issue: IssueDetail }) {
+  const { t } = useTranslation();
+  const save = useSaveField(issue);
+  const [error, setError] = useState<string>();
+  if (isArchived(issue)) return issue.repository ? <Row label={t("tasks.startRepository")}>{issue.repository}</Row> : null;
+  return (
+    <RepositoryField
+      projectId={issue.projectId}
+      value={save.pending?.repository ?? issue.repository ?? ""}
+      error={error}
+      onChange={(repository) => {
+        setError(undefined);
+        save.send({ repository }, { failed: setError });
+      }}
+    />
   );
 }
 

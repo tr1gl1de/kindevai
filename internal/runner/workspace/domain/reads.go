@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // The project's other repositories an attempt may read (KIN-329, KB KIN-A-21). The agent gets a plain copy of one commit's
@@ -18,6 +19,7 @@ const (
 	MaxReadBytes      = 512 << 20 // one repository: its files, and separately what is downloaded for them
 	MaxReadTotalBytes = 1 << 30   // all repositories of one attempt
 	MaxReadFiles      = 100_000   // one repository
+	MaxReadTotalFiles = 200_000   // all repositories of one attempt
 )
 
 var (
@@ -68,7 +70,17 @@ var (
 	unreadableDirs  = []string{".git", ".claude", ".codex", ".agents", ".gemini", ".cursor"}
 )
 
+// containsFold compares s as the least strict filesystem would find it: without case, characters HFS+ ignores, and what
+// Windows drops at the end of a name or takes for a stream (the data directory may lie on a Windows drive under WSL).
 func containsFold(list []string, s string) bool {
+	s = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+	s, _, _ = strings.Cut(s, ":")
+	s = strings.TrimRight(s, " .")
 	return slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(x, s) })
 }
 

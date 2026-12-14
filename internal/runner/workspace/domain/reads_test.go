@@ -40,6 +40,20 @@ func TestReadableKeepsPlainFilesWithinTheLimits(t *testing.T) {
 	}
 }
 
+// KIN-329 review: names another filesystem would take for an instruction file or directory are left out too.
+func TestReadableKnowsInstructionFilesByTheirAliases(t *testing.T) {
+	t.Parallel()
+	for _, p := range []string{"CLAUDE.md.", "claude.md ", "CLAUDE.md::$DATA", "CLA\u200cUDE.md", "x/.claude./settings.json", ".CODEX /c", "AGENTS.MD. ."} {
+		files, _, left, err := Readable([]TreeEntry{{Mode: "100644", Type: "blob", Path: p}})
+		if err != nil || len(files) != 0 || left != 1 {
+			t.Errorf("%q is copied", p)
+		}
+	}
+	if files, _, _, _ := Readable([]TreeEntry{{Mode: "100644", Type: "blob", Path: "docs/claude.md.txt"}}); len(files) != 1 {
+		t.Error("an ordinary file is left out")
+	}
+}
+
 func TestPlainDir(t *testing.T) {
 	t.Parallel()
 	for p, want := range map[string]bool{"/data/workspaces/.reads/s-1": true, "/home/a b/x": true, "rel": false, "/a*": false, "/a[b]": false,

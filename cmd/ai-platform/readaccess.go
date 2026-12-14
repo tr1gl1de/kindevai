@@ -78,6 +78,8 @@ func fillReads(ctx context.Context, src checkoutSources, supports func(ctx conte
 		logger = slog.New(slog.DiscardHandler)
 	}
 	if ok, err := supports(ctx, runnerID); err != nil || !ok || !protocol.CLIAdapter(a.Adapter) {
+		logger.Info("the runner no longer handles other repositories for reading; the attempt runs without them", "runner", runnerID,
+			"step", a.Step, "err", err)
 		a.Reads = nil
 		return
 	}

@@ -90,6 +90,13 @@ type Membership struct {
 	UserID    string
 	Role      Role
 	CreatedAt time.Time
+	// Starts is the project's setting, read with a single membership (Repository.Membership): a member's rights need both.
+	Starts MemberStarts
+}
+
+// Access is the actor's standing as the holder of the membership.
+func (m Membership) Access(a Actor) Access {
+	return NewAccess(a, m.Role, true).WithMemberStarts(m.Starts)
 }
 
 // Actor is who performs an action.
@@ -104,6 +111,7 @@ type Access struct {
 	actor    Actor
 	role     Role
 	isMember bool
+	starts   MemberStarts
 }
 
 // NewAccess combines an actor with their membership in a project (isMember false if none).
@@ -136,9 +144,27 @@ func (a Access) CanEditIssues() bool { return a.actor.Owner || a.isMember }
 // tracker provider (KB KIN-A-34 §11).
 func (a Access) CanManageTracker() bool { return a.CanManageAI() }
 
-// CanRunIssueAgent: starting the agent from a card ("Run with agent") stays with the Owner and the project admin,
-// as starting a task does today (owner decision §12-7).
-func (a Access) CanRunIssueAgent() bool { return a.CanManageAI() }
+// WithMemberStarts adds the project's decision on members starting agents; without it they may not.
+func (a Access) WithMemberStarts(m MemberStarts) Access {
+	a.starts = m
+	return a
+}
+
+// CanStartAgent is the one rule for starting an agent, whatever the entry point (a task, a card of the built-in or the
+// YouTrack board, the bot): the Owner, the project's admin and, when the Owner allowed it for the project, its members
+// (KIN-384). It says nothing about what the agent may then do unasked: that is the approvals context's.
+func (a Access) CanStartAgent() bool {
+	return a.CanManageAI() || a.isMember && a.role == RoleMember && a.starts.Allowed()
+}
+
+// CanStartByTag: the project's automatic planning of tagged YouTrack issues also starts members' ones. A project the
+// Owner has not decided about keeps that as it was before the setting existed.
+func (a Access) CanStartByTag() bool {
+	return a.CanStartAgent() || a.isMember && a.role == RoleMember && !a.starts.Decided
+}
+
+// Actor is who the access is about.
+func (a Access) Actor() Actor { return a.actor }
 
 // Role is the actor's project role, if a member.
 func (a Access) Role() (Role, bool) { return a.role, a.isMember }

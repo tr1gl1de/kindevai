@@ -171,6 +171,9 @@ func TestNewStepUpPrompt(t *testing.T) {
 	for scope, want := range map[domain.StepUpScope][2]string{
 		"autonomy:p1":      {"change what the agents of project p1 may do without your approval", "изменить, что агенты проекта p1 делают без вашего одобрения"},
 		"autonomy_task:t1": {"stop asking you about every step of task t1", "больше не спрашивать вас о каждом шаге задачи t1"},
+		// KIN-384
+		"member_starts:p1":         {"let the members of project p1 start agents", "разрешить участникам проекта p1 запускать агентов"},
+		"member_starts_notice:all": {"let members start agents in the listed projects", "запускать агентов в перечисленных проектах"},
 		// KIN-329
 		"read_access:p1": {"let the agents, and so the AI provider, read the code of all repositories of project p1", "читать код всех репозиториев проекта p1"},
 	} {

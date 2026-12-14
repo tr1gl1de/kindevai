@@ -60,6 +60,7 @@ type AutonomySetting struct {
 type ProjectAutonomy struct {
 	Project      AutonomySetting
 	Repositories map[string]AutonomySetting
+	MemberPermit *Hold // stored apart (KIN-384)
 }
 
 // RepositoryKey is how a repository's setting is keyed: GitHub names ignore case.

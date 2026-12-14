@@ -46,6 +46,14 @@ type AutonomyStore interface {
 	SetPause(ctx context.Context, projectID string, h *domain.Hold) error
 	AskMe(ctx context.Context, taskID string) (*domain.Hold, error) // nil: the project's setting applies
 	SetAskMe(ctx context.Context, taskID string, h *domain.Hold) error
+	// MemberTask says which member started the task last; nil: nobody but the Owner and the project's admins did.
+	MemberTask(ctx context.Context, taskID string) (*domain.Hold, error)
+	SetMemberTask(ctx context.Context, taskID string, h domain.Hold) error
+	// MemberTasks are the MemberTask of those of the tasks that have one.
+	MemberTasks(ctx context.Context, taskIDs []string) (map[string]domain.Hold, error)
+	// MemberPermit lets the project's autonomy answer for members' tasks too; nil: the Owner is asked.
+	MemberPermit(ctx context.Context, projectID string) (*domain.Hold, error)
+	SetMemberPermit(ctx context.Context, projectID string, h *domain.Hold) error
 	// AddAutoAction keeps an action once per task revision, repository and head.
 	AddAutoAction(ctx context.Context, r domain.AutoActionRecord) error
 	AutoActions(ctx context.Context, taskID string) ([]domain.AutoActionRecord, error) // oldest first
@@ -68,7 +76,14 @@ type ProjectFacts interface {
 type rules struct {
 	setting domain.AutonomySetting // of the plan's repositories
 	paused  bool
-	askMe   bool
+	askMe   bool // the Owner holds this task, or a member started it without the project's permit
+	// permit is the permit a member's task runs under; nil for everybody else's tasks.
+	permit *domain.Hold
+}
+
+// allowedBy is the setting that answers for a step the risk policy alone would allow, when a member started the task.
+func (r rules) allowedBy() domain.AutonomySetting {
+	return domain.AutonomySetting{Autonomy: r.setting.Autonomy, ByID: r.permit.ByID, By: r.permit.By, At: r.permit.At}
 }
 
 // ownerStarts and ownerMerges report a step the Owner has to approve. A pause is not a question: it holds.
@@ -104,7 +119,11 @@ func (s *Service) rulesForRepositories(ctx context.Context, projectID, taskID st
 	if err != nil {
 		return rules{}, fmt.Errorf("loading the task's autonomy: %w", err)
 	}
-	return rules{setting: a.For(repos...), paused: pause != nil, askMe: ask != nil}, nil
+	permit, held, err := s.memberRule(ctx, projectID, taskID)
+	if err != nil {
+		return rules{}, err
+	}
+	return rules{setting: a.For(repos...), paused: pause != nil, askMe: ask != nil || held, permit: permit}, nil
 }
 
 // currentPlan is the task's current plan revision as an event.
@@ -197,6 +216,8 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 		return StartNeedsApproval, s.RequestStart(ctx, ev)
 	case st.paused:
 		return StartPaused, nil
+	case !ev.Risk.RequiresApproval() && st.permit != nil:
+		return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.allowedBy())
 	case !ev.Risk.RequiresApproval():
 		return StartAllowed, nil // the risk policy starts L0/L1
 	}
@@ -247,6 +268,8 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 	case st.paused:
 		return MergeGrant{Paused: true}, nil
+	case ev.Risk.IntegrateDevAutoApproved() && st.permit != nil:
+		return MergeGrant{Basis: MergeByAutonomy, Setting: st.allowedBy()}, nil
 	case ev.Risk.IntegrateDevAutoApproved():
 		return MergeGrant{Basis: MergeByRiskPolicy}, nil
 	}
@@ -365,6 +388,7 @@ type AutonomyView struct {
 	Project      domain.AutonomySetting
 	Repositories []RepositoryAutonomy
 	Pause        *domain.Hold
+	MemberPermit *domain.Hold // members' tasks follow the same setting (KIN-384); nil: the Owner is asked about each
 	Exposures    []ExposureView
 	CanEdit      bool
 }
@@ -384,6 +408,9 @@ func (s *Service) ProjectAutonomy(ctx context.Context, p auth.Principal, project
 	}
 	v := AutonomyView{Project: a.Project, CanEdit: p.Owner}
 	if v.Pause, err = s.Autonomy.Pause(ctx, projectID); err != nil {
+		return AutonomyView{}, err
+	}
+	if v.MemberPermit, err = s.Autonomy.MemberPermit(ctx, projectID); err != nil {
 		return AutonomyView{}, err
 	}
 	repos, err := s.Facts.Repositories(ctx, projectID)
@@ -425,6 +452,8 @@ type AutonomyInput struct {
 	Project      domain.Autonomy
 	Repositories map[string]domain.Autonomy
 	Acknowledged []domain.Exposure // the warnings the Owner was shown
+	// MemberTasks: members' tasks follow this setting like everybody's, instead of asking the Owner (nil: unchanged).
+	MemberTasks *bool
 }
 
 // CheckAutonomy refuses an input SetAutonomy would refuse, without changing anything: the API checks before it
@@ -471,7 +500,14 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	if len(given) > 0 {
 		return old, next, &domain.ValidationError{Field: "repositories", Code: "repository_unknown"}
 	}
-	loosens := more(old.Project.Autonomy, next.Project.Autonomy)
+	old.MemberPermit, next.MemberPermit = v.MemberPermit, v.MemberPermit
+	if on := in.MemberTasks; on != nil && *on != (v.MemberPermit != nil) {
+		next.MemberPermit = nil
+		if *on {
+			next.MemberPermit = &domain.Hold{ByID: p.UserID, By: p.Login, At: now}
+		}
+	}
+	loosens := old.MemberPermit == nil && next.MemberPermit != nil || more(old.Project.Autonomy, next.Project.Autonomy)
 	for _, r := range v.Repositories {
 		loosens = loosens || more(r.InForce.Autonomy, next.For(r.Repository).Autonomy)
 	}
@@ -517,6 +553,9 @@ func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID s
 			changed = append(changed, key+": "+describeOwn(o, hadOwn)+" → "+describeOwn(n, hasOwn))
 		}
 		auditapp.AddList(d, "repositories", changed)
+		if (old.MemberPermit == nil) != (next.MemberPermit == nil) {
+			d["memberTasks"] = describePermit(old.MemberPermit) + " → " + describePermit(next.MemberPermit)
+		}
 		if len(d) == 0 {
 			return nil
 		}
@@ -529,6 +568,9 @@ func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID s
 		}
 		if err := s.Autonomy.SaveAutonomy(ctx, projectID, next); err != nil {
 			return fmt.Errorf("saving agent autonomy: %w", err)
+		}
+		if err := s.Autonomy.SetMemberPermit(ctx, projectID, next.MemberPermit); err != nil {
+			return fmt.Errorf("saving the members' permit: %w", err)
 		}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
 			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
@@ -614,8 +656,11 @@ type TaskAutonomyView struct {
 	InForce domain.AutonomySetting // of the current plan's repositories; asks before there is a plan
 	AskMe   *domain.Hold
 	Pause   *domain.Hold
-	Actions []domain.AutoActionRecord
-	CanEdit bool
+	// Member is the member who started the task; MemberHeld says that the Owner therefore decides its start and merge.
+	Member     *domain.Hold
+	MemberHeld bool
+	Actions    []domain.AutoActionRecord
+	CanEdit    bool
 }
 
 // TaskAutonomy returns the autonomy of a task p may see.
@@ -640,6 +685,12 @@ func (s *Service) TaskAutonomy(ctx context.Context, p auth.Principal, taskID str
 		return v, err
 	}
 	if v.Pause, err = s.Autonomy.Pause(ctx, t.ProjectID); err != nil {
+		return v, err
+	}
+	if v.Member, err = s.Autonomy.MemberTask(ctx, taskID); err != nil {
+		return v, err
+	}
+	if _, v.MemberHeld, err = s.memberRule(ctx, t.ProjectID, taskID); err != nil {
 		return v, err
 	}
 	v.Actions, err = s.Autonomy.AutoActions(ctx, taskID)

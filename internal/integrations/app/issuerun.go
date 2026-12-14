@@ -18,6 +18,9 @@ import (
 // ErrPlannerUnavailable: nothing can plan tasks in this process.
 var ErrPlannerUnavailable = errors.New("the planner is not available")
 
+// ErrStartLimit: the member started agents in the project as often as they may for now (KIN-384).
+var ErrStartLimit = errors.New("the member's daily starts are used up")
+
 // IssueStart asks the workflow to start the agent for an issue.
 type IssueStart struct {
 	ProjectID, IssueID, Title string
@@ -60,7 +63,7 @@ type IssueRuns struct {
 // RunChoices is what a person may choose before a run.
 type RunChoices struct {
 	Agents []AgentOffer
-	Plans  bool // a run starts planning; otherwise a project admin does it
+	Plans  bool // a run starts planning; otherwise somebody who may start agents does it
 }
 
 // Choices says what there is to choose (anybody who may start AI in the project).
@@ -71,7 +74,11 @@ func (r *IssueRuns) Choices(ctx context.Context, actor auth.Principal, projectID
 	if err := r.Intake.mayRun(ctx, actor, projectID); err != nil {
 		return RunChoices{}, err
 	}
-	manages, err := r.Intake.Access.CanManageAI(ctx, projectID, actor.UserID)
+	starts, err := r.Intake.Access.CanStartAgent(ctx, projectID, actor.UserID)
+	if err != nil {
+		return RunChoices{}, err
+	}
+	byTag, err := r.Intake.Access.CanStartByTag(ctx, projectID, actor.UserID)
 	if err != nil {
 		return RunChoices{}, err
 	}
@@ -80,7 +87,7 @@ func (r *IssueRuns) Choices(ctx context.Context, actor auth.Principal, projectID
 		return RunChoices{}, err
 	}
 	agents, err := r.Tasks.AgentOffers(ctx, projectID)
-	return RunChoices{Agents: agents, Plans: manages || b.AutoPlan}, err
+	return RunChoices{Agents: agents, Plans: starts || b.AutoPlan && byTag}, err
 }
 
 // Run starts the agent for an issue the person sees. repository and agent are optional.
@@ -111,13 +118,13 @@ func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, is
 		if repository, err = r.repository(ctx, projectID, repository); err != nil {
 			return err
 		}
-		manages, err := in.Access.CanManageAI(ctx, projectID, actor.UserID)
+		starts, err := in.Access.CanStartAgent(ctx, projectID, actor.UserID)
 		if err != nil {
 			return err
 		}
 		title := domain.IssueSnapshot{ID: issue.ID, Summary: issue.Summary}.TaskTitle()
 		if out, err = r.Tasks.StartIssue(ctx, IssueStart{ProjectID: projectID, IssueID: issue.ID, Title: title, Repository: repository,
-			Agent: agent, Plan: manages, Actor: actor}); err != nil {
+			Agent: agent, Plan: starts, Actor: actor}); err != nil {
 			return err
 		}
 		if out.Active || out.Waits {

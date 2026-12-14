@@ -290,3 +290,37 @@ func TestAutoRunColumn(t *testing.T) {
 		t.Fatalf("blocked auto-run: %v %v", ok, err)
 	}
 }
+
+// KIN-384: where the Owner lets members start agents, a member runs a card and their move starts the auto-run column; the
+// open-blocker override stays the Owner's, and a refusal names its reason.
+func TestMembersRunCardsWhereAllowed(t *testing.T) {
+	t.Parallel()
+	m, wf, audit := newMemAgentStore(domain.ProviderLocal), &fakeWorkflow{}, &memAudit{}
+	m.addCard(3, "todo", domain.AssigneeAgent)
+	m.addCard(4, "todo", domain.AssigneeAgent)
+	m.addCard(2, "todo", "")
+	m.links = []domain.Link{{From: "i2", To: "i4", Kind: domain.LinkBlocks}}
+	r := newRuns(m, wf, audit)
+	if _, err := r.Run(t.Context(), memberActor, "DEMO-3", false); !errors.Is(err, ErrMemberStartsOff) {
+		t.Fatalf("off: %v", err)
+	}
+	r.Access.(fakeAccess)["member"] = "starter"
+	if res, err := r.Run(t.Context(), memberActor, "DEMO-3", false); err != nil || res.TaskID == "" || wf.starts[0].Actor != memberActor {
+		t.Fatalf("on: %+v %v", res, err)
+	}
+	if audit.entries[0].Actor.ID != memberActor.UserID {
+		t.Fatalf("audit names %+v", audit.entries[0].Actor)
+	}
+	if _, err := r.Run(t.Context(), memberActor, "DEMO-4", true); !errors.Is(err, ErrRunForbidden) {
+		t.Fatalf("a member overrides a blocker: %v", err)
+	}
+	st := m.settings["p1"]
+	st.AutoRunColumnID = "wip"
+	if _, ok, err := r.autoRun(t.Context(), memberActor, st, m.addCard(5, "wip", domain.AssigneeAgent)); !ok || err != nil {
+		t.Fatalf("auto-run by a member: %v %v", ok, err)
+	}
+	wf.err = &StartLimitError{Limit: 20}
+	if _, ok, err := r.autoRun(t.Context(), memberActor, st, m.addCard(6, "wip", domain.AssigneeAgent)); ok || err != nil {
+		t.Fatalf("over the limit the move stands: %v %v", ok, err)
+	}
+}

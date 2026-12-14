@@ -36,10 +36,16 @@ type Repository interface {
 	ByID(ctx context.Context, id string) (domain.Project, error)
 	All(ctx context.Context) ([]domain.Project, error)
 	ForUser(ctx context.Context, userID string) ([]domain.Project, error)
-	Membership(ctx context.Context, projectID, userID string) (domain.Membership, bool, error)
+	Membership(ctx context.Context, projectID, userID string) (domain.Membership, bool, error) // with Starts
 	Members(ctx context.Context, projectID string) ([]domain.Membership, error)
 	SetMember(ctx context.Context, m domain.Membership) error // insert or change role
 	RemoveMember(ctx context.Context, projectID, userID string) (bool, error)
+	// MemberStarts is the project's setting; the zero value when nobody decided.
+	MemberStarts(ctx context.Context, projectID string) (domain.MemberStarts, error)
+	SaveMemberStarts(ctx context.Context, projectID string, m domain.MemberStarts) error
+	// UndecidedMemberStarts lists, by name, the projects with plain members whose setting nobody decided and whose notice
+	// is still shown.
+	UndecidedMemberStarts(ctx context.Context) ([]domain.Project, error)
 }
 
 // UserRef is how the projects context sees an account (owned by the identity context).
@@ -86,6 +92,8 @@ func (s *Service) change(ctx context.Context, a domain.Actor, e auditapp.Entry, 
 type ProjectView struct {
 	Project domain.Project
 	MyRole  string
+	// CanStartAgent: the actor may start agents in the project (KIN-384).
+	CanStartAgent bool
 }
 
 // MemberView is a membership with the member's login.
@@ -105,11 +113,18 @@ func (s *Service) access(ctx context.Context, a domain.Actor, projectID string) 
 	if err != nil {
 		return domain.Project{}, domain.Access{}, fmt.Errorf("loading membership: %w", err)
 	}
-	acc := domain.NewAccess(a, m.Role, ok)
+	acc := standing(a, m, ok)
 	if !acc.CanView() {
 		return domain.Project{}, domain.Access{}, domain.ErrNotFound
 	}
 	return p, acc, nil
+}
+
+func standing(a domain.Actor, m domain.Membership, member bool) domain.Access {
+	if !member {
+		return domain.NewAccess(a, "", false)
+	}
+	return m.Access(a)
 }
 
 func myRole(a domain.Actor, acc domain.Access) string {
@@ -134,15 +149,15 @@ func (s *Service) List(ctx context.Context, a domain.Actor) ([]ProjectView, erro
 	}
 	out := make([]ProjectView, 0, len(ps))
 	for _, p := range ps {
-		role := "owner"
+		v := ProjectView{Project: p, MyRole: "owner", CanStartAgent: true}
 		if !a.Owner {
-			m, _, err := s.Repo.Membership(ctx, p.ID, a.UserID)
+			m, member, err := s.Repo.Membership(ctx, p.ID, a.UserID)
 			if err != nil {
 				return nil, fmt.Errorf("loading membership: %w", err)
 			}
-			role = string(m.Role)
+			v.MyRole, v.CanStartAgent = string(m.Role), standing(a, m, member).CanStartAgent()
 		}
-		out = append(out, ProjectView{Project: p, MyRole: role})
+		out = append(out, v)
 	}
 	return out, nil
 }
@@ -163,7 +178,13 @@ func (s *Service) Create(ctx context.Context, a domain.Actor, name, slug string)
 	p := domain.Project{ID: s.NewID(), Slug: sl, Name: n, CreatedAt: s.Now()}
 	err = s.change(ctx, a, auditapp.Entry{Kind: KindProjectCreated, ProjectID: p.ID, Subject: "project:" + p.ID,
 		Details: map[string]string{"slug": string(p.Slug), "name": string(p.Name)}},
-		func(ctx context.Context) error { return s.Repo.Create(ctx, p) })
+		func(ctx context.Context) error {
+			if err := s.Repo.Create(ctx, p); err != nil {
+				return err
+			}
+			return s.Repo.SaveMemberStarts(ctx, p.ID, domain.MemberStarts{Decided: true, Enabled: true, ByID: a.UserID,
+				By: a.Login, At: p.CreatedAt})
+		})
 	if err != nil {
 		return domain.Project{}, err
 	}
@@ -176,7 +197,7 @@ func (s *Service) Get(ctx context.Context, a domain.Actor, projectID string) (Pr
 	if err != nil {
 		return ProjectView{}, err
 	}
-	return ProjectView{Project: p, MyRole: myRole(a, acc)}, nil
+	return ProjectView{Project: p, MyRole: myRole(a, acc), CanStartAgent: acc.CanStartAgent()}, nil
 }
 
 // Members lists a visible project's members.
@@ -282,6 +303,36 @@ func (s *Service) CanManageAI(ctx context.Context, projectID, userID string) (bo
 	return s.can(ctx, projectID, userID, domain.Access.CanManageAI)
 }
 
+// Starter is an account's standing as somebody who starts agents in a project. The zero value is an unknown or disabled
+// account, or one without a place in the project.
+type Starter struct {
+	Login    string
+	Manager  bool // the Owner or the project's admin
+	MayStart bool // now (domain.Access.CanStartAgent)
+	// MayBePlanned: what they queued may still run (domain.Access.CanStartByTag).
+	MayBePlanned bool
+}
+
+// Starter returns the account's standing. Trusted, like CanRunAI.
+func (s *Service) Starter(ctx context.Context, projectID, userID string) (Starter, error) {
+	var out Starter
+	_, err := s.can(ctx, projectID, userID, func(a domain.Access) bool {
+		out = Starter{Login: a.Actor().Login, Manager: a.CanManageAI(), MayStart: a.CanStartAgent(), MayBePlanned: a.CanStartByTag()}
+		return true
+	})
+	return out, err
+}
+
+// CanStartAgent reports whether an account may start agents in a project now. Trusted, like CanRunAI.
+func (s *Service) CanStartAgent(ctx context.Context, projectID, userID string) (bool, error) {
+	return s.can(ctx, projectID, userID, domain.Access.CanStartAgent)
+}
+
+// CanStartByTag reports whether automatic planning may start the account's tagged issues. Trusted, like CanRunAI.
+func (s *Service) CanStartByTag(ctx context.Context, projectID, userID string) (bool, error) {
+	return s.can(ctx, projectID, userID, domain.Access.CanStartByTag)
+}
+
 // can checks an account's access to a project; unknown or disabled accounts and unknown projects have none.
 func (s *Service) can(ctx context.Context, projectID, userID string, check func(domain.Access) bool) (bool, error) {
 	if _, err := s.Repo.ByID(ctx, projectID); errors.Is(err, domain.ErrNotFound) {
@@ -301,7 +352,7 @@ func (s *Service) can(ctx context.Context, projectID, userID string, check func(
 	if err != nil {
 		return false, fmt.Errorf("loading membership: %w", err)
 	}
-	return check(domain.NewAccess(domain.Actor{UserID: u.ID, Login: u.Login, Owner: u.Owner}, m.Role, member)), nil
+	return check(standing(domain.Actor{UserID: u.ID, Login: u.Login, Owner: u.Owner}, m, member)), nil
 }
 
 // Access returns an actor's standing in a visible project (domain.ErrNotFound otherwise): for other contexts' use

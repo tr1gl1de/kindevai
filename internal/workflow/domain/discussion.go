@@ -196,11 +196,14 @@ const (
 	LimitPerHour        = "hourly_message_limit"
 )
 
-// LimitError: a discussion limit refuses the message (HTTP 429).
+// LimitStartsPerDay is the LimitError code of a member's starts of the agent in one project (KIN-384).
+const LimitStartsPerDay = "daily_start_limit"
+
+// LimitError: a limit refuses a message of the plan discussion or a start of the agent (HTTP 429).
 type LimitError struct {
 	Code       string
 	Limit      int           // the limit that was reached (0 for answer_in_flight)
-	RetryAfter time.Duration // hourly_message_limit: when the next message is allowed
+	RetryAfter time.Duration // hourly_message_limit, daily_start_limit: when the next one is allowed
 }
 
 func (e *LimitError) Error() string {
@@ -211,6 +214,8 @@ func (e *LimitError) Error() string {
 		return "the AI is still answering the previous message (or the task is being planned)"
 	case LimitPerPlan:
 		return fmt.Sprintf("the plan discussion has reached its %d messages", e.Limit)
+	case LimitStartsPerDay:
+		return fmt.Sprintf("you started the agent %d times in this project within 24 hours; try again in %s", e.Limit, e.RetryAfter.Round(time.Minute))
 	}
 	return fmt.Sprintf("you sent %d messages in the last hour; try again in %s", e.Limit, e.RetryAfter.Round(time.Minute))
 }

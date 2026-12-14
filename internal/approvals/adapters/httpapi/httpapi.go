@@ -35,25 +35,27 @@ type FindingView struct {
 
 // ApprovalView is an approval in the list and the details.
 type ApprovalView struct {
-	ID           string        `json:"id"`
-	ProjectID    string        `json:"projectId"`
-	ProjectName  string        `json:"projectName,omitempty"`
-	TaskID       string        `json:"taskId"`
-	TaskTitle    string        `json:"taskTitle"`
-	PlanRevision int           `json:"planRevision"`
-	PlanHash     string        `json:"planHash"`
-	Scope        string        `json:"scope"`
-	Reason       string        `json:"reason"`
-	StepKey      string        `json:"stepKey,omitempty"`
-	Paths        []string      `json:"paths"`
-	Risk         string        `json:"risk"`
-	ProposedRisk string        `json:"proposedRisk,omitempty"`
-	Findings     []FindingView `json:"findings"`
-	State        string        `json:"state"`
-	Approver     string        `json:"approver,omitempty"`
-	Comment      string        `json:"comment,omitempty"`
-	RequestedAt  time.Time     `json:"requestedAt"`
-	DecidedAt    *time.Time    `json:"decidedAt"`
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	ProjectName string `json:"projectName,omitempty"`
+	// StartedByMember is the login of the member who started the task (KIN-384): the Owner is asked whatever its risk.
+	StartedByMember string        `json:"startedByMember,omitempty"`
+	TaskID          string        `json:"taskId"`
+	TaskTitle       string        `json:"taskTitle"`
+	PlanRevision    int           `json:"planRevision"`
+	PlanHash        string        `json:"planHash"`
+	Scope           string        `json:"scope"`
+	Reason          string        `json:"reason"`
+	StepKey         string        `json:"stepKey,omitempty"`
+	Paths           []string      `json:"paths"`
+	Risk            string        `json:"risk"`
+	ProposedRisk    string        `json:"proposedRisk,omitempty"`
+	Findings        []FindingView `json:"findings"`
+	State           string        `json:"state"`
+	Approver        string        `json:"approver,omitempty"`
+	Comment         string        `json:"comment,omitempty"`
+	RequestedAt     time.Time     `json:"requestedAt"`
+	DecidedAt       *time.Time    `json:"decidedAt"`
 }
 
 // StepView is one plan step.
@@ -317,7 +319,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]ApprovalView, 0, len(items))
 	for _, it := range items {
-		out = append(out, approvalView(it.Approval, it.ProjectName))
+		v := approvalView(it.Approval, it.ProjectName)
+		v.StartedByMember = it.Member
+		out = append(out, v)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -336,7 +340,9 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func detailView(d app.Detail) DetailView {
-	out := DetailView{Approval: approvalView(d.Approval, d.ProjectName),
+	approval := approvalView(d.Approval, d.ProjectName)
+	approval.StartedByMember = d.Member
+	out := DetailView{Approval: approval,
 		Task:     TaskView{ID: d.Task.ID, Title: d.Task.Title, State: d.Task.State, PlanRevision: d.Task.PlanRevision},
 		Revision: revisionView(d.Revision), Changes: changeViews(d.Changes),
 		Related: make([]ApprovalView, 0, len(d.Related)), CanDecide: d.CanDecide}

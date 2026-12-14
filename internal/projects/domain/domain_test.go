@@ -102,9 +102,40 @@ func TestTrackerAccess(t *testing.T) {
 		"outsider": {NewAccess(Actor{UserID: "x"}, "", false), false, false, false},
 	} {
 		if c.access.CanEditIssues() != c.edit || c.access.CanManageTracker() != c.manage ||
-			c.access.CanRunIssueAgent() != c.runAgent {
+			c.access.CanStartAgent() != c.runAgent {
 			t.Errorf("%s: edit %v manage %v run %v", name, c.access.CanEditIssues(), c.access.CanManageTracker(),
-				c.access.CanRunIssueAgent())
+				c.access.CanStartAgent())
 		}
+	}
+}
+
+// KIN-384: members start agents only where the Owner said yes; an undecided project keeps what the tag could do before.
+func TestCanStartAgent(t *testing.T) {
+	t.Parallel()
+	on, off := MemberStarts{Decided: true, Enabled: true}, MemberStarts{Decided: true}
+	owner, admin := NewAccess(Actor{Owner: true}, "", false), NewAccess(Actor{UserID: "a"}, RoleProjectAdmin, true)
+	member, outsider := NewAccess(Actor{UserID: "m"}, RoleMember, true), NewAccess(Actor{UserID: "x"}, "", false)
+	for name, c := range map[string]struct {
+		access     Access
+		start, tag bool
+	}{
+		"owner, off":             {owner.WithMemberStarts(off), true, true},
+		"admin, off":             {admin.WithMemberStarts(off), true, true},
+		"member, on":             {member.WithMemberStarts(on), true, true},
+		"member, off":            {member.WithMemberStarts(off), false, false},
+		"member, undecided":      {member.WithMemberStarts(MemberStarts{}), false, true},
+		"member, setting unread": {member, false, true},
+		"outsider, on":           {outsider.WithMemberStarts(on), false, false},
+		"unknown role, on":       {NewAccess(Actor{UserID: "r"}, "reader", true).WithMemberStarts(on), false, false},
+	} {
+		if c.access.CanStartAgent() != c.start || c.access.CanStartByTag() != c.tag {
+			t.Errorf("%s: start %v tag %v", name, c.access.CanStartAgent(), c.access.CanStartByTag())
+		}
+		if c.access.CanManageAI() && !c.start {
+			t.Errorf("%s: a manager may not start", name)
+		}
+	}
+	if member.WithMemberStarts(on).CanManageAI() || member.WithMemberStarts(on).CanManageTracker() {
+		t.Error("starting agents must not make a member a manager")
 	}
 }

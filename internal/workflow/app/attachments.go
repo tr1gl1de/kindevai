@@ -256,11 +256,16 @@ func (s *Service) RemoveAttachment(ctx context.Context, p auth.Principal, taskID
 		if err != nil {
 			return err
 		}
-		if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
-			return err
+		manage := s.mayManage(ctx, p, t.ProjectID)
+		if manage != nil && !errors.Is(manage, ErrForbidden) {
+			return manage
 		}
 		if a, err = s.Attachments.Attachment(ctx, id); err != nil {
 			return err
+		}
+		// A member: their own drafts, and their own files of a task that was not planned yet.
+		if manage != nil && (a.TaskID != t.ID || a.UploadedBy != p.UserID || !a.Draft() && (!a.TaskFile || t.State != domain.TaskCreated)) {
+			return manage
 		}
 		switch {
 		case a.TaskID != t.ID || a.Draft() && a.UploadedBy != p.UserID:

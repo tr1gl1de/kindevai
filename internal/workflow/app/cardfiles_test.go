@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -120,7 +119,7 @@ func TestPlannerGetsTheCardsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := []domain.Attachment{{ID: "f1", Name: "spec.pdf", Size: 10, SHA256: "aa", Kind: domain.AttachmentDocument,
-		ContentType: "application/pdf", CreatedAt: time.Now()}}
+		ContentType: "application/pdf", CreatedAt: task.CreatedAt}}
 	e.svc.CardFiles = fakeCardFiles{live: map[string][]domain.Attachment{"card1": files},
 		digests: map[string][]FileDigest{"card1": {{SHA256: "bb", Size: 2}, {SHA256: "aa", Size: 10}}}}
 	a := e.plan(t, task.ID)

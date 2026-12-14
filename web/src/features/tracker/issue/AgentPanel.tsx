@@ -85,7 +85,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       {/* Always in place, so a change of the task's state is announced. */}
-      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
+      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskStateLine state={task.state} reason={task.blockReason} />}</output>
       {task && (
         <p>
           <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
@@ -181,7 +181,7 @@ function WhoActs({ b }: { b: Blocker }) {
 }
 
 /** One blocker of the card: what holds it, who acts, what to do and where. Its detail is untrusted: text only. */
-function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
+export function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
   const { t, i18n } = useTranslation();
   const detail = blockerDetail(b);
   const to = destination(b.where.href);
@@ -202,7 +202,7 @@ function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
   );
 }
 
-function TaskState({ state, reason }: { state: TaskState; reason?: WaitReason }) {
+export function TaskStateLine({ state, reason }: { state: TaskState; reason?: WaitReason }) {
   const { t } = useTranslation();
   return (
     <>

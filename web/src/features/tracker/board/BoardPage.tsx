@@ -20,6 +20,8 @@ import { BoardView } from "./BoardView";
 import { lastBoard, rememberBoard } from "./lastBoard";
 import { activeFilterCount, NO_FILTERS, readFilters, writeFilters, type BoardFilters } from "./model";
 import { hasAgentWork, workByTask } from "./work";
+import { YouTrackIssuePage } from "../youtrack/YouTrackIssuePage";
+import { YouTrackBoardPage } from "../youtrack/YouTrackBoardPage";
 import "../styles";
 
 // KIN-245: the kanban board of a project, /projects/:id/board (RFC KB KIN-A-34 §6).
@@ -27,7 +29,12 @@ import "../styles";
 /** Members (Owner, project admins, members) move and create cards; everyone who sees the project sees the board. */
 export const canEditBoard = (me: Me, p: Project) => me.role === "owner" || p.myRole === "project_admin" || p.myRole === "member";
 
+/** The board, and an issue of a YouTrack board under /projects/:id/youtrack/:issue: one lazy page, so the first visit pays for one. */
 export function BoardPage({ me }: { me: Me }) {
+  return useParams().issue ? <YouTrackIssuePage /> : <BoardOfProject me={me} />;
+}
+
+function BoardOfProject({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const project = useProject(id);
@@ -56,10 +63,12 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
     [changeParams],
   );
   const [holding, setHolding] = useState(false);
-  const board = useBoard(project.id, filters, holding);
+  const archive = params.has("archive");
+  const board = useBoard(project.id, filters, holding, archive);
   // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
   const queue = useAgentQueues(BOARD_POLL_MS, hasAgentWork(board.data));
   const loading = useFirstLoad(board, queue);
+  if (!archive && board.data?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
 
   return (
     <div className="board-page">

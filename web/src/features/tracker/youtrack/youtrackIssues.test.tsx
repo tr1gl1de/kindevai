@@ -1,0 +1,235 @@
+// KIN-380: the issues of a project's YouTrack as a board, a list and a page, and the agent on them.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
+import { apiError, json, owner, server } from "../../../test/msw";
+import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
+import { boardFixture } from "../board/fixtures";
+import { issue, issuePage, status, youtrackBoard } from "./fixtures";
+import { priorityLevel, readIssueFilters, toBoard, writeIssueFilters } from "./model";
+
+const project: Project = { id: "p1", slug: "demo", name: "Demo", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
+const member: Me = { ...owner, id: "u2", login: "bob", role: "user" } as Me;
+const choices: YouTrackRunChoices = { plans: true, agents: [{ agent: "claude", available: true }, { agent: "codex", available: false, reason: "not_installed" }] };
+
+function setup({ me = owner, board = youtrackBoard(), page = issuePage() }: { me?: Me; board?: YouTrackBoard; page?: YouTrackIssuePage } = {}) {
+  const asked: string[] = [];
+  const sent: { what: string; body: unknown }[] = [];
+  const now = { board, page };
+  const own = me === owner;
+  server.use(
+    http.get("/api/auth/me", () => json(me)),
+    http.get("/api/projects", () => json([project])),
+    http.get("/api/projects/p1", () => json({ ...project, myRole: own ? "owner" : "member" })),
+    http.get("/api/projects/p1/members", () => json([])),
+    http.get("/api/projects/p1/repositories", () => json({ repositories: [{ name: "acme/api", main: true }, { name: "acme/web" }] })),
+    http.get("/api/projects/p1/board", () => json(boardFixture({ provider: "youtrack" }))),
+    http.get("/api/projects/p1/youtrack/board", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return json(now.board);
+    }),
+    http.get("/api/projects/p1/youtrack/issues", ({ request }) => {
+      asked.push(`list${new URL(request.url).search}`);
+      return json({ status: now.board.status, issues: now.board.issues, total: 133, pageSize: 50, facets: now.board.facets });
+    }),
+    http.get("/api/projects/p1/youtrack/issues/SHOP-1", () => json(now.page)),
+    http.get("/api/projects/p1/youtrack/run-choices", () => json(choices)),
+    http.post("/api/projects/p1/youtrack/issues/SHOP-1/run", async ({ request }) => {
+      sent.push({ what: "run", body: await request.json() });
+      now.page = { ...now.page, issue: { ...now.page.issue, task: { id: "t1", state: "ANALYZING" } } };
+      return json({ taskId: "t1", created: true, planned: true, active: false, waits: false });
+    }),
+    http.put("/api/projects/p1/youtrack/board/access", async ({ request }) => {
+      const body = (await request.json()) as { access: "owner" | "members" };
+      sent.push({ what: "access", body });
+      now.board = { ...now.board, status: { ...now.board.status, access: body.access } };
+      return json(body);
+    }),
+    http.post("/api/projects/p1/youtrack/board/refresh", () => {
+      sent.push({ what: "refresh", body: null });
+      return new Response(null, { status: 202 });
+    }),
+    http.get("/api/tasks/t1", () => json({ task: { id: "t1", state: "ANALYZING" },
+      pullRequests: [{ repository: "acme/web", branch: "b", headSha: "abc", state: "open", number: 7, url: "https://github.com/acme/web/pull/7", ci: "pending" }] })),
+    http.get("/api/blockers", () => json({ generatedAt: "", blockers: [], summary: { total: 0, mine: 0, byKind: {}, byWho: {} }, truncated: false })),
+  );
+  return { asked, sent, now };
+}
+
+const grid = () => document.querySelector<HTMLElement>(".board-grid")!;
+
+describe("the board of a project on YouTrack", () => {
+  it("shows YouTrack's columns and cards with the agent's work, how old they are, and nothing to move", async () => {
+    setup();
+    const { container } = await renderApp("/projects/p1/board");
+    const open = await screen.findByRole("region", { name: "Open" });
+    // "Done" and "In progress" are YouTrack's own words: never our default names.
+    expect(within(grid()).getAllByRole("region").map((c) => c.getAttribute("data-column"))).toEqual(["c0", "c1", "c2"]);
+    const card = within(open).getByRole("link", { name: "Pay by card" });
+    expect(card).toHaveAttribute("href", "/projects/p1/youtrack/SHOP-1");
+    expect(within(open).getByText("Show-stopper")).toBeInTheDocument();
+    expect(within(open).getByText("checkout")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "In progress" })).getByText(/Owner/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Done" })).getByText(/The 1 most recently changed of 130/)).toBeInTheDocument();
+    expect(within(grid()).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open SHOP in YouTrack/ })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
+    await expectAccessible(container);
+  });
+
+  it("keeps YouTrack's column names in Russian too", async () => {
+    setup();
+    await renderApp("/projects/p1/board", "ru");
+    expect(await screen.findByRole("region", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByText(/Эти задачи видят владелец и участники/)).toBeInTheDocument();
+  });
+
+  it("filters and searches through the address, as a list too", async () => {
+    const { asked } = setup();
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board?tag=checkout");
+    await screen.findByRole("region", { name: "Open" });
+    expect(asked[0]).toBe("?tag=checkout");
+    await fill(user, screen.getByRole("searchbox"), "card");
+    await waitFor(() => expect(asked.at(-1)).toBe("?tag=checkout&q=card"));
+    await user.click(screen.getByRole("radio", { name: "List" }));
+    const table = await screen.findByRole("table", { name: "YouTrack issues" });
+    expect(within(table).getByRole("link", { name: /Pay by card/ })).toHaveAttribute("href", "/projects/p1/youtrack/SHOP-1");
+    expect(asked.at(-1)).toBe("list?tag=checkout&q=card");
+    expect(screen.getByText("1–4 of 133")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Older" }));
+    await waitFor(() => expect(asked.at(-1)).toContain("offset=50"));
+  });
+
+  it("tells the Owner who sees the issues before anybody else does, and lets them decide", async () => {
+    const { sent } = setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    expect(await screen.findByText(/may be more than a project member may see/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show them to the project's members" }));
+    expect(await screen.findByText("The Owner and the project's members see these issues.")).toBeInTheDocument();
+    expect(sent).toEqual([{ what: "access", body: { access: "members" } }]);
+  });
+
+  it("says what is wrong with the reading and who can act, and keeps the issues", async () => {
+    const { now } = setup({ me: member, board: youtrackBoard({ status: status({ problem: "unauthorized" }) }) });
+    const first = await renderApp("/projects/p1/board");
+    expect(await screen.findByText("YouTrack refused the token.")).toBeInTheDocument();
+    expect(screen.getByText(/The Owner can fix the connection/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Pay by card" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /members/ })).not.toBeInTheDocument();
+    first.unmount();
+    now.board = youtrackBoard({ status: status({ problem: "rate_limited", retryAt: "2026-12-01T09:30:00Z" }) });
+    await renderApp("/projects/p1/board");
+    expect(await screen.findByText(/asked to send fewer requests/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
+  it.each([
+    ["board_closed", 403, "The Owner has not opened these issues yet"],
+    ["not_bound", 409, "The project is not linked to YouTrack"],
+  ])("explains %s instead of an empty board", async (code, httpStatus, title) => {
+    setup({ me: member });
+    server.use(http.get("/api/projects/p1/youtrack/board", () => apiError(httpStatus, code)));
+    await renderApp("/projects/p1/board");
+    expect(await screen.findByRole("region", { name: title })).toBeInTheDocument();
+  });
+
+  it("says how far the first reading is", async () => {
+    setup({ board: youtrackBoard({ issues: [], columns: [], status: status({ reading: true, read: 1200, syncedAt: null, columns: "" }) }) });
+    await renderApp("/projects/p1/board");
+    expect(await screen.findByText(/Reading the issues from YouTrack: 1200 so far/)).toBeInTheDocument();
+    expect(screen.queryByText(/has no issues yet/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the page of a YouTrack issue", () => {
+  it("shows the issue as YouTrack has it, and runs no markup of it", async () => {
+    const page = issuePage();
+    page.detail!.description = '<img src="https://evil.example/x.png" onerror="alert(1)"> ![pic](https://evil.example/y.png) [go](javascript:alert(1))';
+    setup({ page });
+    const { container } = await renderApp("/projects/p1/youtrack/SHOP-1");
+    expect(await screen.findByRole("heading", { level: 1, name: /SHOP-1\s+Pay by card/ })).toBeInTheDocument();
+    expect(container.querySelector(".issue-text img")).toBeNull();
+    expect(container.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(screen.getByText("Visa first.")).toBeInTheDocument();
+    expect(screen.getByText("mock-up.png")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /SHOP-2 Issue 2/ })).toHaveAttribute("href", "/projects/p1/youtrack/SHOP-2");
+    expect(screen.getByRole("link", { name: /OPS-9/ })).toHaveAttribute("href", "https://yt.example/issue/OPS-9");
+    expect(screen.getAllByRole("link", { name: /Open in YouTrack/ })[0]).toHaveAttribute("href", "https://yt.example/issue/SHOP-1");
+    await expectAccessible(container);
+  });
+
+  it("shows what it knows at once and the rest when YouTrack has answered", async () => {
+    const { now } = setup({ page: issuePage({ detail: null, readAt: null, loading: true }) });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    expect(await screen.findByText(/Reading the description and the comments/)).toBeInTheDocument();
+    expect(screen.getByText("Anna K")).toBeInTheDocument();
+    now.page = issuePage();
+    expect(await screen.findByText("Visa first.")).toBeInTheDocument();
+  });
+
+  it("says why the texts were not read, and that a deleted issue is gone", async () => {
+    setup({ page: issuePage({ detail: null, readAt: null, problem: "unreachable" }) });
+    const first = await renderApp("/projects/p1/youtrack/SHOP-1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("YouTrack does not answer.");
+    expect(screen.getByRole("button", { name: "Run the agent" })).toBeEnabled();
+    first.unmount();
+    server.use(http.get("/api/projects/p1/youtrack/issues/SHOP-1", () => apiError(404, "issue_not_found")));
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    expect(await screen.findByRole("region", { name: "SHOP-1 is not here" })).toBeInTheDocument();
+  });
+
+  it("runs the agent with a repository and a tool, says why another tool cannot be chosen, and shows the work", async () => {
+    const { sent } = setup();
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/youtrack/SHOP-1");
+    await user.click(await screen.findByRole("button", { name: "Run the agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run the agent on SHOP-1" });
+    const codex = await within(dialog).findByRole("radio", { name: "Codex" });
+    expect(codex).toBeDisabled();
+    expect(codex).toHaveAccessibleDescription(/Not installed on the project's machines/);
+    expect(within(dialog).getByRole("radio", { name: "As the project is set up" })).toBeChecked();
+    await expectAccessible(container);
+    await user.click(within(dialog).getByRole("radio", { name: "Claude Code" }));
+    await user.selectOptions(await within(dialog).findByRole("combobox"), "acme/web");
+    await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
+    await expectStatus("The agent plans SHOP-1.");
+    expect(sent).toEqual([{ what: "run", body: { repository: "acme/web", agent: "claude" } }]);
+    expect(await screen.findByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t1");
+    expect(await screen.findByRole("link", { name: /acme\/web/ })).toHaveAttribute("href", "https://github.com/acme/web/pull/7");
+    expect(screen.queryByRole("button", { name: "Run the agent" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the form open and says which choice is gone", async () => {
+    setup();
+    server.use(http.post("/api/projects/p1/youtrack/issues/SHOP-1/run", () => json({ error: "validation", message: "agent_limit", field: "agent" }, 422)));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await user.click(await screen.findByRole("button", { name: "Run the agent" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("radio", { name: "Claude Code" }));
+    await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This tool has become unavailable");
+  });
+});
+
+describe("the model", () => {
+  it("keeps the filters in the address and other parameters as they are", () => {
+    const sp = writeIssueFilters({ assignee: "none", priority: "", tag: "a b", state: "", agent: true, q: " x " }, new URLSearchParams("view=list&priority=old"));
+    expect(sp.toString()).toBe("view=list&assignee=none&tag=a+b&agent=true&q=x");
+    expect(readIssueFilters(sp)).toEqual({ assignee: "none", priority: "", tag: "a b", state: "", agent: true, q: "x" });
+  });
+
+  it("ranks YouTrack's priorities in either language and leaves unknown ones plain", () => {
+    expect(["Show-stopper", "Major", "Minor", "Критический", "Whatever", ""].map(priorityLevel)).toEqual(["critical", "high", "low", "critical", "normal", "normal"]);
+  });
+
+  it("marks a restricted issue and names the column of states that have none", () => {
+    const b = toBoard("p1", youtrackBoard({ columns: [{ id: "other", name: "", states: [""], resolved: false, count: 1, shown: 1 }], issues: [issue(1, { columnId: "other", restricted: true, tags: ["a"] })] }),
+      { other: "Other states", noState: "No state", restricted: "Limited" });
+    expect(b.columns[0]?.name).toBe("Other states");
+    expect(b.issues[0]?.labelIds.map((id) => b.labels.find((l) => l.id === id)?.name)).toEqual(["Limited", "a"]);
+  });
+});

@@ -134,6 +134,12 @@ type Pusher interface {
 	Push(ctx context.Context, r PushRequest) (protocol.WorkspacePushed, error)
 }
 
+// RepositoryReader is implemented by Workspaces that can copy other repositories for reading (KIN-329). It is called after
+// Prepare; Finish removes the copies. It never fails the attempt: what cannot be had is reported as missing.
+type RepositoryReader interface {
+	PrepareReads(ctx context.Context, step string, fence int64, own string, rs []domain.ReadRef) domain.Reads
+}
+
 // DefaultPrepareTimeout bounds an attempt's whole workspace preparation (KIN-71; each git command has its own
 // bound too); DefaultPrepareKeepalive is how often a preparation in progress is reported (the Control Plane extends
 // the claim's lease with it, so it stays well below the lease, 60 s).
@@ -297,6 +303,13 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		for _, f := range a.ForbiddenFiles { // KIN-229
 			as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
 		}
+		for _, r := range a.Reads { // KIN-329
+			ref := domain.ReadRef{Repository: r.Repository, Base: r.Base, Missing: r.Missing}
+			if r.Credential != nil {
+				ref.Token = domain.NewSecret(r.Credential.Token)
+			}
+			as.Reads = append(as.Reads, ref)
+		}
 		if a.TimeoutSec != 0 {
 			as.Timeout = time.Duration(min(max(a.TimeoutSec, -1), int64(domain.MaxAgentTimeout/time.Second)+1)) * time.Second
 		}
@@ -398,6 +411,9 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	}
 	r.known = []string{a.Token.Reveal()}
 	for _, f := range a.Attachments { // download tokens (KIN-124) are masked like the git token
+		r.known = append(r.known, f.Token.Reveal())
+	}
+	for _, f := range a.Reads { // KIN-329
 		r.known = append(r.known, f.Token.Reveal())
 	}
 	if t := a.OutputsToken.Reveal(); t != "" { // the upload token (KIN-132) too
@@ -555,7 +571,10 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 			}
 		}
 	}
-	prompt := x.reviewPrompt(a, workdir) + a.Delivered.PromptSection(sandbox != nil)
+	if a.Readable.Dir != "" {
+		req.ReadDirs = []string{a.Readable.Dir}
+	}
+	prompt := x.reviewPrompt(a, workdir) + a.Readable.PromptSection() + a.Delivered.PromptSection(sandbox != nil)
 	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
 		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
 		req.Outputs = filepath.Join(dir, domain.OutputsDir)
@@ -747,7 +766,7 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 	var workdir, failure string
 	var err error
 	if a.Base != "" {
-		workdir, failure, err = x.prepareWorkspace(ctx, a, r)
+		workdir, a.Readable, failure, err = x.prepareWorkspace(ctx, a, r)
 	}
 	if failure == "" && err == nil && len(a.Attachments) > 0 {
 		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
@@ -926,7 +945,7 @@ func (p *preparing) end() {
 
 // prepareWorkspace creates the attempt's worktree and reports it. failure: why the attempt fails (to be reported);
 // err: the attempt could not be recorded or reported and is dropped.
-func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir, failure string, err error) {
+func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads, failure string, err error) {
 	progress := x.startProgress(r)
 	var prep protocol.WorkspacePrepared
 	err = errors.New("this runner has no workspace manager")
@@ -935,23 +954,43 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
 			Progress: progress.set})
 	}
+	if err == nil && len(a.Reads) > 0 {
+		progress.set(protocol.PreparingFetching)
+		reads = x.prepareReads(ctx, a)
+		for _, c := range reads.Repositories {
+			prep.Reads = append(prep.Reads, protocol.ReadReport{Repository: c.Repository, Branch: c.Branch, SHA: c.SHA,
+				LeftOut: c.LeftOut, Missing: c.Missing})
+		}
+	}
 	progress.end()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errPrepareTimeout) {
-			return "", fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
+			return "", reads, fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
 		}
 		if ctx.Err() == nil {
 			x.logger().Warn("preparing the workspace", "step", a.Step, "fence", a.Fence, "err", err)
 		}
-		return "", r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
+		return "", reads, r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
 	}
 	if err := r.save(x.Journal, func(rec *domain.Record) { rec.Workdir = dir }); err != nil {
-		return "", "", fmt.Errorf("recording the workspace: %w", err)
+		return "", reads, "", fmt.Errorf("recording the workspace: %w", err)
 	}
 	if err := r.stream.Emit(protocol.EventWorkspacePrepared, prep); err != nil {
-		return "", "", fmt.Errorf("emitting workspace.prepared: %w", err)
+		return "", reads, "", fmt.Errorf("emitting workspace.prepared: %w", err)
 	}
-	return dir, "", nil
+	return dir, reads, "", nil
+}
+
+// prepareReads copies the repositories the agent may read; without a workspace manager that can, all are missing.
+func (x *Executor) prepareReads(ctx context.Context, a domain.Assignment) domain.Reads {
+	if rr, ok := x.Workspaces.(RepositoryReader); ok {
+		return rr.PrepareReads(ctx, a.Step, a.Fence, a.Repository, a.Reads)
+	}
+	var out domain.Reads
+	for _, r := range a.Reads {
+		out.Repositories = append(out.Repositories, domain.ReadRepository{Repository: r.Repository, Missing: protocol.ReadMissingFailed})
+	}
+	return out
 }
 
 // deliverAttachments downloads the assignment's attachments into the state directory dir (KIN-124), reported like a

@@ -450,6 +450,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		return err
 	}
 	ws.CheckSeeds(ctx)
+	ws.m.SweepReads() // KIN-329: copies of other repositories a crash left behind
 	x := newExecutor(ch, d.Path(), exe, splitList(*projects), logger)
 	x.Workspaces, x.ChangesEvery = ws, changesEvery // KIN-51: interim changed-file reports while an attempt runs
 	defer x.Close()                                 // running attempts keep running; the next start adopts them

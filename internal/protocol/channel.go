@@ -167,6 +167,9 @@ type Assign struct {
 	// ForbiddenFiles are the task's plan chat attachments a publish attempt (KIN-229) must not push: the runner
 	// refuses when a file the work changed has one's size and SHA-256. Additive: a runner that predates it ignores it.
 	ForbiddenFiles []FileDigest `json:"forbiddenFiles,omitempty"`
+	// Reads are the project's other repositories the agent may read (KIN-329), only for a runner that advertised
+	// CapabilityReads and a project whose Owner allowed it. At most MaxReads.
+	Reads []RepositoryRead `json:"reads,omitempty"`
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

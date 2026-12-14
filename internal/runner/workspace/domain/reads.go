@@ -1,0 +1,106 @@
+package domain
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// The project's other repositories an attempt may read (KIN-329, KB KIN-A-21). The agent gets a plain copy of one commit's
+// files: no .git, so no remote, git config, hooks or history; no links, which could lead elsewhere; no submodules; no
+// executable bits; and none of the files an AI CLI loads by itself. Everything in the copy is untrusted data.
+
+// Limits of the copies. They come on top of the free space every workspace needs.
+const (
+	MaxReadBytes      = 512 << 20 // one repository: its files, and separately what is downloaded for them
+	MaxReadTotalBytes = 1 << 30   // all repositories of one attempt
+	MaxReadFiles      = 100_000   // one repository
+)
+
+var (
+	// ErrReadTooLarge: the repository is over the limits.
+	ErrReadTooLarge = errors.New("the repository is too large to copy for reading")
+	// ErrReadNoSpace: fetching it would leave less free disk than a workspace needs.
+	ErrReadNoSpace = errors.New("not enough free disk space to copy the repository for reading")
+)
+
+// TreeEntry is one entry of a commit's tree.
+type TreeEntry struct {
+	Mode string
+	Type string
+	SHA  string
+	Size int64
+	Path string
+}
+
+// ParseTree parses `git ls-tree -r -z -l`.
+func ParseTree(out []byte) ([]TreeEntry, error) {
+	var es []TreeEntry
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
+		if len(rec) == 0 {
+			continue
+		}
+		meta, path, ok := strings.Cut(string(rec), "\t")
+		f := strings.Fields(meta)
+		if !ok || path == "" || len(f) != 4 {
+			return nil, errors.New("malformed git ls-tree output")
+		}
+		e := TreeEntry{Mode: f[0], Type: f[1], SHA: f[2], Path: path}
+		if f[3] != "-" {
+			n, err := strconv.ParseInt(f[3], 10, 64)
+			if err != nil || n < 0 {
+				return nil, errors.New("malformed git ls-tree output")
+			}
+			e.Size = n
+		}
+		es = append(es, e)
+	}
+	return es, nil
+}
+
+// What an AI CLI reads as its own instructions or settings, wherever it lies, and HEAD, without which no directory of the
+// copy can pass for a bare git repository (whose config git would obey). Compared without case: macOS ignores it.
+var (
+	unreadableNames = append(slices.Clone(instructionNames), "GEMINI.md", ".mcp.json", "HEAD")
+	unreadableDirs  = []string{".git", ".claude", ".codex", ".agents", ".gemini", ".cursor"}
+)
+
+func containsFold(list []string, s string) bool {
+	return slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(x, s) })
+}
+
+// Readable are the regular files of a tree that the copy holds; leftOut counts the rest. ErrReadTooLarge when they are over
+// the limits of one repository.
+func Readable(tree []TreeEntry) (files []TreeEntry, size int64, leftOut int, err error) {
+	for _, e := range tree {
+		parts := strings.Split(e.Path, "/")
+		if e.Type != "blob" || e.Mode != "100644" && e.Mode != "100755" || containsFold(unreadableNames, parts[len(parts)-1]) ||
+			slices.ContainsFunc(parts, func(p string) bool { return containsFold(unreadableDirs, p) }) {
+			leftOut++
+			continue
+		}
+		files = append(files, e)
+		if size += e.Size; size > MaxReadBytes || len(files) > MaxReadFiles {
+			return nil, 0, 0, fmt.Errorf("%w: more than %d MiB or %d files", ErrReadTooLarge, MaxReadBytes>>20, MaxReadFiles)
+		}
+	}
+	return files, size, leftOut, nil
+}
+
+// IndexInfo is the input of `git update-index -z --index-info` for files, every one a plain file that cannot be executed.
+func IndexInfo(files []TreeEntry) []byte {
+	var b bytes.Buffer
+	for _, e := range files {
+		fmt.Fprintf(&b, "100644 %s\t%s\x00", e.SHA, e.Path)
+	}
+	return b.Bytes()
+}
+
+// PlainDir reports a directory whose path can be named in a CLI's permission rules (which read wildcards).
+func PlainDir(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "*?[]{}()!\\\"'`,") &&
+		!strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}

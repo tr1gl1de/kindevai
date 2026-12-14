@@ -30,12 +30,17 @@
 }
 .thinking-text {
   max-height: 14rem;
+  overflow: auto;
+  overscroll-behavior: contain; /* at the end of the text the page stays where it is */
+  padding: var(--space-8) var(--space-12);
+  border-left: var(--space-4) solid var(--border);
   font-size: var(--size-compact);
-  line-height: 1.5;
+  line-height: var(--leading-compact);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @container thinking (min-width: 600px) {
   .thinking-text {
     max-height: 20rem;
-    padding: var(--space-16);
   }
 }

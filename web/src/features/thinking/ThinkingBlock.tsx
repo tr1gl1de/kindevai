@@ -81,7 +81,7 @@ function Stream({ text, cut }: { text: string; cut: boolean }) {
   return (
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable text must be reachable by keyboard (WCAG 2.1.1) */}
-      <section ref={ref} className="log thinking-text" tabIndex={0} aria-label={t("thinking.title")}
+      <section ref={ref} className="thinking-text" tabIndex={0} aria-label={t("thinking.title")}
         onScroll={({ currentTarget: el }) => setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX)}>
         {cut && <span className="muted">{`${t("thinking.cut")}\n`}</span>}
         {text}

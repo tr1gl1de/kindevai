@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import type { RepositoryChoice } from "../../api/types";
 import { SelectField } from "../../ui/Field";
+import { repositoryChoicesKey } from "../integrations/queries";
 
 /** The project's repositories as any member sees them. */
 export function useRepositoryChoices(projectId: string) {
   return useQuery({
-    queryKey: ["projects", projectId, "repository-choices"],
+    queryKey: repositoryChoicesKey(projectId),
     enabled: projectId !== "",
     queryFn: async ({ signal }) =>
       (await api<{ repositories: RepositoryChoice[] }>("GET", `/api/projects/${encodeURIComponent(projectId)}/repositories`, undefined, signal)).repositories,

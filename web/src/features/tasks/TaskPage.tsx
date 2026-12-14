@@ -93,8 +93,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // what ran without approval stand above the tabs too. The page stays a skeleton until they are known, then shows in
   // one step, so the tabs below never jump.
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
-  // A new task's next step depends on whether the project has a repository to plan in (KIN-351).
-  const repositories = useRepositoryChoices(task.state === "CREATED" && d.canManage ? task.projectId : "");
+  // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
+  const repositories = useRepositoryChoices(d.canManage && !d.revision ? task.projectId : "");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;

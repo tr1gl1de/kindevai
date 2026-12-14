@@ -17,9 +17,11 @@ import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
 import "./integrations.css";
 
 /** Failure codes of the GitHub client with their own message; others read as "unknown". */
+const refusedSteps = ["installation", "token", "repository", "rules", "branch"] as const;
 const knownCodes = [
   "unauthorized",
   "forbidden",
+  "plan_limit",
   "not_found",
   "not_installed",
   "unreachable",
@@ -39,7 +41,12 @@ const knownCodes = [
 export function githubFailure(t: TFunction, check: ConnectionCheck): string {
   const code = check.code ?? "unknown";
   let text = t(`github.code_${knownCodes.includes(code) ? code : "unknown"}` as "github.code_unknown");
-  if (check.detail && code !== "not_installed") text += ` (${check.detail})`;
+  if (check.detail && code !== "not_installed") {
+    // "HTTP 403, step: rules": which step of reading a repository GitHub refused (KIN-319).
+    const [, reason = check.detail, step = ""] = /^(.*), step: (\w+)$/.exec(check.detail) ?? [];
+    const at = refusedSteps.find((s) => s === step);
+    text += ` (${reason}${at ? `; ${t(`github.step_${at}`)}` : ""})`;
+  }
   return text;
 }
 

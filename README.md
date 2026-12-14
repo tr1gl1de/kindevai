@@ -909,7 +909,7 @@ Subscribe the App to the events Push, Pull request, Check suite and Check run, s
 - **Repository state:** after the App is configured, a repository is registered, or **Refresh** is pressed, the
   platform reads (in the background, via the outbox) whether the App is installed, the default branch and whether
   `main`/`master` are protected by a ruleset or branch protection. Unprotected `main`/`master` show a warning — add a
-  ruleset that only you can bypass.
+  ruleset that only you can bypass (GitHub has none for a private repository on a Free plan, and the warning says so).
 - **main/master guard:** independently of GitHub settings, every GitHub request passes a guard in code: only the
   platform's known writes are allowed (default deny — no GraphQL, settings or branch protection changes), and a write
   is refused when it targets `main` or `master` (ref update, pull request base, merge, file commit, including commits
@@ -1217,8 +1217,13 @@ Settings for each repository (**Settings → Rules → Rulesets → New branch r
 4. If you release from your fork of this repository, set up the `production` environment as in
    [CI and releases](#ci-and-releases).
 
-On a plan without rulesets, classic branch protection on `main`/`master` (require a pull request, restrict who can
-push to you, do not allow bypassing) does the same job. After **Refresh** on the Integrations page, the repository
+**A private repository on a Free plan has neither rulesets nor branch protection**: GitHub offers them there only on a
+paid plan (Pro, Team). Then nothing on GitHub stops a push to `main`/`master`, whoever sends it. Kindevai works as usual,
+still never writes there itself, and shows the repository as not protected. Your options: a paid GitHub plan, a public
+repository, or accepting the risk.
+
+Instead of a ruleset, classic branch protection on `main`/`master` (require a pull request, restrict who can push to
+you, do not allow bypassing) also works where the plan has it. After **Refresh** on the Integrations page, the repository
 must no longer show the "main/master not protected" warning.
 
 ### 4. Connect GitHub (GitHub App)

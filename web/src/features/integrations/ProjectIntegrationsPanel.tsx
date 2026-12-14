@@ -166,7 +166,7 @@ function RepoGitHubState({ project, repo, onError }: { project: Project; repo: P
     <div className="repo-github" aria-live="polite" aria-busy={gh?.sync.status === "pending"}>
       <p className="muted">{state}</p>
       {gh?.protection === "unprotected" && (
-        <p className="warning">{t("github.unprotected", { branches: gh.unprotected.join(", ") })}</p>
+        <p className="warning">{gh.noBranchRules ? t("github.noBranchRules") : t("github.unprotected", { branches: gh.unprotected.join(", ") })}</p>
       )}
       {gh?.protection === "protected" && <p className="muted">{t("github.protected")}</p>}
       <Button

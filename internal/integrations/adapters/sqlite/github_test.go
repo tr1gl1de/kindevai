@@ -63,6 +63,23 @@ func TestRepositoryGitHubState(t *testing.T) {
 		back.GitHub.Sync.Status != domain.CheckOK || back.GitHub.Sync.CheckedAt == nil || back.IntegrationBranch != "dev" {
 		t.Fatalf("by id: %+v %v", back, err)
 	}
+	if back.GitHub.NoBranchRules {
+		t.Fatal("a plan limit nobody reported")
+	}
+	// KIN-319: the plan has no branch rules; a later read that is pending or failed does not forget it.
+	for _, branches := range [][]domain.BranchProtection{{{Branch: "main", Exists: true}}, nil} {
+		back.StartSync("s2", t0)
+		back.FinishSync("s2", domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 9,
+			DefaultBranch: "main", NoBranchRules: true, Branches: branches}}, t0)
+		back.StartSync("s3", t0)
+		if err := r.SaveRepository(ctx, back); err != nil {
+			t.Fatal(err)
+		}
+		if back, err = r.RepositoryByID(ctx, "r1"); err != nil || !back.GitHub.NoBranchRules ||
+			back.GitHub.Protection != domain.ProtectionUnprotected || len(back.GitHub.Unprotected) != len(branches) {
+			t.Fatalf("plan without branch rules: %+v %v", back.GitHub, err)
+		}
+	}
 	all, err := r.AllRepositories(ctx)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("all: %d %v", len(all), err)

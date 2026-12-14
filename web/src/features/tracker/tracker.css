@@ -565,12 +565,13 @@
   width: fit-content;
   margin-top: var(--space-8);
 }
-/* KIN-278: two short lists share a line where both fit. */
+/* KIN-278: two short lists share a line where both fit; one that needs a hint (the repository, KIN-344) has its own. */
 @container issue (min-width: 340px) and (max-width: 719.98px) {
   .issue-details > .card-body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .issue-details > .card-body > :not(:has(> select)) {
+  .issue-details > .card-body > :not(:has(> select)),
+  .issue-details > .card-body > :has(> .field-hint) {
     grid-column: 1 / -1;
   }
 }

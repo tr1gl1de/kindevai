@@ -132,7 +132,7 @@ function Decision({ a, title, ready, owner }: { a: Approval; title?: string; rea
         </>
       }
       note={!ready ? t("inbox.afterVerification") : a.reason === "scope_exceeded" ? t("approvals.reason_scope_exceeded") : undefined}
-      facts={[t("inbox.kind_approval"), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
+      facts={[t("inbox.kind_approval"), ...(a.startedByMember ? [t("approvals.startedByMember", { member: a.startedByMember })] : []), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
       action={
         <Link to={`/approvals/${encodeURIComponent(a.id)}`} className={buttonClass(decide ? "secondary" : "ghost")}>
           {t(decide ? "blockers.decide" : "inbox.open")} <span className="visually-hidden">{t("inbox.requestOf", { request, title: a.taskTitle })}</span>

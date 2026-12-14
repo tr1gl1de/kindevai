@@ -20,7 +20,8 @@ import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
-import { loosens, resultKeys } from "./result";
+import { MembersCard } from "./MembersCard";
+import { loosens, pick, resultKeys } from "./result";
 import "./autonomy.css";
 
 /**
@@ -57,6 +58,7 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
         <div className="autonomy-cards">
           <PauseCard projectId={projectId} a={a} />
           <Now a={a} />
+          <MembersCard projectId={projectId} a={a} />
           <MainProtection repositories={integrations.data?.repositories} />
           {(a.repositories.length > 1 || a.repositories.some((r) => r.own)) && <PerRepository a={a} onChange={setEditing} />}
           {!a.canEdit && <p className="muted">{t("autonomy.readOnly")}</p>}
@@ -205,8 +207,6 @@ function switches(d: Draft): AutonomySwitches {
   if (d.mode === "custom") return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.releasePr };
   return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.mode === "main" };
 }
-
-const pick = ({ start, merge, mergeWithoutCi, releasePr }: AutonomySwitches): AutonomySwitches => ({ start, merge, mergeWithoutCi, releasePr });
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
 function AutonomyForm({ projectId, a, repository, onDone }: {

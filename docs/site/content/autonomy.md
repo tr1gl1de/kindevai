@@ -62,6 +62,26 @@ Low-risk plans (L0 and L1) start and merge without asking under every choice, as
 Does the project have several repositories? Under **Repositories** click **Change** next to one of them and
 choose another value, for example **Ask me at every step** for the one with payments. If a task touches several repositories, the strictest value decides.
 
+## Project members { #members }
+
+The **Autonomy** tab has a block **Project members** with two decisions. Only the Owner makes them.
+
+| Decision | What it means |
+|---|---|
+| **Let members start agents** | A member creates tasks, starts the agent on them, writes to it, cancels and retries their own tasks. This spends your Claude or Codex subscription and runs code on your machines. At most 20 starts of a member in a project within a day |
+| **Stop asking about members' tasks** | Their tasks follow the setting above, like yours: low-risk ones reach `dev` without a question |
+
+Until the second is on, **every task of a member waits for you twice**: before work begins and before the merge, even when the
+risk is low and the project works alone. The task and the request say who started it. Members cannot approve their own tasks.
+
+If a task changes after you approved it, for example it is retried or planned again, the agent asks you again.
+
+You removed somebody from the project? Work already begun goes on, but you approve every next step of their tasks.
+
+!!! info "New and older projects"
+    In a new project members can start agents at once. In a project from before this setting everything stays as it was: the
+    home page asks you once whether to allow it.
+
 ## Stop it { #pause }
 
 | You want to | What to do |

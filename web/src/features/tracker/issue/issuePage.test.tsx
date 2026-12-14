@@ -464,7 +464,7 @@ describe("Run with agent", () => {
     await open();
     const run = within(await region("Agent")).getByRole("button", { name: "Run with agent" });
     expect(run).toBeDisabled();
-    expect(run).toHaveAccessibleDescription("Only the Owner or a project admin can start the agent.");
+    expect(run).toHaveAccessibleDescription("The Owner and project admins can start the agent. The Owner can allow it to members too, on the project's Autonomy tab.");
   });
 
   it("a blocked card lists its open blockers; a project admin cannot override", async () => {

@@ -23,7 +23,7 @@ import {
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
-import { decidable, taskActions, type TaskActionId } from "./taskActivity";
+import { canWork, decidable, taskActions, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
 
 /**
@@ -61,7 +61,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           </output>
           {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} />)}
         </div>
-        {d.canManage && (
+        {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
+        {canWork(d) && (
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
@@ -86,6 +87,12 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           <PrChip key={`${p.repository}/${p.branch}`} p={p} />
         ))}
         <ReviewChip d={d} />
+        {d.startedBy && (
+          <li className="task-chip">
+            <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>
+            <span>{d.startedBy}</span>
+          </li>
+        )}
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.agentTime")}</span>
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
@@ -240,7 +247,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   const hint = (a: TaskActionId): string | undefined => {
     switch (a) {
       case "approve": return undefined;
-      case "planAI": return t("tasks.planAIHint");
+      case "planAI": return t(d.canManage ? "tasks.planAIHint" : "tasks.planAIHintMember");
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");

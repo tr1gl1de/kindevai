@@ -21,6 +21,7 @@ import { ReviewSection } from "./ReviewSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
+import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -95,7 +96,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // one step, so the tabs below never jump.
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
-  const repositories = useRepositoryChoices(d.canManage && !d.revision ? task.projectId : "");
+  const repositories = useRepositoryChoices(canWork(d) && !d.revision ? task.projectId : "");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;

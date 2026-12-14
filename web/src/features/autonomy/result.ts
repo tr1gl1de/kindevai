@@ -14,3 +14,6 @@ export function resultKeys(s: AutonomySwitches) {
 /** A switch that is on in b and off in a. */
 export const loosens = (a: AutonomySwitches, b: AutonomySwitches) =>
   (b.start && !a.start) || (b.merge && !a.merge) || (b.mergeWithoutCi && !a.mergeWithoutCi) || (b.releasePr && !a.releasePr);
+
+/** A setting's switches alone, as the API takes them back. */
+export const pick = ({ start, merge, mergeWithoutCi, releasePr }: AutonomySwitches): AutonomySwitches => ({ start, merge, mergeWithoutCi, releasePr });

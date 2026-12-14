@@ -4,6 +4,9 @@ import { isTerminal } from "./api";
 /** An action of the task header (KIN-159). */
 export type TaskActionId = "approve" | "resumeCI" | "retry" | "planAI" | "replanAI" | "retryMerge" | "mergeWithoutCI" | "cancel";
 
+/** The caller starts, answers, cancels, retries and resumes this task: those who manage it, or the member who made it (KIN-384). */
+export const canWork = (d: TaskDetail) => d.canWork ?? d.canManage;
+
 /** One primary next action (the Honey button) and the rest for the overflow menu, each of which confirms. */
 export interface TaskActions {
   primary?: TaskActionId;
@@ -27,7 +30,7 @@ export function decidable(d: TaskDetail, approvals: Approval[] | undefined): App
  * retry, plan. Replanning is the next step only for a failed task that cannot be retried; otherwise it stays in the menu.
  */
 export function taskActions(d: TaskDetail, approvals: Approval[] | undefined): TaskActions {
-  if (!d.canManage) return { more: [] };
+  if (!canWork(d)) return { more: [] };
   const task = d.task;
   const planning = !!d.planning && PLANNING_ACTIVE.includes(d.planning.state);
   const canPlan = !planning && CAN_PLAN.includes(task.state);

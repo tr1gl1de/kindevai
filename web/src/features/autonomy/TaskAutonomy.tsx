@@ -46,7 +46,7 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
   if (!a) return q.isError ? <ErrorState title={t("autonomy.taskUnknown")} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : null;
   const open = !ended(state);
   const waits = a.pause && (state === "READY" || state === "VERIFYING");
-  const alone = !a.askMe && (a.inForce.start || a.inForce.merge);
+  const alone = !a.askMe && !a.memberHeld && (a.inForce.start || a.inForce.merge);
   if (a.actions.length === 0 && !waits && !open) return null;
   return (
     <div className="task-autonomy">
@@ -80,6 +80,7 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
         <section aria-labelledby="task-autonomy">
           <h2 id="task-autonomy" className="visually-hidden">{t("autonomy.title")}</h2>
           {alone && <p className="small">{resultKeys(a.inForce).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
+          {a.member && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (
             <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onChange={(e) => void set(e.target.checked)}>

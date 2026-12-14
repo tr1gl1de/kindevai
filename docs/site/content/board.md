@@ -58,8 +58,8 @@ Select a card's title to open [its page](card.md): description, comments, links,
 If a move is refused, for example because someone changed the card before you, the card goes back to its place and says
 why until your next move. Cards that other people or agents change light up for a moment.
 
-If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. Only
-the Owner and project admins can do this: they are the ones who may stop the agent.
+If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. The
+Owner, project admins and the member who started that task can do this.
 
 ## Adding and finding cards
 

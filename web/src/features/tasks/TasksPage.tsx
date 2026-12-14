@@ -51,7 +51,7 @@ export function TasksPage() {
   const finished = noActive && (every.data?.tasks.length ?? 0) > 0;
   const names = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
   const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
-  const manageable = (projects.data ?? []).filter((p) => p.myRole === "owner" || p.myRole === "project_admin");
+  const manageable = (projects.data ?? []).filter((p) => p.canStartAgent ?? (p.myRole === "owner" || p.myRole === "project_admin")); // KIN-384
 
   const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
   const filtered = projectId !== "" || (state !== "" && state !== ALL);
@@ -90,6 +90,7 @@ export function TasksPage() {
         }
       />
       <Intro text={t("tasks.intro")} more={t("tasks.totalHint")} />
+      {!canCreate && !!projects.data?.length && <p className="muted">{t("tasks.createAsk")}</p>}
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
       {/* With no task at all there is nothing to filter or to add up (Carbon, empty states). */}
       {!empty && <FilterBar

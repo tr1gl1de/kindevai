@@ -66,14 +66,14 @@ describe("gallery", () => {
 // KIN-338: the last folder is on the atoms, so there is nothing left to count down.
 describe("controls written by hand", () => {
   const kinds: [name: string, code: RegExp][] = [
-    ["<button>: ui/Button (BareButton draws itself)", /<button[\s>]/],
-    ["<input>: ui/Input, ui/Field, ui/Choice, ui/FilePicker", /<input[\s>]/],
-    ["<textarea>: ui/Input, ui/Field", /<textarea[\s>]/],
-    ["<select>: ui/Input, ui/Field", /<select[\s>]/],
-    ["<progress>: ui/Progress, ui/Meter", /<progress[\s>]/],
-    ["spinner: ui/Spinner", /className=\{?["`](?:[\w-]+ )*spinner[ "`]/],
-    ["badge: ui/Badge", /className=\{?["`](?:[\w-]+ )*badge[ "`]/],
-    ["link to another site: ui/ExternalLink", /target="_blank"/],
+    ["<button>: ui/Button (BareButton draws itself)", /<button(?![\w-])/],
+    ["<input>: ui/Input, ui/Field, ui/Choice, ui/FilePicker", /<input(?![\w-])/],
+    ["<textarea>: ui/Input, ui/Field", /<textarea(?![\w-])/],
+    ["<select>: ui/Input, ui/Field", /<select(?![\w-])/],
+    ["<progress>: ui/Progress, ui/Meter", /<progress(?![\w-])/],
+    ["spinner: ui/Spinner", /className=.*["'`](?:[\w-]+ )*spinner[ "'`]/],
+    ["badge: ui/Badge", /className=.*["'`](?:[\w-]+ )*badge[ "'`]/],
+    ["link to another site: ui/ExternalLink", /target=\{?\s*["'`]_blank/],
   ];
   const screens = sources.filter((f) => f.endsWith(".tsx") && !/^(ui|gallery)\//.test(f));
 

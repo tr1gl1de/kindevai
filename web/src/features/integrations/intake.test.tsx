@@ -211,6 +211,22 @@ describe("project YouTrack panel", () => {
     await expectAccessible(container);
   });
 
+  it("says in plain words that the tag or the project is not in YouTrack (KIN-348)", async () => {
+    const state = { v: view({ waiting: "tag_missing" }) };
+    projectRoutes(member, state);
+    const { container, unmount } = await renderApp("/projects/p1/repositories");
+    expect(await screen.findByText(/The tag “kindevai” does not exist in YouTrack yet, or the user whose token/)).toBeInTheDocument();
+    expect(screen.getByText(/Open any issue of KIN in YouTrack, add a tag/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for the tag/)).toBeInTheDocument();
+    await expectAccessible(container);
+    unmount();
+
+    state.v = view({ waiting: "project_missing" });
+    await renderApp("/projects/p1/repositories");
+    expect(await screen.findByText(/YouTrack has no project KIN/)).toBeInTheDocument();
+    expect(screen.queryByText(/The tag “kindevai” does not exist/)).not.toBeInTheDocument();
+  });
+
   it("lets the Owner change the trigger tag", async () => {
     const state = { v: view() };
     const tags: unknown[] = [];

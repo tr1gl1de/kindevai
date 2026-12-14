@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
-import { buttonClass, Button } from "../../ui/Button";
+import { BareButton, Button, buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -111,10 +111,10 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
       <div className="file-card-main">
         {/* KIN-195: the heading (and its button) is named by the file name alone; opening the preview is described. */}
         <H className="file-card-name">
-          <button type="button" className="file-card-open" aria-describedby={previewId}
+          <BareButton className="file-card-open" aria-describedby={previewId}
             onClick={(e) => onPreview(a, e.currentTarget)}>
             {a.name}
-          </button>
+          </BareButton>
         </H>
         <span id={previewId} hidden>
           {t("artifacts.preview")}

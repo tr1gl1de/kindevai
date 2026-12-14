@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -89,7 +90,7 @@ function ActivityItem({ a }: { a: OverviewActivity }) {
       <span className="activity-subject">
         {a.kind === "pr_merged" && a.url && /^https:\/\//.test(a.url) && (
           <>
-            <a href={a.url} target="_blank" rel="noreferrer noopener">{t("overview.prLink", { number: a.number ?? 0 })}</a>
+            <ExternalLink href={a.url}>{t("overview.prLink", { number: a.number ?? 0 })}</ExternalLink>
             {" · "}
           </>
         )}

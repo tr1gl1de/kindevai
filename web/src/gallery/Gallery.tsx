@@ -16,6 +16,7 @@ import { RelativeTime } from "../ui/RelativeTime";
 import { Segmented } from "../ui/Segmented";
 import { Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
+import { Tag } from "../ui/Tag";
 import { strings } from "./strings";
 import { showTheme, THEMES, type GalleryTheme } from "./theme";
 import "./gallery.css";
@@ -245,6 +246,14 @@ export function Gallery() {
             ))}
             <Specimen label="accent">
               <Badge accent>{s.agent}</Badge>
+            </Specimen>
+          </Atom>
+          <Atom name="Tag">
+            <Specimen label={s.rest}>
+              <Tag color="#2563eb">{s.value}</Tag>
+            </Specimen>
+            <Specimen label={s.empty}>
+              <Tag>{s.value}</Tag>
             </Specimen>
           </Atom>
           <Atom name="LevelBadge">

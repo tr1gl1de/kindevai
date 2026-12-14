@@ -6,6 +6,7 @@ import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { SelectField } from "../../ui/Field";
 import { FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -147,7 +148,7 @@ function PrChip({ p }: { p: PullRequest }) {
   const { t } = useTranslation();
   return (
     <li className="task-chip">
-      {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{t("taskPage.pr", { n: p.number ?? 0 })}</a> : t("taskPage.pr", { n: p.number ?? 0 })}
+      {p.url ? <ExternalLink href={p.url}>{t("taskPage.pr", { n: p.number ?? 0 })}</ExternalLink> : t("taskPage.pr", { n: p.number ?? 0 })}
       <PrBadges p={p} />
     </li>
   );

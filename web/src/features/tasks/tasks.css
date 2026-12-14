@@ -16,14 +16,6 @@
 .time-incomplete {
   margin-left: var(--space-8);
 }
-.time-incomplete {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-}
 .stages {
   list-style: none;
   padding: 0;
@@ -165,17 +157,6 @@ td.ws-path {
   margin: 0;
   display: grid;
   gap: var(--space-4);
-}
-.ws-note {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-}
-.ws-status-D {
-  border-color: var(--danger);
 }
 .attempt-workspace .badge + .badge {
   margin-left: var(--space-4);

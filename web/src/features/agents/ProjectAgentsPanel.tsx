@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { AgentCli } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -45,7 +46,7 @@ export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
       key: "project",
       inList: "status",
       header: t("agents.projectColumn"),
-      render: (a) => <span className="badge">{t(a.effective ? "agents.inUse" : "agents.notInUse")}</span>,
+      render: (a) => <Badge>{t(a.effective ? "agents.inUse" : "agents.notInUse")}</Badge>,
     },
     {
       key: "actions",

@@ -27,13 +27,6 @@
 .volume p {
   margin: var(--space-4) 0;
 }
-/* KIN-268: the shared Meter (ui/Meter) across the card's width, a step taller than in a table cell. */
-.meter.storage-meter {
-  width: 100%;
-}
-.meter.storage-meter .meter-track {
-  height: 8px;
-}
 /* A runner that stopped answering (runner list and page). */
 .availability-unreachable {
   border-color: var(--warn-border);

@@ -1,4 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { Icon } from "./Icon";
+import { Spinner } from "./Spinner";
 
 /**
  * Brand System v1.0 (KIN-156): one Honey primary per view or section; secondary is the default; ghost for quiet row
@@ -23,10 +25,12 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type"> & {
   loadingText?: string;
   /** Decorative icon before the label; the label names the button. */
   icon?: ReactNode;
+  /** The action has just succeeded: a tick takes the icon's place for a moment. Only with `icon`, so nothing moves. */
+  done?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
-export function Button({ variant, size, type = "button", loading, loadingText, icon, className, disabled, children, ...rest }: Props) {
+export function Button({ variant, size, type = "button", loading, loadingText, icon, done, className, disabled, children, ...rest }: Props) {
   return (
     <button
       type={type}
@@ -36,11 +40,17 @@ export function Button({ variant, size, type = "button", loading, loadingText, i
       {...rest}
     >
       {loading ? (
-        <span className="spinner button-spinner" aria-hidden="true" />
+        <Spinner size="sm" />
       ) : (
         icon && (
           <span className="button-icon" aria-hidden="true">
-            {icon}
+            {done ? (
+              <Icon className="button-done" strokeWidth={3}>
+                <path d="m5 12.5 4.5 4.5L19 7.5" />
+              </Icon>
+            ) : (
+              icon
+            )}
           </span>
         )
       )}
@@ -50,25 +60,6 @@ export function Button({ variant, size, type = "button", loading, loadingText, i
 }
 
 /** An icon-only button: the label is its accessible name (and the tooltip of a pointer user). */
-export function IconButton({
-  label,
-  icon,
-  variant = "ghost",
-  size,
-  className,
-  ...rest
-}: Omit<Props, "children" | "loading" | "loadingText" | "icon"> & { label: string; icon: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={buttonClass(variant, size, ["icon-button", className].filter(Boolean).join(" "))}
-      {...rest}
-    >
-      <span className="button-icon" aria-hidden="true">
-        {icon}
-      </span>
-    </button>
-  );
-}
+export const IconButton = ({ label, variant = "ghost", className, ...rest }: Omit<Props, "children" | "loadingText"> & { label: string; icon: ReactNode }) => (
+  <Button aria-label={label} title={label} variant={variant} className={["icon-button", className].filter(Boolean).join(" ")} {...rest} />
+);

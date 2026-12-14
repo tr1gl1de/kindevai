@@ -8,6 +8,7 @@ import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { hasDefaultName } from "./model";
 import { workLine } from "./work";
+import { Avatar } from "../../../ui/Avatar";
 import { Icon } from "../../../ui/Icon";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
@@ -17,13 +18,6 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
 export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
-
-/** "anna.k" -> "AK", "owner" -> "OW". */
-function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const text = words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : (words[0] ?? "").slice(0, 2);
-  return text.toUpperCase() || "?";
-}
 
 /**
  * What a card shows on the board: key, priority (not "normal"), title, blocker strip, what waits for it, labels, the
@@ -139,9 +133,9 @@ function Assignee({ card }: { card: IssueCard }) {
   const text = agent ? t("board.assignedToAgent") : t("board.assignedTo", { name });
   return (
     <span className="board-assignee" title={text}>
-      <span className="board-avatar" data-agent={agent || undefined} aria-hidden="true">
-        {agent ? <AgentIcon /> : initials(name)}
-      </span>
+      <Avatar name={name} size="sm" accent={agent}>
+        {agent && <AgentIcon />}
+      </Avatar>
       <span className="visually-hidden">{text}</span>
     </span>
   );

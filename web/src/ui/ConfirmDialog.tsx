@@ -1,4 +1,5 @@
 import { useId, useRef, type ReactNode, type RefObject } from "react";
+import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 
 interface Props {
@@ -45,12 +46,12 @@ export function ConfirmDialog({
       onClose={onCancel}
       footer={
         <>
-          <button ref={cancelRef} type="button" className="button" onClick={onCancel}>
+          <Button ref={cancelRef} onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button type="button" className={`button ${tone}`} disabled={busy || confirmDisabled} onClick={onConfirm}>
+          </Button>
+          <Button variant={tone} disabled={busy || confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
-          </button>
+          </Button>
         </>
       }
     >

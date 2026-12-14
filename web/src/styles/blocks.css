@@ -100,16 +100,6 @@ legend {
   font-weight: 600;
   padding: 0;
 }
-.check {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 44px;
-}
-.check input {
-  width: 20px;
-  height: 20px;
-}
 
 .narrow > .card {
   margin-top: var(--space-24);

@@ -895,18 +895,18 @@ func (s *Service) PlannerSession(ctx context.Context, taskID string) (PlannerSes
 	return PlannerSession{Session: run.Session, RunnerID: run.SessionRunner, Agent: run.SessionAgent}, nil
 }
 
-// planningVisible checks that the planning attempt (step, fence) belongs to the task.
-func (s *Service) planningVisible(ctx context.Context, taskID, stepID string, fence int64) error {
+// planningRunning checks that the planning attempt (step, fence) belongs to the task, and tells whether it still runs.
+func (s *Service) planningRunning(ctx context.Context, taskID, stepID string, fence int64) (bool, error) {
 	id, _ := domain.PlanningRunID(stepID)
 	if s.Planning == nil {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
 	run, err := s.Planning.PlanningRun(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if run.TaskID != taskID || fence < 1 || fence > run.Fence {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
-	return nil
+	return run.State == domain.PlanningRunning && run.Fence == fence, nil
 }

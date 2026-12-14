@@ -61,6 +61,9 @@ type AgentRequest struct {
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
 	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
 	Outputs string
+	// ShowThinking asks the CLI for a readable summary of its thinking (KIN-371). It changes neither the model nor its
+	// effort; the thinking goes to AgentFollow.OnThought only.
+	ShowThinking bool
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool

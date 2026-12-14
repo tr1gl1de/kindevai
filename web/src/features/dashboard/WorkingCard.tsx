@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem } from "../../api/types";
@@ -8,9 +9,11 @@ import { coreErrorMessage } from "../../ui/coreErrors";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
 import { Skeleton } from "../../ui/Skeleton";
+import { useHighlightNew } from "../../ui/useHighlightNew";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useAgentQueues } from "../queues/api";
 import { coarse, isHeld } from "../queues/model";
+import { Counted } from "./Counted";
 import { Facts } from "./Facts";
 
 const SHOWN = 4;
@@ -24,12 +27,14 @@ export function WorkingCard() {
   const q = useAgentQueues(WORKING_POLL_MS);
   const limit = useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN;
   const running = q.data?.running ?? [];
+  const list = useRef<HTMLUListElement>(null);
+  useHighlightNew(list, q.data && running.map((i) => i.id));
   const next = q.data?.queue.filter((i) => !isHeld(i)).length ?? 0;
   const held = (q.data?.queue.length ?? 0) - next;
   const host = new Map(q.data?.runners.map((r) => [r.id, r.name]));
   return (
     <Card
-      title={running.length > 0 ? `${t("overview.workingTitle")} · ${running.length}` : t("overview.workingTitle")}
+      title={<Counted n={running.length}>{t("overview.workingTitle")}</Counted>}
       className="working-card"
       actions={<Link to="/queues">{t("overview.workingQueue")}</Link>}
     >
@@ -43,7 +48,7 @@ export function WorkingCard() {
           {running.length === 0 ? (
             <p className="muted">{t("overview.workingNone")}</p>
           ) : (
-            <ul className="plain-list overview-list" aria-label={t("overview.workingTitle")}>
+            <ul className="plain-list overview-list arrivals" aria-label={t("overview.workingTitle")} ref={list}>
               {running.slice(0, limit).map((i) => <Row key={i.id} i={i} now={q.data.generatedAt} host={i.runnerId && host.get(i.runnerId)} />)}
             </ul>
           )}

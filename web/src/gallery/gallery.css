@@ -53,3 +53,10 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+/* KIN-341: the comb lies behind its place's content, from the header's height down. */
+.gallery-comb {
+  position: relative;
+  isolation: isolate;
+  height: 400px;
+  overflow: hidden;
+}

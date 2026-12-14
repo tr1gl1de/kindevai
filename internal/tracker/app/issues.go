@@ -141,7 +141,7 @@ func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Setti
 // CardForTask adds the card of a task created outside the board (Tasks -> New task, KIN-296): assigned to the agent,
 // in the column the state map gives a new task. It returns "" for a project whose tasks come from another tracker.
 // Call it in the transaction that creates the task and links the card to it.
-func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, title, repository string) (id, key string, err error) {
+func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID string, in domain.IssueInput) (id, key string, err error) {
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		p, err := s.open(ctx, a, projectID)
 		if err != nil || p.archived() {
@@ -161,9 +161,9 @@ func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, 
 				return err
 			}
 		}
+		in.Assignee = domain.AssigneeAgent
 		var i domain.Issue
-		i, key, err = s.addCard(ctx, a, p.settings, col, domain.IssueInput{Title: title, Assignee: domain.AssigneeAgent,
-			Repository: repository})
+		i, key, err = s.addCard(ctx, a, p.settings, col, in)
 		id = i.ID
 		return err
 	})

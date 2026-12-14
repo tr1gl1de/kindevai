@@ -39,6 +39,8 @@ type Repository interface {
 	CreateTask(ctx context.Context, t *domain.Task) error // ErrDuplicateIssue; domain.ErrNotFound for an unknown project
 	Task(ctx context.Context, id string) (domain.Task, error)
 	TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) // domain.ErrNotFound
+	// TaskDescription is what the person asked for (KIN-368); Task leaves it out.
+	TaskDescription(ctx context.Context, id string) (string, error)
 	// TaskByLocalIssue loads a local card's task (KIN-242); domain.ErrNotFound when it has none.
 	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
 	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.

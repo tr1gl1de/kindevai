@@ -407,7 +407,7 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
 	ctx := t.Context()
-	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN"); err != nil {
+	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
 	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")

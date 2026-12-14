@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Runner, RunnerCheck } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
@@ -68,9 +69,9 @@ function Todo({ step: { step }, runner: r, check, onOpen }: {
       {step === "approve" && to("#machine-approval")}
       {step === "enable" && <Enable runner={r} />}
       {step === "online" && r.status !== "disabled" && (
-        <a href={machineDocsUrl(i18n.language)} target="_blank" rel="noopener noreferrer">
+        <ExternalLink href={machineDocsUrl(i18n.language)}>
           {t("machines.do_online")}
-        </a>
+        </ExternalLink>
       )}
       {step === "projects" && <Button size="sm" onClick={() => onOpen("access")}>{t("machines.do_projects")}</Button>}
       {/* Before the approval the machine does not measure its address: the card comes after it. */}

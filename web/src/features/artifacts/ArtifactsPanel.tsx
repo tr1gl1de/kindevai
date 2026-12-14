@@ -5,6 +5,7 @@ import { useLocation } from "react-router";
 import type { Artifact, ArtifactGroup, ArtifactKind } from "../../api/types";
 import { Card } from "../../ui/Card";
 import { ContextPanelContent } from "../../ui/ContextPanelSlot";
+import { SelectField } from "../../ui/Field";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { Skeleton } from "../../ui/Skeleton";
@@ -88,16 +89,15 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
     body = (
       <>
         {kinds.length > 1 && (
-          <div className="field artifact-filter">
-            <label htmlFor={`artifact-kind-${taskId}`}>{t("artifacts.filter")}</label>
-            <select id={`artifact-kind-${taskId}`} value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind | "")}>
+          <div className="artifact-filter">
+            <SelectField label={t("artifacts.filter")} measure="full" value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind | "")}>
               <option value="">{t("artifacts.allKinds")}</option>
               {kinds.map((k) => (
                 <option key={k} value={k}>
                   {t(`artifacts.kinds.${k}`)}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </div>
         )}
         {shown.map((g) => (

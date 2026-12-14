@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { AttemptState, StepState, TaskState, TaskTime, WorkStatus } from "../../api/types";
-import { Badge, type Tone } from "../../ui/Badge";
+import { Badge, LevelBadge, type Tone } from "../../ui/Badge";
 import { formatDuration } from "../../ui/format";
 
 // Brand System components.md: queued → neutral, planning/running → info, awaiting approval → warning,
@@ -59,7 +59,7 @@ export function AgentTimeValue({ ms, status }: { ms: number; status: WorkStatus 
     <span className="agent-time">
       {formatDuration(ms, i18n.language)}
       {status === "running" && <span className="muted"> ({t("tasks.running")})</span>}
-      {status === "incomplete" && <span className="badge time-incomplete">{t("tasks.incomplete")}</span>}
+      {status === "incomplete" && <LevelBadge level="warning">{t("tasks.incomplete")}</LevelBadge>}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import type { PullRequest } from "../../api/types";
 import { MergeTogether } from "./MergeTogether";
 import { noChecks, PrBadges } from "./workBadges";
+import { ExternalLink } from "../../ui/ExternalLink";
 
 /** Where the CI blockers link to (KIN-244: /tasks/<id>#ci). */
 export const taskCIHash = "#ci";
@@ -32,9 +33,9 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
           <li key={`${p.repository} ${p.branch}`} className="card pr-card">
             <p>
               {p.state === "open" && p.url ? (
-                <a href={p.url} target="_blank" rel="noreferrer noopener">
+                <ExternalLink href={p.url}>
                   {t("tasks.prLink", { repository: p.repository, n: p.number ?? 0 })}
-                </a>
+                </ExternalLink>
               ) : (
                 <code>{p.repository}</code>
               )}{" "}

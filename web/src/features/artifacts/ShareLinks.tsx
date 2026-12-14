@@ -2,7 +2,10 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { CopyButton } from "../../ui/CopyButton";
+import { SelectField } from "../../ui/Field";
+import { Input } from "../../ui/Input";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert, Loading } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
@@ -38,20 +41,16 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
       <p className="muted small">{t("artifacts.shares.intro")}</p>
       <FormAlert message={error} />
       <form className="share-form" onSubmit={submit}>
-        <div className="field">
-          <label htmlFor={`${id}-ttl`}>{t("artifacts.shares.ttl")}</label>
-          <select id={`${id}-ttl`} value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
-            {SHARE_TTLS.map((s) => (
-              <option key={s} value={s}>
-                {t(`artifacts.shares.ttl_${s}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <label className="share-once">
-          <input type="checkbox" checked={oneTime} onChange={(e) => setOneTime(e.target.checked)} />
+        <SelectField label={t("artifacts.shares.ttl")} measure="full" value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
+          {SHARE_TTLS.map((s) => (
+            <option key={s} value={s}>
+              {t(`artifacts.shares.ttl_${s}`)}
+            </option>
+          ))}
+        </SelectField>
+        <Checkbox checked={oneTime} onChange={(e) => setOneTime(e.target.checked)}>
           {t("artifacts.shares.oneTime")}
-        </label>
+        </Checkbox>
         <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("artifacts.shares.creating")}>
           {t("artifacts.shares.create")}
         </Button>
@@ -60,7 +59,7 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
         <div className="share-created" aria-live="polite">
           <label htmlFor={`${id}-url`}>{t("artifacts.shares.created")}</label>
           <div className="share-url">
-            <input id={`${id}-url`} className="share-url-input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+            <Input id={`${id}-url`} className="share-url-input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
             <CopyButton text={url} failedHint={t("artifacts.shares.copyFailed")} />
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { InstructionChange, RepositoryRead, WorkspaceChanges, WorkspacePrepared } from "../../api/types";
+import { Badge, LevelBadge } from "../../ui/Badge";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
@@ -160,8 +161,8 @@ function Instructions({ prepared, changed, number }: { prepared: WorkspacePrepar
                   </td>
                   <td>{r.size === undefined ? "—" : formatBytes(r.size, i18n.language)}</td>
                   <td>
-                    {r.symlink && <span className="badge">{t("tasks.wsSymlink")}</span>}
-                    {r.note && <strong className="badge ws-note">{t(`tasks.${r.note}`)}</strong>}
+                    {r.symlink && <Badge>{t("tasks.wsSymlink")}</Badge>}
+                    {r.note && <LevelBadge level="warning">{t(`tasks.${r.note}`)}</LevelBadge>}
                   </td>
                 </tr>
               ))}
@@ -201,9 +202,7 @@ function Changes({ changes, number, live }: { changes: WorkspaceChanges | null; 
           <ul className="ws-files" aria-label={t("tasks.wsChangesCaption", { n: number })}>
             {changes.files.map((f, i) => (
               <li key={`${i}:${f.path}`}>
-                <span className={`badge ws-status ws-status-${known(f.status) ? f.status : "other"}`}>
-                  {known(f.status) ? t(`tasks.wsStatus_${f.status}`) : f.status}
-                </span>{" "}
+                <Badge tone={f.status === "D" ? "danger" : "neutral"}>{known(f.status) ? t(`tasks.wsStatus_${f.status}`) : f.status}</Badge>{" "}
                 <code className="ws-path">{f.path}</code>
               </li>
             ))}

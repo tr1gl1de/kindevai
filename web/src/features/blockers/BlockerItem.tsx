@@ -6,6 +6,7 @@ import type { Blocker, BlockerRoot } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { agentLabel } from "../../ui/labels";
+import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
@@ -33,15 +34,14 @@ export function BlockerItem({ b }: { b: Blocker }) {
   const detail = blockerDetail(b);
   return (
     <li className="card blocker">
-      <article aria-labelledby={title}>
-        <p className="blocker-task muted small">
-          {b.issue && <span className="blocker-key">{b.issue.key}</span>}
+      <article className="item" aria-labelledby={title}>
+        <ItemAbout itemKey={b.issue?.key}>
           <span>{b.projectName}</span>
           <PriorityBadge priority={b.priority} />
           {b.taskState && <TaskStateBadge state={b.taskState} />}
-        </p>
+        </ItemAbout>
         <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
-        <p className="blocker-kind">
+        <p className="line">
           <ToneIcon tone={b.who.kind === "system" ? "info" : "warning"} className="blocker-icon" />
           <span className="visually-hidden">{t("blockers.heldBy")}: </span>
           <strong>{t(`blockers.kind_${b.kind}`)}</strong>

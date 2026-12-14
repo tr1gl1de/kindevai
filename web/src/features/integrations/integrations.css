@@ -74,9 +74,6 @@ textarea.code-value {
   min-width: 0;
 }
 .system-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-8) var(--space-12);
 }
 .system-address {
@@ -108,11 +105,6 @@ textarea.code-value {
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
-.system-row-list {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 /* In a dialog the form needs no surface of its own. */
 .dialog .github-connect {
   margin: 0;
@@ -135,9 +127,6 @@ textarea.code-value {
   justify-self: start;
 }
 .choice-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
 }

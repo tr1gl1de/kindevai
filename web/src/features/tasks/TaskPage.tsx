@@ -241,7 +241,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           <ol className="stages">
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
-                <h3>{t("tasks.stage", { n: i + 1 })}</h3>
+                <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
                 <ul className="card-list">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />

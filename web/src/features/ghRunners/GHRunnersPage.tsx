@@ -292,7 +292,7 @@ function RunnerDetails({ r }: { r: GHRunner }) {
           key: "labels",
           label: t("ghRunners.colLabels"),
           value: r.labels.length ? (
-            <ul className="plain-list gh-labels">
+            <ul className="plain-list tags gh-labels">
               {r.labels.map((l) => (
                 <li key={l}>
                   <code>{l}</code>

@@ -130,7 +130,7 @@ function States({ states }: { states: Record<string, string> }) {
       {mapped.length === 0 ? (
         <p className="muted small">{t("intake.statesNone")}</p>
       ) : (
-        <ul className="plain-list system-row-list">
+        <ul className="plain-list muted small">
           {mapped.map((s) => (
             <li key={s}>{t("intake.stateMapped", { task: t(`tasks.state_${s}`), youtrack: states[s] ?? "" })}</li>
           ))}

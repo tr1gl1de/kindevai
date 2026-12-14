@@ -47,12 +47,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.palette-hint,
-.palette-status {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
 .palette-status {
   flex: none;
 }

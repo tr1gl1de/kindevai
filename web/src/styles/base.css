@@ -40,7 +40,8 @@ code.cli-flag {
 code,
 pre,
 kbd,
-samp {
+samp,
+.mono {
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);

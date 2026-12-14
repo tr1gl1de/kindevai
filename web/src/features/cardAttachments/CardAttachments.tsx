@@ -59,7 +59,7 @@ function Files({ issueKey, data }: { issueKey: string; data: CardFiles }) {
                 <li key={a.id} className="attachment-item purged">
                   <span className="attachment-name">{a.name}</span>
                   <span className="muted">{meta}</span>
-                  <span className="attachment-purged">{t(`cardAttachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
+                  <span className="muted small">{t(`cardAttachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
                 </li>
               );
             }

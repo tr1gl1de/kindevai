@@ -63,11 +63,6 @@ textarea:disabled {
   border: 2px solid var(--danger);
   color: var(--text);
 }
-.form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
 
 /* Form footer (KIN-160, web/src/ui/FormFooter.tsx): the form's one submit, "Unsaved changes" beside it, and on a long
    form it sticks to the bottom of the screen while the form is in view. */

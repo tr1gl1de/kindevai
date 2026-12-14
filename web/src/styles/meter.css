@@ -75,11 +75,6 @@
 .meter-track:indeterminate::-moz-progress-bar {
   background: transparent;
 }
-.meter-detail {
-  color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-}
 .meter-compact .meter-track {
   height: 6px;
 }

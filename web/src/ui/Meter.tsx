@@ -64,7 +64,7 @@ export function Meter({
         </div>
       )}
       <Progress {...(bare ? { "aria-label": label } : { "aria-labelledby": id })} max={100} value={width} aria-valuetext={valueText} active={active} />
-      {children && <div className="meter-detail">{children}</div>}
+      {children && <div className="muted tiny">{children}</div>}
     </div>
   );
 }

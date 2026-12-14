@@ -46,7 +46,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
   const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
   return (
     <header className="task-header">
-      <div className="task-title-row">
+      <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
@@ -63,7 +63,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
-      <ul className="plain-list task-chips touch-links" aria-label={t("taskPage.facts")}>
+      <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>
           <Link to={tasksPath(task)}>{projectName}</Link>
@@ -245,7 +245,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   return (
     <div className="task-actions-bar">
       <FormAlert message={error} />
-      <div className="task-actions-row">
+      <div className="row task-actions-row">
         {primary === "approve" && approval ? (
           <Link to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
             {label("approve")}

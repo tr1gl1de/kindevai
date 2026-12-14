@@ -537,7 +537,7 @@ function BoardColumnView({
       <header className="board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
-          <span className="board-column-count" data-wip={wip}>
+          <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
             <span aria-hidden="true">{t("board.wip", { count: column.count, limit: column.wipLimit })}</span>
             <span className="visually-hidden">{t("board.wipLabel", { count: column.count, limit: column.wipLimit })}</span>
           </span>

@@ -1,9 +1,4 @@
 /* Agent artifacts (KIN-135): file cards, the panel in the context column and the preview dialog. Tokens only. */
-.file-cards {
-  display: grid;
-  gap: var(--space-8);
-  min-width: 0;
-}
 .discussion-msg .file-cards {
   margin-top: var(--space-8);
 }
@@ -49,9 +44,6 @@
   line-height: var(--leading-caption);
 }
 .file-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-4) var(--space-8);
 }
 /* KIN-186: the file name opens the preview: a link-styled button, so Download stays the card's one visible action. */
@@ -166,8 +158,6 @@
 }
 .share-links-title {
   margin: 0 0 var(--space-4);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .share-form {
   display: flex;
@@ -177,11 +167,6 @@
 }
 .share-created {
   margin-top: var(--space-12);
-}
-.share-url {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 .share-url input {
   flex: 1 1 16rem;

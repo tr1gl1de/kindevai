@@ -61,7 +61,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
   const focusItem = () => item.current?.focus();
   return (
     <li ref={item} tabIndex={-1} className="issue-comment" data-author={c.authorKind} aria-label={t("issue.commentBy", { name })}>
-      <div className="issue-comment-head touch-links">
+      <div className="row issue-comment-head touch-links">
         {c.authorKind === "agent" ? <Badge tone="info">{name}</Badge> : <strong>{name}</strong>}
         <span className="muted small">
           <RelativeTime iso={c.createdAt} />
@@ -176,7 +176,7 @@ function CommentForm({ issueKey, comment, archived, onClose }: { issueKey: strin
         measure="full"
         onChange={(e) => setText(e.target.value)}
       />
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         <Button type="submit" loading={change.isPending} loadingText={t(comment ? "issue.saving" : "issue.commentSending")}>
           {t(comment ? "issue.save" : "issue.commentSend")}
         </Button>

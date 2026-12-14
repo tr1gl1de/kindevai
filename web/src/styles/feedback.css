@@ -127,8 +127,3 @@
 .error-state-title {
   font-weight: 600;
 }
-.error-state-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}

@@ -72,3 +72,19 @@
 .not-found-text {
   text-align: center;
 }
+/* "or" between two ways to sign in or to link Telegram. */
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: var(--space-16) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.or-divider::before,
+.or-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}

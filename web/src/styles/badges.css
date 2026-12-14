@@ -13,6 +13,15 @@
     background-color var(--motion-base) var(--ease-enter),
     color var(--motion-base) var(--ease-enter);
 }
+/* KIN-335: the brand's fill (ui/Badge `accent`). */
+.badge-accent {
+  padding-inline: var(--space-12);
+  border: 0;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 /* State tones (KIN-120): the text names the state, the icon and colour repeat it. */
 .badge-icon {
   flex: none;

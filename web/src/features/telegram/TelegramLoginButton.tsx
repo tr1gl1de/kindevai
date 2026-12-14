@@ -30,7 +30,7 @@ export function TelegramLoginButton({ authUrl, intent, label, divider = false }:
   if (!divider) return button;
   return (
     <>
-      <p className="tg-login-divider">{t("telegramWeb.or")}</p>
+      <p className="or-divider">{t("telegramWeb.or")}</p>
       {button}
     </>
   );

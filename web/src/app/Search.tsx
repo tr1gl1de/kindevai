@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { page } from "./page";
@@ -37,11 +38,11 @@ export function Search({ owner }: { owner: boolean }) {
 
   return (
     <div className="search">
-      <button type="button" className="button subtle" onClick={() => setOpenOn(key)}>
+      <Button variant="ghost" onClick={() => setOpenOn(key)}>
         <Icon name="search" />
         <span>{t("nav.search")}</span>{" "}
         <kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>
-      </button>
+      </Button>
       {openOn === key && (
         <ChunkErrorBoundary>
           <Suspense>

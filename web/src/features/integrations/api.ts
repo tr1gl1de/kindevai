@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { CHECK_POLL_MS, integrationsKey } from "./queries";
+import { CHECK_POLL_MS, integrationsKey, repositoryChoicesKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
   GHRepository,
@@ -201,9 +201,9 @@ export function useBindYouTrackProject(id: string) {
   });
 }
 
-/** A project's repositories changed: its registry and the setup guide's "any repository" answer (KIN-162). */
+/** A project's repositories changed: its registry, what a task may start in (KIN-351) and the setup guide's "any repository" answer (KIN-162). */
 function invalidateRepositories(qc: QueryClient, id: string) {
-  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
+  return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: repositoryChoicesKey(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 
 /** Registers several repositories, all or none (KIN-324); an error's body names the one in the way (`repository`). */

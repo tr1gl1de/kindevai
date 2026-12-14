@@ -409,7 +409,7 @@ describe("the head of the card (KIN-278)", () => {
     try {
       setup();
       await open();
-      expect(screen.getByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("button", { name: "Side panel" })).toHaveAttribute("aria-expanded", "false");
     } finally {
       restore();
     }

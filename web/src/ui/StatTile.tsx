@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { Figure } from "./Figure";
 
 /** A short change ("+3", "No change") that fits one line of a tile, and the comparison it makes, in words. */
 export interface StatDelta {
@@ -19,9 +20,11 @@ export const StatTiles = ({ children }: { children: ReactNode }) => (
  * A stat tile (dataviz: label, value, delta vs a named period). The delta is always text with its sign or words, so
  * the colour only repeats what the text says; text keeps the text inks, the arrow alone wears the status colour.
  */
-export function StatTile({ label, value, words, delta }: {
+export function StatTile({ label, value, amount, words, delta }: {
   label: string;
   value: ReactNode;
+  /** The value as a number, so a change shows where it went (ui/Figure); left out while it is not known. */
+  amount?: number;
   /** The value is words for "no data yet", not a figure: they wrap at the text size instead of being cut (KIN-268). */
   words?: boolean;
   delta?: StatDelta;
@@ -31,7 +34,7 @@ export function StatTile({ label, value, words, delta }: {
     <li className="stat-tile">
       <article aria-labelledby={id}>
         <p id={id} className="muted small">{label}</p>
-        <p className={words ? "stat-value stat-words" : "stat-value"}>{value}</p>
+        <p className={words ? "stat-value stat-words" : "stat-value"}>{amount !== undefined && (typeof value === "string" || typeof value === "number") ? <Figure value={amount}>{value}</Figure> : value}</p>
         {delta && (
           <p className={`stat-delta delta-${delta.tone}`}>
             <span className="delta-arrow" aria-hidden="true">{delta.dir > 0 ? "▲" : delta.dir < 0 ? "▼" : "–"}</span>

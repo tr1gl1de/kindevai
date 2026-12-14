@@ -1,4 +1,4 @@
-import { Fragment, useId, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Alert, Approval, Blocker } from "../../api/types";
@@ -11,6 +11,7 @@ import { useListMotion } from "../../ui/motion/useListMotion";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { AlertActions, useAlertActions } from "../alerts/AlertActions";
 import { codeLabel, useAlertText } from "../alerts/alertText";
+import { useHighlightNew } from "../../ui/useHighlightNew";
 import { RiskBadge } from "../approvals/badges";
 import { blockerAction } from "../blockers/BlockerItem";
 import { TaskStateBadge } from "../tasks/badges";
@@ -27,6 +28,13 @@ const itemId = (key: string) => `waiting-${key}`;
  */
 export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[]; owner: boolean; level?: 2 | 3 }) {
   const motion = useListMotion();
+  const list = useRef<HTMLElement | null>(null);
+  const { ref } = motion;
+  const both = useCallback((el: HTMLElement | null) => {
+    list.current = el;
+    ref(el);
+  }, [ref]);
+  useHighlightNew(list, items.map((i) => i.key)); // what came while the page was open (KIN-341)
   const tools = useAlertActions((a, request) => {
     motion.expectChange(request);
     const index = items.findIndex((i) => i.entries.some((e) => e.id === a.id));
@@ -42,7 +50,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
   });
   return (
     <>
-      <ul className="card-list inbox-list" ref={motion.ref}>
+      <ul className="card-list inbox-list arrivals" ref={both}>
         {items.map((item) => (
           <Item key={item.key} item={item} owner={owner} level={level} tools={tools} />
         ))}

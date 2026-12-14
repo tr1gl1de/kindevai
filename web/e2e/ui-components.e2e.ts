@@ -108,7 +108,7 @@ test("filters keep to one line beside the context panel", async ({ page }, info)
     await page.goto(path);
     await settle(page);
     // KIN-271: the panel is closed on these pages until the user opens it; the choice then stays.
-    const panel = page.getByRole("button", { name: "Context panel" });
+    const panel = page.getByRole("button", { name: "Side panel" });
     if ((await panel.getAttribute("aria-expanded")) === "false") await panel.click();
     await settle(page);
     const bottoms = await page.locator(".filter-bar > *").evaluateAll((xs) => xs.map((x) => Math.round(x.getBoundingClientRect().bottom)));

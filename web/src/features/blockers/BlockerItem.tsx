@@ -8,10 +8,11 @@ import { CliText } from "../../ui/CliText";
 import { agentLabel } from "../../ui/labels";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { blockerDetail, destination } from "./model";
+import { blockerDetail, destination, detailIsAnswer } from "./model";
 import { whoIs } from "./who";
 
 function issueHref(key: string) {
@@ -21,6 +22,7 @@ function issueHref(key: string) {
 /** What the blocker's link does: "Review and decide", "Open CI status". */
 export function blockerAction(t: TFunction, b: Blocker): string {
   const to = destination(b.where.href);
+  if (to === "ci" && (b.kind === "merge_failed" || b.kind === "pr_failed")) return t("blockers.open_pr"); // the same place; CI is not what is wrong
   return to === "approval" && b.actionable
     ? t("blockers.decide")
     : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
@@ -59,10 +61,12 @@ export function BlockerItem({ b }: { b: Blocker }) {
             <dt>{t("blockers.since")}</dt>
             <dd><RelativeTime iso={b.since} /></dd>
           </div>
-          <div>
-            <dt>{t("blockers.holdsUp")}</dt>
-            <dd>{t("blockers.impact", { count: b.impact })}</dd>
-          </div>
+          {b.impact > 1 && ( // 1 is the task itself
+            <div>
+              <dt>{t("blockers.holdsUp")}</dt>
+              <dd>{t("blockers.impact", { count: b.impact })}</dd>
+            </div>
+          )}
           {b.retryAt && (
             <div>
               <dt>{t("blockers.retryAt")}</dt>
@@ -77,7 +81,8 @@ export function BlockerItem({ b }: { b: Blocker }) {
           )}
         </dl>
         {b.blockedBy && <Chain b={b} />}
-        {detail && (
+        {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
+        {detail && detailIsAnswer(b) && (
           <p className="blocker-detail small">
             <span className="muted">{t(b.kind === "manual" ? "blockers.note" : "blockers.detail")}: </span>
             {/* The platform and GitHub write it in English; a card's note is in whatever language its author used. */}

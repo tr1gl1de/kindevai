@@ -21,3 +21,6 @@ export function useIntegrations({ enabled = true, interval = false }: { enabled?
       q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : interval,
   });
 }
+
+/** What members see of a project's repositories (tasks/RepositoryField). */
+export const repositoryChoicesKey = (projectId: string) => ["projects", projectId, "repository-choices"] as const;

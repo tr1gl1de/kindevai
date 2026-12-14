@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem, RunnerQueue } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { CliText, Name } from "../../ui/CliText";
+import { Name } from "../../ui/CliText";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { coarse, isHeld, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
 import "./queues.css";
@@ -59,7 +60,7 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
           <p className="row item-about">
             <State it={it} duration={duration} />
           </p>
-          {detail && <p className="muted small queue-item-detail" lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+          {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
           {(it.status === "running" || !isHeld(it)) && <Eta it={it} duration={duration} />}
         </div>
       </article>

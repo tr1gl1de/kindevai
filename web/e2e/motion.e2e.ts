@@ -10,9 +10,9 @@ test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
 const only = (name: string, where: string[]) => test.skip(!where.includes(name), "checked in other variants");
 
 /** The page with motion on and every animation nearly stopped, so a check never races it; the durations stay the real ones. */
-async function open(page: Page, v: Variant, path: string, { reduced = false, rate = 0.001 } = {}) {
+async function open(page: Page, v: Variant, path: string, { reduced = false, rate = 0.001, screen = "runner-add" } = {}) {
   // Opening "Add machine" asks for a token: the suite answers, or the other screens' demo data would change.
-  await prepare(page, v, screens.find((s) => s.name === "runner-add")!);
+  await prepare(page, v, screens.find((s) => s.name === screen)!);
   await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
   await page.goto(path);
   await settle(page);
@@ -32,7 +32,7 @@ const running = (page: Page) =>
       if ((a as CSSTransition).transitionProperty?.includes("color") || name === "skeleton-pulse" || name === "spin") return [];
       const props = new Set(effect.getKeyframes().flatMap((k) => Object.keys(k).filter((x) => !["offset", "computedOffset", "easing", "composite"].includes(x))));
       const el = effect.target!;
-      return [{ el: `${el.tagName.toLowerCase()}${el.className ? `.${el.className.split(" ")[0]}` : ""}${effect.pseudoElement ?? ""}`, ms: effect.getTiming().duration, props: [...props].sort() }];
+      return [{ el: `${el.tagName.toLowerCase()}${el.classList.length ? `.${el.classList[0]}` : ""}${effect.pseudoElement ?? ""}`, ms: effect.getTiming().duration, props: [...props].sort() }];
     }),
   );
 
@@ -196,4 +196,58 @@ test("a browser without the newer APIs changes pages at once", async ({ page, er
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// KIN-341: the effects of the screens explain a change and then end.
+test("a changed number comes from its side, and the page takes a click meanwhile", async ({ page, errors }, info) => {
+  only(info.project.name, ["desktop-light-en", "mobile-dark-en"]);
+  await recordLayoutShift(page);
+  const speed = await open(page, info.project.metadata as Variant, "/");
+  const figure = page.locator(".stat-value").first();
+  const week = await figure.textContent();
+  const place = () => figure.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetHeight]);
+  const before = await place();
+  const shifted = (await layoutShift(page)).total;
+  await page.getByText("30 days", { exact: true }).click();
+  await expect(figure).not.toHaveText(week!);
+  const moving = (await running(page)).filter((a) => a.el === "span.figure");
+  expect(moving.length).toBeGreaterThan(0);
+  for (const a of moving) expect(a).toEqual({ el: "span.figure", ms: 240, props: ["opacity", "transform"] });
+  expect(await place()).toEqual(before);
+  // The numbers are still on their way, and the choice is already free again.
+  await page.getByText("7 days", { exact: true }).click();
+  await expect(figure).toHaveText(week!);
+  await speed(1);
+  await expect.poll(() => running(page)).toEqual([]);
+  expect((await layoutShift(page)).total, "the numbers push nothing").toBe(shifted);
+  expect(errors).toEqual([]);
+});
+
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("the comb of the sign-in page lights up once while the login is typed, and then stands still", async ({ page, errors }, info) => {
+    only(info.project.name, ["desktop-light-en", "mobile-dark-en"]);
+    const speed = await open(page, info.project.metadata as Variant, "/", { screen: "login" });
+    const cells = await running(page);
+    expect(cells.length).toBeGreaterThan(0); // the first ones may have finished before the slow-down
+    for (const a of cells) expect(a).toEqual({ el: "path", ms: 480, props: ["opacity", "transform"] });
+    const login = page.getByLabel("Login");
+    await login.click();
+    await page.keyboard.type("demo");
+    await expect(login).toHaveValue("demo");
+    await speed(1);
+    await expect.poll(() => running(page)).toEqual([]);
+    await expect(page.locator(".comb path").first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("the comb is simply there with reduced motion", async ({ page, errors }, info) => {
+    only(info.project.name, ["desktop-light-en"]);
+    await open(page, info.project.metadata as Variant, "/", { reduced: true, screen: "login" });
+    expect(await running(page)).toEqual([]);
+    await expect(page.locator(".comb path").first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 });

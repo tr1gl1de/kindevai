@@ -20,10 +20,33 @@ var _ app.Exporter = (*Git)(nil)
 
 // exportConfig keeps git from interpreting what it writes: no links, no names that mean .git on another filesystem.
 var exportConfig = []string{"core.symlinks=false", "core.fileMode=false", "core.autocrlf=false", "core.protectHFS=true",
-	"core.protectNTFS=true", "fetch.recurseSubmodules=false", "submodule.recurse=false", "filter.lfs.smudge=", "filter.lfs.process="}
+	"core.protectNTFS=true", "fetch.recurseSubmodules=false", "submodule.recurse=false", "filter.lfs.smudge=", "filter.lfs.process=",
+	// What is small on the wire may be huge unpacked: git streams bigger objects instead of reading them whole, and keeps
+	// little of the pack in memory.
+	"core.bigFileThreshold=1m", "fetch.unpackLimit=1", "transfer.unpackLimit=1", "pack.threads=1", "core.packedGitWindowSize=16m",
+	"core.packedGitLimit=64m", "core.deltaBaseCacheLimit=16m"}
 
 // exportAttributes win over the repository's own .gitattributes: files are written byte for byte, through no filter.
 const exportAttributes = "* -text -ident -filter !working-tree-encoding\n"
+
+// exportMemory is how much memory one git command on a neighbour's objects may take. A delta can still unfold to far more
+// than it downloads; git then fails, and the repository is missing.
+const exportMemory = 512 << 20
+
+// strict keeps at most max bytes and fails the write beyond them, which ends the command (a tree can unfold exponentially).
+type strict struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
+}
+
+func (s *strict) Write(p []byte) (int, error) {
+	if s.buf.Len()+len(p) > s.max {
+		s.over = true
+		return 0, domain.ErrReadTooLarge
+	}
+	return s.buf.Write(p)
+}
 
 // watchEvery is how often a download's size is measured.
 const watchEvery = 250 * time.Millisecond
@@ -34,6 +57,11 @@ func (g *Git) Export(ctx context.Context, r app.ExportRequest) (app.Exported, er
 	if _, _, err := domain.SplitRepository(r.Repository); err != nil {
 		return app.Exported{}, err
 	}
+	bounded := *g // every command on the neighbour's objects gets the memory cap
+	if bounded.memory = r.Memory; bounded.memory <= 0 {
+		bounded.memory = exportMemory
+	}
+	g = &bounded
 	if err := domain.CheckBase(r.Base); err != nil {
 		return app.Exported{}, err
 	}
@@ -56,10 +84,15 @@ func (g *Git) Export(ctx context.Context, r app.ExportRequest) (app.Exported, er
 	if err := checkSHA(sha); err != nil {
 		return app.Exported{}, err
 	}
-	if out, err = g.mirrorRun(ctx, r.Scratch, nil, "ls-tree", "-r", "-z", "-l", "--full-tree", "--end-of-options", sha); err != nil {
+	list := &strict{max: maxOutput}
+	if err := g.runTo(ctx, nil, list, nil, exportConfig, "--git-dir="+r.Scratch, "ls-tree", "-r", "-z", "-l", "--full-tree",
+		"--end-of-options", sha); err != nil {
+		if list.over {
+			err = domain.ErrReadTooLarge
+		}
 		return app.Exported{}, err
 	}
-	tree, err := domain.ParseTree(out)
+	tree, err := domain.ParseTree(list.buf.Bytes())
 	if err != nil {
 		return app.Exported{}, err
 	}
@@ -67,7 +100,7 @@ func (g *Git) Export(ctx context.Context, r app.ExportRequest) (app.Exported, er
 	if err != nil {
 		return app.Exported{}, err
 	}
-	if err := r.Reserve(size); err != nil {
+	if err := r.Reserve(size, len(files)); err != nil {
 		return app.Exported{}, err
 	}
 	if err := g.writeFiles(ctx, r, files); err != nil {

@@ -20,6 +20,7 @@ type ReadAccess struct {
 	SetBy        string             `json:"setBy"`
 	SetAt        *time.Time         `json:"setAt"`
 	Repositories int                `json:"repositories"`
+	Public       []string           `json:"public"` // public repositories next to ones that are not
 	Runners      []ReadAccessRunner `json:"runners"`
 }
 
@@ -38,7 +39,8 @@ type ReadAccessRequest struct {
 }
 
 func writeReadAccess(w http.ResponseWriter, v app.ReadAccessView) {
-	out := ReadAccess{Enabled: v.Enabled, SetBy: v.By, Repositories: v.Repositories, Runners: make([]ReadAccessRunner, 0, len(v.Runners))}
+	out := ReadAccess{Enabled: v.Enabled, SetBy: v.By, Repositories: v.Repositories, Public: append([]string{}, v.Public...),
+		Runners: make([]ReadAccessRunner, 0, len(v.Runners))}
 	if !v.At.IsZero() {
 		out.SetAt = &v.At
 	}

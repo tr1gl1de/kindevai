@@ -37,7 +37,8 @@ type ReadAccessRunner struct {
 // ReadAccessView is the switch as the Owner sees it.
 type ReadAccessView struct {
 	domain.ReadAccess
-	Repositories int // registered in the project
+	Repositories int      // registered in the project
+	Public       []string // those anyone can read, when others are not: code copied into one of them leaves the project
 	Runners      []ReadAccessRunner
 }
 
@@ -51,6 +52,14 @@ func (s *Service) readAccessView(ctx context.Context, projectID string) (ReadAcc
 		return ReadAccessView{}, fmt.Errorf("loading repositories: %w", err)
 	}
 	v := ReadAccessView{ReadAccess: a, Repositories: len(rs)}
+	for _, r := range rs {
+		if r.GitHub.Public != nil && *r.GitHub.Public {
+			v.Public = append(v.Public, r.FullName())
+		}
+	}
+	if len(v.Public) == len(rs) {
+		v.Public = nil
+	}
 	if s.ReadRunners != nil {
 		if v.Runners, err = s.ReadRunners(ctx, projectID); err != nil {
 			return ReadAccessView{}, fmt.Errorf("loading the project's runners: %w", err)

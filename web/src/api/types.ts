@@ -888,6 +888,8 @@ export interface PlanStep {
   scope: string[];
   dependsOn: string[];
   capabilities: string[];
+  /** Other repositories of the project the step looks at but does not change (KIN-329). */
+  reads?: string[];
 }
 
 export interface PlanRevision {
@@ -1547,6 +1549,29 @@ export interface WorkspacePrepared {
   baseSha: string;
   instructions: InstructionFile[];
   instructionsTruncated?: boolean;
+  /** Other repositories the agent could read (KIN-329): the commit of its copy, or why there is none. */
+  reads?: RepositoryRead[];
+}
+
+export interface RepositoryRead {
+  repository: string;
+  branch?: string;
+  sha?: string;
+  /** Files, links and submodules the copy does not hold. */
+  leftOut?: number;
+  /** not_in_project | off | no_access | fetch_failed | too_large | no_space | timeout | failed */
+  missing?: string;
+}
+
+/** GET/PUT /api/projects/{id}/read-access (Owner): may agents read the project's other repositories? */
+export interface ReadAccess {
+  enabled: boolean;
+  setBy: string;
+  setAt: string | null;
+  repositories: number;
+  /** Public repositories next to ones that are not. */
+  public: string[];
+  runners: { id: string; name: string; supported: boolean; strict: boolean }[];
 }
 
 export interface WorkspaceChanges {

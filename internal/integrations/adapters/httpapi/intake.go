@@ -117,6 +117,7 @@ type ProjectYouTrack struct {
 	Binding      *Binding      `json:"binding"`
 	Status       string        `json:"status"` // ok | degraded | circuit_open
 	LastPolledAt *time.Time    `json:"lastPolledAt"`
+	Waiting      string        `json:"waiting,omitempty"` // checking | tag_missing | project_missing (KIN-348)
 	Recent       []IntakeEntry `json:"recent"`
 }
 
@@ -333,7 +334,7 @@ func (h *IntakeHandler) project(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := ProjectYouTrack{Connected: v.Connected, Status: string(v.Status.State), LastPolledAt: v.Status.LastPolledAt,
+	out := ProjectYouTrack{Connected: v.Connected, Status: string(v.Status.State), LastPolledAt: v.Status.LastPolledAt, Waiting: v.Status.Waiting,
 		Recent: make([]IntakeEntry, 0, len(v.Recent))}
 	if out.Status == "" {
 		out.Status = "ok"

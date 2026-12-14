@@ -64,6 +64,15 @@ func (f *fakeYouTrack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(j))
 		return
 	}
+	query, tagged := r.URL.Query().Get("query"), false
+	for _, j := range f.issues {
+		tagged = tagged || strings.Contains(j, `"kindevai"`)
+	}
+	if strings.Contains(query, "tag: {") && !tagged || strings.Contains(query, "project: {") && !strings.Contains(query, "project: {KIN}") {
+		w.WriteHeader(http.StatusBadRequest) // word for word what YouTrack says (KIN-348)
+		_, _ = w.Write([]byte(`{"error":"Bad Request","error_description":"Can't parse search query"}`))
+		return
+	}
 	var all []string
 	if r.URL.Query().Get("$skip") == "0" {
 		for _, j := range f.issues {
@@ -433,5 +442,31 @@ func TestStateMapAPI(t *testing.T) {
 	w = e.do(t, "owner", "GET", "/api/projects/p1/youtrack", nil)
 	if v := decode[ProjectYouTrack](t, w); v.Binding == nil || v.Binding.States["RUNNING"] != "In Progress" {
 		t.Fatalf("view: %s", w.Body)
+	}
+}
+
+// KIN-348: a project linked before its tag exists waits, says so, and works once the tag is there.
+func TestMissingTriggerTagIsAWaitingState(t *testing.T) {
+	t.Parallel()
+	e := newIntakeEnv(t)
+	now := time.Now()
+	e.svc.Now = func() time.Time { return now }
+	if v := e.view(t, "owner"); v.Waiting != "checking" {
+		t.Fatalf("just linked: %+v", v)
+	}
+	if err := e.intake.PollOnce(t.Context()); err != nil {
+		t.Fatalf("a missing tag failed the poll: %v", err)
+	}
+	if v := e.view(t, "owner"); v.Waiting != "tag_missing" || v.Status != "ok" || v.LastPolledAt == nil {
+		t.Fatalf("waiting: %+v", v)
+	}
+	e.yt.issues["KIN-1"] = ytIssue("KIN-1", 100, "boss", "kindevai")
+	now = now.Add(app.WaitRecheck)
+	if err := e.intake.PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.process(t)
+	if v := e.view(t, "owner"); v.Waiting != "" || v.Status != "ok" || len(v.Recent) != 1 {
+		t.Fatalf("tag created: %+v", v)
 	}
 }

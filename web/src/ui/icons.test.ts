@@ -65,7 +65,7 @@ describe("icons", () => {
   it("draws our own shapes on Lucide's grid: inside its 24 px, with no paint of their own", () => {
     for (const [name, node] of Object.entries<IconNode>(own)) {
       const attributes = node.flatMap(([, a]) => Object.keys(a));
-      expect(attributes.filter((a) => /fill|stroke|style|class/.test(a)), name).toEqual([]);
+      expect([name, ...attributes.filter((a) => /fill|stroke|style|class/.test(a))]).toEqual([name]);
     }
   });
 
@@ -75,7 +75,7 @@ describe("icons", () => {
       const wide = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="280" viewBox="-2 -2 28 28" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg(node, 24).replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg>`;
       const { data, info } = await sharp(Buffer.from(wide)).flatten({ background: "#fff" }).greyscale().raw().toBuffer({ resolveWithObject: true });
       const outside = [...data].filter((v, i) => v < 128 && (i % info.width < 20 || i % info.width >= 260 || i < 20 * info.width || i >= 260 * info.width));
-      expect(outside.length, name).toBe(0);
+      expect([name, outside.length]).toEqual([name, 0]);
     }
   });
 

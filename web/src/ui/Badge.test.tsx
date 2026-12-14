@@ -3,7 +3,9 @@ import { screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderWithI18n } from "../test/render";
-import { blockedIcon } from "./icons";
+import { PriorityBadge } from "../features/queues/PriorityBadge";
+import { Icon } from "./Icon";
+import { blockedIcon, decisionsIcon, priorityCriticalIcon } from "./icons";
 import { Badge } from "./Badge";
 import { AttemptStateBadge, StepStateBadge, TaskStateBadge } from "../features/tasks/badges";
 import { AvailabilityBadge } from "../features/runners/AvailabilityBadge";
@@ -60,5 +62,15 @@ describe("state badges", () => {
     const [own, usual] = ["Blocked", "Waiting"].map((x) => icon(screen.getByText(x))!);
     expect(own).toHaveAttribute("data-tone", "warning");
     expect(own!.innerHTML).not.toBe(usual!.innerHTML);
+  });
+
+  it("gives what waits for a person and a card's priority the signs of Waiting for you and of the board", async () => {
+    await renderWithI18n(<><TaskStateBadge state="AWAITING_APPROVAL" /><TaskStateBadge state="BLOCKED" /><PriorityBadge priority="critical" /></>);
+    const expected = { "Awaiting approval": decisionsIcon, Blocked: blockedIcon, Critical: priorityCriticalIcon };
+    for (const [text, of] of Object.entries(expected)) {
+      const { container, unmount } = await renderWithI18n(<Icon of={of} />);
+      expect(icon(screen.getByText(text))!.innerHTML).toBe(container.querySelector("svg")!.innerHTML);
+      unmount();
+    }
   });
 });

@@ -524,3 +524,30 @@ func TestOutputsArgs(t *testing.T) {
 		t.Fatalf("read-only codex argv %q", got)
 	}
 }
+
+// KIN-329: Claude may read the copies of other repositories and no mode lets it edit them; Codex, which reads the whole disk
+// in its own sandbox, gets no writable root for them.
+func TestReadDirsAreNeverEditable(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	dir := filepath.Join(t.TempDir(), "reads", "s-1")
+	r := f.request(domain.AgentClaude)
+	r.ReadDirs = []string{dir}
+	rule := `{"disableAllHooks":true,"permissions":{"deny":["Edit(/` + dir + `/**)"]}}`
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly} {
+		argv := args(t, f.adapter(Claude{}, "true"), r, p)
+		if i := slices.Index(argv, "--add-dir"); i < 0 || argv[i+1] != dir || !slices.Contains(argv, rule) {
+			t.Errorf("%s: %q", p, argv)
+		}
+	}
+	r.Agent = domain.AgentCodex
+	if argv := args(t, f.adapter(Codex{}, "true"), r, domain.PermissionsSafe); strings.Contains(strings.Join(argv, " "), dir) {
+		t.Errorf("codex: %q", argv)
+	}
+	for _, bad := range []string{"rel", "/a*", "/a(b)", "/a,b", `/a"b`, r.Workdir, filepath.Join(r.Workdir, "x"), filepath.Dir(r.Workdir)} {
+		r.ReadDirs = []string{bad}
+		if r.Check() == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

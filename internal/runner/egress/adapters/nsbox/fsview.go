@@ -20,6 +20,7 @@ import (
 //     back, and the task's CLI session store bound read-write where the CLI keeps its sessions (Spec.HomeBinds,
 //     KIN-86);
 //   - the attempt's worktree and state directory, read-write;
+//   - the copies of the project's other repositories the agent may read (Spec.ReadOnly, KIN-329), read-only and noexec;
 //   - of the worktree's repository mirror only mirrorEntries, read-only, and the worktree's own administrative
 //     directory (index, HEAD) read-write;
 //   - the agent's binary (and its script interpreter) when it lives outside the system directories, read-only.
@@ -226,6 +227,38 @@ func expose(program, path string, dataDirs, hidden, visible []string) ([]exposur
 		program = interpreter(target)
 	}
 	return out, nil
+}
+
+// checkReadOnly accepts a directory of copies (KIN-329): a clean path inside the runner's data directory, reached through no
+// link below it, that neither holds nor lies inside a directory the agent may write.
+func checkReadOnly(p string, dataDirs, writable []string) error {
+	bad := func(why string) error { return fmt.Errorf("read-only directory %s: %s", p, why) }
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return bad("not a clean absolute path")
+	}
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return bad("not there")
+	}
+	inside := false
+	for _, d := range dataDirs {
+		rd, err := filepath.EvalSymlinks(d)
+		if err != nil || !within(p, d) || p == d {
+			continue
+		}
+		inside = inside || resolved == filepath.Join(rd, strings.TrimPrefix(p, strings.TrimSuffix(d, "/")))
+	}
+	if !inside {
+		return bad("not a plain directory of the runner's data directory")
+	}
+	for _, w := range writable {
+		for _, x := range []string{p, resolved} {
+			if within(x, w) || within(w, x) {
+				return bad("overlaps a writable directory")
+			}
+		}
+	}
+	return nil
 }
 
 // probes lists the host paths below root that must not exist in the sandbox: every entry except those inside a

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardColumn, IssueCard } from "../../../api/types";
 import { Button } from "../../../ui/Button";
+import { useRequestLimits } from "../../request/api";
 import { RequestDialog } from "../../request/RequestDialog";
 import { columnTitle } from "./BoardCard";
 
@@ -15,6 +16,7 @@ export function AddCard({ projectId, column, onCreated }: {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const title = columnTitle(t, column);
+  useRequestLimits(); // so that the form opens at once
   return (
     <>
       <Button variant="ghost" className="board-add" aria-haspopup="dialog" onClick={() => setOpen(true)}>

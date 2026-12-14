@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
 import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
@@ -25,10 +26,12 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
  */
 export function useRequestForm(target: Target, onDone: (created: Created) => void) {
   const { t } = useTranslation();
+  const notify = useNotify();
   const me = useMe(false).data?.id ?? "";
   const limits = useRequestLimits();
   const create = useCreateRequest(target);
-  const key = `${me}/${target.kind === "card" ? `card/${target.projectId}` : "task"}`;
+  // "" while it is not known who writes: then nothing is kept.
+  const key = me && `${me}/${target.kind === "card" ? `card/${target.projectId}` : "task"}`;
   const start = (): Values => ({
     projectId: target.kind === "card" ? target.projectId : target.projects.some((p) => p.id === target.projectId) ? target.projectId! : (target.projects[0]?.id ?? ""),
     title: "", text: "", repository: "",
@@ -44,16 +47,21 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const [since] = useState(session);
   const created = useRef<Created>(undefined);
   const now = useRef({ values, items }); // as of now: two drops before a render must see each other
+  // Leaving the page does not stop what was begun: the task would be there without its files, and nobody would know.
   const alive = useRef(true);
-  const uploads = useRef(new Set<() => void>());
   useEffect(() => {
     alive.current = true;
-    const running = uploads.current;
     return () => {
       alive.current = false;
-      running.forEach((stop) => stop());
     };
   }, []);
+  const busy = phase === "create" || phase === "upload";
+  useEffect(() => {
+    if (!busy) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault(); // closing the tab would stop it
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [busy]);
 
   // ---- the draft
   const timer = useRef<number>(undefined);
@@ -62,11 +70,11 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const { title, text, projectId, repository } = now.current.values;
-    void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository }, since) : dropDraft(key));
+    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository }, since) : dropDraft(key));
   }, [key, since]);
   useEffect(() => {
     let current = true;
-    void loadDraft(key).then((d) => {
+    void (key ? loadDraft(key) : Promise.resolve(undefined)).then((d) => {
       if (!current) return;
       if (d) {
         const projects = target.kind === "task" ? target.projects : [];
@@ -100,7 +108,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     setItems(next);
     const files = (list: FileItem[]) => list.filter((i) => i.state !== "refused").map((i) => i.file);
     const [a, b] = [files(before), files(next)];
-    if (save && !created.current && (a.length !== b.length || a.some((f, i) => f !== b[i]))) void saveFiles(key, b, since);
+    if (key && save && !created.current && (a.length !== b.length || a.some((f, i) => f !== b[i]))) void saveFiles(key, b, since);
   };
   const update = (k: string, f: (i: FileItem) => FileItem) => commit(now.current.items.map((i) => (i.key === k ? f(i) : i)));
 
@@ -114,7 +122,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const reset = () => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    void dropDraft(key);
+    if (key) void dropDraft(key);
     now.current = { values: { ...start(), projectId: now.current.values.projectId }, items: [] };
     setValues(now.current.values);
     setItems([]);
@@ -130,17 +138,12 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   // ---- sending
   const send = async (to: Created, item: FileItem): Promise<void> => {
     for (let n = 1; ; n++) {
-      const up = to.attach(item.file, (progress) => update(item.key, (i) => ({ ...i, progress })));
-      uploads.current.add(up.abort);
       try {
-        await up.done;
+        await to.attach(item.file, (progress) => update(item.key, (i) => ({ ...i, progress }))).done;
         return update(item.key, (i) => ({ ...i, state: "done", progress: 1 }));
       } catch (cause) {
-        if (!alive.current) return;
         if (!isBusy(cause) || n >= BUSY_TRIES) return update(item.key, (i) => ({ ...i, state: "refused", error: { cause } }));
         await new Promise((r) => setTimeout(r, BUSY_WAIT_MS));
-      } finally {
-        uploads.current.delete(up.abort);
       }
     }
   };
@@ -149,11 +152,15 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     const queue = now.current.items.filter((i) => i.state === "waiting");
     queue.forEach((q) => update(q.key, (i) => ({ ...i, state: "uploading" })));
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-      for (let item = queue.shift(); item && alive.current; item = queue.shift()) await send(to, item);
+      for (let item = queue.shift(); item; item = queue.shift()) await send(to, item);
     }));
-    if (queue.length === 0 && now.current.items.length > 0) void to.refresh();
-    if (!alive.current) return;
-    if (now.current.items.some((i) => i.state === "refused")) return setPhase("left");
+    if (now.current.items.length > 0) void to.refresh();
+    const missing = now.current.items.some((i) => i.state === "refused");
+    if (!alive.current) {
+      if (missing) notify(t(target.kind === "card" ? "request.leftCard" : "request.leftTask"));
+      return;
+    }
+    if (missing) return setPhase("left");
     onDone(to);
   };
 
@@ -200,8 +207,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     }
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    void dropDraft(key);
-    if (!alive.current) return;
+    if (key) void dropDraft(key);
     sending.current = true;
     await uploadAll(created.current);
     sending.current = false;

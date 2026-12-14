@@ -7,7 +7,7 @@ import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
 import { pastedFiles } from "./files";
-import { forgetDrafts, session } from "./forget";
+import { forgetDrafts, session, tidyDrafts } from "./forget";
 
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" };
 const LIMITS: RequestLimits = { files: true, maxFileBytes: 100, maxTotalBytes: 150, maxFiles: 3, maxDescription: 40, finishedGraceSec: 3600, failedGraceSec: 604_800, maxAgeDays: 30 };
@@ -179,6 +179,66 @@ describe("the draft", () => {
       vi.useRealTimers();
       await dropDraft("a/task");
     }
+  });
+});
+
+describe("drafts nobody comes back to", () => {
+  it("go when the app starts a day later, or when someone else signs in; one's own wait", async () => {
+    const keep = async () => {
+      await saveText("a/task", { title: "Mine", text: "" }, session());
+      await saveFiles("a/card/p1", [file("secret.env")], session());
+    };
+    await keep();
+    tidyDrafts();
+    tidyDrafts("a");
+    expect((await loadDraft("a/task"))?.title).toBe("Mine");
+    tidyDrafts("b");
+    expect(await loadDraft("a/card/p1")).toBeUndefined();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await keep();
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+      tidyDrafts();
+      vi.setSystemTime(Date.now() - 24 * 60 * 60 * 1000); // not only out of date: gone
+      expect(await loadDraft("a/card/p1")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("are not there when nothing is left in them", async () => {
+    await saveText("a/task", { title: " ", text: "", projectId: "p1" }, session());
+    await saveFiles("a/task", [], session());
+    expect(await loadDraft("a/task")).toBeUndefined();
+  });
+});
+
+describe("leaving while it is being created", () => {
+  it("still sends the files, and says so when one of them fails", async () => {
+    const sent = panel();
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post("/api/tasks", async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json(created(), 201);
+      }),
+      http.post("/api/tasks/t9/files", async ({ request }) => {
+        const name = /filename="([^"]+)"/.exec(await request.text())?.[1] ?? "";
+        sent.files.push(name);
+        return name === "b.txt" ? apiError(507, "quota_exceeded") : json({ id: "f1", name, size: 10, kind: "text", contentType: "text/plain", createdAt: "2026-11-24T10:00:00Z" }, 201);
+      }),
+    );
+    const { form, user } = await open();
+    await fill(user, within(form).getByLabelText("Title"), "Receipt link");
+    await user.upload(picker(form), [file("a.txt"), file("b.txt")]);
+    await user.click(within(form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(document.querySelector(`a[href="/inbox"]`)!); // what the browser's Back does
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    answer!();
+    await waitFor(() => expect([...sent.files].sort()).toEqual(["a.txt", "b.txt"]));
+    await expectStatus("The task is created, but some files were not uploaded.");
+    expect(await loadDraft("u1/task")).toBeUndefined();
   });
 });
 

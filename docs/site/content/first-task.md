@@ -23,17 +23,21 @@ Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an
 ## 1. Write the card
 
 1. In the menu open **Board**.
-2. Under a column, for example **Backlog**, click **Add card**, type a title and press ++enter++.
+2. Under a column, for example **Backlog**, click **Add card**.
 
 ![The board: 1 the menu item, 2 the Add card button](shot:board)
 
-Now click the card's title and then **Edit title and description**.
-
-![The card's form: 1 title, 2 description, 3 Save](shot:card-edit)
+![The form: 1 title, 2 what should be done, 3 files, 4 create](shot:card-new)
 
 1. **Title**: what should change, in one sentence.
-2. **Description**: what you expect and how you will know it is done. The agent plans from this text.
-3. Click **Save**.
+2. **What should be done**: the goal, how to check the result, and what to leave alone. The agent plans from this text and
+   works by it. Markdown works; **Preview** shows how it will look.
+3. **Files**: a mockup, a log, a document. Choose them, drop them on the form or paste a screenshot. The agent reads them but
+   does not put them into the repository. The form says how many fit and when they are deleted.
+4. Click **Create card**, or press ++ctrl+enter++ (++cmd+enter++ on a Mac) anywhere in the form.
+
+Nothing starts yet. If you close the form or the connection breaks, your text and files stay on this device for a day; signing
+out deletes them.
 
 | A weak description | A good one |
 |---|---|

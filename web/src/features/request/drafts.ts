@@ -1,12 +1,10 @@
-import { draftsDatabase, kept, session, type Draft } from "./forget";
+import { DRAFT_TTL_MS, draftsDatabase, kept, markDrafts, session, type Draft } from "./forget";
 
 // KIN-369: what a person has written and attached for a new task or card, kept on this device until it is created, so that a
 // closed form, a failed request or a reload loses nothing. IndexedDB, because files do not fit anywhere else; where it is not
 // available (a private window) the draft lives as long as the page. One draft per person and place; the text and the files
 // are apart, so that typing does not copy the files again.
 
-/** As long as the server keeps a chat file that was never sent. */
-export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 /** A browser that does not answer must not hold the form back. */
 const OPEN_WITHIN_MS = 1500;
 
@@ -50,6 +48,7 @@ const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
 
 async function put(key: string, value: unknown, since: number) {
   if (since !== session()) return; // signed out meanwhile
+  markDrafts(key.split("/")[0]!); // "<person>/<place>"
   const part: Part = { at: Date.now(), value };
   kept.set(key, part); // also what a browser without IndexedDB, or without room, falls back to
   await run("readwrite", (s) => s.put(part, key)).catch(() => undefined);
@@ -72,7 +71,7 @@ export const loadDraft = (key: string) =>
   inTurn(async (): Promise<Draft | undefined> => {
     const text = await get<Omit<Draft, "files">>(key);
     const files = (await get<File[]>(`${key}/files`)) ?? [];
-    return text || files.length > 0 ? { title: "", text: "", ...text, files } : undefined;
+    return text?.title.trim() || text?.text.trim() || files.length > 0 ? { title: "", text: "", ...text, files } : undefined;
   });
 
 export const dropDraft = (key: string) =>

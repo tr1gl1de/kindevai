@@ -359,6 +359,20 @@ export const shots: Shot[] = [
     marks: [menu("nav.board"), at("board.addCard", (s, t) => s.getByRole("button", { name: start(t("board.addCard")) }))],
   },
   {
+    // KIN-369
+    key: "card-new",
+    screen: visual("board"),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: start(t("board.addCard")) }).first().click();
+      const form = page.getByRole("dialog");
+      await form.locator("input[type=file]").setInputFiles({ name: "receipt-mockup.txt", mimeType: "text/plain", buffer: Buffer.alloc(48_000, "x") });
+      await form.getByRole("textbox", { name: t("request.text"), exact: true }).fill(card.text);
+      await form.getByLabel(t("tasks.taskTitle"), { exact: true }).fill(card.title);
+    },
+    crop: dialog,
+    marks: [field("tasks.taskTitle"), at("request.text", (s, t) => s.getByRole("textbox", { name: t("request.text"), exact: true })), at("planDiscussion.attachments.add", (s) => s.locator(".attachment-button")), button("board.create")],
+  },
+  {
     key: "card-edit",
     screen: visual("issue"),
     act: async (page, t) => {

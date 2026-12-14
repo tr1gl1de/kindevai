@@ -118,11 +118,31 @@ test("the planner and the implementer get what the person wrote and attached", a
   };
 
   await test.step("a task with a card: the text and the file are the card's", async () => {
-    const d = await call<Detail>("POST", "/api/tasks", { projectId: project, title: "List the endpoints", description: ASKED });
-    const card = await call<{ description: string }>("GET", `/api/issues/${d.task.issue!.key}`);
-    expect(card.description).toBe(ASKED);
-    await attach(`/api/issues/${d.task.issue!.key}/attachments`);
-    expect((await call<Detail>("GET", `/api/tasks/${d.task.id}`)).task.state).toBe("CREATED"); // nothing starts by itself
+    // KIN-369: with the form, as a person does it. The first try fails, then the page is reloaded: nothing written is lost.
+    await page.addInitScript(() => window.localStorage.setItem("kindevai.locale", "en"));
+    await page.goto(`${panel.url}/tasks?new=1`);
+    const form = page.getByRole("dialog", { name: "New task" });
+    await form.getByLabel("Title").fill("List the endpoints");
+    await form.getByLabel("What should be done").fill(ASKED);
+    await form.locator("input[type=file]").setInputFiles({ name: "spec.md", mimeType: "text/markdown", buffer: Buffer.from(SPEC) });
+    await page.route("**/api/tasks", (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+    await form.getByRole("button", { name: "Create task" }).click();
+    await expect(form.getByRole("alert")).toBeVisible();
+    await page.unroute("**/api/tasks");
+    await page.waitForTimeout(600); // the draft is saved shortly after the last change
+    await page.reload();
+    await expect(form.getByLabel("Title")).toHaveValue("List the endpoints");
+    await expect(form.getByLabel("What should be done")).toHaveValue(ASKED);
+    await expect(form.getByText("spec.md", { exact: true })).toBeVisible();
+    await form.getByLabel("What should be done").press("Control+Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "List the endpoints" })).toBeVisible();
+    const d = await call<Detail>("GET", `/api/tasks/${new URL(page.url()).pathname.split("/").at(-1)}`);
+    expect(d.task.state).toBe("CREATED"); // nothing starts by itself
+    const key = d.task.issue!.key;
+    expect((await call<{ description: string }>("GET", `/api/issues/${key}`)).description).toBe(ASKED);
+    expect((await call<{ attachments: { name: string; size: number }[] }>("GET", `/api/issues/${key}/attachments`)).attachments.map((f) => [f.name, f.size])).toEqual([["spec.md", SPEC.length]]);
+    await page.goto(`${panel.url}/tasks?new=1`);
+    await expect(form.getByLabel("Title")).toHaveValue(""); // the draft went with the task
     const check = await reached(d.task.id);
     await call("POST", `/api/tasks/${d.task.id}/plan`, {});
     await check();

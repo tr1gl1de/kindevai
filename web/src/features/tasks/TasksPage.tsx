@@ -16,6 +16,7 @@ import { errorMessage } from "../../ui/errors";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
+import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
 import { useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
@@ -52,6 +53,7 @@ export function TasksPage() {
   const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
   const filtered = projectId !== "" || (state !== "" && state !== ALL);
   const canCreate = manageable.length > 0;
+  useRequestLimits(); // so that the form opens at once
   // KIN-182: New task is the header's primary action; the form is a dialog, the same one as on the board (KIN-369).
   // The palette's "New task" (KIN-283) asks for it in the address.
   const [opened, setCreating] = useState(false);

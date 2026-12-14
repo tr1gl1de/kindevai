@@ -79,6 +79,16 @@ describe("Checkbox, Radio and Switch", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("shows no state that is not saved: a busy control that keeps its own value does not toggle either", async () => {
+    await renderWithI18n(
+      <Checkbox busy defaultChecked>
+        Keep
+      </Checkbox>,
+    );
+    await userEvent.setup().click(screen.getByText("Keep"));
+    expect(screen.getByRole("checkbox", { name: "Keep" })).toBeChecked();
+  });
+
   it("does nothing when disabled", async () => {
     const onChange = vi.fn<() => void>();
     await renderWithI18n(

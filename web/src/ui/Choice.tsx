@@ -2,16 +2,23 @@ import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from "react
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "children" | "className"> & {
   ref?: Ref<HTMLInputElement>;
-  /** Under the text; read as the description, not as a part of the name. */
-  hint?: ReactNode;
-  error?: ReactNode;
   /** Its change is being saved: presses do nothing, and unlike a disabled control it keeps the focus. */
   busy?: boolean;
   /** For the place in a layout only. */
   className?: string;
-} & ({ /** The visible name; the whole line takes the press. */ children: ReactNode } | { children?: undefined; "aria-label": string });
+} & (
+  | {
+      /** The visible name; the whole line takes the press. */
+      children: ReactNode;
+      /** Under the text; read as the description, not as a part of the name. */
+      hint?: ReactNode;
+      error?: ReactNode;
+    }
+  // The box alone, named for screen readers: no room for a hint or an error.
+  | { children?: undefined; "aria-label": string; hint?: undefined; error?: undefined }
+);
 
-function Choice({ kind, children, hint, error, busy, className, onChange, "aria-describedby": more, ...input }: Props & { kind: "checkbox" | "radio" | "switch" }) {
+function Choice({ kind, children, hint, error, busy, className, onChange, onClick, "aria-describedby": more, ...input }: Props & { kind: "checkbox" | "radio" | "switch" }) {
   const id = useId();
   const control = (
     <input
@@ -21,6 +28,8 @@ function Choice({ kind, children, hint, error, busy, className, onChange, "aria-
       aria-disabled={busy || undefined}
       aria-describedby={[error && `${id}-error`, hint && `${id}-hint`, more].filter(Boolean).join(" ") || undefined}
       {...input}
+      // With `checked` React puts the box back by itself; one that keeps its own value must not toggle at all.
+      onClick={busy && input.checked === undefined ? (e) => e.preventDefault() : onClick}
       onChange={busy ? () => {} : onChange}
     />
   );

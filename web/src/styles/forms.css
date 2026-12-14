@@ -34,7 +34,7 @@ textarea {
   border-radius: var(--radius);
   width: 100%;
 }
-input[aria-invalid="true"],
+input:not([type="checkbox"], [type="radio"])[aria-invalid="true"],
 select[aria-invalid="true"],
 textarea[aria-invalid="true"] {
   border: 2px solid var(--danger);

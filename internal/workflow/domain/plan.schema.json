@@ -14,7 +14,21 @@
     "contracts": {"$ref": "#/$defs/impact", "description": "API, protocol or schema contracts the plan changes."},
     "migrations": {"$ref": "#/$defs/impact", "description": "Database migrations the plan adds."},
     "tests": {"$ref": "#/$defs/impact", "description": "Tests that prove the acceptance criteria."},
-    "docs": {"$ref": "#/$defs/impact", "description": "Documentation the change affects."}
+    "docs": {"$ref": "#/$defs/impact", "description": "Documentation the change affects."},
+    "repositories": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "why"],
+        "properties": {
+          "repository": {"type": "string"},
+          "why": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\n\\t]+$"}
+        }
+      },
+      "description": "Only if the steps use several repositories: why the task touches each."
+    }
   },
   "$defs": {
     "impact": {

@@ -25,7 +25,9 @@ type LocalIssueRun struct {
 	IssueID   string // tracker_issues.id
 	IssueKey  string // "<KEY>-<n>"
 	Title     string // the card's title (untrusted: validated as a task title)
-	Principal auth.Principal
+	// Repository is the one chosen on the card ("": the project's main one, KIN-325); one that left the project is ignored.
+	Repository string
+	Principal  auth.Principal
 }
 
 // StartForLocalIssue creates (or retries) the card's task and starts planning it, in the caller's transaction or
@@ -49,7 +51,14 @@ func (s *Service) StartForLocalIssue(ctx context.Context, r LocalIssueRun) (stri
 			return err
 		case t.State == domain.TaskFailed:
 			taskID, retry = t.ID, true
-			return nil
+			if t.Repository == r.Repository {
+				return nil
+			}
+			_, err := s.updateTask(ctx, t.ID, func(_ context.Context, t *domain.Task, _ time.Time) error {
+				t.Repository = r.Repository
+				return nil
+			})
+			return err
 		case !t.State.Terminal():
 			return fmt.Errorf("task %s of card %s: %w", t.ID, r.IssueKey, ErrIssueTaskActive)
 		default:
@@ -61,7 +70,7 @@ func (s *Service) StartForLocalIssue(ctx context.Context, r LocalIssueRun) (stri
 		if err != nil {
 			return err
 		}
-		nt.LocalIssueID, nt.LocalIssueKey = r.IssueID, ref.Key
+		nt.LocalIssueID, nt.LocalIssueKey, nt.Repository = r.IssueID, ref.Key, r.Repository
 		if _, err := s.Projects.Repositories(ctx, r.ProjectID); err != nil {
 			return fmt.Errorf("project %s: %w", r.ProjectID, err)
 		}

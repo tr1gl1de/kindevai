@@ -202,28 +202,33 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 // TaskCards gives a manual task its card on the project's built-in board (KIN-296). It joins the caller's transaction
 // and returns the card's id and key, or "" for a project whose tasks come from another tracker.
 type TaskCards interface {
-	CardForTask(ctx context.Context, p auth.Principal, projectID, title string) (issueID, issueKey string, err error)
+	CardForTask(ctx context.Context, p auth.Principal, projectID, title, repository string) (issueID, issueKey string, err error)
 }
 
 // ErrBoardFull: the project's board takes no more cards (HTTP 409).
 var ErrBoardFull = errors.New("the project's board is full")
 
 // CreateTaskAs creates a manual task in a project p manages, with its card when the project uses the built-in board.
-func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, projectID, title string) (domain.Task, error) {
+// repository is where planning starts ("": the project's main one, KIN-325).
+func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, projectID, title, repository string) (domain.Task, error) {
 	if err := s.mayManage(ctx, p, projectID); err != nil {
 		return domain.Task{}, err
 	}
-	if s.Cards == nil {
-		return s.CreateTask(ctx, projectID, title, "", p.UserID)
+	repository, err := s.chosenRepository(ctx, projectID, repository)
+	if err != nil {
+		return domain.Task{}, err
 	}
 	var t domain.Task
-	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		var err error
 		if t, err = s.newTask(ctx, projectID, title, "", p.UserID); err != nil {
 			return err
 		}
-		if t.LocalIssueID, t.LocalIssueKey, err = s.Cards.CardForTask(ctx, p, projectID, t.Title); err != nil {
-			return fmt.Errorf("card of the task: %w", err)
+		t.Repository = repository
+		if s.Cards != nil {
+			if t.LocalIssueID, t.LocalIssueKey, err = s.Cards.CardForTask(ctx, p, projectID, t.Title, repository); err != nil {
+				return fmt.Errorf("card of the task: %w", err)
+			}
 		}
 		return s.Repo.CreateTask(ctx, &t)
 	})

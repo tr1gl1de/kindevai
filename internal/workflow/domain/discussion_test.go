@@ -172,7 +172,7 @@ func TestDiscussionPrompt(t *testing.T) {
 		{Role: RoleUser, Author: "u1", Text: "Why two steps?"},
 		{Role: RoleAssistant, Author: "planner/claude", Text: "Because review is separate."},
 	}
-	in := DiscussionInput{Task: task, Repositories: []string{"acme/api"}, Revision: 2, Risk: RiskL2, Plan: plan,
+	in := DiscussionInput{Task: task, Repositories: []RepositoryInfo{{Name: "acme/api"}}, Start: "acme/api", Revision: 2, Risk: RiskL2, Plan: plan,
 		Context: PlanningContext{IssueText: "Issue body"}, History: hist, Message: evil}
 	p := DiscussionPrompt(in)
 	for _, want := range []string{"Add login", "revision 2", "internal/login/**", "Issue body", "Why two steps?",

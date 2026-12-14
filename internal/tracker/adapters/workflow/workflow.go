@@ -42,7 +42,7 @@ func principal(a projects.Actor) auth.Principal {
 // StartForIssue creates (or retries) the card's task and starts planning.
 func (a Adapter) StartForIssue(ctx context.Context, r trackerapp.RunRequest) (string, error) {
 	id, err := a.WF.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID,
-		IssueKey: r.IssueKey, Title: r.Title, Principal: principal(r.Actor)})
+		IssueKey: r.IssueKey, Title: r.Title, Repository: r.Repository, Principal: principal(r.Actor)})
 	var ve *workflow.ValidationError
 	switch {
 	case errors.Is(err, workflowapp.ErrIssueTaskActive):
@@ -120,8 +120,9 @@ type Cards struct{ Tracker *trackerapp.Service }
 var _ workflowapp.TaskCards = Cards{}
 
 // CardForTask adds the card; "" when the project's tasks come from another tracker.
-func (c Cards) CardForTask(ctx context.Context, p auth.Principal, projectID, title string) (id, key string, err error) {
-	id, key, err = c.Tracker.CardForTask(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner}, projectID, title)
+func (c Cards) CardForTask(ctx context.Context, p auth.Principal, projectID, title, repository string) (id, key string, err error) {
+	id, key, err = c.Tracker.CardForTask(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner},
+		projectID, title, repository)
 	return id, key, cardError(err)
 }
 

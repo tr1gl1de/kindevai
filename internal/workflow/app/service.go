@@ -10,8 +10,10 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -91,6 +93,55 @@ type TxRunner interface {
 type Projects interface {
 	// Repositories lists the repositories of the project a plan may use; domain.ErrNotFound for an unknown project.
 	Repositories(ctx context.Context, projectID string) ([]string, error)
+}
+
+// RepositoryCatalog tells what the project's repositories are (KIN-325), in the order of Projects.Repositories.
+type RepositoryCatalog interface {
+	RepositoryInfo(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error)
+}
+
+// repositories are the project's repositories with what is known of them: their names alone without a catalog.
+func (s *Service) repositories(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error) {
+	if s.Catalog != nil {
+		return s.Catalog.RepositoryInfo(ctx, projectID)
+	}
+	names, err := s.Projects.Repositories(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.RepositoryInfo, 0, len(names))
+	for _, n := range names {
+		out = append(out, domain.RepositoryInfo{Name: n})
+	}
+	return out, nil
+}
+
+// chosenRepository checks the repository a person chose for a task of the project; "" stays "".
+func (s *Service) chosenRepository(ctx context.Context, projectID, name string) (string, error) {
+	names, err := s.Projects.Repositories(ctx, projectID)
+	if err != nil {
+		return "", fmt.Errorf("project %s: %w", projectID, err)
+	}
+	if name == "" {
+		return "", nil
+	}
+	i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
+	if i < 0 {
+		return "", &domain.ValidationError{Field: "repository", Code: "repository_not_in_project"}
+	}
+	return names[i], nil
+}
+
+// ProjectRepositories lists the repositories of a project p may see, to choose one for a task.
+func (s *Service) ProjectRepositories(ctx context.Context, p auth.Principal, projectID string) ([]domain.RepositoryInfo, error) {
+	v, err := s.visible(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := v[projectID]; !ok {
+		return nil, domain.ErrNotFound
+	}
+	return s.repositories(ctx, projectID)
 }
 
 // RiskPolicy is the deterministic Policy Evaluator (approvals context, KIN-24). The planner's proposed risk is
@@ -182,6 +233,8 @@ type Service struct {
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.
 	TestCommands TestCommands
+	// Catalog describes the project's repositories for the planner and the task form; nil: names only.
+	Catalog RepositoryCatalog
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository

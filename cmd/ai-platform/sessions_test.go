@@ -88,7 +88,7 @@ func TestRetriedTaskKeepsItsSession(t *testing.T) {
 	ctx := t.Context()
 	wireSessionPurge(cp.wf, cp.inst, cp.channel)
 	advertise(t, cp, runnerID, protocol.CommandAssign, protocol.CommandCancel, protocol.CommandSessionsPurge)
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,12 +23,25 @@ describe("gallery", () => {
 
   it.each([
     ["en", "atoms", "Atoms"], ["ru", "atoms", "Атомы"], ["en", "molecules", "Molecules"], ["ru", "molecules", "Молекулы"],
-    ["en", "navigation", "Navigation"], ["ru", "navigation", "Навигация"], ["en", "organisms", "Organisms"], ["ru", "organisms", "Организмы"],
+    ["en", "icons", "Icons"], ["ru", "icons", "Иконки"], ["en", "navigation", "Navigation"], ["ru", "navigation", "Навигация"], ["en", "organisms", "Organisms"], ["ru", "organisms", "Организмы"],
   ] as const)("reads well in %s: %s", async (lang, layer, title) => {
     history.replaceState(null, "", `?layer=${layer}`);
     const { container } = await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>, lang);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("finds an icon by its meaning in either language", async () => {
+    history.replaceState(null, "", "?layer=icons");
+    const user = userEvent.setup();
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
+    const find = screen.getByRole("textbox", { name: "Find an icon by its meaning" });
+    await user.type(find, "ветка");
+    expect(screen.getByText("branchIcon")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Icons found: 1");
+    await user.clear(find);
+    await user.type(find, "zzz");
+    expect(screen.getByText(/^No icon has this meaning/)).toBeInTheDocument();
   });
 
   it("names every section in the menu without words, for a screen reader too", async () => {

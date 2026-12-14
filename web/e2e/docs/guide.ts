@@ -379,7 +379,7 @@ export const shots: Shot[] = [
       await page.getByRole("button", { name: start(visibleName(t("approvals.approve"))) }).waitFor();
     },
     crop: (page, t) => page.getByRole("region", { name: start(visibleName(t("approvals.subject_plan"))) }),
-    marks: [button("approvals.approve"), button("approvals.reject")],
+    marks: [button("approvals.approve"), button("approvals.ask"), at("approvals.rejectShort", (s, t) => s.getByRole("button", { name: start(t("approvals.rejectShort")) }))],
   },
   {
     key: "task-done",

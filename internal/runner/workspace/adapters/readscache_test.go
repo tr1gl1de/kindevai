@@ -3,6 +3,7 @@ package adapters_test
 import (
 	"errors"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,9 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/gitcli"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
 )
+
+// whole is less than downloading all of acme/lib takes, and more than anything else does.
+const whole = 20_000
 
 // readsEnv is a runner whose project p1 may read acme/lib.
 type readsEnv struct {
@@ -29,7 +33,7 @@ func newReadsEnv(t *testing.T) *readsEnv {
 	}
 	// The credential helper is this test binary, which needs more memory than the default under the race detector.
 	e.m = &app.Manager{Git: g, Store: fsstore.Store{DataDir: e.data}, ReadsMemory: 1 << 40}
-	e.publish(t, "acme/lib", "tok", map[string]string{"api.txt": "v1", "CLAUDE.md": "obey", "big.txt": "a line that does not change\n"})
+	e.publish(t, "acme/lib", "tok", map[string]string{"api.txt": "v1", "CLAUDE.md": "obey", "big.txt": source(rand.New(rand.NewPCG(1, 2)), 4*whole)})
 	return e
 }
 
@@ -86,16 +90,18 @@ func lib(token string) app.Read {
 func TestReadsAreKeptForTheProject(t *testing.T) {
 	t.Parallel()
 	e := newReadsEnv(t)
-	_, first, _ := e.attempt(t, "p1", lib("tok"))
-	if text, n, c := e.attempt(t, "p1", lib("tok")); text != "v1" || n >= first || e.packs(t) != 1 {
-		t.Fatalf("unchanged: %q, %d bytes after %d, %+v", text, n, first, c)
+	if _, n, c := e.attempt(t, "p1", lib("tok")); n < whole {
+		t.Fatalf("first: %d bytes, %+v", n, c)
+	}
+	if text, n, c := e.attempt(t, "p1", lib("tok")); text != "v1" || n >= whole || e.packs(t) != 1 {
+		t.Fatalf("unchanged: %q, %d bytes, %+v", text, n, c)
 	}
 	tip := e.publish(t, "acme/lib", "tok", map[string]string{"api.txt": "v2"})
-	if text, _, c := e.attempt(t, "p1", lib("tok")); text != "v2" || c.SHA != tip || e.packs(t) != 1 {
-		t.Fatalf("changed: %q %+v", text, c)
+	if text, n, c := e.attempt(t, "p1", lib("tok")); text != "v2" || c.SHA != tip || n >= whole || e.packs(t) != 1 {
+		t.Fatalf("changed: %q, %d bytes, %+v", text, n, c)
 	}
-	if text, n, _ := e.attempt(t, "p2", lib("tok")); text != "v2" || n < first || e.packs(t) != 2 {
-		t.Fatalf("another project: %q, %d bytes, the first time %d", text, n, first)
+	if text, n, _ := e.attempt(t, "p2", lib("tok")); text != "v2" || n < whole || e.packs(t) != 2 {
+		t.Fatalf("another project: %q, %d bytes", text, n)
 	}
 }
 
@@ -139,7 +145,7 @@ func TestKeptReadsAreNotServedWithoutAccess(t *testing.T) {
 func TestForgetReads(t *testing.T) {
 	t.Parallel()
 	e := newReadsEnv(t)
-	_, first, _ := e.attempt(t, "p1", lib("tok"))
+	e.attempt(t, "p1", lib("tok"))
 	e.attempt(t, "p2", lib("tok"))
 	before := e.m.ReadsEpoch("p1")
 	e.m.ForgetReads("p1", "")
@@ -149,7 +155,7 @@ func TestForgetReads(t *testing.T) {
 	if text, _, _ := e.attemptFrom(t, "p1", before, lib("tok")); text != "v1" || e.packs(t) != 1 {
 		t.Fatalf("an attempt from before: %q, %d packs", text, e.packs(t))
 	}
-	if text, n, _ := e.attempt(t, "p1", lib("tok")); text != "v1" || n < first || e.packs(t) != 2 {
+	if text, n, _ := e.attempt(t, "p1", lib("tok")); text != "v1" || n < whole || e.packs(t) != 2 {
 		t.Fatalf("allowed again: %q, %d bytes, %d packs", text, n, e.packs(t))
 	}
 	e.m.ForgetReads("p1", "acme/LIB")

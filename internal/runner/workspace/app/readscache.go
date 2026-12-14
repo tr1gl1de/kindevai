@@ -28,13 +28,21 @@ func (m *Manager) ForgetReads(project, repository string) {
 		return
 	}
 	m.packs.Lock()
-	defer m.packs.Unlock()
 	if m.epochs == nil {
 		m.epochs = map[string]uint64{}
 	}
 	m.epochs[project]++
-	if err := c.ForgetPacks(project, repository); err != nil {
+	err := c.ForgetPacks(project, repository)
+	m.packs.Unlock()
+	if err != nil {
 		m.logger().Warn("deleting what was kept of other repositories", "project", project, "repository", repository, "err", err)
+	}
+	go m.emptyTrash(c) // the runner's other commands do not wait; what a crash leaves goes at the next start
+}
+
+func (m *Manager) emptyTrash(c ReadCache) {
+	if err := c.EmptyTrash(); err != nil {
+		m.logger().Warn("freeing the space of what was kept of other repositories", "err", err)
 	}
 }
 
@@ -97,22 +105,22 @@ func (m *Manager) trimPacks(need uint64) {
 	if !ok {
 		return
 	}
-	m.packs.Lock()
-	defer m.packs.Unlock()
+	defer m.emptyTrash(c) // also what Keep and Drop took out
 	ps, err := c.KeptPacks()
 	if err != nil {
 		m.logger().Warn("listing what is kept of other repositories", "err", err)
 		return
 	}
-	expired, rest := domain.ExpiredPacks(ps, time.Now())
 	remove := func(p domain.KeptPack) {
 		if err := c.RemovePack(p.Path); err != nil {
 			m.logger().Warn("deleting what was kept of another repository", "path", p.Path, "err", err)
 		}
 	}
+	expired, rest := domain.ExpiredPacks(ps, time.Now())
 	for _, p := range expired {
 		remove(p)
 	}
+	m.emptyTrash(c)
 	for _, p := range rest {
 		if free, err := m.Store.Free(); err != nil || free >= m.MinFree+need {
 			return

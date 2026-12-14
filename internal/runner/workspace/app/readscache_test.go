@@ -20,6 +20,7 @@ func (s *cacheStore) OpenPack(string, string) (Kept, error)         { return Kep
 func (s *cacheStore) KeepPack(string, string, string, string) error { return nil }
 func (s *cacheStore) ForgetPacks(string, string) error              { return nil }
 func (s *cacheStore) KeptPacks() ([]domain.KeptPack, error)         { return slices.Clone(s.packs), nil }
+func (s *cacheStore) EmptyTrash() error                             { return nil }
 func (s *cacheStore) RemovePack(path string) error {
 	i := slices.IndexFunc(s.packs, func(p domain.KeptPack) bool { return p.Path == path })
 	s.free += uint64(s.packs[i].Size) //nolint:gosec // G115: not negative

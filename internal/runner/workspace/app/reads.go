@@ -106,6 +106,8 @@ type ReadCache interface {
 	ForgetPacks(project, repository string) error
 	KeptPacks() ([]domain.KeptPack, error)
 	RemovePack(path string) error
+	// EmptyTrash frees the space of what was taken out of the cache; the other methods never wait for that.
+	EmptyTrash() error
 }
 
 // ReadStore is where the copies live (adapters/fsstore).

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -201,5 +202,65 @@ func TestKeptDirectoriesReplacedByAHostileAttempt(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// KIN-345 review: neither a deep tree of read-only directories nor a flood of entries stays, hides packs from the limits or
+// keeps the runner from keeping new ones.
+func TestKeptDirectoriesFilledByAHostileAttempt(t *testing.T) {
+	t.Parallel()
+	for name, fill := range map[string]func(t *testing.T, s Store, repo string){
+		"deep and read-only": func(t *testing.T, _ Store, repo string) {
+			mkfile(t, filepath.Join(repo, "x", "y", "z", "w", "f"), 1)
+			for _, d := range []string{"x/y/z/w", "x/y/z", "x/y", "x", "."} {
+				if err := os.Chmod(filepath.Join(repo, d), 0o500); err != nil { //nolint:gosec // G302: a directory
+					t.Fatal(err)
+				}
+			}
+		},
+		"many files for the repository": func(t *testing.T, _ Store, repo string) {
+			for i := range maxListed + 5 {
+				mkfile(t, filepath.Join(repo, strconv.Itoa(i)), 0)
+			}
+		},
+		"many directories in the cache": func(t *testing.T, s Store, _ string) {
+			for i := range maxListed + 5 {
+				mkfile(t, filepath.Join(s.workspaces(), keptDir, strconv.Itoa(i), "f"), 0)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := Store{DataDir: t.TempDir()}
+			keep(t, s, "p1", "acme/lib", shaA, "good")
+			rel, _ := keptPath("p1", "acme/lib")
+			fill(t, s, filepath.Join(s.workspaces(), rel))
+			ps, err := s.KeptPacks()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range ps {
+				if p.Used.IsZero() {
+					if err := s.RemovePack(p.Path); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			if err := s.EmptyTrash(); err != nil {
+				t.Error(err)
+			}
+			if ps, err = s.KeptPacks(); err != nil || len(ps) > 1 || len(ps) == 1 && ps[0].Used.IsZero() {
+				t.Errorf("left: %+v %v", ps, err)
+			}
+			keep(t, s, "p1", "acme/lib", shaB, "again")
+			if got := kept(t, s, "p1", "acme/lib"); got != "b again" {
+				t.Errorf("%q", got)
+			}
+			if _, err := os.Lstat(filepath.Join(s.workspaces(), trashDir)); err == nil {
+				if err := s.EmptyTrash(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
 	}
 }

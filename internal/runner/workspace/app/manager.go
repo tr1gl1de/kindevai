@@ -202,7 +202,7 @@ type Manager struct {
 	worktrees map[string]chan struct{}
 	once      sync.Once
 	slots     chan struct{}
-	packs     sync.Mutex        // the kept packs' bookkeeping (readscache.go)
+	packs     sync.Mutex        // what is kept and epochs; held only briefly (readscache.go)
 	epochs    map[string]uint64 // project → times it was told to forget its packs
 	using     map[string]int    // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }

@@ -1,6 +1,7 @@
 package fsstore
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -27,7 +28,10 @@ import (
 
 var _ app.ReadCache = Store{}
 
-const keptDir = ".reads-cache"
+const (
+	keptDir  = ".reads-cache"
+	trashDir = ".reads-trash"
+)
 
 var packRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})\.pack$`)
 
@@ -51,36 +55,42 @@ func keptPath(project, repository string) (string, error) {
 // errNotOurs: something else lies where the runner keeps a directory.
 var errNotOurs = errors.New("not a directory the runner made")
 
-// listKept lists at most maxListed entries of a directory of the cache. It opens nothing but a directory: opening a pipe would
-// wait for ever.
-func listKept(root *os.Root, dir string) ([]fs.DirEntry, error) {
+// openDir opens a directory and nothing else: opening a pipe would wait for ever.
+func openDir(root *os.Root, dir string) (*os.File, error) {
 	if fi, err := root.Lstat(dir); err != nil {
 		return nil, err
 	} else if !fi.IsDir() {
 		return nil, fmt.Errorf("%s: %w", dir, errNotOurs)
 	}
-	d, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	return root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+}
+
+// maxListed bounds a directory of the cache: one with more entries is not the runner's, and goes as a whole.
+const maxListed = 1000
+
+func listKept(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	d, err := openDir(root, dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = d.Close() }()
-	es, err := d.ReadDir(maxListed)
+	es, err := d.ReadDir(maxListed + 1)
+	if len(es) > maxListed {
+		return nil, fmt.Errorf("%s: %w", dir, errNotOurs)
+	}
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
 	return es, err
 }
 
-// maxListed bounds a directory's listing: more than that the runner never keeps, the rest is seen the next time.
-const maxListed = 1000
-
-// removeKept deletes p, also out of directories someone made read-only. Where a directory above it is none, that goes
-// instead: nothing is deleted or changed through a link.
+// removeKept takes p out of the cache at once, whatever it holds: it is moved to the trash, which EmptyTrash deletes. Where a
+// directory above p is none, that goes instead: nothing is moved or changed through a link.
 func removeKept(root *os.Root, p string) error {
 	parts := strings.Split(p, "/")
-	for i := 1; i < len(parts); i++ {
-		above := path.Join(parts[:i]...)
-		fi, err := root.Lstat(above)
+	for i := 1; i <= len(parts); i++ {
+		at := path.Join(parts[:i]...)
+		fi, err := root.Lstat(at)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -88,24 +98,57 @@ func removeKept(root *os.Root, p string) error {
 			return err
 		}
 		if !fi.IsDir() {
-			return root.Remove(above)
+			return root.Remove(at)
 		}
-		_ = root.Chmod(above, 0o700) //nolint:gosec // G302: a directory, owner-only
+		_ = root.Chmod(at, 0o700) //nolint:gosec // G302: a directory, owner-only
 	}
-	openKept(root, p, len(parts))
-	return root.RemoveAll(p)
+	if fi, err := root.Lstat(trashDir); err == nil && !fi.IsDir() {
+		_ = root.Remove(trashDir)
+	}
+	if err := root.MkdirAll(trashDir, 0o700); err != nil {
+		return err
+	}
+	_ = root.Chmod(trashDir, 0o700) //nolint:gosec // G302: a directory, owner-only
+	return root.Rename(p, path.Join(trashDir, strings.ToLower(rand.Text())))
 }
 
-// openKept makes the directories of the cache from p down writable, so that they can be deleted.
-func openKept(root *os.Root, p string, depth int) {
-	if fi, err := root.Lstat(p); err != nil || !fi.IsDir() || depth > packDepth {
+// EmptyTrash implements app.ReadCache. It may take long when someone filled the cache with files.
+func (s Store) EmptyTrash() error {
+	root, err := os.OpenRoot(s.workspaces())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.RemoveAll(trashDir); err == nil {
+		return nil
+	}
+	unseal(root, trashDir)
+	return root.RemoveAll(trashDir)
+}
+
+// unseal makes every directory from p down writable, so that they can be deleted.
+func unseal(root *os.Root, p string) {
+	if fi, err := root.Lstat(p); err != nil || !fi.IsDir() {
 		return
 	}
 	_ = root.Chmod(p, 0o700) //nolint:gosec // G302: a directory, owner-only
-	es, _ := listKept(root, p)
-	for _, e := range es {
-		if e.IsDir() {
-			openKept(root, path.Join(p, e.Name()), depth+1)
+	d, err := openDir(root, p)
+	if err != nil {
+		return
+	}
+	defer func() { _ = d.Close() }()
+	for {
+		es, err := d.ReadDir(maxListed)
+		for _, e := range es {
+			if e.IsDir() {
+				unseal(root, path.Join(p, e.Name()))
+			}
+		}
+		if err != nil || len(es) == 0 {
+			return
 		}
 	}
 }
@@ -216,8 +259,8 @@ func (s Store) KeptPacks() ([]domain.KeptPack, error) {
 			k := domain.KeptPack{Path: path.Join(p, e.Name())}
 			switch {
 			case e.IsDir() && depth < packDepth-1:
-				if walk(k.Path, depth+1) == nil {
-					continue
+				if err := walk(k.Path, depth+1); !errors.Is(err, errNotOurs) && !errors.Is(err, fs.ErrPermission) {
+					continue // a passing error says nothing about the packs
 				}
 			case e.Type().IsRegular() && depth == packDepth-1 && packRe.MatchString(e.Name()):
 				if fi, err := e.Info(); err == nil {

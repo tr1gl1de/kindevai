@@ -1,13 +1,13 @@
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Project, RequestLimits, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
 import { pastedFiles } from "./files";
-import { forgetDrafts } from "./forget";
+import { forgetDrafts, session } from "./forget";
 
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" };
 const LIMITS: RequestLimits = { files: true, maxFileBytes: 100, maxTotalBytes: 150, maxFiles: 3, maxDescription: 40, finishedGraceSec: 3600, failedGraceSec: 604_800, maxAgeDays: 30 };
@@ -19,8 +19,6 @@ const created = (over: Partial<TaskDetail> = {}) =>
   }) as unknown as TaskDetail;
 
 const file = (name: string, size = 10) => new File(["x".repeat(size)], name, { type: "text/plain" });
-
-beforeEach(() => forgetDrafts());
 
 /** A panel that creates task t9, and what was sent to it. */
 function panel({ limits = LIMITS, detail = created() } = {}) {
@@ -165,14 +163,17 @@ describe("the draft", () => {
   it("is kept for a day, and is gone after signing out", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      await saveText("a/task", { title: "Mine", text: "" });
-      await saveFiles("a/task", [file("spec.md")]);
+      await saveText("a/task", { title: "Mine", text: "" }, session());
+      await saveFiles("a/task", [file("spec.md")], session());
       expect((await loadDraft("a/task"))?.files.map((f) => f.name)).toEqual(["spec.md"]);
       expect(await loadDraft("b/task")).toBeUndefined(); // someone else's form on the same device
       vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
       expect(await loadDraft("a/task")).toBeUndefined();
-      await saveText("a/task", { title: "Mine", text: "" });
+      await saveText("a/task", { title: "Mine", text: "" }, session());
+      const before = session();
       forgetDrafts();
+      expect(await loadDraft("a/task")).toBeUndefined();
+      await saveText("a/task", { title: "Mine", text: "" }, before); // a form that was open at the sign-out
       expect(await loadDraft("a/task")).toBeUndefined();
     } finally {
       vi.useRealTimers();

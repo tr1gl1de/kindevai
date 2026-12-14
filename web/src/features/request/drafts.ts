@@ -1,4 +1,4 @@
-import { draftsDatabase, kept, type Draft } from "./forget";
+import { draftsDatabase, kept, session, type Draft } from "./forget";
 
 // KIN-369: what a person has written and attached for a new task or card, kept on this device until it is created, so that a
 // closed form, a failed request or a reload loses nothing. IndexedDB, because files do not fit anywhere else; where it is not
@@ -48,7 +48,8 @@ const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
   return next;
 };
 
-async function put(key: string, value: unknown) {
+async function put(key: string, value: unknown, since: number) {
+  if (since !== session()) return; // signed out meanwhile
   const part: Part = { at: Date.now(), value };
   kept.set(key, part); // also what a browser without IndexedDB, or without room, falls back to
   await run("readwrite", (s) => s.put(part, key)).catch(() => undefined);
@@ -63,8 +64,9 @@ async function get<T>(key: string): Promise<T | undefined> {
   return undefined;
 }
 
-export const saveText = (key: string, text: Omit<Draft, "files">) => inTurn(() => put(key, text));
-export const saveFiles = (key: string, files: File[]) => inTurn(() => put(`${key}/files`, files));
+/** `since` is the session() the form was opened in. */
+export const saveText = (key: string, text: Omit<Draft, "files">, since: number) => inTurn(() => put(key, text, since));
+export const saveFiles = (key: string, files: File[], since: number) => inTurn(() => put(`${key}/files`, files, since));
 
 export const loadDraft = (key: string) =>
   inTurn(async (): Promise<Draft | undefined> => {

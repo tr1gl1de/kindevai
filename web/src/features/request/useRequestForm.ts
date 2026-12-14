@@ -6,6 +6,7 @@ import { useFieldErrors } from "../../ui/form";
 import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
 import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
+import { session } from "./forget";
 import { admit, canRetry, newItem, type FileItem } from "./files";
 
 const FIELDS = ["title", "text"] as const;
@@ -40,6 +41,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const [error, setError] = useState<string>();
   const { errors, show, clear, register } = useFieldErrors(FIELDS);
 
+  const [since] = useState(session);
   const created = useRef<Created>(undefined);
   const now = useRef({ values, items }); // as of now: two drops before a render must see each other
   const alive = useRef(true);
@@ -60,8 +62,8 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const { title, text, projectId, repository } = now.current.values;
-    void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository }) : dropDraft(key));
-  }, [key]);
+    void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository }, since) : dropDraft(key));
+  }, [key, since]);
   useEffect(() => {
     let current = true;
     void loadDraft(key).then((d) => {
@@ -98,7 +100,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     setItems(next);
     const files = (list: FileItem[]) => list.filter((i) => i.state !== "refused").map((i) => i.file);
     const [a, b] = [files(before), files(next)];
-    if (save && !created.current && (a.length !== b.length || a.some((f, i) => f !== b[i]))) void saveFiles(key, b);
+    if (save && !created.current && (a.length !== b.length || a.some((f, i) => f !== b[i]))) void saveFiles(key, b, since);
   };
   const update = (k: string, f: (i: FileItem) => FileItem) => commit(now.current.items.map((i) => (i.key === k ? f(i) : i)));
 

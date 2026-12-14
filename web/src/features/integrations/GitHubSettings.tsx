@@ -20,6 +20,7 @@ import "./integrations.css";
 const knownCodes = [
   "unauthorized",
   "forbidden",
+  "plan_limit",
   "not_found",
   "not_installed",
   "unreachable",

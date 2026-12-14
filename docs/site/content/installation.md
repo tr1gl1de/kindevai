@@ -117,6 +117,11 @@ The platform refuses every write to `main`/`master` in code, but a runner gets a
 
 After **Refresh** on the Integrations page the repository must no longer show "main/master not protected".
 
+!!! warning "Private repository on GitHub Free"
+    GitHub offers these rules for private repositories only on a paid plan (Pro, Team). On Free there is nothing to set
+    up: Kindevai works as usual and still never writes to `main` or `master` itself, but nothing on GitHub stops a push
+    there, whoever sends it. You can move to a paid plan, make the repository public, or accept the risk.
+
 ## Connect GitHub
 
 Create the App and connect repositories: [GitHub App](github.md).

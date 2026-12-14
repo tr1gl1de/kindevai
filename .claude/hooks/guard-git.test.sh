@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for guard-git.sh. A fake `gh` on PATH answers `gh pr view` with the base branch from FAKE_BASE
-# (empty = gh fails), so no network or real repository is needed. Run: make test-hooks
+# (empty = gh fails), and the hook gets a throwaway git repository as its working directory, so neither the network
+# nor the branch this checkout is on (main, after a release) matters. Run: make test-hooks
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 hook="$here/guard-git.sh"
@@ -15,10 +16,15 @@ echo "$FAKE_BASE"
 EOF
 chmod +x "$tmp/gh"
 
+repo="$tmp/repo"
+git init -q "$repo"
+on_branch() { git -C "$repo" symbolic-ref HEAD "refs/heads/$1"; } # an unborn branch is enough for the hook
+on_branch feature/x
+
 fail=0
 run() { # run <expect allow|block> <base> <command>
   local expect=$1 base=$2 cmd=$3 rc
-  jq -n --arg c "$cmd" '{tool_input:{command:$c}}' |
+  jq -n --arg c "$cmd" --arg d "$repo" '{tool_input:{command:$c},cwd:$d}' |
     PATH="$tmp:$PATH" FAKE_BASE="$base" "$hook" >/dev/null 2>&1
   rc=$?
   if { [ "$expect" = allow ] && [ $rc -ne 0 ]; } || { [ "$expect" = block ] && [ $rc -ne 2 ]; }; then
@@ -102,6 +108,16 @@ EOF
 run allow dev 'git push -u origin feature/x && gh pr create --base dev --title "keep main owner-only"'
 run allow dev 'git push -q origin feature/KIN-12-dev-merge-policy'
 run allow dev 'git push origin --delete feature/x'
+
+# --- git push while main/master is checked out: HEAD and implicit refspecs would update it ---
+for b in main master; do
+  on_branch "$b"
+  run block dev 'git push'
+  run block dev 'git push -q -u origin HEAD'
+  run block dev 'git push origin feature/x'
+done
+on_branch feature/x
+run allow dev 'git push'
 
 # --- gh pr create / edit ---
 run block dev 'gh pr create --title x'

@@ -214,18 +214,19 @@ type RepoState struct {
 	InstallationID int64
 	DefaultBranch  string
 	Branches       []BranchProtection
+	NoBranchRules  bool // GitHub offers no branch rules here: a private repository on a Free plan (KIN-319)
 }
 
 // Protection derives the status and the unprotected branches. A protected name that does not exist needs no
-// protection yet: the code guard still refuses to write to it.
+// protection yet: the code guard still refuses to write to it. Where GitHub offers no branch rules nothing is protected.
 func (s RepoState) Protection() (ProtectionStatus, []string) {
 	var unprotected []string
 	for _, b := range s.Branches {
-		if b.Exists && !b.Protected {
+		if b.Exists && (!b.Protected || s.NoBranchRules) {
 			unprotected = append(unprotected, b.Branch)
 		}
 	}
-	if len(unprotected) > 0 {
+	if len(unprotected) > 0 || s.NoBranchRules {
 		return ProtectionUnprotected, unprotected
 	}
 	return ProtectionProtected, nil
@@ -243,6 +244,7 @@ type GitHubState struct {
 	DefaultBranch  string
 	Protection     ProtectionStatus
 	Unprotected    []string
+	NoBranchRules  bool // unprotected because GitHub offers no branch rules for it on this plan (KIN-319)
 	Sync           Check
 }
 
@@ -260,8 +262,10 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()
+		r.GitHub.NoBranchRules = res.State.NoBranchRules
 	case res.Code == "not_installed":
 		r.GitHub.InstallationID, r.GitHub.Protection, r.GitHub.Unprotected = 0, ProtectionUnknown, nil
+		r.GitHub.NoBranchRules = false
 	}
 	return true
 }

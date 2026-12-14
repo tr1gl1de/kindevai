@@ -43,9 +43,10 @@ var demoLiveStates = []workflow.TaskState{workflow.TaskReady, workflow.TaskRunni
 // wireDemoMode turns the workflow to demo mode: pull requests, CI and merges go to the in-process fake GitHub, mock
 // plans run the review loop and the scheduler's only candidate is the in-process demo runner (the scheduler itself
 // is off in demo mode; ScheduleTask of the demo runner is the only pass). nil outside demo mode, which changes nothing.
-func wireDemoMode(demo *demoInfo, wf *workflowapp.Service) *demoGitHub {
+// Call it after wirePublishing and before msg.start: a CI check left in the queue finds the CI results remembered.
+func wireDemoMode(ctx context.Context, demo *demoInfo, wf *workflowapp.Service) (*demoGitHub, error) {
 	if demo == nil {
-		return nil
+		return nil, nil
 	}
 	last := demo.PullRequests
 	if last == nil { // a marker from before KIN-184: stay clear of whatever its seed numbered
@@ -57,16 +58,19 @@ func wireDemoMode(demo *demoInfo, wf *workflowapp.Service) *demoGitHub {
 		}
 	}
 	gh := newDemoGitHub(last)
+	if err := gh.remember(ctx, wf.ChangeSets); err != nil {
+		return nil, err
+	}
 	wf.PullRequests, wf.CI = gh, gh
 	if len(demo.OnlineRunners) == 0 {
-		return gh
+		return gh, nil
 	}
 	wf.MockReviewLoop = true
 	wf.DemoPlanner = true // KIN-184: "Plan with AI" plays the demo run
 	runner := demo.OnlineRunners[0]
 	wf.Runners = demoLiveRunners{id: runner}
 	wf.Dispatcher = &demoLiveDispatcher{next: wf.Dispatcher, runner: runner}
-	return gh
+	return gh, nil
 }
 
 // demoLiveRunners offers the demo runner (a seeded online runner) as the only candidate, with the CLIs the seeded

@@ -264,7 +264,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc) // KIN-31 strict steps only on verified runners, KIN-289 egress address check
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
-	demoGH := wireDemoMode(demo, apv.Workflow)
+	demoGH, err := wireDemoMode(ctx, demo, apv.Workflow)
+	if err != nil {
+		return err
+	}
 	wireDemoWriteBack(demo, apv.Workflow) // KIN-195: the write-back goes to the demo's YouTrack, a no-op
 	// KIN-242: write-back and planner context routed by the issue's provider; Run with agent, auto-run column.
 	modules = append(modules, wireTrackerWorkflow(trk, apv.Workflow, logger))

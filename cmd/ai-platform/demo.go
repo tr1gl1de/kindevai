@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -354,6 +355,24 @@ func (g *demoGitHub) setCI(head string, st workflowapp.CIStatus) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.ci[head] = st
+}
+
+// remember takes over the CI results recorded before this process started: the demo's GitHub keeps them in memory only,
+// and a CI check left in the queue by the last process would otherwise read "pending" and undo a passed CI (KIN-346).
+func (g *demoGitHub) remember(ctx context.Context, sets workflowapp.ChangeSets) error {
+	if sets == nil {
+		return nil
+	}
+	arts, err := sets.VerifyingArtifacts(ctx, math.MaxInt32)
+	if err != nil {
+		return fmt.Errorf("the demo's CI results: %w", err)
+	}
+	for _, a := range arts {
+		if a.CI == workflow.CIPassed && a.CIHeadSHA == a.HeadSHA {
+			g.setCI(a.HeadSHA, workflowapp.CIStatus{State: workflow.CIPassed})
+		}
+	}
+	return nil
 }
 
 func (g *demoGitHub) refuseMerge(head, why string) {

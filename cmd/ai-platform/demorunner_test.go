@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // seededRows is the stored state of every seeded task (and its executions and pull requests): the live run must
@@ -191,13 +194,76 @@ func TestDemoRunnerPlaysALiveTaskToTheMerge(t *testing.T) {
 	}
 }
 
+// KIN-346: a CI check of a seeded pull request changes nothing, whenever it is delivered. A check queued before a
+// restart used to reach the new process before its demo runner did: the fake GitHub, empty again, answered "pending"
+// and the seeded pull request lost its passed CI. The test takes the place of the poller and of the outbox workers.
+func TestDemoCIPollLeavesSeededPullRequestsAlone(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	marker, err := readDemo(dir)
+	if err != nil || marker == nil {
+		t.Fatalf("marker %+v, %v", marker, err)
+	}
+	before := seededRows(t, dir, marker.Tasks)
+	inst, err := bootstrap.Run(t.Context(), bootstrap.Options{DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = inst.Close() })
+	logger := slog.New(slog.DiscardHandler)
+	audit, msg := newAudit(inst, logger), newMessaging(inst, logger)
+	integ := newIntegrations(inst, msg, audit, "https://github.invalid", logger)
+	apv := newApprovals(inst, msg, audit, integ, logger)
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)
+	if _, err := wireDemoMode(t.Context(), marker, apv.Workflow); err != nil {
+		t.Fatal(err)
+	}
+	arts, err := apv.Workflow.ChangeSets.VerifyingArtifacts(t.Context(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var passed, pending int
+	for _, a := range arts {
+		switch a.CI {
+		case workflow.CIPassed:
+			passed++
+		case workflow.CIPending:
+			pending++
+		}
+	}
+	if passed == 0 || pending == 0 {
+		t.Fatalf("%d passed and %d pending pull requests wait in the seed, want both kinds", passed, pending)
+	}
+	if err := apv.Workflow.ReconcileCI(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	delivered := 0
+	for {
+		n, err := msg.Outbox.Poll(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+		delivered += n
+	}
+	if delivered < len(arts) {
+		t.Fatalf("%d deliveries for %d pull requests: the poll did not reach them all", delivered, len(arts))
+	}
+	if after := seededRows(t, dir, marker.Tasks); after != before {
+		t.Errorf("the CI poll changed seeded tasks:\n%s\n---\n%s", before, after)
+	}
+}
+
 // AC (KIN-169, KIN-184): outside demo mode nothing changes: no review loop for mock plans, no demo planner behind
 // "Plan with AI" and no in-process runner.
 func TestNoDemoRunnerOutsideDemoMode(t *testing.T) {
 	t.Parallel()
 	wf := &workflowapp.Service{}
-	if gh := wireDemoMode(nil, wf); gh != nil {
-		t.Fatal("demo GitHub wired without the demo marker")
+	if gh, err := wireDemoMode(t.Context(), nil, wf); gh != nil || err != nil {
+		t.Fatalf("demo GitHub %v, %v wired without the demo marker", gh, err)
 	}
 	startDemoRunner(t.Context(), nil, wf, nil, time.Millisecond, nil)()
 	if wf.MockReviewLoop || wf.DemoPlanner || wf.Runners != nil || wf.Dispatcher != nil || wf.PullRequests != nil || wf.CI != nil {

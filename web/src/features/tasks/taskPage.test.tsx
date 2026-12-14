@@ -120,6 +120,19 @@ describe("task header (KIN-159)", () => {
     });
   });
 
+  it("shows the repositories the plan changes with their reasons (KIN-325)", async () => {
+    const common = { capabilities: [], dependsOn: [], scope: ["src"], role: "implementer" as const };
+    page(base({ task: { ...base().task, state: "AWAITING_APPROVAL", planRevision: 1 }, revision: {
+      ...revision,
+      steps: [{ ...common, key: "api", title: "Endpoint", repository: "acme/api" }, { ...common, key: "web", title: "Form", repository: "acme/web" }],
+      repositories: [{ repository: "acme/api", why: "Checks the password" }, { repository: "acme/web", why: "The login form" }],
+    } }));
+    await renderApp("/tasks/t1?tab=plan");
+    const list = (await screen.findByText("Repositories it changes: 2")).nextElementSibling;
+    expect(list).toHaveTextContent("acme/apiChecks the password");
+    expect(list).toHaveTextContent("acme/webThe login form");
+  });
+
   it("shows project, YouTrack ID and agent time, and one primary next action: Plan with AI", async () => {
     page(base());
     const { container } = await renderApp("/tasks/t1");

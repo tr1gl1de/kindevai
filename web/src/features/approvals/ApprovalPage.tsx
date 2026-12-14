@@ -16,6 +16,7 @@ import { useApproval, useDecide } from "./api";
 import { RiskBadge, StateBadge } from "./badges";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Card } from "../../ui/Card";
+import { PlanRepositories } from "../tasks/PlanRepositories";
 import { TaskStateBadge } from "../tasks/badges";
 import { approverLabel } from "../../ui/labels";
 import "./approvals.css";
@@ -141,6 +142,7 @@ function Facts({ d }: { d: ApprovalDetail }) {
             <dd><Paths paths={a.paths} label={t("approvals.scopeTitle")} /></dd>
           </>
         )}
+        <PlanRepositories repositories={d.revision.plan.repositories} steps={d.revision.plan.steps} />
         <dt>{t("approvals.mayChange")}</dt>
         <dd><PlanScope revision={d.revision} /></dd>
         <dt>{t("approvals.project")}</dt>

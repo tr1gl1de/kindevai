@@ -624,6 +624,7 @@ export const en = {
     saved: "Notification settings saved.",
   },
   approvals: {
+    startedByMember: "started by the member {{member}}",
     filters: "Filter approvals",
     title: "Approvals",
     detailTitle: "Approval", // KIN-187: the heading of its page while the data is missing

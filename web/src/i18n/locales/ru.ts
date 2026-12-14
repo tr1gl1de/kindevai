@@ -621,6 +621,7 @@ export const ru: Messages = {
     saved: "Настройки уведомлений сохранены.",
   },
   approvals: {
+    startedByMember: "задачу запустил участник {{member}}",
     filters: "Фильтр решений",
     title: "Решения",
     detailTitle: "Решение", // KIN-187: the heading of its page while the data is missing

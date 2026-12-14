@@ -84,7 +84,9 @@ test("a member starts, the Owner decides; with the Owner's permit nobody is aske
   await owner("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
   type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
   await until("the machine's address is measured", () => owner<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
-  await owner("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
+  // The runner connects again once approved; until then the panel does not know what it supports.
+  const confirmAddress = () => page.request.put(`${panel.url}/api/network/runner-checks/${runner!.id}`, { data: { mode: "check", ipv4: MACHINE_IP }, headers: { Origin: panel.url } });
+  await until("the machine's address is confirmed", confirmAddress, (r) => r.ok());
 
   // The project works alone up to dev.
   const autonomy = async (memberTasks: boolean) => {

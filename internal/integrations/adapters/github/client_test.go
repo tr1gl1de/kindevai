@@ -118,7 +118,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !token:
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == "/repos/acme/api":
-		_, _ = io.WriteString(w, `{"full_name":"acme/api","default_branch":"main"}`)
+		_, _ = io.WriteString(w, `{"full_name":"acme/api","default_branch":"main","description":"Orders and payments"}`)
 	case strings.HasPrefix(r.URL.Path, "/repos/acme/api/branches/"):
 		b := strings.TrimPrefix(r.URL.Path, "/repos/acme/api/branches/")
 		if !f.branches[b] {
@@ -174,7 +174,7 @@ func TestReadRepository(t *testing.T) {
 	f := &fakeGitHub{installed: true, branches: map[string]bool{"main": true, "master": true}, rules: map[string]bool{"master": true}}
 	c, _ := newClient(t, f)
 	res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev")
-	if !res.OK || !res.State.BranchMissing || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
+	if !res.OK || !res.State.BranchMissing || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" || res.State.Description != "Orders and payments" {
 		t.Fatalf("read: %+v", res)
 	}
 	st, open := res.State.Protection()

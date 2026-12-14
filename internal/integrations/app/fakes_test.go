@@ -212,6 +212,18 @@ func (s *store) SaveRepository(_ context.Context, r domain.Repository) error {
 	return nil
 }
 
+func (s *store) ClearMainRepository(_ context.Context, projectID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, r := range s.repos {
+		if r.ProjectID == projectID {
+			r.Main = false
+			s.repos[id] = r
+		}
+	}
+	return nil
+}
+
 func (s *store) DeleteRepository(_ context.Context, projectID, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -274,9 +274,14 @@ type Repository struct {
 	// TestCommand is run by the runner in the worktree after an implementer's AI CLI (KIN-35): the objective test
 	// evidence of the review loop. "" when none is configured (shown as a gap, never as a pass).
 	TestCommand string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	GitHub      GitHubState // read from GitHub by the App (KIN-28)
+	Role        RepositoryRole
+	// OwnDescription is the Owner's text; nil while GitHub's is used (see Description).
+	OwnDescription *string
+	// Main: planning starts here when a task names no repository; at most one per project.
+	Main      bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	GitHub    GitHubState // read from GitHub by the App (KIN-28)
 }
 
 // NewRepository validates a registration; an empty branch means DefaultIntegrationBranch.

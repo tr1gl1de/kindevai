@@ -279,11 +279,11 @@ func TestChangedIntegrationBranchIsReadFromGitHub(t *testing.T) {
 	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7}}
 	e.deliver(t, app.TopicRepositorySync)
 	cmd := "make test"
-	got, err := e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, "dev", &cmd)
+	got, err := e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, app.RepositoryChange{IntegrationBranch: "dev", TestCommand: &cmd})
 	if err != nil || got.GitHub.Sync.Status != domain.CheckOK {
 		t.Fatalf("same branch: %+v %v", got.GitHub, err)
 	}
-	if got, err = e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, "develop", nil); err != nil || got.GitHub.Sync.Status != domain.CheckPending {
+	if got, err = e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, app.RepositoryChange{IntegrationBranch: "develop"}); err != nil || got.GitHub.Sync.Status != domain.CheckPending {
 		t.Fatalf("new branch: %+v %v", got.GitHub, err)
 	}
 	e.deliver(t, app.TopicRepositorySync)

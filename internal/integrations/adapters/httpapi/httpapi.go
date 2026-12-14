@@ -116,6 +116,10 @@ type Repository struct {
 	FullName          string     `json:"fullName"`
 	IntegrationBranch string     `json:"integrationBranch"`
 	TestCommand       string     `json:"testCommand"`
+	Role              string     `json:"role"`        // "" or one of domain.RepositoryRoles
+	Description       string     `json:"description"` // the Owner's or, with descriptionFromGithub, GitHub's
+	DescriptionFromGH bool       `json:"descriptionFromGithub"`
+	Main              bool       `json:"main"`
 	ProtectedBranches []string   `json:"protectedBranches"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
@@ -154,12 +158,33 @@ type RepositoryRequest struct {
 	Owner             string `json:"owner"`
 	Name              string `json:"name"`
 	IntegrationBranch string `json:"integrationBranch"`
+	Role              string `json:"role,omitempty"`
 }
 
-// BranchRequest changes a repository's integration branch and, when present, its test command (KIN-35).
+// RepositoryBatchRequest registers several repositories, all or none (KIN-323).
+type RepositoryBatchRequest struct {
+	Repositories []RepositoryRequest `json:"repositories"`
+}
+
+// RepositoryBatch is its answer.
+type RepositoryBatch struct {
+	Repositories []Repository `json:"repositories"`
+}
+
+// repositoryError is an error of a batch with the repository it is about.
+type repositoryError struct {
+	httpx.ErrorBody
+	Repository string `json:"repository"`
+}
+
+// BranchRequest changes a repository's integration branch and, when present, its test command (KIN-35), role, description
+// and whether it is the project's main one (KIN-323).
 type BranchRequest struct {
 	IntegrationBranch string  `json:"integrationBranch"`
 	TestCommand       *string `json:"testCommand,omitempty"`
+	Role              *string `json:"role,omitempty"`
+	Description       *string `json:"description,omitempty"`
+	Main              *bool   `json:"main,omitempty"`
 }
 
 // Register mounts the routes.
@@ -173,6 +198,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/integrations", h.project)
 	mux.HandleFunc("PUT /api/projects/{id}/integrations/youtrack", h.bind)
 	mux.HandleFunc("POST /api/projects/{id}/repositories", h.addRepo)
+	mux.HandleFunc("POST /api/projects/{id}/repositories/batch", h.addRepos)
 	mux.HandleFunc("PUT /api/projects/{id}/repositories/{repo}", h.updateRepo)
 	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", h.removeRepo)
 	mux.HandleFunc("PUT /api/integrations/github", h.putGitHub)
@@ -266,7 +292,8 @@ func repoView(r domain.Repository) Repository {
 		unprotected = []string{}
 	}
 	return Repository{ID: r.ID, Owner: r.Owner, Name: r.Name, FullName: r.FullName(), IntegrationBranch: r.IntegrationBranch,
-		TestCommand: r.TestCommand, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		TestCommand: r.TestCommand, Role: string(r.Role), Description: r.Description(),
+		DescriptionFromGH: r.OwnDescription == nil && r.GitHub.Description != "", Main: r.Main, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		GitHub: RepoGitHub{Installed: g.InstallationID != 0, DefaultBranch: g.DefaultBranch, Protection: string(protection),
 			Unprotected: unprotected, NoBranchRules: g.NoBranchRules, BranchMissing: g.BranchMissing, BranchError: g.BranchError, Sync: checkView(g.Sync)}}
 }
@@ -416,12 +443,49 @@ func (h *Handler) addRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repo, err := h.Service.AddRepository(r.Context(), p, r.PathValue("id"),
-		app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch})
+		app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch, Role: req.Role})
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, repoView(repo))
+}
+
+// addRepos registers several repositories at once; an error names the repository it is about.
+func (h *Handler) addRepos(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req RepositoryBatchRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	in := make([]app.RepositoryInput, 0, len(req.Repositories))
+	for _, x := range req.Repositories {
+		in = append(in, app.RepositoryInput{Owner: x.Owner, Name: x.Name, IntegrationBranch: x.IntegrationBranch, Role: x.Role})
+	}
+	repos, err := h.Service.AddRepositories(r.Context(), p, r.PathValue("id"), in)
+	var be *domain.BatchError
+	var ve *domain.ValidationError
+	switch {
+	case errors.As(err, &be) && errors.Is(err, domain.ErrRepositoryExists):
+		httpx.WriteJSON(w, http.StatusConflict, repositoryError{httpx.ErrorBody{Error: "repository_exists",
+			Message: "repository already registered", Field: "repositories"}, be.Repository})
+		return
+	case errors.As(err, &be) && errors.As(err, &ve):
+		httpx.WriteJSON(w, http.StatusUnprocessableEntity, repositoryError{httpx.ErrorBody{Error: "validation", Message: ve.Code,
+			Field: ve.Field}, be.Repository})
+		return
+	case err != nil:
+		h.fail(w, err)
+		return
+	}
+	out := RepositoryBatch{Repositories: make([]Repository, 0, len(repos))}
+	for _, repo := range repos {
+		out.Repositories = append(out.Repositories, repoView(repo))
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
 }
 
 func (h *Handler) updateRepo(w http.ResponseWriter, r *http.Request) {
@@ -433,7 +497,8 @@ func (h *Handler) updateRepo(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	repo, err := h.Service.UpdateRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"), req.IntegrationBranch, req.TestCommand)
+	repo, err := h.Service.UpdateRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"),
+		app.RepositoryChange{IntegrationBranch: req.IntegrationBranch, TestCommand: req.TestCommand, Role: req.Role, Description: req.Description, Main: req.Main})
 	if err != nil {
 		h.fail(w, err)
 		return

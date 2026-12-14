@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { searchIcon } from "../ui/icons";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { page } from "./page";
 
@@ -39,7 +40,7 @@ export function Search({ owner }: { owner: boolean }) {
   return (
     <div className="search">
       <Button variant="ghost" onClick={() => setOpenOn(key)}>
-        <Icon name="search" />
+        <Icon of={searchIcon} />
         <span>{t("nav.search")}</span>{" "}
         <kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>
       </Button>

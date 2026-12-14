@@ -50,6 +50,9 @@ export default defineConfig({
               // KIN-284: what one page uses of them (the audit log's endless list) stays with that page.
               test: /^(?!.*\/(useInfiniteQuery|infiniteQueryObserver|useMutationState)\.js$).*\/node_modules\/(react|react-dom|scheduler|react-router|@tanstack\/query-core|@tanstack\/react-query|i18next|react-i18next|use-sync-external-store|cookie|set-cookie-parser)\//,
             },
+            // KIN-352: what every page draws with, in one file instead of a dozen tiny ones: each file costs its own imports
+            // and a place in the lists of chunks to preload (-1.7 kB of the first visit).
+            { name: "atoms", test: /\/src\/ui\/(Avatar|Badge|Button|Card|Icon|RelativeTime|Skeleton|Spinner|feedback|notify)\.tsx$/, minShareCount: 2 },
           ],
         },
       },

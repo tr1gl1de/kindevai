@@ -4,15 +4,18 @@ paths:
 ---
 # UI/UX rules — published guidelines, not our own inventions (owner, 24.11 and 14.12.2026)
 
-Every rule names its source. A UI change that no rule asks for needs a source of its own in the PR, or it is not made.
+Every rule names its source; the few that are only ours say "house". A UI change that no rule asks for needs a source of
+its own in the PR, or it is not made.
 WCAG 2.2 AA and the ARIA Authoring Practices bind; the others decide where those are silent, in this order: GOV.UK
-(forms, words), Carbon and Primer (data, states), Nielsen (everything else), Apple HIG and Material (touch, phone).
+(forms, words), Carbon and Primer (data, states), Nielsen (everything else), Apple HIG and Material (touch, phone). The
+exceptions are at the end.
 The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 31.
 
 **State and feedback**
 - Show what is happening now, at once; a saved setting that can be tested is tested without being asked, and no two
   places on a page contradict each other. [Nielsen 1][n]
-- Loading, empty, error and success states on every screen. An empty state replaces the list with its filters, says what
+- Loading, empty, error and success states on every screen: skeletons or a spinner with `aria-busy` [Nielsen 1][n]; an error
+  with a retry where trying again can help [Nielsen 9][n]. An empty state replaces the list with its filters, says what
   appears there and offers one action that works now. [Carbon][c-empty]
 - A part that fails says so in its place; the rest of the page stays. Never an empty list for "could not read". [Primer][p-deg]
 - Status = text + icon + colour, never colour alone. [WCAG 1.4.1][w], [Carbon][c-status]. Results are announced by
@@ -27,12 +30,16 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
 - Every string via i18n (EN + RU); a button says what it does, in sentence case. [GOV.UK][g-btn]
 
 **Forms**
-- Visible label above the field, no placeholder instead of it. A hint is one short sentence without links; longer help
-  stands before the fields. [GOV.UK][g-text], [WCAG 3.3.2][w]
+- Visible label above the field; a placeholder may show an example, never stand for the label. A hint is one short sentence
+  without links, under the field; longer help stands before the fields. [GOV.UK][g-text], [WCAG 3.3.2][w]
 - Validate on submit, afterwards live; keep what was typed; the message names the field and stands next to it
-  (`aria-invalid`, `aria-describedby`), with a count in `role="alert"`. [GOV.UK][g-val], [WCAG 3.3.1][w]
-- Do not disable the submit button for missing input, only while submitting. [GOV.UK][g-btn]
-- Offer what we know or can generate (copy button, list to choose from) instead of asking to type it. [Nielsen 5, 6][n], [WCAG 3.3.7][w]
+  (`aria-invalid`, `aria-describedby`), with a count in `role="alert"`; the focus goes to the first wrong field.
+  [GOV.UK][g-val], [WCAG 3.3.1][w], [WAI][wai]
+- Correct `type`, `inputmode` and `autocomplete`. [WCAG 1.3.5][w]
+- Do not disable the submit button for missing input, only while submitting. A control that waits for something else may be
+  disabled when the text beside it says for what (`aria-describedby`). [GOV.UK][g-btn], [Primer][p-deg]
+- Offer what we know or can generate (copy button, list to choose from) instead of asking to type it. [Nielsen 5, 6][n]
+  Never ask twice for the same thing in one flow. [WCAG 3.3.7][w]
 
 **Actions**
 - One primary button per page or dialog. [GOV.UK][g-btn]
@@ -43,16 +50,20 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
 
 **Keyboard, focus, structure**
 - Semantic HTML first, ARIA only by an APG pattern. Everything works by keyboard; focus is visible and not covered;
-  dialogs return it. A skip link; the focus goes to the heading on a route change. [WCAG 2.1.1, 2.4.1, 2.4.7, 2.4.11][w], [APG][a]
+  dialogs return it ([APG][a-dlg]). A skip link. [WCAG 2.1.1, 2.4.1, 2.4.7, 2.4.11][w], [APG][a]
+- The focus goes to the page's heading on a route change. House: no standard covers client-side routing.
+- Every screen passes `axe-core` in its tests (WCAG A and AA).
 - Dragging always has a button that does the same. [WCAG 2.5.7][w]
 
 **Phone and Telegram**
-- Works from 320 px without horizontal scroll. [WCAG 1.4.10][w]. Touch targets 44 × 44 px, pointer 24 × 24. [HIG][h-btn], [WCAG 2.5.8][w]
+- Works from 320 px in one column without horizontal scroll. [WCAG 1.4.10][w]
+- Touch targets 44 × 44 px; 24 × 24 is the floor for a mouse only. [HIG][h-btn], [WCAG 2.5.8][w]
 - Tab bar: 3–5 destinations, icon and word, never actions. [HIG][h-tab], [Material][m-nav]
-- Mini App: Telegram's theme colours, both safe areas, its BackButton. [Telegram][tg]
+- Mini App: Telegram's theme colours (`--tg-theme-*`), both safe areas, its BackButton. [Telegram][tg]
 - Respect `prefers-reduced-motion`. [WCAG 2.3.3, AAA][w]
 
-**Text and icons**
+**Text, colour and icons**
+- Colours, sizes and spacing only from the tokens, in light and dark (`prefers-color-scheme`). House: `frontend.md`.
 - Text contrast 4.5:1, parts of controls 3:1. [WCAG 1.4.3, 1.4.11][w]. Paragraphs: at most 75 characters a line [GOV.UK][g-lay],
   line height at least 1.5, never justified [WCAG 1.4.8, AAA][w]. Nothing below 12 px. [HIG: 11 pt][h-type]
 - Icons come from one set (Lucide through `ui/Icon`), one meaning = one icon; a word stands beside it unless it is close,
@@ -60,10 +71,11 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
 
 **Where the sources disagree**
 - *When to validate:* Carbon on blur, GOV.UK on submit. We follow GOV.UK: an error for an unfinished field disturbs.
+- *Hint:* GOV.UK above the field, Carbon under it. We follow [Carbon][c-text]: the field stays next to its label.
 - *Focus after a failed submit:* GOV.UK moves it to a summary, WAI to the first wrong field. We follow [WAI][wai]: our forms are short.
 - *Touch target:* WCAG 24 px, HIG 44 pt, Material 48 dp. We take 44: it also meets WCAG 2.5.5 (AAA).
 - *Form buttons:* GOV.UK and Carbon left on a page, Carbon right in a dialog. We do the same.
-- *Disabled controls:* Primer never, Carbon on short forms. We follow Primer and GOV.UK.
+- *Submit button of an unfinished form:* Carbon disables it on short forms, GOV.UK does not. We follow GOV.UK.
 
 [w]: https://www.w3.org/TR/WCAG22/
 [a]: https://www.w3.org/WAI/ARIA/apg/patterns/
@@ -81,6 +93,7 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
 [c-empty]: https://carbondesignsystem.com/patterns/empty-states-pattern/
 [c-status]: https://carbondesignsystem.com/patterns/status-indicator-pattern/
 [p-deg]: https://primer.style/product/ui-patterns/degraded-experiences/
+[c-text]: https://carbondesignsystem.com/components/text-input/usage/
 [h-btn]: https://developer.apple.com/design/human-interface-guidelines/buttons
 [h-tab]: https://developer.apple.com/design/human-interface-guidelines/tab-bars
 [h-type]: https://developer.apple.com/design/human-interface-guidelines/typography

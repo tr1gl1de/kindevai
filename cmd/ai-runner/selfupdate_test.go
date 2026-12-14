@@ -51,6 +51,15 @@ func TestSelfUpdateFlags(t *testing.T) {
 	if got := defaultUpdateStateDir(sudomain.ModeUser, "/home/u", "/x"); got != "/x/kindevai-runner-update" {
 		t.Fatalf("user state dir %s", got)
 	}
+	if got := oldUpdateStateDir(sudomain.ModeUser, "/home/u", ""); got != "/home/u/.config/kindevai-runner-update" {
+		t.Errorf("user, systemd before 254: %s", got)
+	}
+	if got := oldUpdateStateDir(sudomain.ModeUser, "/home/u", "/c"); got != "/c/kindevai-runner-update" {
+		t.Errorf("user, systemd before 254, XDG_CONFIG_HOME: %s", got)
+	}
+	if got := oldUpdateStateDir(sudomain.ModeSystem, "/home/u", "/c"); got != "" {
+		t.Errorf("system: %s", got)
+	}
 	if got := defaultUpdateStateDir(sudomain.ModeSystem, "/home/u", "/x"); got != systemUpdateState {
 		t.Fatalf("system state dir %s", got)
 	}

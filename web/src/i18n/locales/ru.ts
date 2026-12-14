@@ -4577,6 +4577,7 @@ export const ru: Messages = {
       integration_youtrack_checked: "YouTrack проверен",
       integration_youtrack_project_bound: "Проект YouTrack привязан",
       integration_youtrack_project_unbound: "Проект YouTrack отвязан",
+      integration_youtrack_board_access: "Изменено, кто видит задачи YouTrack",
       integration_repository_added: "Репозиторий добавлен",
       integration_repository_updated: "Репозиторий изменён",
       integration_repository_removed: "Репозиторий удалён",

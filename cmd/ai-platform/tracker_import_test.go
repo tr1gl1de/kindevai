@@ -176,7 +176,7 @@ func newImportEnv(t testing.TB, issues ...map[string]any) *importEnv {
 	if _, err := integ.Service.ConfigureYouTrack(ctx, owner, srv.URL, "perm:test-token"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := integ.Service.BindYouTrackProject(ctx, owner, "p1", "SHOP"); err != nil {
+	if _, err := integ.Service.BindYouTrackProject(ctx, owner, "p1", "SHOP", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.settings(func(s *trackerhttp.TrackerSettingsRequest) { s.Provider = "local" })

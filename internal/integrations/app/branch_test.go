@@ -166,7 +166,7 @@ func TestLateBranchCreationIsDropped(t *testing.T) {
 		},
 		"another branch": func(t *testing.T, e *ghEnv, r domain.Repository) {
 			t.Helper()
-			if _, err := e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, "develop", nil); err != nil {
+			if _, err := e.svc.UpdateRepository(t.Context(), owner, "p1", r.ID, app.RepositoryChange{IntegrationBranch: "develop"}); err != nil {
 				t.Fatal(err)
 			}
 		},

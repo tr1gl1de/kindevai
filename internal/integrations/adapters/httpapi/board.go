@@ -23,7 +23,10 @@ type BoardHandler struct {
 	// Runs starts the agent (KIN-379); RunLimiter bounds the runs per user, nil = unlimited.
 	Runs       *app.IssueRuns
 	RunLimiter *ratelimit.Limiter
-	Logger     *slog.Logger
+	// Moves moves cards (KIN-381); MoveLimiter bounds them per user, nil = unlimited.
+	Moves       *app.IssueMoves
+	MoveLimiter *ratelimit.Limiter
+	Logger      *slog.Logger
 }
 
 // YouTrackRunChoices is GET …/youtrack/run-choices: what may be chosen before a run.
@@ -98,6 +101,20 @@ type YouTrackIssue struct {
 	Restricted    bool                   `json:"restricted,omitempty"` // only some people see it in YouTrack; the Owner alone gets it
 	Task          *YouTrackIssueTask     `json:"task,omitempty"`
 	Blockers      []YouTrackIssueBlocker `json:"blockers,omitempty"`
+	Move          *YouTrackMove          `json:"move,omitempty"`
+}
+
+// YouTrackMove is a card somebody moved (KIN-381): on its way to YouTrack, or refused with the code of the failure and, when
+// there is one, YouTrack's own sentence (untrusted).
+type YouTrackMove struct {
+	To      string `json:"to"`
+	Refused string `json:"refused,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// YouTrackMoveRequest is POST …/youtrack/issues/{issue}/move: a state of the board's columns.
+type YouTrackMoveRequest struct {
+	State string `json:"state"`
 }
 
 // YouTrackIssueTask is the agents' task of an issue.
@@ -217,6 +234,7 @@ func (h *BoardHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/issues/{issue}", h.issue)
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/run-choices", h.runChoices)
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/issues/{issue}/run", h.run)
+	mux.HandleFunc("POST /api/projects/{id}/youtrack/issues/{issue}/move", h.move)
 }
 
 func (h *BoardHandler) fail(w http.ResponseWriter, err error) {
@@ -247,6 +265,9 @@ func boardIssueView(c app.BoardCard) YouTrackIssue {
 		AssigneeName: c.AssigneeName, Tags: c.Tags, UpdatedAt: time.UnixMilli(c.Updated).UTC(), Resolved: c.Resolved, Restricted: c.Restricted}
 	if v.Tags == nil {
 		v.Tags = []string{}
+	}
+	if c.Move != nil {
+		v.Move = &YouTrackMove{To: c.Move.To, Refused: c.Move.Refused, Detail: c.Move.Detail}
 	}
 	if c.Work != nil {
 		v.Task = &YouTrackIssueTask{ID: c.Work.Task.ID, State: c.Work.Task.State, BlockReason: c.Work.Task.BlockReason}
@@ -418,6 +439,27 @@ func (h *BoardHandler) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, YouTrackRunResult{TaskID: s.TaskID, Created: s.Created, Planned: s.Planned, Active: s.Active, Waits: s.Waits})
+}
+
+// move answers before YouTrack does: the board says what became of it.
+func (h *BoardHandler) move(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if h.MoveLimiter != nil && !h.MoveLimiter.Allow(p.UserID) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
+		return
+	}
+	var req YouTrackMoveRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.Moves.Move(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), req.State); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h *BoardHandler) access(w http.ResponseWriter, r *http.Request) {

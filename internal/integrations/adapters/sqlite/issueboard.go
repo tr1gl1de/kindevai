@@ -144,6 +144,16 @@ func (r *Repository) PutBoardIssues(ctx context.Context, projectID string, issue
 		}
 		changed += n
 	}
+	if changed > 0 { // KIN-381: a card somebody moved waits for YouTrack's answer in its new place
+		// A refusal is over once the issue has changed in YouTrack.
+		if _, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM youtrack_moves WHERE project_id = ?1 AND refused <> '' AND EXISTS (SELECT 1 FROM youtrack_issues i
+			WHERE i.project_id = ?1 AND i.issue_id = youtrack_moves.issue_id AND i.state <> youtrack_moves.from_state)`, projectID); err != nil {
+			return changed, fmt.Errorf("saving youtrack issue: %w", err)
+		}
+		if err := r.showMoves(ctx, projectID); err != nil {
+			return changed, err
+		}
+	}
 	return changed, nil
 }
 

@@ -72,7 +72,15 @@ function toCard(i: YouTrackIssue): IssueCard {
 }
 
 /** YouTrack's answer as the board the built-in tracker's components draw. */
-export function toBoard(projectId: string, b: YouTrackBoard, words: { other: string; noState: string; restricted: string }): Board {
+export interface BoardWords {
+  other: string;
+  noState: string;
+  restricted: string;
+  moving: string;
+  refused: (code: string, detail?: string) => string;
+}
+
+export function toBoard(projectId: string, b: YouTrackBoard, words: BoardWords): Board {
   const open = b.columns.filter((c) => !c.resolved);
   const columns = b.columns.map((c, position): BoardColumn => ({
     id: c.id,
@@ -90,8 +98,29 @@ export function toBoard(projectId: string, b: YouTrackBoard, words: { other: str
     provider: "youtrack",
     version: 0,
     columns,
-    issues: b.issues.map(toCard),
+    issues: b.issues.map((i) => ({
+      ...toCard(i),
+      moving: i.move && !i.move.refused ? words.moving : undefined,
+      moveRefused: i.move?.refused ? words.refused(i.move.refused, i.move.detail) : undefined,
+    })),
     labels: [{ id: RESTRICTED, name: words.restricted, color: "" }, ...tags.map((name) => ({ id: name, name, color: "" }))],
     doneTruncated: false,
   };
 }
+
+/** The board's answer with an issue in another column, until the server's own has it. */
+export function moveIssue(b: YouTrackBoard, issueId: string, columnId: string): YouTrackBoard {
+  const moving = b.issues.find((i) => i.id === issueId);
+  const state = b.columns.find((c) => c.id === columnId)?.states[0];
+  if (!moving || state === undefined || moving.columnId === columnId) return b;
+  const by = (id: string) => (id === moving.columnId ? -1 : id === columnId ? 1 : 0);
+  return {
+    ...b,
+    columns: b.columns.map((c) => ({ ...c, count: c.count + by(c.id), shown: c.shown + by(c.id) })),
+    issues: [{ ...moving, columnId, state, move: { to: state } }, ...b.issues.filter((i) => i !== moving)],
+  };
+}
+
+/** Why YouTrack did not take a move, as one of the sentences we have. */
+export const refusalKind = (code: string): "rule" | "rights" | "gone" | "away" =>
+  code === "unauthorized" || code === "not_configured" ? "rights" : code === "not_found" || code === "http_404" ? "gone" : /^http_4\d\d$/.test(code) ? "rule" : "away";

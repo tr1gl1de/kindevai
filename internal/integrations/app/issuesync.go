@@ -88,6 +88,8 @@ type IssueSync struct {
 	Client     SyncClient
 	Outbox     Outbox
 	Store      WriteStore
+	// Moves (optional) hears what became of the cards people moved (KIN-381).
+	Moves MoveOutcomes
 	// Tx (optional) records a delivery's outcome and its alert atomically.
 	Tx  TxRunner
 	Now func() time.Time
@@ -103,7 +105,17 @@ func (s *IssueSync) maxAttempts() int {
 	return messaging.Config{}.WithDefaults().MaxAttempts
 }
 
+// MoveOutcomes hears what became of a card's move. Both run after the delivery's own outcome is stored. MoveRefused with
+// DeadCode runs in the transaction that buries the message, so it may not call YouTrack.
+type MoveOutcomes interface {
+	// MoveTaken: YouTrack set the state (and may have changed more: a workflow has the last word).
+	MoveTaken(ctx context.Context, projectID, issueID, key string) error
+	// MoveRefused: it did not, for good. cause may be nil.
+	MoveRefused(ctx context.Context, projectID, issueID, key, code string, cause error) error
+}
+
 type writePayload struct {
+	Move      bool             `json:"move,omitempty"` // KIN-381: a person moved the card; no task, no alert
 	Kind      domain.WriteKind `json:"kind"`
 	TaskID    string           `json:"taskId"`
 	ProjectID string           `json:"projectId,omitempty"` // KIN-107: the project of the failure alert
@@ -164,6 +176,11 @@ func (s *IssueSync) State(ctx context.Context, key, taskID, projectID, issueID, 
 		Command: cmd}, "")
 }
 
+// Move enqueues the state a person gave an issue on the board (KIN-381), in order with the writes of the issue's task.
+func (s *IssueSync) Move(ctx context.Context, key, projectID, issueID, command string) error {
+	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, Move: true, ProjectID: projectID, Issue: issueID, Command: command}, "")
+}
+
 // Article enqueues a Knowledge Base section (replaced or added) for the task.
 func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID, articleID, section, content string) error {
 	code := ""
@@ -189,7 +206,7 @@ func (s *IssueSync) Publication(ctx context.Context, taskID string) (domain.Publ
 // payload over the outbox limit) is recorded as failed instead: the write-back never fails the task change that
 // asked for it. Only storage errors are returned.
 func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, reject string) error {
-	if key == "" || len(key) > maxWriteKey || p.TaskID == "" {
+	if key == "" || len(key) > maxWriteKey || p.TaskID == "" && !p.Move {
 		return &domain.ValidationError{Field: "key", Code: "invalid"}
 	}
 	if id, err := domain.NewIssueID(p.Issue); reject == "" && (err != nil || id != p.Issue) {
@@ -205,6 +222,9 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	b := bytes.TrimSpace(buf.Bytes())
 	if reject == "" && len(b) > messaging.MaxPayloadBytes {
 		reject = "too_large"
+	}
+	if reject != "" && p.Move {
+		return &domain.ValidationError{Field: "state", Code: reject} // the person is there to be told
 	}
 	now := s.now()
 	target, order := "", IssueOrderingKey(p.Issue)
@@ -241,11 +261,14 @@ func (s *IssueSync) HandleDead(ctx context.Context, d messaging.Delivery, _ erro
 		p = writePayload{} // undecodable: fail the write without an alert (its project is unknown)
 	}
 	moved, err := s.Store.MoveIssueWrite(ctx, d.Key, domain.WritePending, domain.WriteFailed, DeadCode, d.Attempt, s.now())
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && !moved) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
+	}
+	if p.Move { // also when it was sent and only its end could not be stored: no card waits for ever
+		return s.moveRefused(ctx, p, d.Key, DeadCode, nil)
+	}
+	if err != nil || !moved {
+		return nil
 	}
 	return s.alertFailed(ctx, d.Key, p, DeadCode)
 }
@@ -283,7 +306,17 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		return nil
+		return s.moveTaken(ctx, p, d.Key) // a newer change of the state decides: the card shows what YouTrack has
+	}
+	if p.Move {
+		// Sent already, only its end could not be stored: sending it again might undo what came after it.
+		sent, err := s.Store.MoveIssueWrite(ctx, d.Key, domain.WritePublished, domain.WritePublished, "", d.Attempt, s.now())
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if sent {
+			return s.moveTaken(ctx, p, d.Key)
+		}
 	}
 	if overtaken && p.Kind == domain.WriteComment {
 		p.Text = delayedNote(p.At) + p.Text // YouTrack cannot reorder comments: say this one is late
@@ -307,6 +340,12 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	}
 	if err != nil {
 		return s.classify(ctx, d, p, err)
+	}
+	if p.Move {
+		if err := s.Store.MarkIssueWrite(ctx, d.Key, domain.WritePublished, "", d.Attempt, s.now()); err != nil {
+			return err
+		}
+		return s.moveTaken(ctx, p, d.Key)
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.Store.MarkIssueWrite(ctx, d.Key, domain.WritePublished, "", d.Attempt, s.now()); err != nil {
@@ -335,7 +374,7 @@ func (s *IssueSync) inTx(ctx context.Context, fn func(ctx context.Context) error
 // alertFailed raises the Alert Center's project alert of a failed write (KIN-107). A write enqueued before the
 // payload carried its project raises none.
 func (s *IssueSync) alertFailed(ctx context.Context, key string, p writePayload, code string) error {
-	if p.ProjectID == "" {
+	if p.ProjectID == "" || p.Move {
 		return nil
 	}
 	// The key is unique per failure: a write that fails again after a retry raises the alert again (KIN-108).
@@ -425,10 +464,27 @@ func (s *IssueSync) fail(ctx context.Context, d messaging.Delivery, p writePaylo
 		}
 		return s.alertFailed(ctx, d.Key, p, code)
 	})
+	if err == nil && p.Move {
+		err = s.moveRefused(ctx, p, d.Key, code, cause)
+	}
 	if err != nil {
 		return fmt.Errorf("recording failure %s: %w", code, err)
 	}
 	return messaging.Permanent(cause)
+}
+
+func (s *IssueSync) moveTaken(ctx context.Context, p writePayload, key string) error {
+	if s.Moves == nil || !p.Move {
+		return nil
+	}
+	return s.Moves.MoveTaken(ctx, p.ProjectID, p.Issue, key)
+}
+
+func (s *IssueSync) moveRefused(ctx context.Context, p writePayload, key, code string, cause error) error {
+	if s.Moves == nil {
+		return nil
+	}
+	return s.Moves.MoveRefused(ctx, p.ProjectID, p.Issue, key, code, cause)
 }
 
 // classify fails permanently on what a retry cannot fix; anything else stays pending with its error and is retried.

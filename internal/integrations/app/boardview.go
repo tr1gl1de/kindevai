@@ -80,6 +80,8 @@ type BoardReader interface {
 	BoardIssueList(ctx context.Context, projectID string, s BoardSelect, offset, limit int) ([]domain.BoardIssue, error)
 	StoredBoardIssue(ctx context.Context, projectID, issueID string) (domain.BoardIssue, error) // domain.ErrNotFound
 	BoardFacets(ctx context.Context, projectID string, restricted bool, limit int) (BoardFacets, error)
+	// BoardMoves returns the cards whose move is on its way or was refused, by issue id (KIN-381).
+	BoardMoves(ctx context.Context, projectID string) (map[string]domain.IssueMove, error)
 	// HurryBoard has the board read at the next tick, unless YouTrack asked for a pause.
 	HurryBoard(ctx context.Context, projectID string) error
 }
@@ -158,6 +160,7 @@ type BoardCard struct {
 	domain.BoardIssue
 	ColumnID string
 	Work     *IssueWork
+	Move     *domain.IssueMove
 }
 
 // BoardList is a page of the list.
@@ -175,6 +178,7 @@ type opened struct {
 	status    BoardStatus
 	sync      domain.BoardSync
 	work      map[string]IssueWork
+	moves     map[string]domain.IssueMove
 }
 
 // open checks that the actor may see the project's YouTrack issues. Somebody outside the project learns nothing.
@@ -223,7 +227,10 @@ func (b *Boards) open(ctx context.Context, actor auth.Principal, projectID strin
 			o.status.Read = s.PassSkip
 		}
 	}
-	o.work, err = b.Work.IssueWork(ctx, projectID)
+	if o.work, err = b.Work.IssueWork(ctx, projectID); err != nil {
+		return o, err
+	}
+	o.moves, err = b.Store.BoardMoves(ctx, projectID)
 	return o, err
 }
 
@@ -252,6 +259,9 @@ func (o opened) card(i domain.BoardIssue, column string) BoardCard {
 	c := BoardCard{BoardIssue: i, ColumnID: column}
 	if w, ok := o.work[i.ID]; ok {
 		c.Work = &w
+	}
+	if m, ok := o.moves[i.ID]; ok {
+		c.Move = &m
 	}
 	return c
 }

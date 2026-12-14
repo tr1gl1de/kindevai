@@ -139,16 +139,7 @@ textarea.code-value {
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-}
-.choice-list .check {
-  padding-block: var(--space-4);
   overflow-wrap: anywhere;
-}
-.choice-list .check input {
-  flex: none;
-}
-.choice-list .check[data-disabled] {
-  color: var(--muted);
 }
 .choice-other {
   justify-self: start;

@@ -1,4 +1,5 @@
 import { useId, type ReactNode, type Ref } from "react";
+import { Checkbox, Radio } from "../../ui/Choice";
 
 export interface Choice {
   id: string;
@@ -23,17 +24,15 @@ export function ChoiceList({ label, kind, choices, selected, error, ref, onChang
   onChange: (id: string, on: boolean) => void;
 }) {
   const id = useId();
+  const Line = kind === "radio" ? Radio : Checkbox;
   return (
     <fieldset ref={ref} tabIndex={-1} className="choice-list" aria-describedby={error ? `${id}-error` : undefined}>
       <legend>{label}</legend>
       <div className="choice-list-items">
         {choices.map((c) => (
-          <label key={c.id} className="check" data-disabled={c.disabled || undefined}>
-            <input type={kind} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onChange={(e) => onChange(c.id, e.target.checked)} />
-            <span>
-              {c.title} {c.note && <span className="muted small">{c.note}</span>}
-            </span>
-          </label>
+          <Line key={c.id} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onChange={(e) => onChange(c.id, e.target.checked)}>
+            {c.title} {c.note && <span className="muted small">{c.note}</span>}
+          </Line>
         ))}
       </div>
       {error && (

@@ -84,10 +84,20 @@ export function RepositoryList({ project, repositories }: { project: Project; re
       await update.mutateAsync({ repoId: r.id, integrationBranch: r.integrationBranch, main });
       notify(t(main ? "repositories.mainSet" : "repositories.mainCleared", { repo: r.fullName }));
     });
-  const refreshAll = () =>
-    attempt(async () => {
-      for (const r of repositories) if (r.github?.sync.status !== "pending") await sync.mutateAsync(r.id);
-    });
+  async function refreshAll() {
+    setError(undefined);
+    const failed: string[] = [];
+    let why = "";
+    for (const r of repositories.filter((x) => x.github?.sync.status !== "pending")) {
+      try {
+        await sync.mutateAsync(r.id);
+      } catch (err) {
+        failed.push(r.fullName);
+        why = errorMessage(t, err);
+      }
+    }
+    if (failed.length) setError(`${failed.join(", ")}: ${why}`);
+  }
 
   const roleName = (r: ProjectRepository) => (r.role ? t(`repositories.role_${r.role}`) : "");
   const q = query.toLowerCase();
@@ -154,10 +164,16 @@ export function RepositoryList({ project, repositories }: { project: Project; re
     return text ? [{ r, text }] : [];
   });
 
+  const reading = repositories.filter((r) => r.github?.sync.status === "pending").length;
+
   return (
     <>
       <div ref={top}>
         <FormAlert message={error} />
+        {/* A badge in a row changes silently: how the reading goes is said here. */}
+        <output className="visually-hidden">
+          {reading > 0 ? t("repositories.readingCount", { count: reading }) : problems.length > 0 ? t("repositories.problemCount", { count: problems.length }) : t("repositories.noProblems")}
+        </output>
       </div>
       {problems.length > 0 && (
         <div className="card warn repo-problems">

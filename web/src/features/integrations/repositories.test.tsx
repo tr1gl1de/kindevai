@@ -67,6 +67,25 @@ describe("adding repositories (KIN-324)", () => {
     expect(await screen.findByRole("cell", { name: /^acme\/worker/ })).toBeInTheDocument();
   });
 
+  it("counts what the search hides, and takes one typed by hand", async () => {
+    const state = panel([], Array.from({ length: 12 }, (_, i) => `acme/part-${i}`));
+    await renderApp("/projects/p1/repositories");
+    const user = userEvent.setup();
+    await user.click(within(await section()).getByRole("button", { name: "Add repositories" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repositories" });
+    await user.click(await within(dialog).findByRole("checkbox", { name: "acme/part-3" }));
+    await fill(user, within(dialog).getByRole("searchbox"), "part-7");
+    expect(await within(dialog).findByText("1 chosen Hidden by the search: 1.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Enter the owner and the name instead" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add repository" }));
+    expect(within(dialog).getByLabelText("Owner")).toHaveFocus();
+    await fill(user, within(dialog).getByLabelText("Owner"), "acme");
+    await fill(user, within(dialog).getByLabelText("Repository"), "hidden");
+    await user.click(within(dialog).getByRole("button", { name: "Add repository" }));
+    await expectStatus("acme/hidden added.");
+    expect(state.batch).toEqual([[{ owner: "acme", name: "hidden", integrationBranch: "dev" }]]);
+  });
+
   it("names the repository that stands in the way and keeps the choice", async () => {
     const state = panel([], ["acme/web", "acme/worker"]);
     state.answer = HttpResponse.json({ error: "repository_exists", message: "x", field: "repositories", repository: "acme/web" }, { status: 409 });
@@ -77,7 +96,7 @@ describe("adding repositories (KIN-324)", () => {
     await user.click(await within(dialog).findByRole("checkbox", { name: "acme/web" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "acme/worker" }));
     await user.click(within(dialog).getByRole("button", { name: "Add 2 repositories" }));
-    expect(await within(dialog).findByText(/acme\/web already belongs to a project/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/acme\/web is registered already/)).toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: "acme/worker" })).toBeChecked();
   });
 });
@@ -93,7 +112,7 @@ describe("the list of repositories (KIN-324)", () => {
     expect(await within(list).findAllByRole("row")).toHaveLength(21);
     expect(within(list).getAllByText(/does not offer branch rules/)).toHaveLength(1);
     expect(within(list).getByText(/This concerns acme\/service-1, acme\/service-2, acme\/service-3 and 16 more\./)).toBeInTheDocument();
-    expect(within(list).getByText(/acme\/service-20 has no branch|no branch .*dev.*acme\/service-20/i)).toBeInTheDocument();
+    expect(within(list).getByText(/^acme\/service-20 has no branch “dev” yet/)).toBeInTheDocument();
     expect(within(list).getAllByText("Ready")).toHaveLength(19); // told above, not on every row
     await expectAccessible(container);
     const user = userEvent.setup();
@@ -148,6 +167,15 @@ describe("the list of repositories (KIN-324)", () => {
     await user.click(await screen.findByRole("button", { name: "More actions: acme/api" }));
     expect(screen.queryByRole("menuitem", { name: /main repository/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/No main repository is chosen/)).not.toBeInTheDocument();
+  });
+
+  it("goes on refreshing after a failure and names it", async () => {
+    const state = panel([repo("api"), repo("web")]);
+    server.use(http.post("/api/projects/p1/repositories/api/sync", () => HttpResponse.json({ error: "internal", message: "x" }, { status: 500 })));
+    await renderApp("/projects/p1/repositories");
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh all from GitHub" }));
+    expect(await screen.findByText(/^acme\/api: /)).toBeInTheDocument();
+    expect(state.syncs).toEqual(["web"]);
   });
 
   it("refreshes all of them, in Russian too", async () => {

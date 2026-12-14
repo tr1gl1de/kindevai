@@ -38,8 +38,9 @@ export function RepositoryForm({ project, repo, onDone }: { project: Project; re
         repoId: repo.id,
         integrationBranch: values.integrationBranch.trim(),
         testCommand: values.testCommand.trim(),
-        role: values.role as RepositoryRole | "",
-        // One line: a pasted line break is a space. Untouched text is not sent, so GitHub's keeps following GitHub.
+        // What was not touched is not sent: GitHub's description keeps following GitHub, a role this page does not know stays.
+        ...(values.role !== start.role && { role: values.role as RepositoryRole | "" }),
+        // One line: a pasted line break is a space.
         ...(values.description !== start.description && { description: values.description.replace(/\s+/g, " ").trim() }),
       });
       notify(t("repositories.saved", { repo: r.fullName }));

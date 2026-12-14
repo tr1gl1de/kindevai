@@ -42,6 +42,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
       const added = here.has(r.fullName.toLowerCase());
       return { id: r.fullName, title: r.fullName, disabled: added, note: added ? t("repositories.alreadyHere") : undefined };
     });
+  const unseen = chosen.filter((id) => !choices.some((c) => c.id === id)).length; // ticked, then hidden by the search
 
   async function submit() {
     setFormError(undefined);
@@ -66,7 +67,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
       if (err.code === "repository_exists") show({ [place]: byHand ? t("integrations.repoExists") : t("repositories.existsElsewhere", { repo }) });
       else if (err.code === "validation" && err.field === "integrationBranch") show({ integrationBranch: fieldError(t, err.detail) });
       else if (err.code === "validation" && byHand && (err.field === "owner" || err.field === "name")) show({ [err.field]: fieldError(t, err.detail) });
-      else if (err.code === "validation" && !byHand) show({ repositories: `${repo}: ${fieldError(t, err.detail)}` });
+      else if (err.code === "validation" && !byHand) show({ repositories: [repo, fieldError(t, err.detail)].filter(Boolean).join(": ") });
       else setFormError(errorMessage(t, err));
     }
   }
@@ -120,6 +121,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
           {choices.length === 0 && <p className="muted">{t("repositories.noMatch", { query })}</p>}
           <p className="muted small" aria-live="polite">
             {t("repositories.chosen", { count: chosen.length })}
+            {unseen > 0 && ` ${t("repositories.chosenHidden", { count: unseen })}`}
           </p>
         </>
       )}

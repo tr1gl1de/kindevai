@@ -30,7 +30,7 @@ click **Add repositories**.
 |---|---|---|---|---|
 | 1 | **Repositories the GitHub App can reach** | Tick one or several, up to 50 at once | `acme/online-shop` | The list shows what your GitHub App may reach |
 | 2 | **Integration branch** | The branch that receives the agents' work, the same for all you tick | `dev` | It must exist on GitHub. `main` and `master` are refused |
-| 3 | **Add repository** | Click it | | |
+| 3 | **Add repository** | Click it. With several ticked it says how many, for example **Add 3 repositories** | | |
 
 **You should see** the repositories in the table. Either all of them are added or none: if one already belongs to a
 project, the form names it.

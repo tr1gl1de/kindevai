@@ -846,6 +846,8 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 // the integration branch, which the pull request cannot change, has check runs on its tip or GitHub Actions workflows.
 type PullRequestCheck struct {
 	Clean, NotGreen, Unknown, HasCI bool
+	// Conflict with the base; Blocked by a rule (a required review or check, a branch behind its base); Merged by somebody.
+	Conflict, Blocked, Merged bool
 }
 
 // CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
@@ -866,7 +868,9 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 		return PullRequestCheck{}, fmt.Errorf("pull request #%d: %w", in.Number, domain.ErrHeadMoved)
 	}
 	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
-		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == ""}
+		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == "",
+		Conflict: pr.MergeableState == "dirty", Merged: pr.Merged,
+		Blocked: pr.MergeableState == "blocked" || pr.MergeableState == "behind" || pr.MergeableState == "draft"}
 	base := r.IntegrationBranch
 	if base == "" {
 		base = domain.DefaultIntegrationBranch

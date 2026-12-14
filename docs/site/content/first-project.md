@@ -48,6 +48,15 @@ Tell them apart, so that people and the AI planner know which one to use:
    or two sentences about what it does and who uses it. Until you write one, the description from GitHub is used.
 2. In the row of the repository where most tasks start, open **…** and choose **Make it the main repository**.
 
+How one task goes through several repositories:
+
+- The plan says which repositories it changes and why, before you approve it. **Start in repository** on a card or a new
+  task sets the one the agent reads first.
+- Each repository gets its own pull request. They name each other and the order.
+- Nothing is merged until CI is green on **all** of them. Then they are merged one after the other.
+- GitHub cannot merge several repositories at once. If a later merge fails, the task's page says what is merged, what is not
+  and what you can do.
+
 A problem that stops the work, such as a missing integration branch, stands above the table. **Find a repository** appears
 once there are more than eight.
 

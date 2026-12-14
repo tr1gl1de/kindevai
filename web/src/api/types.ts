@@ -1489,6 +1489,10 @@ export interface PullRequest {
   ciDetail?: string;
   ciRound?: number;
   ciMaxRounds?: number;
+  /** It belongs to the task's current run (KIN-327). */
+  current?: boolean;
+  /** The first merge waits until every pull request of the task is ready; mergeError says for which. */
+  mergeWaitsForOthers?: boolean;
   /** The head has had no check run at all since then (a repository without CI, KIN-105). */
   ciNoChecksSince?: string;
   /** Minutes without any check run after which the task is blocked rather than merged. */

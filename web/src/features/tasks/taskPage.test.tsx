@@ -88,6 +88,46 @@ const held = (): BlockerList => ({ ...none, blockers: [{ id: "b1", kind: "ci_fai
 beforeEach(() => vi.mocked(devBuild).mockReturnValue(false));
 
 describe("task header (KIN-159)", () => {
+  describe("a task over several repositories (KIN-327)", () => {
+    const api = pr({ repository: "acme/api", number: 7, current: true, ci: "passed", merge: "waiting", mergeError: "waits for the other pull requests of the task: acme/web#8 (CI has not finished)", mergeWaitsForOthers: true });
+    const web = pr({ repository: "acme/web", number: 8, current: true, branch: "kindevai/t1-web", url: "https://github.com/acme/web/pull/8", ci: "pending", merge: undefined, mergeError: undefined });
+    const task = (pullRequests: PullRequest[]) => base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1 }, pullRequests });
+
+    it("says that nothing is merged before all are green, in Russian too", async () => {
+      page(task([api, web]));
+      const { container } = await renderApp("/tasks/t1#ci", "ru");
+      expect(await screen.findByText(/первый — только когда CI зелёный на всех/)).toBeInTheDocument();
+      expect(screen.getByText(/Слияние ждёт остальные пул-реквесты задачи/)).toBeInTheDocument();
+      expect(container).not.toHaveTextContent("CI has not finished"); // the server's English reason
+    });
+
+    it("says what is merged, what is not and what to do after a later merge failed", async () => {
+      page(task([{ ...api, merge: "merged", mergeSha: "d".repeat(40), mergeError: undefined, mergeWaitsForOthers: undefined }, { ...web, ci: "passed", merge: "failed", mergeError: "conflict" }]));
+      const { container } = await renderApp("/tasks/t1#ci");
+      const partly = await screen.findByRole("region", { name: "Only a part is merged: 1 of 2" });
+      expect(within(partly).getByText("acme/api#7")).toBeInTheDocument();
+      expect(within(partly).getByText("acme/web#8")).toBeInTheDocument();
+      expect(partly).toHaveTextContent(/Retry merge.*Merge the pull request on GitHub yourself.*revert the merged pull requests/);
+      await expectAccessible(container);
+    });
+
+    it("names Resume, not Retry merge, when CI turned red after the first merge", async () => {
+      page(task([{ ...api, merge: "merged", mergeWaitsForOthers: undefined }, { ...web, ci: "failed" }]));
+      await renderApp("/tasks/t1#ci");
+      const partly = await screen.findByRole("region", { name: "Only a part is merged: 1 of 2" });
+      expect(partly).toHaveTextContent(/fix CI and choose Resume/);
+      expect(partly).not.toHaveTextContent(/Retry merge/);
+    });
+
+    it("says nothing of the kind for one repository or an earlier run", async () => {
+      page(task([{ ...api, merge: "merged" }, { ...api, number: 9, branch: "b2", merge: "failed", mergeWaitsForOthers: undefined }, { ...web, current: false }]));
+      await renderApp("/tasks/t1#ci");
+      expect(await screen.findByRole("heading", { name: "Pull requests" })).toBeInTheDocument();
+      expect(screen.queryByText(/merged together/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: /Only a part/ })).not.toBeInTheDocument();
+    });
+  });
+
   it("shows the repositories the plan changes with their reasons (KIN-325)", async () => {
     const common = { capabilities: [], dependsOn: [], scope: ["src"], role: "implementer" as const };
     page(base({ task: { ...base().task, state: "AWAITING_APPROVAL", planRevision: 1 }, revision: {

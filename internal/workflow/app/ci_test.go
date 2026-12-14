@@ -18,11 +18,15 @@ type fakeCI struct {
 	status   map[string]CIStatus
 	statErr  error
 	mergeErr error
-	merges   []MergeRequest
-	check    PullRequestCheck
-	onCheck  func()
-	onStatus func()
-	onMerge  func()
+	// KIN-327: by repository, before check and mergeErr.
+	checks    map[string]PullRequestCheck
+	checkErrs map[string]error
+	mergeErrs map[string]error
+	merges    []MergeRequest
+	check     PullRequestCheck
+	onCheck   func()
+	onStatus  func()
+	onMerge   func()
 }
 
 func (f *fakeCI) set(head string, s CIStatus) {
@@ -56,15 +60,24 @@ func (f *fakeCI) MergePullRequest(_ context.Context, r MergeRequest) (string, er
 	if f.onMerge != nil {
 		f.onMerge()
 	}
+	if err := f.mergeErrs[r.Repository]; err != nil {
+		return "", err
+	}
 	if f.mergeErr != nil {
 		return "", f.mergeErr
 	}
 	return "merge-" + r.HeadSHA, nil
 }
 
-func (f *fakeCI) CheckPullRequest(context.Context, MergeRequest) (PullRequestCheck, error) {
+func (f *fakeCI) CheckPullRequest(_ context.Context, r MergeRequest) (PullRequestCheck, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.checkErrs[r.Repository]; err != nil {
+		return PullRequestCheck{}, err
+	}
+	if c, ok := f.checks[r.Repository]; ok {
+		return c, nil
+	}
 	if f.onCheck != nil {
 		f.onCheck()
 	}
@@ -192,6 +205,8 @@ func (e ciEnv) drain(t *testing.T) error {
 				h = e.svc.HandleMerge
 			case TopicReleasePullRequest:
 				h = e.svc.HandleReleasePullRequest
+			case TopicPullRequestLinks:
+				h = e.svc.HandlePullRequestLinks
 			default:
 				continue
 			}

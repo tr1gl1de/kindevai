@@ -609,3 +609,44 @@
 .issue-history li p {
   margin: 0;
 }
+
+/* ---- the issues of a project's YouTrack (KIN-380): they follow their own place, not the window */
+.youtrack-issues {
+  min-width: 0;
+}
+.youtrack-status {
+  display: grid;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+.youtrack-status p {
+  margin: 0;
+  max-width: var(--width-text);
+}
+.youtrack-status-line {
+  align-items: center;
+}
+.youtrack-note {
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.youtrack-note .button {
+  margin-top: var(--space-8);
+}
+.youtrack-note-icon {
+  flex: none;
+}
+.youtrack-view {
+  margin-bottom: var(--space-12);
+}
+.youtrack-read-at {
+  margin-top: var(--space-12);
+}
+.youtrack-pages {
+  align-items: center;
+  margin-top: var(--space-12);
+}

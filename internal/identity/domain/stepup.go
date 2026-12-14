@@ -221,6 +221,14 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "больше не спрашивать вас о каждом шаге задачи " + scope.Target()
 	case scope.Action() == "autonomy_task":
 		what = "stop asking you about every step of task " + scope.Target()
+	case scope.Action() == "member_starts" && ru: // KIN-384
+		what = "разрешить участникам проекта " + scope.Target() + " запускать агентов"
+	case scope.Action() == "member_starts":
+		what = "let the members of project " + scope.Target() + " start agents"
+	case scope.Action() == "member_starts_notice" && ru:
+		what = "разрешить участникам запускать агентов в перечисленных проектах"
+	case scope.Action() == "member_starts_notice":
+		what = "let members start agents in the listed projects"
 	case scope.Action() == "read_access" && ru: // KIN-329
 		what = "разрешить агентам, а значит и провайдеру ИИ, читать код всех репозиториев проекта " + scope.Target()
 	case scope.Action() == "read_access":

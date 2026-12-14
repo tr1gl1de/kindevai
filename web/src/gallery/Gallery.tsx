@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Segmented } from "../ui/Segmented";
 import { Atoms } from "./Atoms";
+import { Icons } from "./Icons";
 import { Molecules } from "./Molecules";
 import { Navigation } from "./Navigation";
 import { Organisms } from "./Organisms";
@@ -9,8 +10,8 @@ import { strings } from "./strings";
 import { showTheme, THEMES, type GalleryTheme } from "./theme";
 import "./gallery.css";
 
-/** The map of the sections, then one page per layer of the interface (test/layers.ts); the address keeps it: gallery.html?layer=molecules. */
-const PAGES = { navigation: Navigation, atoms: Atoms, molecules: Molecules, organisms: Organisms } as const;
+/** The map of the sections, the icons, then one page per layer of the interface (test/layers.ts); the address keeps it: gallery.html?layer=molecules. */
+const PAGES = { navigation: Navigation, icons: Icons, atoms: Atoms, molecules: Molecules, organisms: Organisms } as const;
 type Layer = keyof typeof PAGES;
 const fromAddress = (): Layer => {
   const layer = new URLSearchParams(location.search).get("layer");

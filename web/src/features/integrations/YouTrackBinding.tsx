@@ -1,10 +1,12 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { Project } from "../../api/types";
+import type { BoardAccess, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { FormAlert, Loading } from "../../ui/feedback";
+import { Radio } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { FilterText } from "../../ui/FilterBar";
 import { FormDialog } from "../../ui/FormDialog";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -25,7 +27,13 @@ const SEARCH_FROM = 8;
  * Links the project to one of the YouTrack projects the token can see (KIN-322). The list is read again when the dialog
  * opens; a short name can also be typed, which is the only way while YouTrack does not answer.
  */
-export function YouTrackBinding({ project, current, onDone }: { project: Pick<Project, "id" | "name">; current: string; onDone: () => void }) {
+export function YouTrackBinding({ project, current, access = "members", onDone }: {
+  project: Pick<Project, "id" | "name">;
+  current: string;
+  /** Who sees the issues of the current link. */
+  access?: BoardAccess;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
   const notify = useNotify();
   const bind = useBindYouTrackProject(project.id);
@@ -34,6 +42,7 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
   const refresh = useRefreshYouTrackProjects();
   const { errors, show, clear, register } = useFieldErrors(["shortName"] as const);
   const [shortName, setShortName] = useState(current);
+  const [who, setWho] = useState(access);
   const [typing, setTyping] = useState(false);
   const [formError, setFormError] = useState<string>();
 
@@ -53,7 +62,7 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
       return;
     }
     try {
-      const pi = await bind.mutateAsync(shortName.trim());
+      const pi = await bind.mutateAsync(shortName.trim() ? { shortName: shortName.trim(), boardAccess: who } : { shortName: "" });
       notify(
         !pi.youtrackProject
           ? t("integrations.unbound", { project: project.name })
@@ -90,13 +99,21 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
     <FormDialog
       title={t("integrations.youtrackLinkForm")}
       saveLabel={t("integrations.saveYoutrackProject")}
-      dirty={shortName.trim() !== current}
+      dirty={shortName.trim() !== current || who !== access}
       saving={bind.isPending}
       error={formError}
       onSubmit={() => void submit()}
       onClose={onDone}
     >
       {!current && <p className="muted">{t("integrations.youtrackLinkHint")}</p>}
+      {/* Before the project, not under the list: it must be read before the issues are opened to anybody. */}
+      <FieldGroup legend={t("integrations.boardAccess")} hint={t("integrations.boardAccessHint")}>
+        {(["members", "owner"] as const).map((a) => (
+          <Radio key={a} name="board-access" checked={who === a} onChange={() => setWho(a)}>
+            {t(`integrations.boardAccess_${a}`)}
+          </Radio>
+        ))}
+      </FieldGroup>
       {unconnected && <p className="muted">{t("integrations.youtrackNotConnected")}</p>}
       {!unconnected && (
         <div className="row choice-state">

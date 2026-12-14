@@ -111,7 +111,7 @@ describe("board page", () => {
 
   it("is a read-only archive in a YouTrack project: cards to read, where the tasks are, nothing to change", async () => {
     setup({ board: boardFixture({ provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" } }) });
-    const { container } = await renderApp("/projects/p1/board");
+    const { container } = await renderApp("/projects/p1/board?archive=1");
     const note = await screen.findByRole("region", { name: "This board is read-only" });
     expect(within(note).getByRole("link", { name: "Open SHOP in YouTrack" })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
     expect(within(note).getByRole("link", { name: "Tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
@@ -132,7 +132,7 @@ describe("board page", () => {
       asked = true;
       return held.then(() => apiError(500, "internal"));
     }));
-    await renderApp("/projects/p1/board");
+    await renderApp("/projects/p1/board?archive=1");
     await waitFor(() => expect(asked).toBe(true));
     expect(screen.queryByRole("region", { name: "This board is read-only" })).not.toBeInTheDocument();
     answer();
@@ -142,7 +142,7 @@ describe("board page", () => {
 
   it("explains the archive in Russian, also without a linked YouTrack project", async () => {
     setup({ board: boardFixture({ provider: "youtrack" }) });
-    await renderApp("/projects/p1/board", "ru");
+    await renderApp("/projects/p1/board?archive=1", "ru");
     const note = await screen.findByRole("region", { name: "Доска только для чтения" });
     expect(within(note).getAllByRole("link")).toHaveLength(1);
     expect(within(note).getByRole("link", { name: "Настройки трекера" })).toBeInTheDocument();

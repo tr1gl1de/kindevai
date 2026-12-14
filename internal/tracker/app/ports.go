@@ -161,7 +161,7 @@ type TaskLookup interface {
 }
 
 // Access resolves an actor's standing in a project (the projects context): CanView, CanEditIssues,
-// CanManageTracker, CanRunIssueAgent.
+// CanManageTracker, CanStartAgent.
 type Access interface {
 	Access(ctx context.Context, actor projects.Actor, projectID string) (projects.Access, error)
 }

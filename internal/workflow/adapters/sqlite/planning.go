@@ -120,6 +120,13 @@ func (r *Repository) LatestPlanRun(ctx context.Context, taskID string) (domain.P
 		" FROM planning_runs WHERE task_id = ? AND kind = 'plan' ORDER BY created_at DESC, rowid DESC LIMIT 1", taskID))
 }
 
+// LatestPlannedRun loads the newest run of kind plan that made a plan.
+func (r *Repository) LatestPlannedRun(ctx context.Context, taskID string) (domain.PlanningRun, error) {
+	return scanPlanningRun(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+planningCols+
+		" FROM planning_runs WHERE task_id = ? AND kind = 'plan' AND state = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+		taskID, string(domain.PlanningSucceeded)))
+}
+
 // SavePlanningRun writes the run's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SavePlanningRun(ctx context.Context, p *domain.PlanningRun) error {
 	args, err := planningArgs(p)
@@ -148,6 +155,23 @@ func (r *Repository) ActivePlanningRuns(ctx context.Context) ([]app.StartEntry, 
 func (r *Repository) PlanningRunsHeldBy(ctx context.Context, runnerID string) ([]string, error) {
 	return r.ids(ctx, "listing held planning runs", `SELECT id FROM planning_runs WHERE state = 'RUNNING' AND runner_id = ?
 		ORDER BY created_at, rowid`, runnerID)
+}
+
+// StartsSince counts the planner runs and the retries (a person's plan revision) userID started in the project.
+func (r *Repository) StartsSince(ctx context.Context, projectID, userID string, since time.Time) (time.Time, int, error) {
+	var first sql.NullString
+	var n int
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT min(at), count(*) FROM (
+		SELECT p.created_at AS at FROM planning_runs p JOIN tasks t ON t.id = p.task_id
+		WHERE t.project_id = ?1 AND p.created_by = ?2 AND p.kind = 'plan' AND p.created_at >= ?3
+		UNION ALL
+		SELECT v.created_at FROM task_plan_revisions v JOIN tasks t ON t.id = v.task_id
+		WHERE t.project_id = ?1 AND v.created_by = ?2 AND v.created_at >= ?3)`, projectID, userID, ts(since)).Scan(&first, &n)
+	if err != nil || n == 0 {
+		return time.Time{}, 0, err
+	}
+	at, err := time.Parse(tsFormat, first.String)
+	return at, n, err
 }
 
 // PlanningRunsSince counts the project's runs created at or after since.

@@ -19,7 +19,7 @@ import (
 // neither scope nor permissions. Files are added only before the first plan, and the implementers get what the planner
 // was given, so nothing comes in behind an approval.
 
-// UploadTaskFile adds a file to a task that was not planned yet (its managers only; domain.ErrInvalidTransition later,
+// UploadTaskFile adds a file to a task that was not planned yet (whoever may work on it; domain.ErrInvalidTransition later,
 // domain.ErrNotFound for a task p does not see). The limits are those of one chat message (*domain.AttachmentError).
 func (s *Service) UploadTaskFile(ctx context.Context, p auth.Principal, taskID, name string, body io.Reader) (domain.Attachment, error) {
 	if err := s.attachmentsOn(); err != nil {
@@ -31,7 +31,7 @@ func (s *Service) UploadTaskFile(ctx context.Context, p auth.Principal, taskID, 
 		if err != nil {
 			return t, err
 		}
-		if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+		if err := s.mayWork(ctx, p, t); err != nil {
 			return t, err
 		}
 		if t.State != domain.TaskCreated || t.LocalIssueID != "" {
@@ -101,10 +101,11 @@ type planRequest struct {
 }
 
 // planRequest reads what the planner of the task's plan was given: that text, not today's, and those files that are
-// still stored. A task that no planner planned (the demo) has its description only.
+// still stored. A later planner run that failed left the plan, and any approval of it, as they were, so what it was given
+// does not count (KIN-384). A task that no planner planned (the demo) has its description only.
 func (s *Service) planRequest(ctx context.Context, t domain.Task) (planRequest, error) {
 	if s.Planning != nil {
-		run, err := s.Planning.LatestPlanRun(ctx, t.ID)
+		run, err := s.Planning.LatestPlannedRun(ctx, t.ID)
 		if err == nil {
 			files, err := s.requestFiles(ctx, t)
 			if err != nil {

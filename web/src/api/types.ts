@@ -100,6 +100,8 @@ export interface Project {
   name: string;
   /** "owner" for the platform Owner, otherwise the caller's project role. */
   myRole: "owner" | ProjectRole;
+  /** The caller may start agents in the project (KIN-384). */
+  canStartAgent?: boolean;
   createdAt: string;
 }
 
@@ -863,6 +865,8 @@ export interface Approval {
   projectName?: string;
   taskId: string;
   taskTitle: string;
+  /** The login of the member who started the task: the Owner is asked whatever its risk (KIN-384). */
+  startedByMember?: string;
   planRevision: number;
   planHash: string;
   scope: ApprovalScope;
@@ -1005,12 +1009,28 @@ export interface ProjectAutonomy {
   repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
   pause: AutonomyHold | null;
   exposures: { code: AutonomyExposure; repositories: string[] }[];
+  /** Who let members' tasks follow this setting; null: the Owner decides the start and the merge of each (KIN-384). */
+  memberTasks?: AutonomyHold | null;
   canEdit: boolean;
 }
 export interface AutonomyRequest {
   project: AutonomySwitches;
   repositories: Record<string, AutonomySwitches>;
   acknowledged: AutonomyExposure[];
+  /** Left out: unchanged. */
+  memberTasks?: boolean;
+}
+/** GET/PUT /api/projects/{id}/member-starts (KIN-384); decided is false in a project from before the setting. */
+export interface MemberStarts {
+  enabled: boolean;
+  decided: boolean;
+  setBy: string;
+  setAt: string | null;
+  canEdit: boolean;
+}
+/** GET/POST /api/member-starts/notice: the projects whose members cannot start agents and the Owner has not decided. */
+export interface MemberStartsNotice {
+  projects: { id: string; name: string }[];
 }
 export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
 /** GET/PUT /api/tasks/{id}/autonomy. */
@@ -1018,6 +1038,9 @@ export interface TaskAutonomy {
   inForce: AutonomySetting;
   askMe: AutonomyHold | null;
   pause: AutonomyHold | null;
+  /** The member who started the task; memberHeld: the Owner therefore decides its start and its merge (KIN-384). */
+  member?: AutonomyHold | null;
+  memberHeld?: boolean;
   actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
   canEdit: boolean;
 }
@@ -1461,6 +1484,12 @@ export interface TaskDetail {
   planning: PlanningRun | null;
   execution: Execution | null;
   canManage: boolean;
+  /** The caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384). */
+  canWork?: boolean;
+  /** Why a member may not. */
+  whyNot?: "member_starts_off" | "not_your_task";
+  /** The login of whoever started the agent last, or created the task before any start. */
+  startedBy?: string;
   /** The caller may merge pull requests without CI checks (KIN-113: the Owner only). */
   canMergeWithoutCI?: boolean;
   time: TaskTime;
@@ -2441,6 +2470,9 @@ export interface BoardColumn {
   category: ColumnCategory;
   wipLimit?: number;
   count: number;
+  /** A YouTrack project's column: its name is never translated; `shown` of its cards are in the answer (KIN-380). */
+  foreign?: true;
+  shown?: number;
 }
 
 export interface IssueLabel {
@@ -2464,6 +2496,8 @@ export interface IssueCard {
   rank: string;
   title: string;
   priority: IssuePriority;
+  /** YouTrack's own word for the priority, shown instead of ours (KIN-380). */
+  priorityName?: string;
   assignee?: IssueAssignee;
   assigneeName?: string;
   labelIds: string[];
@@ -2490,6 +2524,120 @@ export interface Board {
   labels: IssueLabel[];
   doneTruncated: boolean;
   youtrackProject?: LinkedYouTrackProject;
+}
+
+// ---- the issues of a project's YouTrack (KIN-376)
+
+export type BoardAccess = "owner" | "members";
+export type YouTrackProblem = "project_missing" | "unauthorized" | "rate_limited" | "unreachable" | "bad_response" | "issue_missing";
+
+/** Where the issues come from and how old they are. */
+export interface YouTrackBoardStatus {
+  shortName: string;
+  href: string;
+  access: BoardAccess;
+  /** The first reading is not over; `read` issues are here so far. */
+  reading: boolean;
+  read: number;
+  syncedAt: string | null;
+  problem?: Exclude<YouTrackProblem, "issue_missing">;
+  retryAt?: string;
+  /** Only the most recently changed issues are here. */
+  truncated: boolean;
+  /** What the columns are: the agile board's, the state field's values, or (neither may be read) the issues' own states. */
+  columns: "" | "agile" | "field" | "issues";
+  agile?: string;
+}
+
+export interface YouTrackColumn {
+  /** "other": the states no column has. */
+  id: string;
+  name: string;
+  states: string[];
+  resolved: boolean;
+  wipLimit?: number;
+  /** Issues under the filter, and how many of them are in the answer. */
+  count: number;
+  shown: number;
+}
+
+export interface YouTrackIssue {
+  id: string;
+  columnId?: string;
+  summary: string;
+  state: string;
+  priority: string;
+  assigneeLogin?: string;
+  assigneeName?: string;
+  tags: string[];
+  updatedAt: string;
+  resolved: boolean;
+  /** Only some people see it in YouTrack; the Owner alone gets it. */
+  restricted?: boolean;
+  task?: IssueTask;
+  blockers?: CardBlocker[];
+}
+
+export interface YouTrackFacets {
+  assignees: { login: string; name: string }[];
+  priorities: string[];
+  tags: string[];
+  states: string[];
+}
+
+/** GET /api/projects/{id}/youtrack/board (ETag, 304). */
+export interface YouTrackBoard {
+  status: YouTrackBoardStatus;
+  columns: YouTrackColumn[];
+  issues: YouTrackIssue[];
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues?offset=. */
+export interface YouTrackIssueList {
+  status: YouTrackBoardStatus;
+  issues: YouTrackIssue[];
+  total: number;
+  pageSize: number;
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues/{issue}: detail is null until YouTrack has answered. Every text is untrusted. */
+export interface YouTrackIssuePage {
+  status: YouTrackBoardStatus;
+  issue: YouTrackIssue;
+  href: string;
+  detail: YouTrackIssueDetail | null;
+  readAt: string | null;
+  loading: boolean;
+  problem?: YouTrackProblem;
+}
+
+export interface YouTrackIssueDetail {
+  description: string;
+  descriptionCut: boolean;
+  reporter?: string;
+  createdAt: string | null;
+  comments: { author: string; at: string; text: string; cut: boolean; restricted?: boolean }[];
+  olderComments: boolean;
+  attachments: { name: string; mime?: string; size: number }[];
+  links: { relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
+}
+
+/** GET /api/projects/{id}/youtrack/run-choices. */
+export interface YouTrackRunChoices {
+  agents: { agent: string; available: boolean; reason?: "not_allowed" | "no_machine" | "not_installed" | "signed_out" | "limit" | "address_check" }[];
+  /** A run starts planning; otherwise a project admin has to. */
+  plans: boolean;
+}
+
+/** POST /api/projects/{id}/youtrack/issues/{issue}/run. */
+export interface YouTrackRunResult {
+  taskId: string;
+  created: boolean;
+  planned: boolean;
+  active: boolean;
+  waits: boolean;
 }
 
 /** KIN-261: the YouTrack project a read-only board (provider youtrack) points to; absent while none is linked. */

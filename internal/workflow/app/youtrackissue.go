@@ -23,7 +23,7 @@ type YouTrackIssueRun struct {
 	// Repository to start in ("": the project's main one) and AI CLI to take first ("": as the project is set up).
 	Repository string
 	Agent      string
-	// Plan: the person may have tasks planned (the Owner, a project admin). Without it the task waits for one of them.
+	// Plan: the person may start agents (the projects context's CanStartAgent). Without it the task waits for one who may.
 	Plan      bool
 	Principal auth.Principal
 }
@@ -62,12 +62,20 @@ func (s *Service) StartForYouTrackIssue(ctx context.Context, r YouTrackIssueRun)
 			out.Replaced = t.ID
 			return s.createForIssue(ctx, r, &out)
 		}
+		own := s.mayWork(ctx, r.Principal, t) == nil
+		if t.State == domain.TaskFailed && r.Plan && !own { // a member does not take over another's task: they start their own
+			if err := s.Repo.ReleaseIssue(ctx, t.ID); err != nil {
+				return err
+			}
+			out.Replaced = t.ID
+			return s.createForIssue(ctx, r, &out)
+		}
 		out.TaskID = t.ID
 		if t.State != domain.TaskCreated && t.State != domain.TaskFailed {
 			out.Active = true
 			return nil
 		}
-		if !r.Plan {
+		if !r.Plan || !own {
 			out.Waits = true
 			return nil
 		}

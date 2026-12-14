@@ -66,8 +66,11 @@ type ProjectAutonomyView struct {
 	Project      AutonomySettingView      `json:"project"`
 	Repositories []RepositoryAutonomyView `json:"repositories"`
 	Pause        *HoldView                `json:"pause"`
-	Exposures    []ExposureView           `json:"exposures"`
-	CanEdit      bool                     `json:"canEdit"`
+	// MemberTasks: tasks started by members follow this setting too, and who allowed it; null: the Owner is asked about
+	// the start and the merge of each, whatever its risk (KIN-384).
+	MemberTasks *HoldView      `json:"memberTasks"`
+	Exposures   []ExposureView `json:"exposures"`
+	CanEdit     bool           `json:"canEdit"`
 }
 
 // AutonomyRequest is the body of PUT /api/projects/{id}/autonomy: it replaces the whole setting. A repository
@@ -76,6 +79,7 @@ type AutonomyRequest struct {
 	Project      AutonomySwitches            `json:"project"`
 	Repositories map[string]AutonomySwitches `json:"repositories"`
 	Acknowledged []string                    `json:"acknowledged"`
+	MemberTasks  *bool                       `json:"memberTasks"` // left out: unchanged
 }
 
 // PauseRequest is the body of PUT /api/projects/{id}/autonomy/pause.
@@ -99,8 +103,11 @@ type TaskAutonomyView struct {
 	InForce AutonomySettingView `json:"inForce"`
 	AskMe   *HoldView           `json:"askMe"`
 	Pause   *HoldView           `json:"pause"`
-	Actions []AutoActionView    `json:"actions"`
-	CanEdit bool                `json:"canEdit"`
+	// Member is the member who started the task; memberHeld: the Owner therefore decides its start and its merge.
+	Member     *HoldView        `json:"member"`
+	MemberHeld bool             `json:"memberHeld"`
+	Actions    []AutoActionView `json:"actions"`
+	CanEdit    bool             `json:"canEdit"`
 }
 
 // AskMeRequest is the body of PUT /api/tasks/{id}/autonomy.
@@ -125,7 +132,7 @@ func holdView(h *domain.Hold) *HoldView {
 
 func projectAutonomyView(v app.AutonomyView) ProjectAutonomyView {
 	out := ProjectAutonomyView{Project: settingView(v.Project), Repositories: []RepositoryAutonomyView{}, Pause: holdView(v.Pause),
-		Exposures: []ExposureView{}, CanEdit: v.CanEdit}
+		MemberTasks: holdView(v.MemberPermit), Exposures: []ExposureView{}, CanEdit: v.CanEdit}
 	for _, r := range v.Repositories {
 		rv := RepositoryAutonomyView{Repository: r.Repository, InForce: settingView(r.InForce)}
 		if r.Own != nil {
@@ -142,7 +149,7 @@ func projectAutonomyView(v app.AutonomyView) ProjectAutonomyView {
 
 func taskAutonomyView(v app.TaskAutonomyView) TaskAutonomyView {
 	out := TaskAutonomyView{InForce: settingView(v.InForce), AskMe: holdView(v.AskMe), Pause: holdView(v.Pause),
-		Actions: []AutoActionView{}, CanEdit: v.CanEdit}
+		Member: holdView(v.Member), MemberHeld: v.MemberHeld, Actions: []AutoActionView{}, CanEdit: v.CanEdit}
 	for _, a := range v.Actions {
 		out.Actions = append(out.Actions, AutoActionView{Action: string(a.Action), PlanRevision: a.Revision,
 			Repository: a.Repository, URL: a.URL, At: a.At, EnabledBy: a.EnabledBy, EnabledAt: a.EnabledAt})
@@ -191,7 +198,7 @@ func (h *Handler) setAutonomy(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	in := app.AutonomyInput{Project: req.Project.domain(), Repositories: map[string]domain.Autonomy{}}
+	in := app.AutonomyInput{Project: req.Project.domain(), Repositories: map[string]domain.Autonomy{}, MemberTasks: req.MemberTasks}
 	for name, s := range req.Repositories {
 		in.Repositories[name] = s.domain()
 	}

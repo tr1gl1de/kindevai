@@ -16,6 +16,7 @@ import (
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	approvalswf "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
+	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
@@ -72,7 +73,7 @@ func newBlockersEnv(t testing.TB) *blockersEnv {
 	d, queries := dbtest.OpenCounted(t)
 	ctx := t.Context()
 	for _, q := range []string{
-		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', 'x'), ('u2', 'alice', 'h', 'user', 'x')",
+		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('u1', 'owner', 'h', 'owner', '2026-11-01T00:00:00Z'), ('u2', 'alice', 'h', 'user', '2026-11-01T00:00:00Z')",
 		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'demo', 'Demo', '2026-12-01T00:00:00Z'), ('p2', 'legacy', 'Legacy', '2026-12-01T00:00:00Z')",
 		"INSERT INTO project_memberships(project_id, user_id, role, created_at) VALUES ('p1', 'u2', 'member', '2026-12-01T00:00:00Z')",
 	} {
@@ -100,7 +101,7 @@ func newBlockersEnv(t testing.TB) *blockersEnv {
 			e.cols = cols
 		}
 	}
-	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(d)}
+	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(d), Users: userDirectory{identitydb.NewUserRepository(d)}}
 	e.apv = &approvalsapp.Service{Repo: approvalsdb.New(d), Projects: approvalProjects{projectsSvc}, Tx: tx, Audit: nopAudit{},
 		Outbox: nopOutbox{}, Now: time.Now, NewID: newID}
 	hooks := approvalswf.Hooks{Svc: e.apv}

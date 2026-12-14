@@ -151,6 +151,7 @@ function Gate() {
               <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
               <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
               <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
+              <Route path="/projects/:id/youtrack/:issue" element={<BoardPage me={me.data} />} />
               <Route path="/board" element={<BoardRedirectPage isOwner={me.data.role === "owner"} />} />
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />

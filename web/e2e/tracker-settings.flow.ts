@@ -63,7 +63,10 @@ test("a project's tracker: default board, columns, switching the source of tasks
   const refused = await page.request.post(`/api/projects/${id}/issues`, { data: { title: "Late" }, headers: { Origin: new URL(page.url()).origin } });
   expect(refused.status()).toBe(409);
   expect(((await refused.json()) as { error: string }).error).toBe("not_local_tracker");
+  // KIN-380: the board is YouTrack's now, and says so while the project is not linked; the old cards are one step away.
   await page.goto(`/projects/${id}/board`);
+  await expect(page.getByRole("region", { name: "The project is not linked to YouTrack" })).toBeVisible();
+  await page.getByRole("link", { name: "Cards of the former built-in board" }).click();
   await expect(page.getByRole("region", { name: "This board is read-only" })).toBeVisible();
   await page.getByRole("link", { name: "Read me later" }).click();
   await expect(page.getByRole("region", { name: "This card is read-only" })).toBeVisible();

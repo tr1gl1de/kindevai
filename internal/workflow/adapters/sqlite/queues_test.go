@@ -298,3 +298,7 @@ func TestWorkSamplesUseTheirIndex(t *testing.T) {
 		t.Fatalf("query plan %v", plan)
 	}
 }
+
+func (allVisible) Starter(context.Context, string, string) (app.Starter, error) {
+	return app.Starter{Manager: true, MayStart: true, MayBePlanned: true}, nil
+}

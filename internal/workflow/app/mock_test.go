@@ -165,3 +165,10 @@ func TestDemoPlannerReplansAFailedTask(t *testing.T) {
 		t.Fatalf("demo re-plan of a failed task = %+v, %v", got, err)
 	}
 }
+
+// Starter: the role "starter" is a member of a project that lets its members start agents.
+func (f fakeAccess) Starter(_ context.Context, projectID, userID string) (Starter, error) {
+	role := f[userID][projectID]
+	manager := role == RoleOwner || role == RoleProjectAdmin
+	return Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter", MayBePlanned: manager || role == "starter"}, nil
+}

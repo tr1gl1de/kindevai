@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,5 +127,46 @@ func TestPlanningRunsSinceCountsTheProjectsRecentRuns(t *testing.T) {
 	}
 	if n, err := repo.PlanningRunsSince(ctx, "p2", t0.Add(time.Second)); err != nil || n != 0 {
 		t.Fatalf("p2: %d %v", n, err)
+	}
+}
+
+// KIN-384: a member's starts are their planner runs and retries (plan revisions of their own) in the project since a time.
+func TestStartsSince(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	task, err := svc.CreateTask(ctx, "p1", "Login", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := repo.StartsSince(ctx, "p1", "u1", t0); err != nil || n != 0 {
+		t.Fatalf("none yet: %d %v", n, err)
+	}
+	for i, at := range []time.Time{t0.Add(-time.Hour), t0.Add(time.Hour)} {
+		r := domain.NewPlanningRun("S"+string(rune('1'+i)), task.ID, "u1", false, at)
+		if err := repo.CreatePlanningRun(ctx, &r); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Cancel("x", at); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SavePlanningRun(ctx, &r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO task_plan_revisions(task_id, revision, plan_json, plan_hash, risk, created_by, created_at)
+		VALUES (?, 1, '{}', ?, 'L1', 'u1', ?)`, task.ID, strings.Repeat("a", 64), t0.Add(2*time.Hour).Format("2006-01-02T15:04:05.000000000Z07:00")); err != nil {
+		t.Fatal(err)
+	}
+	first, n, err := repo.StartsSince(ctx, "p1", "u1", t0)
+	if err != nil || n != 2 || !first.Equal(t0.Add(time.Hour)) {
+		t.Fatalf("%v %d %v", first, n, err)
+	}
+	for _, c := range [][2]string{{"p1", "u2"}, {"p2", "u1"}} {
+		if _, n, err := repo.StartsSince(ctx, c[0], c[1], t0); err != nil || n != 0 {
+			t.Errorf("%v: %d %v", c, n, err)
+		}
 	}
 }

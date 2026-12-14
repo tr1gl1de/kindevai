@@ -75,6 +75,9 @@ export function BoardView({
   settled,
   work,
   onHold,
+  narrow,
+  cardHref,
+  viewKey,
 }: {
   projectId: string;
   board: Board;
@@ -87,16 +90,23 @@ export function BoardView({
   work: Map<string, QueueItem[]>;
   /** Tells the page a card is held (dragged or picked up), so the board does not reload under it. */
   onHold: (holding: boolean) => void;
+  /** One column at a time: a place narrower than the window (a panel) says so itself; left out, the window decides. */
+  narrow?: boolean;
+  /** Where a card opens; left out, on the built-in board's card page. Must stay the same function. */
+  cardHref?: (card: IssueCard) => string;
+  /** What tells this view from the same board under other filters; left out, the built-in board's address. */
+  viewKey?: string;
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
   useTelegramNoSwipeClose();
   const instructionsId = useId();
-  const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const phone = useMediaQuery(ONE_COLUMN_QUERY);
+  const oneColumn = narrow ?? phone;
   const boardRef = useRef<HTMLDivElement>(null);
   const switcherRef = useRef<HTMLFieldSetElement>(null);
   const expectMove = useCardMotion(boardRef);
-  const ownChange = useChangedCards(boardRef, board, settled ? boardPath(projectId, filters) : null);
+  const ownChange = useChangedCards(boardRef, board, settled ? (viewKey ?? boardPath(projectId, filters)) : null);
   const move = useMoveIssue(projectId, boardViewKey(projectId, filters), { beforeReturn: expectMove, beforeSaved: ownChange });
   const [announcement, setAnnouncement] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -446,6 +456,7 @@ export function BoardView({
                 pickedId={picked?.cardId ?? null}
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
+                cardHref={cardHref}
                 events={events}
                 onShowMore={showMore}
                 onCreated={created}
@@ -495,6 +506,7 @@ function BoardColumnView({
   pickedId,
   draggingId,
   instructionsId,
+  cardHref,
   events,
   onShowMore,
   onCreated,
@@ -514,6 +526,7 @@ function BoardColumnView({
   pickedId: string | null;
   draggingId: string | null;
   instructionsId: string;
+  cardHref?: (card: IssueCard) => string;
   events: CardEvents;
   onShowMore: (columnId: string) => void;
   onCreated: (card: IssueCard) => void;
@@ -577,6 +590,7 @@ function BoardColumnView({
               picked={pickedId === c.id}
               dragging={draggingId === c.id}
               instructionsId={instructionsId}
+              cardHref={cardHref}
               events={events}
             />
           ))}
@@ -598,6 +612,9 @@ function BoardColumnView({
             {t("board.showMore", { count: more })}
           </Button>
         </div>
+      )}
+      {more <= 0 && column.shown !== undefined && column.shown < column.count && (
+        <p className="board-column-note muted">{t("youtrackIssues.columnCut", { shown: column.shown, count: column.count })}</p>
       )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
       {editable && column.category !== "done" && <AddCard projectId={projectId} column={column} onCreated={onCreated} />}
@@ -621,6 +638,7 @@ interface CardProps {
   picked: boolean;
   dragging: boolean;
   instructionsId: string;
+  cardHref?: (card: IssueCard) => string;
   events: CardEvents;
 }
 
@@ -639,7 +657,7 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });

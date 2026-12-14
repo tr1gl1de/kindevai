@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -23,6 +24,9 @@ const (
 // (RoleOwner for the platform Owner).
 type Access interface {
 	Visible(ctx context.Context, p auth.Principal) (map[string]string, error)
+	// Starter is an account's standing as somebody who starts agents in the project (KIN-384): the projects context's one
+	// rule. The zero value is an account without a place there.
+	Starter(ctx context.Context, projectID, userID string) (Starter, error)
 }
 
 // MaxTaskList bounds one task list response.
@@ -117,6 +121,12 @@ type TaskDetail struct {
 	Execution *domain.Execution
 	Planning  *domain.PlanningRun // the latest planner run (KIN-34); nil when the task was never planned by AI
 	CanManage bool
+	// CanWork: p may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384): the managers,
+	// and the member who created it. WhyNot says what is in the way of a member.
+	CanWork bool
+	WhyNot  WorkRefusal
+	// StartedBy is the login of whoever started the agent last, or created the task before any start.
+	StartedBy string
 	// CanMergeWithoutCI: p may approve a merge without CI checks (KIN-113: the platform Owner only).
 	CanMergeWithoutCI bool
 	Time              TaskTime // over all the task's executions
@@ -151,6 +161,10 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	}
 	d := TaskDetail{Task: t, CanManage: p.Owner || role == RoleOwner || role == RoleProjectAdmin,
 		CanMergeWithoutCI: p.Owner}
+	if d.WhyNot, err = s.workRefusal(ctx, p, role, t); err != nil {
+		return TaskDetail{}, err
+	}
+	d.CanWork = d.WhyNot == ""
 	if t.PlanRevision > 0 {
 		rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 		if err != nil {
@@ -173,6 +187,17 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 		case !errors.Is(err, domain.ErrNotFound):
 			return TaskDetail{}, err
 		}
+	}
+	starter := t.CreatedBy
+	if d.Planning != nil && d.Planning.CreatedBy != "" {
+		starter = d.Planning.CreatedBy
+	}
+	if starter != "" {
+		who, err := s.Access.Starter(ctx, t.ProjectID, starter)
+		if err != nil {
+			return TaskDetail{}, err
+		}
+		d.StartedBy = who.Login
 	}
 	times, _, err := s.taskTimes(ctx, TaskFilter{TaskIDs: []string{t.ID}}, []string{t.ID})
 	if err != nil {
@@ -208,6 +233,13 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	case t.LocalIssueID == "":
 	case d.Planning != nil:
 		d.Description = d.Planning.Context.IssueText
+		// With a plan, the text its steps are told (planRequest), not that of a later planner run that failed.
+		switch run, err := s.Planning.LatestPlannedRun(ctx, t.ID); {
+		case err == nil:
+			d.Description = run.Context.IssueText
+		case !errors.Is(err, domain.ErrNotFound):
+			return TaskDetail{}, err
+		}
 	default: // not planned yet: the card as it is now
 		d.Description = s.localIssueContext(ctx, t.ProjectID, t.Issue()).IssueText
 	}
@@ -215,7 +247,7 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 		if d.Files, err = s.Attachments.TaskFiles(ctx, t.ID); err != nil {
 			return TaskDetail{}, err
 		}
-		d.CanAddFiles = d.CanManage && t.State == domain.TaskCreated
+		d.CanAddFiles = d.CanWork && t.State == domain.TaskCreated
 	}
 	return d, nil
 }
@@ -235,10 +267,10 @@ type ManualTask struct {
 	ProjectID, Title, Description, Repository string
 }
 
-// CreateTaskAs creates a manual task in a project p manages, with its card when the project uses the built-in board: the
-// description is then the card's. Nothing starts by itself.
+// CreateTaskAs creates a manual task in a project p may start agents in, with its card when the project uses the built-in
+// board: the description is then the card's. Nothing starts by itself.
 func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, in ManualTask) (domain.Task, error) {
-	if err := s.mayManage(ctx, p, in.ProjectID); err != nil {
+	if err := s.mayStart(ctx, p, in.ProjectID); err != nil {
 		return domain.Task{}, err
 	}
 	var err error
@@ -273,26 +305,33 @@ func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, in ManualT
 	return t, nil
 }
 
-// CancelTaskAs cancels a task of a project p manages (its running attempts get execution.cancel).
+// CancelTaskAs cancels a task p manages or created (its running attempts get execution.cancel).
 func (s *Service) CancelTaskAs(ctx context.Context, p auth.Principal, taskID, reason string) (domain.Task, error) {
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+	if err := s.mayStop(ctx, p, t); err != nil {
 		return domain.Task{}, err
 	}
-	return s.CancelTask(ctx, taskID, reason)
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if t, err = s.CancelTask(ctx, taskID, reason); err != nil {
+			return err
+		}
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskCancelled, ProjectID: t.ProjectID,
+			Subject: auditSubjectTaskPrefix + t.ID})
+	})
+	return t, err
 }
 
-// RetryTask plans a FAILED task again (Owner or project admin): its current plan becomes the next revision, which
+// RetryTask plans a FAILED task again (the managers, or the member who created it): its current plan becomes the next revision, which
 // the Policy Evaluator checks again (L2/L3 need a new approval), and the scheduler runs it like any new plan.
 func (s *Service) RetryTask(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+	if err := s.mayWork(ctx, p, t); err != nil {
 		return domain.Task{}, err
 	}
 	if t.State != domain.TaskFailed || t.PlanRevision == 0 {
@@ -303,7 +342,13 @@ func (s *Service) RetryTask(ctx context.Context, p auth.Principal, taskID string
 		if err != nil {
 			return err
 		}
+		if err := s.starting(ctx, t, p.UserID); err != nil {
+			return err
+		}
 		if _, err := s.StartAnalysis(ctx, t.ID); err != nil {
+			return err
+		}
+		if err := s.recordStart(ctx, p, t, "retry"); err != nil {
 			return err
 		}
 		_, err = s.SubmitPlan(ctx, t.ID, rev.Plan(), p.UserID)

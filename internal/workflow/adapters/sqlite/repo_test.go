@@ -156,6 +156,49 @@ func TestTaskByIssueAndSavedTitle(t *testing.T) {
 	}
 }
 
+// KIN-379: one task holds an issue; a released one still names it. The chosen CLI is kept with the task.
+func TestReleasedIssueGoesToANewTask(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	r := sqlite.New(d)
+	ctx := t.Context()
+	create := func(id string) error {
+		task, err := domain.NewTask(id, "p1", "Login", "KIN-7", "u1", t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.Agent, task.Description = "codex", "why"
+		return r.CreateTask(ctx, &task)
+	}
+	if err := create("t1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("t2"); !errors.Is(err, app.ErrDuplicateIssue) {
+		t.Fatalf("a second task: %v", err)
+	}
+	if err := r.ReleaseIssue(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.TaskByIssue(ctx, "p1", "KIN-7"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("after the release: %v", err)
+	}
+	if err := create("t2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.TaskByIssue(ctx, "p1", "KIN-7"); err != nil || got.ID != "t2" || got.Agent != "codex" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if old, err := r.Task(ctx, "t1"); err != nil || old.YouTrackIssue != "KIN-7" {
+		t.Fatalf("%+v %v", old, err)
+	}
+	if text, err := r.TaskDescription(ctx, "t2"); err != nil || text != "why" {
+		t.Fatalf("description %q %v", text, err)
+	}
+	if err := r.ReleaseIssue(ctx, "nope"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+}
+
 func TestSaveTaskDetectsConcurrentChanges(t *testing.T) {
 	t.Parallel()
 	d, _ := testDB(t)

@@ -46,6 +46,25 @@ type AgentRoute struct {
 	NearLimit func(runnerID, agent string) bool
 }
 
+// prefer puts the CLI a person chose for the task first (KIN-379). A choice the chain does not permit changes nothing: the
+// Owner's switches and role bindings decide what may run.
+func (r AgentRoute) prefer(agent string) AgentRoute {
+	if agent == "" || len(r.Chain) < 2 {
+		return r
+	}
+	r.Chain = slices.Clone(r.Chain)
+	slices.SortStableFunc(r.Chain, func(a, b domain.AgentChoice) int {
+		switch {
+		case a.Agent == agent && b.Agent != agent:
+			return -1
+		case a.Agent != agent && b.Agent == agent:
+			return 1
+		}
+		return 0
+	})
+	return r
+}
+
 // AgentMock is the agent of mock plans (the mock adapter, no AI): they are never routed.
 const AgentMock = "mock"
 
@@ -324,7 +343,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				continue
 			}
 			ps := caps[st.Key]
-			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t.ProjectID, ps, st, cands, held)
+			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t, ps, st, cands, held)
 			if err != nil {
 				return err
 			}
@@ -417,7 +436,7 @@ func noRunner(cands []Candidate, caps []string, held map[string]int) domain.Reas
 // route picks the runner and AI CLI for a step (KIN-33). Unrouted (mock plans, or no router configured) it is a
 // plain runner pick; routed, the permitted chain of the step's role decides, and the reason says why nothing fits.
 func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]AgentRoute, e *domain.Execution,
-	projectID string, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+	t domain.Task, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if st.PinnedRunner != "" {
 		// The step's work branch lives in this runner's repository cache: its review and fix rounds run there only.
 		cands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return c.ID != st.PinnedRunner })
@@ -443,10 +462,13 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 	r, cached := routes[key]
 	if !cached {
 		var err error
-		if r, err = s.Agents.Route(ctx, projectID, key[0], key[1]); err != nil {
+		if r, err = s.Agents.Route(ctx, t.ProjectID, key[0], key[1]); err != nil {
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("routing step %s: %w", ps.Key, err)
 		}
 		routes[key] = r
+	}
+	if key[0] != domain.StepRoleReviewer { // the review stays independent of the choice
+		r = r.prefer(t.Agent)
 	}
 	if len(r.Chain) == 0 {
 		detail := r.Blocked

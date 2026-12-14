@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
@@ -11,6 +13,9 @@ import (
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+	routing "github.com/tr1gl1de/kindevai/internal/routing/domain"
+	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -19,16 +24,61 @@ import (
 // newYouTrackBoards serves the projects' YouTrack issues (KIN-378) and registers the reader of an issue's page. Call it
 // after wireBlockers, before msg.start.
 func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule, trk *trackerModule,
-	wf *workflowapp.Service, logger *slog.Logger) server.Module {
+	wf *workflowapp.Service, intake *intakeModule, clis *runnersapp.CLIStatuses, logger *slog.Logger) server.Module {
 	store := integrationsdb.New(inst.DB)
 	// Per person, for what makes the panel ask YouTrack: opening issues and refreshing.
 	reads := ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now)
 	details := &integrationsapp.IssueDetails{Integrations: integ.Service, Store: store, Source: &youtrack.Client{}, Allow: reads.Allow}
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackDetails, details.HandleDetails)
-	return &integrationshttp.BoardHandler{Logger: logger,
-		ReadLimiter: reads,
-		Boards: &integrationsapp.Boards{Integrations: integ.Service, Store: store, Viewers: trk.Projects.svc, Details: details,
-			Work: issueWork{tasks: wf, blockers: trk.Service.Blockers}}}
+	boards := &integrationsapp.Boards{Integrations: integ.Service, Store: store, Viewers: trk.Projects.svc, Details: details,
+		Work: issueWork{tasks: wf, blockers: trk.Service.Blockers}}
+	return &integrationshttp.BoardHandler{Logger: logger, Boards: boards, ReadLimiter: reads,
+		RunLimiter: ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now),
+		Runs:       &integrationsapp.IssueRuns{Boards: boards, Intake: intake.Intake, Tasks: issueStarter{wf: wf, trk: trk, clis: clis}}}
+}
+
+// issueStarter starts the agent for a YouTrack issue through the workflow context (KIN-379).
+type issueStarter struct {
+	wf   *workflowapp.Service
+	trk  *trackerModule
+	clis *runnersapp.CLIStatuses // nil: what the machines say about their CLIs is unknown
+}
+
+func (s issueStarter) StartIssue(ctx context.Context, r integrationsapp.IssueStart) (integrationsapp.IssueStarted, error) {
+	out, err := s.wf.StartForYouTrackIssue(ctx, workflowapp.YouTrackIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID, Title: r.Title,
+		Repository: r.Repository, Agent: r.Agent, Plan: r.Plan, Principal: r.Actor})
+	if errors.Is(err, workflowapp.ErrPlannerUnavailable) {
+		return integrationsapp.IssueStarted{}, integrationsapp.ErrPlannerUnavailable
+	}
+	// What the Owner asked to be asked about stays so when the issue runs again, as on the built-in board.
+	if err == nil && out.Replaced != "" && s.trk.Runs != nil && s.trk.Runs.CarryHold != nil {
+		err = s.trk.Runs.CarryHold(ctx, out.Replaced, out.TaskID)
+	}
+	if err != nil {
+		return integrationsapp.IssueStarted{}, err
+	}
+	return integrationsapp.IssueStarted{TaskID: out.TaskID, Created: out.Created, Planned: out.Planned, Active: out.Active, Waits: out.Waits,
+		Replaced: out.Replaced}, nil
+}
+
+func (s issueStarter) AgentOffers(ctx context.Context, projectID string) ([]integrationsapp.AgentOffer, error) {
+	list, err := s.wf.AgentOffers(ctx, projectID, routing.Agents, s.signedOut)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]integrationsapp.AgentOffer, 0, len(list))
+	for _, o := range list {
+		out = append(out, integrationsapp.AgentOffer{Agent: o.Agent, Available: o.Available, Reason: o.Reason})
+	}
+	return out, nil
+}
+
+func (s issueStarter) signedOut(runnerID, agent string) bool {
+	if s.clis == nil {
+		return false
+	}
+	st, ok := s.clis.Latest(runnerID)
+	return ok && slices.ContainsFunc(st.Status.CLIs, func(c protocol.CLIState) bool { return c.Name == agent && c.Login == protocol.LoginSignedOut })
 }
 
 // issueWork tells the integrations context what the agents do with a project's YouTrack issues.

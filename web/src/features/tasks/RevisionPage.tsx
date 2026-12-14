@@ -198,6 +198,7 @@ function StepSummary({ s }: { s: PlanStep }) {
         <dt>{t("approvals.colRepository")}</dt>
         <dd>
           <code>{s.repository}</code>
+          {!!s.reads?.length && <div className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</div>}
         </dd>
         <dt>{t("approvals.colScope")}</dt>
         <dd>
@@ -337,6 +338,7 @@ function Steps({ revision: r }: { revision: PlanRevision }) {
                   </td>
                   <td>
                     <code>{s.repository}</code>
+                    {!!s.reads?.length && <div className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</div>}
                   </td>
                   <td>
                     <Paths items={s.scope} />

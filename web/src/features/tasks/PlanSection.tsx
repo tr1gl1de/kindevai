@@ -98,6 +98,7 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
                   </td>
                   <td>
                     <code>{s.repository}</code>
+                    {!!s.reads?.length && <div className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</div>}
                   </td>
                   <td>{t(`tasks.role_${s.role}`)}</td>
                   <td>

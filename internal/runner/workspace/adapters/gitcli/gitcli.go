@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +58,7 @@ type Git struct {
 	Warn   func(msg string, args ...any)
 	base   *url.URL
 	helper []string
+	memory int64 // bytes of memory a command may take (0: no cap)
 }
 
 var _ app.Git = (*Git)(nil)
@@ -159,7 +161,12 @@ func (g *Git) runTo(ctx context.Context, in io.Reader, out io.Writer, env, extra
 		full = append(full, "-c", c)
 	}
 	full = append(full, args...)
-	cmd := exec.CommandContext(ctx, g.program(), full...) //nolint:gosec // G204: fixed program, validated arguments
+	program := g.program()
+	if g.memory > 0 { // set by the shell for the command it becomes; where the system has no such limit git runs without
+		full = append([]string{"-c", `ulimit -d "$0" 2>/dev/null; exec "$@"`, strconv.FormatInt(g.memory>>10, 10), program}, full...)
+		program = "/bin/sh"
+	}
+	cmd := exec.CommandContext(ctx, program, full...) //nolint:gosec // G204: fixed program, validated arguments
 	cmd.Env = environ(env...)
 	cmd.Stdin = in
 	stderr := &limited{max: 2048}

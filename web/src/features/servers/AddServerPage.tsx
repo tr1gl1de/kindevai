@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link, useSearchParams } from "react-router";
@@ -7,6 +7,7 @@ import { isApiError } from "../../api/client";
 import type { ProvisioningJob, ScannedHostKey, StartProvisioningRequest } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -376,10 +377,9 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
         <fieldset className="server-choice">
           <legend>{t("provision.authMethod")}</legend>
           {(["password", "key"] as const).map((m) => (
-            <label key={m} className="server-radio">
-              <input type="radio" name={name} value={m} checked={auth === m} onChange={() => setAuth(m)} />
+            <Radio key={m} name={name} value={m} checked={auth === m} onChange={() => setAuth(m)}>
               {t(`provision.auth_${m}`)}
-            </label>
+            </Radio>
           ))}
         </fieldset>
         {auth === "password" ? (
@@ -464,24 +464,6 @@ function JobWizard({ id }: { id: string }) {
       <StepList current={review ? "review" : "install"} />
       {review ? <ReviewStep job={j} /> : <InstallStep job={j} />}
     </>
-  );
-}
-
-/** One thing the Owner has to allow before the install. */
-function Consent({ ref, label, checked, onChange, error }: { ref: Ref<HTMLInputElement>; label: string; checked: boolean; onChange: (v: boolean) => void; error?: string }) {
-  const id = useId();
-  return (
-    <div className="field server-allow">
-      <label className="server-radio">
-        <input ref={ref} type="checkbox" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} onChange={(e) => onChange(e.target.checked)} />
-        {label}
-      </label>
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -612,11 +594,15 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
         </div>
       )}
       {dangerous && !blocked && (
-        <Consent ref={allowRef} label={t("provision.allow")} checked={allow} onChange={setAllow} error={asked && !allow ? t("provision.allowRequired") : undefined} />
+        <Checkbox ref={allowRef} checked={allow} onChange={(e) => setAllow(e.target.checked)} error={asked && !allow ? t("provision.allowRequired") : undefined}>
+          {t("provision.allow")}
+        </Checkbox>
       )}
       {dockerAccess && !blocked && (
-        <Consent ref={dockerRef} label={t("provision.allowDocker", { host: j.host })} checked={allowDocker} onChange={setAllowDocker}
-          error={asked && !allowDocker ? t("provision.allowDockerRequired") : undefined} />
+        <Checkbox ref={dockerRef} checked={allowDocker} onChange={(e) => setAllowDocker(e.target.checked)}
+          error={asked && !allowDocker ? t("provision.allowDockerRequired") : undefined}>
+          {t("provision.allowDocker", { host: j.host })}
+        </Checkbox>
       )}
       <div className="form-actions">
         <Button variant="primary" disabled={blocked} loading={busy} loadingText={t("form.submitting")} onClick={() => void install()}>

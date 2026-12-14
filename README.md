@@ -698,6 +698,12 @@ ai-runner fingerprint                                    # compare with the runn
   pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Reading a project's other repositories (KIN-329): off by default; the Owner turns it on per project with a step-up (audited,
+  off works at once). Planner and chat attempts then get read-only copies of the project's other repositories (up to 20), a
+  step those its plan names in `reads` or changes elsewhere, so the agent and the AI provider see their code. The server checks
+  switch and registry whenever it issues a key (`contents: read`, one repository). The copies hold plain files only: no `.git`,
+  links, submodules, executable bits or files that instruct AI CLIs. The strict sandbox mounts them read-only and noexec;
+  without it they are only write-protected. Runners that predate it work as before. API: `GET|PUT /api/projects/{id}/read-access`.
 - Pull request into main (KIN-292): where the Owner turned it on, a merge into the integration branch opens one pull
   request from it into `main` or `master` (whichever the repository has), or brings the text of the open one up to date:
   the tasks it carries and the number of commits. A description a person wrote is left alone. Creating this pull request

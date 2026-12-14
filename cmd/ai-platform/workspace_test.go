@@ -24,6 +24,10 @@ func (f fakeSources) CheckoutSource(_ context.Context, project, repo string) (in
 	return src, nil
 }
 
+func (f fakeSources) ReadSource(ctx context.Context, project, repo string) (integrationsapp.CheckoutSource, error) {
+	return f.CheckoutSource(ctx, project, repo)
+}
+
 func assignCmd(t *testing.T, a protocol.Assign) runners.QueuedCommand {
 	t.Helper()
 	b, err := json.Marshal(a)
@@ -44,7 +48,7 @@ func TestCheckoutSourceIsAddedWhenAnAssignmentIsSent(t *testing.T) {
 		prevCalled = true
 		return q.Body, nil
 	}
-	attachCheckoutSource(ch, fakeSources{"p1 acme/api": {Branch: "dev", Token: tok}, "p1 acme/pub": {Branch: "main-int"}})
+	attachCheckoutSource(ch, fakeSources{"p1 acme/api": {Branch: "dev", Token: tok}, "p1 acme/pub": {Branch: "main-int"}}, nil)
 	ctx := t.Context()
 
 	stored := assignCmd(t, protocol.Assign{Step: "s", Fence: 1, Project: "p1", Repository: "acme/api"})
@@ -76,13 +80,17 @@ func TestCheckoutSourceIsAddedWhenAnAssignmentIsSent(t *testing.T) {
 func TestCheckoutSourceErrorKeepsTheStoredBody(t *testing.T) {
 	t.Parallel()
 	ch := &runnersapp.Channel{}
-	attachCheckoutSource(ch, failingSources{})
+	attachCheckoutSource(ch, failingSources{}, nil)
 	if _, err := ch.Prepare(t.Context(), "r1", assignCmd(t, protocol.Assign{Project: "p1", Repository: "acme/api"})); err == nil {
 		t.Fatal("no error")
 	}
 }
 
 type failingSources struct{}
+
+func (failingSources) ReadSource(context.Context, string, string) (integrationsapp.CheckoutSource, error) {
+	return integrationsapp.CheckoutSource{}, errors.New("github down")
+}
 
 func (failingSources) CheckoutSource(context.Context, string, string) (integrationsapp.CheckoutSource, error) {
 	return integrationsapp.CheckoutSource{}, errors.New("github down")

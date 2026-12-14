@@ -196,3 +196,40 @@ func TestRootProbes(t *testing.T) {
 		t.Fatalf("no root: %v", got)
 	}
 }
+
+// KIN-329: only a plain directory of the runner's data directory that overlaps nothing the agent may write is shown.
+func TestCheckReadOnly(t *testing.T) {
+	t.Parallel()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	data := filepath.Join(base, "data")
+	reads, work := filepath.Join(data, "reads", "s-1"), filepath.Join(data, "workspaces", "w")
+	write(t, filepath.Join(reads, "acme", "f"), "x", 0o600)
+	write(t, filepath.Join(work, "f"), "x", 0o600)
+	write(t, filepath.Join(base, "outside", "f"), "x", 0o600)
+	for link, to := range map[string]string{filepath.Join(data, "out"): filepath.Join(base, "outside"), filepath.Join(data, "alias"): work,
+		filepath.Join(base, "datalink"): data} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		path, data string
+		ok         bool
+	}{
+		"the copies":                     {reads, data, true},
+		"a data directory behind a link": {filepath.Join(base, "datalink", "reads", "s-1"), filepath.Join(base, "datalink"), true},
+		"outside the data directory":     {filepath.Join(base, "outside"), data, false},
+		"a link out of it":               {filepath.Join(data, "out"), data, false},
+		"a link to the worktree":         {filepath.Join(data, "alias"), data, false},
+		"the data directory itself":      {data, data, false},
+		"the worktree":                   {work, data, false},
+		"above the worktree":             {filepath.Dir(work), data, false},
+		"missing":                        {filepath.Join(data, "none"), data, false},
+		"not clean":                      {reads + "/../s-1", data, false},
+		"relative":                       {"reads", data, false},
+	} {
+		if err := checkReadOnly(tc.path, []string{tc.data}, []string{work}); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { AuthLayout } from "./AuthLayout";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { useLogout } from "./api";
+import { Button } from "../../ui/Button";
 
 /** Shown instead of the app while the account still has a temporary password. */
 export function ForcedPasswordChange() {
@@ -14,9 +15,9 @@ export function ForcedPasswordChange() {
       <p>{t("account.forcedIntro")}</p>
       <ChangePasswordForm temporary onDone={() => navigate("/projects")} />
       <p>
-        <button type="button" className="button subtle" onClick={() => logout.mutate()}>
+        <Button variant="ghost" onClick={() => logout.mutate()}>
           {t("login.signOut")}
-        </button>
+        </Button>
       </p>
     </AuthLayout>
   );

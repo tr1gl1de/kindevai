@@ -145,7 +145,7 @@ func startCPWithClock(t *testing.T, dataDir, addr string, sources checkoutSource
 	attachRunnerChannel(gateway, channel)
 	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)
 	if sources != nil {
-		attachCheckoutSource(channel, sources)
+		attachCheckoutSource(channel, sources, runnerReads(inst))
 	}
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	mux := http.NewServeMux()

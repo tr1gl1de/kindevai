@@ -7,6 +7,7 @@ import type { DockerMode, DockerModes, GHRunner, Runner, Schedule } from "../../
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Checkbox, Radio } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -279,7 +280,7 @@ function ServerFacts({ server }: { server: Runner }) {
           <strong>{limited ? t("ghDeploy.free", { size: free }) : t("ghDeploy.freeUnlimited")}</strong>
         </p>
       )}
-      <Link className="gh-tap" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
+      <Link className="tap-link" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
         {t("ghDeploy.editBudget")}
       </Link>
       <details className="fold gh-server-more">
@@ -379,17 +380,16 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
           <ul>
             {page.map((r, i) => (
               <li key={r.id}>
-                <label className="gh-repo">
-                  <input
-                    type="radio"
-                    name="repo"
-                    ref={i === 0 ? register : undefined}
-                    checked={form.repositoryId === r.id}
-                    onChange={() => set("repositoryId", r.id)}
-                  />
+                <Radio
+                  className="gh-repo"
+                  name="repo"
+                  ref={i === 0 ? register : undefined}
+                  checked={form.repositoryId === r.id}
+                  onChange={() => set("repositoryId", r.id)}
+                >
                   <Name>{r.fullName}</Name>
                   <Badge>{t("ghDeploy.private")}</Badge>
-                </label>
+                </Radio>
               </li>
             ))}
           </ul>
@@ -530,14 +530,12 @@ function RunnersStep({
           <p className="muted small">{t("ghDeploy.restartPolicy")}</p>
           <fieldset className="gh-radios">
             <legend>{t("ghDeploy.scheduleLegend")}</legend>
-            <label>
-              <input type="radio" name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })} />
+            <Radio name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })}>
               {t("ghDeploy.scheduleServer")}
-            </label>
-            <label>
-              <input type="radio" name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })} />
+            </Radio>
+            <Radio name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })}>
               {t("ghDeploy.scheduleOwn")}
-            </label>
+            </Radio>
           </fieldset>
           {extra.scheduleOn && (
             <>
@@ -580,34 +578,20 @@ function DockerModeChoice({
         const p = profile(m);
         const unavailable = p ? !p.available : false;
         return (
-          <label key={m} className="gh-mode">
-            <input type="radio" name="docker-mode" checked={form.dockerMode === m} disabled={unavailable} onChange={() => set("dockerMode", m)} />
-            <span>
-              <strong>{t(`ghDeploy.${MODE_KEY[m]}`)}</strong>
-              {p?.recommended && <Badge tone="success">{t("ghDeploy.recommended")}</Badge>}
-              {unavailable && <Badge>{t("ghDeploy.modeUnavailable")}</Badge>}
-              <span className="muted small gh-block">{t(`ghRunners.risk_${RISK[m]}`)}</span>
-            </span>
-          </label>
+          <Radio key={m} className="gh-mode" name="docker-mode" checked={form.dockerMode === m} disabled={unavailable} onChange={() => set("dockerMode", m)} note={t(`ghRunners.risk_${RISK[m]}`)}>
+            <strong>{t(`ghDeploy.${MODE_KEY[m]}`)}</strong>
+            {p?.recommended && <Badge tone="success">{t("ghDeploy.recommended")}</Badge>}
+            {unavailable && <Badge>{t("ghDeploy.modeUnavailable")}</Badge>}
+          </Radio>
         );
       })}
       {form.dockerMode === "host-socket" && (
         <div className="warning gh-host-socket">
           <p>{t("ghDeploy.hostSocketWarning")}</p>
           {modes?.protected && <p>{t("ghDeploy.criticalAppsWarning")}</p>}
-          <label className="gh-flag">
-            <input
-              ref={register}
-              type="checkbox"
-              checked={form.trusted}
-              aria-invalid={error ? true : undefined}
-              onChange={(e) => set("trusted", e.target.checked)}
-            />
-            <span>
-              {t("ghDeploy.trustedOptIn")}
-              {error && <span className="field-error gh-block">{error}</span>}
-            </span>
-          </label>
+          <Checkbox ref={register} checked={form.trusted} error={error} onChange={(e) => set("trusted", e.target.checked)}>
+            {t("ghDeploy.trustedOptIn")}
+          </Checkbox>
         </div>
       )}
     </fieldset>

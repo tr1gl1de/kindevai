@@ -6,7 +6,7 @@ const TONE: Record<ApprovalState, Tone> = { pending: "warning", approved: "succe
 
 /** Risk level as text (never colour alone). */
 export function RiskBadge({ risk }: { risk: RiskLevel }) {
-  return <span className={`badge risk-${risk}`}>{risk}</span>;
+  return <Badge className={`risk-${risk}`}>{risk}</Badge>;
 }
 
 export function StateBadge({ state }: { state: ApprovalState }) {

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -337,12 +338,12 @@ function DecisionForm({ d, stale, onStale }: { d: ApprovalDetail; stale: boolean
         }}
       />
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={decide.isPending}>
-          {decide.isPending ? t("form.submitting") : t("approvals.approve", { number: a.planRevision })}
-        </button>
-        <button type="button" className="button danger" disabled={decide.isPending} onClick={() => void submit(false)}>
+        <Button type="submit" variant="primary" loading={decide.isPending} loadingText={t("form.submitting")}>
+          {t("approvals.approve", { number: a.planRevision })}
+        </Button>
+        <Button variant="danger" disabled={decide.isPending} onClick={() => void submit(false)}>
           {t("approvals.reject", { number: a.planRevision })}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -426,6 +427,7 @@ function Plan({ revision: r }: { revision: PlanRevision }) {
               {s.repository}
               {s.role && ` · ${t(s.role === "reviewer" ? "tasks.role_reviewer" : "tasks.role_implementer")}`}
               {s.dependsOn.length > 0 && ` · ${t("tasks.dependsOn", { keys: s.dependsOn.join(", ") })}`}
+              {!!s.reads?.length && ` · ${t("tasks.reads", { repositories: s.reads.join(", ") })}`}
             </p>
             {s.scope.length > 0 ? <Paths paths={s.scope} label={t("approvals.stepScope", { step: s.key })} /> : <p className="muted">{t("tasks.scopeNone")}</p>}
           </li>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../ui/Button";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -28,9 +29,9 @@ export function LinkConfirmPage({ initData, onDone }: { initData: string; onDone
           <p className="muted">{t("telegram.linkWarning")}</p>
           <FormAlert message={confirm.isError ? errorMessage(t, confirm.error) : undefined} />
           <div className="form-actions">
-            <button type="button" className="button primary" disabled={confirm.isPending} onClick={() => confirm.mutate(initData)}>
-              {confirm.isPending ? t("form.submitting") : t("telegram.linkConfirm", { login: preview.data.login })}
-            </button>
+            <Button variant="primary" loading={confirm.isPending} loadingText={t("form.submitting")} onClick={() => confirm.mutate(initData)}>
+              {t("telegram.linkConfirm", { login: preview.data.login })}
+            </Button>
           </div>
         </>
       )}
@@ -45,9 +46,9 @@ export function LinkConfirmPage({ initData, onDone }: { initData: string; onDone
           <p>{t("telegram.codeText", { login: confirm.data.login, date: formatDateTime(confirm.data.expiresAt, i18n.language) })}</p>
           <p className="muted">{t("telegram.codeThen")}</p>
           <div className="form-actions">
-            <button type="button" className="button" onClick={onDone}>
+            <Button onClick={onDone}>
               {t("telegram.codeEntered")}
-            </button>
+            </Button>
           </div>
         </section>
       )}

@@ -54,6 +54,8 @@ type AgentRequest struct {
 	// files among them handed to a CLI that takes images on its command line (Codex, new sessions only).
 	AddDirs []string
 	Images  []string
+	// ReadDirs are directories outside Workdir the CLI may read but never edit (copies of other repositories, KIN-329).
+	ReadDirs []string
 	// Unpack are archives among them that agent-exec unpacks inside the sandbox before the CLI: only a Confined run.
 	Unpack []string
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
@@ -94,6 +96,11 @@ func (r AgentRequest) Check() error {
 	for _, d := range r.AddDirs {
 		if !argPath(d, false) || Within(d, r.Workdir) || Within(r.Workdir, d) {
 			return badRequest("added directory")
+		}
+	}
+	for _, d := range r.ReadDirs { // it becomes a permission rule, which reads wildcards
+		if !argPath(d, true) || strings.ContainsAny(d, "*?[]{}()!\\\"'`") || Within(d, r.Workdir) || Within(r.Workdir, d) {
+			return badRequest("directory to read")
 		}
 	}
 	if len(r.Unpack) > MaxAttachments || len(r.Unpack) > 0 && !r.Confined {

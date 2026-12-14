@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { InstructionChange, WorkspaceChanges, WorkspacePrepared } from "../../api/types";
+import type { InstructionChange, RepositoryRead, WorkspaceChanges, WorkspacePrepared } from "../../api/types";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
@@ -76,8 +76,33 @@ export function AttemptWorkspace({ taskId, stepId, fence, number, live }: Props)
         </dd>
       </dl>
       {prepared && <Instructions prepared={prepared} changed={changes?.instructionsChanged ?? []} number={number} />}
+      {!!prepared?.reads?.length && <Reads reads={prepared.reads} number={number} />}
       <Changes changes={changes} number={number} live={live} />
     </section>
+  );
+}
+
+const MISSING = ["not_in_project", "off", "no_access", "fetch_failed", "too_large", "no_space", "timeout", "failed"] as const;
+
+/** The project's other repositories the agent could read (KIN-329), and those it did not get. */
+function Reads({ reads, number }: { reads: RepositoryRead[]; number: number }) {
+  const { t } = useTranslation();
+  const what = (r: RepositoryRead) =>
+    r.missing
+      ? t(`tasks.wsReadMissing_${MISSING.find((m) => m === r.missing) ?? "failed"}`)
+      : [t("tasks.wsRead", { branch: r.branch ?? "", sha: short(r.sha ?? "") }), ...(r.leftOut ? [t("tasks.wsReadLeftOut", { n: r.leftOut })] : [])].join(" · ");
+  return (
+    <>
+      <h5>{t("tasks.wsReadsTitle")}</h5>
+      <p className="muted">{t("tasks.wsReadsHint")}</p>
+      <ul className="ws-files" aria-label={t("tasks.wsReadsCaption", { n: number })}>
+        {reads.map((r) => (
+          <li key={r.repository}>
+            <code className="ws-path">{r.repository}</code> {what(r)}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

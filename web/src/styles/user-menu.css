@@ -10,10 +10,7 @@
   padding: 0 var(--space-8) 0 var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius);
-  background: none;
   color: var(--text);
-  font: inherit;
-  cursor: pointer;
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .user-menu-button:hover,
@@ -81,14 +78,9 @@
   width: 100%;
   min-height: var(--tap);
   padding: 0 var(--space-8);
-  border: 0;
   border-radius: var(--radius);
-  background: none;
   color: var(--text);
-  font: inherit;
-  text-align: start;
   text-decoration: none;
-  cursor: pointer;
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .user-menu-item:hover {

@@ -40,6 +40,7 @@ type source struct {
 	fd     int
 	dir    bool
 	ro     bool
+	noexec bool
 }
 
 func envValue(env []string, key string) string {
@@ -217,6 +218,23 @@ func buildView(s Spec) (*view, error) {
 		units = append(units, admin)
 		mirrors = append(mirrors, mirror, filepath.Dir(admin))
 		readonly = append(readonly, mirror, filepath.Dir(admin), filepath.Join(mirror, "objects"), filepath.Join(mirror, "refs"))
+	}
+	for _, p := range s.ReadOnly {
+		writable := append([]string{}, s.Keep...)
+		for _, k := range s.Keep {
+			writable = append(writable, both(k)...)
+		}
+		if err := checkReadOnly(p, datas, writable); err != nil {
+			return nil, err
+		}
+		src, err := openDir(p)
+		if err != nil {
+			return nil, err
+		}
+		src.ro, src.noexec = true, true
+		srcs = append(srcs, src)
+		units = append(units, p)
+		readonly = append(readonly, p)
 	}
 	var exps []exposure
 	if len(s.Argv) > 0 {
@@ -500,6 +518,12 @@ func place(r string, src source) error {
 	}
 	if err := bind("/proc/self/fd/"+strconv.Itoa(src.fd), r+src.path, src.ro); err != nil {
 		return err
+	}
+	if src.noexec {
+		attr := &unix.MountAttr{Attr_set: unix.MOUNT_ATTR_NOEXEC}
+		if err := unix.MountSetattr(-1, r+src.path, unix.AT_RECURSIVE, attr); err != nil {
+			return fmt.Errorf("restricting %s: %w", src.path, err)
+		}
 	}
 	if src.target != "" && !src.ro { // a store below HOME: no setuid files or devices, whatever the host mount allows
 		attr := &unix.MountAttr{Attr_set: unix.MOUNT_ATTR_NOSUID | unix.MOUNT_ATTR_NODEV}

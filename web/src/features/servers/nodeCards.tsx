@@ -172,7 +172,7 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         {t(`servers.source_${b.source}`)} · {t("servers.runnersCount", { count: b.runners })}
       </p>
       <Meter
-        className="server-allocated"
+        planned
         label={t("servers.cpuAllocated")}
         value={cpuShare}
         tone={cpuShare === null ? "muted" : meterTone(cpuShare)}
@@ -183,7 +183,7 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         }
       />
       <Meter
-        className="server-allocated"
+        planned
         label={t("servers.memoryAllocated")}
         value={memShare}
         tone={memShare === null ? "muted" : meterTone(memShare)}
@@ -399,7 +399,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
         ]}
       />
       <p>
-        <Link className="server-policy-edit" to={`/machines/${encodeURIComponent(id)}/policy`}>
+        <Link className="tap-link" to={`/machines/${encodeURIComponent(id)}/policy`}>
           {t("servers.policyEdit")}
         </Link>
       </p>

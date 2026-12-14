@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { SelectField, TextAreaField } from "../../ui/Field";
@@ -49,7 +50,7 @@ function Rules({ policy }: { policy: RiskPolicy }) {
       {policy.rules.map((r) => (
         <div key={r.category} className="card">
           <h3>
-            {t(`approvals.category_${r.category}`)} · <span className="badge">{r.risk}</span>
+            {t(`approvals.category_${r.category}`)} · <Badge>{r.risk}</Badge>
           </h3>
           {r.patterns.length ? (
             <ul className="paths">

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { linkError } from "./signInError";
+import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
@@ -96,12 +98,12 @@ export function RecoverPage() {
           <p>{t("recover.doneText")}</p>
           <p>{t("recover.doneReview")}</p>
           <div className="form-actions">
-            <button type="button" className="button primary" onClick={() => navigate("/audit/review", { replace: true })}>
+            <Button variant="primary" onClick={() => navigate("/audit/review", { replace: true })}>
               {t("recover.reviewChanges")}
-            </button>
-            <button type="button" className="button" onClick={() => navigate("/", { replace: true })}>
+            </Button>
+            <Button onClick={() => navigate("/", { replace: true })}>
               {t("recover.toDashboard")}
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -146,10 +148,9 @@ export function RecoverPage() {
                     </li>
                   ))}
                 </ul>
-                <label className="check">
-                  <input type="checkbox" checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)} />{" "}
+                <Checkbox checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)}>
                   {t("recover.keepPasskeys")}
-                </label>
+                </Checkbox>
               </fieldset>
             )}
             {telegram && (
@@ -163,16 +164,15 @@ export function RecoverPage() {
                     <span className="muted">{t("recover.telegramLinked", { date: formatDateTime(telegram.linkedAt, i18n.language) })}</span>
                   </li>
                 </ul>
-                <label className="check">
-                  <input type="checkbox" checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)} />{" "}
+                <Checkbox checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)}>
                   {t("recover.keepTelegram")}
-                </label>
+                </Checkbox>
               </fieldset>
             )}
             <div className="form-actions">
-              <button type="submit" className="button primary" disabled={recover.isPending}>
-                {recover.isPending ? t("form.submitting") : t("recover.submit")}
-              </button>
+              <Button type="submit" variant="primary" loading={recover.isPending} loadingText={t("form.submitting")}>
+                {t("recover.submit")}
+              </Button>
             </div>
           </form>
         </>

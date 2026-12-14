@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { Command } from "../../ui/Command";
 import { FormAlert } from "../../ui/feedback";
@@ -160,9 +161,9 @@ export function SetupWizard() {
           value={values.platformName}
           onChange={set("platformName")}
         />
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? t("form.submitting") : t("setup.submit")}
-        </button>
+        <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
+          {t("setup.submit")}
+        </Button>
       </form>
     </AuthLayout>
   );

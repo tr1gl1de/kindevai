@@ -164,17 +164,17 @@ type demoProject struct {
 	Members    []demoMember
 }
 
-type demoRepo struct{ Owner, Name, Test string }
+type demoRepo struct{ Owner, Name, Test, Role, Description string }
 
 type demoMember struct{ Login, Role string }
 
 var demoProjects = []demoProject{
 	{Slug: "acme-payments", Name: "Acme Payments", Repos: []demoRepo{
-		{"acme-payments", "payments-api", "go test ./..."}, {"acme-payments", "checkout-web", "npm test"}},
+		{"acme-payments", "payments-api", "go test ./...", "backend", "Orders, refunds and the payment providers"}, {"acme-payments", "checkout-web", "npm test", "frontend", "The checkout pages"}},
 		Members: []demoMember{{"anna.k", string(projects.RoleProjectAdmin)}, {"ivan.p", string(projects.RoleMember)}}},
-	{Slug: "atlas-mobile", Name: "Atlas Mobile", Repos: []demoRepo{{"atlas-mobile", "atlas-app", "npm test"}},
+	{Slug: "atlas-mobile", Name: "Atlas Mobile", Repos: []demoRepo{{"atlas-mobile", "atlas-app", "npm test", "mobile", "The iOS and Android app"}},
 		Members: []demoMember{{"li.wei", string(projects.RoleProjectAdmin)}, {"ivan.p", string(projects.RoleMember)}}},
-	{Slug: "nimbus-data", Name: "Nimbus Data", Repos: []demoRepo{{"nimbus-data", "ingest-pipeline", "pytest -q"}},
+	{Slug: "nimbus-data", Name: "Nimbus Data", Repos: []demoRepo{{"nimbus-data", "ingest-pipeline", "pytest -q", "service", "Loads partner data into the warehouse"}},
 		Members: []demoMember{{"sofia.m", string(projects.RoleProjectAdmin)}}},
 }
 
@@ -685,13 +685,16 @@ func (s *demoSeeder) projectsAndRepos(audit *auditModule, users identityapp.Acco
 				return fmt.Errorf("member %s: %w", m.Login, err)
 			}
 		}
-		for _, r := range dp.Repos {
+		for i, r := range dp.Repos {
+			main := i == 0 && len(dp.Repos) > 1
 			repo, err := integ.Service.AddRepository(s.ctx, s.owner, p.ID, integrationsapp.RepositoryInput{Owner: r.Owner,
 				Name: r.Name, IntegrationBranch: "dev"})
 			if err != nil {
 				return fmt.Errorf("repository %s/%s: %w", r.Owner, r.Name, err)
 			}
-			if _, err := integ.Service.UpdateRepository(s.ctx, s.owner, p.ID, repo.ID, "dev", &r.Test); err != nil {
+			if _, err := integ.Service.UpdateRepository(s.ctx, s.owner, p.ID, repo.ID,
+				integrationsapp.RepositoryChange{IntegrationBranch: "dev", TestCommand: &r.Test, Role: &r.Role,
+					Description: &r.Description, Main: &main}); err != nil {
 				return err
 			}
 		}

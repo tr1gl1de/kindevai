@@ -215,6 +215,7 @@ type BranchProtection struct {
 type RepoState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Description    string
 	Public         *bool // nil: GitHub did not say
 	Branches       []BranchProtection
 	NoBranchRules  bool // GitHub offers no branch rules here: a private repository on a Free plan (KIN-319)
@@ -246,6 +247,7 @@ type SyncResult struct {
 type GitHubState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Description    string
 	Public         *bool // whether anyone can read it and open issues (KIN-291); nil: not read yet
 	Protection     ProtectionStatus
 	Unprotected    []string
@@ -305,6 +307,7 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 	case res.OK:
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
+		r.GitHub.Description = cutRunes(OneLine(res.State.Description), MaxRepositoryDescription)
 		r.GitHub.Public = res.State.Public
 		r.GitHub.BranchMissing, r.GitHub.BranchError = res.State.BranchMissing, ""
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()

@@ -51,6 +51,9 @@ textarea.code-value {
   display: grid;
   gap: var(--space-8);
 }
+.github-accounts a {
+  min-width: var(--tap);
+}
 .github-accounts p {
   margin: var(--space-4) 0 0;
 }

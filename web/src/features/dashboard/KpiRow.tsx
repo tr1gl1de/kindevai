@@ -72,15 +72,15 @@ export function KpiRow({ o }: { o: Overview }) {
   }
   return (
     <StatTiles>
-        <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
-        <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
-        <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />
-        <StatTile
-          label={t("overview.leadTime")}
-          value={lead.current === null ? t("overview.leadNone") : duration(lead.current)}
-          words={lead.current === null}
-          delta={leadDelta}
-        />
+      <StatTile label={t("overview.tasksCompleted")} value={count(o.tasksCompleted.current)} delta={delta(o.tasksCompleted, "good", count)} />
+      <StatTile label={t("overview.prsMerged")} value={count(o.prsMerged.current)} delta={delta(o.prsMerged, "good", count)} />
+      <StatTile label={t("overview.agentHours")} value={hours(o.agentSeconds.current)} delta={delta(o.agentSeconds, "neutral", hours)} />
+      <StatTile
+        label={t("overview.leadTime")}
+        value={lead.current === null ? t("overview.leadNone") : duration(lead.current)}
+        words={lead.current === null}
+        delta={leadDelta}
+      />
     </StatTiles>
   );
 }

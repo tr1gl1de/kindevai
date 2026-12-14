@@ -95,8 +95,11 @@
     align-self: center;
   }
 }
-/* Phones and tablets: standalone links are full touch targets (ux.md, 44 px). */
-@media (max-width: 1023.98px) {
+/* A card's key is short: its link is as wide as a finger too. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .blocker-path a {
+    min-width: var(--tap);
+  }
   .blocker-path li {
     display: flex;
     align-items: center;

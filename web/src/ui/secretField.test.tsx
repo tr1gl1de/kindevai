@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { SecretField } from "./SecretField";
@@ -30,6 +30,14 @@ describe("SecretField (KIN-383)", () => {
     expect(input).not.toHaveClass("masked");
     await user.click(screen.getByRole("button", { name: "Скрыть: Токен бота" }));
     expect(input).toHaveClass("masked");
+  });
+
+  it("lets nobody copy the value while it is hidden, as a password field does", async () => {
+    await renderWithI18n(<SecretField label="Bot token" defaultValue="s3cret" />);
+    const input = screen.getByLabelText("Bot token");
+    for (const copy of [fireEvent.copy, fireEvent.cut, fireEvent.dragStart]) expect(copy(input)).toBe(false);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show: Bot token" }));
+    expect(fireEvent.copy(input)).toBe(true);
   });
 
   it("shows a value made for copying, and hides it again on demand", async () => {

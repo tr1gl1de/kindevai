@@ -1,8 +1,12 @@
-import { useState, type InputHTMLAttributes, type Ref } from "react";
+import { useState, type InputHTMLAttributes, type Ref, type SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Field, type Measure } from "./Field";
 import { Input } from "./Input";
+
+const refuse = (e: SyntheticEvent) => e.preventDefault();
+/** As in a password field, a hidden value can be pasted but not taken out. */
+const masked = { className: "masked", onCopy: refuse, onCut: refuse, onDragStart: refuse };
 
 /**
  * A secret that is not the account's password (KIN-383): a token, a webhook secret, a password of another system.
@@ -32,7 +36,7 @@ export function SecretField({ label, hint, error, keepHint, measure, id, reveale
             {...c}
             {...input}
             type="text"
-            className={shown ? undefined : "masked"}
+            {...(shown ? {} : masked)}
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"

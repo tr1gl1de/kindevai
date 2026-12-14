@@ -36,7 +36,9 @@ export function Molecules({ s }: { s: Strings }) {
     <>
       <Group title={s.groups.input}>
         <Part name="SecretField">
-          <SecretField label={s.name} defaultValue={s.value} />
+          <Specimen wide label={s.filled}>
+            <SecretField label={s.name} defaultValue={s.value} />
+          </Specimen>
         </Part>
         <Part name="TextField">
           <Specimen wide label={s.filled}>

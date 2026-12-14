@@ -56,6 +56,9 @@
   margin: 0;
 }
 /* KIN-384: the two decisions about members, each with its state and its button. */
+.autonomy-members > p:first-child {
+  margin-top: 0;
+}
 .autonomy-members + .autonomy-members {
   margin-top: var(--space-16);
   padding-top: var(--space-16);

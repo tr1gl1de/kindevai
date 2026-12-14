@@ -22,6 +22,10 @@ func TestRepositoryBatchAndRolesAPI(t *testing.T) {
 	if b := decode[repositoryError](t, w); w.Code != http.StatusConflict || b.Error != "repository_exists" || b.Repository != "acme/web" {
 		t.Fatalf("taken: %d %s", w.Code, w.Body)
 	}
+	w = e.do(t, "owner", "POST", path+"/batch", batch(RepositoryRequest{Owner: "acme", Name: "twice"}, RepositoryRequest{Owner: "acme", Name: "Twice"}))
+	if b := decode[repositoryError](t, w); w.Code != http.StatusConflict || b.Repository != "acme/Twice" {
+		t.Fatalf("named twice: %d %s", w.Code, w.Body)
+	}
 	w = e.do(t, "owner", "POST", path+"/batch", batch(RepositoryRequest{Owner: "acme", Name: "bad", IntegrationBranch: "main"}))
 	if b := decode[repositoryError](t, w); w.Code != http.StatusUnprocessableEntity || b.Message != "branch_protected" || b.Repository != "acme/bad" {
 		t.Fatalf("invalid: %d %s", w.Code, w.Body)
@@ -37,6 +41,9 @@ func TestRepositoryBatchAndRolesAPI(t *testing.T) {
 		}
 	}
 	all := decode[ProjectIntegrations](t, e.do(t, "owner", "GET", "/api/projects/p1/integrations", nil)).Repositories
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE project_repositories SET is_main = 1 WHERE project_id = 'p1'"); err == nil {
+		t.Fatal("the schema allows two main repositories")
+	}
 	if len(all) != 2 || all[0].Main || !all[1].Main || all[0].Role != "backend" {
 		t.Fatalf("stored: %+v", all)
 	}

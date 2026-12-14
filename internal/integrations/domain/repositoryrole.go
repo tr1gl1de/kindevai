@@ -51,6 +51,7 @@ func (r *Repository) SetDescription(s string, now time.Time) error {
 	}) {
 		return invalid("description", "repository_description")
 	}
+	s = OneLine(s) // drops what nobody sees: direction marks, zero-width characters
 	r.OwnDescription, r.UpdatedAt = &s, now
 	if s == r.GitHub.Description {
 		r.OwnDescription = nil

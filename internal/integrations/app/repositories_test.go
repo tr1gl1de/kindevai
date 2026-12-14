@@ -87,6 +87,9 @@ func TestRepositoryRoleDescriptionAndMain(t *testing.T) {
 		t.Fatalf("lost: %+v", r)
 	}
 	set(rs[1].ID, app.RepositoryChange{Main: &no})
+	if d := e.audit.entries[len(e.audit.entries)-1].Details; d["main"] != "false" {
+		t.Fatalf("audit of giving the place up: %v", d)
+	}
 	if m := mains(); len(m) != 0 {
 		t.Fatalf("main repositories: %v", m)
 	}

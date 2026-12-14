@@ -58,6 +58,10 @@ func TestRepositoryDescriptionFollowsGitHub(t *testing.T) {
 	if r.Description() != "The main API" {
 		t.Fatalf("the Owner's text was replaced: %q", r.Description())
 	}
+	_ = r.SetDescription("Pay"+string(rune(0x202e))+"ments", now)
+	if r.Description() != "Payments" {
+		t.Fatalf("hidden characters kept: %q", r.Description())
+	}
 	_ = r.SetDescription("", now)
 	if r.Description() != "" {
 		t.Fatalf("not cleared: %q", r.Description())

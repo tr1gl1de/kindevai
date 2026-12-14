@@ -646,7 +646,8 @@ func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, pr
 				return err
 			}
 		}
-		if change.Main != nil && *change.Main != r.Main {
+		mainChanged := change.Main != nil && *change.Main != r.Main
+		if mainChanged { // the audit record of the new main repository stands for the one that loses its place
 			if err := s.Store.ClearMainRepository(ctx, p.ID); err != nil {
 				return err
 			}
@@ -663,7 +664,11 @@ func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, pr
 				return fmt.Errorf("reloading repository: %w", err)
 			}
 		}
-		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryUpdated, p.ID, repoSubject(r.ID), repoDetails(r))
+		details := repoDetails(r)
+		if mainChanged {
+			details["main"] = strconv.FormatBool(r.Main)
+		}
+		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryUpdated, p.ID, repoSubject(r.ID), details)
 	})
 	if err != nil {
 		return domain.Repository{}, err

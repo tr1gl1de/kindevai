@@ -144,13 +144,17 @@ type ProjectIntegrations struct {
 	ProjectID       string `json:"projectId"`
 	YouTrackProject string `json:"youtrackProject"`
 	// YouTrackLink is whether YouTrack has that project (KIN-321): found | missing | pending | unverified; "" when unbound.
-	YouTrackLink string       `json:"youtrackLink"`
+	YouTrackLink string `json:"youtrackLink"`
+	// BoardAccess is who sees the issues on the board (KIN-377): owner | members; "" when unbound.
+	BoardAccess  string       `json:"boardAccess"`
 	Repositories []Repository `json:"repositories"`
 }
 
-// ShortNameRequest binds (or with "" unbinds) a YouTrack project.
+// ShortNameRequest binds (or with "" unbinds) a YouTrack project. BoardAccess says who sees its issues in the panel: owner |
+// members; left out, a new link is the Owner's and a kept one stays as it is (KIN-377).
 type ShortNameRequest struct {
-	ShortName string `json:"shortName"`
+	ShortName   string `json:"shortName"`
+	BoardAccess string `json:"boardAccess,omitempty"`
 }
 
 // RepositoryRequest registers a repository; an empty branch means "dev".
@@ -322,7 +326,7 @@ func githubView(v app.GitHubView) GitHub {
 }
 
 func projectView(p app.ProjectIntegrations) ProjectIntegrations {
-	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject,
+	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject, BoardAccess: string(p.BoardAccess),
 		YouTrackLink: string(p.YouTrackLink), Repositories: make([]Repository, 0, len(p.Repositories))}
 	for _, r := range p.Repositories {
 		out.Repositories = append(out.Repositories, repoView(r))
@@ -427,7 +431,7 @@ func (h *Handler) bind(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := h.Service.BindYouTrackProject(r.Context(), p, r.PathValue("id"), req.ShortName)
+	v, err := h.Service.BindYouTrackProject(r.Context(), p, r.PathValue("id"), req.ShortName, req.BoardAccess)
 	if err != nil {
 		h.fail(w, err)
 		return

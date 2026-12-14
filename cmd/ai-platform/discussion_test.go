@@ -94,7 +94,7 @@ func playTurn(t *testing.T, cp *controlPlane, clk *testClock, runnerID string, r
 func plannedTask(t *testing.T, cp *controlPlane, clk *testClock, runnerID, plan string) workflow.Task {
 	t.Helper()
 	ctx := t.Context()
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ type TaskFilter struct {
 	States        []domain.TaskState
 	TaskIDs       []string
 	LocalIssueIDs []string // tracker_issues.id (KIN-244)
+	OfYouTrack    bool     // only tasks of a YouTrack issue (KIN-378)
 }
 
 // ExecutionSpan is when a task's first execution was created and its last one finished (nil while one runs).

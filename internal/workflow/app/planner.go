@@ -130,6 +130,12 @@ func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, request
 		run.Context.Note = "the issue text is unavailable (YouTrack is not connected); plan from the title and the repository"
 	case issue.Provider == domain.IssueProviderLocal:
 		run.Context = s.localIssueContext(ctx, t.ProjectID, issue)
+	case issue.IsZero():
+		text, err := s.Repo.TaskDescription(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		run.Context = domain.PlanningContext{IssueText: text}.Bounded()
 	}
 	if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
 		return err
@@ -366,11 +372,15 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
+		files, err := s.requestFiles(ctx, t) // the card's (KIN-250) or the task's own, delivered like the plan chat's
+		if err != nil {
 			return err
 		}
-		files, err := s.cardFiles(ctx, t) // the card's files (KIN-250), delivered like the plan chat's
-		if err != nil {
+		run.Files = make([]string, len(files))
+		for i, f := range files {
+			run.Files[i] = f.ID
+		}
+		if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
 			return err
 		}
 		reads, err := s.plannerReads(ctx, t.ProjectID, c, repos, start)

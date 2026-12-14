@@ -68,7 +68,7 @@ func TestAnalysisTaskIsCreatedInYouTrackThroughTheOutbox(t *testing.T) {
 	if _, err := integ.Service.ConfigureYouTrack(ctx, owner, srv.URL, "perm:test-token"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := integ.Service.BindYouTrackProject(ctx, owner, "p1", "SHOP"); err != nil {
+	if _, err := integ.Service.BindYouTrackProject(ctx, owner, "p1", "SHOP", ""); err != nil {
 		t.Fatal(err)
 	}
 	svc := newAlerts(inst, msg, audit, identitydb.NewUserRepository(inst.DB), "", logger).(*alertshttp.Handler).Service

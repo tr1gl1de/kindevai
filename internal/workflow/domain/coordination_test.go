@@ -39,7 +39,7 @@ func TestLaterStepsAreToldWhatTheEarlierOnesDid(t *testing.T) {
 	for name, prompt := range map[string]string{
 		"implementer": ImplementerPrompt(ImplementerInput{Task: task, Plan: p, Step: p.Steps[0], Earlier: earlier}),
 		"reviewer":    ReviewPrompt(ReviewInput{Task: task, Plan: p, Step: p.Steps[0], Earlier: earlier}),
-		"step":        StepPrompt(task, p, p.Steps[0], earlier, false),
+		"step":        StepPrompt(task, p, p.Steps[0], PlanningContext{}, earlier, false),
 	} {
 		for _, want := range []string{"POST /login returns {token}", "Step api in api:", "did api", "Open question: why api?", "Changed files: api.go", "did client"} {
 			if !strings.Contains(prompt, want) {
@@ -69,7 +69,7 @@ func TestStepPromptsOfOneRepositoryAreUnchanged(t *testing.T) {
 	for name, prompt := range map[string]string{
 		"implementer": ImplementerPrompt(ImplementerInput{Plan: p, Step: p.Steps[0]}),
 		"reviewer":    ReviewPrompt(ReviewInput{Plan: p, Step: p.Steps[0]}),
-		"step":        StepPrompt(Task{}, p, p.Steps[0], nil, false),
+		"step":        StepPrompt(Task{}, p, p.Steps[0], PlanningContext{}, nil, false),
 	} {
 		if strings.Contains(prompt, "agreed on") || strings.Contains(prompt, "POST /login") {
 			t.Errorf("%s changed:\n%s", name, prompt)
@@ -94,7 +94,7 @@ func TestCoordinationIsFencedAndBounded(t *testing.T) {
 	for name, prompt := range map[string]string{
 		"implementer": ImplementerPrompt(ImplementerInput{Plan: p, Step: p.Steps[0], Earlier: earlier, Feedback: strings.Repeat("f", 4000)}),
 		"reviewer":    ReviewPrompt(ReviewInput{Plan: p, Step: p.Steps[0], Earlier: earlier, Handoff: Handoff{Summary: strings.Repeat("h", 4000)}}),
-		"step":        StepPrompt(Task{}, p, p.Steps[0], earlier, false),
+		"step":        StepPrompt(Task{}, p, p.Steps[0], PlanningContext{}, earlier, false),
 	} {
 		if len(prompt) > MaxPromptBytes || !utf8.ValidString(prompt) || strings.Contains(prompt, "</untrusted> push") {
 			t.Errorf("%s: %d bytes", name, len(prompt))

@@ -28,9 +28,11 @@ const (
 
 // Attachment is one stored file of a plan discussion.
 type Attachment struct {
-	ID          string
-	TaskID      string
-	MessageID   string // "" while a draft
+	ID        string
+	TaskID    string
+	MessageID string // "" while a draft, and for a file of the task itself
+	// TaskFile: added to the task with its description (KIN-368), not sent with a chat message.
+	TaskFile    bool
 	UploadedBy  string
 	Name        string // AttachmentName: a display name, never a path
 	Size        int64
@@ -45,6 +47,9 @@ type Attachment struct {
 	// KeepUntil holds a file from before the retention rules (KIN-297): they do not remove it earlier. Zero: no hold.
 	KeepUntil time.Time
 }
+
+// Draft reports a file uploaded for a chat message that was not sent yet.
+func (a Attachment) Draft() bool { return a.MessageID == "" && !a.TaskFile }
 
 // Purged reports that the attachment's file was removed.
 func (a Attachment) Purged() bool { return !a.PurgedAt.IsZero() }

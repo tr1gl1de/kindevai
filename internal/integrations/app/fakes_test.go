@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -32,6 +33,7 @@ type store struct {
 	ytList   domain.YouTrackProjectList
 	ytProj   []domain.YouTrackProject
 	reads    map[string]domain.ReadAccess
+	access   map[string]domain.BoardAccess
 }
 
 func (s *store) ReadAccess(_ context.Context, projectID string) (domain.ReadAccess, error) {
@@ -443,4 +445,43 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+func (s *store) BoardAccess(_ context.Context, projectID string) (domain.BoardAccess, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bindings[projectID] == "" {
+		return "", domain.ErrNotFound
+	}
+	return cmp.Or(s.access[projectID], domain.BoardForOwner), nil
+}
+
+func (s *store) SetBoardAccess(_ context.Context, projectID string, a domain.BoardAccess, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bindings[projectID] == "" {
+		return domain.ErrNotFound
+	}
+	if s.access == nil {
+		s.access = map[string]domain.BoardAccess{}
+	}
+	s.access[projectID] = a
+	return nil
+}
+
+func (s *store) ClearBoards(context.Context) error { return nil }
+
+// take removes and returns the queued messages of a topic.
+func (o *outbox) take(topic string) []messaging.Message {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var out []messaging.Message
+	o.msgs = slices.DeleteFunc(o.msgs, func(m messaging.Message) bool {
+		if m.Topic != topic {
+			return false
+		}
+		out = append(out, m)
+		return true
+	})
+	return out
 }

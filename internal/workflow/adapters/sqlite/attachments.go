@@ -16,13 +16,20 @@ import (
 var _ app.AttachmentRepository = (*Repository)(nil)
 
 const attachmentCols = `id, task_id, COALESCE(message_id, ''), uploaded_by, name, size, content_type, kind, sha256, created_at,
-	COALESCE(purged_at, ''), COALESCE(purge_reason, ''), COALESCE(keep_until, '')`
+	COALESCE(purged_at, ''), COALESCE(purge_reason, ''), COALESCE(keep_until, ''), task_file`
+
+// draft is an attachment uploaded for a chat message that was not sent yet; stored one that belongs to its task for good
+// (sent with a message, or a file of the task itself, KIN-368).
+const (
+	draft  = `(message_id IS NULL AND task_file = 0)`
+	stored = `(message_id IS NOT NULL OR task_file = 1)`
+)
 
 func scanAttachment(row scanner) (domain.Attachment, error) {
 	var a domain.Attachment
 	var created, purged, keep string
 	if err := row.Scan(&a.ID, &a.TaskID, &a.MessageID, &a.UploadedBy, &a.Name, &a.Size, &a.ContentType, &a.Kind, &a.SHA256,
-		&created, &purged, &a.PurgeReason, &keep); err != nil {
+		&created, &purged, &a.PurgeReason, &keep, &a.TaskFile); err != nil {
 		return a, err
 	}
 	var err error
@@ -62,8 +69,8 @@ func (r *Repository) attachments(ctx context.Context, q string, args ...any) ([]
 // CreateAttachment inserts a draft (or bound) attachment; domain.ErrNotFound when its task is gone.
 func (r *Repository) CreateAttachment(ctx context.Context, a *domain.Attachment) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_attachments(id, task_id, message_id,
-		uploaded_by, name, size, content_type, kind, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.TaskID, nullStr(a.MessageID), a.UploadedBy, a.Name, a.Size, a.ContentType, string(a.Kind), a.SHA256, ts(a.CreatedAt))
+		uploaded_by, name, size, content_type, kind, sha256, created_at, task_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.TaskID, nullStr(a.MessageID), a.UploadedBy, a.Name, a.Size, a.ContentType, string(a.Kind), a.SHA256, ts(a.CreatedAt), a.TaskFile)
 	switch {
 	case db.IsForeignKeyViolation(err):
 		return fmt.Errorf("task %s: %w", a.TaskID, domain.ErrNotFound)
@@ -87,8 +94,13 @@ func (r *Repository) Attachment(ctx context.Context, id string) (domain.Attachme
 
 // DraftAttachments returns the user's drafts of the task, oldest first.
 func (r *Repository) DraftAttachments(ctx context.Context, taskID, userID string) ([]domain.Attachment, error) {
-	return r.attachments(ctx, `WHERE task_id = ? AND uploaded_by = ? AND message_id IS NULL AND purged_at IS NULL
+	return r.attachments(ctx, `WHERE task_id = ? AND uploaded_by = ? AND `+draft+` AND purged_at IS NULL
 		ORDER BY created_at, id`, taskID, userID)
+}
+
+// TaskFiles returns the files of the task itself, removed ones too, oldest first (KIN-368).
+func (r *Repository) TaskFiles(ctx context.Context, taskID string) ([]domain.Attachment, error) {
+	return r.attachments(ctx, `WHERE task_id = ? AND task_file = 1 ORDER BY created_at, id`, taskID)
 }
 
 // MessageAttachments returns the task's sent attachments by message, oldest first.
@@ -119,7 +131,7 @@ func (r *Repository) BindAttachments(ctx context.Context, ids []string, messageI
 		args = append(args, id)
 	}
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE plan_discussion_attachments SET message_id = ?
-		WHERE message_id IS NULL AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+		WHERE `+draft+` AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	if err != nil {
 		return fmt.Errorf("binding attachments: %w", err)
 	}
@@ -139,7 +151,7 @@ func (r *Repository) DeleteAttachment(ctx context.Context, id string) error {
 
 // DeleteDraft deletes the attachment only while it is a draft and reports whether it did.
 func (r *Repository) DeleteDraft(ctx context.Context, id string) (bool, error) {
-	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM plan_discussion_attachments WHERE id = ? AND message_id IS NULL`, id)
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM plan_discussion_attachments WHERE id = ? AND `+draft, id)
 	if err != nil {
 		return false, fmt.Errorf("deleting draft attachment: %w", err)
 	}
@@ -151,7 +163,7 @@ func (r *Repository) DeleteDraft(ctx context.Context, id string) (bool, error) {
 func (r *Repository) UserDraftBytes(ctx context.Context, userID string) (int64, error) {
 	var n int64
 	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM plan_discussion_attachments
-		WHERE uploaded_by = ? AND message_id IS NULL AND purged_at IS NULL`, userID).Scan(&n); err != nil {
+		WHERE uploaded_by = ? AND `+draft+` AND purged_at IS NULL`, userID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("summing drafts: %w", err)
 	}
 	return n, nil
@@ -159,7 +171,7 @@ func (r *Repository) UserDraftBytes(ctx context.Context, userID string) (int64, 
 
 // StaleDrafts returns at most limit drafts uploaded before `before`.
 func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error) {
-	return r.attachments(ctx, `WHERE message_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)
+	return r.attachments(ctx, `WHERE `+draft+` AND created_at < ? ORDER BY created_at LIMIT ?`, ts(before), limit)
 }
 
 // FinishedTasksWithFiles returns at most limit tasks in one of states, unchanged since before, that still have
@@ -176,7 +188,7 @@ func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT t.id FROM tasks t
 		WHERE t.state IN (?`+strings.Repeat(", ?", len(states)-1)+`) AND t.updated_at < ? AND EXISTS (
 			SELECT 1 FROM plan_discussion_attachments a
-			WHERE a.task_id = t.id AND a.message_id IS NOT NULL AND a.purged_at IS NULL
+			WHERE a.task_id = t.id AND `+stored+` AND a.purged_at IS NULL
 				AND (a.keep_until IS NULL OR a.keep_until <= ?))
 		ORDER BY t.updated_at LIMIT ?`, args...)
 	if err != nil {
@@ -196,7 +208,7 @@ func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain
 
 // ExpiredAttachments returns at most limit sent attachments with their files uploaded before `before` (KIN-229).
 func (r *Repository) ExpiredAttachments(ctx context.Context, before, now time.Time, limit int) ([]domain.Attachment, error) {
-	return r.attachments(ctx, `WHERE message_id IS NOT NULL AND purged_at IS NULL AND created_at < ?
+	return r.attachments(ctx, `WHERE `+stored+` AND purged_at IS NULL AND created_at < ?
 		AND (keep_until IS NULL OR keep_until <= ?) ORDER BY created_at, id LIMIT ?`, ts(before), ts(now), limit)
 }
 

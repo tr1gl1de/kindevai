@@ -93,20 +93,24 @@ type exportJSON struct {
 func stateField(fs []customFieldJSON) string {
 	best, rank := "", 0
 	for _, f := range fs {
-		r := 0
-		switch n := strings.ToLower(f.Name); {
-		case n == "state":
-			r = 3
-		case strings.HasPrefix(f.Type, "State"): // StateIssueCustomField, StateMachineIssueCustomField
-			r = 2
-		case n == "stage" || n == "status" || n == "состояние" || n == "статус":
-			r = 1
-		}
-		if v := f.value().Name; r > rank && v != "" {
+		if v, r := f.value().Name, stateRank(f.Type, f.Name); r > rank && v != "" {
 			best, rank = v, r
 		}
 	}
 	return best
+}
+
+// stateRank says how surely a custom field, of an issue or a project, holds the state; 0: it does not.
+func stateRank(typ, name string) int {
+	switch n := strings.ToLower(name); {
+	case n == "state":
+		return 3
+	case strings.HasPrefix(typ, "State"): // StateIssueCustomField, StateMachineIssueCustomField, StateProjectCustomField
+		return 2
+	case n == "stage" || n == "status" || n == "состояние" || n == "статус":
+		return 1
+	}
+	return 0
 }
 
 func namedField(fs []customFieldJSON, names ...string) fieldValue {

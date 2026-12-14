@@ -24,7 +24,7 @@ and you choose which one stays.
 
 | Field | Notes |
 |---|---|
-| Column | Change it from the **…** menu. If the agent is working on the card, moving it to Backlog, To do or Done cancels that task; the page asks first. Only the Owner and project admins can do this. |
+| Column | Change it from the **…** menu. If the agent is working on the card, moving it to Backlog, To do or Done cancels that task; the page asks first. The Owner, project admins and the member who started the task can do this. |
 | Priority, assignee, labels | A new label becomes available to the whole project. |
 | Estimate | `2h`, `1d 4h`, `30m`. A day is 8 hours, a week is 5 days. |
 | Start in repository | Only in a project with [several repositories](first-project.md#several): the one the agent reads when it plans. Without a choice it is the project's main repository. The plan may still change the others. |
@@ -49,7 +49,7 @@ itself, with its plan, steps and pull requests.
 
 | The button is not available because | What to do |
 |---|---|
-| You are a project member | Ask the Owner or a project admin |
+| You are a member, and the project does not allow it | Ask the Owner to [allow it](autonomy.md#members) or to start it |
 | An open card blocks this one | Finish that card, or remove the link. The Owner can choose **Run anyway**; the audit log records it |
 | The agent is already working on the card | Wait, or cancel the task on its page |
 | The project takes its tasks from YouTrack | Start work from YouTrack, or [switch the source](tracker.md#switch-the-source) |

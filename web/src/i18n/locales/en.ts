@@ -1193,6 +1193,7 @@ export const en = {
     replanAI: "Replan with AI",
     planAIStarting: "Starting the planner…",
     planAIDone: "The AI planner is analysing the task.",
+    planAIHintMember: "The AI reads the repository and proposes a plan. It changes no code yet: the Owner usually approves the start of work.",
     planAIHint: "The AI reads the repository and proposes a plan. It changes no code yet; a risky plan waits for the Owner to approve it.",
     replanAIHint: "The AI proposes a new plan; the approvals of the current one no longer count.",
     plannerTitle: "AI planner",

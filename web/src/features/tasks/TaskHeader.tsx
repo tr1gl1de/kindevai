@@ -247,7 +247,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   const hint = (a: TaskActionId): string | undefined => {
     switch (a) {
       case "approve": return undefined;
-      case "planAI": return t("tasks.planAIHint");
+      case "planAI": return t(d.canManage ? "tasks.planAIHint" : "tasks.planAIHintMember");
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");

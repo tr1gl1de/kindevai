@@ -127,32 +127,34 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   // CI answers by what is on the branch: the page without a dash for null is red.
   let webhook = "";
   github.ci = (repository, sha) => {
-    if (webhook !== "") return repository === WEB && !fixed(sha) ? "failure" : "success";
+    const broken = repository === WEB && github.files(sha, WEB).includes("page.txt") && !fixed(sha); // dev has no page yet: green
+    if (webhook !== "") return broken ? "failure" : "success";
     return "in_progress";
   };
   const fixed = (sha: string) => github.read(sha, "page.txt", WEB).includes("dash");
+  github.refuseMerge.add(WEB); // from the start: the platform also looks by itself, not only when a webhook tells it
   await run();
 
   // Backend first, then the frontend, which is told the contract and what the backend did.
   await until("both pull requests are open", detail, (d) => d.task.state === "VERIFYING" && d.pullRequests.filter((p) => p.number).length === 2);
-  const steps = machine.prompts().filter((p) => p.includes("You are the implementer"));
-  expect(steps).toHaveLength(2);
-  expect(steps[0]).toContain(`Repository: ${API}`);
-  expect(steps[0]).not.toContain("Done before this step");
-  expect(steps[1]).toContain(CONTRACT);
-  expect(steps[1]).toContain("The order has deliveryDate now; it is null before dispatch.");
+  const told = (repository: string) => machine.prompts().find((p) => p.includes("You are the implementer") && p.includes(`Repository: ${repository} `))!;
+  expect(machine.prompts().indexOf(told(API))).toBeLessThan(machine.prompts().indexOf(told(WEB)));
+  expect(told(API)).not.toContain("Done before this step");
+  expect(told(WEB)).toContain(CONTRACT);
+  expect(told(WEB)).toContain("The order has deliveryDate now; it is null before dispatch.");
   const [api, web] = [API, WEB].map((r) => github.pulls.find((p) => p.repository === r)!) as [Pull, Pull];
   await expect.poll(() => api.body, { timeout: 30_000 }).toContain(`1. **this pull request**\n2. ${WEB}#1`);
   await expect.poll(() => web.body, { timeout: 30_000 }).toContain(`1. ${API}#1\n2. **this pull request**`);
 
   await (await approve(t("approvals.scope_integrate_dev")))();
 
-  /** GitHub reports that the checks on the pull request's head have finished. */
+  /** GitHub reports that the checks on the pull request's head have finished, and how. */
   const checksDone = async (pull: Pull) => {
     webhook = randomUUID();
+    const sha = github.head(pull.head.ref, pull.repository);
     const body = JSON.stringify({
       action: "completed", repository: { full_name: pull.repository }, installation: { id: 7 },
-      check_suite: { head_branch: pull.head.ref, head_sha: pull.head.sha, status: "completed", conclusion: "success", pull_requests: [{ number: pull.number }] },
+      check_suite: { head_branch: pull.head.ref, head_sha: sha, status: "completed", conclusion: github.ci(pull.repository, sha), pull_requests: [{ number: pull.number }] },
     });
     const res = await page.request.post(`${panel.url}/api/webhooks/github`, {
       data: Buffer.from(body),
@@ -165,24 +167,25 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await checksDone(api);
   await until("the green pull request waits for the other", detail, (d) => !!d.pullRequests.find((p) => p.repository === API)?.mergeWaitsForOthers);
   expect(github.merges).toEqual([]);
-  const red = github.read(web.head.ref, "page.txt", WEB);
+  const red = github.head(web.head.ref, WEB);
+  expect(fixed(red)).toBe(false);
   await checksDone(web);
-  await expect.poll(() => github.read(web.head.ref, "page.txt", WEB), { timeout: 120_000 }).not.toBe(red);
+  await expect.poll(() => github.head(web.head.ref, WEB), { timeout: 120_000 }).not.toBe(red);
+  expect(fixed(github.head(web.head.ref, WEB))).toBe(true);
   expect(github.merges).toEqual([]);
   const repair = machine.prompts().filter((p) => p.includes("You are the implementer")).at(-1)!;
   expect(repair).toContain("CI failed on the published branch");
   expect(repair).toContain(CONTRACT);
-  await until("the repaired pull request is verified", detail, (d) => d.task.state === "VERIFYING");
 
-  // Both are green now; GitHub takes the backend and refuses the frontend.
-  github.refuseMerge.add(WEB);
-  await until("a pull request of the repaired head", async () => github.pulls.find((p) => p.repository === WEB)!.head.sha, fixed);
+  // Both are green now; GitHub takes the backend and refuses the frontend. The platform takes the new head in once the step
+  // has published it, so the checks are reported after that.
+  await until("the repaired head is verified", detail, (d) => d.task.state !== "RUNNING");
   await checksDone(web);
   await checksDone(api);
   const stuck = await until("the task waits for the Owner", detail, (d) => d.task.state === "BLOCKED");
   expect(github.merges).toEqual([`${API}#1`]);
   expect(github.read("dev", "orders.txt", API)).toBe("deliveryDate\n");
-  expect(github.read("dev", "page.txt", WEB)).toBe("");
+  expect(github.files("dev", WEB)).toEqual(["README.md"]);
   expect(stuck.task.reason).toContain(`Merged and staying merged: ${API}#1. Not merged: ${WEB}#1.`);
 
   // The page says so in both languages, and what to do.

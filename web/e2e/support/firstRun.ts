@@ -119,7 +119,8 @@ export class FakeGitHub {
     }
   }
 
-  private head(branch: string, repository = REPOSITORY) {
+  /** The commit a branch points to now; "" when there is none. */
+  head(branch: string, repository = REPOSITORY) {
     try {
       return this.inBare(repository, "rev-parse", "--verify", `refs/heads/${branch}`);
     } catch {
@@ -132,13 +133,14 @@ export class FakeGitHub {
     this.inBare(repository, "branch", name, "main");
   }
 
-  /** The file as it is on a branch; "" when it is not there. */
-  read(branch: string, file: string, repository = REPOSITORY) {
-    try {
-      return execFileSync("git", ["-C", this.bare(repository), "show", `${branch}:${file}`], { stdio: ["ignore", "pipe", "ignore"] }).toString();
-    } catch {
-      return "";
-    }
+  /** The file as it is on a branch or at a commit. */
+  read(at: string, file: string, repository = REPOSITORY) {
+    return execFileSync("git", ["-C", this.bare(repository), "show", `${at}:${file}`], { stdio: ["ignore", "pipe", "inherit"] }).toString();
+  }
+
+  /** The names of the files on a branch. */
+  files(branch: string, repository = REPOSITORY) {
+    return this.inBare(repository, "ls-tree", "-r", "--name-only", branch).split("\n");
   }
 
   /** "Merge pull request" on GitHub, by the platform or by a person: a real merge commit on the base branch. */

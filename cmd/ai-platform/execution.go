@@ -168,7 +168,7 @@ func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool)
 			continue
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
-			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps})
+			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers})
 	}
 	return out
 }
@@ -223,6 +223,9 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
 	}
+	for _, r := range a.Reads { // KIN-329: names only; the branch and the credential are added right before sending
+		body.Reads = append(body.Reads, protocol.RepositoryRead{Repository: r})
+	}
 	if a.Agent == workflowdomain.AgentPublish { // KIN-229: the runner refuses to push a copy of the task's attachments
 		for _, f := range a.ForbiddenFiles {
 			body.ForbiddenFiles = append(body.ForbiddenFiles, protocol.FileDigest{SHA256: f.SHA256, Size: f.Size})
@@ -231,7 +234,7 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead = "", "", "", ""
-		body.Attachments = nil // only a CLI reads attachments (KIN-124)
+		body.Attachments, body.Reads = nil, nil // only a CLI reads attachments (KIN-124) and other repositories (KIN-329)
 	}
 	return body
 }
@@ -323,6 +326,9 @@ func (l workflowAttemptLog) AttemptWorkspace(ctx context.Context, stepID string,
 			Instructions: make([]workflowapp.InstructionFile, 0, len(p.Instructions)), InstructionsTruncated: p.InstructionsTruncated}
 		for _, f := range p.Instructions {
 			v.Instructions = append(v.Instructions, workflowapp.InstructionFile(f))
+		}
+		for _, r := range p.Reads {
+			v.Reads = append(v.Reads, workflowapp.RepositoryRead(r))
 		}
 		out.Prepared = v
 	}

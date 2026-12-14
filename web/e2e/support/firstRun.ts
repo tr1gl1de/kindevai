@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import { connect, type AddressInfo } from "node:net";
@@ -51,6 +51,13 @@ export class FakeGitHub {
   ci: (repository: string, sha: string) => "success" | "failure" | "in_progress" | undefined = () => undefined;
   /** Repositories whose next merges GitHub refuses. */
   readonly refuseMerge = new Set<string>();
+  /** Git requests GitHub let in: what the token allows for the contents of the repository it was made for. */
+  readonly gitUses: { repository: string; service: "fetch" | "push"; contents: string }[] = [];
+  /** Git requests it refused: no token, or one that does not cover the repository or the push. */
+  readonly gitRefusals: string[] = [];
+  /** Repositories whose git server does not answer. */
+  readonly unavailable = new Set<string>();
+  private readonly tokens = new Map<string, { repositories: string[]; contents: string }>();
   /** Merges in their order, as "owner/name#1". */
   readonly merges: string[] = [];
   readonly certificate: string;
@@ -88,6 +95,26 @@ export class FakeGitHub {
 
   private inBare(repository: string, ...args: string[]) {
     return execFileSync("git", ["-C", this.bare(repository), "-c", "user.name=GitHub", "-c", "user.email=noreply@github.com", ...args], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  }
+
+  /** Files that are on main before anything starts; a value of { link } is a symbolic link. */
+  seed(repository: string, files: Record<string, string | { link: string }>) {
+    const work = path.join(this.dir, "work", repository);
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(work, name)), { recursive: true });
+      if (typeof content === "string") writeFileSync(path.join(work, name), content);
+      else symlinkSync(content.link, path.join(work, name));
+    }
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Maria", "-c", "user.email=maria@example.com", "-C", work, ...args], { stdio: "ignore", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+    git("add", "-A", "-f");
+    git("commit", "-m", "More files");
+    git("push", this.bare(repository), "main");
+  }
+
+  /** Every branch and what it points to. */
+  refs(repository = REPOSITORY) {
+    return this.inBare(repository, "for-each-ref", "--format=%(refname) %(objectname)");
   }
 
   async start() {
@@ -173,7 +200,12 @@ export class FakeGitHub {
       const permissions = { contents: "write", pull_requests: "write", checks: "read", metadata: "read", administration: "write" };
       return reply(200, this.installed ? [{ id: 7, account: { login: "acme" }, html_url: "https://github.com/settings/installations/7", suspended_at: null, permissions }] : []);
     }
-    if (route === "POST /app/installations/7/access_tokens") return reply(201, { token: `ghs_${createHash("sha256").update(randomUUID()).digest("hex").slice(0, 36)}`, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+    if (route === "POST /app/installations/7/access_tokens") {
+      const token = `ghs_${createHash("sha256").update(randomUUID()).digest("hex").slice(0, 36)}`;
+      const asked = body as unknown as { repositories?: string[]; permissions?: { contents?: string } };
+      this.tokens.set(token, { repositories: (asked.repositories ?? []).map((r) => `acme/${r}`), contents: asked.permissions?.contents ?? "none" });
+      return reply(201, { token, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+    }
     if (route === "GET /installation/repositories") return reply(200, { total_count: listed.length, repositories: listed });
     if (!repository) return reply(404, { message: "Not Found" });
     const name = repository.full_name;
@@ -223,6 +255,18 @@ export class FakeGitHub {
   private async git(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, "https://github.com");
     const raw = await bodyOf(req);
+    // Every repository is private: a token made for it, which may write its contents for a push.
+    const asked = /^\/([\w.-]+\/[\w.-]+)\.git\//.exec(url.pathname)?.[1] ?? "";
+    const service = url.pathname.endsWith("/git-receive-pack") || url.searchParams.get("service") === "git-receive-pack" ? "push" : "fetch";
+    const token = Buffer.from((req.headers.authorization ?? "").replace(/^Basic /, ""), "base64").toString().split(":")[1] ?? "";
+    const grant = this.tokens.get(token);
+    const allowed = grant?.repositories.includes(asked) && (grant.contents === "write" || (service === "fetch" && grant.contents === "read"));
+    if (!grant || !allowed) {
+      this.gitRefusals.push(`${service} ${asked} ${grant ? `with a token for ${grant.repositories.join()} (contents: ${grant.contents})` : "without a token"}`);
+      return void res.writeHead(grant ? 403 : 401, grant ? {} : { "WWW-Authenticate": 'Basic realm="GitHub"' }).end();
+    }
+    if (this.unavailable.has(asked)) return void res.writeHead(503).end();
+    this.gitUses.push({ repository: asked, service, contents: grant.contents });
     if (url.pathname.endsWith("/git-receive-pack")) this.writes.push(`push ${[...raw.toString("latin1").matchAll(/refs\/heads\/([\w./-]+)/g)].map((m) => m[1]).join(" ")}`);
     const env = {
       PATH: process.env.PATH, GIT_PROJECT_ROOT: path.join(this.dir, "git"), GIT_HTTP_EXPORT_ALL: "1", REMOTE_USER: "app", PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1),
@@ -302,6 +346,18 @@ export class Machine {
   prompts(): string[] {
     const dir = path.join(this.dir, "prompts");
     return existsSync(dir) ? readdirSync(dir).sort().map((f) => readFileSync(path.join(dir, f), "utf8")) : [];
+  }
+
+  /** What the fake CLI left in its home as JSON; undefined when it did not. */
+  left<T>(name: string): T | undefined {
+    const file = path.join(this.dir, name);
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : undefined;
+  }
+
+  /** Copies of other repositories the runner has on its disk now, one directory per attempt. */
+  copies(): string[] {
+    const dir = path.join(this.dir, "data", "workspaces", ".reads");
+    return existsSync(dir) ? readdirSync(dir) : [];
   }
 
   /** "claude setup-token" and what follows it. */

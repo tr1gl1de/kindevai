@@ -182,7 +182,7 @@ type ClaudeProbe struct {
 // claudeUsageArgs is the probe's fixed command line.
 func claudeUsageArgs() []string {
 	return []string{"-p", "/usage", "--output-format", "stream-json", "--verbose", "--setting-sources", "user",
-		"--settings", safeSettings, "--no-session-persistence"}
+		"--settings", safeSettings(nil), "--no-session-persistence"}
 }
 
 // Refresh runs the probe.

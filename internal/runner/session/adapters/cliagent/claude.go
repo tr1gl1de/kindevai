@@ -21,8 +21,27 @@ import (
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash` with the safe mode's settings.
 type Claude struct{}
 
-// safeSettings is the settings JSON of safe mode: no hooks run on the host.
-const safeSettings = `{"disableAllHooks":true}`
+// safeSettings is the settings JSON of safe mode: no hooks run on the host, and the copies of other repositories in
+// readDirs cannot be edited (KIN-329; an "Edit" rule covers every tool that writes files).
+func safeSettings(readDirs []string) string {
+	var s struct {
+		DisableAllHooks bool `json:"disableAllHooks"`
+		Permissions     *struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions,omitempty"`
+	}
+	s.DisableAllHooks = true
+	if len(readDirs) > 0 {
+		s.Permissions = &struct {
+			Deny []string `json:"deny"`
+		}{}
+		for _, d := range readDirs {
+			s.Permissions.Deny = append(s.Permissions.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
+		}
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
 
 // readOnlyDenied are the tools a read-only run (a reviewer, KIN-35) may not use even if a setting allowed them.
 const readOnlyDenied = "Edit,MultiEdit,Write,NotebookEdit,Bash"
@@ -39,11 +58,14 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings)
+			"--settings", safeSettings(r.ReadDirs))
 	default:
-		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings)
+		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r.ReadDirs))
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree
+		args = append(args, "--add-dir", d)
+	}
+	for _, d := range r.ReadDirs { // the directory above the copies, so that no repository is an added directory itself
 		args = append(args, "--add-dir", d)
 	}
 	if r.Outputs != "" && p != domain.PermissionsReadOnly { // the outbox (KIN-132): written, outside the worktree

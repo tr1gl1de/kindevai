@@ -62,6 +62,9 @@ type BoxRequest struct {
 	// HomeBinds are host directories bound read-write below the agent's private HOME (KIN-86: the CLI's session
 	// store of the task, so a later attempt can resume the session); the host's own CLI login stays a copy.
 	HomeBinds []HomeBind
+	// ReadOnly are directories of the runner's data directory shown read-only at their own paths (KIN-329: the copies of
+	// other repositories), without device files, setuid or executables.
+	ReadOnly []string
 }
 
 // HomeBind binds the host directory Source at Rel (a clean relative path) below the agent's HOME.

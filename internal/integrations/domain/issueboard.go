@@ -175,6 +175,7 @@ const (
 	ProblemRateLimited    BoardProblem = "rate_limited"
 	ProblemUnreachable    BoardProblem = "unreachable"
 	ProblemBadResponse    BoardProblem = "bad_response"
+	ProblemIssueMissing   BoardProblem = "issue_missing" // an issue's page: deleted, moved, or hidden from the token's user
 )
 
 // How often the parts that change rarely are read again.

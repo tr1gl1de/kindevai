@@ -141,6 +141,24 @@ func (s *Service) LocalIssueTasks(ctx context.Context, issueIDs []string) (map[s
 	return out, nil
 }
 
+// maxIssueTasks bounds YouTrackIssueTasks: the newest tasks of a project.
+const maxIssueTasks = 5000
+
+// YouTrackIssueTasks returns the newest task of each of the project's YouTrack issues that has one, by issue id (KIN-378).
+func (s *Service) YouTrackIssueTasks(ctx context.Context, projectID string) (map[string]LocalIssueTask, error) {
+	tasks, err := s.Repo.ListTasks(ctx, TaskFilter{ProjectIDs: []string{projectID}, OfYouTrack: true}, maxIssueTasks)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]LocalIssueTask, len(tasks))
+	for _, t := range tasks {
+		if _, newer := out[t.YouTrackIssue]; !newer {
+			out[t.YouTrackIssue] = LocalIssueTask{TaskID: t.ID, State: t.State, BlockReason: t.BlockReason, BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
+		}
+	}
+	return out, nil
+}
+
 // maxActiveTasksListed bounds ActiveTasks: the provider switch only needs to know whether there are any.
 const maxActiveTasksListed = 100
 

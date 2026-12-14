@@ -251,6 +251,7 @@ type acceptanceEnv struct {
 	start    func()         // starts the outbox and inbox dispatchers
 	api      *http.ServeMux // the tracker's routes: boards, cards, runs, blockers (KIN-253)
 	trk      *trackerModule
+	intake   *intakeModule
 }
 
 func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
@@ -297,7 +298,13 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	api := http.NewServeMux()
 	trk.HTTP.Register(api)
 	wireTrackerWorkflow(trk, apv.Workflow, logger).Register(api)
-	wireBlockers(inst.DB, trk, apv, &blockerRunners{}).Register(api)
+	br := &blockerRunners{}
+	br.availability.Store(workflowapp.RunnerOffline)
+	wireBlockers(inst.DB, trk, apv, br).Register(api)
+	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
+	intake.planWith(apv.Workflow)
+	intake.HTTP.Register(api)
+	newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, logger).Register(api)
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub()}
 	runnerID, _ := cp.seed(t, "p1")
 	other := cp.enrollRunner(t, "p1")
@@ -314,7 +321,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 		t.Fatal(err)
 	}
 	start := func() { t.Cleanup(msg.start(ctx)) } // stops before inst.Close (cleanups are last in, first out)
-	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api, trk: trk}
+	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api, trk: trk, intake: intake}
 }
 
 // enrollRunner enrolls one more runner on a seeded Control Plane and approves it for projects.

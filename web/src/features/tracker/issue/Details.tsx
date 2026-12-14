@@ -4,7 +4,10 @@ import { isApiError } from "../../../api/client";
 import type { BoardColumn, IssueAssignee, IssueDetail, IssueLabel, IssuePriority, Me, TrackerSettings } from "../../../api/types";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
+import { Checkbox } from "../../../ui/Choice";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { ExternalLink } from "../../../ui/ExternalLink";
+import { Tag } from "../../../ui/Tag";
 import { errorMessage } from "../../../ui/errors";
 import { SelectField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
@@ -80,9 +83,9 @@ function Source({ issue }: { issue: IssueDetail }) {
   if (!issue.source?.href) return null;
   return (
     <Row label={t("trackerImport.source")}>
-      <a href={issue.source.href} target="_blank" rel="noopener noreferrer" className="tap-link">
+      <ExternalLink href={issue.source.href} className="tap-link">
         {issue.source.key}
-      </a>
+      </ExternalLink>
     </Row>
   );
 }
@@ -395,8 +398,7 @@ function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel
     <ul className="board-card-labels">
       {shown.map((l) => (
         <li key={l.id}>
-          <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-          {l.name}
+          <Tag color={safeColor(l.color)}>{l.name}</Tag>
         </li>
       ))}
     </ul>
@@ -474,11 +476,9 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
           <legend>{t("issue.labelsLegend")}</legend>
           {labels.length === 0 && <p className="muted">{t("issue.labelsNone")}</p>}
           {labels.map((l) => (
-            <label key={l.id}>
-              <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)} />
-              <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-              {l.name}
-            </label>
+            <Checkbox key={l.id} checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)}>
+              <Tag color={safeColor(l.color)}>{l.name}</Tag>
+            </Checkbox>
           ))}
         </fieldset>
       </form>

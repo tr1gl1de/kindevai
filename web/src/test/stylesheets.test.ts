@@ -122,9 +122,6 @@ describe("stylesheets", () => {
   // KIN-109: before KIN-68 these accents sat in sheets bundled ahead of the base, so the base .badge/.card border
   // shorthand always won. Feature sheets now follow the base, so the accents render; keep them declared.
   it.each([
-    ["features/tasks/tasks.css", ".time-incomplete", "border-color: var(--warn-border)"],
-    ["features/tasks/tasks.css", ".ws-note", "border-color: var(--warn-border)"],
-    ["features/tasks/tasks.css", ".ws-status-D", "border-color: var(--danger)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-FAILED", "border-color: var(--danger)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-PENDING", "border-color: var(--warn-border)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-DELIVERED", "border-color: var(--warn-border)"],

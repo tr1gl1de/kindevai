@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { ExternalLink } from "../../ui/ExternalLink";
+import { Spinner } from "../../ui/Spinner";
 import { formatBytes } from "../../ui/format";
 import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
@@ -120,7 +122,7 @@ function Loaded({ taskId, a, kind }: { taskId: string; a: Artifact; kind: "markd
   if (load.state === "loading") {
     return (
       <p className="muted" aria-live="polite">
-        <span className="spinner" aria-hidden="true" /> {t("artifacts.loadingPreview")}
+        <Spinner /> {t("artifacts.loadingPreview")}
       </p>
     );
   }
@@ -192,9 +194,9 @@ function PdfPreview({ taskId, a }: { taskId: string; a: Artifact }) {
       <iframe src={url} title={a.name} className="artifact-pdf" sandbox="" />
       <p className="muted small">
         {t("artifacts.pdfFallback")}{" "}
-        <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm")}>
+        <ExternalLink href={url} className={buttonClass("ghost", "sm")}>
           {t("artifacts.openNewTab")}
-        </a>
+        </ExternalLink>
       </p>
     </>
   );

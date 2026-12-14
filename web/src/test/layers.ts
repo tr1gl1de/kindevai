@@ -21,6 +21,7 @@ export const LAYERS = {
     "RelativeTime",
     "Skeleton",
     "Spinner",
+    "Tag",
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
@@ -28,6 +29,7 @@ export const LAYERS = {
     "CopyButton",
     "DescriptionList",
     "Field",
+    "FilePicker",
     "Intro",
     "Menu",
     "Meter",
@@ -81,12 +83,7 @@ export const HELPERS = [
  * spinner, badge.
  */
 export const RAW_ALLOWED: Record<string, readonly [number, number, number, number, number, number]> = {
-  "features/agents": [0, 0, 0, 0, 0, 1],
-  "features/artifacts": [1, 1, 2, 0, 1, 0],
-  "features/cardAttachments": [1, 0, 0, 1, 0, 0],
   "features/integrations": [0, 4, 0, 0, 0, 0],
   "features/projects": [4, 0, 0, 0, 0, 1],
   "features/setup": [2, 0, 0, 0, 1, 0],
-  "features/tasks": [0, 0, 0, 0, 0, 4],
-  "features/tracker": [1, 3, 0, 0, 0, 0],
 };

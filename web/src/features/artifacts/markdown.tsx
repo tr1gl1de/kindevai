@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import "./artifacts.css";
+import { ExternalLink } from "../../ui/ExternalLink";
 
 /*
  * Markdown for untrusted agent files (KIN-135). Only React elements from a fixed set are produced — headings,
@@ -125,9 +126,9 @@ function inline(text: string): ReactNode[] {
     if (link) {
       const [, label = "", href = ""] = link;
       return safeHref(href) ? (
-        <a key={i} href={href.trim()} target="_blank" rel="noopener noreferrer">
+        <ExternalLink key={i} href={href.trim()}>
           {label}
-        </a>
+        </ExternalLink>
       ) : (
         label
       );

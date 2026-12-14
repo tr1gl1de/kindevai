@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
+import { Tag } from "../../../ui/Tag";
 import { formatDuration } from "../../../ui/format";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
@@ -75,8 +76,7 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, actions 
         <ul className="board-card-labels" aria-label={t("board.labels")}>
           {labels.map((l) => (
             <li key={l.id}>
-              <span className="board-label-dot" style={{ background: safeColor(l.color) }} aria-hidden="true" />
-              {l.name}
+              <Tag color={safeColor(l.color)}>{l.name}</Tag>
             </li>
           ))}
         </ul>

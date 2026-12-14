@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import type { Approval, DiscussionThread, TaskDetail } from "../../api/types";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -196,7 +197,7 @@ function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEven
       body = (
         <p>
           {t("taskPage.ev_pr", { repo: p.repository })}{" "}
-          {p.url && p.number ? <a href={p.url} target="_blank" rel="noreferrer">#{p.number}</a> : p.number ? `#${p.number}` : null}{" "}
+          {p.url && p.number ? <ExternalLink href={p.url}>#{p.number}</ExternalLink> : p.number ? `#${p.number}` : null}{" "}
           <PrBadges p={p} />
         </p>
       );

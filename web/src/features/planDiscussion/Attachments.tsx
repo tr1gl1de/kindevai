@@ -1,15 +1,15 @@
 import type { TFunction } from "i18next";
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AttachmentErrorCode, AttachmentLimits, DiscussionAttachment } from "../../api/types";
 import { isApiError } from "../../api/client";
+import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { errorMessage } from "../../ui/errors";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
 import { formatBytes, formatDay } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { Progress } from "../../ui/Progress";
 import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, useDeleteSentAttachment, type Upload } from "./api";
 
 /**
@@ -174,55 +174,40 @@ export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
   disabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const inputId = useId();
-  const hintId = useId();
-  const [over, setOver] = useState(false);
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setOver(false);
-    if (!disabled && e.dataTransfer.files.length) onAdd([...e.dataTransfer.files]);
-  };
   return (
-    <div className={`attachment-picker${over ? " drag-over" : ""}`}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={onDrop}>
-      <input id={inputId} type="file" multiple className="visually-hidden attachment-input" disabled={disabled} aria-describedby={hintId}
-        onChange={(e) => {
-          const files = e.target.files ? [...e.target.files] : [];
-          e.target.value = "";
-          if (files.length) onAdd(files);
-        }} />
-      <label htmlFor={inputId} className="button attachment-button">{t("planDiscussion.attachments.add")}</label>
-      <span id={hintId} className="muted">
-        {t("planDiscussion.attachments.hint", {
-          files: limits.maxFiles,
-          file: limitBytes(t, limits.maxFileBytes, i18n.language),
-          message: limitBytes(t, limits.maxMessageBytes, i18n.language),
-        })}
-      </span>
+    <FilePicker
+      label={t("planDiscussion.attachments.add")}
+      hint={t("planDiscussion.attachments.hint", {
+        files: limits.maxFiles,
+        file: limitBytes(t, limits.maxFileBytes, i18n.language),
+        message: limitBytes(t, limits.maxMessageBytes, i18n.language),
+      })}
+      disabled={disabled}
+      onFiles={onAdd}
+    >
       <p aria-live="polite" className="visually-hidden">
         {items.length > 0 && t("planDiscussion.attachments.progress", { done: items.filter((i) => i.attachment).length, total: items.length })}
       </p>
       {items.length > 0 && (
         <ul className="attachment-list" aria-label={t("planDiscussion.attachments.selected")}>
           {items.map((i) => (
-            <li key={i.key} className={`attachment-item${i.error ? " error" : ""}`}>
-              <span className="attachment-name">{i.name}</span>
-              <span className="muted">{formatBytes(i.size, i18n.language)} · {i.attachment ? kindLabel(t, i.attachment.kind) : i.type || t("planDiscussion.attachments.unknownType")}</span>
-              {(i.upload ?? i.file) && (
-                <Progress active={!i.attachment && !i.error} value={i.progress} aria-label={t("planDiscussion.attachments.uploading", { name: i.name })} />
-              )}
-              {(i.error || i.removeFailed) && <span className="field-error" role="alert">{itemError(t, i, i18n.language)}</span>}
-              <Button variant="ghost" disabled={disabled || i.removing} onClick={() => onRemove(i.key)}
-                aria-label={t("planDiscussion.attachments.remove", { name: i.name })}>
-                {t("planDiscussion.attachments.removeShort")}
-              </Button>
-            </li>
+            <FileRow
+              key={i.key}
+              name={i.name}
+              meta={`${formatBytes(i.size, i18n.language)} · ${i.attachment ? kindLabel(t, i.attachment.kind) : i.type || t("planDiscussion.attachments.unknownType")}`}
+              progress={(i.upload ?? i.file) && { value: i.progress, label: t("planDiscussion.attachments.uploading", { name: i.name }), active: !i.attachment && !i.error }}
+              error={itemError(t, i, i18n.language)}
+              failed={!!i.error}
+              action={
+                <Button variant="ghost" disabled={disabled || i.removing} onClick={() => onRemove(i.key)} aria-label={t("planDiscussion.attachments.remove", { name: i.name })}>
+                  {t("planDiscussion.attachments.removeShort")}
+                </Button>
+              }
+            />
           ))}
         </ul>
       )}
-    </div>
+    </FilePicker>
   );
 }
 

@@ -18,8 +18,9 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard, QueueItem } from "../../../api/types";
-import { Button } from "../../../ui/Button";
+import { BareButton, Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
+import { Segmented } from "../../../ui/Segmented";
 import { errorMessage } from "../../../ui/errors";
 import { Menu } from "../../../ui/Menu";
 import { DURATION, EASE, reducedMotion } from "../../../ui/motion/motion";
@@ -394,15 +395,22 @@ export function BoardView({
         {announcement}
       </div>
       {oneColumn && (
-        <fieldset ref={switcherRef} className="segmented board-switcher">
-          <legend>{t("board.switcher")}</legend>
-          {board.columns.map((c) => (
-            <label key={c.id}>
-              <input type="radio" className="visually-hidden" name="board-column" checked={shown === c.id} onChange={() => setShownColumn(c.id)} />
-              {columnTitle(t, c)} <span className="board-switcher-count">{c.count}</span>
-            </label>
-          ))}
-        </fieldset>
+        <Segmented
+          ref={switcherRef}
+          dotless
+          className="board-switcher"
+          label={t("board.switcher")}
+          value={shown ?? ""}
+          onChange={setShownColumn}
+          options={board.columns.map((c) => ({
+            value: c.id,
+            label: (
+              <>
+                {columnTitle(t, c)} <span className="board-switcher-count">{c.count}</span>
+              </>
+            ),
+          }))}
+        />
       )}
       <DndContext
         sensors={editable ? sensors : []}
@@ -646,8 +654,7 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
   ];
   return (
     <div className="board-card-actions">
-      <button
-        type="button"
+      <BareButton
         className="board-move-handle"
         data-move-handle
         aria-label={t("board.moveHandle", { key: card.key })}
@@ -658,7 +665,7 @@ function CardActions({ card, columns, first, last, picked, instructionsId, event
         onClick={(e) => events.click(card, e)}
       >
         <Grip />
-      </button>
+      </BareButton>
       <Menu label={t("board.moveMenu", { key: card.key })} items={items} />
     </div>
   );

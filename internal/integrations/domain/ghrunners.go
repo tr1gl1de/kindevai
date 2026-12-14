@@ -29,6 +29,9 @@ var (
 	ErrGitHubRateLimited = errors.New("github: rate limited")
 	// ErrGitHubUnavailable: GitHub answered 5xx or could not be reached.
 	ErrGitHubUnavailable = errors.New("github: unavailable")
+	// ErrGitHubRepositoryRenamed: GitHub knows the repository under another owner or name (HTTP 301, 307 or 308 to
+	// /repositories/{id}). Asking again under the old name never helps (KIN-362).
+	ErrGitHubRepositoryRenamed = errors.New("github: the repository has another name now")
 	// ErrGitHubAnswerTooLarge: GitHub answered, but with more than Kindevai reads of one answer (KIN-347). Asking again
 	// does not help.
 	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")

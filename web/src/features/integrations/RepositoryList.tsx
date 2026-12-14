@@ -14,6 +14,7 @@ import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
 import { githubFailure } from "./GitHubSettings";
+import { RenamedRepository } from "./RenamedRepository";
 import { RepositoryForm } from "./RepositoryForm";
 
 /** From here on the list gets a search. */
@@ -191,6 +192,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
                     <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
                   </>
                 )}
+                <RenamedRepository projectId={project.id} repo={r} />
               </li>
             ))}
           </ul>
